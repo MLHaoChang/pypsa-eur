@@ -625,9 +625,12 @@ def test_the_progress_stream_ends_when_access_ends(as_user, shared, chat, ends):
     ENDS[ends](shared)
     time.sleep(0.4)
     _item(chat, "later", shared["P1"])
+    chat.mark_detached_monitor("tu", "run_simulation", active=False)
     frames = reading.frames()
     assert _shown(frames) == ["one"]
-    assert _reason(frames) == ["closed"]
+    # Without the project its items are left out; without a sign-in it closes.
+    kept_open = ends in ("project access", "organisation")
+    assert _reason(frames) == ["monitor_ended" if kept_open else "closed"]
     assert "project_uuid" not in reading.text
 
 
@@ -638,10 +641,153 @@ def test_a_replayed_item_is_checked_against_the_project_it_came_from(
     _open(http, shared["P2"], "load")
     _item(chat, "from P2", shared["P2"])
     _item(chat, "from P1", shared["P1"])
+    _item(chat, "from P2 again", shared["P2"])
     _revoke_one(shared, "P1")
+    reading = _progress(http, chat, f"{chat.progress_epoch()}:0")
+    frames = reading.frames()
+    assert _shown(frames) == ["from P2", "from P2 again"]
+    assert _reason(frames) == ["monitor_ended"]
+    assert shared["P1"] not in reading.text and "from P1" not in reading.text
+
+
+def test_an_open_stream_checks_each_item(as_user, shared, chat):
+    http = as_user(shared["editor"])
+    _open(http, shared["P2"], "load")
+    chat.mark_detached_monitor("tu", "run_simulation", active=True)
+    _item(chat, "P1 before", shared["P1"])
+    with _checks(2):
+        reading = _progress(http, chat)
+    _revoke_one(shared, "P1")
+    time.sleep(0.4)
+    _item(chat, "P1 after", shared["P1"])
+    _item(chat, "P2 after", shared["P2"])
+    _until(lambda: not chat._detached_progress)
+    chat.mark_detached_monitor("tu", "run_simulation", active=False)
+    frames = reading.frames()
+    assert _shown(frames) == ["P1 before", "P2 after"]
+    assert _reason(frames) == ["monitor_ended"]
+
+
+def test_a_reader_who_resumes_is_not_held_at_an_item_left_out(as_user, shared, chat):
+    http = as_user(shared["editor"])
+    _open(http, shared["P2"], "load")
+    _item(chat, "from P1", shared["P1"])
+    _revoke_one(shared, "P1")
+    asked = []
+    real = chat.progress_since
+    chat.progress_since = lambda epoch, seq: asked.append(seq) or real(epoch, seq)
+    _progress(http, chat, f"{chat.progress_epoch()}:0").frames()
+    assert asked[0] == 0 and set(asked[1:]) == {1}
+
+
+def test_an_item_says_which_project_it_is_of_or_that_it_is_of_a_draft(
+    as_user, shared, chat
+):
+    http = as_user(shared["editor"])
+    _open(http, shared["P1"], "load")
+    _item(chat, "of a draft", stream_access.DRAFT)
+    _item(chat, "of nothing", None)
+    chat.append_detached_progress({"tool_use_id": "tu", "line": "says nothing"})
+    frames = _progress(http, chat).frames()
+    assert _shown(frames) == ["of a draft"]
+    assert _reason(frames) == ["monitor_ended"]
+
+
+@pytest.mark.parametrize("failing", ["the lookup", "the sign-in"])
+def test_a_replay_closes_when_a_check_has_no_answer(
+    as_user, shared, chat, monkeypatch, failing
+):
+    http = as_user(shared["editor"])
+    _open(http, shared["P2"], "load")
+    _item(chat, "one", shared["P2"])
+    _item(chat, "two", shared["P1"])
+    _item(chat, "three", shared["P2"])
+    real, calls = stream_access.access_holds, []
+
+    def holds(reader, may_read):
+        calls.append(1)
+        if len(calls) <= 2:  # the sign-in, then P2
+            return real(reader, may_read)
+        if failing == "the lookup":
+            raise RuntimeError("no database")
+        return False  # the sign-in has ended meanwhile
+
+    monkeypatch.setattr(stream_access, "CHECK_SECONDS", 60)
+    monkeypatch.setattr(stream_access, "access_holds", holds)
     frames = _progress(http, chat, f"{chat.progress_epoch()}:0").frames()
-    assert _shown(frames) == ["from P2"]
+    assert _shown(frames) == ["one"]
     assert _reason(frames) == ["closed"]
+
+
+def test_the_sign_in_is_checked_before_each_item(as_user, shared, chat, monkeypatch):
+    http = as_user(shared["editor"])
+    _open(http, shared["P1"], "load")
+    _item(chat, "one", stream_access.DRAFT)
+    _item(chat, "two", stream_access.DRAFT)
+    calls = []
+    monkeypatch.setattr(stream_access, "CHECK_SECONDS", 0)
+    monkeypatch.setattr(
+        stream_access, "access_holds", lambda *a: calls.append(1) or len(calls) <= 2
+    )
+    frames = _progress(http, chat).frames()
+    assert _shown(frames) == ["one"] and _reason(frames) == ["closed"]
+
+
+def test_a_project_is_not_read_again_for_each_of_its_items(
+    as_user, shared, chat, monkeypatch
+):
+    http = as_user(shared["editor"])
+    _open(http, shared["P2"], "load")
+    for line in ("one", "two", "three"):
+        _item(chat, line, shared["P1"])
+    _revoke_one(shared, "P1")
+    real, calls = stream_access.access_holds, []
+    monkeypatch.setattr(stream_access, "CHECK_SECONDS", 60)
+    monkeypatch.setattr(
+        stream_access, "access_holds", lambda *a: calls.append(1) or real(*a)
+    )
+    frames = _progress(http, chat).frames()
+    assert _shown(frames) == [] and _reason(frames) == ["monitor_ended"]
+    assert len(calls) == 3  # the sign-in, the project, the sign-in again
+
+
+def test_a_project_is_asked_about_again_after_a_while(
+    as_user, shared, chat, monkeypatch
+):
+    http = as_user(shared["editor"])
+    _open(http, shared["P2"], "load")
+    chat.mark_detached_monitor("tu", "run_simulation", active=True)
+    may = {"read": False}
+    real = stream_access.may_read_project
+    monkeypatch.setattr(
+        stream_access,
+        "may_read_project",
+        lambda p: (lambda db, user: may["read"]) if p == shared["P1"] else real(p),
+    )
+    _item(chat, "one", shared["P1"])
+    with _checks(3):  # the sign-in, the project, the sign-in again
+        reading = _progress(http, chat)
+    may["read"] = True
+    time.sleep(0.4)
+    _item(chat, "two", shared["P1"])
+    _until(lambda: not chat._detached_progress)
+    chat.mark_detached_monitor("tu", "run_simulation", active=False)
+    assert _shown(reading.frames()) == ["two"]
+
+
+def test_a_queue_jobs_end_carries_the_project_of_the_job(chat):
+    project, job = str(uuid.uuid4()), str(uuid.uuid4())
+    ja._reset_for_tests()
+    ja.watch_queue_job(chat, job)
+    ja._on_queue_job("terminal", SimpleNamespace(id=job, project_key=f"org:{project}"))
+    [item] = chat.drain_detached_progress()
+    assert (item["job_id"], item["project_uuid"]) == (job, project)
+    for key in ("a name", None):
+        ja.watch_queue_job(chat, other := str(uuid.uuid4()))
+        ja._on_queue_job("terminal", SimpleNamespace(id=other, project_key=key))
+        [item] = chat.drain_detached_progress()
+        assert item["project_uuid"] is None
+    ja._reset_for_tests()
 
 
 def _revoke_one(shared, name):
@@ -684,13 +830,22 @@ def test_the_end_of_a_job_shows_its_result_only_with_access(
         _revoke(shared)
         time.sleep(0.2)
     chat.append_detached_progress(
-        {"frame": "job_terminal", "job_id": job, "tool_use_id": "tu"}
+        {
+            "frame": "job_terminal",
+            "job_id": job,
+            "tool_use_id": "tu",
+            "project_uuid": shared["P1"],
+        }
     )
     _until(lambda: not chat._detached_progress)
     chat.mark_detached_monitor("tu", "run_fmea_sweep", active=False)
-    [end] = [json.loads(d) for name, d in reading.frames() if name == "job_terminal"]
-    assert set(end) == {"job_id", "tool_use_id", "cursor", "job"}
-    assert (end["job"] is None) is ends
+    shown = [json.loads(d) for name, d in reading.frames() if name == "job_terminal"]
+    if ends:
+        assert shown == [] and job not in reading.text
+    else:
+        [end] = shown
+        assert set(end) == {"job_id", "tool_use_id", "cursor", "job"}
+        assert end["job"] is not None
     ja._reset_for_tests()
 
 
@@ -733,8 +888,10 @@ def test_no_snapshot_is_sent_after_access_ended_while_the_stream_was_open(
     _revoke(shared)
     time.sleep(0.2)
     gap.set()
+    chat.mark_detached_monitor("tu", "run_fmea_sweep", active=False)
     frames = reading.frames()
-    assert _reason(frames) == ["closed"]
+    assert "job_snapshot" not in _names(frames)
+    assert _reason(frames) == ["monitor_ended"]
     assert job not in reading.text
     ja._reset_for_tests()
 

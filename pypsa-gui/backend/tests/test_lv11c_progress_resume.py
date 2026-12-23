@@ -15,6 +15,7 @@ from harness import events, progress_ids
 from harness import job_adapters as ja
 from services import chat_service, chat_tools
 from services.pypsa_service import PyPSAService
+from services.stream_access import DRAFT
 from tests.test_lv11a_job_contract import _no_start_time_left, _start, _stop_all  # noqa: F401 -- autouse cleanup
 from tests import test_workflow_tools as _workflow_tools
 
@@ -69,7 +70,7 @@ def _get(client, session, last_event_id=None, cursor=None):
 
 def _lines(session, *names):
     for name in names:
-        session.append_detached_progress({"tool_use_id": "tu", "line": name})
+        session.append_detached_progress({"tool_use_id": "tu", "line": name, "project_uuid": DRAFT})
 
 
 # ── ids ──────────────────────────────────────────────────────────────────────
@@ -308,7 +309,12 @@ def test_a_replayed_terminal_frame_is_read_for_the_reader_at_replay_time(
         project_uuid=_project(ctx),
     )
     owned.append_detached_progress(
-        {"frame": "job_terminal", "job_id": job, "tool_use_id": "tu-t"}
+        {
+            "frame": "job_terminal",
+            "job_id": job,
+            "tool_use_id": "tu-t",
+            "project_uuid": _project(ctx),
+        }
     )
     first = _frames(_get(client, owned).text)
     assert [f[1] for f in first] == ["job_terminal"]
@@ -604,7 +610,12 @@ def test_a_terminal_frame_for_another_actors_job_is_served_without_the_job(
         project_uuid=_project(ctx),
     )
     owned.append_detached_progress(
-        {"frame": "job_terminal", "job_id": job, "tool_use_id": "tu-x"}
+        {
+            "frame": "job_terminal",
+            "job_id": job,
+            "tool_use_id": "tu-x",
+            "project_uuid": _project(ctx),
+        }
     )
     frames = _frames(_get(client, owned).text)
     assert [f[1] for f in frames] == ["job_terminal"]

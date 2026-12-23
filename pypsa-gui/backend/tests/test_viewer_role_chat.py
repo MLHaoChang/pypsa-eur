@@ -88,7 +88,10 @@ def _system_text(body, anthropic) -> str:
     return first["content"] if first.get("role") == "system" else ""
 
 
-def _turn(world, as_user, who, wire, first_call=None, out=None, every=False):
+def _turn(
+    world, as_user, who, wire, first_call=None, out=None, every=False,
+    access=None, last="turn_done",
+):
     """One turn as `who`; returns every request body the provider got.
 
     With `first_call` (name, args) the model's first answer calls that tool,
@@ -173,14 +176,15 @@ def _turn(world, as_user, who, wire, first_call=None, out=None, every=False):
                     session,
                     "add a generator, then show me the results",
                     provider=provider,
+                    access=access,
                 )
             )
     finally:
         PyPSAService.reset_request_context(binding)
     if not every:
-        assert frames[-1][0] == "turn_done", frames[-3:]
+        assert frames[-1][0] == last, frames[-3:]
     if out is not None:
-        out.update(frames=frames, bodies=sent)
+        out.update(frames=frames, bodies=sent, session=session)
     return [
         (
             {

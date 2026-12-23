@@ -21,6 +21,7 @@ import time
 
 from harness.session import ChatSession
 from services.project_context import ProjectContext
+from services.stream_access import DRAFT
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,10 @@ def start_detached_solver_monitor(
     """
     import threading
 
+    def _project() -> str:
+        """Whose log it is: GET /progress checks it and leaves it out."""
+        return str(ctx.project_uuid) if ctx.project_uuid else DRAFT
+
     def _identity(state: dict) -> tuple:
         return (state.get("log_queue"), state.get("thread"))
 
@@ -113,6 +118,7 @@ def start_detached_solver_monitor(
             return
         session.append_detached_progress({
             "frame": "job_terminal",
+            "project_uuid": _project(),
             "job_id": job_id,
             "tool_use_id": tool_use_id,
         })
@@ -151,8 +157,7 @@ def start_detached_solver_monitor(
                 session.append_detached_progress({
                     "tool_use_id": tool_use_id,
                     "tool_name": tool_name,
-                    # Whose log it is: GET /progress checks it and leaves it out.
-                    "project_uuid": ctx.project_uuid,
+                    "project_uuid": _project(),
                     **prog,
                 })
         finally:

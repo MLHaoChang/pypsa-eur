@@ -846,6 +846,7 @@ export const KIND_COPY: Record<
   },
   turn_already_in_flight: { title: 'A turn is already running' },
   chat_server_busy: { title: 'Your message was not sent' },
+  chat_access_ended: { title: 'This turn has stopped' },
   project_switched_mid_turn: { title: 'The active project changed mid-turn' },
   unknown_session: { title: 'That chat session is no longer known' },
   sdk_not_installed: { title: 'Provider SDK is not installed' },

@@ -692,6 +692,7 @@ class _ToolDispatchOutcome:
     stop_turn: bool = False
     switched_mid_turn: bool = False
     obsolete: bool = False
+    access_ended: bool = False
 
 
 def _dispatch_tool_uses(
@@ -761,6 +762,14 @@ def _dispatch_tool_uses(
     # requires each tool_use_id have a matching tool_result, so this keeps
     # the in-memory history valid for a resumed turn — then end the turn.
     for idx, tu in enumerate(tool_uses):
+        if _access_ended(session):
+            for rem in tool_uses[idx:]:
+                tool_results_for_next_turn.append(_access_ended_result(rem.get("id")))
+            return _ToolDispatchOutcome(
+                tool_call_count=tool_call_count,
+                stop_turn=True,
+                access_ended=True,
+            )
         if obsolete():
             # Issue 02: a rebind superseded this live turn. Nothing more runs;
             # each call left gets its paired error result, as on a switch.
@@ -1152,6 +1161,57 @@ def _release_admission(
     return None, None
 
 
+#: The turn's person may no longer use the sign-in, account or project it runs
+#: on. The words name neither the project nor which of the three it was.
+ACCESS_ENDED: dict[str, str] = {
+    "error_kind": "chat_access_ended",
+    "message": "Reload the page to continue.",
+}
+
+
+def _access_ended(session: ChatSession, max_age: float = 0.0) -> bool:
+    """Read now (or within `max_age` seconds) whether the turn has to stop.
+
+    Asked about the project the turn is on at this moment, so a turn that
+    deletes, leaves or switches its own project goes on.
+    """
+    if session.turn_access is None:
+        return False
+    from services.pypsa_service import PyPSAService
+
+    return session.turn_access.ended(
+        PyPSAService.get_active_context().project_uuid, max_age
+    )
+
+
+def _end_access() -> Generator[tuple[str, dict[str, Any]], None, None]:
+    yield "error", dict(ACCESS_ENDED)
+    yield "session_done", {"reason": ACCESS_ENDED["error_kind"]}
+
+
+def _drop_result(task_ticket, write_note) -> None:
+    """End what a call left open, without its result: a plan step reads that
+    the turn's access ended, and the write's watch stops."""
+    from harness import outcomes
+    from services import assistant_tasks
+
+    try:
+        assistant_tasks.finish_step(task_ticket, error=ACCESS_ENDED["error_kind"])
+    except Exception:
+        logger.exception("Task checkpoint unavailable after access ended")
+    outcomes.release_note(write_note)
+
+
+def _access_ended_result(tool_use_id: str | None) -> dict[str, Any]:
+    """What the conversation keeps for a call whose result is not shown."""
+    return {
+        "type": "tool_result",
+        "tool_use_id": tool_use_id,
+        "is_error": True,
+        "content": ACCESS_ENDED["error_kind"],
+    }
+
+
 def _end_obsolete() -> Generator[tuple[str, dict[str, Any]], None, None]:
     yield "error", dict(OBSOLETE_GENERATION)
     yield "session_done", {"reason": OBSOLETE_GENERATION["error_kind"]}
@@ -1254,6 +1314,7 @@ def run_turn(
     continue_task_id: str | None = None,
     envelope_decision: dict | None = None,
     typed_by_user: bool = True,
+    access: Any | None = None,
     _held_lease: str | None = None,
     _held_generation: int | None = None,
 ) -> Generator[tuple[str, dict[str, Any]], None, None]:
@@ -1667,6 +1728,7 @@ def run_turn(
             session.session_id, _admission_lease, _admission_generation
         )
         session.turn_obsolete = _obsolete
+        session.turn_access = access
         body = _run_turn_body(
             session,
             message,
@@ -1777,6 +1839,7 @@ def run_turn(
             _cleanup_done = True
         finally:
             session.turn_obsolete = None
+            session.turn_access = None
             _drain_utt, _drain_lease = _release_admission(
                 session.session_id,
                 _admission_lease,
@@ -1803,6 +1866,7 @@ def run_turn(
             checked_operation=None,
             binding_generation=binding_generation,
             ui_ack=ui_ack,
+            access=access,
             _held_lease=_drain_lease,
             _held_generation=_drain_utt.generation,
         )
@@ -1827,6 +1891,7 @@ def run_turn(
             binding_generation=binding_generation,
             ui_ack=ui_ack,
             typed_by_user=False,  # the goal's round text is the harness's (D1)
+            access=access,
         )
         return
     if _held_done is not None:
@@ -2449,6 +2514,9 @@ def _run_turn_body(
         if session.abort_event.is_set():
             yield "session_done", {"reason": "aborted"}
             return
+        if _access_ended(session):
+            yield from _end_access()
+            return
         if obsolete():
             # Issue 02: no model call for a superseded live turn.
             yield from _end_obsolete()
@@ -2623,6 +2691,9 @@ def _run_turn_body(
         # tool_use blocks are never dropped by the sanitiser, so a turn that
         # is empty here had no tool_use, and `tool_uses` below is therefore
         # empty too — the turn ends without any tool_result being appended.
+        if _access_ended(session):  # the model can take minutes to answer
+            yield from _end_access()
+            return
         if obsolete():
             # Issue 02: superseded during the checked-answer review (itself a
             # model call): nothing is persisted or published.
@@ -2915,7 +2986,7 @@ def _run_turn_body(
         ))
         set_receipt = change_set.receipt_frame(session)
         session.change_set = None
-        if set_receipt is not None:
+        if set_receipt is not None and not _access_ended(session):
             yield "change_set_receipt", set_receipt
         tool_call_count = dispatch.tool_call_count
         if dispatch.stop_turn:
@@ -2931,7 +3002,9 @@ def _run_turn_body(
                     session.append_history_message(
                         {"role": "user", "content": tool_results_for_next_turn}
                     )
-            if dispatch.obsolete:
+            if dispatch.access_ended:
+                yield from _end_access()
+            elif dispatch.obsolete:
                 yield from _end_obsolete()
             return
         switched_mid_turn = dispatch.switched_mid_turn
@@ -4066,6 +4139,10 @@ def _dispatch_real_tool_call(
     repeat_card = (
         job_holds.repeat_card(session, tool_name, args, bound_args) if hold_scope else None
     )
+    # A card names the project's items; building one can take a while.
+    if _access_ended(session):
+        tool_results_collector.append(_access_ended_result(tool_use_id))
+        return
     approved = yield from _confirm_destructive_tool(
         session,
         tool_use_id=tool_use_id,
@@ -4101,6 +4178,10 @@ def _dispatch_real_tool_call(
     try:
 
         def require_current_confirmation():
+            if _access_ended(session):
+                from fastapi import HTTPException
+
+                raise HTTPException(403, detail=dict(ACCESS_ENDED))
             restrictions.require_current(restriction, session)
             # Issue 02 (GK B O4): a rebind while the card waited supersedes
             # the turn; its approved effect does not run.
@@ -4150,6 +4231,9 @@ def _dispatch_real_tool_call(
                 write_refusal = job_holds.check(session, tool_name, args, bound_args)
                 if write_refusal is None:
                     served = job_holds.serve_late(session, tool_name, bound_args)
+            if served is not None and _access_ended(session):
+                tool_results_collector.append(_access_ended_result(tool_use_id))
+                return
             if served is not None:
                 yield from _served_late(
                     tool_use_id, tool_name, served, tool_results_collector
@@ -4532,6 +4616,7 @@ def _dispatch_real_tool_call(
                             progress
                             and progress.get("job_id") == args.get("job_id")
                             and progress != previous_progress
+                            and not _access_ended(session, max_age=2.0)
                         ):
                             yield (
                                 "tool_progress",
@@ -4693,6 +4778,9 @@ def _dispatch_real_tool_call(
                 )
             except Exception:
                 logger.exception("Task failure checkpoint unavailable")
+        if _access_ended(session):  # its message can hold project values too
+            tool_results_collector.append(_access_ended_result(tool_use_id))
+            return
         error_kind = "tool_error"
         detail = getattr(exc, "detail", None)
         if isinstance(detail, dict) and "error_kind" in detail:
@@ -4737,6 +4825,15 @@ def _dispatch_real_tool_call(
         )
         return
 
+    # Before anything of the result is shown or kept. The project asked about is
+    # the one the turn is on after this tool. A started solve is first
+    # registered for its project below, which shows nothing, and then checked.
+    starts_solve = tool_name in ("run_simulation", "run_ac_pf_stage")
+    if not starts_solve and _access_ended(session):
+        _drop_result(task_ticket, write_note)
+        tool_results_collector.append(_access_ended_result(tool_use_id))
+        return
+
     # Only a SUCCESSFUL undo reaches this line (a refused one raised above and
     # returned), and it popped this turn's snapshot — see `_forget_turn_undo`.
     if tool_name == "undo_last":
@@ -4747,7 +4844,7 @@ def _dispatch_real_tool_call(
     # on solver_log_bridge until terminal status blocked every other read
     # (turn_already_in_flight / utterance lease). Emit the started handle,
     # start a detached monitor for log lines, and release the turn.
-    if tool_name in ("run_simulation", "run_ac_pf_stage"):
+    if starts_solve:
         try:
             from services.pypsa_service import PyPSAService
             from harness.solver_bridge import start_detached_solver_monitor
@@ -4841,6 +4938,8 @@ def _dispatch_real_tool_call(
                         ),
                         monitor_generation=monitor_generation,
                     ):
+                        if _access_ended(session, max_age=2.0):
+                            continue
                         yield (
                             "tool_progress",
                             {
@@ -4870,6 +4969,11 @@ def _dispatch_real_tool_call(
                 tool_name,
                 _redact_for_log(exc),
             )
+
+        if _access_ended(session):
+            _drop_result(task_ticket, write_note)
+            tool_results_collector.append(_access_ended_result(tool_use_id))
+            return
 
     # Study copilot slice 2: a plan's queued run step (sweep, enqueue) waits on
     # its solve-queue jobs. The turn is released at once (a queued job is never

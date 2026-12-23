@@ -7,6 +7,7 @@ import time
 import pytest
 
 from services import chat_service
+from services.stream_access import DRAFT
 
 
 def _parse_sse(body: str) -> list[tuple[str, dict]]:
@@ -43,12 +44,14 @@ def test_progress_sse_emits_tool_progress_then_idle(
 ):
     owned_session.append_detached_progress({
         'tool_use_id': 'tu-sim',
+        'project_uuid': DRAFT,
         'tool_name': 'run_simulation',
         'kind': 'PHASE',
         'line': 'Optimising',
     })
     owned_session.append_detached_progress({
         'tool_use_id': 'tu-sim',
+        'project_uuid': DRAFT,
         'tool_name': 'run_simulation',
         'kind': 'VALIDATION',
         'line': 'ok',
@@ -99,7 +102,7 @@ def test_progress_sse_stays_open_while_monitor_active(
         if state['n'] == 1:
             return [{
                 'tool_use_id': 'tu-sim', 'tool_name': 'run_simulation',
-                'kind': 'PHASE', 'line': 'still going',
+                'kind': 'PHASE', 'line': 'still going', 'project_uuid': DRAFT,
             }]
         state['active'] = False
         return []

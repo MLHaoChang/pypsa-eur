@@ -47,6 +47,7 @@ from pathlib import Path
 
 from services import source_ledger
 from services.run_envelope import RESEARCH_SOURCE
+from services.stream_access import TurnAccess
 
 logger = logging.getLogger(__name__)
 
@@ -376,6 +377,7 @@ def research_turn(
             asked,
             provider=provider,
             ui_context={"ui_mode": "guided"},
+            access=TurnAccess.without_sign_in(session.owner_user_id),
         ):
             eventlog.record(
                 session, "runner/frame", frame=kind, loop="research", turn=turn.turn_id

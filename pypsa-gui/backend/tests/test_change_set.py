@@ -83,14 +83,18 @@ def _client(calls):
     return FakeAnthropicClient([t1, t2])
 
 
-def _run(session, calls, ui_context, decisions):
+def _run(session, calls, ui_context, decisions, access=None):
     """Drive one turn; answer each card in turn with (decision, ticked)."""
     streamed: list = []
     done = threading.Event()
 
     def go():
         for ev in chat_service.run_turn(
-            session, "do it", client=_client(calls), ui_context=ui_context
+            session,
+            "do it",
+            client=_client(calls),
+            ui_context=ui_context,
+            access=access,
         ):
             streamed.append(ev)
         done.set()
@@ -1544,3 +1548,50 @@ def test_a_source_comes_from_a_row_or_is_the_assistant():
         == change_set.SOURCE_ASSISTANT
     )
     assert change_set._source({}) == change_set.SOURCE_ASSISTANT
+
+
+# ── access ──────────────────────────────────────────────────────────────────
+
+
+class _Access:
+    """A turn's access that ends at the `last`-th check, or when told to."""
+
+    has_ended = False
+
+    def __init__(self, last=None):
+        self.last, self.asked = last, 0
+
+    def ended(self, project_uuid, max_age=0.0):
+        self.asked += 1
+        self.has_ended = self.has_ended or self.asked == self.last
+        return self.has_ended
+
+
+def test_a_turn_checks_access_before_a_change_set_card(world):
+    # The first check is before the model request, the second after its answer.
+    session, access = chat_service.ChatSession(), _Access(last=3)
+    events = _run(session, [B1_POC, B2_CRIT], EXPERT, [], access)
+    assert _cards(events) == []
+    assert [e for e, _ in events][-2:] == ["error", "session_done"]
+    assert not _flag("B1", "eh_poc") and not _flag("B2", "eh_critical")
+    _one_result_per_call(session, 2)
+
+
+def test_a_turn_checks_access_before_the_receipt_of_a_change_set(world, monkeypatch):
+    session, access = chat_service.ChatSession(), _Access()
+    real = change_set.note_receipt
+
+    def noted(*args):
+        real(*args)
+        access.has_ended = True  # after the first write, inside its tool call
+
+    monkeypatch.setattr(change_set, "note_receipt", noted)
+    events = _run(session, [B1_POC, B2_CRIT], EXPERT, [("approve", None)], access)
+    kinds = [e for e, _ in events]
+    assert kinds[-2:] == ["error", "session_done"]
+    assert "change_set_receipt" not in kinds and "tool_result" not in kinds
+    assert _flag("B1", "eh_poc") and not _flag("B2", "eh_critical")
+    # Neither the receipt nor the set stays with the conversation.
+    assert session.change_set is None
+    assert "_edit_receipt" not in json.dumps(session.messages, default=str)
+    _one_result_per_call(session, 2)

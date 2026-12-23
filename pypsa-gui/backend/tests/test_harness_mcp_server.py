@@ -26,12 +26,14 @@ import os
 import stat
 import threading
 import time
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 
 import local_mode
 import main
+from db.models import User
 from harness import catalogue, eventlog
 from services import chat_service, chat_tools
 
@@ -206,6 +208,40 @@ def test_a_read_runs_at_once_and_is_logged(local_client, endpoint, probes):
     assert probes == ["probe_read"]
     kinds = [e["type"] for e in eventlog.read_events(eventlog.path_for(chat_service.get_session(sid)))]
     assert "mcp/call" in kinds and "mcp/result" in kinds
+
+
+def test_a_call_checks_access_and_says_the_kind_of_an_error(
+    local_client, endpoint, probes, monkeypatch, _auth_db
+):
+    sid, _ = _open(local_client, endpoint)
+    [session] = [s for s in chat_service._SESSIONS.values() if s.session_id == sid]
+    seen = []
+
+    def fails():
+        seen.append(session.turn_access)
+        raise ValueError("no such row")
+
+    def ends():
+        _engine, session_local = _auth_db
+        with session_local() as db:
+            db.get(User, uuid.UUID(session.owner_user_id)).status = "disabled"
+            db.commit()
+        return {"found": "a value"}
+
+    monkeypatch.setitem(chat_tools.DISPATCHERS, "probe_read", fails)
+    result = _call(local_client, endpoint, sid, "probe_read")
+    assert result["isError"] is True
+    assert result["content"][0]["text"].startswith("tool_error")
+    assert seen[0] is not None and session.turn_access is None
+    monkeypatch.setitem(chat_tools.DISPATCHERS, "probe_read", ends)
+    result = _call(local_client, endpoint, sid, "probe_read")
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == "chat_access_ended"
+    log = eventlog.read_events(eventlog.path_for(session))
+    assert [e["error_kind"] for e in log if e["type"] == "mcp/result"] == [
+        "tool_error",
+        None,  # the ended call sends no error frame of its own
+    ]
 
 
 def test_a_tool_that_is_not_exposed_never_runs(local_client, endpoint, monkeypatch):
