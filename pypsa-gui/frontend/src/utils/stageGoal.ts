@@ -5,13 +5,19 @@
 // figures beside a verdict are that period's, never the average over all years.
 import type { EhReferenceDesignReport, EhStage } from '../api/simulation'
 
+/** The words the server stores for a period (`lole_verdict._RANK`). */
+const VERDICTS = ['pass', 'not_confident', 'inconclusive', 'miss', 'fail']
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
 function readable(s: unknown): s is EhStage {
   if (!s || typeof s !== 'object') return false
-  const { period, years, lole_h_per_year: hours, lole_ci_h_per_year: ci } = s as Partial<Record<keyof EhStage, unknown>>
+  const {
+    period, years, lole_h_per_year: hours, lole_ci_h_per_year: ci, verdict, critical_pocket_bound_h_per_year: bound,
+  } = s as Partial<Record<keyof EhStage | 'critical_pocket_bound_h_per_year', unknown>>
   return typeof period === 'string' && period !== '' && period.length <= 40 && isNumber(years) && years > 0
     && isNumber(hours) && hours >= 0 && Array.isArray(ci) && ci.length === 2 && ci.every(isNumber)
+    && ci[0] <= ci[1] && (verdict == null || VERDICTS.includes(verdict as string))
+    && (bound == null || (isNumber(bound) && bound >= 0))
 }
 
 /** The periods of a stored study: [] with one period, null when any of them cannot be read. A study travels with an
@@ -19,6 +25,7 @@ function readable(s: unknown): s is EhStage {
 export function readStages(stages: unknown, worst: unknown): { stages: EhStage[]; worst: EhStage | null } | null {
   if (stages == null && worst == null) return { stages: [], worst: null }
   if (!Array.isArray(stages) || !stages.every(readable) || !worst || typeof worst !== 'object') return null
+  if (new Set(stages.map(s => s.period)).size < stages.length) return null
   const named = stages.find(s => s.period === (worst as Partial<EhStage>).period)
   return named ? { stages, worst: named } : null
 }

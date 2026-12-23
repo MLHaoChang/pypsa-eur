@@ -95,6 +95,15 @@ describe('Compare: Guided study headline', () => {
     expect(screen.queryByText(/^\+€/)).toBeNull()
   })
 
+  it('names the worst period of a staged plan beside its hours, and gives no verdict on unreadable periods (E4-11)', async () => {
+    renderWith(study({ mc_lole_h: 4.38, worst_period: '2035', certified: false }),
+      study({ mc_lole_h: null, certified: null, periods_unreadable: true }))
+    expect(await screen.findByText('2035, the worst period')).toBeTruthy()
+    expect(screen.getByText('Fail')).toBeTruthy()
+    expect(screen.getByText("The study's periods cannot be read. Run the reliability study again.")).toBeTruthy()
+    expect(screen.queryByText('No goal set')).toBeNull()
+  })
+
   it('names the one side that has results', async () => {
     renderWith(null, study())
     expect(await screen.findByText('Study: only What if has results')).toBeTruthy()

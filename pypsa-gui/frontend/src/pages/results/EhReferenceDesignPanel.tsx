@@ -31,7 +31,7 @@ import {
   type EhStudyRequestBody,
 } from '../../api/simulation'
 import { StageGoalList } from '../../components/StageGoalList'
-import { readStages, STAGES_UNREADABLE } from '../../utils/stageGoal'
+import { averageLole, readStages, STAGES_UNREADABLE } from '../../utils/stageGoal'
 import { useUIStore } from '../../store/uiStore'
 import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
@@ -844,6 +844,16 @@ export function formFromTemplate(meta: EhTemplateMeta): PackForm {
 /** Header for the flat report summary CSV (P18). */
 export const REPORT_SUMMARY_CSV_HEADER = ['group', 'key', 'value']
 
+/** The verdict, after the worst period it comes from on a staged plan (E4-11). */
+function verdictCells(r: EhReferenceDesignReport): [string, unknown][] {
+  const p = r.sections?.certification?.payload
+  const read = readStages(p?.stages, p?.worst_stage)
+  if (!read) return [['periods', STAGES_UNREADABLE], ['certified', '']]
+  const worst: [string, unknown][] = read.worst
+    ? [['worst_period', read.worst.period], ['worst_period_lole_h', read.worst.lole_h_per_year]] : []
+  return [...worst, ['certified', r.certified]]
+}
+
 /** Flat CSV of the report headline, completeness and notes (P18). */
 export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
   const head: [string, unknown][] = [
@@ -852,7 +862,7 @@ export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
     ['ens_cap_permyriad', r.ens_cap_permyriad],
     ['achieved_ens_permyriad', r.achieved_ens_permyriad],
     ['achieved_shed_hours', r.achieved_shed_hours],
-    ['mc_lole_h', r.mc_lole_h], ['certified', r.certified],
+    ['mc_lole_h', averageLole(r)], ...verdictCells(r),
     ['cost_at_target_eur', r.cost_at_target_eur],
     ['period_basis', r.period_basis],
     ['solves_consumed', r.pipeline?.solves_consumed],

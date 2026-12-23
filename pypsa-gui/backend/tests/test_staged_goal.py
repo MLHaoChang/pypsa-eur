@@ -202,6 +202,8 @@ def test_a_stage_without_load_reaches_the_goal():
 
 
 def test_the_stages_add_up_to_the_plan():
+    """To the last digits, not bit for bit: the plan's figure is the mean of each draw's sum over all
+    hours, the parts are means of their own hours, so the two round differently."""
     res = MC.mc_adequacy(
         MC.snapshot_inputs(_staged(_hub_with_one_critical_feeder())), draws=50, seed=0
     )
@@ -510,3 +512,29 @@ def test_met_and_confident_are_said_of_every_stage():
     assert (p["met_on_mean"], p["confident"]) == (False, False)
     p = _late_failure(goal=5.0).payload
     assert (p["met_on_mean"], p["confident"]) == (True, True)
+
+
+def test_the_pages_say_the_same_words_as_the_report():
+    """The frontend's copies of the unreadable-periods sentence and of the period words."""
+    import pathlib
+    import re
+
+    from services.adequacy import lole_verdict as LV
+    from services.reports import evidence
+
+    src = pathlib.Path(__file__).parents[2] / "frontend/src"
+    util = (src / "utils/stageGoal.ts").read_text(encoding="utf-8")
+    listed = (src / "components/StageGoalList.tsx").read_text(encoding="utf-8")
+    assert f'export const STAGES_UNREADABLE = "{LV.STAGES_UNREADABLE}"' in util
+    words = dict(re.findall(r"(\w+): '(goal reached|goal missed|not decided)'", listed))
+    assert {k: words.get(k) for k in evidence._GOAL_WORDS} == evidence._GOAL_WORDS
+    assert set(re.findall(r"'(\w+)'", util.split("const VERDICTS = ")[1].split("]")[0])) == {k for k in LV._RANK if k}
+
+
+def test_a_period_of_one_year_is_one_year_in_the_report():
+    from services.reports import evidence
+
+    stage = {"period": "2030", "years": 1.0, "lole_h_per_year": 0.0, "lole_ci_h_per_year": [0.0, 0.0], "verdict": "pass"}
+    other = {**stage, "period": "2035", "years": 10.0}
+    rows = evidence._stage_rows({"stages": [stage, other], "worst_stage": other})
+    assert "over 1 year:" in rows[0][1] and "over 10 years:" in rows[1][1]

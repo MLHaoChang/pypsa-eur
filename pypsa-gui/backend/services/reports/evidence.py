@@ -538,7 +538,7 @@ def _stage_rows(payload: dict) -> list[tuple[str, str]]:
         (f"Period {s.get('period')}" + (" (worst, gives the verdict)" if s.get("period") == worst else ""),
          f"{F.fmt_number(s.get('lole_h_per_year'), unit='h/yr', digits=2)}, "
          f"{F.fmt_ci(s.get('lole_ci_h_per_year'), unit='h/yr')}, "
-         f"over {F.fmt_number(s.get('years'))} years"
+         f"over {s['years']:.3g} {'year' if s['years'] == 1 else 'years'}"
          + (f": {_GOAL_WORDS.get(s['verdict'], 'not checked')}" if s.get("verdict") else ""))
         for s in stages
     ]

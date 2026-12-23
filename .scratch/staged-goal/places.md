@@ -16,12 +16,14 @@ Rule: a goal in h/yr holds in every period of a staged plan. Paths are under `py
 | Report table, `reports/evidence._t_certification` | average, then every period | the average is labelled |
 | Report headline, `reports/evidence._t_headline` | worst period, the average behind it | first table of the report |
 | Guided results, summary, reliability panel, study panel | worst period, and the list | |
-| Run gates | the certification's own verdict | no comparison of their own |
+| Run gates on the study | the certification's own verdict | no comparison of their own |
+| Run gate "Reliability goal" (`run_gates._loop_converged`) | the search loop's verdict, so the average; the gate's note says so | judged per period in the second part |
+| CSV of the study panel | average, and the worst period in rows of its own | |
 | Stored passes, `engine_revision` | marked "out of date" with more than one period | revision 4 |
 | **Unserved-energy loop, reserve-margin loop** (`coupling.py`) | **average**, and the result says so | judged per period in the second part, on the search-loops branch |
 | Run gate `goal_mismatch` | the loop's target against the goal | compares two goals, no hours |
 | Design front, frontier, redundancy, levers | average or total | they rank plans by hours and set none against the goal |
-| Compare view, "Expected loss of load" | average | shows a figure, no verdict |
+| Compare view, "Expected loss of load" | worst period, named | stands beside the verdict |
 | Screening (`/api/results/copt`) | average | no verdict; E7-02 adds its worst period |
 | Assistant tools | the study's own fields | `stages` and `worst_stage` travel with them |
 

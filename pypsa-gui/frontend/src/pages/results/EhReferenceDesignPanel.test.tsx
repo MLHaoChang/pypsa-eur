@@ -1409,6 +1409,20 @@ describe('P18 — pipeline table and whole-report export', () => {
     expect(rows).toContainEqual(['note', '1', 'DSR preflight: bus flex hosts a battery'])
     expect(rows.every(r => r.length === 3)).toBe(true)
   })
+
+  it('writes the worst period of a staged plan beside the average, and no verdict on unreadable periods (E4-11)', () => {
+    const row = (period: string, hours: number) =>
+      ({ period, years: 5, lole_h_per_year: hours, lole_ci_h_per_year: [hours, hours], verdict: hours > 3 ? 'fail' : 'pass' })
+    const stages = [row('2030', 0), row('2035', 4.38)]
+    const csv = (payload: object) => reportSummaryCsvRows(
+      { ...WITH_PIPE, mc_lole_h: 2.92, certified: false, sections: { certification: { payload } } } as never)
+    expect(csv({ stages, worst_stage: stages[1] })).toEqual(expect.arrayContaining([
+      ['headline', 'mc_lole_h', 2.92], ['headline', 'worst_period', '2035'], ['headline', 'worst_period_lole_h', 4.38],
+      ['headline', 'certified', false]]))
+    expect(csv({ stages: [], worst_stage: stages[1] })).toEqual(expect.arrayContaining([
+      ['headline', 'mc_lole_h', ''], ['headline', 'certified', ''],
+      ['headline', 'periods', "The study's periods cannot be read. Run the reliability study again."]]))
+  })
 })
 
 

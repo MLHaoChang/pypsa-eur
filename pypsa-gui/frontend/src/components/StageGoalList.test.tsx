@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { EhReferenceDesignReport, EhStage, McGoalVerdict } from '../api/simulation'
 import { certificationHeadline } from '../pages/results/EhReferenceDesignPanel'
 import { mcGoalText } from '../pages/results/McPanel'
-import { averageLole, STAGES_UNREADABLE } from '../utils/stageGoal'
+import { averageLole, readStages, STAGES_UNREADABLE } from '../utils/stageGoal'
 import { StageGoalList } from './StageGoalList'
 
 const stage = (period: string, years: number, h: number, verdict: string | null): EhStage =>
@@ -79,5 +79,14 @@ describe('a staged plan against its goal (E4-11)', () => {
     const goal: McGoalVerdict = { target_lole_h: 3, target_source: 'stored', verdict: 'miss', confident: false,
       settle_draws: null, settle_reason: null, stages: [stages[0], { ...stages[1], verdict: 'miss' }], worst_stage: stages[1] }
     expect(mcGoalText(goal)).toBe('Goal missed in 2035: 4.38 h/yr. The goal is 3 h/yr in every period.')
+  })
+
+  it.each([
+    ['a period listed twice', [stages[0], stages[1], stages[1]]],
+    ['an interval the wrong way round', [stages[0], { ...stages[1], lole_ci_h_per_year: [5, 4] }]],
+    ['a word it does not know', [stages[0], { ...stages[1], verdict: 'certified' }]],
+    ['a negative bound', [stages[0], { ...stages[1], critical_pocket_bound_h_per_year: -1 }]],
+  ])('reads no period of a study with %s, as the server does', (_name, damaged) => {
+    expect(readStages(damaged, stages[1])).toBeNull()
   })
 })

@@ -1035,8 +1035,8 @@ def start_margin_loop(
                      if src is nearest_src), None)
 
             warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
-            if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
-                   for r in rows_out):
+            staged = any(len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in rows_out)
+            if staged:
                 warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MARGIN_MULTI_PERIOD_WARNING_V1
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
@@ -1061,6 +1061,7 @@ def start_margin_loop(
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
                                       base_restored=bool(base_restored)),
                 warning=warning,
+                judges_the_average=staged,
                 error=err,
                 finished_at=time.time(),
             )

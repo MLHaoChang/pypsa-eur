@@ -754,9 +754,8 @@ def start_coupling_loop(
             if iterations is None:
                 iterations = record["iterations"]
             warning = MC_WARNING_V1 + " " + LOOP_WARNING_V1
-            if any(
-                len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
-            ):
+            staged = any(len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations)
+            if staged:
                 warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MULTI_PERIOD_WARNING_V1
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
@@ -792,6 +791,7 @@ def start_coupling_loop(
                 )
                 + ram_floor_copy(status, record.get("ram")),
                 warning=warning,
+                judges_the_average=staged,
                 error=err,
                 finished_at=time.time(),
             )
