@@ -138,3 +138,16 @@ def test_a_plant_of_unlimited_size_leaves_its_carrier_without_a_figure(plant, em
     out = compute_carrier_kpis(n, result_df=lambda net, t, a, *_: getattr(net, t)[a])
     (wind,) = [r for r in out["rows"] if r["carrier"] == "wind"]
     assert (wind["curtailment_mwh"], wind["curtailment_pct"]) == (None, None)
+
+
+def test_the_causes_route_answers_for_a_plant_of_unlimited_size(
+    client, install_network
+):
+    n = _solved(1.0)
+    n.generators.loc["w2", ["p_nom", "p_nom_opt"]] = float("inf")
+    install_network(n)
+    answer = client.get("/api/results/curtailment/by_cause")
+    assert answer.status_code == 200, answer.text
+    plants = answer.json()["plants"]
+    assert plants["w2"] == {"total_mwh": None, "available_mwh": None}
+    assert plants["w1"]["total_mwh"] is not None

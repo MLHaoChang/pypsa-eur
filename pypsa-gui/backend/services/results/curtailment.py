@@ -172,7 +172,8 @@ def curtailment_by_cause(n, commercial):
     period. The price is the one the dispatch was solved with: the solve's commercial
     record (`ic_poc_links`) must match the current config, else nothing is split.
     Without an export Link, an export price or that record, the totals are given and
-    `status` is `not_established` with the reason. None before a solve (204).
+    `status` is `not_established` with the reason. None before a solve (204). A sum over a
+    plant of unlimited size is None.
     """
     import numpy as np
     import pandas as pd
@@ -185,9 +186,15 @@ def curtailment_by_cause(n, commercial):
         return None
     w = snapshot_weights(n, "generators", frame.index).to_numpy(dtype=float)
     p = n.generators_t.p.reindex(columns=frame.columns).fillna(0.0)
+
+    def mwh_sum(mwh) -> float | None:
+        # A plant of unlimited size has no figure, and JSON has no infinity.
+        total = float(mwh.sum())
+        return total if np.isfinite(total) else None
+
     plants = {
-        str(g): {"total_mwh": float((frame[g].to_numpy() * w).sum()),
-                 "available_mwh": float(((p[g] + frame[g]).to_numpy() * w).sum())}
+        str(g): {"total_mwh": mwh_sum(frame[g].to_numpy() * w),
+                 "available_mwh": mwh_sum((p[g] + frame[g]).to_numpy() * w)}
         for g in frame.columns}
 
     def not_established(reason: str) -> dict:
@@ -234,10 +241,10 @@ def curtailment_by_cause(n, commercial):
     for g in frame.columns:
         mwh = frame[g].to_numpy() * w
         row = plants[str(g)]
-        row["by_cause_mwh"] = {c: float(mwh[masks[c]].sum()) for c in CURTAILMENT_CAUSES}
+        row["by_cause_mwh"] = {c: mwh_sum(mwh[masks[c]]) for c in CURTAILMENT_CAUSES}
         if periods is not None:
             row["by_period"] = {
-                str(per): {c: float(mwh[masks[c] & (periods == per)].sum())
+                str(per): {c: mwh_sum(mwh[masks[c] & (periods == per)])
                            for c in CURTAILMENT_CAUSES}
                 for per in pd.unique(periods)}
     return {"status": "ok", "export_link": str(link), "export_capacity_mw": cap,
