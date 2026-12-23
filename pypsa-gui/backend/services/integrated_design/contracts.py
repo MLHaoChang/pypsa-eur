@@ -874,7 +874,8 @@ class AssumedRange:
     """The machines behind a figure whose failure data are a range, from an assumed good to an assumed bad case.
     ``cause`` (``RANGE_CAUSES``): why that leaves the figure undecided, None when both cases agree. ``deciding``: the
     machines it names, in groups of exactly alike ones. For ``ONE_ALONE`` that is every one that changes the answer
-    alone, not only the one with the largest effect."""
+    alone, not only the one with the largest effect. The value of the figure is that of the bad case; with
+    ``NO_BAD_CASE`` the machines it names stand at their good one, so it may be too good."""
 
     machines: tuple[Machine, ...]
     cause: str | None = None
@@ -2360,10 +2361,21 @@ def _worst_value(row: Evaluated, target: Target) -> float:
     return max(sign * i.value for i in found)
 
 
-def _held(row: Evaluated, targets: Iterable[Target]) -> frozenset[str]:
-    """What the figures for ``targets`` are held back by."""
+def _held(row: Evaluated, targets: Iterable[Target]) -> frozenset[str | Machine]:
+    """What the figures for ``targets`` are held back by, and the machines without a published bad case: such a
+    figure shows the good case only."""
     found = [i for i in row.indices if any(i.answers(t) for t in targets)]
-    return frozenset(x.id for i in found for x in i.held_back)
+    good_only = [
+        i.assumed_range
+        for i in found
+        if i.assumed_range is not None and i.assumed_range.cause == NO_BAD_CASE
+    ]
+    return frozenset(
+        (
+            *(x.id for i in found for x in i.held_back),
+            *(m for a in good_only for group in a.deciding for m in group),
+        )
+    )
 
 
 def _closer(row: Evaluated, than: Evaluated, goal: Goal) -> bool:

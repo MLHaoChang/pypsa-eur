@@ -3460,3 +3460,40 @@ def test_an_assumed_range_names_only_units_that_the_set_has():
     assert C.Result.from_dict(json.loads(json.dumps(kept.to_dict()))) == kept
     with refused("a unit on offer that the set does not have"):
         of(absent)
+
+
+def _good_case_only(units, machine=GAS):
+    """3.0, but only in the good case: no bad one is published for ``machine``."""
+    only = C.AssumedRange((machine,), C.NO_BAD_CASE, ((machine,),))
+    return row(units, index(3.0, 2.0, 4.0, assumed_range=only))
+
+
+def test_a_figure_without_a_bad_case_drops_no_other_from_the_curve():
+    cheap, dear = SETS[1], SETS[2]
+    honest = row(dear, index(4.0, 3.5, 4.5))
+    assert C.curve_of([row(cheap, index(3.0, 2.0, 4.0)), honest], LOLE3) == (0,)
+    assert C.curve_of([_good_case_only(cheap), honest], LOLE3) == (0, 1)
+    # Two that lack it for the same machine are compared; for different machines not.
+    for machine, places in ((GAS, (0,)), (OIL, (0, 1))):
+        pair = [_good_case_only(cheap), _good_case_only(dear, machine)]
+        assert C.curve_of(pair, LOLE3) == places
+
+
+def test_a_figure_without_a_bad_case_is_not_closer_than_one_that_has_it():
+    goal = C.Goal(C.CAPEX, (R(LOLE3, limit=1.0),))
+    honest = row(SETS[2], index(4.0, 3.5, 4.5), goal=goal)
+    assert C._closer(row(SETS[1], index(3.0, 2.0, 4.0)), honest, goal)
+    assert not C._closer(_good_case_only(SETS[1]), honest, goal)
+    # The other way round it can be: an honest figure below a good case is better.
+    assert C._closer(row(SETS[1], index(2.0, 1.5, 2.5)), _good_case_only(SETS[2]), goal)
+
+
+def test_the_other_causes_leave_the_sets_comparable():
+    """Their figure is the bad case, so it is not too good."""
+    honest = row(SETS[2], index(4.0, 3.5, 4.5))
+    for cause in C.RANGE_CAUSES:
+        if cause != C.NO_BAD_CASE:
+            named = ((GAS,),) if cause == C.ONE_ALONE else ()
+            of = C.AssumedRange((GAS,), cause, named)
+            sets = [row(SETS[1], index(3.0, 2.0, 4.0, assumed_range=of)), honest]
+            assert C.curve_of(sets, LOLE3) == (0,)
