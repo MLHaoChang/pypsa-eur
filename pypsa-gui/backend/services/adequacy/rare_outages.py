@@ -21,6 +21,7 @@ enough can still have been out too rarely in the few hours that need it. This mo
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 import sys
 from types import SimpleNamespace
@@ -51,7 +52,8 @@ MIN_DRAWN = 10.0
 #: Extra simulations for one result: each costs as much as the one it corrects, on every plan a loop tries.
 MAX_EXTRA_RUNS = 8
 
-#: Feeders of one pocket whose joint outage is worked out exactly; its table has 2^n entries.
+#: Feeders of one pocket whose joint outage is worked out exactly; its table has 2^n entries. ``_feeder_cuts`` looks at
+#: as many combinations; with more Links it lists each of them alone.
 MAX_JOINT_FEEDERS = 10
 
 #: The same for every combination of them at once: 2^n rows of 2^n entries.
@@ -114,10 +116,81 @@ def _serves(unit, start: int, end: int) -> bool:
     return float(unit.capacity_mw) > 0.0
 
 
+def _feeder_cuts(p, inputs):
+    """``(Links, MW per hour that no longer pass)``: the smallest sets of pocket ``p``'s Links whose joint outage can
+    cost the hub something. While the others carry all that the pocket can send, and all that its load and its charging
+    stores can take, the hub is no worse off, so a feeder beside one as large counts only together with that one."""
+    links = [str(name) for name, _q, _mttr in (*p.feeders, *p.outlets)]
+    at = {u.name: u for u in inputs.units} | {s.name: s for s in inputs.storage}
+    H = len(p.load)  # noqa: N806
+
+    def power(names, held=lambda x: np.inf):
+        """Together, each at most what a full or an empty store has for the step."""
+        total = np.zeros(H)
+        for x in (at[name] for name in names):
+            most = x.p_nom_mw if hasattr(x, "p_nom_mw") else x.capacity_mw
+            most = most if x.capacity_series is None else x.capacity_series
+            total += np.minimum(most, held(x))
+        return total
+
+    def rows(sizes, n):
+        """No sizes: nothing limits these Links."""
+        full = np.zeros((len(links), H))
+        full[:n] = np.stack(sizes) if sizes else np.inf
+        return full
+
+    step_h = 1.0 if inputs.step_h is None else np.asarray(inputs.step_h, dtype=float)
+    gives = power(p.stores, lambda s: s.e_nom_mwh * s.eff_dispatch / step_h)
+    takes = power(p.stores, lambda s: s.e_nom_mwh / s.eff_store / step_h)
+    out = gives + power(p.units) + (0.0 if p.extra is None else p.extra)
+    into = p.load + takes if p.stores else np.zeros(H)
+    ways = [
+        (rows(p.back_mw, len(links)), out),
+        (rows(p.feeder_mw, len(p.feeders)), into),
+    ]
+    # Links with unlike losses do not stand in for each other.
+    unlike = any(
+        len({np.asarray(e, dtype=float).tobytes() for e in eff}) > 1
+        for eff in (p.back_eff, p.in_eff)
+    )
+    fail = [j for j, x in enumerate((*p.feeders, *p.outlets)) if float(x[1]) > 0.0]
+    alone = unlike or len(fail) > MAX_JOINT_FEEDERS
+    found = []
+    for size in range(1, 2 if alone else len(fail) + 1):
+        smaller = list(found)
+        for some in itertools.combinations(fail, size):
+            rest = [j for j in range(len(links)) if j not in some]
+            lost = np.zeros(H)
+            for mw, most in ways:
+                left = 0.0 if alone else mw[rest].sum(axis=0)
+                lost = np.maximum(lost, np.minimum(most, mw.sum(axis=0)) - left)
+            for less, already in smaller:
+                if set(less) < set(some):
+                    lost = np.where(already > 0.0, 0.0, lost)
+            lost = np.where(lost > 1e-6, lost, 0.0)
+            if lost.any():
+                found.append((some, lost))
+    return found
+
+
+def _together(links) -> SimpleNamespace:
+    """The chain of the joint outage of independent ``links`` ``(name, q, mttr_hours)``: over when the first is back."""
+    if len(links) == 1:
+        [(name, q, mttr)] = links
+        return SimpleNamespace(name=str(name), q=float(q), mttr_hours=float(mttr))
+    back = 1.0 - math.prod(1.0 - 1.0 / max(1.0, float(m)) for _n, _q, m in links)
+    return SimpleNamespace(
+        name=" and ".join(str(name) for name, _q, _m in links),
+        q=math.prod(float(q) for _n, q, _m in links),
+        mttr_hours=1.0 / back,
+    )
+
+
 def _chains(inputs, areas):
     """``(name, kind, chain, place, members)`` of everything the run draws. A pocket's feeders have a closed form for
     the pocket's own load (``critical_feeders.bound_undrawn``). That says nothing of the hub, which loses what the
-    pocket's units and stores send it: a Link that can bring the hub something is listed here as well (E4-36)."""
+    pocket's units and stores send it, or later what they had to give while the pocket was cut off: the Links whose
+    outage can cost it that are listed here as well (``_feeder_cuts``, E4-37)."""
     for i, u in enumerate(inputs.units):
         yield u.name, "unit", u, ("units", i), [u]
     for i, ev in enumerate(inputs.common_cause):
@@ -131,13 +204,12 @@ def _chains(inputs, areas):
     for k, p in enumerate(inputs.pockets):
         if not (p.units or p.stores or p.extra is not None):
             continue
-        for j, (name, q, mttr) in enumerate((*p.feeders, *p.outlets)):
-            chain = SimpleNamespace(name=str(name), q=float(q), mttr_hours=float(mttr))
-            # Without ``back_mw`` nothing limits what the pocket sends.
-            sent = SimpleNamespace(
-                capacity_series=p.back_mw[j] if p.back_mw else None, capacity_mw=np.inf
-            )
-            yield chain.name, "feeder", chain, ("pockets", k, chain.name), [sent]
+        links = (*p.feeders, *p.outlets)
+        for some, lost in _feeder_cuts(p, inputs):
+            chain = _together([links[j] for j in some])
+            certain = (tuple(links[j][0] for j in some), chain.q, chain.mttr_hours)
+            behind = SimpleNamespace(capacity_series=lost)
+            yield chain.name, "feeder", chain, ("pockets", k, certain), [behind]
     for k, a in enumerate(areas):
         if a.grid is not None:
             for j, u in enumerate(a.grid.units):

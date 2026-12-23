@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from services.adequacy import critical_feeders as cf
-from services.adequacy import mc
+from services.adequacy import mc, rare_outages
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
 from tests.test_adequacy_feeder_sizes import _second
@@ -27,6 +27,8 @@ from tests.test_energy_hub_critical_feeder import (
 )
 
 NIGHT = np.array([i % 24 < 8 for i in range(168)])
+
+H = 48
 
 
 def _shop(*, at="side", hub_night=60.0, eff=1.0, link=1.0, rate=1e-9):
@@ -200,18 +202,152 @@ def test_other_names_and_another_order_give_the_same_figures(site):
         assert again["lole_ci"] == pytest.approx(first["lole_ci"], rel=1e-6)
 
 
-def test_a_link_that_brings_the_hub_nothing_adds_no_line():
-    # The same battery and load, but nothing can come back over the Link.
-    n = _shop(rate=1e-4)
-    n.links.at["side_link", "p_min_pu"] = 0.0
-    _, payload, _ = _held(n)
-    names = [x["name"] for x in payload.get("rare_outages") or []]
-    assert "side_link" not in names
+@pytest.mark.parametrize(
+    "kw, listed",
+    [
+        # One way in: its unit carries the bus's own load only, hour by hour.
+        ({"units": ("own",)}, False),
+        ({"units": ("own",), "back": 5.0}, True),
+        # A store has given what the hub would have had to give.
+        ({"stores": ("b",)}, True),
+        ({}, False),
+        ({"back": 5.0}, False),  # nothing there to send
+    ],
+)
+def test_which_feeders_can_cost_the_hub_something(kw, listed):
+    kw = dict(kw)
+    back = np.full(H, kw.pop("back", 0.0))
+    pocket = PocketSpec(
+        name="p",
+        feeders=(("f", 1e-6, 48.0),),
+        load=np.full(H, 5.0),
+        feeder_mw=(np.full(H, 20.0),),
+        back_mw=(back,),
+        **kw,
+    )
+    inputs = MCInputs(
+        units=(CoptUnit(name="own", capacity_mw=8.0, q=0.0, mttr_hours=8.0),),
+        residual=np.full(H, 5.0),
+        weights=np.ones(H),
+        periods=(("ALL", 0, H),),
+        storage=(_bat("b"),),
+        pockets=(pocket,),
+    )
+    names = [x.name for x in rare_outages.rare_outages(inputs, 500)]
+    assert names == (["f"] if listed else [])
+
+
+def _two_links(feeder_mw, back_mw, **kw):
+    pocket = PocketSpec(
+        name="p",
+        feeders=(("f", 1e-3, 48.0), ("g", 2e-3, 24.0)),
+        load=np.full(H, 5.0),
+        stores=("b",),  # 5 MW
+        feeder_mw=tuple(np.full(H, x) for x in feeder_mw),
+        back_mw=tuple(np.full(H, x) for x in back_mw),
+        **kw,
+    )
+    return MCInputs(
+        units=(),
+        residual=np.full(H, 5.0),
+        weights=np.ones(H),
+        periods=(("ALL", 0, H),),
+        storage=(_bat("b"),),
+        pockets=(pocket,),
+    )
+
+
+@pytest.mark.parametrize(
+    "into, back, kw, names",
+    [
+        # Load and charging take 10 MW, the store can send 5 MW.
+        ((10.0, 10.0), (0.0, 0.0), {}, ["f and g"]),
+        ((10.0, 9.0), (0.0, 0.0), {}, ["f"]),
+        ((9.0, 9.0), (0.0, 0.0), {}, ["f", "g"]),
+        ((10.0, 10.0), (5.0, 5.0), {}, ["f and g"]),
+        ((10.0, 10.0), (5.0, 0.0), {}, ["f"]),
+        ((10.0, 10.0), (3.0, 0.0), {}, ["f"]),
+        # Unlike losses: the other one is no full stand-in.
+        (
+            (10.0, 10.0),
+            (5.0, 5.0),
+            {"back_eff": (np.full(H, 0.9), np.ones(H))},
+            ["f", "g"],
+        ),
+    ],
+)
+def test_a_feeder_beside_one_as_large_counts_only_with_it(into, back, kw, names):
+    inputs = _two_links(into, back, **kw)
+    lines = rare_outages._chains(inputs, ())
+    assert [line[0] for line in lines] == names
+
+
+@pytest.mark.parametrize("step, names", [(1.0, ["f and g"]), (0.25, ["f", "g"])])
+def test_a_small_store_takes_no_more_than_it_holds(step, names):
+    # 5 MW and 1 MWh beside a load of 5 MW, on two feeders of 6 MW.
+    inputs = _two_links((6.0, 6.0), (0.0, 0.0))
+    inputs = replace(inputs, storage=(_bat("b", 5.0, 1.0),), step_h=np.full(H, step))
+    lines = rare_outages._chains(inputs, ())
+    assert [line[0] for line in lines] == names
+
+
+def test_an_outage_of_both_feeders_is_in_every_draw_and_as_likely_as_it_is():
+    inputs = _two_links((10.0, 10.0), (0.0, 0.0))
+    [(_, _, chain, place, _)] = rare_outages._chains(inputs, ())
+    assert chain.q == pytest.approx(2e-6)
+    assert 1 / chain.mttr_hours == pytest.approx(1 - (1 - 1 / 48) * (1 - 1 / 24))
+    marked, _ = rare_outages._with_certain(inputs, (), place)
+    blocks = [("ALL", 0, H)]
+    paths, plain = {}, {}
+    [cut] = mc._pocket_cuts(marked.pockets, H, 2000, 1, blocks, paths=paths)
+    mc._pocket_cuts(inputs.pockets, H, 2000, 1, blocks, paths=plain)
+    assert cut.any(axis=0).all()
+    # The feeders' own draws stay what they were.
+    for now, before in zip(paths["p"], plain["p"]):
+        assert np.array_equal(now | cut, before | cut)
+    # The chance x the hours is the joint outage's own share of the year.
+    chance = rare_outages.touch_probability(chain.q, chain.mttr_hours, H)
+    assert chance * cut.sum(axis=0).mean() == pytest.approx(2e-6 * H, rel=0.1)
+
+
+def test_a_store_drained_behind_its_feeder_is_missing_in_the_hub_later():
+    # The hub lacks 1 MW for 480 h, which 500 MWh behind a one-way feeder just
+    # spare it. An outage of the feeder (48 h) weeks before takes 240 MWh.
+    hours = 1200
+    hub = np.full(hours, 10.0)
+    hub[700:1180] = 11.0
+    pocket = PocketSpec(
+        name="crit",
+        feeders=(("f", 1e-5, 48.0),),
+        load=np.full(hours, 5.0),
+        stores=("b",),
+        feeder_mw=(np.full(hours, 20.0),),
+        back_mw=(np.zeros(hours),),
+    )
+    inputs = MCInputs(
+        units=(CoptUnit(name="a", capacity_mw=15.0, q=0.0, mttr_hours=8.0),),
+        residual=hub + 5.0,
+        weights=np.ones(hours),
+        periods=(("ALL", 0, hours),),
+        storage=(_bat("b", 5.0, 500.0),),
+        pockets=(pocket,),
+    )
+
+    def run(x, _areas, draws):
+        return mc.mc_adequacy(x, draws=draws, max_draws=draws, seed=5)
+
+    base = run(inputs, (), 300)
+    assert base["lole_hours"] == 0.0
+    res = rare_outages.with_rare_outages(base, inputs, run)
+    [(*_, place, _)] = [x for x in rare_outages._chains(inputs, ()) if x[0] == "f"]
+    marked, _ = rare_outages._with_certain(inputs, (), place)
+    chance = rare_outages.touch_probability(1e-5, 48.0, hours)
+    truth = chance * mc.simulate(marked, draws=1000, seed=6)[0].mean()
+    assert truth > 0.03  # the feeder itself is out 0.012 h
+    assert truth < res["lole_ci"][1] < 1.4 * truth
 
 
 # ── the simulation itself ───────────────────────────────────────────────────
-
-H = 48
 
 
 def _part(name, *, link=1.0, eff=1.0, load=0.0, stores=(), extra=None):

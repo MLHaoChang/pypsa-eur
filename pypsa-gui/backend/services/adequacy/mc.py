@@ -233,8 +233,8 @@ class PocketSpec:
     back_eff: tuple = ()
     in_eff: tuple = ()
     extra: np.ndarray | None = None
-    #: Names of ``feeders`` and ``outlets`` out in every draw at some time
-    #: (``with_certain_outage``), for ``rare_outages``.
+    #: Chains ``(names of feeders and outlets, q, mttr_hours)``: in every draw
+    #: these Links are out together at some time, for ``rare_outages``.
     certain: tuple = ()
 
     def __post_init__(self):
@@ -364,19 +364,30 @@ def _pocket_cuts(pockets, H, draws, seed, blocks,  # noqa: N803
             entropy=base.entropy,
             spawn_key=(*base.spawn_key, _POCKET_STREAM_KEY,
                        zlib.crc32(str(p.name).encode())))
-        streams = iter(root.spawn(len(p.feeders) + len(p.outlets)))
+        streams = iter(root.spawn(
+            len(p.feeders) + len(p.outlets) + len(p.certain)))
         cut = np.ones((H, draws), dtype=bool)
-        for i, (name, q, mttr) in enumerate((*p.feeders, *p.outlets)):
-            stream = np.random.default_rng(next(streams))
+        links = list(zip((*p.feeders, *p.outlets), streams))
+        certain = []
+        for (together, q, mttr), stream in zip(p.certain, streams):
+            chain = with_certain_outage(SimpleNamespace(
+                name=" and ".join(together), q=float(q), mttr_hours=float(mttr)))
+            event = np.empty((H, draws), dtype=bool)
+            _unit_chain(np.random.default_rng(stream), chain, H, draws, blocks,
+                        event, step_h, **_with(run_up))
+            certain.append((together, event))
+        for i, ((name, q, mttr), stream) in enumerate(links):
+            stream = np.random.default_rng(stream)
             if float(q) <= 0.0:
                 up[:] = True
             else:
                 chain = SimpleNamespace(name=str(name), q=float(q),
                                         mttr_hours=float(mttr))
-                if name in getattr(p, "certain", ()):
-                    chain = with_certain_outage(chain)
                 _unit_chain(stream, chain, H, draws, blocks, up, step_h,
                             **_with(run_up))
+            for together, event in certain:
+                if name in together:
+                    up &= event
             if i < len(p.feeders):
                 cut &= ~up
             if paths is not None:
