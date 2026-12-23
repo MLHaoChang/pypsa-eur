@@ -625,11 +625,11 @@ def test_a_run_carries_a_dc_capacity_table_for_every_bus_and_kind(ran):
 
 def test_computing_ac_capacity_answers_every_selected_hour_and_is_kept(ran, monkeypatch):
     # In every selected hour of this study some outage has no load flow solution within the generators'
-    # reactive power limits. Without these two, hour 19 has a solution for all of them.
+    # reactive power limits. Without these three, hour 19 has a solution for all of them.
     from gridspine.drivers import capacity as driver
     for part in ("branch_contingencies", "unit_contingencies"):
         monkeypatch.setattr(driver, part, lambda x, every=getattr(driver, part): every(x).loc[
-            lambda d: ~d["contingency_id"].isin(["G_BUS_39", "BUS_21-BUS_22-1"])])
+            lambda d: ~d["contingency_id"].isin(["G_BUS_39", "BUS_21-BUS_22-1", "G_BUS_30"])])
     _db, row = ran
     got = gs.compute_capacity(row, "BUS_16", "load")
     hours = gs.get_capacity(row)["hours"]
@@ -653,7 +653,8 @@ def test_ac_capacity_is_not_judged_where_an_outage_has_no_solution(ran):
     assert all(r["capacity_mw"] is None for r in got.values())
     assert "with every generator within its reactive power limits in this hour" in got[3]["not_evaluated"]
     assert got[3]["not_evaluated"].endswith("the generators' reactive power limits, or choose another hour")
-    assert "no solution in 2 of 60 outages, even before anything connects (G_BUS_39, BUS_21-BUS_22-1)" in got[19]["not_evaluated"]
+    assert "no solution in 3 of 60 outages, even before anything connects (G_BUS_39, BUS_21-BUS_22-1, G_BUS_30)" in got[19]["not_evaluated"]
+    assert "up to 77 % with G_BUS_39 out" in got[19]["not_evaluated"]
 
 
 def test_capacity_is_404_before_a_run_and_its_reason_is_given(study, user_and_db):

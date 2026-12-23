@@ -57,6 +57,7 @@ from gridspine.static.contingency import (
     limited_outcomes,
     solved_loading_pct,
 )
+from gridspine.static.contingency_set import take_out
 from gridspine.static.loadflow import branch_keys
 from gridspine.static.lodf import RESONANCE_MARGIN, dc_base
 
@@ -74,7 +75,9 @@ CAPACITY_LEDGER = (
     "under every N-1 outage, on the N-1 screen's criteria (100 % loading, "
     "0.9-1.1 pu); with an outage that has no load flow solution before anything "
     "connects the capacity is not judged, and an outage that cuts the grid in two "
-    "is named, not compared",
+    "is named, not compared; the share of an hour that the grid holds in an "
+    "outage is the largest whole percent of all load and generation, scaled "
+    "together at the stated voltages, that solves",
     "connection capacity balancing: added MW are supplied (load) or displaced "
     "(generation) by the committed synchronous units pro-rata to their headroom; "
     "the slack takes what they cannot (owner's decision, 2026-09-29)",
@@ -225,25 +228,85 @@ def _breaches(base: _State, trial: _State, crit, branch_ids, bus_names):
 
 
 NO_SOLUTION = "found no solution"
+#: How many outages a sentence names before it counts the rest.
+NAMED = 3
 
 
 def _named(ids: list) -> str:
-    """The first three of ``ids``, and how many more."""
-    return ", ".join(ids[:3]) + (f" and {len(ids) - 3} more" if len(ids) > 3 else "")
+    """The first ``NAMED`` of ``ids``, and how many more."""
+    return ", ".join(ids[:NAMED]) + (f" and {len(ids) - NAMED} more" if len(ids) > NAMED else "")
 
 
-def _left_out(base: _State, before: str) -> tuple:
+def grid_holds(net, outage):
+    """``(share, vm_pu, bus)``: the largest share in percent of the load and
+    generation ``net`` carries that solves with ``outage`` (a row of a
+    contingency set) taken out and every machine within its reactive power
+    limits, and the lowest voltage there; None when none does. ``net`` is left as it is."""
+    work = copy.deepcopy(net)
+    unit = outage.element_ids[0]
+    if outage.kind == "unit":
+        for table in (work.gen, work.sgen):
+            table.loc[table["name"] == unit, "in_service"] = False
+    else:
+        keys = branch_keys(work)
+        row = keys.iloc[_branch_ids(work).index(unit)]
+        take_out(work, row["element_type"], row["element_index"])
+    full = [(work[t], c, work[t][c].astype(float).copy())
+            for t, cols in (("load", ("p_mw", "q_mvar")), ("sgen", ("p_mw", "q_mvar")), ("gen", ("p_mw",))) for c in cols]
+
+    def lowest(percent):
+        """The bus of the lowest voltage at ``percent``, None without a solution."""
+        for table, column, value in full:
+            table[column] = value * percent / 100.0
+        if QL.solve(work) is None:
+            return None
+        low = work.res_bus["vm_pu"].idxmin()
+        return percent, float(work.res_bus.at[low, "vm_pu"]), str(work.bus.at[low, "name"])
+
+    # from the top: with little load a machine's lowest reactive power can be too much again
+    best, tried = None, 101
+    for percent in (100, 95, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5, 1):
+        best = lowest(percent)
+        if best:
+            break
+        tried = percent
+    while best and tried - best[0] > 1:
+        half = (best[0] + tried) // 2
+        at_half = lowest(half)
+        if at_half:
+            best = at_half
+        else:
+            tried = half
+    return best
+
+
+def _left_out(net, cset, base: _State, before: str) -> tuple:
     """``(unsolved, cut)``: what ``_breaches`` cannot compare, each a phrase or
     None. ``unsolved`` names the outages without a load flow solution before
-    anything connects (``before``, the caller's words for that) and what to do,
-    so a result that rests on them is not judged; ``cut``
-    those that cut the grid in two, which is topology."""
+    anything connects (``before``, the caller's words for that), how far the
+    grid ``net`` holds the named ones and what to do, so a result that rests on
+    them is not judged; ``cut`` those that cut the grid in two, which is
+    topology."""
     none = [cid for cid, (conv, isl, _ld, _vm) in base.n1.items() if not conv and not isl]
     cut = [cid for cid, (_conv, isl, _ld, _vm) in base.n1.items() if isl]
+    unsolved = None
+    if none:
+        rows = {r.contingency_id: r for r in cset.itertuples(index=False)}
+        holds = {cid: grid_holds(net, rows[cid]) for cid in none[:NAMED]}
+        far = [f"up to {h[0]} % with {cid} out (lowest voltage then {h[1]:.2f} pu, at {h[2]})"
+               for cid, h in holds.items() if h and h[0] < 100]
+        near = [f"with {cid} out (lowest voltage {h[1]:.2f} pu at {h[2]})" for cid, h in holds.items() if h and h[0] == 100]
+        never = [cid for cid, h in holds.items() if not h]
+        unsolved = ". ".join(x for x in (
+            f"the load flow {NO_SOLUTION} in {len(none)} of {len(base.n1)} outages, even {before} ({_named(none)})",
+            far and f"The grid itself does not hold this hour's full load and generation there: {', '.join(far)}",
+            near and f"At full load and generation a solution was found only from another starting point: {', '.join(near)}. "
+                     f"Treat {'this outage' if len(near) == 1 else 'these outages'} as close to the grid's limit",
+            never and f"No solution was found at a lower load either: {', '.join(never)}",
+            f"Check the grid's data and the generators' reactive power limits for {'this outage' if len(none) == 1 else 'these outages'}, or choose another hour",
+        ) if x)
     return (
-        f"the load flow {NO_SOLUTION} in {len(none)} of {len(base.n1)} outages, even {before} "
-        f"({_named(none)}). The grid itself has no solution there: check its data and the generators' reactive power limits for "
-        f"{'this outage' if len(none) == 1 else 'these outages'}, or choose another hour" if none else None,
+        unsolved,
         f"Not compared, since {'it cuts' if len(cut) == 1 else 'they cut'} the grid in two: {_named(cut)}"
         if cut else None,
     )
@@ -273,7 +336,7 @@ def capacity_ac(net, bus, kind, contingencies, criteria=DEFAULT_CRITERIA, start_
         unsolved, cut = (f"the load flow {QL.NO_SOLUTION} in this hour, even before anything connects. Check the grid's "
                          "data and the generators' reactive power limits, or choose another hour"), None
     else:
-        unsolved, cut = _left_out(base, "before anything connects")
+        unsolved, cut = _left_out(net, cset, base, "before anything connects")
     if unsolved:
         return {"capacity_mw": math.nan, "binding_kind": "not_judged", "binding_element": None,
                 "binding_contingency": None, "binding_preexisting": False, "evaluations": 0,

@@ -32,7 +32,8 @@ RECORD_VERSION = 1
 #: The rule the outage screens, the connection check and the capacity search judge by. A run records it, and
 #: one made under another rule reads out of date: raise it when a stored verdict could change.
 #: 2: loading at the larger of both ends, and an outage without a load flow solution is not judged.
-#: 4: every generator within its reactive power limits (``static/q_limits``); 3 is taken by another change.
+#: 3: such an outage says how far the grid itself holds it.
+#: 4: every generator and the slack within their reactive power limits (``static/q_limits``).
 JUDGING_RULES = 4
 
 #: Config fields that are a file or directory the run reads (hashed by

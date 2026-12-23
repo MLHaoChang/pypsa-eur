@@ -503,8 +503,10 @@ class OutageCheck:
             self.other[k] = q_bus[self.at[k]] - _slack_q(w, n)
 
     def start(self, fixed, v=None, slack_v=None) -> np.ndarray:
-        """The voltages ``v`` (the base case's), each node not in ``fixed`` at its set voltage and the slack at
-        ``slack_v`` (its own)."""
+        """
+        The voltages ``v`` (the base case's), each node not in ``fixed`` at its set voltage and the slack at
+        ``slack_v`` (its own).
+        """
         v = (self.v if v is None else v).copy()
         for k, n in {**self.nodes, **self.slacks}.items():
             if k not in fixed:
