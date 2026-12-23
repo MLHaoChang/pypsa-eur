@@ -98,7 +98,7 @@ def build_copt_payload(
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.occurrence import RAM_NOTE, provenance_entry
     from services.adequacy.gas_line import capacity_table_note
-    gas = capacity_table_note(n)
+    gas = capacity_table_note(n, units)
     _copt_nyears = horizon_years(n)
     _copt_basis = resolve_time_basis(_copt_nyears)
     return {

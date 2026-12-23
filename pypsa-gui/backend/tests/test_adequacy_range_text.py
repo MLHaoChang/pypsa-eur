@@ -347,30 +347,17 @@ def _site() -> pypsa.Network:
     return n
 
 
-def test_a_result_with_gas_engines_says_the_gas_line_is_not_counted():
-    n = _site()
-    gas, _load = T.not_counted(n, buses={"hub"})
-    assert gas == (
-        "A failure of the gas supply line is not counted. It would stop “engine_1”, so the real shortfall can be higher."
-    )
-    n.add("Generator", "engine_2", bus="hub", carrier="gas", p_nom=5.0)
-    assert "“engine_1” and “engine_2” at once" in T.not_counted(n, buses={"hub"})[0]
-    # A common-cause group that lets the supply fail already counts it.
-    left = T.not_counted(n, buses={"hub"}, gas_counted=["engine_1"])[0]
-    assert "“engine_2”," in left and "engine_1" not in left
-
-
-def test_a_gas_engine_nobody_built_is_not_named():
-    n = _site()
-    n.generators.loc["engine_1", ["p_nom_extendable", "p_nom_opt"]] = (True, 0.0)
-    assert not any("gas" in x for x in T.not_counted(n, buses={"hub"}))
+def test_what_the_gas_supply_leaves_out_stands_first():
+    """The sentences themselves: test_adequacy_gas_line.py."""
+    assert T.not_counted(_site(), buses={"hub"}, gas=["The gas."])[0] == "The gas."
+    assert not any("gas" in x for x in T.not_counted(_site(), buses={"hub"}))
 
 
 def test_a_result_with_process_machines_says_which_demand_it_covers():
-    assert T.not_counted(_site(), buses={"hub"})[1] == (
+    assert T.not_counted(_site(), buses={"hub"}) == [
         "The hours without electricity cover only the site's fixed electricity demand, at most 3 MW. Lost production of "
         "“electrolyser” and “mill” is not counted."
-    )
+    ]
 
 
 def test_the_demand_it_names_is_the_one_the_simulation_serves():
@@ -382,20 +369,11 @@ def test_the_demand_it_names_is_the_one_the_simulation_serves():
     n.loads_t.p_set["services"] = [3.0, 2.0, 3.0, 2.0]
     n.add("Load", "spare hall", bus="hub", p_set=7.0, active=False)
     cfg = SimpleNamespace(multi_investment_periods=True, load_scalers={"2035": 2.5})
-    said = T.not_counted(n, buses={"hub"}, cfg=cfg)[1]
+    [said] = T.not_counted(n, buses={"hub"}, cfg=cfg)
     assert "at most 7.5 MW" in said  # 3 MW x 2.5
     n.links.loc["mill", "active"] = False
-    said = T.not_counted(n, buses={"hub"}, cfg=cfg)[1]
+    [said] = T.not_counted(n, buses={"hub"}, cfg=cfg)
     assert "Lost production of “electrolyser” is" in said
-    n.add(
-        *("Link", "gas unit"),
-        bus0="gas",
-        bus1="hub",
-        carrier="gas",
-        p_nom=5.0,
-        active=False,
-    )
-    assert "gas unit" not in T.not_counted(n, buses={"hub"}, cfg=cfg)[0]
 
 
 def test_the_failures_of_a_battery_are_said_to_count_on_average_only():

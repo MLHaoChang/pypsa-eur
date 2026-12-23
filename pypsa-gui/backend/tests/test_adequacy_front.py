@@ -29,7 +29,11 @@ from services.adequacy import front as fr
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig
 
+from tests.firm_gas import firm_gas
+
 HOURS_PER_YEAR = 8760.0
+#: Every site with machines on gas says it last.
+COLD = "Extreme cold and a gas shortage are not counted."
 
 
 def _hand(hours: int = 4) -> pypsa.Network:
@@ -66,7 +70,7 @@ def _hand(hours: int = 4) -> pypsa.Network:
         outage_rate_basis="EFORd",
         mttr_hours=10.0,
     )
-    return n
+    return firm_gas(n)
 
 
 def _three_bus(hours: int = 24) -> pypsa.Network:
@@ -119,7 +123,7 @@ def _three_bus(hours: int = 24) -> pypsa.Network:
         efficiency_dispatch=0.95,
         cyclic_state_of_charge=True,
     )
-    return n
+    return firm_gas(n)
 
 
 def _cfg(**kw):
@@ -306,7 +310,7 @@ def _two_periods() -> pypsa.Network:
         build_year=2030,
         lifetime=50,
     )
-    return n
+    return firm_gas(n)
 
 
 def test_annual_costs_and_co2_hold_on_a_multi_period_network():
@@ -1164,7 +1168,8 @@ def test_the_front_names_the_points_whose_range_leaves_an_outage_out(monkeypatch
     res = _run(_hand(), lever="ens_cap", levels=[100.0], co2_caps_t=[None, 219_000.0])
     assert (
         res["range_note"]
-        == "Rare outages are not in the simulated ranges of #2, so their upper ends can be too low."
+        == "Rare outages are not in the simulated ranges of #2, so their upper ends can be too low. "
+        + COLD
     )
 
 
@@ -1922,12 +1927,14 @@ def test_the_front_says_its_shortfall_is_that_of_the_bad_case():
         "Every design is shown for the bad case of the assumed failure data of “gas”, so the real shortfall can be "
         "lower."
     )
-    assert _run(n, lever="ens_cap", levels=[100.0])["range_note"].endswith(said)
+    assert _run(n, lever="ens_cap", levels=[100.0])["range_note"].endswith(
+        f"{said} {COLD}"
+    )
     n.generators[["failures_per_year_bad", "repair_hours_bad"]] = float("nan")
     note = _run(n, lever="ens_cap", levels=[100.0])["range_note"]
     assert note.endswith(
         "Every design is shown for the good case of the assumed failure data of “gas”, because there is no bad case. "
-        "The real shortfall can be higher."
+        f"The real shortfall can be higher. {COLD}"
     )
 
 
@@ -1943,7 +1950,7 @@ def test_the_front_names_supply_without_failure_data_that_only_one_design_builds
         "Every design counts “clean” as never failing, because it has no failure data. The real shortfall can be "
         "higher."
     )
-    assert res["range_note"].endswith(said)
+    assert res["range_note"].endswith(f"{said} {COLD}")
 
 
 def test_the_front_says_nothing_of_missing_data_where_none_is_missing():
@@ -1974,3 +1981,12 @@ def test_the_front_names_no_machine_of_the_grid_side(monkeypatch):
     assert err is None and rec["no_failure_data"] == ["Solar 1"]
     rec, _err = fr._mc_point(n, _cfg(), None, None, 40, 3)
     assert rec["no_failure_data"] == ["Solar 1", "Far plant"]
+
+
+def test_the_front_says_once_what_its_designs_leave_open_of_the_gas_supply():
+    n = _hand()
+    n.buses["gas_supply_can_be_cut"] = ""
+    res = _run(n, lever="ens_cap", levels=[100.0], co2_caps_t=[None, 219_000.0])
+    assert (
+        res["range_note"].count("not stated whether the supplier may cut the gas") == 1
+    )

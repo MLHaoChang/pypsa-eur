@@ -1223,7 +1223,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             snap.mc_pockets = cf.mc_pocket_specs(
                 network, scope.critical_feeders, snap.critical_pockets, inputs)
             from services.adequacy.gas_line import capacity_table_note
-            gas_note = capacity_table_note(network, (boundary or {}).get("hub_buses"))
+            gas_note = capacity_table_note(network, inputs.units, (boundary or {}).get("hub_buses"))
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error

@@ -243,6 +243,17 @@ def said(n):
     return G.notes(n, fleet(n))
 
 
+@pytest.mark.parametrize("how", ["not built", "switched off"])
+def test_an_engine_that_is_not_there_is_not_named(how):
+    n = site(1, q=float("nan"))
+    if how == "not built":
+        n.generators.loc["engine_1", ["p_nom_extendable", "p_nom_opt"]] = (True, 0.0)
+    else:
+        n.generators.loc["engine_1", "active"] = False
+    assert said(n) == []
+    assert G.capacity_table_note(n, fleet(n).units) is None
+
+
 def test_the_result_names_what_is_not_stated():
     lines = said(site())
     assert lines == [
@@ -446,7 +457,9 @@ def test_what_nobody_stated_of_the_gas_supply_is_listed_to_check():
 
 
 def test_the_capacity_table_says_that_it_leaves_the_line_out():
-    assert G.capacity_table_note(site(2)) == (
+    n = site(2)
+    assert G.capacity_table_note(n, fleet(n).units) == (
         "This table does not hold a failure of the gas supply line, which would stop “engine_1” and “engine_2” at once"
     )
-    assert G.capacity_table_note(site(1, carrier="diesel")) is None
+    n = site(1, carrier="diesel")
+    assert G.capacity_table_note(n, fleet(n).units) is None

@@ -346,11 +346,12 @@ def notes(n, inputs, grouped=(), *, buses=None) -> list[str]:
     return out
 
 
-def capacity_table_note(n, buses=None) -> str | None:
-    """What the capacity outage table says of the site's gas supply: it holds each machine on its own."""
+def capacity_table_note(n, fleet, buses=None) -> str | None:
+    """What the capacity outage table of the units ``fleet`` says of the gas supply: it holds each machine on its own."""
     from services.adequacy.rare_outages import quoted
 
-    names = [u.removeprefix("link:") for u in on_gas(n, buses)]
+    there = {str(u.name) for u in fleet if _gives(u)}
+    names = [u.removeprefix("link:") for u in on_gas(n, buses) if u in there]
     if not names:
         return None
     at_once = " at once" if len(names) > 1 else ""
