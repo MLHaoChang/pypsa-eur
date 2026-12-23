@@ -2325,6 +2325,7 @@ def _reactive_run(inp: _Inputs) -> dict | None:
     try:
         ce, run = _gc03_run(inp)
         from gridspine.drivers import campus_study as cs
+        from gridspine.static import campus_reactive as cr
         from gridspine.static.campus_compliance import own_exchange
     except ImportError as exc:  # pragma: no cover - build-shape branch
         raise _RunUnreadable(f"The campus study needs gridspine ({exc})") from exc
@@ -2334,7 +2335,7 @@ def _reactive_run(inp: _Inputs) -> dict | None:
         req = json.loads((run / cs.REQUIREMENT_JSON).read_text())
         limit, p_ref, pf = float(req["q_limit_mvar"]), float(req["p_ref_mw"]), req.get("pf")
         own = own_exchange(pd.read_csv(run / cs.REACTIVE_CSV), limit)
-        proposal = _reactive_proposal(cs, run, limit) if own.status == "fail" else ""
+        proposal = _reactive_proposal(cs, cr, run, limit) if own.status == "fail" else ""
         return {"limit": limit, "p_ref": p_ref, "pf": None if pf is None else float(pf), "own": own,
                 "generating_plant": bool(req.get("generating_plant")), "proposal": proposal}
     except Exception as exc:  # noqa: BLE001 - whatever is wrong with a stored run, the row says so and never passes
@@ -2358,17 +2359,16 @@ def _in_words(entries: list[dict]) -> str:
     return " and ".join(words)
 
 
-def _reactive_proposal(cs, run: pathlib.Path, limit: float) -> str:
+def _reactive_proposal(cs, cr, run: pathlib.Path, limit: float) -> str:
     """What the study proposes for the site, as the entry the campus file takes."""
     import pandas as pd
-    from gridspine.static.campus_reactive import compensation_bus, proposed_entries
 
     comp = pd.read_csv(run / cs.SIZING_COMP_CSV)
     campus = cs.load_run_campus(run)
     net = campus.net
     taken = {str(x) for t in ("trafo", "line", "load", "sgen", "gen", "shunt", "ext_grid", "impedance")
              for x in net[t]["name"]} | set(map(str, campus.units.index))
-    entries = proposed_entries(comp, limit, compensation_bus(campus), taken)
+    entries = cr.proposed_entries(comp, limit, cr.compensation_bus(campus), taken)
     spec = cs._run_campus_spec(run)["campus"]
     if not entries:                      # nothing is missing: a step of what is there jumps across the band
         return (f"The site's own compensation switches in steps too large for this limit. In the campus file on the "
