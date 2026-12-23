@@ -9,27 +9,28 @@ clearly below or above the goal:
 
 * It looks at fixed counts only (``lole_verdict.looks``), each time with a range so wide that all looks together are
   wrong at most 5 % of the time (``look_width``). ``lole_verdict.decided`` is the rule.
-* "Reached" also needs ``DECIDE_DRAWN`` expected outages, in every period, of everything that can fail: each unit, each shared failure,
-  and each set of parallel feeders of a load that must stay on. Few of them make the mean and its error too small
-  together.
+* "Reached" also needs ``DECIDE_DRAWN`` expected outages, in every period, of everything that can fail: each unit, each
+  shared failure, and each combination of parallel feeders that leaves a load short that must stay on. Few of them
+  make the mean and its error too small together.
 * What can't be drawn that often within ``MAX_LOOP_DRAWS`` goes on the upper end instead (``rare_outages``).
-* Undecided at the last look is ``not_confident``, with the draws it would still need.
-
-A study (``Study``) has two rules more:
-
-* "Reached" also needs ``short`` draws with a shortfall, or the last look. Where hardly any draw is short, the mean and
-  its error are both too small: on sites exactly at the goal, 7 to 25 % read "reached" without this, and at most 5 % with it.
+* "Reached" also needs ``FADED`` draws with a shortfall, or the last look. Where hardly any draw is short, the mean and
+  its error are both too small: on sites exactly at the goal, 7 to 25 % read "reached" without this, and at most 5 %
+  with it.
+* In a period with fewer such draws the upper end is not below what outages that rarely come together may cost
+  (``rare_outages.with_joint_line``, E4-39). The mean and this line may each be wrong on the upper side, at most 2.5 %
+  of the time, so a false "reached" stays below 5 % in all.
+* What the stores' level at the start can still change is on the upper end too (``run_up.Plan.left``, E4-35).
 * Feeders that are counted in closed form are part of every draw: a period of ``H`` hours in which they are out for
   ``P`` turns a draw's ``x`` hours into ``x (1 - P/H) + P``. They must not be drawn as well. ``P`` is no random
   number, so what is drawn is judged against the goal less ``P``.
+* Undecided at the last look is ``not_confident``, with the draws it would still need.
 
 Without a goal it draws until the mean's relative error is ``cov_target``, at the same looks.
-
-Not covered by a loop: other failures that matter only together, such as two transformers of the hub, each drawn often enough.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import time
 
@@ -37,6 +38,9 @@ import numpy as np
 
 from services.adequacy import lole_verdict as lv
 from services.adequacy import rare_outages as ro
+from services.adequacy.joint_outages import ERROR as JOINT_ERROR
+from services.adequacy.mc import SHORTFALL_TOL
+from services.adequacy.run_up import plan_of
 
 __all__ = ["LOOP_STREAM", "MAX_LOOP_DRAWS", "PlanDraws", "draw_plan", "loop_seed"]
 
@@ -56,23 +60,50 @@ def loop_seed(seed: int) -> np.random.SeedSequence:
     return np.random.SeedSequence(int(seed), spawn_key=(LOOP_STREAM,))
 
 
+def _short_without(p):
+    """``(feeders out, chance of just these in a step, MW short per step)`` of a load that must stay on, for each
+    combination that leaves it short; its own supply is not counted, so this is never too little."""
+    load = np.clip(np.asarray(p.load, dtype=float), 0.0, None)
+    names, qs = [str(f[0]) for f in p.feeders], [float(f[1]) for f in p.feeders]
+    if not p.feeder_mw:
+        yield tuple(names), math.prod(qs), load
+        return
+    for out in itertools.product((False, True), repeat=len(names)):
+        carried = sum((np.asarray(mw, dtype=float) for mw, x in zip(p.feeder_mw, out) if not x), np.zeros_like(load))
+        lost = np.clip(load - carried, 0.0, None)
+        lost = np.where(lost > SHORTFALL_TOL, lost, 0.0)
+        chance = math.prod(q if x else 1.0 - q for q, x in zip(qs, out))
+        if chance > 0.0 and lost.any():
+            yield tuple(n for n, x in zip(names, out) if x), chance, lost
+
+
 def _pocket_lines(inputs) -> list[ro.RareOutage]:
-    """Per set of parallel feeders, the hours and MWh that they cut off on average, as a line for the upper end."""
+    """Per combination of parallel feeders out that leaves a load short that must stay on, the hours and MWh it costs
+    on average, as a line for the upper end."""
     weights, out = np.asarray(inputs.weights, dtype=float), []
-    for p in inputs.pockets:
-        load = np.asarray(p.load, dtype=float)
-        all_out = math.prod(float(q) for _n, q, _m in p.feeders)
-        chance, hours, mwh = [], [], []
+    for k, p in enumerate(inputs.pockets):
+        states = list(_short_without(p))
+        if not states:
+            continue
+        shorts = np.array([lost > 0.0 for _out, _q, lost in states])
+        per_period = []
         for _label, start, end in inputs.periods:
             step_h = None if inputs.step_h is None else inputs.step_h[start:end]
-            on, w = load[start:end], weights[start:end]
-            chance.append(ro.joint_chance(p.feeders, on, step_h))
-            hours.append(all_out * float(w[on > 0.0].sum()))
-            mwh.append(all_out * float((w * on).sum()))
-        if any(chance):
-            needed = math.ceil(ro.DECIDE_DRAWN / min(c for c in chance if c > 0.0))
-            name = " and ".join(str(f[0]) for f in p.feeders)
-            out.append(ro.RareOutage(name, "feeders", tuple(chance), tuple(hours), tuple(mwh), needed))  # fmt: skip
+            if p.feeder_mw:
+                per_period.append(ro._state_chances(p.feeders, shorts[:, start:end], [x for x, _q, _l in states], step_h))
+            else:
+                per_period.append([ro.joint_chance(p.feeders, shorts[0, start:end].astype(float), step_h)])
+        for j, (names, q, lost) in enumerate(states):
+            chance = tuple(float(c[j]) for c in per_period)
+            if not any(chance):
+                continue
+            spans = [slice(a, b) for _label, a, b in inputs.periods]
+            out.append(ro.RareOutage(
+                " and ".join(names) or p.name, "feeders", chance,
+                tuple(q * float(weights[x][shorts[j, x]].sum()) for x in spans),
+                tuple(q * float((weights[x] * lost[x]).sum()) for x in spans),
+                math.ceil(ro.DECIDE_DRAWN / min(c for c in chance if c > 0.0)),
+                place=("feeders", k, frozenset(names)), counted=chance))  # fmt: skip
     return out
 
 
@@ -84,7 +115,7 @@ class PlanDraws:
     hours in which feeders counted in closed form are out. ``target_h`` None: no goal, ``cov_target`` stops it."""
 
     def __init__(self, inputs, target_h, *, areas=(), first=500, run=None, progress=None,
-                 limit=MAX_LOOP_DRAWS, stop_event=None, short=0, cut_off=None, cov_target=0.05):  # fmt: skip
+                 limit=MAX_LOOP_DRAWS, stop_event=None, short=ro.FADED, cut_off=None, cov_target=0.05):  # fmt: skip
         self.inputs, self.areas = inputs, areas
         self.target = None if target_h is None else float(target_h)
         self.short, self.cov_target = int(short), float(cov_target)
@@ -110,7 +141,14 @@ class PlanDraws:
             (math.ceil(ro.DECIDE_DRAWN / p) for by_period in chances for p in by_period
              if p > 0.0 and ro.DECIDE_DRAWN / p <= self.limit), default=0)  # fmt: skip
         self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN)  # fmt: skip
-        self.rare_pockets = [p for p in pockets if p.draws_needed > self.limit]
+        # A combination of feeders with a line of its own there is simulated, which holds what its load lacks (E4-37).
+        own = {(r.place[1], frozenset(r.place[2][0])) for r in self.rare if r.place[0] == "pockets"}
+        self.rare_pockets = [p for p in pockets if p.draws_needed > self.limit and p.place[1:] not in own]
+        plan = plan_of(inputs, areas, stop_event=stop_event)
+        left = {} if plan is None else plan.left
+        #: per period, the hours the stores' level at the start can still change
+        self._start = [float(left.get(lab, (0.0, 0.0))[0]) for lab, _s, _e in inputs.periods]
+        self._joint_h = 0.0
         self.verdict: str | None = None
         self.settled = False
         self._short_seen = 0
@@ -125,9 +163,14 @@ class PlanDraws:
         return next((c for c in self.counts if c > n), n) - n
 
     @property
+    def looked(self) -> int:
+        """The draws of the last look, 0 before the first."""
+        return self._at[0]
+
+    @property
     def line_h(self) -> float:
-        """Hours that the outages too rare to draw may add."""
-        return sum(sum(r.hours) for r in self.lines)
+        """Hours on the upper end that the draws don't show: outages too rare to draw, and the stores' start."""
+        return sum(sum(r.hours) for r in self.lines) + sum(self._start)
 
     @property
     def lines(self) -> list[ro.RareOutage]:
@@ -154,7 +197,36 @@ class PlanDraws:
         if self._decide(self.line_h) is None and self._decide(0.0) == "pass":
             self._sharpen()
         self.verdict = self._decide(self.line_h)
+        self._joint_h = 0.0
+        if self.verdict == "pass" or (self.verdict is None and n >= self.limit):
+            self._joint_h = self._joint(hours)
+            self.verdict = self._decide(self.line_h + self._joint_h)
         return self.verdict is not None
+
+    @property
+    def joint_error(self) -> float:
+        """The chance that a look's line of joint outages is too low, so that all looks together stay within it."""
+        return JOINT_ERROR / len(self.counts)
+
+    def _joint(self, hours) -> float:
+        """Hours that outages which rarely come together may add at this look (``rare_outages.joint_line``)."""
+        counts = [int(np.count_nonzero(x)) for x in hours]
+        if min(counts, default=ro.FADED) >= ro.FADED:
+            return 0.0
+        n, mean, sem, event = self._at
+        low, high = lv.deciding_range(mean, sem, event, self._aim, self.width, self.line_h)
+        weights = np.asarray(self.inputs.weights, dtype=float)
+        mwh = weights * np.clip(np.asarray(self.inputs.residual, dtype=float), 0.0, None)
+        by_period = {}
+        for k, (x, (lab, start, end)) in enumerate(zip(hours, self.inputs.periods)):
+            width = self.width * float(np.std(x, ddof=1)) / math.sqrt(n)
+            line = sum(r.hours[k] for r in self.lines) + self._start[k]
+            # MWh decide nothing here, so their end is the most there can be.
+            by_period[lab] = {"lole_ci": [0.0, float(np.mean(x)) + width + line], "eue_ci": [0.0, float(mwh[start:end].sum())]}
+        look = {"n_samples": n, "lole_ci": [low, high], "eue_ci": [0.0, float(mwh.sum())], "by_period": by_period,
+                "short_draws": {"per_period": counts, "looks": len(self.counts)}}  # fmt: skip
+        raised = ro.with_joint_line(look, self.inputs, self.areas, error=self.joint_error)
+        return float(raised["lole_ci"][1]) - high
 
     def _sharpen(self) -> None:
         """Only the crude lines hold a pass back: once per plan, simulate with each such outage in every draw."""
@@ -163,7 +235,7 @@ class PlanDraws:
         self._sharp = True
         if self._progress is not None:
             self._progress({"rare_runs": True})
-        feeders = sum(sum(p.hours) for p in self.rare_pockets)
+        feeders = sum(sum(p.hours) for p in self.rare_pockets) + sum(self._start)
 
         def passes(res):
             hours = sum(r["upper_h"] for r in res.get("rare_outages") or ())
@@ -187,7 +259,8 @@ class PlanDraws:
             return math.ceil(n * (self.width * sem / gap) ** 2)
         if gap == 0.0 or self._decide(0.0) == "pass":
             return None
-        gap = gap - self.line_h if gap > self.line_h else gap
+        beside = self.line_h + self._joint_h
+        gap = gap - beside if gap > beside else gap
         root = math.sqrt(self._aim / mean) if mean > 0.0 else 0.0
         by_range = n * (self.width * sem * root / gap) ** 2
         by_event = n * float(event or 0.0) / gap
@@ -197,7 +270,7 @@ class PlanDraws:
         """No upper end for a miss: it is settled at an early look, before a rare, long outage was drawn often
         enough, and such an outage could add hours (GK A2 (14))."""
         _n, mean, sem, event = self._at
-        low, high = lv.deciding_range(mean, sem, event, self._aim, self.width, self.line_h)  # fmt: skip
+        low, high = lv.deciding_range(mean, sem, event, self._aim, self.width, self.line_h + self._joint_h)  # fmt: skip
         low, high, mean = (x + self._fixed for x in (low, high, mean))
         if self.verdict == "miss":
             return [low, None]
@@ -207,7 +280,8 @@ class PlanDraws:
         """The outages too rare to draw that alone keep the plan from passing: the largest, until the rest fit."""
         lines = sorted(self.lines, key=lambda r: -sum(r.hours))
         out = []
-        while lines and self._decide(sum(sum(r.hours) for r in lines)) != "pass":
+        beside = sum(self._start) + self._joint_h
+        while lines and self._decide(sum(sum(r.hours) for r in lines) + beside) != "pass":
             out.append(lines.pop(0).name.removeprefix("link:"))
         return out
 
@@ -263,23 +337,52 @@ def study_seed(seed: int) -> np.random.SeedSequence:
     return np.random.SeedSequence(int(seed))
 
 
-def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None,
-              progress=None) -> dict:  # fmt: skip
+def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None, progress=None,
+              seeded=loop_seed, closed=(), bound=None, keep_stopped=False, cov_target=0.05) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
-    ``mc.mc_adequacy`` or its two-area form. A stop raises ``mc.BatchStopped``: a loop never judges a plan by the
-    draws that a stop left it. ``lole_ci`` is the range that decided the plan (``lole_verdict.deciding_range``)."""
+    ``mc.mc_adequacy`` or its two-area form. ``lole_ci`` is the range that decided the plan
+    (``lole_verdict.deciding_range``). ``seeded``: whose random numbers (``loop_seed``, ``study_seed``).
+
+    ``closed``: ``critical_feeders.Pocket`` whose outages count in closed form; the result holds them.
+    ``bound(res)``: a result with the feeders its draws missed on the upper end (``critical_feeders.bound_undrawn``).
+
+    A stop raises ``mc.BatchStopped``: a loop never judges a plan by the draws that a stop left it. With
+    ``keep_stopped`` the result of the last look stays, undecided and marked ``stopped``; before the first look a
+    stop still raises.
+
+    Without a goal (``target_h`` None) there is no ``goal`` block, and the range is the usual 95 % one with what the
+    draws missed on its upper end; ``precise`` says whether the mean's error is within ``cov_target``."""
+    from services.adequacy import critical_feeders as cf
     from services.adequacy.mc import BatchStopped
 
-    def run(hub, sides, draws):
-        return simulate(hub, sides, draws=draws, max_draws=draws, seed=loop_seed(seed),
-                        stop_event=stop_event)  # fmt: skip
+    def missed(res):
+        return res if bound is None else bound(res)
 
-    plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress,
-                     stop_event=stop_event)  # fmt: skip
-    res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=loop_seed(seed),
+    def run(hub, sides, draws):
+        again = simulate(hub, sides, draws=draws, max_draws=draws, seed=seeded(seed), stop_event=stop_event)
+        return missed(again)
+
+    cut_off = [cf.pocket_terms(list(closed), np.asarray(inputs.weights, dtype=float), slice(s, e))[0]
+               for _lab, s, e in inputs.periods] if closed else None  # fmt: skip
+    plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress, stop_event=stop_event,
+                     cut_off=cut_off, cov_target=cov_target)  # fmt: skip
+    res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
                    until=plan, stop_event=stop_event)  # fmt: skip
-    if plan.verdict is None and stop_event is not None and stop_event.is_set():
+    stopped = plan.verdict is None and not plan.settled and stop_event is not None and stop_event.is_set()
+    if stopped and not (keep_stopped and plan.looked):
         raise BatchStopped
-    res = ro.raise_upper_end(res, plan.lines, inputs)
+    if closed:
+        res = cf.compose(res, list(closed), weights=inputs.weights, periods=inputs.periods)
+    if target_h is None:
+        res = ro.with_rare_outages(missed(res), inputs, run, areas=areas, stop_event=stop_event)
+        return {**res, "precise": plan.settled, "stopped": stopped, "limit_draws": plan.limit}
+    lined = ro.raise_upper_end(res, plan.lines, inputs)
+    if bound is not None:
+        # ``bound`` has the feeders on the periods' ranges already, which stay the usual 95 % ones.
+        lined = {**lined, "by_period": ro.raise_upper_end(bound(res), plan.rare, inputs).get("by_period")}
+    res = lined
+    res = ro.with_joint_line(res, inputs, areas, error=plan.joint_error)
     goal = plan.goal(res)
+    if stopped:
+        goal["stopped"] = True
     return {**res, "lole_ci": goal["range_h"], "goal": goal}

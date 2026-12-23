@@ -101,7 +101,8 @@ def lole_verdict(
 
     ``rare_outages``: the lines of ``rare_outages.raise_upper_end``, already in
     ``lole_ci``. One more draw as heavy as the heaviest seen says nothing about
-    an outage that was not drawn, so their hours count on that arm too."""
+    an outage that was not drawn, so their hours count on that arm too. A line's
+    ``at_least_h`` (``rare_outages.joint_line``): what that arm is not below."""
     lole = float(lole_h)
     target = float(target_h)
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan
@@ -116,7 +117,12 @@ def lole_verdict(
         out["verdict"] = "miss"
         return out
     rare_h = sum(float(r["upper_h"]) for r in rare_outages or ())
-    if confident or (event_h is not None and lole + float(event_h) + rare_h <= target):
+    # E4-39: nor is the figure below what is worked out for outages together.
+    least = max(
+        (float(r.get("at_least_h") or 0.0) for r in rare_outages or ()), default=0.0
+    )
+    arm = math.inf if event_h is None else max(lole + float(event_h) + rare_h, least)
+    if confident or arm <= target:
         out["verdict"] = "pass"
         return out
     out["verdict"] = "not_confident"
@@ -126,7 +132,6 @@ def lole_verdict(
     if rare_h > 0.0:
         # Below the goal on either arm once these are seen; all of them when
         # the simulation's own range is above it too.
-        arm = math.inf if event_h is None else lole + float(event_h) + rare_h
         held = deciding_outages(rare_outages, min(hi, arm) - target)
         need = max(int(r["draws_needed"]) for r in held)
         if min(hi, arm) - rare_h <= target:

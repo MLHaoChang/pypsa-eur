@@ -160,7 +160,7 @@ def test_the_draws_it_would_take(at, line_h, need, want):
 
 
 def test_exactly_enough_draws_are_enough():
-    plan = E.PlanDraws(_plan(feeders=()), 10.0)
+    plan = E.PlanDraws(_plan(feeders=()), 10.0, short=0)
     plan._at = (plan.need, 0.0, 0.0, 0.0)
     assert plan._decide(0.0) == "pass"
     plan._at = (plan.need - 1, 0.0, 0.0, 0.0)
@@ -634,7 +634,7 @@ def _seldom(chance, long=100.0):
 def test_a_seldom_and_long_shortfall_exactly_at_the_goal(chance):
     kw = dict(first=2_000, limit=64_000)
     goal = chance * 100.0
-    without = _verdicts(goal, _seldom(chance), **kw)
+    without = _verdicts(goal, _seldom(chance), short=0, **kw)
     assert _verdicts(goal, _seldom(chance), short=30, **kw)["pass"] <= 0.05
     if chance < 0.001:
         assert without["pass"] > 0.07  # why the 30 are needed
@@ -702,3 +702,85 @@ def test_without_a_goal_the_precision_stops_it_at_a_look():
     assert E.PlanDraws(hub, None, cut_off=[100.0])([hours[:500]]) is True
     none = E.PlanDraws(hub, None, cut_off=[100.0])
     assert none([np.zeros(500)]) is False and none.settled is False
+
+
+# ── what the draws of a period don't show (E4-39, E4-35, E4-06) ──
+
+
+def _hours(n, short, hours):
+    out = np.zeros(n)
+    out[:short] = hours
+    return out
+
+
+def test_few_short_draws_count_what_rare_joint_outages_may_add(monkeypatch):
+    """Period b has hardly any draw with a shortfall: its joint line goes on the upper end, at each look's part of
+    the error, and holds the goal back."""
+    hub = dataclasses.replace(_hub_only(), periods=(("a", 0, 84), ("b", 84, 168)))
+    a, b, seen = _hours(500, 60, 1.0), _hours(500, 2, 1.0), []
+
+    def line(res, inputs, areas, *, error):
+        seen.append((res, error))
+        return {**res, "lole_ci": [0.0, res["lole_ci"][1] + 5.0]}
+
+    monkeypatch.setattr(ro, "with_joint_line", line)
+    plan = E.PlanDraws(hub, 4.0, limit=1000)
+    plan.need = 0
+    assert plan([a, b]) is False and plan._joint_h == pytest.approx(5.0)
+    [(res, error)] = seen
+    assert res["short_draws"]["per_period"] == [60, 2] and res["n_samples"] == 500
+    assert error == pytest.approx(0.025 / len(plan.counts))
+    assert res["lole_ci"][1] == pytest.approx(plan._range()[1] - 5.0)
+    ends = [res["by_period"][x]["lole_ci"][1] for x in "ab"]
+    assert ends == pytest.approx(
+        [x.mean() + plan.width * x.std(ddof=1) / math.sqrt(500) for x in (a, b)]
+    )
+    high = E.PlanDraws(hub, 40.0, limit=1000)
+    high.need = 0
+    assert high([a, b]) is True and high.verdict == "pass"
+    # Enough short draws in both periods: nothing to add.
+    seen.clear()
+    done = E.PlanDraws(hub, 4.0, limit=1000)
+    done.need = 0
+    assert done([a, a]) is True and done.verdict == "pass" and not seen
+
+
+def test_the_stores_level_at_the_start_is_on_the_upper_end(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        E, "plan_of", lambda *a, **k: SimpleNamespace(left={"_all": (3.0, 9.0)})
+    )
+    hub = _hub_only()
+    hub = dataclasses.replace(hub, periods=(("_all", 0, 168),))
+    x = _hours(500, 60, 1.0)
+    plan = E.PlanDraws(hub, 3.0, limit=1000)
+    plan.need = 0
+    assert plan.line_h == 3.0 and plan([x]) is False
+    monkeypatch.setattr(E, "plan_of", lambda *a, **k: None)
+    free = E.PlanDraws(hub, 3.0, limit=1000)
+    free.need = 0
+    assert free([x]) is True and plan._range()[1] == pytest.approx(
+        free._range()[1] + 3.0
+    )
+
+
+def test_each_combination_of_feeders_that_leaves_a_load_short_has_a_line():
+    """Two feeders of 6 and 4 MW for a load of 5 MW: short without the first, or without both, never without the
+    second alone."""
+    hub = _plan(feeders=(("a", 0.1, 10.0), ("b", 0.2, 10.0)))
+    [p] = hub.pockets
+    load = np.full(168, 5.0)
+    p = dataclasses.replace(
+        p, load=load, feeder_mw=(np.full(168, 6.0), np.full(168, 4.0))
+    )
+    lines = {r.name: r for r in E._pocket_lines(dataclasses.replace(hub, pockets=(p,)))}
+    assert set(lines) == {"a", "a and b"}
+    assert sum(lines["a"].hours) == pytest.approx(0.1 * 0.8 * 168) and sum(
+        lines["a"].mwh
+    ) == pytest.approx(0.08 * 168 * 1.0)
+    assert sum(lines["a and b"].hours) == pytest.approx(0.02 * 168) and sum(
+        lines["a and b"].mwh
+    ) == pytest.approx(0.02 * 168 * 5.0)
+    whole = {r.name: r for r in E._pocket_lines(hub)}
+    assert set(whole) == {"a and b"}

@@ -169,7 +169,7 @@ def result(sets=None, outcome=C.PROVEN, chosen=2, up=None, **kw):
         verdict=C.Verdict(C.NOT_VALIDATED, ("no load flow of the outage states",)),
         left_out=(NO_LOAD_FLOW, UNCOVERED),
         not_modelled=ALWAYS,
-        time=C.TimeBasis(168, True),
+        time=C.TimeBasis(168, True, ()),
         money_year=2025,
         inputs=(C.InputValue("load.it_load", "IT load", 55.0, "MW"),),
     )
@@ -1332,7 +1332,7 @@ def valid(**kw):
         steps=steps(outage_load_flow=C.DONE),
         verdict=C.Verdict(C.VALIDATED, ()),
         left_out=(),
-        time=C.TimeBasis(8760, False),
+        time=C.TimeBasis(8760, False, ()),
     )
     return result(**{**base, **kw})
 
@@ -1349,7 +1349,7 @@ def test_validated_needs_the_goal_every_check_every_step_and_every_state():
         dict(compliance=compliance(design(G), C.OPEN)),
         dict(compliance=compliance(design(G), C.FAIL)),
         *(dict(left_out=(R(NO_LOAD_FLOW, effect=e),)) for e in C.EFFECTS),
-        dict(time=C.TimeBasis(168, True)),
+        dict(time=C.TimeBasis(168, True, ())),
         dict(up=part),
         dict(up=upgrade(unsure, C.UNDECIDED, 0)),
     ):
@@ -1418,17 +1418,27 @@ def test_a_size_for_the_hours_is_none_for_the_energy():
 
 def test_a_part_of_the_year_is_validated_only_when_nothing_changes_over_it():
     with refused("validated only"):
-        valid(time=C.TimeBasis(168, True))
-    valid(time=C.TimeBasis(168, True, True, "one flat load, no wind or sun"))
+        valid(time=C.TimeBasis(168, True, ()))
+    valid(time=C.TimeBasis(168, True, (), True, "one flat load, no wind or sun"))
     with refused("stand for the whole year"):
-        C.TimeBasis(168, True, True)
+        C.TimeBasis(168, True, (), True)
+
+
+def test_a_year_of_copied_weeks_is_never_validated():
+    valid(time=C.TimeBasis(8760, False, ()))
+    with refused("without copies"):
+        valid(time=C.TimeBasis(8760, False, ("Load site, p_set",)))
+    with refused("changes over the year"):
+        C.TimeBasis(168, True, ("Load site, p_set",), True, "one flat load")
+    with pytest.raises(TypeError):
+        C.TimeBasis(8760, False)  # a run that never looked says so by failing
 
 
 def test_yearly_figures_from_a_part_of_the_year_are_scaled():
     for hours in (1, 168, 8759):
         with refused("part of the year"):
-            C.TimeBasis(hours, False)
-    C.TimeBasis(8760, False)
+            C.TimeBasis(hours, False, ())
+    C.TimeBasis(8760, False, ())
 
 
 def test_a_figure_that_is_no_goal_does_not_refuse_validated():

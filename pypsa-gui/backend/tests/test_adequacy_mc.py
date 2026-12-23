@@ -417,14 +417,16 @@ def test_weights_scale_accounting_but_not_dynamics():
     52×-weighted representative week is one week of chronology standing for
     52, not a stretched year — so doubling the weights doubles LOLE and EUE
     exactly (a power-of-two factor, hence bit-exact) and changes nothing else.
+    What the stores start with then is another matter (E4-35,
+    ``test_adequacy_run_up``), so this is one pass from full stores.
     """
     residual = [80.0, 150.0, 20.0, 175.0, 60.0, 190.0, 100.0, 40.0]
     store = M.StorageSpec(name="batt", p_nom_mw=40.0, e_nom_mwh=80.0,
                           eff_store=0.9, eff_dispatch=0.9)
     one = _inputs(residual, units=UNITS3, storage=(store,), weight=1.0)
     two = _inputs(residual, units=UNITS3, storage=(store,), weight=2.0)
-    l1, e1 = M.simulate(one, draws=64, seed=55, initial_soc_frac=1.0)
-    l2, e2 = M.simulate(two, draws=64, seed=55, initial_soc_frac=1.0)
+    [(l1, e1)] = M._run_blocks(one, draws=64, seed=55).values()
+    [(l2, e2)] = M._run_blocks(two, draws=64, seed=55).values()
     assert np.array_equal(l2, 2.0 * l1)
     assert np.array_equal(e2, 2.0 * e1)
 

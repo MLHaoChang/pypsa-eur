@@ -649,13 +649,15 @@ def _mc_point(
         return None, f"MC failed: {exc}"
     try:
         rec = _mc_record(res, cov_target)
-        from services.adequacy.rare_outages import left_out
+        from services.adequacy.rare_outages import joint_line, left_out
 
         zonal = frozen.zonal_inputs
         hub, areas = (
             (frozen.mc_inputs, ()) if zonal is None else (zonal.hub, tuple(zonal.areas))
         )
-        if left_out(hub, rec["n_samples"], areas=areas):
+        if left_out(
+            hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
+        ) or joint_line(res, hub, areas):
             rec["rare_outages_left_out"] = True
         return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
