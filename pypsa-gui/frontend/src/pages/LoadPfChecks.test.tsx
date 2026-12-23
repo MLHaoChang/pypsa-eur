@@ -90,6 +90,8 @@ describe('the line under the table', () => {
     expect(said.closest('details')).toBeNull()
     rerender(<LoadPfSummary results={results([row({})], { equipment: 'bought' })} />)
     expect(screen.queryByTestId('load-pf-joint')).toBeNull()
+    rerender(<LoadPfSummary results={results([], { loads: [] })} joint />)                 // nothing was checked at all
+    expect(screen.queryByTestId('load-pf-joint')).toBeNull()
   })
   it('says outside the fold what was not covered', () => {
     const el = text(results([row({})]))

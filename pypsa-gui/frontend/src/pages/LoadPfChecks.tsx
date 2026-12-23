@@ -126,7 +126,7 @@ export function LoadPfSummary({ results, joint = false }: { results?: LoadPfResu
           </details>
         )}
       <p className="mt-1">Other assumed values were not varied, and leading power factors were not checked.</p>
-      {joint && <p data-testid="load-pf-joint" className="mt-1">The joint optimisation’s choice was not checked at other load power factors.</p>}
+      {joint && units.length > 0 && <p data-testid="load-pf-joint" className="mt-1">The joint optimisation’s choice was not checked at other load power factors.</p>}
       {contradicted.map(l => (
         <p key={l.unit} data-testid={`load-pf-kind-${l.unit}`} className="text-warn mt-1">
           “{l.unit}”: the campus file says {l.load_kind ? kindOption(l.load_kind) : 'no load kind'}, but the project says {kindOption(l.project_kind!)}.
