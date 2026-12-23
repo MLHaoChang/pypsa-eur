@@ -254,8 +254,19 @@ def test_a_repair_longer_than_the_modelled_week_is_noted_not_refused():
     sec = _cert(_run(n, _pack()))
     assert sec.status == "ok"
     assert "1,000 h) is longer than the 168 h modelled" in sec.payload["repair_note"]
+    assert "repair_low" not in sec.payload
     from services.reports.evidence import _t_certification
     assert "1,000 h" in str(_t_certification(sec.payload))
+
+
+def test_a_long_repair_beside_a_battery_is_marked_as_reading_low():
+    n = _cert_network()
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
+    n.generators["mttr_hours"] = 1000.0
+    n.generators["outage_rate_value"] = 0.05
+    n.add("StorageUnit", "bat", bus=n.generators.bus.iloc[0], p_nom=1.0, max_hours=2.0)
+    payload = _cert(_run(n, _pack())).payload
+    assert payload["repair_low"] is True and "too low" in payload["repair_note"]
 
 
 def test_the_repair_note_says_what_a_store_changes():
@@ -514,6 +525,24 @@ def test_an_unexpected_mc_error_degrades_to_not_established(monkeypatch):
     assert "engine exploded" in (sec.note or "")
     # The rest of the study still stands.
     assert report.completeness["target"] == "ok"
+
+
+@pytest.mark.live_solve
+def test_a_stop_during_the_extra_runs_for_rare_outages_leaves_no_verdict(monkeypatch):
+    """The first simulation is whole by then; its range without those runs is not the study's answer."""
+    from services.adequacy import rare_outages
+
+    stop = threading.Event()
+
+    def stopped(res, *_a, **_kw):
+        stop.set()
+        return res
+
+    monkeypatch.setattr(rare_outages, "with_rare_outages", stopped)
+    report = _run(_cert_network(), _pack("off_grid"), stop_event=stop)
+    assert report.pipeline.aborted is True
+    assert _cert(report).status == "not_established"
+    assert report.certified is None and report.mc_lole_h is None
 
 
 @pytest.mark.live_solve

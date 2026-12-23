@@ -823,6 +823,8 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
     cross-check simulates exactly the outages the adequacy MC does.
     ``step_h`` ``(H,)``: each step's length; the state an hour in was held
     for the step BEFORE it, so that step's hazards decide the change."""
+    if getattr(u, "certain_outage", False):
+        return _certain_outage_chain(stream, u, H, draws, blocks, out, step_h)
     q = float(u.q)
     if step_h is None:
         t = transition_probs(q, u.mttr_hours, name=u.name)
@@ -847,6 +849,65 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
             # p_repair. One uniform per (draw, hour) — the hazard applied
             # depends on the state, so the draw is reused, not re-drawn.
             state = (state & (col >= p_fail)) | (~state & (col < p_repair))
+            out[h] = state
+
+
+def with_certain_outage(chain):
+    """``chain`` (a unit, a common-cause or a common-mode event) marked so that
+    every draw holds an outage of it (``_certain_outage_chain``)."""
+    import copy
+
+    marked = copy.copy(chain)
+    object.__setattr__(marked, "certain_outage", True)
+    return marked
+
+
+def first_outage_chances(q, mttr_hours, steps: int, *, name: str = "",
+                         step_h=None) -> np.ndarray:
+    """``(steps,)``: the chance that a unit has been out by the end of each
+    step, from the chain ``_unit_chain`` runs. The last entry is the chance
+    that a draw holds an outage at all."""
+    if step_h is None:
+        fail = np.full(steps - 1, transition_probs(q, mttr_hours, name=name).p_fail)
+    else:
+        lengths, which = np.unique(np.asarray(step_h)[:steps - 1],
+                                   return_inverse=True)
+        fail = np.array([transition_probs(q, mttr_hours, name=name,
+                                          step_h=float(d)).p_fail
+                         for d in lengths])[which]
+    up = (1.0 - float(q)) * np.cumprod(np.concatenate(([1.0], 1.0 - fail)))
+    return 1.0 - up
+
+
+def _certain_outage_chain(stream, u, H, draws, blocks, out,  # noqa: N803
+                          step_h=None) -> None:
+    """``_unit_chain`` given that every draw holds an outage in every block:
+    the step at which the unit first goes down is drawn from its exact
+    distribution, it is up before, and runs its normal chain after. It reads
+    the unit's own ``stream`` in the same amount, so nothing else changes.
+    Weighted by ``first_outage_chances``'s last entry, a figure of these
+    draws is the part of the plain figure that comes from outages of ``u``."""
+    q = float(u.q)
+    lengths = {None} if step_h is None else {float(d) for d in np.unique(step_h)}
+    by_step = {d: transition_probs(q, u.mttr_hours, name=u.name,
+                                   **({} if d is None else {"step_h": d}))
+               for d in lengths}
+    u01 = stream.random((H, draws))
+    for _label, start, end in blocks:
+        by = first_outage_chances(
+            q, u.mttr_hours, end - start, name=u.name,
+            step_h=None if step_h is None else step_h[start:end])
+        # The first step's uniform picks the first outage; the later steps'
+        # uniforms are only read after it.
+        first = np.searchsorted(by, u01[start] * by[-1], side="right")
+        first = start + np.minimum(first, end - start - 1)
+        state = first != start
+        out[start] = state
+        for h in range(start + 1, end):
+            t = by_step[None if step_h is None else float(step_h[h - 1])]
+            col = u01[h]
+            state = (state & (col >= t.p_fail)) | (~state & (col < t.p_repair))
+            state = np.where(h < first, True, np.where(h == first, False, state))
             out[h] = state
 
 
@@ -1190,7 +1251,8 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order):
     return need - surplus
 
 
-def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch) -> tuple:
+def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch,
+                   busy=None) -> tuple:
     """The stores' power at this moment under ``_dispatch``'s policy (E4-03):
     ``(rest, slope)``, the deficit after them ``(draws,)`` and each store's
     change of energy ``(S, draws)`` in MW.
@@ -1199,7 +1261,17 @@ def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch) -> tuple:
     fullest store serves a deficit first, the emptiest takes a surplus first.
     Stores at one level share what is left for them so that they stay level,
     each up to its own power: the limit of ``_dispatch`` for ever shorter
-    steps."""
+    steps.
+
+    ``busy``: the draws still inside the step (``_follow_step``); the stores of
+    any other stand still. None: all of them."""
+    if busy is not None:
+        rest, slope = need.copy(), np.zeros(soc.shape)
+        rest[busy], slope[:, busy] = _fullest_first(
+            need[busy], soc[:, busy],
+            p_nom if p_nom.shape[1] == 1 else p_nom[:, busy],
+            e_nom, eff_store, eff_dispatch)
+        return rest, slope
     eff_s, eff_d = eff_store[:, None], eff_dispatch[:, None]
     tol = _empty_tol(e_nom)
     out = need > 0.0
@@ -1209,6 +1281,11 @@ def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch) -> tuple:
     share = np.where(out, eff_d, 1.0 / eff_s)  # MW per MW of change of energy
     left = np.abs(need)
     give = np.zeros(soc.shape)
+    if len(soc) > FEW_STORES:
+        above = _surely_full(rank, np.where(open_, p_nom, 0.0), left)
+        give += np.where(above, p_nom, 0.0)
+        left = np.maximum(left - give.sum(axis=0), 0.0)
+        open_ = open_ & ~above
     while True:
         open_ = open_ & (left > 0.0)
         if not open_.any():
@@ -1233,6 +1310,22 @@ def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch) -> tuple:
             np.where(out, -give / eff_d, give * eff_s))
 
 
+def _surely_full(rank, power, left) -> np.ndarray:
+    """``(S, draws)``: the stores that ``_fullest_first`` has at full power
+    before it reaches the one at which ``left`` MW is used up. Those within the
+    tolerance of that one stay for its own reading, level by level."""
+    by = np.argsort(-rank, axis=0, kind="stable")
+    served = np.cumsum(np.take_along_axis(power, by, axis=0), axis=0) >= left
+    last = np.where(served.any(axis=0), served.argmax(axis=0), len(rank) - 1)
+    end = np.take_along_axis(np.take_along_axis(rank, by, axis=0),
+                             last[None], axis=0)[0]
+    apart = 4.0 * LEVEL_TOL * np.maximum(np.maximum(np.abs(rank), np.abs(end)), 1.0)
+    return (power > 0.0) & (rank > end + apart)
+
+
+#: Up to this many stores, comparing every pair is the quickest way.
+FEW_STORES = 8
+
 #: Two stores are level within this share of their energy (at least 1 MWh of it).
 LEVEL_TOL = 1e-9
 
@@ -1249,12 +1342,49 @@ def _next_change(soc, slope, e_nom) -> np.ndarray:
     room = np.where(slope < 0.0, soc, e_nom[:, None] - soc)
     until = np.divide(room, np.abs(slope), out=np.full(soc.shape, np.inf),
                       where=slope != 0.0).min(axis=0, initial=np.inf)
+    if len(soc) <= FEW_STORES:
+        return np.minimum(until, _first_meeting(soc, slope))
+    # In order of energy only neighbours can meet first: a store passes every
+    # one between before it reaches the next. Stores at one level count as one
+    # neighbour, with its fastest rise and its fastest fall.
+    by = np.argsort(soc, axis=0, kind="stable")
+    level = np.take_along_axis(soc, by, axis=0)
+    rate = np.take_along_axis(slope, by, axis=0)
+    # Half of LEVEL_TOL: a pair passed over here is level for
+    # ``_fullest_first``, so none can cross unseen.
+    near = 0.5 * LEVEL_TOL * np.maximum(level, 1.0)
+    first = np.ones(level.shape, dtype=bool)
+    first[1:] = np.diff(level, axis=0) > near[:-1]
+    n_store, draws = level.shape
+    start = np.flatnonzero(first.T)  # each level's first store, draw by draw
+    flat = level.T.ravel()
+    low = flat[start]
+    high = flat[np.append(start[1:], flat.size) - 1]
+    rise = np.maximum.reduceat(rate.T.ravel(), start)
+    fall = np.minimum.reduceat(rate.T.ravel(), start)
+    draw = start // n_store
+    beside = draw[1:] == draw[:-1]
+    closing = rise[:-1] - fall[1:]
+    meet = np.divide(low[1:] - high[:-1], closing,
+                     out=np.full(closing.shape, np.inf),
+                     where=beside & (closing > 0.0))
+    np.minimum.at(until, draw[1:], meet)
+    # Many small gaps in a row can make a level wider than the tolerance.
+    wide = np.zeros(draws, dtype=bool)
+    wide[draw[high - low > near.T.ravel()[start]]] = True
+    if wide.any():
+        until[wide] = np.minimum(until[wide],
+                                 _first_meeting(soc[:, wide], slope[:, wide]))
+    return until
+
+
+def _first_meeting(soc, slope) -> np.ndarray:
+    """``_next_change``'s meetings with every pair of stores compared."""
+    until = np.full(soc.shape[1], np.inf)
     for i in range(len(soc)):
         for j in range(i):
             gap = soc[i] - soc[j]
             closing = slope[j] - slope[i]
-            # Half of LEVEL_TOL: a pair passed over here is level for
-            # ``_fullest_first``, so none can cross unseen.
             near = 0.5 * LEVEL_TOL * np.maximum(np.minimum(soc[i], soc[j]), 1.0)
             meet = (np.abs(gap) > near) & (gap * closing > 0.0)
             until = np.minimum(until, np.divide(
@@ -1273,17 +1403,21 @@ def _follow_step(dt: float, draws: int, fleets, flows, tally=None) -> tuple:
 
     Load and outages are constant in the step, so between two changes every
     power is. ``fleets``: ``(soc, e_nom)`` per group of stores, ``soc`` moved
-    in place. ``flows()`` answers for the present energies: the unserved MW,
-    whether that is a shortfall, and each fleet's slope. ``tally(span)`` sees
-    every span ``(draws,)`` after its ``flows()``."""
+    in place. ``flows(busy)`` answers for the present energies: the unserved MW,
+    whether that is a shortfall, and each fleet's slope; ``busy`` are the draws
+    that have not reached the step's end, None for all. ``tally(span)`` sees
+    every span ``(draws,)`` after its ``flows``."""
     left = np.full(draws, float(dt))
     hours = np.zeros(draws)
     mwh = np.zeros(draws)
+    busy = None
     for _ in range(MAX_CHANGES):
-        unserved, short, slopes = flows()
-        span = left
+        unserved, short, slopes = flows(busy)
+        span = left.copy()
+        at = slice(None) if busy is None else busy
         for (soc, e_nom), slope in zip(fleets, slopes):
-            span = np.minimum(span, _next_change(soc, slope, e_nom))
+            span[at] = np.minimum(
+                span[at], _next_change(soc[:, at], slope[:, at], e_nom))
         hours += span * short
         mwh += span * unserved
         for (soc, e_nom), slope in zip(fleets, slopes):
@@ -1293,6 +1427,7 @@ def _follow_step(dt: float, draws: int, fleets, flows, tally=None) -> tuple:
         left = np.where(span < left, left - span, 0.0)
         if not left.any():
             return hours, mwh
+        busy = None if left.all() else np.flatnonzero(left)
     raise RuntimeError(
         f"The storage dispatch changed more than {MAX_CHANGES} times within one "
         f"{dt:g} h time step and did not reach its end, so the simulation has no "
@@ -1419,19 +1554,20 @@ class _PocketRun:
                                         e_nom, eff_s, eff_d, order)
         return deficit
 
-    def flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d) -> tuple:
+    def flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
+             busy=None) -> tuple:
         """``dispatch`` for ``_follow_step``: ``(rest, slope, unserved,
         short)``, the hub's deficit after its stores, the stores' slope, and
         the pockets' own unserved MW and whether one of them is short."""
         mine = self._mine(h)
         rest, slope = _fullest_first(
             deficit, soc, np.where(np.logical_or.reduce(mine), 0.0,
-                                   p_nom[:, None]), e_nom, eff_s, eff_d)
+                                   p_nom[:, None]), e_nom, eff_s, eff_d, busy)
         unserved = np.zeros(deficit.shape)
         short = np.zeros(deficit.shape, dtype=bool)
         for own, m in zip(self.own_def, mine):
             own, used = _fullest_first(own, soc, np.where(m, p_nom[:, None], 0.0),
-                                       e_nom, eff_s, eff_d)
+                                       e_nom, eff_s, eff_d, busy)
             slope = slope + used
             unserved += np.maximum(own, 0.0)
             short |= own > SHORTFALL_TOL
@@ -1468,17 +1604,33 @@ def _block_store_names(stores, start: int, end: int, *, any_series: bool) -> lis
             if block_capacity(s.p_nom_mw, s.capacity_series, start, end) > 0.0]
 
 
+class BatchStopped(Exception):
+    """A stop read inside a batch: its draws did not reach the horizon's end,
+    so none of them counts."""
+
+    def __init__(self):
+        super().__init__("The run was stopped before its first batch of draws "
+                         "was finished, so there is no result.")
+
+
+def _check_stop(stop_event) -> None:
+    if stop_event is not None and stop_event.is_set():
+        raise BatchStopped
+
+
 def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                      exclude=frozenset(), extra_firm_mw: float = 0.0,
                      storage_enabled: bool = True,
                      exclude_storage=frozenset(),
                      initial_soc_frac: float = 1.0,
-                     pocket_drawn: dict | None = None) -> dict:
+                     pocket_drawn: dict | None = None,
+                     stop_event=None) -> dict:
     """Per-period per-draw (lole_h, eue_mwh). ``simulate`` sums the blocks;
     ``mc_adequacy`` also needs them split, and computing them twice is the one
     place the total and the split could drift. ``pocket_drawn`` (DC COH
     29b): a sink the pockets' drawn cut-off cells are added into
-    (``_PocketRun.count_drawn``); None leaves it out."""
+    (``_PocketRun.count_drawn``); None leaves it out. ``stop_event`` is read
+    in every step (``BatchStopped``)."""
     residual = inputs.residual
     weights = inputs.weights
     H = residual.size
@@ -1537,19 +1689,20 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
             run.start_block(all_stores, start, end, any_series=any_series)
 
         for h in range(start, end):
+            _check_stop(stop_event)
             deficit = residual[h] - cap_t[h] - firm
             if run is not None:
                 deficit = run.split(h, deficit)
             w_h = weights[h]
             if by_time:
-                def flows():
+                def flows(busy):
                     if run is None:
                         rest, slope = _fullest_first(
-                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d)
+                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
                         return (np.maximum(rest, 0.0), rest > SHORTFALL_TOL,
                                 (slope,))
                     rest, slope, own, short = run.flow(
-                        h, deficit, soc, p_nom, e_nom, eff_s, eff_d)
+                        h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy)
                     return (own + np.maximum(rest, 0.0),
                             short | (rest > SHORTFALL_TOL), (slope,))
 
@@ -1695,6 +1848,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     (``mc_zonal.zonal_mc_adequacy``) passes it; it must return the
     ``_simulate_blocks`` shape for ``inputs.periods``. Every existing call
     site omits it and is unchanged bit for bit.
+
+    ``stop_event`` is read after each batch and in every step of one. A batch
+    stopped on the way is dropped; ``BatchStopped`` if it was the first.
     """
     simulate_blocks = _simulate_blocks if blocks_fn is None else blocks_fn
     seq = seed if isinstance(seed, np.random.SeedSequence) \
@@ -1717,11 +1873,23 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     takes = blocks_fn is None or getattr(blocks_fn, "counts_pockets", False)
     drawn: dict | None = ({} if takes and getattr(inputs, "pockets", ())
                           else None)
-    if drawn is not None:
-        sim_kwargs = {**sim_kwargs, "pocket_drawn": drawn}
+    if stop_event is not None:
+        sim_kwargs = {**sim_kwargs, "stop_event": stop_event}
     while True:
-        blocks = simulate_blocks(inputs, draws=size, seed=seq.spawn(1)[0],
-                                 **sim_kwargs)
+        batch_drawn: dict = {}
+        if drawn is not None:
+            sim_kwargs = {**sim_kwargs, "pocket_drawn": batch_drawn}
+        try:
+            blocks = simulate_blocks(inputs, draws=size, seed=seq.spawn(1)[0],
+                                     **sim_kwargs)
+        except BatchStopped:
+            # The stopped batch is dropped: the figures are those of the
+            # batches before it, and without one there are none.
+            if not lole_parts:
+                raise
+            break
+        for name, cells in batch_drawn.items():
+            drawn[name] = drawn.get(name, 0) + cells
         batch_lole = np.zeros(size, dtype=np.float64)
         batch_eue = np.zeros(size, dtype=np.float64)
         for lab in labels:
@@ -1742,9 +1910,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
             break
         if n_total >= cap:
             break
-        # Phase 12e: checked at the BOTTOM of the loop, never the top — a
-        # check before the first `_simulate_blocks` leaves `parts[lab][0]`
-        # empty and `np.concatenate` below raises. Everything the payload
+        # Phase 12e: checked at the BOTTOM of the loop: a stop that comes
+        # while the last batch ends keeps it. Everything the payload
         # reports (`n_samples`, `converged`, `resolution_floor_h`) is computed
         # from the batches that actually ran, so a stopped run describes
         # itself honestly.

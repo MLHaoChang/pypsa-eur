@@ -53,6 +53,19 @@ describe('certificationHeadline.next', () => {
     expect(certificationHeadline(report({ verdict, target_lole_h: target }))!.next).toBe(next)
   })
 
+  it('inconclusive held by an outage too rare for the runs → the study\'s own sentence, not more draws', () => {
+    const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+      rare_outages_held: { text: 'It would take 3,585 runs.', names: ['grid_import'], draws_needed: 3585 } }))!.next
+    expect(next).toBe('It would take 3,585 runs.')
+  })
+
+  it('a damaged reason of an imported study → the usual next step, never an object on the page', () => {
+    for (const held of [{}, { text: { a: 1 } }, 'x', 3]) {
+      expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+        rare_outages_held: held }))!.next).toBe(INCONCLUSIVE_NEXT)
+    }
+  })
+
   it('inconclusive held by a feeder bound → the feeder, not more draws (GK A F6\')', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],
@@ -165,5 +178,18 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
       critical_feeder_note: 'Must-stay-on feeders: added in closed form for hospital_feeder: …' })
     expect(screen.getByTestId('eh-certification-feeders').textContent)
       .toBe('Must-stay-on feeders: added in closed form for Hospital feeder: …')
+  })
+
+  it.each([[true, 'text-warn'], [undefined, 'text-muted']])('shows the note on a long repair, as a warning when hours can be missing (%s)', async (low, tone) => {
+    const note = 'The longest repair (1,000 h) is longer than the 168 h modelled at a time. It is cut off at the end.'
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, repair_note: note, repair_low: low })
+    const line = screen.getByTestId('eh-certification-repair')
+    expect(line.textContent).toBe(note)
+    expect(line.className).toBe(tone)
+  })
+
+  it('shows no line without that note', async () => {
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1 })
+    expect(screen.queryByTestId('eh-certification-repair')).toBeNull()
   })
 })
