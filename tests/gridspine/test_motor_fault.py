@@ -13,15 +13,18 @@ import pytest
 import yaml
 
 from gridspine.drivers import campus_study as D
+from gridspine.handoff.emt_pack import stage_reference
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import motor_fault as MF
 from gridspine.static.campus_compliance import NO_CURRENT
+from gridspine.static.campus_milp import _duty
 from gridspine.static.campus_sc import campus_fault_levels, judge_range
-from gridspine.static.island_sc import island_fault_levels, machine_net
+from gridspine.static.island_sc import island_fault_levels, machine_net, relay_check
 from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_campus_ratings import _run
 from tests.gridspine.test_frequency_events import ups_campus_spec
+from tests.gridspine.test_island_relays import feeder, relay
 
 SQ3 = math.sqrt(3.0)
 OWN_KA = 1.1 * 6.0 * 6.0 / 0.85 / (SQ3 * 20.0)
@@ -702,3 +705,30 @@ def test_a_not_decided_rating_stays_so_beside_a_period_without_a_current(tmp_pat
     pd.concat([sc, gap]).to_csv(run / D.SHORT_CIRCUIT_CSV, index=False)
     flag = D.rate_campus(run)["switchgear"].set_index("bus").at["MV1", "flag"]
     assert flag == "motors_not_decided; partly_evaluated"
+
+
+def test_the_emt_reference_is_the_grid_and_the_sources_without_the_motors():
+    with_motor, without = _bus(_motor()), _bus({"motors_total_kw": t(0.0)})
+    (got,), (want,) = (
+        stage_reference(c, {"all": {"MILL"}}) for c in (with_motor, without)
+    )
+    assert got["ikss_max_ka"] == want["ikss_max_ka"]
+    assert _row(with_motor)["ikss_max_ka"] > got["ikss_max_ka"]
+
+
+def test_the_joint_optimisation_holds_a_given_rating_to_the_low_end_and_its_own_choice_to_the_high_end():
+    """MOTOR-RANGE-1: a rating between the ends is not decided, so it is not broken; new equipment covers both."""
+    (row,) = campus_fault_levels(_bus(), {"MILL"}).query("bus == 'A'").itertuples()
+    assert row.ikss_max_high_ka > row.ikss_max_ka and row.ip_max_high_ka > row.ip_max_ka
+    assert _duty(row, set()) == (row.ikss_max_ka, row.ip_max_ka)
+    assert _duty(row, {"A"}) == (row.ikss_max_high_ka, row.ip_max_high_ka)
+
+
+def test_the_grid_level_beside_an_island_relay_leaves_the_motors_out():
+    def grid_ka(motor):
+        spec = feeder([relay("R", "F1", "B", 0.1)])
+        load = {"kind": "load", "bus": "B", "p_mw": t(10.0), "pf": t(0.95)}
+        spec["campus"]["units"]["MILL"] = {**load, **motor}
+        return relay_check(build_campus(spec))["grid_ikss_max_ka"].item()
+
+    assert grid_ka(_motor()) == grid_ka({"motors_total_kw": t(0.0)})
