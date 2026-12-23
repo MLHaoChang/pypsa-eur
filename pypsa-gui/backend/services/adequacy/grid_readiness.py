@@ -2265,17 +2265,19 @@ def _reactive_row(inp: _Inputs) -> dict:
                   target=_target("assets", None, None, "control"))
     source = f"{_profile_title(inp)}: {lim['clause']}" if isinstance(lim, dict) else None
 
+    no_range = inp.profile_error or "The grid code sets no reactive range"
+
     def unknown(why, *, limit=None):
         return _row("reactive_range", _REACTIVE_REQ, project_value=None, verdict="unknown", limit=limit,
                     assumed=not isinstance(lim, dict) or lim.get("source") != "code",
-                    source=source or inp.profile_error or "The grid code sets no reactive range", note=why, **common)
+                    source=source or no_range, note=why, **common)
 
     try:
         run = _reactive_run(inp)
     except _RunUnreadable as exc:
         return unknown(str(exc))
     if source is None and (run is None or run["pf"] is None):
-        return unknown("The grid code sets no reactive range")
+        return unknown(no_range)
     if not inp.connection_mw:
         return unknown("No grid connection is tagged on this project")
     if run is None:

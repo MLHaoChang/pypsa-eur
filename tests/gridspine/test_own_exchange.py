@@ -1,4 +1,5 @@
-"""The PCC exchange a site has with the equipment it owns (``campus_compliance.own_exchange``, E6-01).
+"""
+The PCC exchange a site has with the equipment it owns (``campus_compliance.own_exchange``, E6-01).
 
 Checked against the power flow itself: ``reactive_need(residual=False)`` solves the same hour with the site's own
 inverters and banks and no compensation still to be bought.
@@ -214,6 +215,16 @@ def test_a_band_too_narrow_for_steps_gets_a_statcom(lim):
             "q_mvar": {"value": 9.0, "source": "assumed"},
         }
     ]
+
+
+def test_a_bank_of_the_most_steps_allowed_is_still_a_bank():
+    comp = pd.DataFrame(
+        {"direction": ["capacitive", "inductive"], "recommended_mvar": [20.0, 0.0]}
+    )
+    (e,) = proposed_entries(comp, 1.0, "MV1")
+    assert (e["kind"], e["steps"]) == ("capacitor_bank", 20)
+    (e,) = proposed_entries(comp, 0.99, "MV1")
+    assert e["kind"] == "statcom"
 
 
 def test_every_proposed_entry_is_one_the_campus_file_takes():

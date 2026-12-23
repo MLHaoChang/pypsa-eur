@@ -68,12 +68,19 @@ def test_the_profile_loads_with_the_campus_actions_in_the_solve_stage():
 
 
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
-def test_version_2_reads_the_reactive_row_from_the_campus_study_and_changes_nothing_else(tid):
+def test_version_2_reads_the_reactive_row_from_the_campus_study_and_changes_nothing_else(
+    tid,
+):
     """E6-01: only the rule that says where the row comes from moves; @1 stays for the runs started on it."""
     v1, v2 = (copy.deepcopy(run_profiles.PROFILES[f"{tid}@{v}"]) for v in (1, 2))
     run_profiles.resolve(f"{tid}@2")
     old, new = (
-        next(r for r in p["stages"]["result_gate"]["rules"] if r["id"] == "dc.reactive_range") for p in (v1, v2)
+        next(
+            r
+            for r in p["stages"]["result_gate"]["rules"]
+            if r["id"] == "dc.reactive_range"
+        )
+        for p in (v1, v2)
     )
     assert "campus study" in new["basis"] and "load profile" in old["basis"]
     new["basis"], v2["version"] = old["basis"], 1
@@ -1012,7 +1019,10 @@ def test_an_approved_run_whose_reactive_row_moved_has_no_evidence_for_it(monkeyp
     """E6-01: its step stored a pass read from the converters' size; the row now waits for a campus study."""
 
     def card(verdict):
-        return {"rows": [{"id": "reactive_range", "verdict": verdict, "assumed": False}], "excluded": []}
+        return {
+            "rows": [{"id": "reactive_range", "verdict": verdict, "assumed": False}],
+            "excluded": [],
+        }
 
     step = _read_step()
     step["result"]["rows_digest"] = run_actions.rows_digest(card("pass"))

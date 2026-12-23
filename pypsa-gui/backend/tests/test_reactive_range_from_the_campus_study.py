@@ -17,6 +17,8 @@ import pandas as pd
 import pytest
 import yaml
 
+from gridspine.static.campus_compliance import OwnExchange
+from gridspine.templates.grid_codes import load_grid_code
 from harness import grid_readiness_calculations as R
 from services import campus_electrical_service as ce
 from services import project_registry
@@ -76,8 +78,10 @@ def _run(hub):
 def test_without_a_campus_study_the_row_is_unknown_and_says_to_run_it(hub):
     row = _row(hub)
     assert (row["verdict"], row["project_value"]) == ("unknown", None)
-    assert "Run the campus study" in row["note"]
-    assert row["assumed"] is False        # nothing is judged yet, and the limit is the grid code's own
+    assert row["note"].startswith("No campus study yet. Run the campus study")
+    assert (
+        row["assumed"] is False
+    )  # nothing is judged yet, and the limit is the grid code's own
 
 
 def test_a_site_inside_the_band_passes_whatever_its_inverters_could_supply(hub):
@@ -151,7 +155,9 @@ def test_a_power_factor_entered_for_the_site_is_the_limit(hub):
     _study(hub, 0.97, opts={**OPTS, "pf": 0.98})
     row = _row(hub)
     assert row["limit"] == pytest.approx(8.1224, abs=1e-3) and row["verdict"] == "warn"
-    assert "Power factor 0.98" in row["source"]
+    assert row["source"] == (
+        "Power factor 0.98 entered for the campus study. 8.122 Mvar at 40 MW, from the last campus study"
+    )
 
 
 def test_a_study_held_to_another_limit_does_not_answer(hub):
@@ -191,14 +197,80 @@ def test_an_unsolved_hour_never_passes(hub):
 
     _table(hub, last)
     got = _row(hub)
-    assert got["verdict"] == "unknown" and "no solution in 1 hour" in got["note"]
+    assert got["verdict"] == "unknown" and "no solution in 1 hour," in got["note"]
     assert got["project_value"] == row["project_value"]
+
+    _table(hub, last)
+    assert "no solution in 2 hours," in _row(hub)["note"]
 
     def none(t):
         t["converged"] = False
 
     _table(hub, none)
     assert _row(hub)["verdict"] == "unknown" and _row(hub)["project_value"] is None
+
+
+def test_power_fed_into_the_grid_says_so(hub):
+    _study(hub, 0.97)
+
+    def turned(t):
+        t["q_final_mvar"] = -t["q_final_mvar"]
+
+    _table(hub, turned)
+    row = _row(hub)
+    assert row["verdict"] == "pass" and "fed into the grid" in row["note"]
+
+
+def _bare(
+    tmp_path, monkeypatch, *, profile=PROFILE, dirs=(), run=None, connection=True
+):
+    """The row of a project whose campus study says ``run`` (None: no study)."""
+    monkeypatch.setattr(G, "_reactive_run", lambda inp: run)
+    n = hub_network(priced=True)
+    if not connection:
+        n.remove("Link", list(n.links.index))
+    rows = G.grid_readiness(tmp_path, n, profile, profile_dirs=dirs)["rows"]
+    return next(r for r in rows if r["id"] == "reactive_range")
+
+
+def _judged(pf):
+    own = OwnExchange("pass", 5.0, 2030, 3, 0.0, ())
+    return {
+        "limit": 8.0,
+        "p_ref": 40.0,
+        "pf": pf,
+        "own": own,
+        "generating_plant": False,
+        "proposal": "",
+    }
+
+
+def test_with_an_unreadable_grid_code_only_a_stated_power_factor_is_judged(
+    tmp_path, monkeypatch
+):
+    for run in (None, _judged(None)):
+        row = _bare(tmp_path, monkeypatch, run=run, profile="no_such_code")
+        assert (row["verdict"], row["assumed"]) == ("unknown", True)
+        assert "no_such_code" in row["source"]
+        assert "no_such_code" in row["note"]
+    row = _bare(tmp_path, monkeypatch, run=_judged(0.98), profile="no_such_code")
+    assert row["verdict"] == "pass" and row["limit"] == 8.0
+
+
+def test_a_range_the_grid_code_only_assumes_is_shown_as_assumed(tmp_path, monkeypatch):
+    p = load_grid_code(PROFILE, raw=True)
+    p["q_range_demand"]["source"] = "assumed"
+    (tmp_path / "codes").mkdir()
+    (tmp_path / "codes" / "assumed_range.yaml").write_text(json.dumps(p))
+    row = _bare(
+        tmp_path, monkeypatch, profile="assumed_range", dirs=(tmp_path / "codes",)
+    )
+    assert row["assumed"] is True and row["verdict"] == "unknown"
+
+
+def test_without_a_grid_connection_the_row_says_so(tmp_path, monkeypatch):
+    row = _bare(tmp_path, monkeypatch, run=_judged(None), connection=False)
+    assert row["verdict"] == "unknown" and "No grid connection is tagged" in row["note"]
 
 
 def test_a_generating_plant_is_not_judged_by_the_limit_for_demand_sites(hub):

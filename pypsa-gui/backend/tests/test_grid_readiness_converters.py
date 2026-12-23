@@ -155,7 +155,9 @@ def test_an_unset_architecture_leaves_the_support_rows_byte_identical(tmp_path):
     n = T.BUILDERS["eh_datacenter"]()
     T.write_sidecars(d, "eh_datacenter")
     rows = _rows(d, n)
-    pinned = json.loads(UNSET_ROWS.read_text())  # master 76f0be706's output; reactive_range since E6-01
+    pinned = json.loads(
+        UNSET_ROWS.read_text()
+    )  # master 76f0be706's output; reactive_range since E6-01
     assert {k: rows[k] for k in pinned} == pinned
 
 
