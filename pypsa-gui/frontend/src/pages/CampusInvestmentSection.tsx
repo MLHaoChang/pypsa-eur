@@ -291,7 +291,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
             </div>
             <ul className="text-[12px] mt-1 space-y-1">
               {unresolved.map(u => (
-                <li key={u.need}><span className="font-medium">{u.need}</span>: {u.reason}</li>
+                <li key={u.need}><span className="font-medium">{u.need}</span>: {reasonWords(u.reason)}</li>
               ))}
             </ul>
           </div>
@@ -335,6 +335,14 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
   )
 }
 
+/** The checks' names in the engine's reasons ("pcc_reactive: PCC Q …"). */
+const CHECK_WORDS: Record<string, string> = {
+  pcc_reactive: 'reactive power at the grid connection', pcc_voltage: 'voltage at the grid connection',
+  campus_voltage: 'campus voltage', transformer_loading: 'transformer loading', cable_loading: 'cable loading',
+}
+const reasonWords = (reason: string) =>
+  reason.replace(/\b([a-z]+_[a-z]+):/g, (all, check: string) => (CHECK_WORDS[check] ? `${CHECK_WORDS[check]}:` : all))
+
 const STOP_TEXT: Record<MilpStop, string> = {
   converged: 'converged',
   stalled: 'stalled: the MILP proposed nothing better',
@@ -373,11 +381,13 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
           </p>
         )}
         <p data-testid="milp-summary" className="text-[12px] mb-1">
-          Joint optimisation {formatEur(s.milp_cost)}/a
-          {m.fallback == null && s.finished === false ? ' (stopped early, not proven cheapest)' : ''}
-          {s.comparable === false
-            ? '. The least-cost choice does not pass the same checks, so the two costs are not compared'
-            : ` against least cost ${formatEur(s.c8_cost)}/a${saving > 1 ? `, ${formatEur(saving)}/a less` : ''}`}
+          {m.fallback != null
+            ? `The least-cost choice stands at ${formatEur(s.c8_cost)}/a`
+            : `Joint optimisation ${formatEur(s.milp_cost)}/a${
+              s.finished === false ? ' (stopped early, not proven cheapest)' : ''}${
+              s.comparable === false
+                ? '. The two choices do not pass the same checks, so their costs are not compared'
+                : ` against least cost ${formatEur(s.c8_cost)}/a${saving > 1 ? `, ${formatEur(saving)}/a less` : ''}`}`}
           {'. '}{iterationsText(s.iterations)} after the warm start,{' '}
           {STOP_TEXT[m.stop] ?? m.stop}.
         </p>
@@ -392,7 +402,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
           <div data-testid="milp-unmet" className="text-[12px] text-warn mb-1">
             The design is not complete. Its cost leaves out what is not met:
             <ul className="list-disc pl-4">
-              {s.unmet.map(u => <li key={u.need}>{u.need}: {u.reason}</li>)}
+              {s.unmet.map(u => <li key={u.need}>{u.need}: {reasonWords(u.reason)}</li>)}
             </ul>
           </div>
         )}

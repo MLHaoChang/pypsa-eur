@@ -513,19 +513,20 @@ describe('the joint optimisation beside the least-cost choice', () => {
   it('says that a stopped search is not proven cheapest, and names what is not met', async () => {
     const summary = { ...milpResults().summary, finished: false, complete: false, comparable: false,
                       hours_total: 168, hours_in_set: 19, rounds: 5, limit_rounds: 5, plant_from: 'joint' as const,
-                      unmet: [{ need: 'cable GRID', reason: 'no library cable at 110 kV' }] }
+                      unmet: [{ need: 'cable GRID', reason: 'no library cable at 110 kV | pcc_reactive: PCC Q 9 | switchgear: 40 kA' }] }
     const free = { c8_choice: 'as described', milp_choice: 'as described', c8_annualised_eur_per_a: 0,
                    milp_annualised_eur_per_a: 0 }
     const comparison = [{ need: 'cable GRID', ...free }, { need: 'cable SITE', ...free }]
     api.state.mockResolvedValue(withMilp({ results: milpResults({ summary, stop: 'limit', comparison }) }))
     renderPanel()
     const line = (await screen.findByTestId('milp-summary')).textContent!
-    expect(line).toContain('(stopped early, not proven cheapest). The least-cost choice does not pass the same checks')
+    expect(line).toContain('(stopped early, not proven cheapest). The two choices do not pass the same checks, so their costs are not compared')
     expect(line).not.toMatch(/against|less\./)
     expect(screen.getByTestId('milp-hours').textContent).not.toContain('optimal')
     const unmet = screen.getByTestId('milp-unmet').textContent!
     expect(unmet).toContain('The design is not complete')
-    expect(unmet).toContain('cable GRID: no library cable at 110 kV')
+    expect(unmet).toContain(
+      'cable GRID: no library cable at 110 kV | reactive power at the grid connection: PCC Q 9 | switchgear: 40 kA')
     expect(screen.getByTestId('milp-compare-cable GRID').textContent).toBe('cable GRIDnot met—not met—')
     expect(screen.getByTestId('milp-compare-cable SITE').textContent).toContain('as described')
   })
@@ -564,14 +565,15 @@ describe('the joint optimisation beside the least-cost choice', () => {
   })
 
   it('labels a fallback to the least-cost choice with its reason', async () => {
-    const reason = 'no AC-feasible point is cheaper than the least-cost choice (261,527 against 261,527 per year)'
+    const reason = 'no AC-feasible point is cheaper than the least-cost choice (261,527 against 261,527 EUR per year)'
     api.state.mockResolvedValue(withMilp({ results: milpResults({
       fallback: reason, summary: { ...milpResults().summary, fallback: true, milp_cost: 261_526.96 } }) }))
     renderPanel()
     const fb = await screen.findByTestId('milp-fallback')
     expect(fb.textContent).toContain('least-cost choice kept')
     expect(fb.textContent).toContain(reason)
-    expect(screen.getByTestId('milp-summary').textContent).not.toMatch(/less/)
+    expect(screen.getByTestId('milp-summary').textContent).toMatch(
+      /^The least-cost choice stands at €261,527\/a\. \d+ iterations? after the warm start, /)
   })
 
   it('labels a cancelled job, with the best choice found or the least-cost one kept', async () => {
@@ -678,12 +680,12 @@ describe('investment: units added next to an existing transformer group (plan C1
   it('does not repeat an unresolved reason in the table: the alert lists it', async () => {
     api.state.mockResolvedValue(stateWith(results({
       investment: [row({ status: 'unresolved', reason: 'no library transformer', action: 'buy' })],
-      unresolved: [{ need: 'transformer GRID_IMPORT', reason: 'no library transformer' }],
+      unresolved: [{ need: 'transformer GRID_IMPORT', reason: 'no library transformer | campus_voltage: MV at 0.93' }],
     })))
     renderPanel()
     const r = await screen.findByTestId('invest-transformer GRID_IMPORT')
     expect(within(r).queryByTestId('invest-reason')).toBeNull()
-    expect(screen.getByTestId('unresolved').textContent).toContain('no library transformer')
+    expect(screen.getByTestId('unresolved').textContent).toContain('no library transformer | campus voltage: MV at 0.93')
   })
 
   it('states the rules a unit added in parallel had to meet, all assumed', async () => {

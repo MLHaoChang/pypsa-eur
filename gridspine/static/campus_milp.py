@@ -1331,7 +1331,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     if best is None or (alike and best.cost >= c8_cost - COST_TOL):
         why = ("no AC-feasible point was found" if best is None else
                f"no AC-feasible point is cheaper than the least-cost choice ({best.cost:,.0f} against "
-               f"{c8_cost:,.0f} per year)")
+               f"{c8_cost:,.0f} EUR per year)")
         if stop == "cancelled":
             why = f"cancelled after {len(history) - 1} iteration(s): {why}"
         out = _fallback(c8, prob, hist, why, c8_cost, stop)

@@ -427,7 +427,7 @@ def select_joint(
         mine = ranked_annual(inv)
         open_needs = {u["need"] for u in held.unmet}
         if state.holds and open_needs == state.unmet and mine >= cost - COST_TOL:
-            why = f"no purchase that holds at every hour is cheaper than the least-cost choice ({cost:,.0f} per year)"
+            why = f"no purchase that holds at every hour is cheaper than the least-cost choice ({cost:,.0f} EUR per year)"
             why = why if finished else f"stopped early: up to then {why}"
             held = None
         elif state.holds and len(open_needs) > len(state.unmet):
