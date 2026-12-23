@@ -51,11 +51,12 @@ UNUSABLE = pytest.mark.parametrize(
     [
         (DAMAGED, "damaged or come from a newer version"),
         ({"active_profile_id": "gone", "profiles": []}, "no longer in the saved"),
+        ({"active_profile_id": "", "profiles": []}, "was deleted"),
         ({"active_profile_id": 7, "profiles": []}, "saved choice"),
         ({"active_profile_id": "my-server", "profiles": {}}, "can't be read"),
         ("{not json", "can't be read"),
     ],
-    ids=["damaged-entry", "missing-entry", "not-an-id", "no-list", "damaged-file"],
+    ids=["damaged-entry", "missing-entry", "deleted", "not-an-id", "no-list", "damaged-file"],
 )
 
 

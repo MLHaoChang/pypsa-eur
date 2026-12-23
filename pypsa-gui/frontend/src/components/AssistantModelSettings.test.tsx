@@ -362,6 +362,20 @@ describe('AssistantModelSettings', () => {
     await waitFor(() => expect(deleteLLMProfile).toHaveBeenCalledWith('ollama-local'))
   })
 
+  it('says before deleting the model chosen for all chats that none is chosen then', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ active_profile_id: 'ollama-local' }))
+    renderSection()
+    const user = userEvent.setup()
+    const says = 'chats without their own model don’t answer until you choose another'
+
+    await user.click(await screen.findByTestId('assistant-model-delete-ollama-local'))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain(says)
+    await user.click(within(dialog).getByRole('button', { name: /cancel/i }))
+    await user.click(screen.getByTestId('assistant-model-delete-anthropic-sonnet'))
+    expect((await screen.findByRole('dialog')).textContent).not.toContain(says)
+  })
+
   it('adds a custom profile from the form with an id derived from the label', async () => {
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload())
     vi.mocked(putLLMProfile).mockResolvedValue({

@@ -186,7 +186,7 @@ export async function putLLMProfile(
 
 export async function deleteLLMProfile(
   id: string,
-): Promise<{ ok: boolean; active_profile_id: string }> {
+): Promise<{ ok: boolean; active_profile_id: string | null }> {
   const r = await client.delete(`/chat/settings/llm/profiles/${id}`)
   return r.data
 }

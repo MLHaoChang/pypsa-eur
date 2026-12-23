@@ -565,9 +565,8 @@ def delete_llm_profile(
     Delete a custom profile and clear its key slot.
 
     Refused (409) for a built-in id — same reasoning as the PUT route above.
-    404s for an id that names nothing. If the deleted profile was active,
-    active resets to `anthropic-sonnet` (the one profile guaranteed to
-    always exist) rather than leaving `active_profile_id` dangling.
+    404s for an id that names nothing. If the deleted profile was active, no
+    profile is chosen afterwards: chats without their own ask for one.
 
     Key-slot cleanup is scoped to the NAMESPACED slot
     (`PYPSA_GUI_LLM_KEY__<SLUG>`) only — never a shared provider key
@@ -599,15 +598,13 @@ def delete_llm_profile(
             status_code=404, detail=f"no LLM profile named {profile_id!r}"
         )
     file_profiles = _file_profiles_excluding(profiles, profile_id)
-    new_active = (
-        active_id if active_id != profile_id else llm_config.BUILTIN_SONNET_ID
-    )
+    new_active = active_id if active_id != profile_id else llm_config.NONE_CHOSEN
     try:
         llm_config.save_profiles(file_profiles, new_active)
     except llm_config.ChoiceUnreadableError as exc:
         raise HTTPException(status_code=409, detail=f"{exc}.") from exc
     _clear_namespaced_slot(profile_id)
-    return {"ok": True, "active_profile_id": new_active}
+    return {"ok": True, "active_profile_id": new_active or None}
 
 
 @router.put("/settings/llm/profiles/{profile_id}/key")

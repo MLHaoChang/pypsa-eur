@@ -717,7 +717,9 @@ export default function AssistantModelSettings() {
       <ConfirmDialog
         open={deleteTarget != null}
         title="Delete model"
-        message={deleteTarget ? `Delete the "${deleteTarget.label}" profile? This cannot be undone.` : ''}
+        message={deleteTarget ? `Delete the "${deleteTarget.label}" profile? ${deleteTarget.id === active_profile_id
+          ? 'It is the model chosen for all chats. Afterwards none is chosen, and chats without their own model don’t answer until you choose another. '
+          : ''}This cannot be undone.` : ''}
         confirmLabel="Delete"
         danger
         pending={deleteMutation.isPending}
