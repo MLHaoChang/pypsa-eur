@@ -13,6 +13,7 @@ import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import delete, update
@@ -576,3 +577,27 @@ def test_every_turn_the_app_starts_says_whose_access_it_checks():
                     node.lineno,
                 )
     assert len(calls) == 8
+
+
+@pytest.mark.parametrize(
+    "checked, said",
+    [
+        (None, False),
+        (SimpleNamespace(approved=None), True),
+        (SimpleNamespace(approved={"answer_id": "a"}), False),
+    ],
+    ids=["ordinary", "checked", "answer-saved"],
+)
+def test_a_checked_turn_says_when_no_answer_was_published(checked, said):
+    from harness import loop
+
+    frames = list(loop._end_access(SimpleNamespace(assurance_turn=checked)))
+    assert [event for event, _ in frames] == ["error", "session_done"]
+    general = (
+        "Your sign-in or your access to this project may have ended. "
+        "Reload the page to check."
+    )
+    assert frames[0][1] == {
+        "error_kind": "chat_access_ended",
+        "message": ("No answer was published. " if said else "") + general,
+    }

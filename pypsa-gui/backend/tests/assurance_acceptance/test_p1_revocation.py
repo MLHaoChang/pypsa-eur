@@ -141,8 +141,8 @@ MESSAGES = {
     "assurance_access_revoked": "No answer was published. If your access comes back, open the project again from Projects.",
     "assurance_project_deleted": "No answer was published. Open another project from Projects.",
     "assurance_publication_failed": "The checked answer could not be saved. No answer was published.",
-    # Before the answer is ready the turn ends as every chat turn does.
-    "chat_access_ended": "Your sign-in or your access to this project may have ended. Reload the page to check.",
+    # Before the answer is ready.
+    "chat_access_ended": "No answer was published. Your sign-in or your access to this project may have ended. Reload the page to check.",
 }
 
 

@@ -1187,8 +1187,14 @@ def _access_ended(session: ChatSession, max_age: float = 0.0) -> bool:
     )
 
 
-def _end_access() -> Generator[tuple[str, dict[str, Any]], None, None]:
-    yield "error", dict(ACCESS_ENDED)
+def _end_access(
+    session: ChatSession,
+) -> Generator[tuple[str, dict[str, Any]], None, None]:
+    ended = dict(ACCESS_ENDED)
+    checked = session.assurance_turn
+    if checked is not None and checked.approved is None:
+        ended["message"] = "No answer was published. " + ended["message"]
+    yield "error", ended
     yield "session_done", {"reason": ACCESS_ENDED["error_kind"]}
 
 
@@ -2518,7 +2524,7 @@ def _run_turn_body(
             yield "session_done", {"reason": "aborted"}
             return
         if _access_ended(session):
-            yield from _end_access()
+            yield from _end_access(session)
             return
         if obsolete():
             # Issue 02: no model call for a superseded live turn.
@@ -2695,7 +2701,7 @@ def _run_turn_body(
         # is empty here had no tool_use, and `tool_uses` below is therefore
         # empty too — the turn ends without any tool_result being appended.
         if _access_ended(session):  # the model can take minutes to answer
-            yield from _end_access()
+            yield from _end_access(session)
             return
         if obsolete():
             # Issue 02: superseded during the checked-answer review (itself a
@@ -3006,7 +3012,7 @@ def _run_turn_body(
                         {"role": "user", "content": tool_results_for_next_turn}
                     )
             if dispatch.access_ended:
-                yield from _end_access()
+                yield from _end_access(session)
             elif dispatch.obsolete:
                 yield from _end_obsolete()
             return
