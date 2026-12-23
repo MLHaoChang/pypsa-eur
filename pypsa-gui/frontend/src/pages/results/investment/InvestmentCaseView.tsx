@@ -16,7 +16,6 @@ import { nk } from '../../../utils/queryKeys'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
-  startSizes,
   AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
@@ -33,6 +32,7 @@ import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
 import { openPanel } from '../openPanel'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
+import { useStartSizes } from './StartSizeQuestion'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
 import { useHeadlineKpis } from '../HeadlineStrip'
 import type { HeadlineCard } from '../../../api/simulation'
@@ -176,7 +176,7 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
   const caveats = baselineCaveats(report)
   const cf = counterfactualBasis(report)
   const breakeven = islandBreakeven(report)
-  const asked = startSizes(report).some(r => r.answer === null)
+  const asked = useStartSizes(report).rows.filter(r => r.answer === null)
   const lcoeCaveat = sameFigureCaveat(useHeadlineKpis().data?.cards.find(c => c.id === 'lcoe'),
     rows.find(h => h.id === 'lcoe_real')?.value)
   return (
@@ -187,8 +187,8 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
           <dt className="text-muted">{h.label}</dt>
           <dd data-testid={`ic-headline-${h.id}`} data-established={h.value !== null}
               className={h.value === null ? 'text-muted' : ''} title={h.notApplicable ? undefined : h.noteCode ?? h.note ?? undefined}>
-            {h.notApplicable ? `n/a: ${h.notApplicable}` : asked && h.value === null && NEEDS_START_SIZE.has(h.id)
-              ? 'needs an answer above' : `${fmtHeadline(h.kind, h.value, currency)}${h.value === null && h.note ? ` (${h.note})` : ''}`}
+            {h.notApplicable ? `n/a: ${h.notApplicable}` : asked.length > 0 && h.value === null && NEEDS_START_SIZE.has(h.id)
+              ? (asked.every(r => r.stored) ? 'run the case again' : 'needs an answer above') : `${fmtHeadline(h.kind, h.value, currency)}${h.value === null && h.note ? ` (${h.note})` : ''}`}
           </dd>
           {h.asks && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-asks-${h.id}`}>{h.asks}</dd>}
           {h.aside && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-aside-${h.id}`}>{h.aside}</dd>}

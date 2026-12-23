@@ -249,7 +249,8 @@ function StartSizes({ rows, map, onChange, errors }: {
   return (
     <fieldset className="border border-border rounded p-2 space-y-1" data-testid="fi-start-sizes">
       <legend className="font-semibold">Start sizes</legend>
-      <p className="text-muted">For assets that have a price and start above 0 MW.</p>
+      <p className="text-muted">Is the size an asset starts with already on the site, or does the project buy it? A size already there is not
+        charged. The NPV and the IRR need the answer.</p>
       {all.map(r => (
         <SelectField key={r.asset} label={`“${r.asset}”${r.size && `, ${r.size}`}`} value={answers[r.asset]}
                      errors={errorsFor(errors, `start_size_by_asset.${r.asset}`)} empty="not answered yet"

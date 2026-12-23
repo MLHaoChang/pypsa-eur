@@ -37,6 +37,8 @@ _GROWTH_LABELS = {"it_mw": "The IT load", "energized_mw": "The energized import"
 #: ``start_size_not_charged:<asset>:<size>`` (E1-14).
 _START_TEXT = ("{size} of “{a}” is already on the site, so the case charges only the size that is added. Its upkeep "
                "counts on both sides. Its replacement at the end of its life counts on neither.")
+#: ``start_size_bought:<asset>:<size>`` (E1-14).
+_START_BOUGHT = "The project buys the {size} that “{a}” starts with, so the case charges the full size."
 #: ``start_size_unanswered:<asset>:<size>:<EUR>`` (E1-14).
 _START_ASK = ("“{a}” starts at {size}, worth {eur}. Is that size already on the site, or does the project buy it? The "
               "NPV and the IRR need the answer.")
@@ -53,6 +55,10 @@ NO_LOAD_BASIS = {"counterfactual_no_plant": "no_plant",
 STATED_BY_BASIS = frozenset(NO_LOAD_BASIS)
 
 
+#: A start size flag's stored answer and its sentence.
+_START_TOLD = {"start_size_not_charged": ("there", _START_TEXT), "start_size_bought": ("bought", _START_BOUGHT)}
+
+
 def flag_text(flag: str, currency: str = "EUR") -> str | None:
     """A baseline or growth-placeholder flag in plain words for the IC view;
     None for any other flag."""
@@ -62,9 +68,9 @@ def flag_text(flag: str, currency: str = "EUR") -> str | None:
     if code == "growth_placeholder":
         kind, _sep, year = asset.rpartition("_")
         return _GROWTH_TEXT.format(label=_GROWTH_LABELS.get(kind, kind), year=year)
-    if code == "start_size_not_charged":
+    if code in _START_TOLD:
         name, _sep, size = asset.rpartition(":")
-        return _START_TEXT.format(a=name, size=size)
+        return _START_TOLD[code][1].format(a=name, size=size)
     if code == "start_size_unanswered":
         from services.reports.chapters import fmt_money_short
 
@@ -76,14 +82,14 @@ def flag_text(flag: str, currency: str = "EUR") -> str | None:
 
 def start_size_rows(flags, currency: str = "EUR") -> list[dict]:
     """The case's start sizes for the reader's answer (E1-14): asset, size, cost and `answer`
-    (`there` or None), with the sentence `flag_text` writes for each."""
+    (`there`, `bought` or None), with the sentence `flag_text` writes for each."""
     rows = []
     for f in flags:
         code, _sep, rest = f.partition(":")
         if code == "start_size_unanswered":
             name, size, eur = rest.rsplit(":", 2)
             rows.append({"asset": name, "size": size, "cost": float(eur), "answer": None, "note": flag_text(f, currency)})
-        elif code == "start_size_not_charged":
+        elif code in _START_TOLD:
             name, _sep, size = rest.rpartition(":")
-            rows.append({"asset": name, "size": size, "cost": None, "answer": "there", "note": flag_text(f)})
+            rows.append({"asset": name, "size": size, "cost": None, "answer": _START_TOLD[code][0], "note": flag_text(f)})
     return rows

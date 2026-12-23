@@ -525,13 +525,14 @@ export function counterfactualBasis(report: InvestmentCaseReportPayload):
 
 export type StartSizeAnswer = 'there' | 'bought'
 
-/** The start sizes the case asks about (`answer` null) or was told are on the site (E1-14). */
+/** The start sizes the case asks about (`answer` null) or was told about (E1-14). */
 export function startSizes(report: InvestmentCaseReportPayload):
-  Array<{ asset: string; answer: StartSizeAnswer | null; note: string }> {
+  Array<{ asset: string; size: string; answer: StartSizeAnswer | null; note: string }> {
   const cf = payloadOf(report, 'project').counterfactual
   const rows = isObj(cf) && Array.isArray(cf.start_sizes) ? cf.start_sizes : []
   return rows.filter(isObj).filter(r => typeof r.asset === 'string' && typeof r.note === 'string')
-    .map(r => ({ asset: r.asset as string, answer: r.answer === 'there' ? 'there' : null, note: r.note as string }))
+    .map(r => ({ asset: r.asset as string, size: typeof r.size === 'string' ? r.size : '',
+      answer: r.answer === 'there' || r.answer === 'bought' ? r.answer : null, note: r.note as string }))
 }
 
 /** What the island capability would have to be worth for the case to break
@@ -1012,7 +1013,7 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
 ])
 
 /** Flags with a value that `baseline_text.flag_text` words into the counterfactual notes. */
-const NOTE_FLAGS = ['start_size_not_charged', 'start_size_unanswered']
+const NOTE_FLAGS = ['start_size_not_charged', 'start_size_bought', 'start_size_unanswered']
 
 /** The flags the report's own sentences already state, so the list leaves them out:
  *  - the site-today basis, when the counterfactual sentence is the site-today one;

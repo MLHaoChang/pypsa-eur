@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 //
 // SPDX-License-Identifier: MIT
-// E1-14 shots: "already there, or bought?" beside the figures (Guided's run panel, Expert's case), the answered line, and
+// E1-14 shots: "already there, or bought?" beside the figures (Guided's run panel, Expert's case), the line after a click and after the next run, and
 // the block in the finance inputs. A temporary page under pypsa-gui/frontend/src is served by vite and removed in
 // `finally`; every API answer is a mock. Run: SHOTS_OUT=<scratch dir> node shoot-start-size.mjs, then
 // scripts/coord/shots.sh; commit .small only.
@@ -43,7 +43,7 @@ createRoot(document.getElementById('root')!).render(
   </MemoryRouter></QueryClientProvider>)
 `)
 // The sentences are the server's own (services/finance/baseline_text.py).
-const ask = { asset: 'fuel_cell', size: '10 MW', cost: 7346917, answer: null, note: '“fuel_cell” starts at 10 MW, worth €7.35M. Is that size already on the site, or does the project buy it? The NPV and the IRR need the answer.' }
+const ask = { asset: 'fuel_cell', size: '10 MW', cost: 7346917, answer: null, note: '“fuel_cell” starts at 10 MW, worth €\u00a07.3\u00a0m. Is that size already on the site, or does the project buy it? The NPV and the IRR need the answer.' }
 const there = { asset: 'fuel_cell', size: '10 MW', cost: null, answer: 'there', note: '10 MW of “fuel_cell” is already on the site, so the case charges only the size that is added. Its upkeep counts on both sides. Its replacement at the end of its life counts on neither.' }
 const report = row => { const no = row.answer === null
   return { case_id: 'investment_case', assumptions_hash: 'abcdef0123456789', packs: {}, currency: 'EUR',
@@ -56,8 +56,8 @@ const v = spawn(FE + '/node_modules/.bin/vite', ['--port', String(P), '--host', 
 try {
   const b = await chromium.launch(), url = `http://127.0.0.1:${P}/src/harnessstart.tmp.html`
   for (let i = 0; i < 150; i++) { try { if ((await fetch(url)).ok) break } catch {} await new Promise(r => setTimeout(r, 200)) }
-  for (const [name, view, theme, row, sel] of [['guided-light', 'guided', 'light', ask, '#frame'], ['expert-light', 'expert', 'light', ask, 'top'],
-    ['expert-dark', 'expert', 'dark', ask, 'top'], ['answered-light', 'expert', 'light', there, 'top'], ['inputs-light', 'inputs', 'light', ask, '[data-testid=fi-start-sizes]']]) {
+  for (const [name, view, theme, row, sel, stored] of [['guided-light', 'guided', 'light', ask, '#frame'], ['expert-light', 'expert', 'light', ask, 'top'],
+    ['expert-dark', 'expert', 'dark', ask, 'top'], ['clicked-light', 'expert', 'light', ask, 'top', { fuel_cell: 'bought' }], ['answered-light', 'expert', 'light', there, 'top', { fuel_cell: 'there' }], ['inputs-light', 'inputs', 'light', ask, '[data-testid=fi-start-sizes]']]) {
     const p = await (await b.newContext({ viewport: { width: 900, height: 520 }, deviceScaleFactor: 2 })).newPage()
     p.on('pageerror', e => console.log(name, 'pageerror', e.message))
     await p.route(u => u.pathname.startsWith('/api/'), r => {
@@ -65,7 +65,7 @@ try {
       if (u.endsWith('/results/investment_case/report')) return r.fulfill({ json: report(row) })
       if (u.endsWith('/results/investment_case')) return r.fulfill({ json: { status: 'done', report: { present: true, stale: false, verdict: { state: 'fresh', broken: [] }, changed: [] } } })
       if (u.endsWith('/simulation/finance')) return r.fulfill({ json: { finance: { financial_close: '2029-01-01', currency: 'EUR', price_basis: 'nominal', analysis_years: 15,
-        start_size_by_asset: { site_battery: 'there' } }, digest: 'd', status: 'ok', start_sizes: [{ asset: 'fuel_cell', size: '10 MW' }, { asset: 'site_battery', size: '5 MW' }] } })
+        start_size_by_asset: { site_battery: 'there', ...stored } }, digest: 'd', status: 'ok', start_sizes: [{ asset: 'fuel_cell', size: '10 MW' }, { asset: 'site_battery', size: '5 MW' }] } })
       return r.fulfill({ status: 404, json: {} })
     })
     await p.goto(`${url}?view=${view}&theme=${theme}`)

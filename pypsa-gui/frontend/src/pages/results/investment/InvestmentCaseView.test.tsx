@@ -153,6 +153,20 @@ describe('InvestmentCaseView', () => {
       .toMatch(/a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
   })
 
+  it.each([[{}, 'needs an answer above'], [{ fuel_cell: 'bought' }, 'run the case again']])(
+    'says what the NPV waits for: an answer, or a run with the stored one (E1-14) %j', async (stored, words) => {
+      const rep = structuredClone(REPORT)
+      rep.npv_at_wacc = null
+      const project = rep.sections!.project!.payload as Record<string, unknown>
+      project.counterfactual = { present: true, counterfactual_basis: 'site_today', basis: 'the site today', notes: ['Ask.'],
+        start_sizes: [{ asset: 'fuel_cell', size: '10 MW', answer: null, note: 'Ask.' }] }
+      api.getInvestmentCase.mockResolvedValue({ status: 'done', report: { present: true } })
+      api.getReport.mockResolvedValue(rep)
+      api.getFinance.mockResolvedValue({ finance: { start_size_by_asset: stored }, digest: 'd', status: 'ok' } as never)
+      renderView()
+      await waitFor(() => expect(screen.getByTestId('ic-headline-npv_at_wacc').textContent).toBe(words))
+    })
+
   it('names the IC G3 staleness parts as the fallback text does', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
       report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['extra_assets', 'owner_assets'] } })
