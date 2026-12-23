@@ -27,6 +27,7 @@
   ["gasifier", "waste", "H2", "no"],
   ["gasifier", "solid biomass", "H2", "no"],
   ["cracker", "ammonia", "H2", "no"],
+  ["H2 ready turbine", "gas", "AC", "no"],
   ["H2 ready boiler", "AC", "urban central heat", "no"],
   ["DC", "AC", "AC", "no"],
   ["electrolysis", "AC", "gas", "no"],
