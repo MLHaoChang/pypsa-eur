@@ -57,6 +57,7 @@ from gridspine.handoff.dyr_writer import (
     machine_records,
     unequal_dispatch,
 )
+from gridspine.handoff.hour_reactive import reactive_readme
 from gridspine.handoff.psse_system_cases import (
     ASSUMED,
     CONL_SPLIT,
@@ -76,7 +77,6 @@ from gridspine.handoff.psspy_scripts import (
     check_script,
     write_scripts,
 )
-from gridspine.handoff.hour_reactive import reactive_readme
 from gridspine.handoff.raw_writer import (
     ZX_PU,
     _bus_numbers,
