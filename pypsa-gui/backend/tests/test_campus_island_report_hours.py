@@ -174,6 +174,19 @@ def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_not
     assert ledger == ["sc: a ledger line", IH.CASE_NOTE]
 
 
+def test_a_run_of_chosen_hours_says_so_at_what_fails_and_not_as_a_row(saved):
+    """The island load flow; the frequency check judges every hour and has no such note."""
+    words = "Judged at the chosen hours only, 5 of 168."
+    run = _run_dir(saved)
+    _static(run, summary={"hours_note": words})
+    _freq(run)
+    tables = _tables(island_report(saved))
+    assert {t: tables[t]["hours_note"] for t in tables if "hours_note" in tables[t]} == {"static_summary": words}
+    assert "hours_note" not in [r[0] for r in tables["static_summary"]["rows"]]
+    _static(run, summary={"hours_note": None})
+    assert "hours_note" not in _tables(island_report(saved))["static_summary"]
+
+
 def test_every_frequency_table_is_shown_with_the_frequency_model(saved):
     _freq(_run_dir(saved))
     report = island_report(saved)
@@ -519,7 +532,7 @@ def test_a_run_before_the_unit_trip_names_what_it_lacks(saved):
 
 
 @pytest.mark.parametrize("odd", [
-    {"keep_running": [[1]]}, {"keep_running": 5}, {"not_viable_hours": [[1]]}, {"not_judged_hours": [[]]},
+    {"keep_running": [[1]]}, {"keep_running": [[1, 2]]}, {"keep_running": [5]}, {"keep_running": 5}, {"not_viable_hours": [[1]]}, {"not_judged_hours": [[]]},
     {"failing_hours": [[]]}, {"ledger": 5}])
 def test_an_odd_value_in_the_summary_does_not_stop_the_report(saved, odd):
     """An imported project can hold any value there."""
@@ -548,3 +561,23 @@ def test_rows_not_judged_come_before_the_passing_ones_and_are_counted(saved, mon
     table = _tables(island_report(saved))["freq_bridge"]
     assert _hours(table) == [3, 1]
     assert "1 of 4 rows fail" in table["title"] and "1 not judged" in table["title"]
+
+
+@pytest.mark.parametrize("n, cut", [(2, False), (3, True)])
+def test_a_table_is_cut_only_past_the_rows_shown(saved, monkeypatch, n, cut):
+    monkeypatch.setattr(campus_island_report, "FREQ_ROWS_SHOWN", 2)
+    run = _run_dir(saved)
+    _freq(run, event_rows=[_row(F.EVENT_COLUMNS, period=2030, hour=h, event="E2", ok=True) for h in range(n)])
+    table = _tables(island_report(saved))["freq_events"]
+    assert len(table["rows"]) == 2
+    assert ("shown" in table["title"]) == ("0 of" in table["title"]) == cut
+
+
+def test_the_load_flow_says_how_many_failing_hours_it_leaves_out(saved):
+    run = _run_dir(saved)
+    _static(run)
+    _freq(run, summary={"failing_hours": [[0, 3], [0, 7]], "island_hours": [[0, 3]]})
+    note = _tables(island_report(saved))["static_summary"]["note"]
+    assert note.startswith("1 hour that fails the frequency check has no load flow")
+    _freq(run, summary={"failing_hours": [[0, 3]], "island_hours": [[0, 3]]})
+    assert "note" not in _tables(island_report(saved))["static_summary"]

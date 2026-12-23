@@ -975,6 +975,8 @@ export interface IslandTable {
   cable_r_basis?: string
   /** A sentence on how to read the table, shown above it (below a summary). */
   note?: string
+  /** That the verdicts rest on chosen hours only; on the group's "what fails" table. */
+  hours_note?: string
 }
 
 export interface IslandReport { caveat: string; tables: IslandTable[]; missing: string[] }

@@ -591,12 +591,16 @@ describe('CampusElectricalPanel', () => {
     cleanup()
     // the investment's own table read the chosen hours: 2 of 12 as is, and one of them without a solution after
     const invested = counted.map(c => ({ ...c, status_as_is: 'pass' as const, hours_judged: 12, hours_failing: 0, value_with_measures: 1,
-      detail_with_measures: '', hours_judged_with_measures: 11, hours_failing_with_measures: 0, hours_unsolved_with_measures: 1 }))
+      limit_with_measures: 99, detail_with_measures: 'Worst at the bus. Judged at the chosen hours only, 11 of 168.', hours_judged_with_measures: 11, hours_failing_with_measures: 0, hours_unsolved_with_measures: 1 }))
     api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, compliance_invested: invested, hours: { ...hours, hours_judged: 165 } } })
     renderPanel()
     await screen.findByTestId('compliance-pcc_reactive')
     expect(cell('pcc_reactive', 1)).toMatch(/fail.*Fails in 41 of 168 hours/i)
-    expect(cell('pcc_reactive', 2)).toContain('11 hours judged, 1 without a solution')
+    expect(cell('pcc_reactive', 2)).toContain('11 of 168 hours judged, 1 without a solution')
+    // each verdict stands with its own worst value, and the reason is not told again in the detail
+    expect(cell('pcc_reactive', 1)).toMatch(/Worst [\d.]+ Mvar, limit [\d.]+/)
+    expect(cell('pcc_reactive', 5)).toMatch(/^Worst at the bus\.(?!.*chosen hours)/)
+    expect(screen.getByText('Worst with the assets')).toBeTruthy()
     expect(screen.getByTestId('compliance-hours').textContent).toMatch(
       /cover the 168 hours of the run; 3 of them have no load-flow solution\. .*judged 12 chosen hours/)
   })

@@ -871,11 +871,17 @@ export function passNeedsLimit(s: CheckStatus, limit: number | null | undefined,
 }
 
 /** "Fails in 3 of 168 hours", under a verdict; null for a check of no hour and for an older run. */
-export function hoursText(judged?: number | null, failing?: number | null, unsolved?: number | null): string | null {
+export function hoursText(judged?: number | null, failing?: number | null, unsolved?: number | null, total?: number): string | null {
   if (judged == null || failing == null) return null
-  const found = failing > 0 ? `Fails in ${failing} of ${judged} hours` : `${judged} ${judged === 1 ? 'hour' : 'hours'} judged`
+  // `total`: the hours of the run, for a check that judged chosen ones
+  const some = total != null && judged + (unsolved ?? 0) < total
+  const found = some ? `${failing > 0 ? `Fails in ${failing}, ` : ''}${judged} of ${total} hours judged`
+    : failing > 0 ? `Fails in ${failing} of ${judged} hours` : `${judged} ${judged === 1 ? 'hour' : 'hours'} judged`
   return unsolved ? `${found}, ${unsolved} without a solution` : found
 }
+
+/** The backend's words for a verdict on chosen hours; the page says it under the verdict and below the table. */
+const CHOSEN_HOURS = /\s*Judged at the chosen hours only, \d+ of \d+\.$/
 
 function HoursNote({ text }: { text: string | null }) {
   return text ? <span className="block text-[11px] text-muted whitespace-nowrap tabular-nums mt-0.5">{text}</span> : null
@@ -937,7 +943,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
               <tr className="text-left text-muted">
                 <th className="font-normal pr-3">Check</th><th className="font-normal pr-3">As is</th>
                 <th className="font-normal pr-3">{invested ? 'With the assets (AC re-solved)' : 'With measures'}</th>
-                <th className="font-normal pr-3">Worst</th>
+                <th className="font-normal pr-3">{invested ? 'Worst with the assets' : 'Worst'}</th>
                 <th className="font-normal pr-3">Limit</th><th className="font-normal">Detail · rule</th>
               </tr>
             </thead>
@@ -949,7 +955,8 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                 const w = c as InvestedComplianceRow
                 const now = everyHour.get(c.check) ?? c
                 const value = invested ? w.value_with_measures : c.value
-                const detail = invested ? w.detail_with_measures : c.detail
+                const detail = invested
+                  ? (r.hours ? w.detail_with_measures?.replace(CHOSEN_HOURS, '') : w.detail_with_measures) : c.detail
                 // the limit the displayed verdict used: the re-solved one when it was kept
                 const limit = invested ? (w.limit_with_measures ?? c.limit) : c.limit
                 const limitMin = invested ? (w.limit_min_with_measures ?? c.limit_min) : c.limit_min
@@ -961,9 +968,14 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   <tr key={c.check} data-testid={`compliance-${c.check}`} className="border-t border-border">
                     <td className="py-1 pr-3 whitespace-nowrap align-top">{CHECK_LABEL[c.check] ?? c.check}</td>
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(now.status_as_is, now.limit, now.limit_min, now.limit_max)} detail={now.detail} />
-                      <HoursNote text={hoursText(now.hours_judged, now.hours_failing, now.hours_unsolved)} /></td>
+                      <HoursNote text={hoursText(now.hours_judged, now.hours_failing, now.hours_unsolved)} />
+                      {/* the Worst and Limit columns are the re-solved ones: the as-is value stands with its own verdict */}
+                      {invested && now.value != null && (
+                        <HoursNote text={`Worst ${num(now.value, 3)} ${now.unit ?? ''}`.trim()
+                          + (now.limit != null && now.limit !== limit ? `, limit ${num(now.limit, 3)}` : '')} />
+                      )}</td>
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />
-                      {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures)} />}</td>
+                      {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures, r.hours?.hours_total)} />}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
                       {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>
                     </td>

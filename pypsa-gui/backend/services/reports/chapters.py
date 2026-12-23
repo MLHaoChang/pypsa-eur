@@ -196,7 +196,8 @@ def island_payload(source: dict | None) -> dict | None:
     report = source.get("report") if isinstance(source.get("report"), dict) else None
     gfm = source.get("gfm") if isinstance(source.get("gfm"), dict) else None
     tables = {t["id"]: {"title": t.get("title"), "model": t.get("model"), "columns": list(t.get("columns") or []),
-                        "rows": [list(r) for r in t.get("rows") or []]}
+                        "rows": [list(r) for r in t.get("rows") or []],
+                        **({"hours_note": t["hours_note"]} if t.get("hours_note") else {})}
               for t in (report or {}).get("tables") or [] if t.get("id") in ISLAND_TABLES}
     rec = (gfm or {}).get("recommendation") if gfm else None
     # the last apply's record outlives the run's recommendation (#310 review)
@@ -231,7 +232,8 @@ def island_tables(payload: dict, source_path: str) -> dict:
         rows = [[_g(v) if _num(v) is not None else F.fmt_text(v) for v in r] for r in t["rows"]]
         out[f"island_{tid}"] = EvidenceTable(
             table_id=f"island_{tid}", columns=t["columns"], rows=rows,
-            caption=f"{t['title']} ({t['model']})" if t.get("model") else t["title"],
+            caption=(f"{t['title']} ({t['model']})" if t.get("model") else t["title"])
+            + (f". {t['hours_note']}" if t.get("hours_note") else ""),
             source_path=f"{source_path}/tables/{tid}")
     gfm = payload.get("gfm") or {}
     rows = []

@@ -339,6 +339,19 @@ def _q_band_status(lim, hours, p_ref, q_col):
     return ("fail" if fail else "pass"), worst, outside, (judged, failing)
 
 
+def _worst_per_period(hours, at) -> list:
+    """The hours of the worst reading of each period and direction of Q, as is and with measures: ``at(hours, q_col)``
+    gives those of a group. The steps after the sizing judge them too (``campus_hours.worst_hours``)."""
+    out = set()
+    for q_col in ("q0", "q_final"):
+        groups = {}
+        for h in hours:
+            groups.setdefault((h.period, getattr(h, q_col) > 0), []).append(h)
+        for group in groups.values():
+            out.update(at(group, q_col))
+    return sorted(out)
+
+
 def _mvar(x):
     """A Q-band edge as the Limit cell prints it: 3 decimals, a true minus sign."""
     return f"{x:.3f}".replace("-", "\u2212")
@@ -351,6 +364,12 @@ def _q_band_row(profile, hours, p_ref):
         return _unknown("pcc_q_band", "Mvar", lim["clause"] if lim else "", lim["source"] if lim else "assumed", why)
     as_is, worst, outside, counts = _q_band_status(lim, hours, p_ref, "q0")
     after = _q_band_status(lim, hours, p_ref, "q_final")[0]
+
+    def at(group, q_col):
+        _, reading, out, _ = _q_band_status(lim, group, p_ref, q_col)
+        return [w[1:3] for w in (reading,) if w] + [(h.period, h.hour) for h in (out,) if h is not None]
+
+    ends = _worst_per_period(hours, at)
     if outside is not None:
         p = outside.p
         detail = (f"P {p:.2f} MW ({p / p_ref:.3f} pu) at ({outside.period}, {outside.hour}) is outside the band's "
@@ -359,15 +378,15 @@ def _q_band_row(profile, hours, p_ref):
             _, period, hour, _, q, lo, hi, _ = worst
             detail += (f"; worst inside the P range: Q {_mvar(q)} Mvar at ({period}, {hour}), "
                        f"band {_mvar(lo)} to {_mvar(hi)} Mvar")
-        return _row("pcc_q_band", as_is, after, p, math.nan, "MW", (outside.period, outside.hour), lim["clause"],
-                    lim["source"], detail, hours=counts)
+        return {**_row("pcc_q_band", as_is, after, p, math.nan, "MW", (outside.period, outside.hour), lim["clause"],
+                       lim["source"], detail, hours=counts), "_worst": ends}
     key, period, hour, p, q, lo, hi, limit = worst
     detail = f"worst at P {p:.2f} MW ({p / p_ref:.3f} pu); band {_mvar(lo)} to {_mvar(hi)} Mvar there"
     if as_is == "pass" and key > 0:
         detail += f"; passes within the solver tolerance of {Q_TOL:g} Mvar"
     row = _row("pcc_q_band", as_is, after, q, limit, "Mvar", (period, hour), lim["clause"], lim["source"], detail,
                hours=counts)
-    row["limit_min"], row["limit_max"] = lo, hi
+    row["limit_min"], row["limit_max"], row["_worst"] = lo, hi, ends
     return row
 
 
@@ -417,8 +436,9 @@ def _pf_row(profile, hours, p_ref):
     margin, period, hour, p, q, pf, limit, side = worst
     own = profile[side]
     detail = "; ".join([f"{side.removeprefix('pf_min_')} at P {p:.2f} MW, Q {q:.2f} Mvar", *extra])
-    return _row("pcc_power_factor", as_is, after, pf, limit, "", (period, hour), own["clause"], own["source"], detail,
-                hours=counts)
+    ends = _worst_per_period(kept, lambda group, q_col: [w[1:3] for w in (_pf_status(profile, group, q_col)[1],) if w])
+    return {**_row("pcc_power_factor", as_is, after, pf, limit, "", (period, hour), own["clause"], own["source"], detail,
+                   hours=counts), "_worst": ends}
 
 
 def _reactive_row(reactive, comp, requirement, unsolved):
@@ -453,7 +473,8 @@ def _reactive_row(reactive, comp, requirement, unsolved):
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
                       pcc_bus, bus_kv, held=frozenset(), pcc=None, hours=None) -> pd.DataFrame:
     """The table of the module docstring. ``hours`` are the hours the study had to judge: a check that judged fewer never
-    passes. ``attrs["failing"]`` of the result is ``{check: its failing hours}``."""
+    passes. ``attrs["failing"]`` of the result is ``{check: its failing hours}``, and ``attrs["worst"]`` the same with
+    the worst hours of the checks that weigh Q against P, which are at no end of either."""
     if pcc is not None and "converged" in pcc:
         require_solved(pcc)
     unsolved = unsolved_cases(reactive, pcc)
@@ -533,6 +554,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     rows = [count_hours(withdraw_unsolved(r, unsolved), unsolved, hours) for r in rows]
     out = no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
     out.attrs["failing"] = {r["check"]: sorted(r["_hours"][1]) for r in rows if r["_hours"]}
+    out.attrs["worst"] = {r["check"]: r["_worst"] for r in rows if "_worst" in r}
     return out
 
 

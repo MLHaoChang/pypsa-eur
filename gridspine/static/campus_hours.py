@@ -13,8 +13,9 @@ fewer hours, and both start from here:
   per period the hour at each end of what the sizing judged (the lowest and
   the highest voltage of each bus, the largest loading of each transformer
   intact and in an outage, of each cable and series capacitor, and the
-  reactive exchange and correction in both directions), and per case one hour
-  without a load-flow solution, so that a step which skips the other hours
+  reactive exchange and correction in both directions), the worst hour of
+  every verdict and size (``named_hours``: the power factor and the band of
+  reactive against active power are worst at no end of either), and per case one hour without a load-flow solution, so that a step which skips the other hours
   never passes what the sizing could not judge.
 * **The transformer and bus tables** keep the ranked hours, those worst hours
   and every hour in which a check fails, ``KEPT_FAILING`` per check at most
@@ -47,11 +48,14 @@ def _at(frame: pd.DataFrame, by: list, column: str, largest: bool) -> list:
     ]
 
 
-def worst_hours(bus, trafo, line, series_cap, reactive, pcc) -> dict[Hour, list[str]]:
+def worst_hours(
+    bus, trafo, line, series_cap, reactive, pcc, of_checks=None
+) -> dict[Hour, list[str]]:
     """
     ``{(period, hour): why}`` of the hours the module docstring lists, in
     the order of time. The arguments are the full per-hour tables; an empty
-    one adds nothing.
+    one adds nothing. ``of_checks`` = ``{check: hours}`` are the worst hours
+    the verdicts and sizes themselves name (``named_hours``).
     """
     out: dict[Hour, list[str]] = {}
 
@@ -86,11 +90,35 @@ def worst_hours(bus, trafo, line, series_cap, reactive, pcc) -> dict[Hour, list[
     ):
         add(_at(reactive, ["period"], column, True), f"largest {what}")
         add(_at(reactive, ["period"], column, False), f"smallest {what}")
+    for check, hours in (of_checks or {}).items():
+        add(hours, f"worst {check.replace('_', ' ')}")
     lost = pcc[~pcc["converged"].astype(bool)]
     add(_first(lost, ["period", "case"]), "no load-flow solution")
     failed = reactive[~reactive["converged"].astype(bool)]
     add(_first(failed, ["period"]), "no solution with the reactive correction")
     return dict(sorted(out.items()))
+
+
+def named_hours(compliance, sizing, compensation) -> dict[str, list[Hour]]:
+    """
+    ``{what: hours}`` of the worst hour each row of the compliance table and
+    of the two sizing tables names, and those of the compliance table's
+    ``attrs["worst"]`` (per period, and with measures), so that no step after
+    the sizing passes what one of its rows fails.
+    """
+    out = {check: list(hours) for check, hours in compliance.attrs["worst"].items()}
+    for what, table in (
+        (None, compliance),
+        ("transformer size", sizing),
+        ("compensation size", compensation),
+    ):
+        for r in table.dropna(subset=["worst_period", "worst_hour"]).itertuples(
+            index=False
+        ):
+            out.setdefault(what or r.check, []).append(
+                (int(r.worst_period), int(r.worst_hour))
+            )
+    return out
 
 
 def _first(frame, by) -> list:
