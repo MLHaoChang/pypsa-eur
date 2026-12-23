@@ -66,7 +66,7 @@ _START_TEXT = ("{size} of “{a}” is already on the site, so the case charges 
 _START_BOUGHT = "The project buys the {size} that “{a}” starts with, so the case charges the full size."
 #: ``start_size_unanswered:<asset>:<size>:<EUR>`` (E1-14).
 _START_ASK = ("“{a}” starts at {size}, worth {eur}. Is that size already on the site, or does the project buy it? The "
-              "NPV and the IRR need the answer.")
+              "NPV, the IRR and the LCOE need the answer.")
 _GROWTH_TEXT = ("{label} in {year} is a placeholder (the example's value for the same stage, "
                 "not set for this year): the plan and this case rest on it.")
 

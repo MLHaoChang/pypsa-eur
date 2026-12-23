@@ -168,7 +168,7 @@ export function sameFigureCaveat(card: HeadlineCard | undefined, value: number |
 
 /** The figures an unanswered start size leaves open (E1-14). */
 const NEEDS_START_SIZE = new Set(['project_irr_pre_tax', 'project_irr_post_tax', 'npv_at_wacc', 'equity_irr_pre_tax',
-  'equity_irr_post_tax', 'equity_npv_post_tax'])
+  'equity_irr_post_tax', 'equity_npv_post_tax', 'lcoe', 'lcoe_real'])
 
 export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
   const rows = headlines(report)

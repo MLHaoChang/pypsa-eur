@@ -43,13 +43,13 @@ createRoot(document.getElementById('root')!).render(
   </MemoryRouter></QueryClientProvider>)
 `)
 // The sentences are the server's own (services/finance/baseline_text.py).
-const ask = { asset: 'fuel_cell', size: '10 MW', cost: 7346917, answer: null, note: '“fuel_cell” starts at 10 MW, worth €\u00a07.3\u00a0m. Is that size already on the site, or does the project buy it? The NPV and the IRR need the answer.' }
+const ask = { asset: 'fuel_cell', size: '10 MW', cost: 7346917, answer: null, note: '“fuel_cell” starts at 10 MW, worth €\u00a07.3\u00a0m. Is that size already on the site, or does the project buy it? The NPV, the IRR and the LCOE need the answer.' }
 const there = { asset: 'fuel_cell', size: '10 MW', cost: null, answer: 'there', note: '10 MW of “fuel_cell” is already on the site, so the case charges only the size that is added. Its upkeep counts on both sides. Its replacement at the end of its life counts on neither.' }
 const notes = ["The CO2 limit and the minimum renewable share of the project do not apply to the site as it stands today. The comparison assumes that the site may go on as it is.", "The site as it stands today can't serve up to 1,240 MWh a year that the project serves, because its grid connection is full in those hours. The case counts this in favour of the project: \u20ac\u00a03.7\u00a0m a year at the project's value of lost load, \u20ac\u00a03,000/MWh.", "The project leaves up to 12 MWh a year unserved that the site as it stands today serves. The case counts this against the project: \u20ac\u00a036\u00a0k a year at the project's value of lost load, \u20ac\u00a03,000/MWh."]
 const report = row => { const no = row.answer === null
   return { case_id: 'investment_case', assumptions_hash: 'abcdef0123456789', packs: {}, currency: 'EUR',
     project_irr_pre_tax: no ? null : 0.081, project_irr_post_tax: no ? null : 0.066, npv_at_wacc: no ? null : 1840000,
-    lcoe_finance_consistent_eur_per_mwh: 55.5, ppa_price_for_target_irr_eur_per_mwh: null, min_dscr: null, avg_dscr: null, llcr: null, plcr: null,
+    lcoe_finance_consistent_eur_per_mwh: no ? null : 55.5, ppa_price_for_target_irr_eur_per_mwh: null, min_dscr: null, avg_dscr: null, llcr: null, plcr: null,
     wacc_vs_discount_rate_consistent: true, completeness: { project: 'ok' },
     sections: { project: { status: 'ok', payload: { has_counterfactual: true, counterfactual: { present: true, counterfactual_basis: 'site_today',
       basis: 'the site as it is today, without the assets the plan adds', notes: row.notes ?? [row.note], plain_notes: row.plain ?? [], start_sizes: row.notes ? [] : [row] } } } } } }

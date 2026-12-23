@@ -157,6 +157,7 @@ describe('InvestmentCaseView', () => {
     'says what the NPV waits for: an answer, or a run with the stored one (E1-14) %j', async (stored, words) => {
       const rep = structuredClone(REPORT)
       rep.npv_at_wacc = null
+      rep.lcoe_finance_consistent_eur_per_mwh = null
       const project = rep.sections!.project!.payload as Record<string, unknown>
       project.counterfactual = { present: true, counterfactual_basis: 'site_today', basis: 'the site today', notes: ['Ask.'],
         start_sizes: [{ asset: 'fuel_cell', size: '10 MW', answer: null, note: 'Ask.' }] }
@@ -165,6 +166,7 @@ describe('InvestmentCaseView', () => {
       api.getFinance.mockResolvedValue({ finance: { start_size_by_asset: stored }, digest: 'd', status: 'ok' } as never)
       renderView()
       await waitFor(() => expect(screen.getByTestId('ic-headline-npv_at_wacc').textContent).toBe(words))
+      expect(screen.getByTestId('ic-headline-lcoe').textContent).toBe(words)
     })
 
   it('names the IC G3 staleness parts as the fallback text does', async () => {
