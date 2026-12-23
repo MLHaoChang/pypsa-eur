@@ -851,7 +851,8 @@ def test_the_share_row_weighs_its_own_period_s_draw_and_way_back():
     n.add("Load", "mill", bus="site", p_set=1.0)
     n.set_investment_periods([2030, 2035])
     n.optimize.create_model(multi_investment_periods=True)
-    CC._build(n, n.snapshots, f, SolverConfig(commercial=COMMERCIAL), None)
+    built = CC._build(n, n.snapshots, f, SolverConfig(commercial=COMMERCIAL), None)
+    assert built["draws"] == ["electrolyser"]  # the fuel cell only gives
     m = n.model
     row = m.constraints[CC.row_name(2030)].flat
     held = dict(zip(row["vars"], row["coeffs"]))

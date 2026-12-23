@@ -410,7 +410,7 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     return {
         "target": f,
         "demand": demand,
-        "draws": list(conv.electric) if draw is not None else [],
+        "draws": [k for k, e in conv.electric.items() if (e > 0).any()],
     }
 
 
