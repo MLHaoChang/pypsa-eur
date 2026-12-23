@@ -658,6 +658,36 @@ def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(pro
     )
     report, cert = run(5000.0)
     assert cert.payload["verdict"] == "pass" and report.certified is True
+    # That stored pass is withheld when it is read on a set-up that falls short,
+    # from the stored report and from the study record alike.
+    from services.adequacy.eh_report import (
+        eh_reference_design_http_payload,
+        export_reference_design,
+        store_eh_report,
+    )
+    from services.adequacy.eh_review import review_latest
+
+    stored: dict = {}
+    store_eh_report(stored, report)
+    record = {"status": "done", "report": export_reference_design(report)}
+
+    def reads():
+        for store in (stored, {}):
+            body, status = eh_reference_design_http_payload(store, record)
+            assert status == 200
+            yield body["certified"], review_latest(store, record)["summary"]
+
+    token = PyPSAService.bind_request_context(ctx)
+    try:
+        for certified, summary in reads():
+            assert certified is True and "critical_load_note" not in summary
+        meta["dc_load"]["spec"].update(critical_share=0.75, curtailable_share=0.25)
+        path.write_text(json.dumps(meta))
+        for certified, summary in reads():
+            assert certified is False
+            assert "35.1 MW against 37.1 MW" in summary["critical_load_note"]
+    finally:
+        PyPSAService._request_ctx.reset(token)
 
 
 def test_a_typed_share_and_the_curtailable_share_hold_the_load_once():
