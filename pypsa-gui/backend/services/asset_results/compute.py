@@ -11,6 +11,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from services.asset_schema.access import INVESTMENT_LIFE
 from services.dispatch_status import dispatch_status as _dispatch_status
 from services.period_utils import is_multi_period, snapshot_weights
 
@@ -642,7 +643,8 @@ def capex_unresolved_reason(n, component_class: str, name: str,
                 "no solver-config default applies."
             )
 
-    lifetime = _col("lifetime")
+    again = _col(INVESTMENT_LIFE)
+    lifetime = again if again is not None and again > 0 else _col("lifetime")
     if lifetime is None or not math.isfinite(lifetime):
         cfg_lifetime = getattr(cfg, "default_lifetime", None)
         if (

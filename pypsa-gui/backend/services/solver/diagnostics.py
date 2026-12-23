@@ -1218,9 +1218,11 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
                         except (TypeError, ValueError):
                             pass
                     lt = float(getattr(cfg, "default_lifetime", 25.0) or 25.0)
-                    if "lifetime" in df.columns:
+                    for life in ("lifetime", "investment_lifetime"):     # the second one counts when it is set
+                        if life not in df.columns:
+                            continue
                         try:
-                            lt_asset = float(df.at[name, "lifetime"])
+                            lt_asset = float(df.at[name, life])
                             if _math.isfinite(lt_asset) and lt_asset > 0:
                                 lt = lt_asset
                         except (TypeError, ValueError):
