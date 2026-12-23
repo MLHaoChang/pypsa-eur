@@ -170,25 +170,49 @@ def test_the_hub_s_own_shortfall_is_not_counted_again():
         {"own"},
         np.array([4.0, 50.0]),
         np.array([10.0, 10.0]),
-        [(["link"], np.full(2, 10.0))],
+        [({"link": np.zeros(2)}, np.full(2, 10.5), np.zeros(2))],
     )
     assert prob == pytest.approx([0.0, 0.02])
     assert missing == pytest.approx([0.0, 0.2])
 
 
-@pytest.mark.parametrize("size, hours", [(20.0, 438.0), (12.0, 8760.0)])
-def test_hours_no_link_holds_back_are_the_simulation_s(size, hours):
-    # The hub's main bus has a battery and 45 of its 60 MW; 15 MW stand on a
-    # yard behind a Link that is out 5 % of the time. With the Link in, the
-    # simulation holds everything the hub has, its battery too; unless the
-    # Link is smaller than the yard's unit.
-    n = _hub_with_one_critical_feeder(feeder_rate=1e-4)
+def _yard(*, link, rate, second=0.0, back=0.0):
+    """60 MW of load, 45 MW on the hub's main bus and 14 MW on a yard behind
+    ``yard_link``; a 5 MW battery carries the hours in which the load is
+    above 59 MW, so the hub as one bus is never short."""
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
     n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [44.0, 1.0]
-    n.add("StorageUnit", "bat", bus="island", p_nom=5.0, max_hours=10.0)
+    n.loads_t.p_set["town"] = [46.0 if i % 2 else 51.0 for i in range(168)]
     n.add("Bus", "yard", carrier="AC")
+    n.add("StorageUnit", "bat", bus="island", p_nom=5.0, max_hours=10.0)
+    if second:
+        n.add("StorageUnit", "bat2", bus="yard", p_nom=second, max_hours=10.0)
     _gen(n, "yard_gen", "yard", 14.0)
-    _second(n, "yard_link", bus0="yard", bus1="island", p_nom=size, rate=0.05)
-    assert _held(n)[0][("island",)] == pytest.approx(hours, rel=1e-5)
+    _second(n, "yard_link", bus0="yard", bus1="island", p_nom=link, rate=rate)
+    n.links.at["yard_link", "p_min_pu"] = back
+    return n
+
+
+@pytest.mark.parametrize(
+    "kw, hours",
+    [
+        (dict(link=20.0, rate=1e-9), 0.0),
+        # 1 MW too small for the yard's unit: short in every hour above 58 MW.
+        (dict(link=13.0, rate=1e-9), 4380.0),
+        # Out 5 % of the time, short in every hour then.
+        (dict(link=20.0, rate=0.05), 438.0),
+        # A second battery on the yard: 45 + 15 MW carry 60 of 61, the main
+        # battery the rest, if the Link also charges the one on the yard.
+        (dict(link=15.0, rate=1e-9, second=1.0, back=-1.0), 0.0),
+        (dict(link=15.0, rate=1e-9, second=1.0), 4380.0),
+        (dict(link=15.0, rate=1e-9, second=2.0, back=-1.0), 4380.0),
+    ],
+)
+def test_hours_no_link_holds_back_are_the_simulation_s(kw, hours):
+    ways, payload, note = _held(_yard(**kw))
+    assert payload["mc_lole_h"] == pytest.approx(0.0, abs=0.05)
+    assert ways.get(("island",), 0.0) == pytest.approx(hours, rel=1e-5, abs=1e-3)
+    assert payload["verdict"] == ("inconclusive" if hours else "pass"), note
 
 
 def test_hours_and_energy_of_a_bus_on_the_way():

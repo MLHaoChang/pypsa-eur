@@ -36,6 +36,10 @@ from services.adequacy.critical_feeders import MAX_FEEDERS, Pocket
 from services.adequacy.eh_stages import _components
 
 
+#: Before a store's name in the fleet, so none is taken for a unit.
+STORE = "storage:"
+
+
 def _unit_bus(n, name: str) -> str | None:
     """The bus a sampled unit feeds: a Generator's, or an import Link's end."""
     if name in n.generators.index:
@@ -74,7 +78,8 @@ def _short_hours(load, elements, own_names, elsewhere, residual, behind) -> tupl
     left cannot carry ``load``, without the combinations in which the hub as a
     whole is short, ``residual`` above the own units left plus all of
     ``elsewhere``, and without those in which no Link holds anything back:
-    ``behind`` is ``[(Links, MW per snapshot of what lies behind them)]``."""
+    ``behind`` is ``[({Link: MW per snapshot it carries there}, MW that the
+    units and stores behind them give, MW the stores there charge)]``."""
     from services.adequacy.mc import SHORTFALL_TOL
 
     size = {x: mw for x, _, mw in elements}
@@ -99,9 +104,12 @@ def _short_hours(load, elements, own_names, elsewhere, residual, behind) -> tupl
         lost = load - left
         short = (lost > SHORTFALL_TOL) & (residual <= own + elsewhere + SHORTFALL_TOL)
         held = np.zeros(len(load), dtype=bool)
-        for links, full in behind:
-            carried = sum((size[x] for x in links if x not in out), np.zeros(len(load)))
-            held |= full > carried + SHORTFALL_TOL
+        for links, gives, charges in behind:
+            on = [x for x in links if x not in out]
+            here = sum((size[x] for x in on), np.zeros(len(load)))
+            there = sum((links[x] for x in on), np.zeros(len(load)))
+            held |= gives > here + SHORTFALL_TOL
+            held |= charges > there + SHORTFALL_TOL
         short &= held
         prob += p * short
         missing += p * np.where(short, lost, 0.0)
@@ -130,7 +138,7 @@ def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
         for u in inputs.units
     ] + [
         (
-            f"storage:{s.name}",
+            f"{STORE}{s.name}",
             _store_bus(n, str(s.name)),
             np.broadcast_to(
                 s.p_nom_mw if s.capacity_series is None else s.capacity_series, (hours,)
@@ -159,30 +167,30 @@ def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
 
     def behind(links, away) -> list[tuple]:
         """The Links by the part of the hub they lead to without the buses in
-        ``away``, each with what the units and stores there can give."""
+        ``away``, as ``_short_hours`` takes them."""
         edges = [
             (a, b) for a, b in net.ends.values() if a not in away and b not in away
         ]
         edges += [(g[0], b) for b, g in net.group.items() if b not in away]
         part = _components([b for b in net.group if b not in away], edges)
-        by: dict[int, list] = {}
+        by: dict[int, dict] = {}
         for lk, _, _, far in links:
-            by.setdefault(part[far], []).append(lk)
-        return [
-            (
-                lks,
-                sum(
-                    (
-                        mw
-                        for _, bus, mw in fleet
-                        # A bus not known could be behind any of them.
-                        if bus is None or part.get(bus) == i
-                    ),
-                    np.zeros(hours),
+            end = "bus0" if net.ends[lk][0] == far else "bus1"
+            by.setdefault(part[far], {})[lk] = net.into[lk, end]
+
+        def total(i, stores_only) -> np.ndarray:
+            return sum(
+                (
+                    mw
+                    for name, bus, mw in fleet
+                    # A bus not known could be behind any of them.
+                    if (bus is None or part.get(bus) == i)
+                    and (name.startswith(STORE) or not stores_only)
                 ),
+                np.zeros(hours),
             )
-            for i, lks in by.items()
-        ]
+
+        return [(lks, total(i, False), total(i, True)) for i, lks in by.items()]
 
     def judge(group: tuple, need, goal: list[str], past: set[tuple]) -> None:
         inside = set(group)
