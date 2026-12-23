@@ -112,3 +112,7 @@ Status bar and toast, Guided cost, sizing loop cost, levers, frontier, front, is
 3. Whole years in the finance step: named (`table/wear.md`, condition 6 above), not copied into the sizing.
 4. W is a line of its own in the yearly cost, and now also in the battery's cost per MWh and net profit: Economics tab, asset panel, cost per carrier, workbook. With it the net profit of a battery at its optimum size is 0 again; without it the page showed a profit no plan earns. Not in the finance case, capex or payback.
 5. The curve is read from `services.finance.degradation` itself (`GENERIC_LFP`), never copied. #3168 keeps the replacement by that curve even where a yearly loss is stated, and so does W. What #3168 adds, lower earnings as capacity fades, is in the finance step only: the sizing keeps the full capacity for the whole study and stays optimistic by that amount. Said in one sentence under the battery's size, and to be said in the PR. Finance: a later issue is fine (23 December).
+
+## Owner, 23 December (WEAR-OLD-1, BATTERY-RESOLVE-1)
+
+A saved project's own running cost: named in Issues before a solve, for any battery whose wear the sizing charges (`battery_wear_counted_twice`), with a button that sets it to 0 as one undo step. A battery sized to 0 has no row in Results, so its size before and its running cost stand above the tables.

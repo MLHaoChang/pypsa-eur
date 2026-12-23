@@ -14,7 +14,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import FuelRunHours from './FuelRunHours'
 import OperatingReserve from './OperatingReserve'
-import { BatteryCellRows } from './investment/cellLife'
+import { BatteryCellRows, UnbuiltBatteryNotes } from './investment/cellLife'
 import { getObjectiveDecomposition, type ObjectiveDecomposition } from '../../api/results'
 import { studyStale } from './investment/financeModel'
 import type { Generator, Line as LineT, Link as LinkT, ShortLivedCells, StorageUnit, Store, Transformer } from '../../api/types'
@@ -1344,6 +1344,7 @@ export default function CapacityExpansion() {
           <CarrierFilter {...bindCarrierFilter(carrierFilter, availableCarriers)} label="Carrier" />
         </div>
 
+        <UnbuiltBatteryNotes wear={decomposition?.battery_wear} />
         {totalSized === 0 ? (
           <div className="border border-border rounded p-4 text-center text-xs text-muted">
             {carrierFilter.isFiltered

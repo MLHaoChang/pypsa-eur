@@ -119,3 +119,21 @@ export function BatteryCellRows({ name, cells, wear, notCharged, columns, store 
     </>
   )
 }
+
+/** Batteries the solve did not build have no row of their own: the size before, and a running cost that may be wear. */
+export function UnbuiltBatteryNotes({ wear }: { wear: BatteryWear[] | undefined }) {
+  const names = [...new Set((wear ?? []).map(w => w.asset))].filter(name => wear!.every(w => w.asset !== name || w.mwh < 1e-6))
+  const notes = names.flatMap(name => {
+    const words = wearWords(name, wear, undefined)
+    return words ? [{ name, lines: [...words.details, ...words.warnings] }] : []
+  })
+  return (
+    <>
+      {notes.map(({ name, lines }) => (
+        <p key={name} className="text-[11px] text-muted" data-testid={`battery-not-built-${name}`}>
+          <span className="font-mono text-text">{name}</span>: the solve builds none of this battery. {lines.join(' ')}
+        </p>
+      ))}
+    </>
+  )
+}

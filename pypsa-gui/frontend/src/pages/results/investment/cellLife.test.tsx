@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import type { ShortLivedCells } from '../../../api/types'
 import type { BatteryWear } from '../../../api/results'
-import { CellLifeNote, BatteryCellRows, CellLifeRow, shortLivedCells, wearWords } from './cellLife'
+import { CellLifeNote, UnbuiltBatteryNotes, BatteryCellRows, CellLifeRow, shortLivedCells, wearWords } from './cellLife'
 
 const cells = (asset: string, over: Partial<ShortLivedCells> = {}): ShortLivedCells =>
   ({ asset, part: 'energy', sizing_years: 25, finance_years: 7, ...over })
@@ -97,5 +97,13 @@ describe('what the sizing counted for the wear', () => {
     expect(screen.getByTestId('cell-wear-bess').textContent).toContain('Details')
     expect(screen.getByTestId('cell-life-old')).toBeTruthy()
     expect(screen.queryByTestId('cell-wear-old')).toBeNull()
+  })
+  it('gives a battery the solve does not build its size before and its running cost', () => {
+    const none = { mwh: 0, life_years: null, eur_per_year: 0, before_mw: 46.8, own_cost: 2 }
+    render(<UnbuiltBatteryNotes wear={[wear(none), wear({ asset: 'built' })]} />)
+    const text = screen.getByTestId('battery-not-built-bess').textContent
+    expect(text).toContain('Before this solve the size was 46.8 MW')
+    expect(text).toContain('running cost of 2 €/MWh')
+    expect(screen.queryByTestId('battery-not-built-built')).toBeNull()
   })
 })

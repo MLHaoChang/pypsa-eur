@@ -103,6 +103,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "outages_folded_into_availability_ignored": "assets",
     "p_max_pu_above_one": "assets",
     "profile_and_outage_modelled": "assets",
+    "battery_wear_counted_twice": "assets",
     "storage_initial_ignored": "assets",
     "inventory_cadence_needs_year": "assets",
     "heat_level_above_reach": "assets",

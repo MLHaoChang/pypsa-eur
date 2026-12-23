@@ -29,7 +29,7 @@ vi.mock('../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/network')>()
   return {
     ...actual,
-    networkApi: { ...actual.networkApi, getCarriers: vi.fn(), updateCarrier: vi.fn() },
+    networkApi: { ...actual.networkApi, getCarriers: vi.fn(), updateCarrier: vi.fn(), bulkUpdate: vi.fn() },
   }
 })
 
@@ -340,5 +340,25 @@ describe('IssuesPanel — the CO₂ limit refusal in the last-solve failure bann
     await waitFor(() => expect(resultsApi.getCo2Limit).toHaveBeenCalled())
     expect(screen.queryByTestId('results-co2-refusal')).toBeNull()
     expect(screen.queryByTestId('hub-co2-refusal')).toBeNull()
+  })
+})
+
+describe('IssuesPanel — battery wear counted twice', () => {
+  it('clears the running cost only when the button is pressed', async () => {
+    vi.mocked(simulationApi.preflight).mockResolvedValue({
+      ok: true, errors: 0, warnings: 1,
+      issues: [{
+        severity: 'warning', code: 'battery_wear_counted_twice', component_class: 'StorageUnit', name: 'bess',
+        message: 'This battery has a running cost of 2 EUR/MWh.', title: 'Battery wear may be counted twice',
+      }],
+    } as PreflightResult)
+    vi.mocked(networkApi.getCarriers).mockResolvedValue([])
+    vi.mocked(networkApi.bulkUpdate).mockReset().mockResolvedValue({ updated: 1, fields: ['marginal_cost'] })
+    renderPanel()
+    const button = await screen.findByRole('button', { name: 'Set running cost to 0' })
+    expect(networkApi.bulkUpdate).not.toHaveBeenCalled()
+    await userEvent.click(button)
+    await waitFor(() => expect(networkApi.bulkUpdate).toHaveBeenCalledWith(
+      { component_class: 'StorageUnit', names: ['bess'], updates: { marginal_cost: 0 } }))
   })
 })

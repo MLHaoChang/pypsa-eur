@@ -424,3 +424,34 @@ def test_each_period_shows_the_wear_of_its_years():
     for w in W.charged(n):
         assert got[w["period"]] == pytest.approx(w["eur_per_year"] * years[w["period"]])
     assert row["wear_cost_eur"] == pytest.approx(sum(got.values()))
+
+
+def test_an_old_running_cost_is_named_before_the_solve_cleared_and_undone(client):
+    """WEAR-OLD-1: a hybrid plant saved with the old 2 EUR/MWh. Named, cleared by the button's own call, undoable."""
+    got = client.post("/api/projects/from_template/eh_ipp_hybrid", params={"name": "t"})
+    assert got.status_code in (200, 201), got.text
+
+    def named():
+        issues = client.post("/api/simulation/preflight").json()["issues"]
+        return [i for i in issues if i["code"] == "battery_wear_counted_twice"]
+
+    def put(cost):
+        r = client.patch(
+            "/api/network/_bulk",
+            json={
+                "component_class": "StorageUnit",
+                "names": ["bess"],
+                "updates": {"marginal_cost": cost},
+            },
+        )
+        assert r.status_code == 200, r.text
+
+    assert named() == []  # the example itself has none any more
+    put(2.0)
+    (issue,) = named()
+    assert (issue["name"], issue["severity"]) == ("bess", "warning")
+    assert "2 EUR/MWh" in issue["message"]
+    put(0.0)
+    assert named() == []
+    assert client.post("/api/network/undo").json()["undone"]
+    assert len(named()) == 1
