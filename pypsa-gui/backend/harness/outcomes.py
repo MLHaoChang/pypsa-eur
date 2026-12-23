@@ -2022,16 +2022,18 @@ def _branch_circuits(n):
 
 
 def _matpower_snapshot(live, text: str):
-    """The live snapshot that the file names in its header. None: it names none."""
+    """The live snapshot that the file names in its header, on one line of at most 100 characters. None: it names
+    none, or one that several snapshots read as."""
     import re
 
+    def shown(at) -> str:
+        words = " ".join(str(x) for x in (at if isinstance(at, tuple) else (at,)))
+        plain = "".join(c if c.isprintable() else " " for c in words)
+        return " ".join(plain.split())[:100]
+
     named = re.search(r"^%% Snapshot: (.*?)\. Demand", text, re.MULTILINE)
-    for at in live.snapshots:
-        if named and named[1] == " ".join(
-            str(x) for x in (at if isinstance(at, tuple) else (at,))
-        ):
-            return at
-    return None
+    found = [at for at in live.snapshots if named and named[1] == shown(at)]
+    return found[0] if len(found) == 1 else None
 
 
 def _in_service(live, at):

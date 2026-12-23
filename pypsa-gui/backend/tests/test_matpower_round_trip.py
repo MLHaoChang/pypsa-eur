@@ -626,6 +626,39 @@ def test_the_header_keeps_the_networks_name_on_one_line():
     assert "%% Network: " + "x" * 100 + "\n" in io_router._matpower_text(n)
 
 
+@pytest.mark.parametrize("hour", ["first\nhour", "first\r\nhour", "first\u2028 hour"])
+def test_the_hour_stands_on_one_line(client, hour):
+    from harness import outcomes
+    from services.pypsa_service import PyPSAService
+
+    n = _pair()
+    n.set_snapshots([hour, "second"])
+    PyPSAService.set_network(n)
+    for asked in ({}, {"snapshot": hour}, {"snapshot": "first hour"}):
+        got = client.get("/api/io/export/matpower", params=asked)
+        assert (
+            json.loads(got.headers["x-exported-snapshot"])["snapshot"] == "first hour"
+        )
+        head = got.text.split("mpc.version")[0].splitlines()
+        assert all(row.startswith("%%") for row in head[1:] if row)
+        assert any(row.startswith("%% Snapshot: first hour. Demand") for row in head)
+        assert outcomes._matpower_snapshot(n, got.text) == hour
+
+
+def test_a_long_hour_is_cut_and_one_that_reads_as_two_is_not_named(client):
+    from harness import outcomes
+    from services.pypsa_service import PyPSAService
+
+    n = _pair()
+    n.set_snapshots(["x" * 5000, "second"])
+    PyPSAService.set_network(n)
+    got = client.get("/api/io/export/matpower")
+    assert json.loads(got.headers["x-exported-snapshot"])["snapshot"] == "x" * 100
+    assert outcomes._matpower_snapshot(n, got.text) == "x" * 5000
+    n.set_snapshots(["x" * 5000, "x" * 4000])
+    assert outcomes._matpower_snapshot(n, got.text) is None
+
+
 @pytest.mark.parametrize("kv", ["inf", "nan"])
 def test_a_voltage_that_is_not_finite_is_refused(client, kv):
     file = ("case.m", f"mpc.bus = [\n1 1 0 0 0 0 1 1 0 {kv} 1;\n];".encode())

@@ -413,7 +413,7 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
 
     def parts(at) -> tuple[str, int | None]:
         time = at[1] if several else at
-        return time.isoformat() if hasattr(time, "isoformat") else str(time), int(at[0]) if several else None
+        return time.isoformat() if hasattr(time, "isoformat") else _one_line(time), int(at[0]) if several else None
 
     load = n.get_switchable_as_dense("Load", "p_set")
     # A load's `sign` is -1; one that feeds in has 1 and counts against the demand.
@@ -423,11 +423,11 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
     if snapshot is None and period is None:
         at = demand.index[int(demand.to_numpy().argmax())]
     else:
-        asked = snapshot and snapshot.strip().replace(" ", "T")
+        asked = snapshot and _one_line(snapshot).replace(" ", "T")
 
         def same(at) -> bool:
             time, own_period = parts(at)
-            return asked in (None, time, time.removesuffix(":00")) and period in (None, own_period)
+            return asked in (None, time.replace(" ", "T"), time.removesuffix(":00")) and period in (None, own_period)
 
         def shown(time: str) -> str:
             return re.sub(r"(:\d\d):00$", r"\1", time.replace("T", " "))
@@ -508,7 +508,7 @@ def _matpower_text(n, at=None) -> str:
         branches=branches,
         left_out=", ".join(f"{c} ({k})" for c, k in left_out.items()),
         gaps=_without_figure(n, "Load", at, "p_set", "q_set"),
-        hour=" ".join(str(x) for x in (at if isinstance(at, tuple) else (at,))),
+        hour=_one_line(" ".join(str(x) for x in (at if isinstance(at, tuple) else (at,)))),
     )
     return content
 
