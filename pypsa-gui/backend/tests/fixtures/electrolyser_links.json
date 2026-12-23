@@ -36,5 +36,14 @@
   ["H2", "AC", "AC", "unsure"],
   ["H2", "", "", "unsure"],
   ["PEM stack", "site 10 kV", "H2", "unsure"],
-  ["electrolysis", "AC", "product", "unsure"]
+  ["electrolysis", "AC", "product", "yes"],
+  ["electrolyser", "AC", "Hydrogen (30 bar)", "yes"],
+  ["electrolyser", "AC", "GH2", "yes"],
+  ["electrolysis", "AC", "ammonia", "no"],
+  ["electrolysis", "AC", "urban central heat", "no"],
+  ["SMR", "biomethane", "H2", "no"],
+  ["SMR", "steam", "H2", "no"],
+  ["SMR", "water", "H2", "no"],
+  ["H2", "AC", "gas", "no"],
+  ["PEM stack", "", "H2", "yes"]
 ]

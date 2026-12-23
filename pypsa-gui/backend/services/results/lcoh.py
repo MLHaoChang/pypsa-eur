@@ -41,9 +41,8 @@ def _sort_links(n) -> tuple[list[str], list[str]]:
 
     Decided by the buses, not by the Link's name: a fuel cell, a hydrogen turbine and a pipeline often
     carry "H2" too. A Link into a hydrogen bus counts when its feed is known as electricity or its
-    carrier names electrolysis; a feed the app doesn't know is not enough. A carrier that names
-    electrolysis also decides where the outlet bus has no carrier of its own (blank, or PyPSA's
-    default "AC")."""
+    carrier names electrolysis; a feed the app doesn't know is not enough. Such a carrier also
+    decides where the outlet bus is not named as hydrogen, unless it is a known other product."""
     links = getattr(n, "links", None)
     if links is None or links.empty:
         return [], []
@@ -61,11 +60,11 @@ def _sort_links(n) -> tuple[list[str], list[str]]:
         feed, out = (carrier(n.buses, links.at[name, bus]) for bus in ("bus0", "bus1"))
         if has(_HYDROGEN, feed):
             continue
-        named, to_h2, to_blank = has(_ELECTROLYSIS, own), has(_HYDROGEN, out), has(_ELECTRIC, out)
-        if to_h2 and (named or has(_ELECTRIC, feed)) or named and to_blank:
+        named, to_h2 = has(_ELECTROLYSIS, own), has(_HYDROGEN, out)
+        if (to_h2 or not has(_OTHER, out)) if named else (to_h2 and has(_ELECTRIC, feed)):
             sure.append(name)
-        elif (to_h2 and not has(_OTHER, feed) or named and not has(_OTHER, out)
-              or to_blank and has(_HYDROGEN, own) and has(_ELECTRIC, feed)):
+        elif (not has(_OTHER, feed) if to_h2
+              else not named and has(_HYDROGEN, own) and has(_ELECTRIC, feed) and has(_ELECTRIC, out)):
             unsure.append(name)
     return sure, unsure
 

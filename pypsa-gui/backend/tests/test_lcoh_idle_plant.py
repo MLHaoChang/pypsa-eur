@@ -105,7 +105,7 @@ def test_an_electrolyser_is_what_makes_hydrogen_from_electricity(
 
 def test_the_app_tells_an_electrolyser_by_the_same_patterns():
     page = (FRONTEND / "utils/busCarriers.ts").read_text(encoding="utf-8")
-    for name in ("HYDROGEN", "ELECTRIC", "ELECTROLYSIS"):
+    for name in ("HYDROGEN", "ELECTRIC", "ELECTROLYSIS", "OTHER"):
         assert f"const {name}_RE = /{getattr(L, f'_{name}')}/i\n" in page
 
 
@@ -142,6 +142,15 @@ def test_a_solvers_rounding_is_no_run(hub):
     )
     assert 0 < spare["h2_produced_mwh"] < 1e-6 and spare["lcoh_eur_per_kg_h2"] is None
     assert [e["lcoh_eur_per_kg_h2"] for e in spare["by_period"]] == [None, None]
+    # Nor for a whole fleet, in one period or in all.
+    p0 = n.links_t.p0["both"].copy()
+    n.links_t.p0["both"] = p0.where(p0.index.get_level_values(0) == 2030, 1e-13)
+    total = compute_lcoh(n, SolverConfig(), result_df=_read)["total"]
+    first, second = (e["lcoh_eur_per_mwh_h2"] for e in total["by_period"])
+    assert first > 0 and second is None
+    n.links_t.p0["both"] = 1e-13
+    assert compute_lcoh(n, SolverConfig(), result_df=_read)["total"] is None
+    n.links_t.p0["both"] = p0
     n.links.loc["spare", "p_nom_opt"] = 1e-9
     assert idle_electrolysers(compute_lcoh(n, SolverConfig(), result_df=_read)) == []
 
