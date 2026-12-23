@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from services.adequacy import mc, mc_zonal, rare_outages, run_up
+from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
 
@@ -325,3 +326,64 @@ def test_a_rare_outage_before_the_counted_week_is_in_its_line():
     sharp, _ = simulate(marked, draws=4000, seed=12)
     noise = np.hypot(whole * sharp.std() / 4000**0.5, true.std() / 60000**0.5)
     assert abs(whole * sharp.mean() - true.mean()) < 3.5 * noise
+
+
+# ── in every template with storage ──────────────────────────────────────────
+
+
+def _simulated(name) -> list:
+    """What the reliability stage of a template simulates."""
+    from project_templates import eh_templates as T
+    from tests.test_energy_hub_critical_feeder import _dc_pack, _pack, _run
+
+    seen = []
+    hub, zonal = mc._simulate_blocks, mc_zonal.simulate_zonal_blocks
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            mc, "_simulate_blocks", lambda i, **k: seen.append(i) or hub(i, **k)
+        )
+        patch.setattr(
+            mc_zonal,
+            "simulate_zonal_blocks",
+            lambda z, **k: seen.append(z) or zonal(z, **k),
+        )
+        _run(T.BUILDERS[name](), _dc_pack() if "datacenter" in name else _pack())
+    return seen
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["eh_datacenter", "eh_datacenter_staged", "eh_microgrid", "eh_microgrid_staged"],
+)
+def test_the_templates_forget_where_their_run_up_began(name):
+    # The other five have nothing to sample, or no figure at all.
+    [x, *_] = _simulated(name)
+    z = x if isinstance(x, mc_zonal.ZonalInputs) else mc_zonal.ZonalInputs(x, ())
+    if run_up.plan_of(z.hub, z.areas) is None:
+        assert not z.hub.storage or not any(run_up.repeated(z.hub))
+        assert name != "eh_datacenter_staged"  # its batteries do run up
+        return
+    full, empty = (
+        mc_zonal.simulate_zonal_blocks(z, draws=400, seed=3, initial_soc_frac=x)
+        for x in (1.0, 0.0)
+    )
+    for label in full:
+        for i in (0, 1):
+            assert np.mean(full[label][i]) == pytest.approx(
+                np.mean(empty[label][i]), rel=1e-2, abs=1e-6
+            )
+
+
+# ── common events ───────────────────────────────────────────────────────────
+
+
+def test_a_common_event_is_run_up_with_its_units():
+    # Two units that are only ever out together, for the same event.
+    event = SharedEvent("cc", q=0.1, mttr_hours=20.0, members=(0, 1))
+    units = (_unit("a", 1.0), _unit("b", 1.0))
+    kw = dict(common_cause=(event,), step_h=None)
+    up = mc.sample_capacity(units, 72, 20000, 1, run_up=(48,), **kw)
+    assert set(np.unique(up)) == {0.0, 2.0}
+    assert (up == 0).mean(axis=0) == pytest.approx(0.1, abs=0.012)
+    plain = mc.sample_capacity(units, 24, 20000, 1, **kw)
+    assert np.array_equal(up[:, 48:], plain)
