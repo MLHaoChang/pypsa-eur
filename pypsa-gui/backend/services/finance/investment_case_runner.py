@@ -42,7 +42,6 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from models.commercial import contract_type
 from models.finance import FinanceInputs
 from models.report import FIGURES_FORMAT, known_figures_format
 from services import project_write_gate
@@ -149,12 +148,13 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
     version makes the cases it touches read out of date, and no other. Raise the version when the
     rule changes; add a rule only for the cases whose figures it can move.
 
-    `lcoe` 1 (E5-01): the settlement of a sale is revenue, never an asset cost. A case with a PPA
-    or a CfD, the contract types `finance_case._is_sale` can mark.
+    `lcoe` 1 (E5-01): the settlement of a sale is revenue, never an asset cost.
+    `lcoe` 2 (E5-02): the cost the investment adds over the electricity it adds. It reaches every
+    case with a commercial config: only its build tells whether there is a comparison site and what
+    counts as electricity. A hand case without one keeps its key.
     `write_off` 1 (E5-07): each purchase is written off on the schedule open in its own year. A case
     with a write-off that depends on that date (`_has_dated_write_off`)."""
-    contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
-    rules = {"lcoe": 1} if any(contract_type(c) in ("ppa", "cfd") for c in contracts) else {}
+    rules = {"lcoe": 2} if commercial else {}
     if _has_dated_write_off(finance, commercial, extra_assets):
         rules["write_off"] = 1
     return rules
@@ -301,6 +301,9 @@ def staleness(stored: dict | None, current: tuple[str, dict] | None,
                    assumptions_hash=stored_hash, current_hash=None)
     else:
         changed = [x.field for x in v.broken if x.dst.startswith(studies.IC_PART)]
+        if "commercial" in changed:
+            # Which rules reach the case follows from the commercial config: the app did not change.
+            changed = [x for x in changed if x != "case_rules"]
         out.update(changed=sorted(changed) if stale else [],
                    reason=None if not stale else ("inputs_changed" if changed else "hash_differs"),
                    assumptions_hash=stored_hash, current_hash=current[0])
