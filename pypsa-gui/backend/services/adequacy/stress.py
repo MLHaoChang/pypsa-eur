@@ -409,10 +409,10 @@ def _parametric_mutate(scenario: dict):
     lm, rm = _multipliers(scenario)
 
     def mutate(n):
-        from services.adequacy.metrics import electrical_columns
+        from services.adequacy.metrics import electrical_buses
 
         undo_ops = []
-        elec = set(electrical_columns(n, list(n.buses.index)))
+        elec = set(electrical_buses(n, list(n.buses.index)))
 
         # Electrical loads × lm — static p_set and time-varying columns.
         loads = n.loads
@@ -500,7 +500,7 @@ def _profiles_mutate(scenario: dict):
     def mutate(n):
         import pandas as pd
 
-        from services.adequacy.metrics import electrical_columns
+        from services.adequacy.metrics import electrical_buses
         from services.adequacy.occurrence import resolve_outage_params
 
         h = len(n.snapshots)
@@ -516,7 +516,7 @@ def _profiles_mutate(scenario: dict):
                     f"must equal snapshots ({h}); bad: {bad}")
 
         undo_ops = []
-        elec = set(electrical_columns(n, list(n.buses.index)))
+        elec = set(electrical_buses(n, list(n.buses.index)))
         idx = n.snapshots
 
         if loads_map:

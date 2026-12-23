@@ -222,7 +222,7 @@ def year_from_network(n, period=None) -> BundleYear:
 
 
 def _year(n, period) -> BundleYear:
-    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.metrics import electrical_buses
     from services.time_aggregation_service import (
         _features,
         _pick_day,
@@ -248,7 +248,7 @@ def _year(n, period) -> BundleYear:
         raise ValueError("the stress bundle needs timestamped snapshots")
     ts = pd.DatetimeIndex(raw_ts)
 
-    elec = set(electrical_columns(n, list(n.buses.index)))
+    elec = set(electrical_buses(n, list(n.buses.index)))
     load = np.zeros(len(snaps))
     loads = n.loads
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)

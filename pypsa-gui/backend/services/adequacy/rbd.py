@@ -635,7 +635,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     """
     from services.adequacy.copt import solved_capacity, static_fold_factor
     from services.adequacy.eh_study import critical_buses
-    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.metrics import electrical_buses
     from services.adequacy.occurrence import resolve_outage_params
     from services.adequacy.slack import slack_generator_mask
     from services.solver.adequacy import _grid_imports
@@ -730,7 +730,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
             return None
         return _component(g, gp, cap)
 
-    elec = set(electrical_columns(n, list(n.buses.index)))
+    elec = set(electrical_buses(n, list(n.buses.index)))
     for name in _grid_imports(n, elec) or []:
         row = n.links.loc[name]
         if row.bus1 != src:

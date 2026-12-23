@@ -2596,7 +2596,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     try:
         from services.adequacy.copt import (
             _membership_walk, occurrence_units, series_is_informative)
-        from services.adequacy.metrics import electrical_columns
+        from services.adequacy.metrics import electrical_buses
         from services.adequacy.occurrence import FLAG_COL, flag_is_set
         rows = occurrence_units(n)
     except Exception:                                         # noqa: BLE001
@@ -2687,7 +2687,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     if flags is not None and any(flag_is_set(v) for v in flags):
         try:
             buses = getattr(n, "buses", None)
-            elec = set(electrical_columns(n, list(buses.index))) \
+            elec = set(electrical_buses(n, list(buses.index))) \
                 if buses is not None else set()
             for g, _cap, _series, mrow in _membership_walk(n, elec):
                 if str(g) in seen or not _flagged(g):

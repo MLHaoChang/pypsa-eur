@@ -200,11 +200,11 @@ def critical_feeder_rows(
         resolve_outage_params,
     )
 
-    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.metrics import electrical_buses
 
     # Electrical buses only: a conversion Link from a fuel or heat bus is a
     # supplying unit the fleet walk already samples, not a feeder.
-    buses = [str(b) for b in electrical_columns(n, [str(b) for b in hub_buses])]
+    buses = [str(b) for b in electrical_buses(n, [str(b) for b in hub_buses])]
     if not buses or "eh_critical" not in n.buses.columns:
         return []
     crit = {b for b in buses if _truthy(n.buses.at[b, "eh_critical"])}

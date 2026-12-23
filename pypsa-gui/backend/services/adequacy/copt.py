@@ -546,12 +546,12 @@ def must_take_generators(n) -> list[str]:
     SAMPLING-stability device (§1.2); it is not a change to who the UI may ask
     about.
     """
-    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.metrics import electrical_buses
 
     buses = getattr(n, "buses", None)
     if buses is None:
         return []
-    elec_buses = set(electrical_columns(n, list(buses.index)))
+    elec_buses = set(electrical_buses(n, list(buses.index)))
     return [str(g) for g, _cap, _series, row in _membership_walk(n, elec_buses)
             if row["source"] == "missing"]
 
@@ -651,12 +651,12 @@ def occurrence_units(n) -> list[tuple[str, float, object]]:
     membership walk admits to the sampled fleet — the population preflight
     must speak about when it discloses how a profile is modelled. The same
     walk ``fleet_and_residual`` takes, so the two cannot disagree."""
-    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.metrics import electrical_buses
 
     buses = getattr(n, "buses", None)
     if buses is None:
         return []
-    elec_buses = set(electrical_columns(n, list(buses.index)))
+    elec_buses = set(electrical_buses(n, list(buses.index)))
     return [(str(g), cap, row) for g, cap, _series, row in _membership_walk(n, elec_buses)
             if row["source"] != "missing"]
 
@@ -773,7 +773,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     transforms are already in place. ``cfg=None`` reads the raw frame, which
     is the LP's basis whenever no scaler is configured.
     """
-    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.metrics import electrical_buses
 
     gens = n.generators
     buses = n.buses
@@ -781,7 +781,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     snapshots = n.snapshots
     w = fleet_weights(n)
 
-    elec_buses = set(electrical_columns(n, list(buses.index)))
+    elec_buses = set(electrical_buses(n, list(buses.index)))
 
     p_max_pu_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
 

@@ -132,6 +132,48 @@ def test_an_older_pass_is_old_on_any_network(made_with, old):
         assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
 
 
+def _named_like_a_bus(load, carrier):
+    """``_net`` with a load of ``carrier`` called ``load``; its bus "c" is electric."""
+    n = _net()
+    n.add("Load", load, bus="c", p_set=1.0, carrier=carrier)
+    return n
+
+
+@pytest.mark.parametrize(
+    "load, carrier, old",
+    [("c", "H2", True), ("c", "AC", False), ("filling station", "H2", False)],
+)
+@pytest.mark.parametrize("made_with", [None, 3, 13])
+def test_a_load_named_like_a_bus_of_another_carrier_marks_it(
+    load, carrier, old, made_with
+):
+    # Revision 14 (E4-50): the load's carrier stood for the bus's.
+    n = _named_like_a_bus(load, carrier)
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, n) is old
+    # A study without a Monte Carlo has other figures by bus.
+    assert R.outdated({**rec, "report": {"achieved_ens_permyriad": 1.0}}, n) is old
+    assert R.outdated({**rec, "report": None}, n) is False
+
+
+def test_a_name_clash_is_marked_only_with_the_network_at_hand(monkeypatch):
+    clash = _named_like_a_bus("c", "H2")
+    made_with_it = _record(**{R.ENGINE_KEY: 14})
+    assert R.outdated(made_with_it, clash) is False
+    monkeypatch.setattr(R, "ENGINE_REVISION", 99)  # nor does a later correction
+    assert R.outdated(made_with_it, clash) is False
+    before = _record(**{R.ENGINE_KEY: 13})
+    for n in (None, object()):
+        assert R.outdated(before, n) is False
+
+
+def test_the_open_project_marks_a_study_with_a_name_clash(open_project):
+    rec = _record(report=STAMPED, **{R.ENGINE_KEY: 13})
+    assert study_state.corrected_since(rec) is False
+    open_project.network = _named_like_a_bus("c", "H2")
+    assert study_state.corrected_since(rec) is True
+
+
 @pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
 @pytest.mark.parametrize("key", ["sections", "certification", "payload"])
 def test_a_damaged_certification_is_marked_and_raises_nothing(key, damaged):
