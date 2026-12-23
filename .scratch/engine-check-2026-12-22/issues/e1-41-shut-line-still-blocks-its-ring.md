@@ -20,3 +20,5 @@ A line that is switched off (`active` = false) still blocks its ring in every so
 Cause: PyPSA 1.1.2 builds the ring equations from all lines and drops only the switched-off line's own flow, so the others must add up to 0. With investment periods PyPSA leaves the line out and the result is right. Transformers use the same code (not tested yet). The nine templates have neither lines nor transformers in the plan. Way out today: delete the line.
 
 Order: before E1-42.
+
+Confirmed by GK A on master with own cases, rank A, GO given. Line or transformer switched off: wrong in one-year and rolling solves, right with investment periods; with N-1 a one-year solve stops with an error. Line shut by its hourly limit: wrong in every way of solving tried.
