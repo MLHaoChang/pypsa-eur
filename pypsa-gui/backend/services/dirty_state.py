@@ -26,6 +26,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from services import context_use
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from services.project_context import ProjectContext
 
@@ -50,7 +52,9 @@ def mark_dirty(ctx: ProjectContext | None = None) -> None:
     the active one there would both miss the real project and slander whichever
     project the user happens to be looking at.
     """
-    (ctx or _active()).results_unsaved = True
+    target = ctx or _active()
+    with context_use.change(target):
+        target.results_unsaved = True
 
 
 def clear(ctx: ProjectContext | None = None) -> None:
@@ -62,7 +66,9 @@ def clear(ctx: ProjectContext | None = None) -> None:
     `undo_service.clear()`; check each site against the rule rather than
     pairing them by reflex.
     """
-    (ctx or _active()).results_unsaved = False
+    target = ctx or _active()
+    with context_use.change(target, edit=False):
+        target.results_unsaved = False
 
 
 def is_dirty(ctx: ProjectContext | None = None) -> bool:
@@ -78,7 +84,9 @@ def bump_revision(ctx: ProjectContext | None = None) -> int:
     after an undo — and that is all a sentence built on it may claim.
     """
     target = ctx or _active()
-    target.network_revision = int(target.network_revision or 0) + 1
+    with context_use.change(target):
+        target.network_revision = int(target.network_revision or 0) + 1
+    context_use.report(target)
     return target.network_revision
 
 
@@ -93,7 +101,9 @@ def bump_inputs(ctx: ProjectContext | None = None) -> int:
     are untouched.
     """
     target = ctx or _active()
-    target.input_generation = int(getattr(target, "input_generation", 0) or 0) + 1
+    with context_use.change(target):
+        target.input_generation = int(getattr(target, "input_generation", 0) or 0) + 1
+    context_use.report(target)
     return target.input_generation
 
 

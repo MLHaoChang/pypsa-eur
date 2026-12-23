@@ -81,6 +81,7 @@ from services import app_workers
 from services import project_write_gate
 from services import request_text
 from services import active_project
+from services import context_use
 from services.app_version import APP_VERSION
 from services import fs_permission
 from services import shutdown as shutdown_service
@@ -949,6 +950,17 @@ app.add_middleware(StudyBodyLimitMiddleware)
 app.add_middleware(ResultsSourceMiddleware)  # X-Results-Source on a study-solve read (template-e2e 58)
 
 
+def _request_context():
+    from services.pypsa_service import PyPSAService
+
+    return PyPSAService.get_request_context()
+
+
+def _replaced_refusal() -> dict:
+    detail = context_use.refusal_detail()
+    return {"detail": detail, "code": detail["error_kind"]}
+
+
 @app.middleware("http")
 async def undo_snapshot_middleware(request: Request, call_next):
     """
@@ -1060,6 +1072,21 @@ async def undo_snapshot_middleware(request: Request, call_next):
         except Exception:  # noqa: BLE001
             logger.exception("could not bind the session's active project")
             return project_lookup_refusal()
+
+    # ── Replaced project ──────────────────────────────────────────────
+    # A context that another Save As replaced takes no more changes: this
+    # request would change something nobody opens or saves again. Before every
+    # other gate, and the ways out of the context stay open.
+    work = context_use.current() if is_write else None
+    if work is not None:
+        user = getattr(request.state, "auth_user", None)
+        if user is not None:
+            work.user_id = str(user.id)
+        work.use(_request_context())
+        if context_use.is_way_out(request.method, path):
+            work = None
+        elif work.met_replaced():
+            return JSONResponse(status_code=409, content=_replaced_refusal())
 
     # ── Shutting-down gate (workstream H, step 1) ─────────────────────
     # Set before the quit confirmation is even shown, and cleared again if the
@@ -1334,6 +1361,9 @@ async def undo_snapshot_middleware(request: Request, call_next):
         if is_write and any(path.startswith(p) for p in _UNDO_PREFIXES):
             _bump_request_inputs()
         raise
+    if work is not None and response.status_code < 400 and work.met_replaced():
+        # The context was replaced while the handler ran.
+        response = JSONResponse(status_code=409, content=_replaced_refusal())
 
     # ★ P33b B1: an accepted write under the undo prefixes is an EDIT — bump
     # the project's edit counter (`ProjectContext.network_revision`). Undo IS
@@ -1430,6 +1460,11 @@ async def undo_snapshot_middleware(request: Request, call_next):
             pass
 
     return response
+
+
+# Outside the middleware above, so one `Work` spans its checks, the handler and
+# the streamed answer.
+app.add_middleware(context_use.ContextUseMiddleware)
 
 
 @app.middleware("http")

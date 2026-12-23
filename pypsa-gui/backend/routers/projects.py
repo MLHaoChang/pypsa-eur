@@ -35,7 +35,7 @@ from models.schemas import (
     UpdateProjectSettingsRequest,
     UpdateScenarioRequest,
 )
-from services import active_project, change_log_service
+from services import active_project, change_log_service, context_use
 from services import project_contents as PC
 from services import project_meta
 from services.atomic_io import (
@@ -1983,6 +1983,9 @@ def _open_imported_bundle(db: DBSession, session: SessionRow | None, _imported_p
         from services import dirty_state as _dirty
 
         _dirty.bump_inputs()
+    context_use.agreed(PyPSAService.get_active_context())
+    if rederived:
+        _dirty.mark_dirty()  # the re-derived costs are not in the file
 
     # Bundle import is a load path too — restore side-results so the LP/PF
     # toggle, lost-load panel, and AC-PF badges hydrate immediately rather
@@ -2645,6 +2648,7 @@ def _finish_created_project(made: _Materialised, db: DBSession, user: User | Non
     # stale pointer on the next request and silently reverts the switch.
     if session is not None:
         active_project.set_active_project(db, session, _created_project)
+    context_use.agreed(PyPSAService.get_active_context())
     change_log_service.log(
         "import", "Project", target_name,
         f"Created project '{target_name}' from template '{template_id}' "
@@ -3389,7 +3393,8 @@ def _save_context(ctx, name: str, *args, **kwargs):
     `report_busy` and nothing is written. A save to the bound project copies
     no reports and takes neither here.
     """
-    with contextlib.ExitStack() as held:
+    context_use.refuse_replaced(ctx)
+    with context_use.saving(ctx), contextlib.ExitStack() as held:
         held.enter_context(ctx.mutation_lock)
         loaded = ctx.loaded_project
         if loaded is None or loaded == name:
@@ -3522,6 +3527,7 @@ def _write_context(
         # same lock to publish, so a study that was not live here cannot
         # become live until the export below has finished.
         _refuse_save_during_study(ctx)
+        context_use.refuse_replaced(ctx)
         # `expect` lets a caller assert which project it believes is active
         # (autosave, explicit Ctrl+S). Refuse only when it asserted an identity
         # AND the backend is bound to a genuinely DIFFERENT project. `loaded is
@@ -3563,6 +3569,7 @@ def _write_context(
         if persist_user_ts:
             _backup_network_ts_to_user_ts(n, store=ctx.user_ts)
             _reapply_user_ts_to_network(n, store=ctx.user_ts)
+        exported = context_use.edit_mark(ctx)
 
         # Atomic replace so a crash mid-save leaves the previous file intact.
         with PyPSAService.get_netcdf_io_lock():
@@ -3878,6 +3885,15 @@ def _write_context(
                     with ctx.solver_state_lock:
                         if ctx.solver_state.get("pending_market_pack") is pending_pin:
                             market_packs.clear_pending(ctx.solver_state)
+
+    # Memory and disk agree when this save wrote everything the context holds
+    # into the folder the context belongs to now.
+    if (
+        persist_user_ts
+        and solver_config_override is None
+        and (loaded is None or rebind or _saves_its_own_directory(bound_dir, loaded, name, dest))
+    ):
+        context_use.agreed(ctx, exported)
 
     return {
         "saved": name,
@@ -4222,6 +4238,7 @@ def _hydrate_context_from_disk(ctx, src: pathlib.Path, name: str, *, allow_netwo
         {k: ctx.solver_state.get(k) for k in ("lopf_results", "ac_pf_results")},
         name, src, ctx,
     )
+    context_use.agreed(ctx)
 
 
 @router.post("/{project_id}/activate")
@@ -4721,6 +4738,7 @@ def load_project(
         from services import dirty_state as _dirty
 
         _dirty.bump_inputs()
+    context_use.agreed(PyPSAService.get_active_context())
     # Register the now-bound active ctx in the resident registry (B8) so a later
     # tab switch back to this project finds it resident and does an INSTANT
     # in-memory pointer swap instead of re-loading from disk. Opening a project

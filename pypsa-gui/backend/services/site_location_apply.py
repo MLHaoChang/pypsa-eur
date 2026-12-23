@@ -126,7 +126,7 @@ def apply_confirmed_anchor(
 
     The residency is read inside the lock that does the write. One undo step,
     taken only when a bus changes."""
-    from services import dirty_state
+    from services import context_use, dirty_state
     from services.pypsa_service import PyPSAService
 
     step = step or UndoStep()
@@ -134,6 +134,7 @@ def apply_confirmed_anchor(
         return []
     with PyPSAService.get_lock():
         ctx = PyPSAService.get_active_context()
+        context_use.refuse_replaced(ctx)
         if ctx.loaded_project != project_name or ctx.network is None:
             return None
         names = unset_buses(ctx.network)
@@ -179,7 +180,7 @@ def rederive_ambient(
     project's own registry context, as `PUT .../dc-load` checks."""
     from fastapi import HTTPException
 
-    from services import dirty_state
+    from services import context_use, dirty_state
     from services.adequacy.dc_backup import DcBackupError, project_spec
     from services.dc_load_update import DcLoadUpdateError, update_dc_load
     from services.dispatch_status import clear_dispatch
@@ -201,6 +202,8 @@ def rederive_ambient(
             PyPSAService.refuse_if_study_running("move the site", ctx=own)
         PyPSAService.refuse_if_study_running("move the site")
         ctx = PyPSAService.get_active_context()
+        for target in (own, ctx):
+            context_use.refuse_replaced(target)
         resident = ctx.loaded_project == project_name and ctx.network is not None
         with PyPSAService.get_lock():
             # A step the bus fill already took covers this change too.

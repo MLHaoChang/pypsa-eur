@@ -11,6 +11,7 @@ import pypsa
 # app start (P2 WP2.2-0), before any loader runs.
 from services.commercial import settlement_inputs as _ic_settlement_inputs  # noqa: F401
 
+from services import context_use, dirty_state
 from services.project_context import (
     HELD_SOLVE_KEYS,
     STUDY_KEYS,
@@ -328,6 +329,7 @@ class PyPSAService:
     def _set_scoped(cls, ctx: ProjectContext) -> None:
         """Publish `ctx` as the request-scoped context, cell included."""
         cls._request_ctx.set(ctx)
+        context_use.follow(ctx)
         cell = cls._turn_cell.get()
         if cell is not None:
             cell[0] = ctx
@@ -691,7 +693,7 @@ class PyPSAService:
                 undo_state = _copy_undo_state(prev.undo)
             else:
                 undo_state = _UndoState()
-            cls._publish_active(ProjectContext(
+            fresh = ProjectContext(
                 network=n,
                 # ★ A COPY, not the same dict (Phase 11 review, BLOCKER 5).
                 #
@@ -762,7 +764,10 @@ class PyPSAService:
                 # (profile_gen Task 5) belongs to the workspace.
                 user_ts_meta=(dict(prev.user_ts_meta)
                               if carry in ("same", "copy") else {}),
-            ))
+            )
+            if carry in ("same", "copy"):
+                context_use.carry(prev, fresh)
+            cls._publish_active(fresh)
         else:
             cls._publish_active(ProjectContext(network=n))
         cls._clear_swap_caches()
@@ -808,7 +813,7 @@ class PyPSAService:
         # Same project (clustering swaps the network in place): carry identity,
         # solver_state AND undo forward so the user's solver_config / status /
         # undo history survive the swap, matching the pre-split module globals.
-        cls._publish_active(ProjectContext(
+        replacement = ProjectContext(
             network=n,
             loaded_project=prev.loaded_project,
             org_id=prev.org_id,
@@ -827,7 +832,7 @@ class PyPSAService:
             # production caller (POST /api/network/cluster) is also bumped by
             # the HTTP or chat seam, so one clustering is +2 — harmless, the
             # sentence ("edited since") stays true.
-            network_revision=prev.network_revision + 1,
+            network_revision=prev.network_revision,
             # Same project, same uploaded profiles: clustering swaps the network
             # object and nothing repopulates the store afterwards, so NOT carrying
             # this would drop every uploaded profile the moment a network is
@@ -835,7 +840,10 @@ class PyPSAService:
             user_ts=dict(prev.user_ts),
             # The provenance channel follows its series (profile_gen Task 5).
             user_ts_meta=dict(prev.user_ts_meta),
-        ))
+        )
+        context_use.carry(prev, replacement)
+        dirty_state.bump_revision(replacement)
+        cls._publish_active(replacement)
         cls._clear_swap_caches()
 
     @classmethod
@@ -1125,8 +1133,11 @@ class PyPSAService:
         copy back would put the edit the user chose to discard on disk while
         memory holds the disk copy — the next save loses it, a restart revives it.
         """
+        note = None
         with cls._registry_lock:
             prior = cls._contexts.get(project_id)
+            if write_back and prior is not None and prior is not ctx:
+                note = context_use.note_save(project_id, prior)
             ctx.last_interacted_at = time.monotonic()
             cls._contexts[project_id] = ctx
         # Write back OUTSIDE `_registry_lock`. A displaced context is no longer
@@ -1135,8 +1146,11 @@ class PyPSAService:
         # detach-then-save shape, as `_evict_if_over_cap`. The save takes
         # mutation_lock + the netCDF I/O lock, which must never nest under
         # `_registry_lock`.
-        if write_back and prior is not None and prior is not ctx:
-            cls._save_evicted_ctx(project_id, prior)
+        if note is not None:
+            try:
+                cls._save_evicted_ctx(project_id, prior)
+            finally:
+                context_use.drop_note(note)
         if project_id in cls._study_owned:
             # A study's registration never makes room (BC-S4-1).
             return []
@@ -1283,6 +1297,7 @@ class PyPSAService:
             logger.exception("eviction: solve_queue protected-set probe failed")
 
         detached: list[tuple[str, ProjectContext]] = []
+        notes: list = []
         with cls._registry_lock:
             # A ctx carrying a LIVE adequacy study stays resident (whole-branch
             # review, S5/U2): its worker re-solves that network between
@@ -1318,6 +1333,9 @@ class PyPSAService:
                 # Detach NOW (under the lock) so it's no longer resolvable; save
                 # it OUTSIDE the lock below. Protect against re-picking on the
                 # next loop iteration by adding it to `protected` too.
+                # The save is noted first: until it has ended, the project's
+                # folder is still being written.
+                notes.append(context_use.note_save(victim_id, victim_ctx))
                 cls._contexts.pop(victim_id, None)
                 protected.add(victim_id)
                 detached.append((victim_id, victim_ctx))
@@ -1327,13 +1345,18 @@ class PyPSAService:
         # must never nest under the registry lock). Only bound, non-empty ctxs
         # have disk state worth persisting.
         evicted: list[str] = []
-        for victim_id, victim_ctx in detached:
-            cls._save_evicted_ctx(victim_id, victim_ctx)
-            # Report the DISPLAY NAME, not the `org:uuid` registry key. The
-            # caller is the /activate endpoint, which hands this list to the
-            # frontend so it can drop those projects' retained React Query
-            # caches — and those caches are keyed by project name.
-            evicted.append(victim_ctx.loaded_project or victim_id)
+        try:
+            for (victim_id, victim_ctx), note in zip(detached, notes):
+                cls._save_evicted_ctx(victim_id, victim_ctx)
+                context_use.drop_note(note)
+                # Report the DISPLAY NAME, not the `org:uuid` registry key. The
+                # caller is the /activate endpoint, which hands this list to the
+                # frontend so it can drop those projects' retained React Query
+                # caches — and those caches are keyed by project name.
+                evicted.append(victim_ctx.loaded_project or victim_id)
+        finally:
+            for note in notes:
+                context_use.drop_note(note)
         return evicted
 
     @staticmethod

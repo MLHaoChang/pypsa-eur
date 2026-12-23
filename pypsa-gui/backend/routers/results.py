@@ -95,6 +95,7 @@ from services.solver_service import (
 # everywhere else in this module, so the import is safe. The two response
 # payloads still emit the "is_multi_period" JSON key; only the variable moved.
 
+from services import context_use
 from services import study_state as _study_state
 from services import run_evidence
 from services.adequacy import slack as _slack
@@ -1727,6 +1728,7 @@ def _study_mesh_blocker(self_key: str) -> str | None:
 
 
 def _refuse_if_mesh_busy(self_key: str) -> None:
+    context_use.refuse_replaced(PyPSAService.get_active_context())
     blocked = _study_mesh_blocker(self_key)
     if blocked:
         raise HTTPException(409, blocked)

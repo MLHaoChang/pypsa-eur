@@ -95,7 +95,7 @@ def _bound(ctx, row, scratch):
     nothing in the block reads or publishes into the host's."""
     import contextlib
 
-    from services import project_registry
+    from services import context_use, project_registry
     from services.pypsa_service import PyPSAService
 
     @contextlib.contextmanager
@@ -104,8 +104,10 @@ def _bound(ctx, row, scratch):
             ctx, project_registry.registry_key(row), scratch
         )
         cell = PyPSAService.bind_turn_cell()
+        work = context_use.current()
         try:
-            yield
+            with context_use.working(work.user_id if work else None, ctx):
+                yield
         finally:
             if cell is not None:
                 PyPSAService._turn_cell.reset(cell)

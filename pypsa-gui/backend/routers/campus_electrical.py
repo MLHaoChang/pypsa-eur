@@ -71,6 +71,7 @@ from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import campus_electrical_service as ce
 from services import campus_grid_code_service as gc
 from services import campus_judgment
+from services import context_use
 from services import equipment_schedule
 from services.http_filenames import content_disposition
 from services.upload_guard import UploadBudget, read_capped
@@ -475,6 +476,8 @@ def save_dc_load(
         PyPSAService.refuse_if_study_running("change the data-centre load", ctx=own)
     PyPSAService.refuse_if_study_running("change the data-centre load")
     ctx = PyPSAService.get_active_context()
+    for target in (own, ctx):
+        context_use.refuse_replaced(target)
     # Only the project open in the foreground: an unsaved draft or another
     # project's network is never rewritten by a PUT naming this one.
     resident = ctx.loaded_project == proj.name and ctx.network is not None

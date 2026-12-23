@@ -4433,6 +4433,10 @@ def _dispatch_real_tool_call(
                 and (args or {}).get("component_class") in VALUE_EDIT_CLASSES,
                 gate_note=write_note or checked_note,
             )
+        if effect_fresh and tier != "read" and not external:
+            from services import context_use
+
+            handler = context_use.checked_tool(handler, tool_name)
         timeout_effect = tier in guards.EFFECT_TIERS and session.assurance_turn is None
 
         # Execute via the chat_tools dispatcher. `handler` was resolved above the

@@ -669,7 +669,7 @@ class Runner:
         (copied) contextvars context."""
         from harness import eventlog, run_model
         from harness import session as harness_session
-        from services import chat_tools, harness_locks
+        from services import chat_tools, context_use, harness_locks
         from services.pypsa_service import PyPSAService
         session, created = harness_session.get_or_create_session_reporting(
             SESSION_PREFIX + task["task_id"], owner_user_id=task["owner_id"])
@@ -687,7 +687,8 @@ class Runner:
         run_token = _tasks().RUN_CONTEXT.set(ctx)
         lock_token = harness_locks.enter_run(task["task_id"])
         try:
-            yield session
+            with context_use.working(str(task["owner_id"]), ctx):
+                yield session
         finally:
             harness_locks.leave_run(lock_token)
             _tasks().RUN_CONTEXT.reset(run_token)

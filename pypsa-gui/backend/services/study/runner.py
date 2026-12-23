@@ -612,8 +612,11 @@ def start_study_run(study_id: str, fidelity: Fidelity | str, *, base_row,
 def _refuse_busy(ctx) -> None:
     """The study mesh and the in-flight test, on THIS context (BC-5)."""
     from routers.simulation import _solver_in_flight_ctx
+    from services import context_use
     from services.project_context import STUDY_LABELS, running_study_key
 
+    if context_use.replaced(ctx):
+        raise RunRefused(409, "project_context_replaced", context_use.MESSAGE)
     with ctx.solver_state_lock:
         busy = running_study_key(ctx.solver_state)
     if busy is not None:

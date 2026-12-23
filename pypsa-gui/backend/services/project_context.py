@@ -38,6 +38,7 @@ import pypsa
 
 # Module-level import is cycle-safe: undo_service imports nothing from services
 # at module load (its PyPSAService reach is lazy, inside _active()).
+from services.context_use import EditRecord
 from services.undo_service import _UndoState
 
 
@@ -236,6 +237,14 @@ class ProjectContext:
     # PG-04a F1: moved by `dirty_state.bump_inputs` (in memory only); the
     # fingerprint cache's key, beside `network_revision`.
     input_generation: int = 0
+    # Who changed this context since memory and disk last agreed. A new context
+    # object for the same work takes the record over (`context_use.carry`).
+    edits: EditRecord = field(default_factory=EditRecord)
+    # The `context_use.Work` that replaced this context, or is replacing it.
+    # Set under `PyPSAService._registry_lock`; a marked context takes no edit,
+    # save, solve or study.
+    retired_by: Any = None
+    replacing_by: Any = None
 
     # LRU recency stamp (B9). `time.monotonic()` of the last time this context
     # became active, was activated, was registered, or was returned as a

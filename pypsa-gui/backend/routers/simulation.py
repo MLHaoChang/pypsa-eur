@@ -178,7 +178,7 @@ from services.solver_service import (
     run_simulation,
     user_code_enabled,
 )
-from services import stream_access
+from services import context_use, stream_access
 from services import study_state as _study_state
 from services.ac_pf_service import run_ac_pf_stage
 from services.solver.periodized_costs import rates_in_force
@@ -1757,6 +1757,7 @@ def run():
     # False and would be mistaken for stale state, re-opening the race.
     # _state_lock is an RLock, so the nested _state_update is safe.
     with PyPSAService.get_solver_state_lock():
+        context_use.refuse_replaced(PyPSAService.get_active_context())
         _blocked = _study_state.blocking_study_detail()
         if _blocked:
             raise HTTPException(409, _blocked)
@@ -2065,6 +2066,7 @@ def run_ac_pf():
     # observes is_alive()==True. _state_lock is an RLock → nested _state_update
     # is safe; raising inside the block releases the lock via the context manager.
     with PyPSAService.get_solver_state_lock():
+        context_use.refuse_replaced(PyPSAService.get_active_context())
         # The study mesh, re-checked under the claim lock (see /run).
         _blocked = _study_state.blocking_study_detail()
         if _blocked:

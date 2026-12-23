@@ -46,7 +46,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from db.models import Project, User
 from db.session import get_db
-from services import project_acl
+from services import context_use, project_acl
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +76,11 @@ def require_writable(db: DBSession, user: User | None, project: Project | None) 
     """
     if user is None or project is None:
         return
+    work = context_use.current()
+    if work is not None:
+        from services import project_registry
+
+        work.use_key(project_registry.registry_key(project))
     if project_acl.project_role(db, user, project) == project_acl.VIEW:
         raise refusal(project_acl.owner_email(db, project))
 

@@ -61,7 +61,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import timezone
 from typing import Any
-from services import solve_snapshot
+from services import context_use, solve_snapshot
 from services.failure_taxonomy import classify_failure
 
 logger = logging.getLogger(__name__)
@@ -1869,6 +1869,7 @@ class SolveQueue:
                         )
                         PyPSAService.register(key, ctx)
 
+            context_use.refuse_replaced(ctx)
             n = ctx.network
             lock = ctx.mutation_lock
             # THIS job's config, snapshotted at enqueue — not whatever the

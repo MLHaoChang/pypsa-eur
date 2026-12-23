@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session as DBSession
 from db.models import Session as SessionRow, User
 from db.session import get_db
 from deps import current_session, optional_user
-from services import active_project, change_log_service, project_registry
+from services import active_project, change_log_service, context_use, project_registry
 from services.dispatch_status import (
     dispatch_status as _classify_dispatch,
     network_has_dispatch,
@@ -1021,6 +1021,7 @@ def restore_snapshot(
         from services import dirty_state as _dirty
 
         _dirty.bump_inputs()
+    context_use.agreed(PyPSAService.get_active_context())
 
     snap_meta = _read_snapshot_meta(snap_dir)
     change_log_service.log(

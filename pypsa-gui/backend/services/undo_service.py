@@ -78,6 +78,9 @@ class _UndoState:
     # Issue 04 S3 (W5): every pop counts, so a read-back can tell its own pop
     # from another session's (see `watch_pops`).
     pops: int = 0
+    # Every push, pop, discard and clear counts; it never goes back
+    # (`context_use.Mark`).
+    changes: int = 0
 
 
 def _active() -> _UndoState:
@@ -90,6 +93,14 @@ def _active() -> _UndoState:
     from services.pypsa_service import PyPSAService  # noqa: PLC0415
 
     return PyPSAService.get_active_context().undo
+
+
+def _announce(*, edit: bool = False) -> None:
+    """Tell the active context's edit record that its undo steps moved."""
+    from services import context_use  # noqa: PLC0415
+    from services.pypsa_service import PyPSAService  # noqa: PLC0415
+
+    context_use.undo_changed(PyPSAService.get_active_context(), edit=edit)
 
 
 def claim_push_slot(window_s: float = COALESCE_WINDOW_S) -> bool:
@@ -140,6 +151,7 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
         evicted = u.stack[0] if len(u.stack) == MAX_STEPS else None
         entry = (payload, size)
         u.stack.append(entry)
+        u.changes += 1
         u.total_bytes += size
         if evicted is not None:
             u.total_bytes -= evicted[1]
@@ -153,6 +165,7 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
             u.total_bytes -= evicted_size
             evicted_count += 1
             evicted_bytes += evicted_size
+    _announce(edit=True)
     # Log AFTER releasing the lock so the log call doesn't extend the critical
     # section (the log handler may block briefly on a queue).
     if evicted_count > 0:
@@ -174,9 +187,14 @@ def discard(token: tuple, state: _UndoState | None = None) -> bool:
         for i, entry in enumerate(u.stack):
             if entry is token:
                 del u.stack[i]
+                u.changes += 1
                 u.total_bytes -= entry[1]
-                return True
-    return False
+                break
+        else:
+            return False
+    if state is None:
+        _announce()
+    return True
 
 
 def pop() -> tuple[bytes, dict] | None:
@@ -193,11 +211,13 @@ def pop_entry() -> dict | None:
         if not u.stack:
             return None
         payload, size = u.stack.pop()
+        u.changes += 1
         u.total_bytes -= size
         u.pops += 1
         watch = _POP_WATCH.get()
         if watch is not None:
             watch.append(hashlib.sha256(payload).hexdigest())
+    _announce()
     data = pickle.loads(payload)
     data.setdefault("template_meta", None)
     data.setdefault("profile_cutouts", None)
@@ -284,9 +304,11 @@ def clear() -> None:
     u = _active()
     with u.lock:
         u.stack.clear()
+        u.changes += 1
         u.total_bytes = 0
     # Reset the coalesce timer too, so the first edit of a freshly-loaded
     # project always snapshots rather than being suppressed by a push that
     # happened just before the load.
     with u.coalesce_lock:
         u.last_push = 0.0
+    _announce()

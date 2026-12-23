@@ -710,9 +710,10 @@ def reset_network(
     # Atomic clear under the lock — concurrent serialise/iterate paths are safe.
     with _user_ts_lock:
         _user_ts.clear()
-    from services import dirty_state, undo_service
+    from services import context_use, dirty_state, undo_service
     undo_service.clear()
     dirty_state.clear()  # memory and disk now agree
+    context_use.agreed(PyPSAService.get_active_context())
     # Step 0b: "New Project" un-binds the SESSION, not the process. Leaving the
     # pointer set would make the very next request re-resolve the old project
     # and hydrate it back on top of the network the user just cleared — the
