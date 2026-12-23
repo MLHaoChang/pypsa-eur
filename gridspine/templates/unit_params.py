@@ -47,9 +47,8 @@ from pathlib import Path
 import pandas as pd
 import json
 
-import yaml
-
 from gridspine.schema.contracts import ContractError
+from gridspine.templates.yaml_read import read_yaml
 
 _DEFAULT = Path(__file__).parent / "data" / "case39_units.yaml"
 SOURCES = frozenset({"measured", "datasheet", "assumed"})
@@ -528,7 +527,7 @@ def load_unit_templates(path=None, overlay=None) -> UnitTemplates:
     that makes a machine impossible fails at load, not in the `.dyr`.
     """
     overlay = _overlay_for(overlay)
-    raw = yaml.safe_load(Path(path or _DEFAULT).read_text())
+    raw = read_yaml(path or _DEFAULT)
     units = raw.get("units") if isinstance(raw, dict) else None
     if not isinstance(units, dict) or not units:
         raise ContractError("unit params YAML has no 'units' mapping")
