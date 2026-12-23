@@ -48,6 +48,34 @@ def ic_report_http_payload(store: dict) -> tuple[dict[str, Any] | None, int]:
     return export_investment_case(report), 200
 
 
+def add_irr_notes(stored: Any) -> None:
+    """Notes on a stored report from before IRR-NOTE-1, in place: its yearly cash and capex lines say all
+    that `early_income_irr` reads. No figure changes. A report that lacks them, or has its notes, stays as it is."""
+    from services.finance.irr_note import early_income_irr, flag
+
+    try:
+        payload = stored["sections"]["project"]["payload"]
+        if payload.get("irr_notes"):
+            return
+        years = [int(y) for y in payload["years"]]
+        lines = [(x["provenance"]["source"], int(x["year"]), float(x["amount"])) for x in stored["cashflow_lines"]]
+
+        def paid(*sources):
+            return [-sum(v for source, y, v in lines if y == year and source in sources) for year in years]
+
+        flags = []
+        for series, cash in payload["cash"].items():
+            if cash is None or None in cash or not series.startswith(("project_", "equity_")):
+                continue
+            own = paid("capex", "stage_capex", *(["debt_draws"] if series.startswith("equity_") else []))
+            if found := early_income_irr(cash, own, payload.get(f"{series}_irr")):
+                flags.append(flag(series, found))
+        if said := irr_notes(flags, payload):
+            payload["irr_notes"] = said
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return
+
+
 # ── billing frames and commercial terms (review WP0.5 #1) ────────────────────
 #
 # Both ride `results_state.pkl`, which is read back through a RESTRICTED

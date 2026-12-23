@@ -209,3 +209,66 @@ def test_each_irr_is_tested_on_its_own_cash_and_the_note_reaches_the_figures(
     assert k["project_irr"].status == "ok" and k["project_irr"].value is not None
     assert k["project_irr"].reason == said["project_post_tax"]
     assert k["equity_irr"].reason == said["equity_post_tax"]
+
+
+def test_a_stored_case_from_before_gets_the_note_when_it_is_read(monkeypatch):
+    """Its yearly cash and capex lines give the note a new run gives, for each IRR."""
+    from models.finance import DebtTranche
+    from routers.projects import _RESULTS_STATE_SCHEMA, _unwrap_results_state
+    from services.finance import irr_note
+    from services.finance.report import _cashflow_lines, _project_payload
+    from tests import test_business_case_engine as B
+
+    monkeypatch.setattr(irr_note, "FIRST_PAYMENT_SHARE", 9.0)  # so every IRR has one
+    monkeypatch.setattr(irr_note, "IRR_FALL", -9.0)
+    loan = DebtTranche(
+        kind="term_loan",
+        amount=300.0,
+        rate=0.05,
+        tenor_years=4,
+        upfront_fee=0.0,
+        dsra_months=0,
+        grace_years=0,
+        commitment_fee=0.0,
+    )
+    bc, r = B._run(
+        B._inputs(B._line(price=200.0), B._capex(refresh_years=2.0)), B._ic(debt=[loan])
+    )
+
+    def stored():
+        payload = _project_payload(r, bc.case)
+        now = payload.pop("irr_notes", None)
+        lines = [x.model_dump(mode="json") for x in _cashflow_lines(r, bc.case, {})]
+        return now, {
+            "sections": {"project": {"payload": payload}},
+            "cashflow_lines": lines,
+        }
+
+    now, old = stored()
+    assert set(now) == {
+        "project_post_tax",
+        "project_pre_tax",
+        "equity_post_tax",
+        "equity_pre_tax",
+    }
+    for raw in (
+        {"investment_case_report": old},
+        {
+            "__schema__": _RESULTS_STATE_SCHEMA,
+            "data": {"investment_case_report": stored()[1]},
+        },
+    ):
+        read = _unwrap_results_state(raw)["investment_case_report"]
+        assert read["sections"]["project"]["payload"]["irr_notes"] == now
+    # A sound one stays as it is, and so does a report that lacks the yearly cash.
+    monkeypatch.undo()
+    for change in ({}, {"cash": {}}, {"cash": None}, {"years": None}):
+        sound = stored()[1]
+        sound["sections"]["project"]["payload"].update(change)
+        read = _unwrap_results_state({"investment_case_report": sound})
+        assert "irr_notes" not in (
+            read["investment_case_report"]["sections"]["project"]["payload"]
+        )
+    assert _unwrap_results_state({"investment_case_report": None}) == {
+        "investment_case_report": None
+    }

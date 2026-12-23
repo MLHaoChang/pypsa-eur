@@ -30,7 +30,7 @@ from services.finance.investment_case_runner import changed_words
 from services.results_workbook import charts
 from services.results_workbook.cells import BOLD, formula, heading, put, width
 from services.results_workbook.overview import (
-    CASE_ROWS, RUN_THE_CASE, OverviewFigures, overview_figures,
+    CASE_ROWS, IRR_ROWS, RUN_THE_CASE, OverviewFigures, _payload, overview_figures,
 )
 
 __all__ = ["TITLE", "Run", "Scenarios", "gather_experiments", "gather_scenarios", "run_price_limit",
@@ -518,6 +518,12 @@ def write_scenarios(ws, base: Run, scen: Scenarios) -> dict:
         notes.append("Experiment cases not shown: the experiment store needs repair.")
     if scen.base_unsaved:
         notes.append("The open base has unsaved changes: its Compare-view rows read its saved run.")
+    for run in every:
+        for key, label, _unit, reader in CASE_ROWS:
+            if key in IRR_ROWS and _case_value(run, reader) is not None:
+                said = _payload(run.ic_report, "project").get("irr_notes") or {}
+                if text := said.get(IRR_ROWS[key]):
+                    notes.append(f"{run.name}, {label}: {text}")
     for i, text in enumerate(notes):
         put(ws, 3 + i, 1, text)
 
