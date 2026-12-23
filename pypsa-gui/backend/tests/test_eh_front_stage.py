@@ -511,6 +511,14 @@ def test_a_study_without_front_is_masters():
     assert (
         report.sections["levers"].payload["base_cost_eur"] == report.cost_at_target_eur
     )
+    # The lever rows' fields for a connection the solve sizes (E8-11): empty for this row,
+    # pinned here by value.
+    levers = report.sections["levers"].payload
+    e811 = {"refusal", "solved_sizes_mw", "cap_without_effect_mw"}
+    assert levers["options"]
+    for o in levers["options"]:
+        assert {k: o.pop(k) for k in e811} == dict.fromkeys(e811)
+        assert o["applied"].pop("sized_links", []) == []
     # The sizing payload's horizon (template-e2e 20, #2138): pinned here by value.
     assert report.sections["sizing"].payload["horizon"] == "8,760 h"
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
@@ -537,6 +545,17 @@ def test_a_study_without_front_is_masters():
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
+    # The LCOE note is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
+    # master's wording.
+    notes = (
+        "LCOE: the cost at the reliability target, without the cost of shed load, "
+        "divided by the energy served"
+    )
+    tea = report.sections["tea"].payload
+    assert (report.tea.notes, tea["notes"]) == (notes, notes)
+    masters = "LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)"
+    report.tea.notes = masters
+    report.sections["tea"].payload = {**tea, "notes": masters}
     assert (
         _digest(
             report.model_dump_json(
