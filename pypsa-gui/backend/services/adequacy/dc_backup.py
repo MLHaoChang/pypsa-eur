@@ -434,6 +434,14 @@ def link_gensets(n, island: dict | None) -> list[str]:
     ]
 
 
+def _names(gensets: list[str], most: int = 5) -> str:
+    """The first ``most`` names, and how many more there are."""
+    more = len(gensets) - most
+    return ", ".join(f"“{g}”" for g in gensets[:most]) + (
+        f" and {more} more" if more > 0 else ""
+    )
+
+
 def string_bus(n, island: dict | None) -> str:
     """Where the strings connect: the gensets' bus (they replace or join the
     fleet), else the bus of the largest critical load."""
@@ -1297,8 +1305,14 @@ def _proof(
         return {
             **base,
             "verdict": "not_shown",
-            "reason": f"{', '.join(linked)} takes its fuel from a bus of the network, and this "
-            "test cannot yet take such a genset out",
+            "reason": f"{_names(linked)} "
+            + (
+                "takes its fuel from a bus of the network, and this test cannot yet take "
+                "such a genset out"
+                if len(linked) == 1
+                else "take their fuel from a bus of the network, and this test cannot yet "
+                "take such gensets out"
+            ),
         }
     if not crit or not links:
         missing = (

@@ -123,7 +123,9 @@ def test_two_settings_that_differ_take_the_stricter_and_say_so(
     got = _out([2.0] * 6, tier, spare=spare)
     assert sum(got.mw.values()) == 2.0 * count
     (note,) = got.notes
-    assert f"asks for {words}, the island settings for {spare}:" in note
+    said = {0: "no spare genset", 1: "1 spare genset", 2: "2 spare gensets"}[spare]
+    assert f"asks for {words}, the island settings for {said}:" in note
+    assert note.endswith("change “Genset redundancy (N+k)” in the island settings.")
     assert f"tested with {count} out" in note
 
 
@@ -208,6 +210,11 @@ def test_the_proof_takes_out_a_genset_that_can_still_run(last, verdict):
     assert proof["genset_in_service_mw"] == last
 
 
+def test_at_most_five_gensets_are_named():
+    assert dc_backup._names(["a", "b"]) == "“a”, “b”"
+    assert dc_backup._names(list("abcdefg")) == "“a”, “b”, “c”, “d”, “e” and 2 more"
+
+
 @pytest.mark.live_solve
 @pytest.mark.parametrize("mode", ["genset", "bess", "hybrid"])
 def test_a_genset_fed_from_a_fuel_bus_is_never_a_pass(mode):
@@ -226,7 +233,8 @@ def test_a_genset_fed_from_a_fuel_bus_is_never_a_pass(mode):
     )
     window = dc_backup.outage_window(load, np.ones(24), 4.0)
     proof = dc_backup._proof(n, island, sizing, bk, window, energy_scale=0.01, **_run())
-    assert proof["verdict"] == "not_shown" and "engine" in proof["reason"]
+    assert proof["verdict"] == "not_shown"
+    assert proof["reason"].startswith("“engine” takes its fuel from a bus")
 
 
 @pytest.mark.live_solve
@@ -275,7 +283,7 @@ def test_the_outage_reserve_counts_the_units_of_a_genset():
 def test_a_conflict_is_proved_with_the_stricter_setting():
     proof = _proof([2.0] * 6, "N+1", spare=2)
     assert proof["verdict"] == "fail"
-    assert "the island settings for 2:" in proof["gensets_out_notes"][0]
+    assert "settings for 2 spare gensets:" in proof["gensets_out_notes"][0]
 
 
 def test_a_candidate_is_not_firm_and_takes_no_spare_from_the_fixed_gensets():
