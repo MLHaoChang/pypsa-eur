@@ -64,7 +64,7 @@ def _sort_links(n) -> tuple[list[str], list[str]]:
         if (to_h2 or not has(_OTHER, out)) if named else (to_h2 and has(_ELECTRIC, feed)):
             sure.append(name)
         elif (not has(_OTHER, feed) if to_h2
-              else not named and has(_HYDROGEN, own) and has(_ELECTRIC, feed) and has(_ELECTRIC, out)):
+              else has(_HYDROGEN, own) and has(_ELECTRIC, feed) and has(_ELECTRIC, out)):
             unsure.append(name)
     return sure, unsure
 

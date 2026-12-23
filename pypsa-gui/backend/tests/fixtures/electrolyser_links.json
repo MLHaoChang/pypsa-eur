@@ -39,6 +39,7 @@
   ["electrolysis", "AC", "product", "yes"],
   ["electrolyser", "AC", "Hydrogen (30 bar)", "yes"],
   ["electrolyser", "AC", "GH2", "yes"],
+  ["electrolysis", "AC", "hydrogen gas", "yes"],
   ["electrolysis", "AC", "ammonia", "no"],
   ["electrolysis", "AC", "urban central heat", "no"],
   ["SMR", "biomethane", "H2", "no"],
