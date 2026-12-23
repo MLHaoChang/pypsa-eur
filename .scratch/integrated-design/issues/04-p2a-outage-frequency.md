@@ -29,7 +29,7 @@ Blocked by: code: #3111, #3136, E4-35
    - A fixed number of draws or the fixed looks of E4-27; no stop when the figure looks steady.
    - Hours of the counted run equal the certificate's bit for bit, also in slice 2 and with common causes.
    - Test at one failure in 650 years too, with few draws.
-   - Check on E4-35's pushed code: several sampled weeks inside one period.
+   - Several sampled weeks inside one period: checked on E4-35's code (@8d20712f), one run-in for the whole period; outages run on across the jump, so nothing is counted twice. Test it.
 
 ## Tests, each with a mutant that fails it
 

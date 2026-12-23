@@ -29,14 +29,14 @@ One unit, constant load, one week, 2 million draws in the first two rows and 300
 
 ## Method
 
-**The run-in** comes from E4-35 (built, not pushed; read from its builder's message of 23 December, not from the code). Repeats of the same hours stand before the counted ones with weight 0; every chain is drawn backwards from its state in the first counted hour, so the counted outages stay the same bit for bit. Its length follows from the longest repair and the stores, at most a year. Its builder reports 21.80 ± 0.39, 14.32 ± 0.32 and 1.93 ± 0.12 h/yr for 0.5 failures a year with 4, 24 and 120 h of battery, against 22.00, 14.44 and 1.91 by formula.
+**The run-in** comes from E4-35 (`run_up.py` on `claude/storage-carry-wip` @8d20712f, read on 23 December; no PR yet, it moves onto batch 9). Repeats of the same hours stand before the counted ones with weight 0; every chain is drawn backwards from its state in the first counted hour, so the counted outages stay the same bit for bit. Its length follows from the longest repair and the stores, at most a year. Its builder reports 21.80 ± 0.39, 14.32 ± 0.32 and 1.93 ± 0.12 h/yr for 0.5 failures a year with 4, 24 and 120 h of battery, against 22.00, 14.44 and 1.91 by formula.
 
 What issue 04 adds:
 
 - **A run-in also without a store.** The hours need none there, the count does: at least the step before the first counted one (`run_up.extend(inputs, 1)`).
-- **A full year that stands for itself** has no run-in in E4-35. Here the last hours of the same year stand before it, as long as the rule of E4-35 asks. Without them an outage already running would count as new: too many by about repair time / 8,760, so 13 % at 1,178.5 h.
+- **A period that stands for itself** (a full year, or any whose weights equal its own hours: `run_up.repeated`) has no run-in in E4-35, and `extend` leaves it as it is. Here its own last hours stand before it, as long as the rule of E4-35 asks. Without them an outage already running would count as new: too many by about repair time / 8,760, so 13 % at 1,178.5 h.
 - **Maintenance windows:** E4-35 keeps several copies of the hours (`run_up.copies`), each with its share. The count is mixed with the same shares.
-- **Blocks:** a jump in the time index inside a period (several sampled weeks) needs a run-in per week. To check on the pushed code.
+- **Several sampled weeks in one period** (checked): the run-in repeats the whole period, and inside it each week starts from the end of the one before, for stores and outages alike. An outage runs on across the jump, so it is not counted twice, and no run-in per week is needed. By reasoning, not measured: a test covers it. The hour before a week's first one then belongs to another season, which can add or hide an interruption at the seam; the result names it. No template has such a period today, by the E4-35 builder's reading.
 
 **Counting.** A step that is short after one that was not is one interruption. It counts as often as its step stands in the year: `weight / step length`. On steps that are not one hour, `_follow_step` finds the changes inside the step, so a battery that runs empty within a step counts too.
 
@@ -92,7 +92,7 @@ At most 600 to 900 lines each with tests; the first is smaller now that the run-
 - Two units that must both be out: against the exact chain.
 - A battery that empties inside a 3 h step: one interruption. An interruption across a step boundary: one.
 - Sun every noon during one long outage: one interruption per night.
-- Two sampled weeks in one period: nothing counted at the jump.
+- Two sampled weeks in one period: an outage across the jump is one interruption, and the figure is the formula's.
 - Weight 52 and a full year give the same figure on constant inputs.
 - Critical load cut last: no interruption while the shortfall is below the other load; beside it the upper count.
 - No critical load: "does not apply", not 0.
