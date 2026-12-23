@@ -269,7 +269,10 @@ def test_the_plans_reserve_is_saved_with_the_network_and_goes_with_the_rows():
 def test_a_genset_without_a_start_time_is_refused_by_name():
     island = _sidecar()
     island["units"]["g"]["values"]["start_s"] = None
-    with pytest.raises(I.IslandRefusal, match="genset g has no start"):
+    with pytest.raises(
+        I.IslandRefusal,
+        match="genset g has no start.*Enter the start and synchronising time",
+    ):
         I._reserve_time(island["units"], ["g"], island["requirements"]["values"])
 
 
@@ -298,7 +301,8 @@ def test_a_site_refused_for_its_losses_alone_is_told_so():
     n, island = _no_former(critical=False)
     with pytest.raises(
         I.IslandRefusal,
-        match=r"short by [\d.]+, which are the site's losses of 0\.08 MW with nothing",
+        match=r"short by [\d.]+ MVA\. Without the site's losses \(0\.08 MW, assumed\) it would hold\. "
+        "Nothing this solve can size adds to it$",
     ):
         _judged(n, island)
 
@@ -307,4 +311,60 @@ def test_a_site_short_of_more_than_its_losses_is_not_told_it_is_them():
     n, island = _no_former(critical=True)
     with pytest.raises(I.IslandRefusal) as said:
         _judged(n, island)
-    assert "which are the site's losses" not in str(said.value)
+    assert "MVA. This includes the site's losses (0.08 MW, assumed). Nothing" in str(
+        said.value
+    )
+    assert "it would hold" not in str(said.value)
+
+
+@pytest.mark.parametrize(
+    "short, loss, assumed, words",
+    [
+        (
+            0.48,
+            0.8,
+            True,
+            " MVA. Without the site's losses (0.8 MW, assumed) it would hold.",
+        ),
+        (0.96, 0.8, False, " MVA. Without the site's losses (0.8 MW) it would hold."),
+        (0.97, 0.8, False, " MVA. This includes the site's losses (0.8 MW)."),
+        (0.97, 0.0, False, " MVA."),
+    ],
+)
+def test_a_refusal_says_what_the_losses_are_of_what_is_missing(
+    short, loss, assumed, words
+):
+    """1.2 MVA per MW: 0.96 MVA are exactly 0.8 MW."""
+    assert I._losses_missing(short, 1.2, loss, assumed) == words
+
+
+def test_the_app_and_the_check_name_the_two_fields_alike():
+    from pathlib import Path
+
+    from gridspine.static import frequency
+
+    words = (
+        Path(__file__).parents[2] / "frontend/src/pages/islandWords.ts"
+    ).read_text()
+    for field, label in frequency.RESERVE_FIELDS.items():
+        assert f"{field}: '{label}'" in words
+
+
+def test_a_plan_solved_again_without_the_limits_forgets_what_the_earlier_one_held():
+    from types import SimpleNamespace
+
+    def wrap(n, on, **kw):
+        cfg = SimpleNamespace(island_constraints=on, mode="lopf", **kw)
+        return I._wrap_with_island(n, None, cfg, island=_sidecar())
+
+    n = _net(load=8.0)
+    _solve(n, _sidecar())
+    held = dict(n.meta[I.RESERVE_META])
+    # the same plan operated again keeps it
+    setattr(n, I.OPERATIONAL_ATTR, True)
+    wrap(n, False)
+    assert n.meta[I.RESERVE_META] == held
+    # a new plan with the limits off holds nothing
+    delattr(n, I.OPERATIONAL_ATTR)
+    assert wrap(n, False) is None
+    assert I.RESERVE_META not in n.meta

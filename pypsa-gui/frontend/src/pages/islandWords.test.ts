@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { ISLAND_SCENARIOS } from '../api/campusElectrical'
 import { limitWords, NUMBERS } from './CampusIslandSection'
-import { ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS } from './islandWords'
+import { ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, notSetWords } from './islandWords'
 import { islandScenarioLabel } from '../plainNames'
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
@@ -44,6 +44,15 @@ describe('the plan\'s reserve', () => {
 
   it('says what is used for a number that is not set', () => {
     expect(Object.keys(ISLAND_REQUIREMENT_DEFAULTS)).toEqual(['island_loss_mw', 'battery_reserve_s'])
-    expect(read('./hubDesign/cards/BackupInputs.tsx')).toContain('ISLAND_REQUIREMENT_DEFAULTS[f]')
+    expect(notSetWords('island_loss_mw', ['seamless'])).toBe('not set: 1 % of the largest load is assumed')
+    expect(notSetWords('battery_reserve_s', ['planned', 'seamless'])).toBe('not set: the longer of two times is used: '
+      + 'until the event settles, or until the slowest genset has started and synchronised')
+    for (const f of Object.keys(ISLAND_REQUIREMENT_DEFAULTS)) {
+      expect(notSetWords(f, ['ups_bridged'])).toBe('not set (used only for the Seamless scenario)')
+    }
+    expect(notSetWords('bridge_s', ['seamless'])).toBe('not set')
+    for (const f of ['./CampusIslandSection.tsx', './hubDesign/cards/BackupInputs.tsx']) {
+      expect(read(f)).toContain('notSetWords(')
+    }
   })
 })

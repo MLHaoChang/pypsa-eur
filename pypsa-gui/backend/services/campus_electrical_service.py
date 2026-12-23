@@ -2524,6 +2524,10 @@ def _switch_control(where: str, unit: dict, change: dict, project_preset: str | 
     return change
 
 
+#: The requirements that have a rule of their own when they are not set (E3-10), so a PATCH can clear them.
+CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s")
+
+
 def merge_island_patch(config: dict, patch: dict) -> None:
     """Apply a partial island change to ``config`` in place, with
     ``patch_island``'s merge rules and refusals (the edit card previews the
@@ -2546,6 +2550,8 @@ def merge_island_patch(config: dict, patch: dict) -> None:
                     value = _switch_control(where, unit, value, config.get("preset"))
                 for f, v in value.items():
                     unit[f] = _merge_value(f"{where}.{f}", unit.get(f), v)
+            elif value is None and name in CLEARABLE_REQUIREMENTS:
+                current.pop(name, None)
             else:
                 current[name] = _merge_value(where, current.get(name), value)
 
@@ -2561,7 +2567,7 @@ def patch_island(project, patch: dict, base: str | None = None) -> dict:
     Merge rules: only ``units`` and ``requirements``; ``units[name]`` merges
     one level deep and an unknown unit is refused, not created;
     ``requirements`` merges one level deep; lists are replaced whole; None is
-    refused."""
+    refused, except that it clears a ``CLEARABLE_REQUIREMENTS``."""
     require_capacity_expansion(project)
     sidecar, _ = _island_paths(project)
     with _lock(sidecar):

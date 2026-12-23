@@ -318,12 +318,13 @@ def _wrap_with_island(network, user_fn, cfg, island=_UNSET, log_queue=None,
                       delta_p_plus=None):
     """Compose ``user_fn`` with the island rows when the config opts in.
     ``island`` defaults to the solving project's sidecar."""
-    if not getattr(cfg, "island_constraints", False):
-        return user_fn
     if getattr(cfg, "mode", "lopf") != "lopf":
         return user_fn                      # a power flow builds no LP
     if getattr(network, OPERATIONAL_ATTR, False):
         return user_fn                      # skipped anyway; no sidecar read per re-solve
+    if not getattr(cfg, "island_constraints", False):
+        network.meta.pop(RESERVE_META, None)        # the plan of this solve holds none
+        return user_fn
     why = strategy_refusal(**_effective_path(network, cfg))
     if why:
         if island is _UNSET:
@@ -928,8 +929,11 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         held = facts["reserve"]
         n.meta[RESERVE_META] = held
         if held["seconds"] < held["needed_s"]:
+            from gridspine.static.frequency import reserve_fix
+
             emit(f"the grid-forming batteries hold energy for {held['seconds']:g} s; the frequency check needs "
-                 f"{held['needed_s']:g} s ({held['for']}), so it will not pass on this plan")
+                 f"{held['needed_s']:g} s ({held['for']}), so it will not pass on this plan: "
+                 f"{reserve_fix('battery_reserve_s', held['needed_s'])}, or leave that field empty")
     emit(f"N+{k} ride-through over {vals['sustained_h']:g} h from every hour; "
          f"storage {rt or 'none'}; fuel {facts['fuel']['status']}; islanding "
          f"{'/'.join(sorted(scenarios))}: {len(facts['instant']['rows'])} instant rows"
@@ -1005,11 +1009,15 @@ def _total(terms):
     return exprs[0] if len(exprs) == 1 else merge(exprs, dim="_term")
 
 
-def _losses_missing(short, margin, loss_mw) -> str:
-    """What an MVA row that falls ``short`` (MVA) would hold without: the
-    site's losses, or "" when more than those is missing."""
-    missing = short / margin
-    return f", which are the site's losses of {missing:.3g} MW" if missing <= loss_mw + 1e-9 else ""
+def _losses_missing(short, margin, loss_mw, assumed) -> str:
+    """How an MVA row that falls ``short`` (MVA) goes on after the number: the
+    unit, and what the site's losses are of it."""
+    if loss_mw <= 0.0:
+        return " MVA."
+    losses = f"{loss_mw:.3g} MW{', assumed' if assumed else ''}"
+    if short / margin <= loss_mw + 1e-9:
+        return f" MVA. Without the site's losses ({losses}) it would hold."
+    return f" MVA. This includes the site's losses ({losses})."
 
 
 def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None, says=None) -> bool:
@@ -1023,8 +1031,8 @@ def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None, says=Non
         short = float(np.max(np.asarray(const, dtype=float))) if np.size(const) else 0.0
         if short > 1e-6:
             missing = says(short) if says else ""
-            exc = IslandRefusal(f"{refuse or name}: short by {short:.4g}{missing} with nothing this "
-                                "solve can size")
+            exc = IslandRefusal(f"{refuse or name}: short by {short:.4g}{missing}"
+                                + (" Nothing this solve can size adds to it" if missing else " with nothing this solve can size"))
             exc.row, exc.short, exc.missing = refuse or name, short, missing   # a fixed check that failed, not a bad input
             raise exc
         return False
@@ -1297,7 +1305,8 @@ def _reserve_time(units, gensets, vals) -> dict:
     needed, what = frequency.battery_must_last(
         {g: (units[g]["values"].get("start_s"), units[g]["values"].get("sync_s")) for g in gensets})
     if needed != needed:
-        raise IslandRefusal(f"the battery reserve has no time to cover: {what}")
+        raise IslandRefusal(f"the battery reserve has no time to cover: {what}. Enter the start and synchronising "
+                            "time of that genset")
     return {"seconds": float(vals.get("battery_reserve_s") or needed), "needed_s": float(needed), "for": what}
 
 
@@ -1520,10 +1529,14 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
     for g in gensets:
         nom_out(mva_steady, g, 1.0 / spec(g)["cos_phi_r"])
     loss_mw = _loss_mw(n, sns_p, req)
+
+    def mva_short(short):
+        return _losses_missing(short, margin, loss_mw, vals.get("island_loss_mw") is None)
+
     _row(m, mva_steady, _Lin(sns_p).plus(margin * (l_c + loss_mw)), f"Island-mva-steady{tag}", coord,
          refuse="grid-forming MVA in the steady island (GFM storage and gensets) below "
                 "(1 + gfm_margin) × the critical load and the site's losses", facts=facts,
-         says=lambda short: _losses_missing(short, margin, loss_mw))
+         says=mva_short)
 
     # ΣK: the droop gains once the gensets have joined, less the k largest
     # genset units' (K = P_n/(R·f0), R on P_n).
@@ -1588,7 +1601,7 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
 def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gfm, upss, l_c,
                    joins_s, links, fw_units, delta_p_plus, facts, active, period, p_out,
                    nom_out, on_out, online, p_store, k_sum, margin, f0, rocof_max, df_qss,
-                   cut_lhs=None, blocks=None, event_rows=True, loss_mw=0.0, reserve_s=None):
+                   cut_lhs=None, blocks=None, event_rows=True, loss_mw=0.0, mva_short=None, reserve_s=None):
     """The ``seamless`` rows: the steps ΔP⁺ and ΔP⁻, headroom both ways, the
     MVA and inertia online at 0⁺, the droop gain, and B(t). ``cut_lhs``
     receives the 0⁺ quantities the I7 cuts bound (M, headroom both ways)."""
@@ -1744,7 +1757,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
     _row(m, mva, _Lin(sns_p).plus(margin * (l_c + loss_mw)), f"Island-mva-instant{tag}", coord,
          refuse="seamless islanding needs grid-forming MVA online at the instant (GFM "
                 "storage and spinning gensets) of (1 + gfm_margin) × the critical load and the "
-                "site's losses", facts=facts, says=lambda short: _losses_missing(short, margin, loss_mw))
+                "site's losses", facts=facts, says=mva_short)
 
     # (d) RoCoF at 0⁺, both steps: 2M ≥ f0·ΔP/RoCoF_max, with
     # M = Σ_spin H·s_nom + Σ_VSM H_v·s_nom + Σ_droop GFM τ_f·p_nom/(2R).

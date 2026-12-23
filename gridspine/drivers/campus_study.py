@@ -669,7 +669,8 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
         # batteries whose efficiency and floor the solve did not record
         "energy_assumed": F.energy_assumed(campus, unit),
         # what the plan held for the losses and in each battery (null: nothing), and what the check needs beyond it
-        "plan_reserve": reserve,
+        # (a site without "seamless" needs none, so nothing is said there)
+        **({"plan_reserve": reserve} if "seamless" in scenarios else {}),
         "reserve_short": F.reserve_short(reserve, study),
         "after_the_battery": F.after_the_battery(campus, hourly, reserve),
         # open-tie hours whose running units cannot form the island: failing, with the reason

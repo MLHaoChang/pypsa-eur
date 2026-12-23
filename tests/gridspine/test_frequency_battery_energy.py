@@ -584,7 +584,7 @@ def test_the_largest_losses_of_any_hour_are_what_the_plan_must_hold():
     )
     assert short["text"] == (
         "the island's losses reach 0.0241 MW at hour 7 of 2030, the plan held 0.02 MW: "
-        "enter 0.025 MW and solve again"
+        "enter 0.025 in “Losses of the island (MW)” in Assets & sizing, then solve again"
     )
 
 
@@ -599,7 +599,32 @@ def test_the_longest_time_of_any_event_is_what_a_battery_must_hold():
         40.0,
         40.0,
     )
-    assert "the plan held 20 s: enter 40 s and solve again" in short["text"]
+    assert (
+        "must last 40 s until" in short["text"]
+        and "the plan held 20 s: enter 40 in “Battery must last after an outage (s)” in Assets & sizing, "
+        "then solve again"
+        in short["text"]
+    )
+
+
+def test_a_need_just_above_what_the_plan_held_never_prints_the_same():
+    held_ = {"seconds": 20.0, "loss_mw": {"None": 0.5}}
+    (short,) = F.reserve_short(held_, _found([(2030, 0, 0.5004)], []))
+    assert "reach 0.5004 MW" in short["text"] and "held 0.5 MW" in short["text"]
+    assert "enter 0.51 in" in short["text"]
+
+
+@pytest.mark.parametrize(
+    "hours, said",
+    [
+        ([(2030, 3)], "hour 3 of 2030"),
+        ([(2030, 3), (2030, 4), (2035, 7)], "hours 3, 4 of 2030 and hour 7 of 2035"),
+        ([(2030, h) for h in range(5)], "hours 0, 1, 2, 3, 4 of 2030"),
+        ([(2030, h) for h in range(7)], "hours 0, 1, 2, 3, 4 of 2030, and 2 more"),
+    ],
+)
+def test_the_hours_are_named_five_at_most(hours, said):
+    assert F._named_hours(hours) == said
 
 
 @pytest.mark.parametrize("per", [{"2030": 0.03, "2040": 0.01}])
@@ -636,6 +661,12 @@ def test_the_run_compares_the_plan_and_refuses_a_file_it_cannot_read(tmp_path):
     (run / ISLAND_RESERVE_JSON).unlink()
     said = D.island_frequency_campus(run)
     assert said["plan_reserve"] is None and said["reserve_short"] == []
+    # a site without "seamless" needs no such reserve, so nothing is said of one
+    spec = spec_()
+    spec["campus"]["island"]["scenarios"] = ["ups_bridged"]
+    assert "plan_reserve" not in D.island_frequency_campus(
+        driver_run(tmp_path / "bridged", spec, rows_())
+    )
 
 
 def _site(gensets, k=0, control="gfl_fw"):

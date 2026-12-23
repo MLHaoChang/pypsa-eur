@@ -36,7 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { ISLAND_REQUIREMENT_LABELS } from './islandWords'
+import { ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, notSetWords } from './islandWords'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
 export const ISLAND_REPORT_KEY = (name: string) => ['campusElectrical', 'islandReport', name] as const
@@ -101,7 +101,7 @@ const columnWords = (c: string) => COLUMN_WORDS[c] ?? (c.charAt(0).toUpperCase()
 const FIELD_WORDS: Record<string, string> = {
   sustained_h: 'Sustained ride-through (h)', bridge_s: 'UPS bridge (s)', fuel_autonomy_h: 'Fuel autonomy (h)',
   genset_redundancy_n: 'Genset redundancy (N+k)', island_loss_mw: 'Losses of the island (MW)',
-  battery_reserve_s: 'Battery lasts after an outage (s)', gfm_margin: 'Grid-forming margin',
+  battery_reserve_s: 'Battery must last after an outage (s)', gfm_margin: 'Grid-forming margin',
   i_max_sensitivity_pu: 'Current limits tried (pu)', relay_sensitivity: 'Relay sensitivity',
   rocof_window_ms: 'Rate-of-change window (ms)', scenarios: 'Scenarios', linearised_uc: 'Linearised unit commitment',
   ride_through_storage: 'Ride-through storage', pickup_blocks: 'Pickup blocks',
@@ -306,8 +306,9 @@ export default function CampusIslandSection({ name }: { name: string }) {
               return (
                 <div key={field} className="flex gap-2 items-center text-[12px]">
                   <span className="w-56">{label}</span>
-                  <span id={`island-${field}`} data-testid={`island-${field}-value`} className="w-28 font-mono">
-                    {tagged?.value ?? 'not set'}
+                  <span id={`island-${field}`} data-testid={`island-${field}-value`}
+                    className={tagged || !ISLAND_REQUIREMENT_DEFAULTS[field] ? 'w-28 font-mono' : 'flex-1 text-muted'}>
+                    {tagged?.value ?? notSetWords(field, req.scenarios)}
                   </span>
                   {tagged?.source === 'assumed' ? <Tag tone="warn">assumed</Tag>
                     : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{tagged.source}</span>}

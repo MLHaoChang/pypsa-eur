@@ -270,7 +270,8 @@ def _not_judged_text(entries) -> str:
 def _plan_reserve_text(held) -> str:
     """What the plan held (E3-10), or that it held nothing."""
     if held is None:
-        return "The plan reserves nothing for the island's losses and no energy in its batteries for an outage."
+        return ("The plan reserves nothing for the island's losses and no energy in its batteries for an outage. "
+                "Solve again with the island limits on to reserve them.")
     losses = ", ".join(f"{mw:.3g} MW" + ("" if period == "None" else f" in {period}")
                        for period, mw in held["loss_mw"].items())
     assumed = " (assumed: 1 % of the largest load)" if held["loss_assumed"] else ""
