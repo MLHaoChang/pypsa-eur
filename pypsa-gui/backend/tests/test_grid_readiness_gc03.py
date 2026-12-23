@@ -135,7 +135,7 @@ def test_a_consistent_pass_passes(tmp_path):
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "pass" and row["project_value"] == 0
     assert row["source"].endswith(
-        ": thermal, voltage and angle limits after each contingency"
+        ": thermal, voltage and angle limits after each contingency, on the campus as described, without the purchases"
     )
     assert row["note"] == (
         "Contingencies from campus N-1 (branches and units). 4 outages "
