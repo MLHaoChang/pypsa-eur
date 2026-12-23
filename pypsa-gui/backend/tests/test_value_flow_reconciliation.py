@@ -343,7 +343,8 @@ def test_a_representative_week_keeps_its_ledger(reset_backend):
     n, cfg = _solve(n, _commercial())
     inputs, vf, ledger, res = _ledger(n, cfg)
     assert res.periods["_"].ok is True, _checks(res, "_")
-    assert "demand_months_not_established" in ledger.flags
+    # E1-07: the solve charges the modelled month for the others too, and says so.
+    assert "demand_months_scaled" in ledger.flags
 
 
 def _add_topology(n, topology):
