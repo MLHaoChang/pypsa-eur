@@ -107,7 +107,9 @@ def test_a_start_size_stated_as_bought_equals_a_start_size_of_zero(reset_backend
             n, cfg, _fin(annualise=True, start_size_by_asset=stated)
         )
         assert _capex(case)["pv"] == pytest.approx(9.0 * PRICE)
-        assert not [f for f in case.flags if f.startswith("start_size_")]
+        # The answer that moves the NPV is stated in the report, with its size.
+        told = [f for f in case.flags if f.startswith("start_size_")]
+        assert told == (["start_size_bought:pv:5 MW"] if start else [])
         assert base.network.generators.at["pv", "p_nom_opt"] < 1e-3
         return run_case(case).metrics["project_pre_tax_npv"]
 
@@ -140,12 +142,20 @@ def test_the_note_names_the_size_and_how_to_buy_it():
     assert "“fuel_cell” starts at 10 MW, worth €\xa07.3\xa0m." in ask
     assert "need the answer" in ask
     rows = start_size_rows(
-        ["start_size_unanswered:a:b:10 MW:7346917", "start_size_not_charged:pv:5 MW"]
+        [
+            "start_size_unanswered:a:b:10 MW:7346917",
+            "start_size_not_charged:pv:5 MW",
+            "start_size_bought:tank:20 MWh",
+        ]
     )
     assert [(r["asset"], r["size"], r["answer"]) for r in rows] == [
         ("a:b", "10 MW", None),
         ("pv", "5 MW", "there"),
+        ("tank", "20 MWh", "bought"),
     ]
+    assert rows[2]["note"] == (
+        "The project buys the 20 MWh that “tank” starts with, so the case charges the full size."
+    )
     assert "worth $" in B.flag_text("start_size_unanswered:pv:5 MW:9", "USD")
 
 

@@ -2893,6 +2893,10 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     kept = {(c, a): size for c, a, size in baseline.plan.fixed} if cf_lines and baseline is not None else {}
     assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate, kept=kept,
                                          stated=fin.start_size_by_asset)
+    if cf_lines and baseline is not None:            # the answer is stated beside the figures (E1-14)
+        mine = {name for _comp, name in invest_list}
+        flags += [f"start_size_bought:{s['asset']}:{s['size']}" for s in start_sizes(n, cfg.commercial, lp_rate)
+                  if s["asset"] in mine and fin.start_size_by_asset.get(s["asset"]) == "bought"]
     dates, cod_flags = _asset_cods(n, fin, invest_list)
     cod = min(dates.values())
     extra_dates, extra_cod_flags = _extra_cods(fin, extras, cod)

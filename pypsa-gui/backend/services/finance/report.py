@@ -624,7 +624,7 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
         "notes": [t for t in (flag_text(f, case.inputs.currency) for f in result.flags) if t],
         # Of them, those that inform rather than caution.
         "plain_notes": [flag_text(f, case.inputs.currency) for f in result.flags if f.startswith(PLAIN_NOTES)],
-        # The start sizes the case asks about or was told are there (E1-14); their notes are in `notes` too.
+        # The start sizes the case asks about or was told about (E1-14); their notes are in `notes` too.
         "start_sizes": start_size_rows(result.flags, case.inputs.currency),
         # The template starts: one per period, plus one at each listed CO2
         # price year inside a period's span (H2e sub-templates); `n_lines`
