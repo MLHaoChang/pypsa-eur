@@ -87,7 +87,7 @@ export interface CostBreakdown {
   total: number
   // What the CO₂ price costs, already inside `opex` and `total`. The penalty for
   // unserved energy is in neither. Optional: an older response has no such field.
-  co2_cost?: number
+  co2_cost?: number | null
   // False when the backend could not resolve an upfront cost for some
   // component class. Optional because a response cached from a backend older
   // than this field has no opinion; read it as `!== false`, never `=== true`.
@@ -133,7 +133,7 @@ export interface CostBreakdown {
     fom?: number
     total: number
     /** What the CO₂ price costs in the period, inside `opex`. */
-    co2_cost?: number
+    co2_cost?: number | null
     by_component: Array<{ component: string; capex: number; opex: number; fom?: number }>
     // Per-carrier breakdown WITHIN the period. Lets the Dispatch tab's
     // "OPEX by carrier" section respect the period selector (when a

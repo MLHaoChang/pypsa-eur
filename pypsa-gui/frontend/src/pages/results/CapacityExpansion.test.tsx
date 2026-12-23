@@ -552,6 +552,13 @@ it('shows the CO₂ price inside the total and the unserved penalty beside it (C
   expect(kpiCard('Penalty for unserved energy').textContent).toContain('not in the total')
 })
 
+it('keeps the tile of a CO₂ price it cannot read, with the reason', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...unavailablePayload(), co2_cost: null })
+  renderPage()
+  await waterfallRows()
+  expect(kpiCard('Cost of the CO₂ price').textContent).toContain('its cost is missing from the total')
+})
+
 it('keeps the tile of a penalty the solve did not record', async () => {
   vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
   vi.mocked(resultsApi.getEconomicsByCarrier).mockResolvedValue({ available: true, by_carrier: {}, lost_load_cost_unknown: true } as never)

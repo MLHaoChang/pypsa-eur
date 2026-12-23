@@ -785,8 +785,12 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    scalar + surcharge. Bumping only the scalar silently dropped the
         #    CO2 cost of every series; writing scalar + surcharge into the
         #    table overwrote the user's series.
-        from services.co2_override import co2_price_applies, co2_price_series, record_price
-        record_price(n, cfg)
+        from services.co2_override import SOLVED_PRICE, co2_price_applies, co2_price_series
+        # The kept price is that of the dispatch on the network: not this solve's before it has
+        # one (`run_simulation` records it then), and back again when it fails.
+        if SOLVED_PRICE in n.meta:
+            kept_price = n.meta.pop(SOLVED_PRICE)
+            undo_actions.append(("call", lambda: n.meta.__setitem__(SOLVED_PRICE, kept_price)))
         co2_priced, has_per_period_price = co2_price_applies(n, cfg)
         if co2_priced and not n.generators.empty and not n.carriers.empty:
             co2 = n.carriers["co2_emissions"] if "co2_emissions" in n.carriers.columns else pd.Series(dtype=float)

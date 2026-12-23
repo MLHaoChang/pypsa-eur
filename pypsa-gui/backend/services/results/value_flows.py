@@ -176,13 +176,13 @@ def _cost_breakdown_total(n, cb) -> dict[str, float | None]:
         return {_key(p): None for p in _periods(n)}
     if not isinstance(n.snapshots, pd.MultiIndex):
         total = _fin(cb.get("total"))
-        return {"_": None if total is None else total - cb["co2_cost"]}
+        return {"_": None if total is None else total - (cb["co2_cost"] or 0.0)}
     years = _years_of(n)
     out = {}
     for entry in cb.get("by_period") or []:
         y, total = years(entry["period"]), _fin(entry.get("total"))
         out[_key(entry["period"])] = (
-            (total - entry["co2_cost"]) / y if (y and total is not None) else None)
+            (total - (entry["co2_cost"] or 0.0)) / y if (y and total is not None) else None)
     return out
 
 
@@ -443,7 +443,9 @@ def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
     for p in _periods(n):
         m = _period_mask(n, p)
         d: dict[str, float | None] = {"dsr_slack": 0.0, "voll": 0.0}
-        if co2:
+        if co2 is None:
+            d["co2_price"] = None               # its kept price can't be read
+        elif co2:
             d["co2_price"] = sum(v for _, at, v in co2 if p is None or at == p)
         if frame is None and dsr_price and getattr(cfg, "dsr_buses", None):
             d["dsr_slack"] = None               # DSR configured, no committed record

@@ -148,6 +148,75 @@ def test_the_price_is_the_solves_not_an_edited_one():
     assert compute_cost_breakdown(n, SolverConfig(co2_price=100.0))["co2_cost"] == 0.0
 
 
+@pytest.mark.parametrize("ending", ["infeasible", "stopped", "crashed", "solved"])
+def test_only_a_new_dispatch_changes_the_price_it_is_read_with(ending, monkeypatch):
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    n = _network()
+    cfg, _state, _log = _solve(n, co2_price=100.0)
+    before = compute_cost_breakdown(n, cfg)["co2_cost"]
+    dearer, stop = SolverConfig(co2_price=200.0), threading.Event()
+    if ending == "infeasible":
+        n.loads.loc["l", "p_set"] = 50.0  # more than the plant can serve
+    elif ending in ("stopped", "crashed"):
+
+        def optimize(*_args, **_kwargs):
+            if ending == "crashed":
+                raise RuntimeError("the solver broke")
+            stop.set()
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(type(n.optimize), "__call__", optimize)
+    status, _condition = run_simulation(
+        dearer,
+        n,
+        PyPSAService.get_lock(),
+        stop,
+        queue.SimpleQueue(),
+        state_update=lambda **kw: None,
+    )
+    after = compute_cost_breakdown(n, dearer)["co2_cost"]
+    if ending == "solved":
+        assert status in ("ok", "optimal")
+        assert after == pytest.approx(2 * before)
+    else:
+        assert status not in ("ok", "optimal")
+        assert after == before > 0
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        [],
+        "100",
+        None,
+        {},
+        {"co2_price": "dear", "co2_price_per_period": {}},
+        {"co2_price": float("nan"), "co2_price_per_period": {}},
+        {"co2_price": 1.0, "co2_price_per_period": [5]},
+        {"co2_price": 1.0, "co2_price_per_period": {"soon": 5}},
+    ],
+)
+def test_a_damaged_price_record_makes_the_cost_unknown_not_zero(damaged):
+    from services.co2_override import SOLVED_PRICE
+    from services.results_workbook.overview import overview_figures
+
+    n = _network()
+    cfg, _state, _log = _solve(n, co2_price=100.0)
+    whole = compute_cost_breakdown(n, cfg)
+    n.meta[SOLVED_PRICE] = damaged
+    cb = compute_cost_breakdown(n, cfg)
+    assert cb["co2_cost"] is None
+    assert cb["total"] == pytest.approx(whole["total"] - whole["co2_cost"])
+    assert horizon_system_cost(n, cfg) is None
+    figures = overview_figures(
+        n, cfg, None, lambda n_, comp, attr, *_: getattr(getattr(n_, comp), attr)
+    )
+    line = next(x for x in figures.lines if x.key == "co2_cost")
+    assert line.total is None and "can't be read" in line.note
+
+
 def test_a_network_solved_before_the_price_was_kept_reads_the_settings():
     from services.co2_override import SOLVED_PRICE
 
