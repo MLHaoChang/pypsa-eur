@@ -562,6 +562,13 @@ def test_only_a_network_with_priced_cells_has_batteries_to_charge():
     negative = net()
     negative.storage_units["inv_energy_overnight"] = -1.0
     assert W.batteries(negative, cfg()) == {}
+    for life in (float("nan"), 0.0, float("inf")):  # no life of their own to wear out
+        n = net()
+        n.storage_units["inv_energy_lifetime"] = life
+        assert W.batteries(n, cfg()) == {}
+    blank = net()
+    blank.storage_units["marginal_cost"] = float("nan")
+    assert W.batteries(blank, cfg())["bat"]["own_cost"] == 0.0
 
 
 def test_a_solve_without_a_battery_to_charge_gets_no_wear_variable():
@@ -583,3 +590,241 @@ def test_a_battery_deleted_after_the_solve_stays_in_what_it_charged():
     n.remove("StorageUnit", "bat")
     assert before and W.charged(n) == before
     assert W._read(n, n.meta[W.META_KEY]) == []
+
+
+# ── what the reviews of #3213 found untested ─────────────────────────────────
+
+
+def lp_wear(n) -> float:
+    """W as the LP itself chose it, not the record read back from the plan."""
+    return float(n.model.variables[W.VARIABLE].solution.sum())
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda: net(days=7, hours=1.0), id="a week"),
+        pytest.param(lambda: net(fixed=1.0), id="fixed"),
+    ],
+)
+def test_the_lps_own_variable_is_the_yearly_wear(build):
+    n = solve(build(), cfg())
+    (w,) = W.charged(n)
+    assert w["eur_per_year"] > 0
+    assert lp_wear(n) == pytest.approx(w["eur_per_year"], rel=1e-6)
+
+
+def test_the_rows_start_where_the_use_reaches_the_stated_life():
+    """At 1/25 = 0.025 + cycles / 4293.25 the wear begins, and just above it the first row alone counts it."""
+    start = (1 / STATED - 0.025) * 6000 * 0.8**1.5
+    a, b = W.wear_lines(CELLS, RATE, STATED)[0]
+    assert a + b * start == pytest.approx(0.0, abs=1e-6)
+    at_80 = max(a + b * 80.0 for a, b in W.wear_lines(CELLS, RATE, STATED))
+    assert at_80 == pytest.approx(by_hand(1.0, 80.0)[0], rel=0.05)
+
+
+def test_a_solve_of_half_the_period_is_charged_for_half():
+    n = net(days=2, fixed=1.0)
+    first = n.snapshots[:24]
+    n.optimize(
+        snapshots=first,
+        solver_name="highs",
+        extra_functionality=lambda n, s: W.add_rows(n, s, cfg()),
+    )
+    paid = (
+        (n.generators_t.p * n.generators["marginal_cost"]).sum(axis=1)
+        * n.snapshot_weightings["objective"]
+    ).loc[first]
+    assert lp_wear(n) > 0
+    assert n.objective == pytest.approx(paid.sum() + 0.5 * lp_wear(n), rel=1e-6)
+
+
+def test_the_wear_of_a_horizon_that_is_no_year_is_put_on_the_basis_of_its_fixed_cost():
+    (w,) = W.charged(run(net(days=7, hours=1.0), cfg()))
+    assert w["basis_eur"] == pytest.approx(w["eur_per_year"] * 168 / 8760)
+
+
+def test_a_battery_with_a_rate_of_its_own_is_charged_at_it():
+    n = net(fixed=1.0)
+    n.storage_units["discount_rate"] = 0.10
+    life = by_hand(4.0, 4 * 365)[1]
+    want = 4.0 * CELLS * (crf(0.10, life) - crf(0.10, STATED))
+    assert W.charged(solve(n, cfg()))[0]["eur_per_year"] == pytest.approx(
+        want, rel=0.003
+    )
+
+
+def test_a_charge_a_quarter_above_the_curve_is_named():
+    n = net(days=7, fixed=1.0)
+    n.loads_t.p_set["l"] = n.loads_t.p_set["l"] * 0.6
+    n.snapshot_weightings["objective"] = 3 * 365.0 / 7
+    assert W.charged(run(n, cfg()))[0]["may_be_too_small"] is True
+
+
+def test_only_a_battery_the_solve_sizes_without_wear_is_named():
+    n = net()
+    n.storage_units["carrier"] = "battery"
+    assert W.not_charged(n, cfg()) == []  # it is counted
+    n.storage_units["inv_energy_overnight"] = float("nan")
+    n.storage_units["p_nom_extendable"] = False
+    assert W.not_charged(n, cfg()) == []
+    n.storage_units[["p_nom_extendable", "carrier"]] = [True, "H2"]
+    assert W.not_charged(n, cfg()) == []
+
+
+def test_the_system_cost_check_and_the_front_know_the_wear():
+    from types import SimpleNamespace
+
+    from harness.system_cost_calculations import _extra_terms
+    from services.adequacy.front import _wear_per_year
+
+    def ctx(n):
+        return SimpleNamespace(network=n, solver_state={"solver_config": cfg()})
+
+    worn, plain = run(net(), cfg()), run(net(), cfg("fixed"))
+    assert _extra_terms(ctx(worn)) is True and _extra_terms(ctx(plain)) is False
+    assert _wear_per_year(plain) is None
+    two = run(two_periods(), cfg(multi_investment_periods=True))
+    total = sum(w["objective_eur"] for w in W.charged(two))
+    assert _wear_per_year(two) == pytest.approx(total / 8)  # weights 5 and 3
+
+
+@pytest.mark.parametrize(
+    "column, value, what",
+    [
+        ("inv_energy_lifetime", 1e-300, "lifetime"),
+        ("inv_energy_lifetime", 1e300, "lifetime"),
+        ("inv_energy_lifetime", 0.0, "lifetime"),
+        ("discount_rate", -1.0, "discount rate"),
+        ("discount_rate", 1e9, "discount rate"),
+    ],
+)
+def test_cells_with_an_impossible_life_or_rate_are_named_not_charged(
+    column, value, what
+):
+    from services.results.objective_decomposition import compute_objective_decomposition
+    from services.validation_service import _check_battery_own_running_cost
+
+    n = net()
+    n.storage_units["carrier"] = "battery"
+    n.storage_units[column] = value
+    for c in (cfg(), cfg(inflation_rate=0.02)):
+        assert W.batteries(n, c) == {} and W.out_of_range(n, c)["bat"]["what"] == what
+        (issue,) = _check_battery_own_running_cost(n, c)
+        assert (issue.code, issue.name) == ("battery_wear_not_counted", "bat")
+        assert what in issue.message
+        got = compute_objective_decomposition(n, None, c)
+        assert got["battery_wear_not_charged"] == ["bat"]
+        rule = got["battery_wear_out_of_range"]["bat"]["rule"]
+        assert rule in issue.message  # Results and Issues give the same cause
+
+
+ROUTES = (
+    "asset_economics",
+    "objective_decomposition",
+    "firm_power",
+    "economics_by_carrier",
+)
+
+
+def test_a_damaged_wear_record_is_named_and_breaks_no_page(client, session_ctx):
+    """The record travels with an imported project, so any of it may be anything."""
+    import copy
+    import json
+
+    from tests.test_short_lived_cells import _wait
+
+    r = client.post("/api/projects/from_template/eh_microgrid", params={"name": "d"})
+    assert r.status_code in (200, 201), r.text
+    assert client.post("/api/simulation/run").status_code == 200
+    assert _wait(client, "/api/simulation/status")["status"] == "completed"
+    n = session_ctx(client).network
+    whole = copy.deepcopy(n.meta[W.META_KEY])
+    rows = whole["charged"]
+    raw = {k: v for k, v in whole.items() if k != "charged"}
+    name = next(iter(raw["batteries"]))
+
+    def row(**change):
+        return {**whole, "charged": [{**rows[0], **change}, *rows[1:]]}
+
+    def cells(**change):
+        return {
+            **raw,
+            "batteries": {name: {**raw["batteries"][name], **change}},
+        }
+
+    damaged = [
+        "text",
+        7,
+        None,
+        [1, 2],
+        {},
+        {**whole, "charged": "text"},
+        {**whole, "charged": {"a": 1}},
+        {**whole, "charged": ["text"]},
+        {**whole, "charged": [{}]},
+        {**whole, "charged": rows * 5000},
+        *(
+            {**whole, "charged": [{k: v for k, v in rows[0].items() if k != gone}]}
+            for gone in rows[0]
+        ),
+        *(
+            row(**{key: bad})
+            for key in ("mwh", "eur_per_year", "objective_eur", "basis_eur", "own_cost")
+            for bad in ("text", float("nan"), float("inf"), 1e300, None, [1], True)
+        ),
+        row(life_years="text"),
+        row(before_mw=float("inf")),
+        row(period="2030"),
+        row(period=1.5),
+        row(may_be_too_small="yes"),
+        row(asset=3),
+        row(asset="a" * 5000),
+        row(asset="\ud800"),
+        row(stage="s" * 5000),
+        {**raw, "batteries": "text"},
+        {**raw, "factor": [1]},
+        {**raw, "factor": {str(i): 1.0 for i in range(100_000)}},
+        {**raw, "batteries": {name: "text"}},
+        cells(lines="text"),
+        cells(lines=[[1.0]]),
+        cells(lines=[["a", "b"]]),
+        cells(stated_years=0.0),
+        cells(stated_years="text"),
+        cells(rate=-1.0),
+        cells(price=float("nan")),
+        cells(own_cost="text"),
+        {**raw, "basis": "text"},
+    ]
+
+    def strict(text):
+        return json.loads(text, parse_constant=lambda c: pytest.fail(c))
+
+    for record in damaged:
+        n.meta[W.META_KEY] = copy.deepcopy(record)
+        shown = str(record)[:120]
+        assert W.charged(n) == [] and W.unreadable(n), shown
+        got = {}
+        for route in ROUTES:
+            r = client.get(f"/api/results/{route}")
+            assert r.status_code == 200, (route, shown, r.text[:200])
+            got[route] = strict(r.text)
+        assert got["objective_decomposition"]["battery_wear_unreadable"] is True
+        assert "battery_wear" not in got["objective_decomposition"]
+        assert got["asset_economics"]["battery_wear_unreadable"] is True
+        split = got["firm_power"]["cost_split"]["residual"]
+        assert split["battery_wear_unreadable"] is True
+
+    issues = client.post("/api/simulation/preflight").json()["issues"]
+    assert "battery_wear_unreadable" in [i["code"] for i in issues]
+
+    # An unknown field is left out, and what `_read` works out again is the same.
+    n.meta[W.META_KEY] = row(extra="x" * 100_000)
+    assert W.charged(n) == rows and not W.unreadable(n)
+    n.meta[W.META_KEY] = raw
+    assert W.charged(n) == rows and not W.unreadable(n)
+    n.meta[W.META_KEY] = whole
+    assert (
+        "battery_wear_unreadable"
+        not in client.get("/api/results/objective_decomposition").json()
+    )

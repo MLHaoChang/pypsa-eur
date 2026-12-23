@@ -5,3 +5,5 @@
 * Change(pypsa-gui): Saved projects keep their results until you solve again. The first solve that counts wear shows the battery's size before. If you made a project from the hybrid plant example earlier, its battery still has a running cost of 2 EUR/MWh for wear. Issues now names such a cost, because wear is then counted twice, and a button sets it to 0; undo brings it back. If the new solve builds no battery, Results still say how large it was before.
 
 * Fix(pypsa-gui): Only batteries wear by the battery curve. The investment case applied it to tanks and other storage on an electric bus too, so a stored investment case with such storage is marked out of date.
+
+* Feat(pypsa-gui): Issues names a battery whose cells have a lifetime or discount rate that the wear can't be worked out for. When the saved record of battery wear is damaged, Results say that they leave the wear out, instead of failing.

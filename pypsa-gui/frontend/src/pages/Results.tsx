@@ -964,6 +964,11 @@ export default function Results() {
         </div>
       )}
 
+      {!discussedRun && decomposition?.battery_wear_unreadable && (
+        <p role="alert" data-testid="results-wear-unreadable" className="shrink-0 border-b border-border bg-warn/5 px-3 py-1.5 text-[11px] text-warn">
+          The saved record of battery wear can't be read, so these results leave the wear out. Solve again to count it.
+        </p>
+      )}
       {/* ── Horizon filter (expandable) ──────────────────────────── */}
       {!discussedRun && <div className={`shrink-0 border-b border-border bg-bg ${isFiltered ? 'bg-warn/5' : ''}`}>
         <button

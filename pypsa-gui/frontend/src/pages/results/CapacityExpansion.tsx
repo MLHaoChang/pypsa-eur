@@ -1671,7 +1671,8 @@ function StorageTable({ rows, cells, wear }: { rows: SizedStorageRow[]; cells?: 
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
           </RowBg>
-          <BatteryCellRows name={r.name} cells={cells} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged} columns={9} />
+          <BatteryCellRows name={r.name} cells={cells} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged}
+            outOfRange={wear?.battery_wear_out_of_range} columns={9} />
           </Fragment>
         ))}
       </tbody>

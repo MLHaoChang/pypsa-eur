@@ -560,7 +560,7 @@ def cost_split(n, cfg) -> dict:
     objective = getattr(n, "objective", None)
     if objective is None or not math.isfinite(float(objective)):
         raise FirmPowerRefusal("the cost split needs a solved network (no objective)")
-    from services.solver.battery_wear import charged
+    from services.solver.battery_wear import charged, unreadable
     from services.solver.periodized_costs import periodized_capital_costs
 
     fixed_cost = periodized_capital_costs(n, cfg)
@@ -621,6 +621,7 @@ def cost_split(n, cfg) -> dict:
         "residual": {
             "objective_constant": constant,
             **({"battery_wear": wear} if wear else {}),
+            **({"battery_wear_unreadable": True} if unreadable(n) else {}),
             "unexplained": unexplained,
         },
         "objective": float(objective),

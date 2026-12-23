@@ -1,4 +1,4 @@
-import type { BatteryWear } from '../../../api/results'
+import type { BatteryWear, OutOfRange } from '../../../api/results'
 import type { ShortLivedCells } from '../../../api/types'
 import { fmtPower } from '../../../utils/format'
 import { money } from '../../../utils/money'
@@ -23,8 +23,13 @@ export function CellLifeNote({ cells }: { cells: ShortLivedCells[] | null | unde
     `“${c.asset}”: the sizing assumes that the cells last ${yearsText(c.sizing_years)} years. `
     + `With this use they last ${yearsText(c.finance_years)} years.`
   const outcome = `${many ? 'These batteries' : 'The battery'} may be too large, and the NPV pays for new cells that the sizing did not count.`
-  const advice = shown.every(c => c.part === 'energy')
-    ? ' The sizing now counts the wear of the cells. Solve again to use it.' : ''
+  // A new solve only helps a battery whose wear the sizing can count.
+  const uncounted = shown.filter(c => c.sizing_can_count === false)
+  const advice = uncounted.length > 0
+    ? ` The sizing cannot count the wear of ${uncounted.length === shown.length ? 'these cells'
+      : uncounted.slice(0, LISTED).map(c => `“${c.asset}”`).join(', ')
+        + (uncounted.length > LISTED ? ` and ${uncounted.length - LISTED} more` : '')}; see ${uncounted.length > 1 ? 'their sizes' : many ? 'its size' : "the battery's size"} in Results.`
+    : shown.every(c => c.part === 'energy') ? ' The sizing now counts the wear of the cells. Solve again to use it.' : ''
   return (
     <div className="space-y-1 text-[11px] text-warn" data-testid="ic-cell-life">
       {many
@@ -61,9 +66,15 @@ export interface WearWords {
 }
 
 /** Under a battery's size: what the sizing counted for the wear of its cells. */
-export function wearWords(name: string, wear: BatteryWear[] | undefined, notCharged: string[] | undefined, store = false): WearWords | null {
+export function wearWords(name: string, wear: BatteryWear[] | undefined, notCharged: string[] | undefined, store = false, built = true,
+  outOfRange?: Record<string, OutOfRange>): WearWords | null {
   if (notCharged?.includes(name) && store) {
-    return { line: null, details: [], warnings: ["The sizing does not count the wear of this battery's cells: it counts wear only for storage units."] }
+    return { line: null, details: [], warnings: ["The sizing does not count the wear of this battery's cells: it counts wear only for storage units. To count it, model the battery as a storage unit."] }
+  }
+  const bad = outOfRange?.[name]
+  if (notCharged?.includes(name) && bad) {
+    return { line: null, details: [], warnings: [`The sizing does not count the wear of this battery's cells: ${bad.rule}. `
+      + `Correct ${bad.what === 'lifetime' ? '“Energy part: lifetime” on the battery' : 'the discount rate'} and solve again.`] }
   }
   if (notCharged?.includes(name)) {
     return { line: null, details: [], warnings: ["The sizing does not count the wear of this battery's cells, because the cells have no "
@@ -86,7 +97,7 @@ export function wearWords(name: string, wear: BatteryWear[] | undefined, notChar
     out.warnings.push('The battery runs in shallow cycles. The wear cost is then too high, and the battery may be sized too small.')
   }
   if (w.own_cost > 0) {
-    out.warnings.push(`The battery also has a running cost of ${w.own_cost} €/MWh. If that stands for wear, wear is counted twice: set it to 0 and solve again.`)
+    out.warnings.push(`${built ? 'The battery also' : 'It'} has a running cost of ${w.own_cost} €/MWh. If that stands for wear, wear is counted twice: set it to 0 ${built ? '' : 'in Issues '}and solve again.`)
   }
   if (w.before_mw != null) {
     out.details.push(`Before this solve the size was ${fmtPower(w.before_mw, 1)}. This is the first solve that counts wear; other changes since then also play a part.`)
@@ -96,9 +107,10 @@ export function wearWords(name: string, wear: BatteryWear[] | undefined, notChar
 
 /** Under a battery's own size row in Results. The wear the sizing counted, else (a result from before it did)
  *  the two cell lives; never both. */
-export function BatteryCellRows({ name, cells, wear, notCharged, columns, store }:
-  { name: string; cells: ShortLivedCells[] | null | undefined; wear?: BatteryWear[]; notCharged?: string[]; columns: number; store?: boolean }) {
-  const words = wearWords(name, wear, notCharged, store)
+export function BatteryCellRows({ name, cells, wear, notCharged, outOfRange, columns, store }:
+  { name: string; cells: ShortLivedCells[] | null | undefined; wear?: BatteryWear[]; notCharged?: string[]
+    outOfRange?: Record<string, OutOfRange>; columns: number; store?: boolean }) {
+  const words = wearWords(name, wear, notCharged, store, true, outOfRange)
   return (
     <>
       {!words?.line && <CellLifeRow name={name} cells={cells} columns={columns} />}
@@ -124,14 +136,15 @@ export function BatteryCellRows({ name, cells, wear, notCharged, columns, store 
 export function UnbuiltBatteryNotes({ wear }: { wear: BatteryWear[] | undefined }) {
   const names = [...new Set((wear ?? []).map(w => w.asset))].filter(name => wear!.every(w => w.asset !== name || w.mwh < 1e-6))
   const notes = names.flatMap(name => {
-    const words = wearWords(name, wear, undefined)
-    return words ? [{ name, lines: [...words.details, ...words.warnings] }] : []
+    const words = wearWords(name, wear, undefined, false, false)
+    return words ? [{ name, words }] : []
   })
   return (
     <>
-      {notes.map(({ name, lines }) => (
+      {notes.map(({ name, words }) => (
         <p key={name} className="text-[11px] text-muted" data-testid={`battery-not-built-${name}`}>
-          <span className="font-mono text-text">{name}</span>: the solve builds none of this battery. {lines.join(' ')}
+          <span className="font-mono text-text">{name}</span>: the solve builds none of this battery. {words.details.join(' ')}
+          {words.warnings.map(t => <span key={t} className="text-warn"> {t}</span>)}
         </p>
       ))}
     </>
