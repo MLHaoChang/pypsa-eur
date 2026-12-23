@@ -151,7 +151,9 @@ def _expectation(tool: str, args: dict, project, files: dict) -> dict:
     if tool == "campus_set_switchgear_bays":
         from services import campus_bay_ratings as B
 
-        return text(_LIBRARY, B.library_with_ratings(project, B.by_voltage(args.get("levels"))))
+        return text(
+            _LIBRARY, B.library_with_ratings(project, B.by_voltage(args.get("levels")))
+        )
     if tool == "campus_draft_campus":
         planned, skipped = C.planned_draft(project, bool(args.get("overwrite")))
         return {

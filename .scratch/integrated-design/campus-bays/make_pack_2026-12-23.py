@@ -19,7 +19,9 @@ from pathlib import Path
 NEW, PREV = "2026-12-23", "2026-12-19"
 LIB = Path("gridspine/templates/data/campus_assets.yaml")
 VERSIONS = Path("pypsa-gui/backend/services/library/defaults_pack/versions")
-GE_URL = "https://www.gevernova.com/grid-solutions/hvmv_equipment/catalog/GL310-311-312s.htm"
+GE_URL = (
+    "https://www.gevernova.com/grid-solutions/hvmv_equipment/catalog/GL310-311-312s.htm"
+)
 ABB_URL = (
     "https://library.e.abb.com/public/40813c97d07812bdc1257b13005735d2/"
     "Guide_UNIGEAR(en)_1VLM000005%20Rev4.pdf"
