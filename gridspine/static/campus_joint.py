@@ -12,6 +12,11 @@ ends: at ``JointLimit``, at an hour without a load flow solution, or when an
 hour of the set fails again. Then the least-cost choice, itself judged at
 every hour, stands. So the purchase returned holds at every hour, and is the
 cheapest found for the hours in the set only.
+
+A need the library offers nothing for does not end the search (E8-27). It
+keeps what the site has and is named as not met; the purchase holds when no
+other check fails, and is not complete. Costs are compared only between
+purchases that leave the same needs open.
 """
 
 import dataclasses
@@ -32,6 +37,7 @@ from gridspine.static.campus_invest import (
     _investment,
     _pcc_table,
     _study_hour,
+    own_unmet,
     ranked_annual,
     select_assets,
     study_from,
@@ -57,7 +63,7 @@ class JointLimit:
 
 @dataclasses.dataclass
 class _Candidate:
-    """One round's purchase, judged at every hour."""
+    """One round's purchase, judged at every hour. ``fails`` leaves out the own checks of ``unmet``."""
 
     needs: list
     added: dict
@@ -66,6 +72,7 @@ class _Candidate:
     compliance: pd.DataFrame
     fails: list
     joint: bool
+    unmet: list
 
 
 def _recheck(
@@ -124,7 +131,17 @@ def _recheck(
         for f in _failures(study, compliance, needs, req, criteria)
         if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in state.skip_buses
     ]
-    return _Candidate(needs, added, spec, study, compliance, fails, best is not None)
+    own = own_unmet(needs, fails)
+    return _Candidate(
+        needs,
+        added,
+        spec,
+        study,
+        compliance,
+        [f for f in fails if f[:2] not in own],
+        best is not None,
+        [{"need": key, "reason": why} for (key, _), why in own.items()],
+    )
 
 
 def _worst_hours(cand: _Candidate) -> list:
@@ -226,6 +243,10 @@ def _comparison(c8, needs, investment) -> pd.DataFrame:
     )
 
 
+#: Goes with the cost of a joint purchase whose search did not end by itself.
+STOPPED_EARLY = "stopped early, not proven cheapest"
+
+
 def select_joint(
     campus_spec,
     hourly,
@@ -251,7 +272,11 @@ def select_joint(
     stands, every table over every hour. ``milp_history`` has the round and the
     number of hours it chose for; ``summary`` adds ``hours``,
     ``hours_in_set``, ``rounds``, ``seconds``, ``limit_rounds``,
-    ``limit_seconds`` and ``plant_from`` (``joint`` or ``least_cost``).
+    ``limit_seconds``, ``plant_from`` (``joint`` or ``least_cost``),
+    ``finished`` (the search ended by itself with a purchase that holds),
+    ``complete`` (no need is left open) and ``unmet``, ``[{need, reason}]``.
+    ``reason`` says why the least-cost choice stands, or ``STOPPED_EARLY``
+    for a joint purchase of a search that did not finish.
     ``stop`` is that of the last round's loop, or ``limit``, ``cancelled`` or
     ``not_held``. A stop before the least-cost choice is there raises
     ``parallel.Stopped``; a later one returns the least-cost choice.
@@ -332,15 +357,26 @@ def select_joint(
             stop = out["summary"]["stop"]
             if stop == "cancelled":
                 stop = "cancelled" if cancelled() else "limit"
-                break
+                if stop == "cancelled" or out["chosen"][1] is None:
+                    break
+            # the limit stops the choice, not the check of what it found
             cand = _recheck(
-                out, c8, hours, state.rows_of, req, criteria, pcc_tap_control, capped
+                out,
+                c8,
+                hours,
+                state.rows_of,
+                req,
+                criteria,
+                pcc_tap_control,
+                run if stop == "limit" else capped,
             )
         except parallel.Stopped:
             stop = "cancelled" if cancelled() else "limit"
             break
         if not cand.fails:
             held = cand
+            break
+        if stop == "limit":
             break
         new, why = _joins(cand, chosen, before)
         chosen += new
@@ -355,6 +391,8 @@ def select_joint(
             "at every hour"
         )
     keep = full
+    finished = held is not None and stop not in ("limit", "max_iter")
+    unmet = full["unresolved"]
     if held is not None:
         inv, costs, horizon = _investment(
             held.needs,
@@ -367,10 +405,16 @@ def select_joint(
             *state.horizon,
         )
         mine = ranked_annual(inv)
-        if state.feasible and mine >= cost - COST_TOL:
+        open_needs = {u["need"] for u in held.unmet}
+        if state.holds and open_needs == state.unmet and mine >= cost - COST_TOL:
             why = f"no purchase that holds at every hour is cheaper than the least-cost choice ({cost:,.0f} per year)"
+            why = why if finished else f"stopped early: up to then {why}"
+            held = None
+        elif state.holds and len(open_needs) > len(state.unmet):
+            why = "the least-cost choice leaves fewer needs open"
             held = None
         else:
+            unmet = held.unmet
             keep = {
                 "investment": inv.drop(columns=["lifetime_a"]),
                 "cost": costs,
@@ -378,7 +422,7 @@ def select_joint(
                 "dispatch": _dispatch_table(held.study),
                 "spec": held.spec,
                 "history": full["history"],
-                "unresolved": [],
+                "unresolved": unmet,
                 "pcc": _pcc_table(held.study),
                 "short_circuit": held.study.short_circuit,
                 "taps": held.study.taps,
@@ -390,7 +434,10 @@ def select_joint(
         "method": "milp",
         "hours_rule": HOURS_RULE,
         "fallback": held is None,
-        "reason": why if held is None else "",
+        "reason": why if held is None else "" if finished else STOPPED_EARLY,
+        "finished": finished,
+        "complete": bool(state.feasible) if held is None else not unmet,
+        "unmet": unmet,
         "stop": stop,
         "c8_cost": cost,
         "milp_cost": cost if held is None else mine,

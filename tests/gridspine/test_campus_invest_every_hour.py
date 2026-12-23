@@ -435,6 +435,70 @@ def test_an_hour_without_a_solution_ends_the_joint_search(run, monkeypatch):
     assert "no load flow solution at every hour: no solution at 7" in out["fallback"]
 
 
+def _stopped_with_a_design(monkeypatch, costs, unmet=(), stop="cancelled", fails=()):
+    """A round whose optimisation ends by ``stop`` with a design in hand; ``costs`` are the least-cost choice's and its own."""
+    row = dict.fromkeys(HISTORY_COLUMNS, 0)
+    recheck, costs = campus_joint._recheck, iter(costs)
+
+    def milp(*a, **kw):
+        return {
+            "milp_history": pd.DataFrame([row]),
+            "summary": {"stop": stop},
+            "chosen": (None, "a design"),
+        }
+
+    def judged(out, *a):
+        cand = recheck({}, *a)
+        return dataclasses.replace(
+            cand, joint=True, unmet=list(unmet), fails=list(fails)
+        )
+
+    monkeypatch.setattr(campus_joint, "select_assets_milp", milp)
+    monkeypatch.setattr(campus_joint, "_recheck", judged)
+    monkeypatch.setattr(campus_joint, "ranked_annual", lambda inv: next(costs))
+
+
+@pytest.mark.parametrize(
+    "stop, finished", [("cancelled", False), ("max_iter", False), ("converged", True)]
+)
+def test_a_stopped_search_gives_its_design_when_it_holds_at_every_hour(
+    run, monkeypatch, stop, finished
+):
+    _stopped_with_a_design(monkeypatch, (100.0, 90.0), stop=stop)
+    out = _joint(run)
+    s = out["summary"]
+    assert (out["fallback"], s["plant_from"], s["milp_cost"]) == (None, "joint", 90.0)
+    assert s["finished"] is finished and s["complete"] is True and s["unmet"] == []
+    assert s["reason"] == ("" if finished else campus_joint.STOPPED_EARLY)
+
+
+def test_a_stopped_search_never_shows_the_dearer_design(run, monkeypatch):
+    _stopped_with_a_design(monkeypatch, (100.0, 110.0))
+    s = _joint(run)["summary"]
+    assert (s["fallback"], s["milp_cost"], s["finished"]) == (True, 100.0, False)
+    assert s["reason"].startswith("stopped early: up to then no purchase")
+
+
+def test_a_stopped_design_that_fails_at_an_hour_is_no_result(run, monkeypatch):
+    lost = [(None, "load_flow", "no solution at 7", 0)]
+    _stopped_with_a_design(
+        monkeypatch, (100.0, 90.0), [{"need": "cable C", "reason": "none"}], fails=lost
+    )
+    s = _joint(run)["summary"]
+    assert (s["fallback"], s["stop"], s["finished"]) == (True, "limit", False)
+
+
+def test_a_design_with_an_open_need_never_beats_a_complete_one_on_cost(
+    run, monkeypatch
+):
+    open_need = {"need": "cable C", "reason": "no library cable"}
+    _stopped_with_a_design(monkeypatch, (100.0, 1.0), [open_need], stop="converged")
+    out = _joint(run)
+    s = out["summary"]
+    assert (s["fallback"], s["milp_cost"], s["complete"]) == (True, 100.0, True)
+    assert s["unmet"] == [] and "fewer needs open" in out["fallback"]
+
+
 def test_a_cancel_in_the_search_keeps_the_least_cost_choice(run):
     stop = []
     out = _joint(

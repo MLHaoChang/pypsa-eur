@@ -22,6 +22,10 @@ bound on cost.
   transformer candidate's, so the AC sharing is in the linearisation),
   cables every section in 1..3 runs, switchgear every rating at the bus's
   voltage. Adequacy is decided by the linearised AC constraints instead.
+  A need the library offers nothing for is **held**: it keeps what the site
+  has, is named as not met, and its own check at its own asset leaves the
+  model, so the other needs are still chosen (E8-27). Is there no
+  AC-feasible point, the needs C8 found no candidate for are held too.
   When C8's point is AC-feasible, a candidate dearer on its own than C8's
   whole set cannot be in a cheaper one and is left out (switchgear is not
   pruned: its cost depends on the bays).
@@ -211,8 +215,8 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
-    ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, open_candidates,
-    ranked_annual,
+    Candidate, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _no_candidate,
+    _pcc_table, open_candidates, own_unmet, ranked_annual,
     select_assets, study_from, taps_dispatch, with_measures,
 )
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
@@ -452,7 +456,8 @@ def _smallest(group_of, rating):
 class _Problem:
     """Everything that stays fixed through the loop."""
 
-    def __init__(self, campus_spec, hourly, library, req, criteria, state, pcc_tap_control="campus"):
+    def __init__(self, campus_spec, hourly, library, req, criteria, state, pcc_tap_control="campus", held=()):
+        self.held = set(held)        # need keys that keep what the site has (module docstring)
         self.spec0, self.library, self.req, self.criteria = campus_spec, library, req, criteria
         self.tap_control = pcc_tap_control
         self.st = state
@@ -485,6 +490,16 @@ class _Problem:
         self.options, self.by_need, self.x0, self.c8_labels = [], [], [], []
         for j, need in enumerate(self.needs):
             cands = open_candidates(need, self.library, self.lib_by_id, self.criteria, self.f_hz)
+            if not cands or need.key in self.held:
+                self.held.add(need.key)
+                keep = next((c for c in need.candidates if not c.items), Candidate("as described", (), 0.0))
+                self.c8_labels.append(keep.label)
+                self.by_need.append([len(self.options)])
+                self.x0.append(len(self.options))
+                self.options.append(self._option(j, 0, keep))
+                self.needs[j] = dataclasses.replace(need, candidates=[keep], pos=0,
+                                                    unresolved=need.unresolved or _no_candidate(need))
+                continue
             want = c8_choice_items[j]
             self.c8_labels.append(need.choice.label if want is not None else "as described")
             cur = next((i for i, c in enumerate(cands) if (c.items, c.existing, c.keep) == want), None)
@@ -505,6 +520,20 @@ class _Problem:
             need_cands = cands
             self.needs[j] = dataclasses.replace(need, candidates=need_cands, pos=cur if cur is not None else 0,
                                                 unresolved=None)
+
+    def _of_held(self, key):
+        """Whether a constraint is a held need's own: its asset and its check."""
+        check, _hour, _cls, elem, _sense = key
+        for n in self.needs:
+            if n.key not in self.held:
+                continue
+            t = n.target
+            if (n.kind == "transformer" and check in ("tl", "ts") and elem == f"{t['hv_bus']}/{t['lv_bus']}"
+                    or n.kind == "cable" and check == "cl" and elem == t["cable"]
+                    or n.kind == "switchgear" and check in ("ik", "ip") and elem == t["bus"]
+                    or n.kind == "reactive" and check == "q"):
+                return True
+        return False
 
     def _option(self, j, i, cand):
         kw = {}
@@ -576,6 +605,7 @@ class _Problem:
         study.sizing = size_transformers(ref, campus, self.criteria)
         converged = bool(study.converged) and ref_ok
         g = self._constraints(campus, study, sens if linearise else None, ref) if converged else {}
+        g = {k: v for k, v in g.items() if not self._of_held(k)}
         ref_r = self._ref_r
         if flows_only:
             return _Eval(point, spec, added, study, converged, g, {}, math.nan, None, False, [], ref_r)
@@ -583,6 +613,8 @@ class _Problem:
         fails = ([f for f in _failures(study, compliance, needs, self.req, self.criteria)
                   if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in self.skip] if converged
                  else [(None, "load_flow", "the re-solve did not converge", 0)])
+        own = own_unmet(needs, fails)
+        fails = [f for f in fails if f[:2] not in own]
         return _Eval(point, spec, added, study, converged, g, self._sens if linearise else {},
                      self.cost(point, spec), compliance, converged and not fails, fails, ref_r)
 
@@ -1128,7 +1160,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
                        criteria: SizingCriteria = SizingCriteria(), max_iter: int = MAX_ITER,
                        pcc_switchgear: bool = True, adaptive: bool = True, c8=None,
                        progress=None, should_stop=None, parallel: ParallelRules = ParallelRules(),
-                       pcc_tap_control: str = "campus", period_years=None) -> dict:
+                       pcc_tap_control: str = "campus", period_years=None, held=()) -> dict:
     """The joint asset choice (module docstring). ``adaptive=False`` holds
     ``beta`` at 1 and ``Delta`` at its start, for comparison. ``c8`` is
     C8's result if already computed; else C8 runs with ``parallel``, the
@@ -1165,14 +1197,15 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
                            pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
                            period_years=period_years)
     state = c8["state"]
-    prob = _Problem(campus_spec, hourly, library, req, criteria, state, pcc_tap_control)
+    prob = _Problem(campus_spec, hourly, library, req, criteria, state, pcc_tap_control, held)
     prob.should_stop = should_stop
     c8_items = [((n.choice.items, n.choice.existing, n.choice.keep) if n.choice is not None and n.pos >= 0 else None)
                 for n in prob.needs]
     inv = c8["investment"]
     c8_cost = ranked_annual(inv)
-    upper = c8_cost if state.feasible else math.inf
-    prob.build_options(c8_items, upper)
+    prob.build_options(c8_items, c8_cost if state.feasible else math.inf)
+    # a cost is compared only between choices that leave the same needs open
+    alike = state.holds and state.unmet == prob.held
     prob.q_ref = max([s for (_, s) in prob.avail.values()] + [o.q_stat for o in prob.options] + [1.0])
     penalty = _penalty(prob, campus_spec)
     point = _warm_start(prob, state)
@@ -1284,7 +1317,13 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
             stop = "delta_floor"
             break
     hist = pd.DataFrame(history, columns=HISTORY_COLUMNS)
-    if best is None or (state.feasible and best.cost >= c8_cost - COST_TOL):
+    more = state.unmet - prob.held
+    if best is None and stop != "cancelled" and more:
+        # what the library does offer for these needs cures none of them: they stay open, the rest is chosen
+        return select_assets_milp(campus_spec, hourly, selection, library, req, profile, criteria, max_iter,
+                                  pcc_switchgear, adaptive, c8, progress, should_stop, parallel, pcc_tap_control,
+                                  period_years, held=prob.held | more)
+    if best is None or (alike and best.cost >= c8_cost - COST_TOL):
         why = ("no AC-feasible point was found" if best is None else
                f"no AC-feasible point is cheaper than the least-cost choice ({best.cost:,.0f} against "
                f"{c8_cost:,.0f} per year)")
@@ -1329,6 +1368,7 @@ def _fallback(c8, prob, hist, why, c8_cost, stop="fallback"):
     out.update(milp_history=hist, comparison=_comparison(c8, prob, None), fallback=why,
                summary={"method": "milp", "fallback": True, "reason": why, "stop": stop, "c8_cost": c8_cost,
                         "milp_cost": c8_cost, "c8_feasible": bool(c8["state"].feasible),
+                        "complete": bool(c8["state"].feasible), "unmet": c8["unresolved"],
                         "iterations": int(hist["iteration"].max()) if len(hist) else 0})
     return out
 
@@ -1339,11 +1379,13 @@ def _result(c8, prob, best, hist, c8_cost, stop):
     investment, cost, horizon = _investment(needs, added, spec, study, prob.library, prob.lib_by_id,
                                             prob.st.periods, *prob.st.horizon)
     final = with_measures(prob.st.as_is, best.compliance)
+    unmet = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
     summary = {"method": "milp", "fallback": False, "reason": "", "stop": stop, "c8_cost": c8_cost,
+               "complete": not unmet, "unmet": unmet,
                "milp_cost": best.cost, "c8_feasible": bool(prob.st.feasible),
                "iterations": int(hist["iteration"].max())}
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
-            "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"], "unresolved": [],
+            "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"], "unresolved": unmet,
             "pcc": _pcc_table(study), "short_circuit": study.short_circuit, "scope": {**c8["scope"], "horizon": horizon},
             "taps": study.taps,
             "milp_history": hist, "comparison": _comparison(c8, prob, best), "fallback": None, "summary": summary}

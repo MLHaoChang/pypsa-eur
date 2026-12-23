@@ -357,6 +357,10 @@ class SelectionState:
     as_is: pd.DataFrame
     skip_buses: frozenset
     feasible: bool
+    #: The needs without a library candidate (``own_unmet``), and whether
+    #: every other check passes at every hour.
+    unmet: frozenset
+    holds: bool
     #: ``(spans, source)`` of ``period_spans`` (plan C14).
     horizon: tuple = (None, None)
 
@@ -1006,6 +1010,26 @@ def _apply(spec, needs, lib_by_id):
 # the re-check: which checks fail, and which need each maps to
 # --------------------------------------------------------------------------
 
+#: The check a need answers for, by kind.
+OWN_CHECK = {"transformer": "transformer_loading", "cable": "cable_loading", "switchgear": "switchgear",
+             "reactive": "pcc_reactive"}
+
+
+def own_unmet(needs, fails) -> dict:
+    """``{(need key, its own check): why}`` of the unmet needs that keep what
+    the site has because the library offers nothing for them (E8-27). Matched
+    by asset and check: the same check failing at another asset is not one.
+    A reactive need counts only when the PCC band itself fails."""
+    failing = {f[:2] for f in fails}
+    out = {}
+    for n in needs:
+        own = (n.key, OWN_CHECK.get(n.kind))
+        kept = n.choice is None or not n.choice.items
+        if n.unresolved and own[1] and kept and (n.kind != "reactive" or own in failing):
+            out[own] = n.unresolved
+    return out
+
+
 def _excursion(compliance):
     """The worst campus voltage excursion, pu. The PCC's is left out: it is
     the grid's set-point, never escalated (owner, 2026-10-13)."""
@@ -1632,6 +1656,9 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods, spans,
                                             span_source)
     final = with_measures(as_is, compliance)
+    open_needs = own_unmet(needs, fails)
+    unmet = frozenset(k for k, _ in open_needs)
+    holds = all(f[:2] in open_needs for f in fails) and all(n.key in unmet for n in needs if n.unresolved)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,
@@ -1641,4 +1668,4 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             "scope": {"pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": parallel.scope(),
                       "pcc_tap_control": pcc_tap_control, "horizon": horizon},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
-                                    skip, not fails and not unresolved, (spans, span_source))}
+                                    skip, not fails and not unresolved, unmet, holds, (spans, span_source))}

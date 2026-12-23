@@ -237,6 +237,58 @@ def joint_case(tmp_path):
     return spec, table, sel, lib, req
 
 
+def _held_joint(tmp_path, change):
+    """The joint case after ``change(spec, lib)``: its result, and the transformer and reactive choice."""
+    from gridspine.static.campus_milp import select_assets_milp
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    change(spec, lib)
+    out = select_assets_milp(spec, table, sel, lib, req, PROFILE)
+    return out, out["comparison"].set_index("need").loc[["transformer TR1", "reactive"], "milp_choice"].tolist()
+
+
+def test_a_need_without_a_library_candidate_is_held_and_the_rest_is_optimised(tmp_path):
+    """E8-27: the cable is overloaded and the library has no cable. The joint
+    choice for the others is the one of the test below, T_B without a bank, and
+    the design is not complete."""
+    def thin(spec, _lib):
+        spec["campus"]["cables"]["CB1"]["max_i_ka"]["value"] = 0.5
+
+    out, chosen = _held_joint(tmp_path, thin)
+    assert chosen == ["1 x T_B", "none"] and out["fallback"] is None
+    s = out["summary"]
+    assert [u["need"] for u in s["unmet"]] == ["cable CB1"] and "no library cable" in s["unmet"][0]["reason"]
+    assert s["complete"] is False and out["unresolved"] == s["unmet"]
+    assert s["milp_cost"] < s["c8_cost"]                          # both leave the cable open, so they compare
+    inv = out["investment"].set_index("need")
+    assert inv.at["cable CB1", "status"] == "unresolved" and inv.at["cable CB1", "annualised_eur_per_a"] == 0.0
+    assert out["compliance"].set_index("check").at["cable_loading", "status_with_measures"] == "fail"
+
+
+def test_a_need_that_nothing_in_the_library_cures_is_held_after_a_search_without_a_result(tmp_path):
+    """The library has switchgear, all of it too weak."""
+    def weak(_spec, lib):
+        lib["switchgear"] = [sg("SG20", 20.0, 2.0, 50e3), sg("SG110", 110.0, 2.0, 50e3)]
+
+    out, chosen = _held_joint(tmp_path, weak)
+    assert chosen == ["1 x T_B", "none"] and out["fallback"] is None
+    assert {u["need"].split()[0] for u in out["unresolved"]} == {"switchgear"} and not out["summary"]["complete"]
+
+
+def test_an_unmet_need_excuses_its_own_check_at_its_own_asset_only():
+    from gridspine.static.campus_invest import Candidate, Need, own_unmet
+    held = Need("transformer A", "transformer", {}, [], 2030, unresolved="nothing in the library")
+    other = Need("transformer B", "transformer", {}, [Candidate("1 x T", (("transformer", "T", 1),), 1.0)], 2030)
+    tried = Need("cable C", "cable", {}, [Candidate("1 x K", (("cable", "K", 1),), 1.0)], 2030, unresolved="none left")
+    reactive = Need("reactive", "reactive", {}, [Candidate("none", (), 0.0)], 2030, unresolved="a campus voltage")
+    fails = [("transformer A", "transformer_loading", "", 0), ("transformer B", "transformer_loading", "", 0),
+             ("cable C", "cable_loading", "", 0), ("reactive", "campus_voltage", "", 0), (None, "load_flow", "", 0)]
+    own = own_unmet([held, other, tried, reactive], fails)
+    assert own == {("transformer A", "transformer_loading"): "nothing in the library"}
+    assert len([f for f in fails if f[:2] not in own]) == 4          # and all of these reject the design
+    band = own_unmet([reactive], [("reactive", "pcc_reactive", "", 1)])
+    assert list(band) == [("reactive", "pcc_reactive")]
+
+
 def test_the_milp_finds_the_joint_optimum_that_c8s_greedy_choice_misses(tmp_path):
     """T_A is the cheapest transformer that carries the load, so C8 takes it;
     its reactive loss puts the PCC outside the band, so C8 adds a bank. T_B
