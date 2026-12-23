@@ -303,6 +303,19 @@ def test_splitting_a_bill_line_changes_nothing(stream):
     assert whole == split == pytest.approx(30.0)
 
 
+def test_a_revenue_that_falls_is_no_cost_until_it_turns_into_one():
+    def sold(amount):
+        return (_line("sale", "energy_export", amount),)
+
+    assert _costs(sold(40.0), sold(100.0)) == 0.0
+    assert _costs(sold(-25.0), sold(100.0)) == pytest.approx(25.0)
+
+
+def test_a_running_cost_that_is_no_units_own_saves_value_not_cost():
+    fee = _line("service", "vom", -30.0, source="contract")
+    assert _costs((dataclasses.replace(fee, amount=-10.0),), (fee,)) == 0.0
+
+
 def test_co2_is_its_own_group_and_a_shared_charge_counts():
     co2 = _line("co2:grid_import", "other", -5.0, source="co2")
     assert _costs((BILL, co2), (SITE_BILL,)) == pytest.approx(
