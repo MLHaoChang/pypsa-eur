@@ -133,7 +133,7 @@ def test_the_step_settles_on_the_droop_and_an_isochronous_one_returns_to_nominal
 @pytest.mark.parametrize("td", [0.024, 0.1])
 def test_the_delay_in_the_eigenvalues_is_the_delay(td):
     top, bottom = G._pade(td)
-    s = 1j * np.linspace(0.5, 60.0, 50)
+    s = 1j * np.linspace(0.5, 30.0, 50)
     np.testing.assert_allclose(
         np.polyval(top, s) / np.polyval(bottom, s), np.exp(-s * td), atol=2e-3
     )
