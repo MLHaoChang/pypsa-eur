@@ -9,7 +9,7 @@
 
 1. **An interruption is a change from supplied to short.** Counted per year and period, on the same draws as hours and energy.
 2. **The ruling in condition 5 is not enough once there is a battery.** Leaving out what is short in the week's first hour works without one. With one, the week starts with a full battery while the outage is already running; the battery runs empty a few hours later and that looks like a new interruption. Measured: eight times too many.
-3. **A run-in cures both.** The hours before the week are simulated too, from the same outage paths continued backwards, and nothing in them is counted. One week was enough in every case tried.
+3. **A run-in cures both.** The hours before the week are simulated too, from the same outage paths continued backwards, and nothing in them is counted. It is built in E4-35, not here; issue 04 counts on it.
 4. **The run-in also changes the hours short:** today's figures are too low with a battery. That is E4-35, which already has a builder and GK A2's GO; the start of the week is built once, there, and issue 04 uses it (question 2).
 
 ## Measured
@@ -29,11 +29,14 @@ One unit, constant load, one week, 2 million draws in the first two rows and 300
 
 ## Method
 
-**The run-in.** A two-state chain in its long-run state has the same hazards read backwards. So the past of every unit, feeder and common-cause event is drawn from its state in the first hour, on a random stream of its own. The paths inside the week do not change by a bit, and neither do today's figures. Load, sun, wind, planned outages and store sizes in the run-in are those of the end of the same week or year, as the model repeats it. Stores start full at the beginning of the run-in.
+**The run-in** comes from E4-35 (built, not pushed; read from its builder's message of 23 December, not from the code). Repeats of the same hours stand before the counted ones with weight 0; every chain is drawn backwards from its state in the first counted hour, so the counted outages stay the same bit for bit. Its length follows from the longest repair and the stores, at most a year. Its builder reports 21.80 ± 0.39, 14.32 ± 0.32 and 1.93 ± 0.12 h/yr for 0.5 failures a year with 4, 24 and 120 h of battery, against 22.00, 14.44 and 1.91 by formula.
 
-- **Length:** one week, or longer until the largest store can empty and fill twice. The result is compared once with twice the length on every template.
-- **Blocks:** every investment period has its own. A jump in the time index inside a period (several sampled weeks) starts a new block, with its own run-in.
-- **An outage that must occur** (`with_certain_outage`, #3136): the past depends only on the state in the first hour, so the same run-in holds.
+What issue 04 adds:
+
+- **A run-in also without a store.** The hours need none there, the count does: at least the step before the first counted one (`run_up.extend(inputs, 1)`).
+- **A full year that stands for itself** has no run-in in E4-35. Here the last hours of the same year stand before it, as long as the rule of E4-35 asks. Without them an outage already running would count as new: too many by about repair time / 8,760, so 13 % at 1,178.5 h.
+- **Maintenance windows:** E4-35 keeps several copies of the hours (`run_up.copies`), each with its share. The count is mixed with the same shares.
+- **Blocks:** a jump in the time index inside a period (several sampled weeks) needs a run-in per week. To check on the pushed code.
 
 **Counting.** A step that is short after one that was not is one interruption. It counts as often as its step stands in the year: `weight / step length`. On steps that are not one hour, `_follow_step` finds the changes inside the step, so a battery that runs empty within a step counts too.
 
@@ -65,7 +68,7 @@ def interruptions(inputs, *, draws, seed, critical=None, run_in_h=None, stop_eve
 # per subject and period: per_year, range, hours_per_year of the same run, draws with one, notes
 ```
 
-In `mc.py` only: the past of a chain (`_unit_chain` backwards), and `_simulate_blocks` with an optional run-in and an optional counter. Without them every figure stays the same, bit for bit. `mc_zonal.py` shares `_PocketRun` and follows in slice 2.
+In `mc.py` only an optional counter in the dispatch loop of E4-35 (`mc._run_blocks`), which reads whether the step before was short and skips the uncounted steps. Without it every figure stays the same, bit for bit. `mc_zonal.py` shares `_PocketRun` and follows in slice 2.
 
 Readers: none in this issue. P0 removes `outage_frequency` from `NOT_YET_JUDGED` in a PR of its own; issue 03 then offers the goal.
 
@@ -73,19 +76,19 @@ Readers: none in this issue. P0 removes `outage_frequency` from `NOT_YET_JUDGED`
 
 | PR | Content | Waits for |
 |---|---|---|
-| 1 | run-in, counter, both subjects, one area, steps of any length | #3111, #3136 |
+| 1 | counter, run-in without stores and for a full year, both subjects, one area, steps of any length | #3111, #3136, E4-35 |
 | 2 | areas and pockets in `mc_zonal`, closed-form feeders, common causes, planned outages | 1 |
 | 3 | range, rare outages, known effects, table of all nine templates | 2; better after 34 |
 
-About 600 to 900 lines each with tests. Extra time: the run-in doubles the steps of a one-week run and adds 2 % to a full year.
+At most 600 to 900 lines each with tests; the first is smaller now that the run-in comes from E4-35.
 
 ## Tests, each with a mutant that fails it
 
 - One unit, repair shorter than the week and 1,178.5 h: 0.0154 a year. Mutant: hour 0 counted (0.124).
 - The same with a 4 h battery: 0.0153. Mutant: no run-in (0.123).
-- Battery of 120 h: 0.040 a year and 1.9 h/yr. Mutant: run-in starts at half its length with a full store.
-- Hours and energy of the counted week without a run-in: equal to `mc_adequacy`, bit for bit.
-- Backward chain: share of time out, and correlation from hour to hour, as forwards; also with steps of 1 and 3 h in one block.
+- Battery of 120 h: 0.040 a year and 1.9 h/yr. Mutant: run-in of one day.
+- Hours and energy of the counted run: equal to `mc_adequacy` with the same run-in, bit for bit.
+- A full year that stands for itself, 1,178.5 h repair and a 4 h battery: 0.0153. Mutant: no hours before it (about 0.017).
 - Two units that must both be out: against the exact chain.
 - A battery that empties inside a 3 h step: one interruption. An interruption across a step boundary: one.
 - Sun every noon during one long outage: one interruption per night.
@@ -107,7 +110,7 @@ About 600 to 900 lines each with tests. Extra time: the run-in doubles the steps
 ## Questions to GK A2
 
 1. **Condition 5:** may the run-in replace "an outage already running when the week starts is no event"? It gives the same answer without a battery and the right one with a battery.
-2. **Hours:** the same run-in raises the certificate's hours (last column). Use it there too, as a PR of its own with before and after for all nine templates? My recommendation: yes, and in the same change for P0, since the error is on the favourable side. Until then the result shows the hours of both, never a frequency beside hours from another start without saying so.
+2. **A full year that stands for itself:** put the last hours of the same year before it, for the count only? The hours stay as E4-35 has them. (The run-in for the hours, my earlier question 2, is settled by your GO for E4-35.)
 3. **Two nights, two interruptions:** right for a goal in interruptions a year?
 4. **Critical load cut last,** with the other count as the upper end: agreed?
 5. **Known effects with a rate:** agreed with the list, or "not decided" until each has a published rate?
