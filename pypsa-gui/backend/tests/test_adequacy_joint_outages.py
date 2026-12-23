@@ -329,6 +329,27 @@ def test_events_beyond_the_limit_count_as_always_there(monkeypatch):
     assert rough == {"e2"}
 
 
+@pytest.mark.parametrize("varying", [False, True])
+def test_a_unit_that_only_a_shared_event_takes_down_is_not_always_there(varying):
+    """Unit "b" never fails by itself, but the event takes it down with "a". So the event and "c" together leave the site
+    short, 0.05 x 0.02 of the time, and "a", "b", "c" never do so without the event."""
+    extra = {"profile": np.linspace(1.0, 1.2, 24)} if varying else {}
+    units = [
+        _unit("a", 10.0, 0.1),
+        _unit("b", 10.0, 0.0, **extra),
+        _unit("c", 10.0, 0.02),
+    ]
+    event = SharedEvent("storm", 0.05, 9.0, (0, 1))
+    [(hours, mwh)] = J.figures(_site(units, 10.0, 24, common_cause=(event,)))
+    assert (hours, mwh) == pytest.approx((24 * 0.001, 240 * 0.001))
+
+
+def test_a_grid_link_that_only_a_shared_event_takes_down():
+    event = SharedEvent("storm", 0.05, 9.0, (0,))
+    site = _site([_unit("poc", 10.0, 0.0)], 10.0, 24, common_cause=(event,))
+    assert J.figures(site, (_area(),))[0][0] == pytest.approx(24 * 0.05)
+
+
 def test_after_everything_was_out_the_chance_falls_to_the_usual_one():
     chain = J._Chain(0.1, 0.5)
     assert [chain.out(x) for x in (0, 1, 2)] == pytest.approx([1.0, 0.55, 0.325])
@@ -362,6 +383,17 @@ def test_a_battery_that_carries_every_outage_can_still_be_shown():
     assert ends[1] == pytest.approx(ends[0] / 10, rel=0.02) and ends[1] < 0.05
 
 
+def test_units_that_change_every_hour_do_not_beat_the_worst_start():
+    """With q = 0.5 and repairs of an hour a unit that is out is up in the next hour, and out again in the one after.
+    So eight of them are out together in every second hour or never, and the load is there in those hours only."""
+    load = np.where(np.arange(2000) % 2, 0.0, 10.0)
+    site = _site([_unit(f"u{i}", 10.0, 0.5, 1.0) for i in range(8)], load, 2000)
+    [(exact, _)] = J.figures(site)
+    assert exact == pytest.approx(1000 / 2**8)
+    [(hours, _)] = J.figures(site, counts=[0], years=200, error=0.0125)
+    assert hours == pytest.approx(exact)
+
+
 def test_where_no_worst_start_is_worked_out_it_is_every_hour(monkeypatch):
     """Several maintenance plans, or too much work: a short year then counts as short throughout."""
     site = _site([_unit(x, 10.0, 0.1, 5.0) for x in "ab"], hours=400)
@@ -375,8 +407,8 @@ def test_where_no_worst_start_is_worked_out_it_is_every_hour(monkeypatch):
     plans = replace(site, planned_states=((0.5, ()), (0.5, ((0, out),))))
     [(hours, _)] = J.figures(plans, **ask)
     assert hours == pytest.approx(min(J.figures(plans)[0][0], chance * 400))
-    cells = J._Period(site, (), slice(0, 400), ()).cells()
-    monkeypatch.setattr(J, "MAX_CELLS", 29.0 * cells)
+    work = J._Period(site, (), slice(0, 400), ()).cells() * len(J._lags(400))
+    monkeypatch.setattr(J, "MAX_CELLS", work - 1.0)
     [(hours, _)] = J.figures(site, **ask)
     assert hours == pytest.approx(min(exact[0], chance * 400))
 
@@ -450,13 +482,52 @@ def test_the_end_does_not_jump_where_the_line_fades_out():
             "converged": False,
             "short_draws": {"per_period": [count], "looks": 1},
         }
-        out = rare_outages._with_joint(res, site, ())
+        out = rare_outages.with_joint_line(res, site)
         assert out["lole_ci"][0] == 0.0
         ends.append(out["lole_ci"][1])
         least.append(sum(x["at_least_h"] for x in out.get("rare_outages", ())))
     assert ends[:3] == [pytest.approx(0.876)] * 3 and ends[-2:] == [0.5, 0.5]
     assert max(-np.diff(ends)) == pytest.approx(0.0188)
     assert max(-np.diff(least)) == pytest.approx(0.0438)
+
+
+def _five_years():
+    return _two(
+        load=np.full(5 * 8760, 10.0),
+        hours=5 * 8760,
+        periods=tuple((k, k * 8760, (k + 1) * 8760) for k in range(5)),
+        nyears=5.0,
+    )
+
+
+def test_several_periods_together_are_not_below_the_sum_of_theirs():
+    """Five years of the hand case: 5 x 0.876 = 4.38 h. The range of a sum is narrower than the sum of the ranges, so
+    it is not enough that every period's own end is right."""
+    site, low = _five_years(), 0
+    figures = J.figures(site)
+    for seed in range(150, 200):
+        res, out, verdict = _judged(site, seed, goal=4.3)
+        assert out["lole_ci"][1] >= 4.38 - 1e-9
+        assert out["eue_ci"][1] >= 43.8 - 1e-9
+        assert verdict["verdict"] != "pass"
+        if out is not res:
+            low += 1
+            line, more = out["rare_outages"][-1], out["lole_ci"][1] - res["lole_ci"][1]
+            assert line["upper_h"] == pytest.approx(more)
+    assert low > 10
+    assert sum(x[0] for x in figures) == pytest.approx(4.38)
+
+
+def test_a_period_with_enough_short_years_counts_with_its_own_end():
+    site = _five_years()
+    whole = {"lole_ci": [3.0, 5.0], "eue_ci": [30.0, 50.0]}
+    ends = {k: {"lole_ci": [0.5, 1.5], "eue_ci": [5.0, 15.0]} for k in range(5)}
+    res = {**whole, "by_period": ends, "n_samples": 200, "converged": False}
+    few = {**res, "short_draws": {"per_period": [40, 40, 40, 40, 0], "looks": 1}}
+    out = rare_outages.with_joint_line(few, site)
+    assert out["lole_ci"] == [3.0, pytest.approx(4 * 1.5 + 0.876)]
+    none = {**res, "short_draws": {"per_period": [40] * 5, "looks": 1}}
+    assert rare_outages.with_joint_line(none, site) is none
 
 
 def test_only_the_upper_end_moves_and_what_is_rough_is_named(monkeypatch):

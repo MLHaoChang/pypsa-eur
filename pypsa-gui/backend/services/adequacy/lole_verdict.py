@@ -96,7 +96,8 @@ def lole_verdict(
 
     ``rare_outages``: the lines of ``rare_outages.raise_upper_end``, already in
     ``lole_ci``. One more draw as heavy as the heaviest seen says nothing about
-    an outage that was not drawn, so their hours count on that arm too."""
+    an outage that was not drawn, so their hours count on that arm too. A line's
+    ``at_least_h`` (``rare_outages.joint_line``): what that arm is not below."""
     lole = float(lole_h)
     target = float(target_h)
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan

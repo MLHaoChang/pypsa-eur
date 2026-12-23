@@ -8,7 +8,7 @@ together 0.876 h a year. With repairs of 200 h, 200 simulated years hold about
 1.75 such outages, and one run in six holds none: its range reads 0 to 0.
 ``rare_outages`` looks at one unit at a time, and each of them is drawn often.
 
-So where a run holds ``MIN_DRAWN`` years with a shortfall or fewer, the upper
+So where a run holds ``rare_outages.MIN_DRAWN`` years with a shortfall or fewer, the upper
 end of its range is at least the lower of
 
 * **the figure without storage** (``short_hours``): the chance of every
@@ -18,14 +18,15 @@ end of its range is at least the lower of
 * **what so few years allow** (``unfavourable_end``), at most a chance of
   ``ERROR`` too low, storage included.
 
-From there to twice as many the difference fades out, so that one draw more does
-not move the range by a jump.
+From there to ``rare_outages.FADED`` years the difference fades out, so that one
+draw more does not move the range by a jump.
 
 What cannot be followed exactly counts on the unfavourable side and is named, so the figure is
 too high, never too low: with too many units of different size, or with a
 size that changes by the hour, some count with what they surely give; the units
 at a must-stay-on bus count for that bus alone. Like the simulation it knows no
-fuel tank that runs empty.
+fuel tank that runs empty (E4-43) and no losses of a feeder on the way to such a
+bus (E4-34).
 """
 
 from __future__ import annotations
@@ -88,14 +89,20 @@ class _Chain:
     it takes along (a shared event)."""
 
     q: float
-    left: float  # the share of an outage's excess chance that a step leaves
+    left: float  # the share of what is known of its state that a step leaves
     mw: np.ndarray | None = None
     members: frozenset = frozenset()
     name: str = ""
 
     def out(self, lag: int | None) -> float:
-        """Its chance to be out, or ``lag`` steps after everything was out."""
-        return self.q + (0.0 if lag is None else (1.0 - self.q) * self.left**lag)
+        """Its chance to be out; or the highest one ``lag`` steps after an hour,
+        whatever its state was in it."""
+        if lag is None:
+            return self.q
+        # Out in that hour is the worst start, unless a step mostly turns the
+        # state around (``left`` below 0): then it is up, after an odd ``lag``.
+        known = self.left**lag
+        return self.q + (1.0 - self.q if known >= 0.0 else -self.q) * known
 
 
 def _chain(x, step_h, mw=None, members=()) -> _Chain:
@@ -103,7 +110,7 @@ def _chain(x, step_h, mw=None, members=()) -> _Chain:
 
     shortest = {} if step_h is None else {"step_h": float(np.min(step_h))}
     t = transition_probs(float(x.q), x.mttr_hours, name=x.name, **shortest)
-    left = max(1.0 - t.p_fail - t.p_repair, 0.0)
+    left = 1.0 - t.p_fail - t.p_repair
     return _Chain(float(x.q), left, mw, frozenset(members), x.name)
 
 
@@ -159,8 +166,9 @@ class _Side:
     roughly: list = field(default_factory=list)
 
 
-def _side(units, mine, hours, span, step_h, planned, room: int) -> _Side:
-    """The units ``mine`` in one period; ``room``: how many may go one by one."""
+def _side(units, mine, hours, span, step_h, planned, room: int, hit=()) -> _Side:
+    """The units ``mine`` in one period; ``room``: how many may go one by one;
+    ``hit``: those a shared event takes down."""
     from services.adequacy.copt import _availability_mw
 
     side = _Side({}, [], np.zeros(span.stop - span.start))
@@ -170,21 +178,35 @@ def _side(units, mine, hours, span, step_h, planned, room: int) -> _Side:
         mw = np.asarray(_availability_mw(u, hours), dtype=float)[span]
         if i in planned:
             mw = np.where(planned[i][span], 0.0, mw)
-        if float(u.q) <= 0.0:
+        never = float(u.q) <= 0.0  # fails by itself
+        if never and i not in hit:
             side.sure = side.sure + mw
-        elif np.ptp(mw) <= 1e-9:
-            side.fixed[i] = _chain(u, step_h, mw)
+            continue
+        chain = _Chain(0.0, 0.0, mw, name=u.name) if never else _chain(u, step_h, mw)
+        if np.ptp(mw) <= 1e-9:
+            side.fixed[i] = chain
         else:
-            varying.append((i, _chain(u, step_h, mw, [i])))
+            varying.append((i, chain))
     varying.sort(key=lambda x: -float(x[1].mw.mean()))
     side.varying = varying[:room]
     for i, c in varying[room:]:
         # Always there: the least it has in any hour while it is up.
-        side.fixed[i] = replace(
-            c, mw=np.full(c.mw.shape, c.mw.min()), members=frozenset()
-        )
+        side.fixed[i] = replace(c, mw=np.full(c.mw.shape, c.mw.min()))
         side.roughly.append(c.name)
     return side
+
+
+@dataclass(frozen=True)
+class _Area:
+    """One grid side: its Links, the outages all of them share, and what is behind."""
+
+    links: list  # (position, chain)
+    modes: list
+    sure: np.ndarray
+    firm: np.ndarray
+    ratio: np.ndarray
+    grid: _Side | None
+    load: np.ndarray | None
 
 
 class _Period:
@@ -199,8 +221,13 @@ class _Period:
         #: What counts on the unfavourable side.
         self.roughly = {p.name for p in inputs.pockets}
 
-        def side(units, mine, planned, room):
-            made = _side(units, mine, hours, span, step_h, planned, room)
+        # Members of an event that never happens are not taken down by it.
+        hit = {
+            int(i) for e in inputs.common_cause if float(e.q) > 0.0 for i in e.members
+        }
+
+        def side(units, mine, planned, room, hit=hit):
+            made = _side(units, mine, hours, span, step_h, planned, room, hit)
             self.roughly.update(made.roughly)
             return made
 
@@ -243,9 +270,11 @@ class _Period:
             grid = None
             if a.grid is not None:
                 masks = {int(i): np.asarray(m, bool) for i, m in a.grid.planned_out}
-                grid = side(a.grid.units, range(len(a.grid.units)), masks, 0)
+                every = range(len(a.grid.units))
+                # The events name the hub's units, not these.
+                grid = side(a.grid.units, every, masks, 0, hit=())
             self.areas.append(
-                (
+                _Area(
                     chains,
                     modes,
                     exact.sure,
@@ -278,10 +307,11 @@ class _Period:
                 for k, f in enumerate(p.feeders)
             ]
             load = np.asarray(p.load, dtype=float)[span]
+            # Feeders beyond the limit count as out.
             self.own.append((there, feeders[:MAX_CHAINS], load))
         self.chains = [
             *self.events,
-            *(c for a in self.areas if a for c in (*(x for _, x in a[0]), *a[1])),
+            *(c for a in self.areas if a for c in (*(x for _, x in a.links), *a.modes)),
             *(c for _, c in self.hub.varying),
             *(c for side, _, _ in self.own for _, c in side.varying),
         ]
@@ -291,8 +321,8 @@ class _Period:
         """About how many hours are looked at, over all combinations."""
         grids = 1.0
         for a in self.areas:
-            if a and a[5] is not None:
-                grids *= _Levels(a[5].fixed.values(), None).mw.size
+            if a and a.grid is not None:
+                grids *= _Levels(a.grid.fixed.values(), None).mw.size
         feeders = sum(2 ** len(f) for _, f, _ in self.own)
         return 2.0 ** len(self.chains) * self.n * (grids + feeders)
 
@@ -324,23 +354,23 @@ class _Period:
             for a in self.areas:
                 if a is None:
                     continue
-                links, modes, sure, firm, ratio, grid, load = a
-                if not all(up[id(m)] for m in modes):
+                if not all(up[id(m)] for m in a.modes):
                     continue
-                offered = sure + firm
-                for i, c in links:
+                offered = a.sure + a.firm
+                for i, c in a.links:
                     if up[id(c)] and i not in down:
                         offered = offered + c.mw
-                if grid is None:
+                if a.grid is None:
                     needs = [(p, need - offered) for p, need in needs]
                     continue
-                has = levels(grid, frozenset())
+                has = levels(a.grid, frozenset())
                 needs = [
                     (
                         p * float(q),
                         need
                         - np.minimum(
-                            offered, np.maximum(grid.sure + mw - load, 0.0) * ratio
+                            offered,
+                            np.maximum(a.grid.sure + mw - a.load, 0.0) * a.ratio,
                         ),
                     )
                     for p, need in needs
@@ -394,9 +424,10 @@ def _worst(period, w) -> np.ndarray:
 def figures(
     inputs, areas=(), *, counts=None, years: int = 0, error=ERROR, roughly=None
 ) -> list[np.ndarray]:
-    """Per period ``(hours, MWh)`` that the mean over the horizon is surely not
-    above: without storage, or by what ``years`` draws with ``counts`` short ones
-    per period allow, whichever is lower. ``roughly``: a set that takes the names
+    """Per period ``(hours, MWh)`` that the mean over the horizon is not above:
+    without storage; with ``counts``, short ones among ``years`` draws per
+    period, what these allow where that is lower, which is too low with a chance
+    of at most ``error``. ``roughly``: a set that takes the names
     of what counts on the unfavourable side; ``EVERYTHING`` where it is all."""
     states = inputs.planned_states or ((1.0, inputs.planned_out),)
     weights = np.asarray(inputs.weights, dtype=float)
@@ -411,18 +442,18 @@ def figures(
             cells = period.cells()
             if cells > MAX_CELLS:
                 exact, worst = whole, whole
-                period.roughly = {EVERYTHING}
-            else:
-                exact = exact + share * (period.short() * w).sum(axis=1)
+                if roughly is not None:
+                    roughly.add(EVERYTHING)
+                break
+            exact = exact + share * (period.short() * w).sum(axis=1)
             if roughly is not None:
                 roughly |= period.roughly
-            if cells > MAX_CELLS:
-                break
-            if counts is None or len(states) > 1 or cells * 30 > MAX_CELLS:
+            work = cells * len(_lags(period.n))
+            if counts is None or len(states) > 1 or work > MAX_CELLS:
                 worst = whole
             else:
                 worst = _worst(period, w)
-        end_ = np.minimum(exact, whole)
+        end = np.minimum(exact, whole)
         if counts is not None:
             allowed = [
                 unfavourable_end(
@@ -430,6 +461,6 @@ def figures(
                 )
                 for x in np.minimum(worst, whole)
             ]
-            end_ = np.minimum(end_, allowed)
-        out.append(end_)
+            end = np.minimum(end, allowed)
+        out.append(end)
     return out

@@ -15,7 +15,8 @@ worst case goes on the upper end of the range as its own line; the estimate stay
   upper bound whatever the stores do.
 
 A unit's chance says nothing about when its outage matters, nor about two units out together: a unit drawn often
-enough can still have been out too rarely in the few hours that need it. This module does not see that.
+enough can still have been out too rarely in the few hours that need it. That is ``joint_line``: where few draws have a
+shortfall, the upper end is raised to what ``joint_outages`` works out for all of them together (E4-39).
 """
 
 from __future__ import annotations
@@ -32,21 +33,24 @@ from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.run_up import plan_of, repeated
 
 __all__ = [
+    "FADED",
     "MIN_DRAWN",
     "RareOutage",
     "against_goal",
     "expected_pocket_outages",
     "expected_state_outages",
+    "joint_line",
     "left_out",
     "quoted",
     "raise_upper_end",
     "rare_outages",
     "rare_text",
     "touch_probability",
+    "with_joint_line",
     "with_rare_outages",
 ]
 
-#: The name of ``joint_line``.
+#: What the result calls the line of ``joint_line``.
 SEVERAL = "several units at once"
 #: Expected draws that hold an outage, below which a unit counts as too rarely drawn.
 MIN_DRAWN = 10.0
@@ -464,10 +468,8 @@ def _at_most(line: RareOutage, ends: tuple) -> RareOutage:
 def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
     """``(line, what else its entry says)`` where ``res`` saw fewer than ``FADED`` years with a shortfall in some
     period (E4-39): what outages that rarely come together may add to its upper end. ``at_least_h``: what that end is
-    not below, over the horizon. None where nothing is missing.
-
-    It goes by the draws ``res`` holds, so a study that draws on can ask again after each look. ``error``: the chance
-    allowed that the end is too low; without one, ``joint_outages.error_of`` the looks of ``res`` itself."""
+    not below, over the horizon; ``total``: the hours and MWh the total's own end has to rise at least. None where
+    nothing is missing. ``with_joint_line`` puts it on the range."""
     from services.adequacy import joint_outages as J  # noqa: N812
 
     few, n = res.get("short_draws"), int(res.get("n_samples") or 0)
@@ -490,17 +492,31 @@ def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
         ),
         roughly=roughly,
     )
+
+    def rest(figure, end):
+        return figure - end if figure - end > 1e-9 * end + 1e-12 else 0.0
+
+    ends = _upper_ends(res, inputs)
     more = [
-        [
-            s * (float(b[j]) - end) if float(b[j]) - end > 1e-9 * end + 1e-12 else 0.0
-            for b, end, s in zip(bounds, ends, share)
-        ]
-        for j, ends in enumerate(_upper_ends(res, inputs))
+        [s * rest(float(b[j]), end) for b, end, s in zip(bounds, ends[j], share)]
+        for j in range(2)
     ]
-    if not any(more[0]) and not any(more[1]):
+    # The range of a sum is narrower than the sum of the ranges, so the total has
+    # to reach the sum of the figures by itself; a period without one counts with
+    # its own end.
+    total = []
+    for j, ci in enumerate(("lole_ci", "eue_ci")):
+        sums = sum(
+            s * float(b[j]) + (1.0 - s) * e for b, e, s in zip(bounds, ends[j], share)
+        )
+        total.append(max(share) * rest(sums, float(res[ci][1])))
+    if not any(map(any, (*more, total))):
         return None
-    held = [c for c, h, m in zip(counts, *more) if h or m]
-    chance = tuple(max(c, 1) / n if h or m else 0.0 for c, h, m in zip(counts, *more))
+    lifts = [bool(h or m) for h, m in zip(*more)]
+    if not any(lifts):
+        lifts = [s > 0.0 for s in share]
+    held = [c for c, x in zip(counts, lifts) if x]
+    chance = tuple(max(c, 1) / n if x else 0.0 for c, x in zip(counts, lifts))
     needed = math.ceil(FADED * n / max(min(held), 1))
     line = RareOutage(
         SEVERAL, "joint outages", chance, *map(tuple, more), needed, counted=chance
@@ -508,21 +524,34 @@ def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
     return line, {
         "expected_draws": float(min(held)),
         "at_least_h": sum(s * float(b[0]) for b, s in zip(bounds, share)),
+        "total": tuple(total),
         "roughly": sorted(x.removeprefix("link:") for x in roughly),
     }
 
 
-def _with_joint(res: dict, inputs, areas) -> dict:
+def with_joint_line(res: dict, inputs, areas=(), *, error=None) -> dict:
     """``res`` with ``joint_line`` on top of what is on its range already: the line holds only the rest up to the
-    figure, so nothing counts twice."""
-    found = joint_line(res, inputs, areas)
+    figure, so nothing counts twice.
+
+    It goes by the draws ``res`` holds, so a study that draws on can ask again after each look. ``error``: the chance
+    allowed that the end is too low; without one, ``joint_outages.error_of`` the looks of ``res`` itself."""
+    found = joint_line(res, inputs, areas, error=error)
     if found is None:
         return res
     line, also = found
     out = raise_upper_end(res, [line], inputs)
+    for ci, more in zip(("lole_ci", "eue_ci"), also.pop("total")):
+        lo, hi = out[ci]
+        out[ci] = [lo, max(hi, float(res[ci][1]) + more)]
+    hours = out["lole_ci"][1] - float(res["lole_ci"][1])
     out["rare_outages"] = [
         *(res.get("rare_outages") or []),
-        {**out["rare_outages"][0], **also},
+        {
+            **out["rare_outages"][0],
+            "upper_h": hours,
+            "upper_h_per_year": hours / (float(inputs.nyears) or 1.0),
+            **also,
+        },
     ]
     return out
 
@@ -534,7 +563,7 @@ def with_rare_outages(
     out = _with_lines(
         res, inputs, run, areas=areas, passes=passes, stop_event=stop_event
     )
-    return _with_joint(out, inputs, areas)
+    return with_joint_line(out, inputs, areas)
 
 
 def _with_lines(
