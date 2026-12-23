@@ -623,3 +623,74 @@ def test_only_an_unreadable_result_can_be_of_another_version():
     out = W.view(S.Design(S.NONE, problem=S.STORED_BY_ANOTHER_VERSION))
     assert out["state"] == S.NONE
     assert told(M.result(), S.OUT_OF_DATE, because=("input:a",))["because"] == []
+
+
+def test_a_result_names_the_units_whose_failure_data_are_assumed():
+    line = "This result rests on assumed failure data for Generator."
+    assert line in texts(answer(M.result())["beside"])
+    known = {k: C.Source("measured", "log") for k in ("unavailability", "repair_h")}
+    offer = tuple(R(c, sources={**c.sources, **known}) for c in M.OFFER)
+    assert line not in texts(answer(M.result(candidates=offer))["beside"])
+    # Nothing was bought, so no unit on offer is behind the result.
+    none = answer(made(*[HIT] * 6, outcome=C.NOT_NEEDED, chosen=0))
+    assert line not in texts(none["beside"])
+
+
+def test_the_switchgear_line_of_a_share_speaks_of_the_lower_end():
+    goal = C.Goal(C.CAPEX, (M._delivered(C.EXPORT, 0.97, C.OF_CONTRACT),))
+    fault = R(SWITCHGEAR, adds=0.01)
+
+    def of(low):
+        sold = M.index(0.99, low, 0.999, **M.SHARE_OF_CONTRACT, sized=(fault,))
+        sets = tuple(M.row(u, sold, goal=goal) for u in M.SETS)
+        outcome = C.NOT_NEEDED if low >= 0.97 else C.UNDECIDED
+        return answer(M.result(up=M.upgrade(sets, outcome, 0, goal), goal=goal))
+
+    a = of(0.965)
+    (x,) = a["switchgear"]["rows"]
+    assert x["decides"] is True
+    assert x["text"].startswith(
+        "Of what is missing at the lower end, 96.5 %, 1.0 points come from switchgear faults."
+    )
+    (column,) = a["added"]["rows"]
+    assert column["title"] == "Taken off the lower end of the range"
+    assert [column[k]["value"] for k in ("first", "last")] == ["97.50 %", "96.50 %"]
+    assert column["rows"][0]["value"] == "− 1.00 %"
+    assert of(0.971)["switchgear"]["rows"][0]["decides"] is False
+    assert of(0.955)["switchgear"]["rows"][0]["decides"] is False
+
+
+def test_two_missed_goals_name_the_closest_design_once():
+    share = M._delivered(C.EXPORT, 0.97, C.OF_CONTRACT)
+    goal = C.Goal(C.CAPEX, (M.LOLE3, share))
+    sold = M.index(0.9, 0.89, 0.95, **M.SHARE_OF_CONTRACT)
+    ranges = [MISS] * 5 + [(8.0, 7.0, 9.0)]
+    sets = tuple(M.row(u, M.index(*r), sold, goal=goal) for u, r in zip(M.SETS, ranges))
+    a = answer(M.result(up=M.upgrade(sets, C.UNREACHABLE, 5, goal), goal=goal))
+    assert a["text"] == "The closest design costs € 24: Generator + 2 × Generator."
+
+
+def test_grid_checks_that_were_not_made_say_so():
+    none = C.Compliance(M.design(M.G), C.NOT_RUN, (), reason="the model is old", cause=C.MODEL_OUTDATED)  # fmt: skip
+    lines = texts(
+        answer(M.result(compliance=none, steps=M.steps(compliance=C.NOT_RUN)))[
+            "missing"
+        ]
+    )
+    assert "The grid checks were not made: the model is old." in lines
+
+
+def test_a_staged_site_names_the_period_and_the_purchase_year(monkeypatch):
+    a = answer(held_back(example("eh_datacenter_staged", monkeypatch)))
+    period = a["goals"]["rows"][0]["period"]
+    assert period and f" in {period}, the period furthest from the goal" in a["text"]
+    assert any(f"({period})" in x["name"] for x in a["assumed"]["rows"])
+
+
+def test_a_second_open_set_is_named_and_the_rest_are_counted():
+    a = answer(made(MISS, *[UNSURE] * 4, HIT, outcome=C.UNDECIDED, chosen=5))
+    (line,) = [x for x in texts(a["beside"]) if x.startswith("Not settled")]
+    assert line.endswith("and 2 more are cheaper, and it is not decided whether they reach the goal.")  # fmt: skip
+    a = answer(made(MISS, *[UNSURE] * 2, *[HIT] * 3, outcome=C.UNDECIDED, chosen=3))
+    (line,) = [x for x in texts(a["beside"]) if x.startswith("Not settled")]
+    assert " more" not in line

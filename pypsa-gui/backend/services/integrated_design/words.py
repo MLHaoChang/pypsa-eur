@@ -537,6 +537,22 @@ def _beside(t: _Told) -> list[dict]:
             else ""
         )
         out.append(_line(f"{_capital(_has(names))} no price yet{sum_}", "assets"))
+    rates = ("failures_per_year", "unavailability", "repair_h")
+    assumed = {
+        t.label(c)
+        for c in row.units.counts
+        if any(
+            k in t.offered[c].sources and t.offered[c].sources[k].kind == C.ASSUMED
+            for k in rates
+        )
+    }
+    if assumed and t.goals:
+        out.append(
+            _line(
+                f"This result rests on assumed failure data for {_and(sorted(assumed))}",
+                "assets",
+            )
+        )
     first = [x.capex_eur for x in r.baseline.dimensioned]
     known = math.fsum(x for x in first if x is not None)
     if known:
