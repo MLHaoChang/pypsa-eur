@@ -1302,6 +1302,10 @@ export interface DcBackupProof {
   on_grid_unserved_mwh: number | null
   /** The genset MW this proof dispatched (the fleet its cost leg prices). */
   genset_fleet_mw?: number
+  /** The spare gensets this proof took out, and the MW left running (E4-20). */
+  gensets_out?: { name: string; mw: number; units: number }[]
+  genset_in_service_mw?: number
+  gensets_out_notes?: string[]
 }
 
 export interface DcBackupWindow { first: string; hours: number; snapshots: number; energy_mwh: number }
