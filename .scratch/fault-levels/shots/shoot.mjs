@@ -16,7 +16,7 @@ const PORT = 5253
 const html = path.join(FE, 'src/harnessfl.tmp.html')
 const tsx = path.join(FE, 'src/harnessfl.tmp.tsx')
 // what `motor_fault.motor_note` writes
-const NOTE = 'Motors counted: PUMP (2 MW, direct on line, 6 x rated current, assumed). Not stated how much of COOLING is motors (4 MW): none at the low end, all of it at the high end, 6 x rated current, assumed. The total motor power of a load, stated in the campus file, settles it (0: no motors). IT behind a UPS cannot feed back (30 MW, up to the UPS\'s rating; a UPS with a rectifier is assumed)'
+const NOTE = 'Motors counted: PUMP (2 MW, direct on line, 6 x rated current, assumed). Not stated how much of COOLING is motors (4 MW): none at the low end, all of it at the high end, 6 x rated current, assumed. To settle it, state the total motor power of the load in the campus file (motors_total_kw, in kW; 0 for no motors). IT behind a UPS cannot feed back (30 MW, up to the UPS\'s rating; a UPS with a rectifier is assumed)'
 const row = (bus, vn_kv, max, ip, min, end, rated) => ({ period: 2030, bus, vn_kv, ikss_max_ka: max, ip_max_ka: ip,
   ikss_min_ka: min, ikss_min_end_ka: end, rated_ka: rated, rating_source: rated ? 'datasheet' : null,
   adequate: rated ? true : null, detail: '' })

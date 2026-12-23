@@ -256,7 +256,10 @@ def motor_sources(campus, high=False, built=None) -> tuple[dict, dict]:
 
 
 #: What a user can do about a range.
-SETTLE = "The total motor power of a load, stated in the campus file, settles it (0: no motors)"
+SETTLE = (
+    "To settle it, state the total motor power of the load in the campus file "
+    "(motors_total_kw, in kW; 0 for no motors)"
+)
 
 
 def _names(uids) -> str:

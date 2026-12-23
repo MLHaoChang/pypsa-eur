@@ -146,8 +146,8 @@ export default function EquipmentScheduleTab() {
     <PageBody className="pb-20">
       {data.stale && (
         <p data-testid="schedule-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
-          These ratings are out of date: the campus file, the network or the ratings library changed after this
-          study ran. Run the DC Grid study again before using them.
+          These ratings are out of date: the campus file, the network, the ratings library or the app's own checks
+          changed after this study ran. Run the DC Grid study again before using them.
         </p>
       )}
       {data.missing.map(m => (

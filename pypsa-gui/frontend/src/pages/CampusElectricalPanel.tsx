@@ -39,7 +39,7 @@ import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
   campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, NO_LIMIT_DETAIL,
   type CampusRunJob, type CampusSettings, type CampusState, type CheckStatus, type ComplianceRow,
-  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type TransformerSizing,
+  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type TransformerSizing, type FaultLevel,
 } from '../api/campusElectrical'
 import { solveQueueApi } from '../api/solveQueue'
 import { useUIStore } from '../store/uiStore'
@@ -96,6 +96,13 @@ export const DEFAULT_SETTINGS: CampusSettings = {
 
 const STATUS_TONE: Record<CheckStatus, 'ok' | 'err' | 'neutral' | 'warn'> = {
   pass: 'ok', fail: 'err', not_rated: 'neutral', not_decided: 'warn', not_rechecked: 'warn', unknown: 'neutral',
+}
+
+/** Each different motor note once, with the periods it holds for in front ("2030, 2035: "); none where all periods share it. */
+function motorNotes(rows: FaultLevel[]): [note: string, periods: string][] {
+  const by = new Map<string, Set<number>>()
+  for (const r of rows) by.set(r.motor_note ?? '', (by.get(r.motor_note ?? '') ?? new Set()).add(r.period))
+  return [...by].filter(([note]) => note).map(([note, periods]) => [note, by.size > 1 ? `${[...periods].join(', ')}: ` : ''])
 }
 
 /** One figure, or both ends where they differ as shown. */
@@ -1075,9 +1082,9 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
             </tbody>
           </table>
         </TableScroll>
-        {r.short_circuit[0]?.motor_note && (
-          <p data-testid="fault-motor-note" className="text-[11px] text-muted mt-1">{`Ik'' max and ip: ${r.short_circuit[0].motor_note}.`}</p>
-        )}
+        {motorNotes(r.short_circuit).map(([note, periods]) => (
+          <p key={note} data-testid="fault-motor-note" className="text-[11px] text-muted mt-1">{`${periods}Ik'' max and ip: ${note}.`}</p>
+        ))}
         {r.short_circuit.length > 0 && (
           <p className="text-[11px] text-muted mt-1" data-testid="fault-minima-note">
             {r.short_circuit.every(f => f.ikss_min_end_ka == null)

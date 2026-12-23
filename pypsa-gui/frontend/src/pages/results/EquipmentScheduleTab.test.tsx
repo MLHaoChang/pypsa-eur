@@ -82,7 +82,7 @@ describe('Hand-off › Equipment schedule', () => {
     api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, stale: true })
     renderTab()
     const stale = (await screen.findByTestId('schedule-stale')).textContent
-    expect(stale).toContain('These ratings are out of date:')
+    expect(stale).toContain("These ratings are out of date: the campus file, the network, the ratings library or the app's own checks changed")
     expect(stale).toContain('Run the DC Grid study again')
   })
 
@@ -129,7 +129,7 @@ describe('Hand-off › Equipment schedule', () => {
 
 describe('the flag word map', () => {
   const FLAGS: EquipmentFlag[] = ['declared_below_chosen', 'beyond_ladder', 'not_evaluated', 'not_rated',
-    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated']
+    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated', 'motors_not_decided']
   it('covers every flag the backend sends, each in words', () => {
     expect(Object.keys(FLAG_WORDS).sort()).toEqual([...FLAGS].sort())
     for (const f of FLAGS) {
