@@ -287,7 +287,7 @@ from tests.gridspine.test_campus_island_frequency_driver import campus_spec, wri
 
 
 def test_the_driver_writes_the_cuts_after_the_frequency_check(tmp_path):
-    run = write_run(tmp_path / "run", campus_spec())
+    run = write_run(tmp_path / "run", campus_spec(), load=60.0)      # 45 MW imported, 25 of room
     with pytest.raises(ContractError, match="island_frequency_campus first"):
         D.cuts_campus(run)
     D.island_frequency_campus(run)
@@ -298,10 +298,11 @@ def test_the_driver_writes_the_cuts_after_the_frequency_check(tmp_path):
 
 
 def test_the_driver_takes_current_from_the_runs_i3a_tables(tmp_path):
-    run = write_run(tmp_path / "run", campus_spec())
+    run = write_run(tmp_path / "run", campus_spec(), load=60.0)      # 45 MW imported, 25 of room
     D.island_frequency_campus(run)
     cuts = D.cuts_campus(run)
-    lp = cuts[cuts["kind"].isin(["inertia", "droop_gain"])]
+    # the campus's UPS is rated below its load: no cut on the island's total fixes that, and its row has no current
+    lp = cuts[cuts["kind"].isin(["inertia", "droop_gain"]) & (cuts["outcome"] != "not_fixable")]
     assert len(lp) and (lp["current"] == 1.0).all()                         # write_run's inertia_mws, k_mw_per_hz
     assert lp["note"].str.contains("against I3a").all()
 
@@ -362,8 +363,10 @@ def test_the_every_hour_cut_leaves_a_transferring_ups_out_as_the_sweep_does():
     row = sweep[(sweep["hour"] == 0) & ~sweep["ok"].astype(bool)]
     cuts = F.propose_cuts(camp, hourly(), None, row, island_hourly=ih, island_unit_hourly=iu)
     rows0 = hourly()[hourly()["hour"] == 0][["unit_id", "p_mw", "status"]].reset_index(drop=True)
-    kept = [u for u in F.units_from_campus(camp, rows0, online=F.built(rows0)) if u.model != "ups"]
-    assert repr(kept) == repr(F._sweep_units(camp, rows0, iu[iu["hour"] == 0]))
+    # half full: it can run empty within the hour (9.5 MWh at 20 MW), not fill up; GEN1 takes 10 + 5 s to take over
+    kept = [dataclasses.replace(u, e_out=9.5, site_gensets={"GEN1": (10.0, 5.0)}) if u.name == "BESS1" else u
+            for u in F.units_from_campus(camp, rows0, online=F.built(rows0)) if u.model != "ups"]
+    assert repr(kept) == repr(F._sweep_units(camp, rows0, validate_island_unit_hourly(iu[iu["hour"] == 0])))
     limits, req = F._limits(camp)
     by_hand = kinds(F.cuts_for_event(kept, step_run(40.0), limits, F0, F.equipment(camp),
                                      req["values"]["rocof_window_ms"]))
@@ -537,7 +540,20 @@ def test_a_headroom_cut_takes_current_from_i3a_s_unit_rows(monkeypatch):
     monkeypatch.setattr(F, "cuts_for_event", lambda *a, **k: rows)
     cuts = F.propose_cuts(camp, hourly(), st.events, island_hourly=ih, island_unit_hourly=iu)
     r = cuts[cuts["feasible"]].iloc[0]
-    assert r["current"] == 5.0 and r["required"] == 6.0 and "no I3a unit rows" not in r["note"]   # GEN1's 5 MW
+    assert r["current"] == 10.0 and r["required"] == 11.0 and "no I3a unit rows" not in r["note"]   # GEN1's and BESS1's 5 MW
+
+
+def test_an_event_that_never_settles_is_run_to_its_longest_once_not_at_every_doubling():
+    """``settled_run`` has already taken it to 600 s; 20, 40, ... 320 s would each go there again."""
+    ran = []
+
+    def run(us, t):
+        ran.append(t)
+        t = np.linspace(0.0, F.EVENT_T_MAX, 601)
+        return F.Trace(t, np.sin(t / 50.0), {}, {}, None, 0.0)
+
+    F._settle_run(run, [], 20.0)
+    assert ran == [20.0]
 
 
 def test_settle_run_reports_the_horizon_it_ran_when_it_never_settles():
@@ -550,3 +566,34 @@ def test_settle_run_reports_the_horizon_it_ran_when_it_never_settles():
         return run(us, t_end)
     tr, t = F._settle_run(counting, [gen(t_g=1e12)], 10.0)
     assert calls == [10.0, 20.0, 40.0, 80.0, 160.0] and t == 160.0 and tr.t[-1] == pytest.approx(160.0)
+
+
+def test_a_cut_row_says_whether_a_cut_was_found_none_was_found_or_none_can_fix_it(monkeypatch):
+    camp, ih, iu, st = study_for()
+    failing = st.events[st.events["i_max_pu"].isna()].assign(ok=False)
+    trip = failing["event"] == "E3"
+    assert trip.any() and not trip.all()
+    cases = [(("inertia", 1.0, "b", F.BISECTION, True, ""), "cut"),
+             (("inertia", math.inf, "b", F.BISECTION, False, ""), "none_found"),
+             (("inertia", math.inf, "b", F.BISECTION + "; on the event with B's range lifted", False, ""), "none_found"),
+             (("inertia", math.inf, "b", F.RERUN, False, ""), "none_found"),
+             (("inertia", 1e6, "b", F.BISECTION, True, ""), "not_fixable"),          # beyond the cap
+             (("inertia", math.inf, F.COLLAPSE, "collapse", False, ""), "not_fixable")]
+    for row, outcome in cases:
+        monkeypatch.setattr(F, "cuts_for_event", lambda *a, row=row, **k: [row])
+        other = failing[~trip & (failing["event"] != "E6")].assign(scenario="planned")     # the hub solve has no row to cut there
+        for rows, want in ((failing[~trip], outcome), (failing[trip], "not_fixable"),      # no cut on the total covers a trip
+                           (other, "not_fixable")):
+            cuts = F.propose_cuts(camp, hourly(), rows, island_hourly=ih, island_unit_hourly=iu)
+            assert len(cuts) and (cuts["outcome"] == want).all()
+            assert (cuts["feasible"] == (cuts["outcome"] == "cut")).all()
+
+
+def test_the_inertia_cut_that_is_offered_is_one_the_engine_ran_and_passed():
+    """Run once more with the cut added: every transient limit holds, and 1 % less fails."""
+    g, run, limits = gen(), step_run(4.0), lim(rocof=1.0)
+    dm = kinds(F.cuts_for_event([g], run, limits))["inertia"][1]
+
+    def rocof(m):
+        return abs(F.metrics(run([g, F.Unit("~i", "inertia", 0.0, 0.0, 1.0, h=m)], 20.0)).rocof_window_hz_per_s)
+    assert rocof(dm) <= 1.0 < rocof(0.99 * dm)

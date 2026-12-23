@@ -1,4 +1,4 @@
-"""AC load flow at the campus's critical hours and transformer sizing (plan
+"""AC load flow at the campus's hours and transformer sizing (plan
 C4a).
 
 ``apply_hour(campus, rows)`` puts one hour of ``campus_hourly.csv`` on the
@@ -30,7 +30,7 @@ each cable's loading (``line``: ``cable``, ``i_ka``, ``loading_pct``) and
 :func:`series_cap_flow`); a capacitor is never a cable row.
 
 ``size_transformers(flows, campus, criteria)`` gives, per transformer
-group, the unit rating that carries every selected hour:
+group, the unit rating that carries every hour:
 
     need(hour) = max(total intact S through the group / units,
                      the largest S on a survivor under N-1)
@@ -77,7 +77,7 @@ P_TOL_MW = 1e-6
 
 @dataclasses.dataclass(frozen=True)
 class SizingCriteria:
-    """``margin`` is the design headroom on top of the worst selected hour.
+    """``margin`` is the design headroom on top of the worst hour.
     The default of 20 % is an engineering choice, ledgered as assumed.
 
     ``n_minus_1`` sizes every unit of a parallel group to carry the hour

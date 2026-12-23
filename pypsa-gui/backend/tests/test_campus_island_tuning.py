@@ -33,7 +33,7 @@ REC = {"label": "heuristic screening", "ledger": ["droop_pct 1-10 % (assumed)"],
                      "unit": "MW·s", "binding": "rocof", "derivation": "f0·ΔP/RoCoF",
                      "feasible": True, "note": ""}],
        "comparison": [], "simulations": 32, "max_simulations": 400, "margin": 0.1,
-       "bounds": {}, "allow_i_max": False, "notes": [], "excluded": ["E4"]}
+       "bounds": {}, "allow_i_max": False, "notes": [], "excluded": ["E4"], "failing_left_out": []}
 
 
 def _run_dir(project):
@@ -47,7 +47,7 @@ def _frequency_checked(project):
 
 
 def fake_recommend(seen, *, fail=None):
-    def recommend(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None):
+    def recommend(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None, progress=None):
         seen.append({"run_dir": run_dir, "allow_i_max": allow_i_max})
         if fail:
             raise ce.ContractError(fail)
@@ -202,7 +202,7 @@ def test_an_abort_mid_search_stops_it_and_writes_nothing(hub, monkeypatch):  # n
     _frequency_checked(project)
     started, sims = threading.Event(), []
 
-    def searching(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None):
+    def searching(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None, progress=None):
         started.set()
         for _ in range(max_sims):
             if should_stop():
@@ -348,3 +348,173 @@ def test_a_stale_state_carries_the_flag_too(hub):  # noqa: F811
     _set_island_constraints(project, True)
     out = cit.get_settings(project)
     assert out["state"] == "stale" and out["island_rows_now"] is True
+
+
+NO_FLOW = [{"why": "the island load flow does not hold: overload: T1", "hours": 71, "first": [2030, 3]},
+           {"why": "GEN1 has no result", "hours": 1, "first": [2030, 9]}]
+WHY = ("71 hours were not checked because the island load flow does not hold (overload: T1), first at hour 3 of 2030. "
+       "1 hour was not checked because GEN1 has no result, at hour 9 of 2030. Fix the island load flow first, then run the campus study again.")
+
+
+@pytest.mark.parametrize("status, checked, total, words", [
+    ("unchanged", 96, 168, "at the 96 of 168 hours that could be checked"),
+    ("recommended", 96, 168, "at the 96 of 168 hours that could be checked"),
+    ("unchanged", 0, 168, "at the 0 of 168 hours that could be checked"),
+    ("unchanged", 168, 168, ""),
+    ("not_achievable", 96, 168, ""),
+    ("incomplete", 96, 168, "")])
+def test_a_pass_says_at_which_hours_it_holds(hub, status, checked, total, words):  # noqa: F811
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": status, "hours_checked": checked, "hours_total": total, "not_checked": NO_FLOW}))
+    got = cit.get_settings(project)["recommendation"]
+    assert got.get("hours_limit", "") == words
+    assert got.get("hours_why", "") == (WHY if words else "")
+
+
+@pytest.mark.parametrize("hours", [
+    {}, {"hours_checked": 168}, {"hours_checked": True, "hours_total": True}, {"hours_checked": 0, "hours_total": 0},
+    {"hours_checked": 169, "hours_total": 168}, {"hours_checked": "168", "hours_total": "168"}])
+def test_a_pass_without_a_readable_count_never_reads_as_every_hour(hours):
+    assert "was not recorded" in cit.hours_limit({"status": "unchanged", **hours})
+
+
+@pytest.mark.parametrize("reasons", [None, [], "x", [{}], [{"why": "w", "hours": 2, "first": []}]])
+def test_a_missing_or_odd_reason_is_said_to_be_missing(reasons):
+    words = cit.hours_why({"status": "recommended", "hours_checked": 1, "hours_total": 3, "not_checked": reasons})
+    assert words == "Why the other hours were not checked is not recorded."
+
+
+def test_many_reasons_are_counted_not_listed():
+    reasons = [{"why": f"w{i}", "hours": 2, "first": [2030, i]} for i in range(5)]
+    words = cit.hours_why({"status": "unchanged", "hours_checked": 1, "hours_total": 11, "not_checked": reasons})
+    assert "w2" in words and "w3" not in words and words.endswith(" 4 hours were not checked for other reasons.")
+
+
+def test_a_reason_that_is_an_event_not_judged_reads_as_a_sentence():
+    from services.campus_island_verdict import not_checked_words
+
+    why = "E2 not checked: the frequency is not steady after 600 s"
+    assert not_checked_words([{"why": why, "hours": 1, "first": [2030, 4]}]) == (
+        "1 hour was not checked because load step (E2) could not be judged (the frequency is not steady after 600 s), "
+        "at hour 4 of 2030.")
+
+
+@pytest.mark.parametrize("why", ["the energy stored in BESS1 is not known",
+                                 "E2 not checked: battery BESS1: its stored energy is not known"])
+def test_an_unknown_stored_energy_says_where_it_comes_from(why):
+    from services.campus_island_verdict import not_checked_words
+
+    words = not_checked_words([{"why": why, "hours": 1, "first": [2030, 4]}])
+    assert words.endswith("The stored energy comes from the solved hub: check that the battery is part of the hub, "
+                          "then solve the hub and run the campus study again.")
+    assert "Fix the island load flow" not in words
+
+
+def test_a_next_step_is_named_for_a_reason_that_is_only_counted_too():
+    reasons = [{"why": f"w{i}", "hours": 9 - i, "first": [2030, i]} for i in range(3)] + [{**NO_FLOW[0], "hours": 1}]
+    words = cit.hours_why({"status": "unchanged", "hours_checked": 1, "hours_total": 26, "not_checked": reasons})
+    assert "overload" not in words and words.count("Fix the island load flow first") == 1
+
+
+def test_the_next_step_knows_gridspines_words():
+    from gridspine.static import frequency as F
+    from services.campus_island_verdict import NEXT_STEPS
+
+    assert NEXT_STEPS[0][0].fullmatch(F.NOT_VIABLE_CLOSED)
+
+
+def test_a_search_with_nothing_to_check_says_why():
+    assert cit.hours_why({"status": cit.NOTHING_CHECKED, "not_checked": NO_FLOW}) == WHY
+    assert cit.hours_why({"status": cit.NOTHING_CHECKED}) == ""
+
+
+def test_the_apply_card_and_the_workbook_say_which_hours_were_not_checked(hub, monkeypatch):  # noqa: F811
+    from services.results_workbook import views_grid
+
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": "recommended", "hours_checked": 96, "hours_total": 168, "not_checked": NO_FLOW}))
+    said = "at the 96 of 168 hours that could be checked."
+    monkeypatch.setattr(cit, "_plan_apply", lambda p: {      # the changes themselves are tested with the apply
+        "rec": cit.get_settings(p)["recommendation"], "rec_path": _run_dir(p) / ce.cs.GFM_SETTINGS_JSON, "changes": []})
+    notes = [r["note"] for r in cit.card_rows(project) if r["role"] == "note"]
+    assert f"These settings pass {said} {WHY}" in notes
+
+    class Run:
+        name = "R"
+
+    view = views_grid._grid_forming(Run, project)
+    assert f"R: these settings pass {said}" in view.notes and f"R: {WHY}" in view.notes
+
+
+def test_the_report_and_the_refusal_say_where_a_pass_holds(hub):  # noqa: F811
+    from services.reports import chapters
+
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": "unchanged", "hours_checked": 96, "hours_total": 168}))
+    said = "pass with margin at the 96 of 168 hours that could be checked"
+    payload = chapters.island_payload({"gfm": cit.get_settings(project)})
+    assert any("pass with margin in every event this search covers at the 96 of 168 hours that could be checked" in line
+               for line in chapters.island_disclosures(payload))
+    with pytest.raises(HTTPException) as refused:
+        cit.apply_settings(project)
+    assert said in refused.value.detail
+
+
+LEFT_OUT = [{"event": "E4", "hours": 3, "of": 24, "first": [2030, 0], "why": "transition nadir 49.17 Hz against 49.9 Hz"},
+            {"event": "island", "hours": 1, "of": 24, "first": [2030, 9], "why": "the running units cannot form the island"}]
+
+
+@pytest.mark.parametrize("stored", ["nothing_checked", "unchanged"])
+def test_a_search_that_checked_nothing_is_no_pass_anywhere(hub, stored):  # noqa: F811
+    """E8-20; "unchanged" without a case is how a run from before reads."""
+    from services.reports import chapters
+
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": stored, "achievable": True if stored == "unchanged" else None, "cases": [], "settings": {}, "simulations": 0, "hours_checked": 0, "hours_total": 168,
+         "failing_left_out": LEFT_OUT}))
+    state = cit.get_settings(project)
+    rec = state["recommendation"]
+    assert rec["status"] == "nothing_checked" and rec["achievable"] is None and "hours_limit" not in rec
+    assert rec["left_out"] == (
+        "The start from a dead bus (E4) fails in 3 of 24 hours, first at hour 0 of 2030 (transition nadir 49.17 Hz "
+        "against 49.9 Hz). The running units cannot form an island in 1 of 24 hours, first at hour 9 of 2030. "
+        "This search does not cover them. Change the site's units or the campus file, then run the campus study again.")
+    (line,) = [x for x in chapters.island_disclosures(chapters.island_payload({"gfm": state})) if "nothing was checked" in x]
+    assert rec["left_out"] in line and "pass" not in line
+    with pytest.raises(HTTPException) as refused:
+        cit.apply_settings(project)
+    assert refused.value.status_code == 422 and refused.value.detail.startswith("nothing was checked")
+
+
+def test_a_pass_names_the_failing_events_it_does_not_cover(hub):  # noqa: F811
+    _db, _user, project = hub
+    _frequency_checked(project)
+    path = _run_dir(project) / ce.cs.GFM_SETTINGS_JSON
+    path.write_text(json.dumps({**REC, "failing_left_out": LEFT_OUT[:1]}))
+    said = cit.get_settings(project)["recommendation"]["left_out"]
+    assert "(E4) fails in 3 of 24 hours" in said and "This search does not cover it. Change" in said
+    path.write_text(json.dumps({**REC, "failing_left_out": []}))
+    assert "left_out" not in cit.get_settings(project)["recommendation"]
+
+
+@pytest.mark.parametrize("status", ["recommended", "unchanged", "not_achievable", "incomplete"])
+def test_an_older_result_says_that_it_does_not_know_what_fails_outside_it(hub, status):  # noqa: F811
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {k: v for k, v in REC.items() if k != "failing_left_out"} | {"status": status}))
+    assert cit.get_settings(project)["recommendation"]["left_out"] == cit.LEFT_OUT_UNKNOWN
+
+
+def test_an_event_outside_the_search_that_is_not_judged_does_not_read_as_a_failure():
+    row = {**LEFT_OUT[0], "why": "no result yet", "judged": False}
+    assert cit.left_out({"failing_left_out": [row]}).startswith(
+        "The start from a dead bus (E4) is not judged in 3 of 24 hours, first at hour 0 of 2030 (no result yet).")

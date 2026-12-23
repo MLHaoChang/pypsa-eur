@@ -123,6 +123,9 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
+    from gridspine.static.every_hour import HOURS_RULE, judged_every_hour
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
+    from gridspine.static.frequency import out_of_date as frequency_out_of_date
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -132,6 +135,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    RUNNING_RULE = EVENT_RULE = HOURS_RULE = frequency_out_of_date = judged_every_hour = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1154,6 +1158,12 @@ def _ibr_q_curve_not_computed(run: Path) -> bool:
     return "q_capability_unit" in code
 
 
+def _reactive(run: Path) -> list[dict] | None:
+    table = pd.read_csv(run / cs.REACTIVE_CSV)
+    study = cs.study_hours(run)[["period", "hour"]]
+    return _records(table.merge(study, on=["period", "hour"]))
+
+
 def _results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1167,7 +1177,10 @@ def _results(run: Path):
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
         "short_circuit": _read_csv(run / cs.SHORT_CIRCUIT_CSV),
         "compliance": _read_csv(run / cs.COMPLIANCE_CSV),
-        "reactive": _read_csv(run / cs.REACTIVE_CSV),
+        # The hours the sizing judged and what its tables leave out (E9-01), and its reactive table at the hours
+        # studied further; the file holds every hour.
+        "hours": json.loads((run / cs.HOURS_JSON).read_text()) if (run / cs.HOURS_JSON).is_file() else None,
+        "reactive": _reactive(run),
         # DC 15: each IBR unit against the grid code's per-unit reactive capability curve; None when the grid
         # code has no curve or the campus no IBR unit, and for a run from before the table was kept.
         "ibr_q_curve": _read_csv(run / cs.IBR_Q_CURVE_CSV),
@@ -1425,6 +1438,16 @@ def _grid_code_changed(project, d: Path) -> bool:
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
+def _judged_chosen_hours_only(d: Path) -> bool:
+    """The study's run is from before the sizing judged every hour (E9-01)."""
+    from gridspine.static.every_hour import out_of_date
+
+    run = d / "run"
+    if not (run / cs.COMPLIANCE_CSV).is_file():
+        return False
+    return not (run / cs.HOURS_JSON).is_file() or out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1435,7 +1458,9 @@ def _stale(project, d: Path) -> bool:
         nc = solved_network(project) or nc      # the run the campus reads now (DC coherence 04)
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
-    m = json.loads(manifest.read_text())
+    m = json.loads(manifest.read_text())        # first: a damaged record is unreadable, not out of date
+    if _judged_chosen_hours_only(d):
+        return True
     text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
     return pin_stale(f"campus_study:{d}", [
         Pin("campus", m.get("campus_sha256"), lambda: hashlib.sha256(text.encode()).hexdigest()),
@@ -1445,7 +1470,27 @@ def _stale(project, d: Path) -> bool:
         *_contingency_pins(project, d),
         *_planning_pins(d),
         _layout_pin(project, d),
+        *_island_rule_pins(d / "run"),
     ])
+
+
+def _island_rule_pins(run: Path) -> list[Pin]:
+    """The rules the island checks were made under, against those applied now:
+    which gensets count, and for the frequency check how an event is judged
+    and that every hour is. A pin for each summary the run wrote, stale when
+    it was made under another rule, or names none, or cannot be read."""
+    pins = []
+    for name, rules in ((cs.FREQ_SUMMARY_JSON,
+                         {"running_rule": RUNNING_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}),
+                        (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE})):
+        if (run / name).is_file():
+            try:
+                summary = json.loads((run / name).read_text())
+                stored = str({key: summary.get(key) for key in rules})
+            except (OSError, ValueError, AttributeError):
+                stored = None
+            pins.append(Pin(name, stored, lambda now=str(rules): now))
+    return pins
 
 
 def _layout_record(path: Path) -> str:
@@ -1579,6 +1624,7 @@ def get_state(project) -> dict:
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
         "results": results,
         "stale": stale,
+        "chosen_hours_only": bool(results) and _judged_chosen_hours_only(d),
         # SCORECARD-STALE-1: the run's grid-code profile was published again with other content since.
         "grid_code_changed": bool(results) and _grid_code_changed(project, d),
         "hub_cost": cost,
@@ -1604,8 +1650,8 @@ INVESTMENT_NOTES = (
     "compensation cannot shrink is reported unresolved with the reason (range exhausted, or no on-load tap data); "
     "the PCC voltage is the grid's set-point and never a campus measure: it is reported at once, with nothing "
     "bought for it. taps lists every position used.",
-    "A steady-state study at the critical hours, with an asset bought from the first period that needs it; "
-    "unresolved needs are priced but not summed.",
+    "A steady-state study at the critical hours and the worst hours of the sizing, with an asset bought from the "
+    "first period that needs it; unresolved needs are priced but not summed.",
     "An asset whose life ends inside the study horizon (the project's investment-period weightings, in "
     "scope.horizon; a single-period study spans one year) is bought again like for like: renew rows, one per "
     "purchase, linked by lineage and replaces. An existing asset is renewed from its commissioning year, or "
@@ -2478,6 +2524,10 @@ def _switch_control(where: str, unit: dict, change: dict, project_preset: str | 
     return change
 
 
+#: The requirements that have a rule of their own when they are not set (E3-10), so a PATCH can clear them.
+CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s")
+
+
 def merge_island_patch(config: dict, patch: dict) -> None:
     """Apply a partial island change to ``config`` in place, with
     ``patch_island``'s merge rules and refusals (the edit card previews the
@@ -2500,6 +2550,8 @@ def merge_island_patch(config: dict, patch: dict) -> None:
                     value = _switch_control(where, unit, value, config.get("preset"))
                 for f, v in value.items():
                     unit[f] = _merge_value(f"{where}.{f}", unit.get(f), v)
+            elif value is None and name in CLEARABLE_REQUIREMENTS:
+                current.pop(name, None)
             else:
                 current[name] = _merge_value(where, current.get(name), value)
 
@@ -2515,7 +2567,7 @@ def patch_island(project, patch: dict, base: str | None = None) -> dict:
     Merge rules: only ``units`` and ``requirements``; ``units[name]`` merges
     one level deep and an unknown unit is refused, not created;
     ``requirements`` merges one level deep; lists are replaced whole; None is
-    refused."""
+    refused, except that it clears a ``CLEARABLE_REQUIREMENTS``."""
     require_capacity_expansion(project)
     sidecar, _ = _island_paths(project)
     with _lock(sidecar):
@@ -2583,13 +2635,14 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
     tables are removed, so nothing stale is read as this run's."""
     from services.adequacy.island_config import (
         ISLAND_HOURLY_CSV,
+        ISLAND_RESERVE_JSON,
         ISLAND_UNIT_HOURLY_CSV,
         SIDECAR_NAME,
         load_island_config,
     )
-    from services.solver.island import IslandRefusal, campus_f_hz, island_hourly
+    from services.solver.island import RESERVE_META, IslandRefusal, campus_f_hz, island_hourly
 
-    paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV)
+    paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV, run_dir / ISLAND_RESERVE_JSON)
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     if island is None:
         for path in paths:
@@ -2598,23 +2651,31 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
     ids = cs.units_by_pypsa_name((spec.get("campus") or {}).get("units", {}))
     try:
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
-        tables = island_hourly(cs.load_solved_network(nc), island, unit_ids=ids)
+        n = cs.load_solved_network(nc)
+        tables = island_hourly(n, island, unit_ids=ids)
     except IslandRefusal as exc:
         raise ContractError(str(exc)) from exc
     for path, df in zip(paths, tables):
         path.write_text(df.to_csv(index=False))
+    held = n.meta.get(RESERVE_META)
+    if held is None:
+        paths[2].unlink(missing_ok=True)
+    else:
+        paths[2].write_text(json.dumps(held))
 
 
 def _island_hours_files() -> tuple:
     """The island-hours drivers' files in a run directory (I4–I7), and the
     GFM settings recommended from them (GFM-b), so a rerun reads none stale."""
     return (*cs.ISLAND_STATIC_CSV.values(), cs.ISLAND_STATIC_SUMMARY_JSON,
-            cs.FREQ_E1_HOURLY_CSV, cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
-            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
+            "campus_freq_e1_hourly.csv",         # an earlier version's table
+            cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
+            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_WHOLE_GENSET_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
+            cs.FREQ_CUTS_SUMMARY_JSON,
             cs.WORKERS_JSON, cs.GFM_SETTINGS_JSON)
 
 
-def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
+def _run_island_hours(run_dir: Path, should_stop=None, progress=None) -> bool:
     """The island-hours checks of a ranked run (campus island plan I9b;
     owner, 2026-10-14: inside the Run, whenever the campus has island data).
     The steady state and short circuit (I4, I5, I5b) run when a unit has an
@@ -2636,15 +2697,15 @@ def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
     if island["requirements"] is None or not (run_dir / ISLAND_UNIT_HOURLY_CSV).is_file():
         return False
     with _aborted_on_stop("island_checks"):
-        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop)
+        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop, progress=progress)
     return True
 
 
-def _run_cuts(run_dir: Path, should_stop=None) -> None:
+def _run_cuts(run_dir: Path, should_stop=None, progress=None) -> None:
     """I7: the cuts what fails in the frequency check would need,
     ``should_stop`` asked between the failing events."""
     with _aborted_on_stop("cuts"):
-        cs.cuts_campus(run_dir, workers=parallel.workers(), should_stop=should_stop)
+        cs.cuts_campus(run_dir, workers=parallel.workers(), should_stop=should_stop, progress=progress)
 
 
 PSSE_STATUS_FILE = "psse_status.json"
@@ -2788,11 +2849,12 @@ def _publish_run(work: Path, published: Path, settings: dict) -> None:
     _remove_tree(backup)
 
 
-def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
+def run(project, settings: dict, *, progress=None, should_stop=None, hour_progress=None) -> dict:
     """Prepare, rank and size the campus, then buy the electrical assets from
     the library (``invest``, default on); returns ``get_state``.
 
-    ``progress(stage, done, total)`` is told before each of ``RUN_STAGES``;
+    ``progress(stage, done, total)`` is told before each of ``RUN_STAGES``, and
+    ``hour_progress(done, total)`` after each hour (the cuts: failing event) of a stage that runs so;
     ``should_stop()`` is asked there too, and a True ends the run with
     ``CampusRunAborted`` (the queue job's abort). The run is a solve-queue
     job (``enqueue_run``); this is its body, and what tests call directly.
@@ -2841,12 +2903,14 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("rank")
                 cs.rank_campus(work, k=s["k"])
                 stage("island_checks")
-                frequency = _run_island_hours(work, should_stop)
+                frequency = _run_island_hours(work, should_stop, hour_progress)
                 stage("cuts")
                 if frequency:
-                    _run_cuts(work, should_stop)
+                    _run_cuts(work, should_stop, hour_progress)
                 stage("size")
-                cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)
+                with _aborted_on_stop("size"):
+                    cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs,
+                                   workers=parallel.workers(), should_stop=should_stop, progress=hour_progress)
                 # DC review 09: switchgear and cable ratings chosen from this sizing
                 # ... from a copy of the library kept with the run, so the schedule prices on that one basis
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
@@ -2969,12 +3033,16 @@ def run_queued(job, progress, stop_event) -> None:
             _RUN_PROGRESS[str(job.id)] = {"stage": stage, "done": done, "total": total, "at": time.time()}
         progress(stage, done, total)
 
+    def hours(done, total):
+        with _RUN_PROGRESS_LOCK:
+            _RUN_PROGRESS[str(job.id)].update(hours_done=done, hours_total=total)
+
     if settings.get("action") == "gfm_settings":       # recommended GFM settings (GFM-b)
         from services import campus_island_tuning as cit
 
-        cit.run_queued(project, settings, progress=report, should_stop=stop_event.is_set)
+        cit.run_queued(project, settings, progress=report, should_stop=stop_event.is_set, hour_progress=hours)
         return
-    run(project, settings, progress=report, should_stop=stop_event.is_set)
+    run(project, settings, progress=report, should_stop=stop_event.is_set, hour_progress=hours)
 
 
 def run_job_state(project):
@@ -2990,7 +3058,8 @@ def run_job_state(project):
     job = max(jobs, key=lambda j: j.get("enqueued_at") or 0.0)
     with _RUN_PROGRESS_LOCK:
         stage = dict(_RUN_PROGRESS.get(job["id"]) or {})
-    return {**job, "stage": stage.get("stage"), "stage_done": stage.get("done"), "stage_total": stage.get("total")}
+    return {**job, "stage": stage.get("stage"), "stage_done": stage.get("done"), "stage_total": stage.get("total"),
+            "hours_done": stage.get("hours_done"), "hours_total": stage.get("hours_total")}
 
 
 # ── the joint optimisation (MILP) as a background job (plan C12) ────────────
@@ -3342,6 +3411,34 @@ def _model_assignment(bundle: Path, root: Path) -> list | None:
     return df[ASSIGNMENT_COLUMNS].to_dict("records")
 
 
+#: The lists of failing hours in the frequency check's summary.
+FREQUENCY_LISTS = ("failing_hours", "bridge_failing_hours", "planned_infeasible_hours")
+
+
+#: What does not cover the failing hours outside the critical ones, with ``{them}`` for those hours.
+FILES_LEFT_OUT = "There are no files for {them}, because files are made for the critical hours only."
+FLOW_LEFT_OUT = ("The load flow, fault levels and relay check do not cover {them}, because they look at the critical "
+                 "hours only.")
+
+
+def hours_left_out(run_dir: Path, why: str) -> str | None:
+    """How many hours fail the frequency check, which judges every hour,
+    outside the critical hours, and ``why`` this result does not cover them
+    (``FILES_LEFT_OUT``, ``FLOW_LEFT_OUT``). None when there is no such hour
+    or no such check."""
+    try:
+        summary = json.loads((run_dir / cs.FREQ_SUMMARY_JSON).read_text())
+        failing = {(int(p), int(h)) for key in FREQUENCY_LISTS for p, h in summary[key]}
+        n = len(failing - {(int(p), int(h)) for p, h in summary["island_hours"]})
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        return None
+    if not n:
+        return None
+    one = n == 1
+    return (f"{n} more hour{'' if one else 's'} fail{'s' if one else ''} the frequency check. "
+            + why.format(them="it" if one else "them"))
+
+
 def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None, extra: tuple = (),
              filter_missing: str | None = None) -> dict:
     """The listing of one kind of hand-off bundle of the latest run, under ``run/<subdir>``.
@@ -3380,6 +3477,7 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
     return {"has_run": True, "stale": _stale(project, d) or note == FILTER_EXPORT_STALE, "run_at": run_at,
             "bundles": bundles, "skipped": status.get("skipped"), "error": status.get("error"),
             **{k: status.get(k) for k in extra},
+            "hours_note": hours_left_out(run_dir, FILES_LEFT_OUT) if bundles else None,
             # What the bundles say of the filter design: the key only when there is a note.
             **({"filter_note": note} if note else {})}
 

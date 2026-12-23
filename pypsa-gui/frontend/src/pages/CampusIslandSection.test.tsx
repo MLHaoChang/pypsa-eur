@@ -55,7 +55,7 @@ const REPORT: IslandReport = {
       model: 'steady-state island load flow (pandapower)', caveat: CAVEAT,
       columns: ['period', 'hour', 'viable', 'assumed'],
       rows: [[0, 3, true, 'g.droop_pct'], [0, 5, false, null]], assumed_rows: [0] },
-    { id: 'freq_events', group: 'frequency', title: 'Frequency events at the island hours (E1–E6)',
+    { id: 'freq_events', group: 'frequency', title: 'Frequency events at every hour (E1–E6)',
       model: 'frequency screening', caveat: CAVEAT,
       columns: ['period', 'hour', 'event', 'ok'], rows: [[0, 3, 'E1', false]], assumed_rows: [] },
   ],
@@ -183,6 +183,36 @@ describe('island section: the report', () => {
     expect(within(flow).getByTestId('island-cable-r-basis').textContent).toBe(
       'Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound.')
     expect(screen.getAllByTestId('island-cable-r-basis')).toHaveLength(1)
+  })
+
+  it("shows a table's note, and only where it has one", async () => {
+    const note = 'Shown for comparison with the unit trip. It does not change the verdict.'
+    renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === 'static_flow' ? { ...t, note } : t) })
+    expect(within(await screen.findByTestId('island-table-static_flow')).getByTestId('island-table-note').textContent).toBe(note)
+    expect(screen.getAllByTestId('island-table-note')).toHaveLength(1)
+  })
+
+  it('wraps the long sentences of a summary, and names the unit-trip column', async () => {
+    const long = 'With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour.'
+    const table = { ...REPORT.tables[1], assumed_rows: [] }
+    renderReport({ ...REPORT, tables: [
+      { ...table, id: 'freq_summary', note: 'Below.', columns: ['item', 'value'], rows: [['running_rule', long]] },
+      { ...table, id: 'freq_events', columns: ['event', 'trips'], rows: [['E3', long]] }] })
+    const summary = within(await screen.findByTestId('island-table-freq_summary')).getByText(long)
+    expect(summary.className).toContain('whitespace-normal')
+    expect(summary.className).not.toContain('truncate')
+    const box = screen.getByTestId('island-table-freq_summary')
+    expect(within(box).getByTestId('island-table-scroll').nextElementSibling).toBe(within(box).getByTestId('island-table-note'))
+    const events = screen.getByTestId('island-table-freq_events')
+    expect(within(events).getByText(long).className).toContain('truncate')
+    expect(events.textContent).toContain('What trips')
+  })
+
+  it('says above the verdicts that only chosen hours were judged', async () => {
+    const id = REPORT.tables.find(t => t.group === 'static')!.id
+    renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === id ? { ...t, hours_note: 'Judged at the chosen hours only, 5 of 168.' } : t) })
+    const notes = await screen.findAllByTestId('island-hours-note')
+    expect(notes.map(n => n.textContent)).toEqual(['Judged at the chosen hours only, 5 of 168.'])
   })
 
   it('says what ran, what has not, and links to Grid connection', async () => {

@@ -2050,15 +2050,9 @@ def mg_outcome(task, revision, settings) -> dict:
     }
 
 
-#: The campus run's frequency summary lists the island hours each judge fails
+#: The campus run's frequency summary lists the hours each judge fails
 #: (gridspine `drivers.campus_study.island_frequency_campus`).
-MG_FREQUENCY_LISTS = (
-    "failing_hours",
-    "e1_failing_hours",
-    "bridge_failing_hours",
-    "planned_infeasible_hours",
-)
-#: The island hours E1 and the GFM bridge were not judged in, the tie being
+#: The hours E1 and the GFM bridge were not judged in, the tie being
 #: open (SH 40): never failing, never passing, never in a count.
 MG_FREQUENCY_TIE_OPEN = "tie_open_hours"
 MG_FREQUENCY_BASIS = (
@@ -2083,11 +2077,12 @@ def _island_newer(project_dir, path) -> bool:
 
 
 def mg_frequency(project, task, revision) -> dict:
-    """M11: the island hours the run's own campus run fails the frequency
+    """M11: the hours the run's own campus run fails the frequency
     judge in, `{"hours": [(period, hour), ...]}`, each hour once whichever
-    judges fail it, with `"tie_open_hours"`, the island hours whose solved
+    judges fail it, with `"tie_open_hours"`, the hours whose solved
     tie is open, where E1 and the bridge were not judged, and `"note"`, the
-    summary's word when that is every island hour (SH 40); else `{"state", "reason"}` for no evidence. Current as
+    summary's word when that is every hour (SH 40), with `"not_judged"`, a
+    sentence, where hours were not judged; else `{"state", "reason"}` for no evidence. Current as
     the campus contingency read is (B6): the step completed, the published
     run is the one it settled on, and the network is at its revision."""
     from services import campus_electrical_service as ce
@@ -2130,18 +2125,24 @@ def mg_frequency(project, task, revision) -> dict:
     except FileNotFoundError:
         return {
             "state": "not_judged",
-            "reason": "the campus run has no frequency judgement (no island hours were studied)",
+            "reason": "the campus run has no frequency judgement (no hours were studied)",
         }
     except (OSError, ValueError):
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
+    if isinstance(summary, dict) and ce.frequency_out_of_date(summary):
+        return {
+            "state": "old_rule",
+            "reason": "an app update changed how the island is checked after this run. "
+            "Run the campus study again",
+        }
     try:
         hours = sorted(
-            {(int(p), int(h)) for key in MG_FREQUENCY_LISTS for p, h in summary[key]}
+            {(int(p), int(h)) for key in ce.FREQUENCY_LISTS for p, h in summary[key]}
         )
-        # SH 40: island hours whose solved tie is open, where E1 and the
+        # SH 40: hours whose solved tie is open, where E1 and the
         # bridge were not judged; a summary written before them has none.
         tie_open = sorted(
             {(int(p), int(h)) for p, h in summary.get(MG_FREQUENCY_TIE_OPEN, [])}
@@ -2149,9 +2150,33 @@ def mg_frequency(project, task, revision) -> dict:
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
-    except (KeyError, TypeError, ValueError, AttributeError):
+        judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
+        short = [str(s["text"]) for s in summary["reserve_short"]]
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
-    return {"hours": hours, "tie_open_hours": tie_open, "note": note}
+    if ce.judged_every_hour(summary):
+        left = {}
+    else:  # said beside the failing hours too, else those would hide it
+        n = total - judged
+        left = {
+            "not_judged": f"{n} of {total} hours {'was' if n == 1 else 'were'} not judged. "
+            f"The campus report names {'it' if n == 1 else 'them'}"
+            if 0 < n <= total
+            else "How many hours were judged cannot be read"
+        }
+    if left and not hours:  # what was judged passes, which is not a pass
+        return {
+            "state": "not_judged",
+            "reason": f"the campus run judged the frequency in {judged} of {total} hours. {left['not_judged']}"
+            if 0 < n <= total
+            else left["not_judged"],
+        }
+    if short:  # the check counted losses, or a time, the plan never held
+        said = f"The plan reserves too little: {'; '.join(short)}"
+        if not hours:
+            return {"state": "not_judged", "reason": said}
+        left["not_judged"] = ". ".join(filter(None, [left.get("not_judged"), said]))
+    return {"hours": hours, "tie_open_hours": tie_open, "note": note, **left}

@@ -228,13 +228,19 @@ describe('chapterTiles', () => {
         .not.toMatch(/island rows/)
       expect(ctl({ state: 'ready', reason: '', recommendation: na })!.text).not.toMatch(/island rows/)
     })
-    it('nothing to tune (no case evaluated) is not applicable, with the reason', () => {
-      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
-        cases: [], simulations: 0 }) })).toMatchObject(
-        { state: 'not_applicable', text: expect.stringMatching(/nothing to tune/) })
+    it('nothing checked is not applicable, with the reason and the events that fail', () => {
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'nothing_checked', changed: false, settings: {},
+        cases: [], simulations: 0, left_out: 'E4 fails.' }) })).toMatchObject({ state: 'not_applicable',
+        text: 'Grid-forming settings: nothing was checked: this run has no event these settings can change. E4 fails.' })
       // an unchanged result that evaluated cases is still a pass with margin
       expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
         simulations: 12 }) })).toMatchObject({ state: 'ready', text: expect.stringMatching(/pass with margin/) })
+      const part = 'at the 96 of 168 hours that could be checked'
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ hours_limit: part, hours_why: '72 hours were not checked.',
+        left_out: 'E6 fails.' }) })!.text).toMatch(/could be checked\. 72 hours were not checked\. E6 fails\.$/)
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
+        simulations: 12, hours_limit: part }) })!.text).toContain(`pass with margin ${part}`)
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ hours_limit: part }) })!.text).toContain(`they pass ${part}`)
     })
     it('not run, recommended, not achievable, stale', () => {
       expect(ctl({ state: 'not_run', reason: '', recommendation: null })).toMatchObject(
@@ -272,7 +278,7 @@ describe('chapterTiles: the campus run in progress', () => {
   it('running: the stage, the step and the elapsed time', () => {
     const t = grid(job({ started_at: Date.now() / 1000 - 125 }))
     expect(t.state).toBe('running')
-    expect(t.reason).toMatch(/island checks.*frequency sweep at the island hours/)
+    expect(t.reason).toMatch(/island checks.*frequency check at every hour/)
     expect(t.reason).toMatch(/step 3 of 5/)
     expect(t.reason).toMatch(/2:0\d\./)
   })

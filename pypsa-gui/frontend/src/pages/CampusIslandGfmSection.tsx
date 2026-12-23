@@ -24,18 +24,27 @@ import { Btn, Tag } from '../components/PageKit'
 import { EditCardTable, EditReceiptLine, type EditCard, type EditReceipt } from '../components/EditCard'
 import { useUIStore } from '../store/uiStore'
 import ResultState, { StatePill } from '../components/ResultState'
-import { GFM_NOTHING_TO_TUNE, ISLAND_ROWS_OFF_NOTE, nothingToTune } from './hubDesign/chapters'
+import { GFM_NOTHING_CHECKED, ISLAND_ROWS_OFF_NOTE } from './hubDesign/chapters'
 import { CONTROL_STRATEGY_KEY } from './controlStrategyWords'
 
 export const GFM_KEY = (name: string) => ['campusElectrical', 'gfmSettings', name] as const
 const STATE_KEY = (name: string) => ['campusElectrical', 'state', name] as const   // CAMPUS_KEY (the panel imports this file)
 
 const STATUS_TEXT: Record<GfmStatus, string> = {
-  recommended: 'Settings within the bounds make every case pass with margin.',
+  recommended: 'Settings within the bounds make every event this search covers pass with margin.',
   unchanged: 'The current settings already pass with margin: nothing to change.',
   not_achievable: 'No setting within the bounds passes: capacity is needed (see below), settings alone do not fix it.',
   incomplete: 'The search stopped at its simulation cap before it could decide: recommend again.',
+  nothing_checked: GFM_NOTHING_CHECKED,
 }
+/** A pass that does not cover every hour, or beside a failure, says what it covers. */
+const LIMITED_TEXT: Partial<Record<GfmStatus, string>> = {
+  recommended: 'Settings within the bounds make every event this search covers pass with margin',
+  unchanged: 'The current settings pass with margin in every event this search covers',
+}
+const statusText = ({ status, hours_limit, left_out }: GfmRecommendation) =>
+  (hours_limit || left_out) && LIMITED_TEXT[status]
+    ? `${LIMITED_TEXT[status]}${hours_limit ? ` ${hours_limit}` : ''}.` : STATUS_TEXT[status]
 const FIELDS: [keyof GfmUnitSettings, string][] = [
   ['droop_pct', 'droop %'], ['tau_f_s', 'τ_f s'], ['H_v_s', 'H_v s'], ['i_max_pu', 'i_max pu'],
   ['H_equivalent_s', 'H equivalent s'],
@@ -158,19 +167,21 @@ function RecommendationView({ rec, islandRowsOff }: { rec: GfmRecommendation; is
   return (
     <div className="mt-2" data-testid="gfm-recommendation">
       <p className="text-[11.5px] text-muted italic" data-testid="gfm-label">{rec.label}</p>
-      {nothingToTune(rec) ? (
+      {rec.status === 'nothing_checked' ? (
         <p className="text-[12px] mt-1 flex flex-wrap items-center gap-2" data-testid="gfm-status">
-          <StatePill state="not_applicable" /> {GFM_NOTHING_TO_TUNE}
+          <StatePill state="not_applicable" /> {GFM_NOTHING_CHECKED}
         </p>
       ) : (
       <p className="text-[12px] mt-1" data-testid="gfm-status">
-        <Tag tone={rec.status === 'not_achievable' ? 'err' : rec.status === 'incomplete' ? 'warn' : 'ok'}>
+        <Tag tone={rec.status === 'not_achievable' ? 'err' : rec.status === 'incomplete' || rec.hours_limit || rec.left_out ? 'warn' : 'ok'}>
           {rec.status.replace('_', ' ')}
         </Tag>{' '}
-        {STATUS_TEXT[rec.status]} ({rec.simulations} of at most {rec.max_simulations} simulations,
+        {statusText(rec)} ({rec.simulations} of at most {rec.max_simulations} simulations,
         margin {num(100 * rec.margin)} %)
       </p>
       )}
+      {rec.hours_why && <p className="text-[12px] mt-1 text-warn" data-testid="gfm-hours-why">{rec.hours_why}</p>}
+      {rec.left_out && <p className="text-[12px] mt-1 text-warn" data-testid="gfm-left-out">{rec.left_out}</p>}
       {rec.status === 'not_achievable' && islandRowsOff && (
         <p className="text-[12px] mt-1 text-warn" data-testid="gfm-island-rows-off">{ISLAND_ROWS_OFF_NOTE}</p>
       )}

@@ -132,21 +132,22 @@ def test_every_island_action_refuses_a_project_of_another_kind(study, action):
 
 def test_the_study_runs_on_the_saved_project_and_is_stored(project):
     """The I2c hand case: ups_bridged costs nothing over the baseline;
-    seamless needs 10 MW of BESS headroom at 100/MW."""
+    seamless needs 10 MW of BESS headroom at 100/MW, and 0.1 MW for the
+    island's losses (1 % of the load, not stated)."""
     ce.save_island(project, _config())
     out = ce.run_island_study(project)
     assert out["cost_of_island_capability"]["ups_bridged"] == pytest.approx(0.0, abs=1e-4)
-    assert out["cost_of_seamless"] == pytest.approx(1000.0, abs=1e-4)
+    assert out["cost_of_seamless"] == pytest.approx(1010.0, abs=1e-4)
     assert out["variants"]["seamless"]["status"] == "ok"
     stored = ce.get_island(project)["study"]
-    assert stored["cost_of_seamless"] == pytest.approx(1000.0, abs=1e-4)
+    assert stored["cost_of_seamless"] == pytest.approx(1010.0, abs=1e-4)
     json.dumps(stored)                                         # plain JSON all the way down
 
 
 def test_the_study_can_name_scenarios_the_sidecar_does_not_ship(project):
     ce.save_island(project, _config(scenarios=("ups_bridged",)))
     out = ce.run_island_study(project, scenarios=["ups_bridged", "seamless"])
-    assert out["cost_of_seamless"] == pytest.approx(1000.0, abs=1e-4)
+    assert out["cost_of_seamless"] == pytest.approx(1010.0, abs=1e-4)
 
 
 def test_a_study_without_a_sidecar_is_422(project):

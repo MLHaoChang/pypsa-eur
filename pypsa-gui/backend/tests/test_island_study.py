@@ -134,7 +134,7 @@ def test_without_uc_the_genset_must_run_to_cut_the_step():
     assert cold.objective - warm.objective == pytest.approx(4 * 1.875 * 990.0, abs=1e-3)
     hint = _infeasible_hint(case(), _seamless(_units(gensets={"g": _committed_genset()})), uc=False)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
-    assert "at most 7.00 MW" in hint and "3.00 MW is missing" in hint
+    assert "only 7.00 MW" in hint and "charge at 3.00 MW or more" in hint
 
 
 def test_a_committed_gensets_headroom_is_scaled_by_its_availability():
@@ -154,7 +154,7 @@ def test_a_committed_gensets_headroom_is_scaled_by_its_availability():
     assert _status(n).to_numpy() == pytest.approx([2 / 3] * 4, abs=TOL)
     hint = _infeasible_hint(case(), island)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
-    assert "at most 9.20 MW" in hint and "0.80 MW is missing" in hint
+    assert "only 9.20 MW" in hint and "charge at 0.80 MW or more" in hint
 
 
 def test_linearised_uc_counts_the_committed_inertia_in_rocof():
@@ -185,7 +185,7 @@ def test_linearised_uc_counts_the_committed_mva_at_the_instant():
     assert _status(n).to_numpy() == pytest.approx([2 / 3] * 4, abs=TOL)
     hint = _infeasible_hint(case(), island, delta_p_plus=0.0)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
-    assert "at most 7.75 MW" in hint and "2.25 MW is missing" in hint
+    assert "only 7.75 MW" in hint and "charge at 2.25 MW or more" in hint
 
 
 def test_a_committed_genset_takes_its_minimum_load_from_pypsa_not_the_spinning_row():
@@ -397,10 +397,11 @@ def test_the_template_cost_of_island_capability():
 
 
 @pytest.mark.parametrize(
-    ("nominal", "seamless"), [(True, 7.128e7), (False, 7.050e7)], ids=["before REAL-RATE-1", "real rate"]
+    ("nominal", "seamless"), [(True, 7.174e7), (False, 7.095e7)], ids=["before REAL-RATE-1", "real rate"]
 )
 def test_the_template_cost_of_seamless_with_the_bess_cap_lifted(nominal, seamless):
-    """seamless runs the site on its gensets: about 7.128e7 against 3.975e7
+    """seamless runs the site on its gensets: about 7.174e7 against 3.975e7 (7.128e7
+    before the site's losses and the batteries' energy were held, E3-10)
     (6.87e7 against 3.981e7 before genset_new was pack-priced, IC S3 seeds). The batteries' yearly
     cost is all that REAL-RATE-1 changed: at 7 % the old figure stands."""
     from tests.test_energy_hub_template_staged import at_the_nominal_rate

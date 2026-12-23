@@ -113,14 +113,16 @@ class Case:
 
 #: ``Recommendation.status``: the current settings pass (``unchanged``); new
 #: ones pass (``recommended``); none within the bounds does (``not_achievable``,
-#: capacity is needed); or the simulation cap stopped the search
-#: (``incomplete``: the best settings found so far, never a capacity verdict).
-STATUSES = ("unchanged", "recommended", "not_achievable", "incomplete")
+#: capacity is needed); the simulation cap stopped the search
+#: (``incomplete``: the best settings found so far, never a capacity verdict);
+#: or there was no case, so nothing was simulated (``nothing_checked``: no
+#: verdict on the settings at all, E8-20).
+STATUSES = ("unchanged", "recommended", "not_achievable", "incomplete", "nothing_checked")
 
 
 @dataclasses.dataclass
 class Recommendation:
-    achievable: bool | None     # None when the search was incomplete
+    achievable: bool | None     # None when the search was incomplete or had no case
     changed: bool
     settings: dict              # unit -> {"model", "current": {...}, "recommended": {...}}
     cases: list                 # {"key", "ok_before", "binding_before", "ok_after", "binding_after"}
@@ -133,6 +135,7 @@ class Recommendation:
     notes: list = dataclasses.field(default_factory=list)
     label: str = LABEL
     status: str = "unchanged"
+    chosen: dict | None = None  # the common {"d", "h", "i_max_pu"} of ``settings``; None: every unit keeps its own
 
 
 class _Budget(Exception):
@@ -197,6 +200,7 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
     cases = list(cases)
     tight = shrunk(limits, margin, f0)
     sims = [0]
+    seen = {}                       # the last simulated trace
     cap = [max_sims - len(cases)]   # the after-check's len(cases) runs are reserved
     notes: list[str] = []
 
@@ -207,8 +211,11 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
             raise _Budget()
         sims[0] += 1
         dt, t_end = horizon
-        m = F.metrics(case.run(units, dt, t_end), window_ms)
-        return m, F.judge(m, lim, f0, equipment_)
+        trace = seen["trace"] = case.run(units, dt, t_end)
+        m = F.metrics(trace, window_ms)
+        # a UPS that fails, or an event that was not judged to its end, passes no setting
+        ok, binding, _ = F._judged(trace, m, lim, f0, equipment_)
+        return m, dataclasses.replace(F.judge(m, lim, f0, equipment_), ok=ok is True, binding=binding)
 
     def judged(case, units, horizon, lim):
         return measured(case, units, horizon, lim)[1]
@@ -230,7 +237,9 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
     for c in cases:
         for u in _gfms(c.units):
             settings.setdefault(u.name, {"model": u.model, "current": _settings_of(u)})
-    if gfm0 is None:
+    if not cases:
+        notes.append("nothing was checked: this run has no event these settings can change")
+    elif gfm0 is None:
         notes.append("no grid-forming converter in any case: nothing to tune")
     else:
         notes.append(MARGIN_NOTE)
@@ -265,7 +274,7 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
         before += [(False, "not run (budget)")] * (len(cases) - len(before))
 
     cap[0] = max_sims
-    after, finals = [], []
+    after, finals, no_cut = [], [], []
     for c, (ok0, b0) in zip(cases, before):
         units = c.units if rec is None else apply(c.units, rec["d"], rec["h"], bounds, rec["i_max_pu"])
         try:
@@ -274,6 +283,7 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
         except _Budget:
             ok1, b1 = False, "not run (budget)"
         after.append({"key": c.key, "ok_before": ok0, "binding_before": b0, "ok_after": ok1, "binding_after": b1})
+        no_cut.append(([], False) if ok1 or b1 == "not run (budget)" else F.no_cut_for(seen["trace"], b1))
         finals.append(units)
     if achievable is not None and any(x["binding_after"] == "not run (budget)" for x in after):
         # Unreachable while the reservation holds; never report an unverified answer.
@@ -284,8 +294,13 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
     if achievable is False:
         dt, t_end = verify
         extra = [0]
-        for c, units, x in zip(cases, finals, after):
+        for c, units, x, (rows, done) in zip(cases, finals, after, no_cut):
             if x["ok_after"]:
+                continue
+            capacity += [{"case": c.key, "kind": "inertia", "delta": math.inf, "unit": F.CUT_KINDS["inertia"],
+                          "binding": binding, "derivation": derivation, "feasible": False, "note": note}
+                         for binding, derivation, note in rows]
+            if done:
                 continue
 
             def run(us, t, c=c):
@@ -314,11 +329,13 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
             comparison = _compare(cases, rec, (d_cur, h_cur), bounds, measured, search, tight)
         except _Budget:
             notes.append(f"the GFM/GFL comparison stopped at the budget of {max_sims} simulations")
-    status = ("incomplete" if achievable is None else "not_achievable" if not achievable
+    if not cases:
+        achievable = None                        # "all pass" of nothing is no pass
+    status = ("nothing_checked" if not cases else "incomplete" if achievable is None else "not_achievable" if not achievable
               else "recommended" if changed else "unchanged")
     return Recommendation(achievable=achievable, changed=changed, settings=settings, cases=after,
                           capacity=capacity, comparison=comparison, simulations=sims[0], margin=margin,
-                          bounds=bounds, notes=notes, status=status)
+                          bounds=bounds, notes=notes, status=status, chosen=rec)
 
 
 def _search(passes, d_cur, h_cur, d_lo, d_hi, h_lo, h_hi, search, verify, bounds, allow_i_max, notes):

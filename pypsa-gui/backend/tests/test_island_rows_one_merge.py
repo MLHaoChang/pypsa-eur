@@ -272,7 +272,7 @@ def test_a_row_without_a_variable_refuses_with_the_same_text(monkeypatch):
     assert got == ref
     assert (
         got[0].startswith("grid-forming MVA in the steady island")
-        and "with nothing this solve can size" in got[0]
+        and "Nothing this solve can size adds to it" in got[0]
     )
 
 

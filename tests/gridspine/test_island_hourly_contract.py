@@ -33,6 +33,8 @@ def _unit_rows():
         "headroom_up_mw": [6.0, 5.0, 2.1, 0.0],
         "headroom_down_mw": [4.0, 5.0, 0.0, 0.0],
         "p_ups_it_mw": [NAN, NAN, NAN, NAN],
+        "energy_out_mwh": [3.8, 2.85, NAN, NAN],
+        "energy_in_mwh": [6.3, 7.4, NAN, NAN],
     })
 
 
@@ -51,7 +53,8 @@ def _hour_rows():
 
 def test_the_column_sets_are_the_plans():
     assert ISLAND_UNIT_HOURLY_COLUMNS == ("period", "hour", "unit_id", "soc_start_mwh", "online",
-                                          "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw")
+                                          "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw",
+                                          "energy_out_mwh", "energy_in_mwh")
     assert ISLAND_HOURLY_COLUMNS == ("period", "hour", "scenario", "dp_up_mw", "dp_down_mw",
                                      "inertia_mws", "k_mw_per_hz", "critical_load_mw")
     assert ISLAND_UNIT_HOURLY_CSV == "island_unit_hourly.csv"

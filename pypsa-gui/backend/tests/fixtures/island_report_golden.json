@@ -3,7 +3,7 @@
   "missing": [
     "campus run with island tables",
     "island steady state and short circuit at the island hours",
-    "island frequency check at the island hours"
+    "island frequency check"
   ],
   "tables": [
     {
@@ -209,8 +209,8 @@
         [
           "seamless",
           "ok",
-          1400.0,
-          1000.0
+          1410.0,
+          1010.0
         ]
       ],
       "title": "Cost of island capability"

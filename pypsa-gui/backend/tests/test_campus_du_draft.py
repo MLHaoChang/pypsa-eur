@@ -225,6 +225,7 @@ def test_the_island_tables_give_each_split_unit_its_share_of_the_element(
     nc = project_registry.project_dir(du_project) / "network.nc"
     ce._write_island_tables(du_project, tmp_path, spec, nc)
     table = pd.read_csv(tmp_path / ISLAND_UNIT_HOURLY_CSV)
+    assert not (tmp_path / "island_reserve.json").exists()  # this plan held none
     island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
     island["f_hz"] = 50.0
     net = ce.cs.load_solved_network(nc)
@@ -254,6 +255,29 @@ def test_the_island_tables_give_each_split_unit_its_share_of_the_element(
                 want[col].to_numpy() * share, rel=1e-6, abs=1e-9
             )
     assert np.ptp(want["soc_start_mwh"].to_numpy()) > 0
+
+
+def test_what_the_plan_held_goes_with_the_island_tables_and_leaves_with_them(
+    du_project, tmp_path
+):
+    """E3-10: from the saved network to the run; a later plan without it leaves no old file."""
+    from services.solver.island import RESERVE_META
+
+    held = {"seconds": 60.0, "needed_s": 20.0, "for": "the event settles"}
+    held |= {"loss_mw": {"None": 0.025}, "loss_assumed": True}
+    n = _solved_template()
+    n.meta[RESERVE_META] = held
+    spec = _with_island(du_project, n)
+    nc = project_registry.project_dir(du_project) / "network.nc"
+    ce._write_island_tables(du_project, tmp_path, spec, nc)
+    path = tmp_path / "island_reserve.json"
+    assert json.loads(path.read_text()) == held
+    assert ce.cs._plan_reserve(tmp_path, [2030]) == held
+    n = ce.cs.load_solved_network(nc)
+    del n.meta[RESERVE_META]
+    n.export_to_netcdf(str(nc))
+    ce._write_island_tables(du_project, tmp_path, spec, nc)
+    assert not path.exists()
 
 
 def _units_of(project, name):
