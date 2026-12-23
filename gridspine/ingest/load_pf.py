@@ -40,7 +40,7 @@ FROM_FILE, TYPED = "file", "user"
 RAW_LOAD = "p_constant_power_mw"
 #: Where ``load_mvar`` took a load's Mvar from.
 STATED, CAMPUS_FILE, DEFAULT = "project", "campus file", "assumed"
-MVAR_TABLE = ("load", "source", "pf", "pf_campus_file")
+MVAR_TABLE = ("load", "source", "pf", "pf_campus_file", "kind")
 DEMAND_COLUMNS = ["p_mw", "q_mvar", "pf", "pf_lowest", "q_leading_mvar"]
 
 
@@ -93,7 +93,8 @@ def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd
     In this order: what the project states (``stated_loads``), the campus file's typed power factor (``campus``, from
     ``campus_load_pf``), the default of the load's kind (``kinds``, by name). The last two follow the load's MW in each
     hour, as the campus study does. ``pf`` is at the peak MW, negative when leading, NaN for a load that never draws;
-    ``pf_campus_file`` is the file's number where the project's own wins over it. ``n`` is not changed.
+    ``pf_campus_file`` is the file's number where the project's own wins over it, ``kind`` the load's kind or None.
+    ``n`` is not changed.
     """
     kinds, stated, own = kinds or {}, stated_loads(n, imported), stated_demands(n, imported)
     carrier = n.loads["bus"].map(n.buses["carrier"]).fillna("").astype(str)
@@ -110,7 +111,8 @@ def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd
             pf = float(file["pf"]) if file is not None else default_load_pf(kinds.get(name))
             source = CAMPUS_FILE if file is not None and bool(file["typed"]) else DEFAULT
             series[name] = p_all[name].astype(float).clip(lower=0.0) * math.tan(math.acos(pf))
-        rows.append((name, source, pf, float(file["pf"]) if source == STATED and file is not None else math.nan))
+        rows.append((name, source, pf, float(file["pf"]) if source == STATED and file is not None else math.nan,
+                     kinds.get(name)))
     return (pd.DataFrame(series, index=n.snapshots, columns=names, dtype=float),
             pd.DataFrame(rows, columns=list(MVAR_TABLE)))
 

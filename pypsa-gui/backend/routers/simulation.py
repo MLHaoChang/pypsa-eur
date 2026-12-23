@@ -2087,6 +2087,8 @@ def run_ac_pf():
             ac_pf_total_snapshots=None,
             ac_pf_unknown_count=None,
             ac_pf_network_revision=None,
+            ac_pf_load_mvar=None,
+            ac_pf_campus_pf=None,
             thread=t,
             kind="ac_pf",   # see the `kind` note on the LP claim above
         )

@@ -1,0 +1,175 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""The reactive demand the project's own AC power flow gives its loads (LOAD-PF-2, engine check E2-14).
+
+The rule is gridspine's (``ingest.load_pf.load_mvar``), the campus study's too, so that two load flows of one project
+rest on the same loads. This module finds what the rule needs in the project's folder, puts the numbers on the network
+for the length of one flow, and tells whether the campus file's power factors changed since. Nothing is stored in the
+network."""
+
+import contextlib
+import functools
+import json
+import logging
+from pathlib import Path
+
+import pandas as pd
+import yaml
+
+try:
+    from gridspine.ingest import load_pf as gl
+except (
+    ImportError
+):  # a build without gridspine keeps PyPSA's own reading, and says so (`NO_RULE`)
+    gl = None
+
+logger = logging.getLogger(__name__)
+
+#: The result state's keys: the table with its notes, and the campus file's power factors the flow ran with.
+RESULT_KEY, CAMPUS_KEY = "ac_pf_load_mvar", "ac_pf_campus_pf"
+NO_RULE = "this build has no rule for loads without reactive power, so they count as power factor 1"
+
+
+def _folder(ctx) -> Path | None:
+    d = getattr(ctx, "storage_dir", None)
+    return Path(d) if d else None
+
+
+@functools.lru_cache(maxsize=32)
+def _read_campus(path: str, _mtime: int, _size: int) -> dict:
+    """One version of a campus file is read once: the staleness check below is polled."""
+    table = gl.campus_load_pf(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+    return {str(i): (float(r["pf"]), bool(r["typed"])) for i, r in table.iterrows()}
+
+
+def _campus(folder: Path | None) -> dict:
+    """``{load: (pf, typed)}`` from the campus file; empty without a file. A file that cannot be read raises."""
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+
+    path = folder / SUBDIR / CAMPUS_FILE if folder else None
+    if path is None or not path.is_file():
+        return {}
+    st = path.stat()
+    return _read_campus(str(path), st.st_mtime_ns, st.st_size)
+
+
+def _stamp(campus: dict | None) -> dict:
+    """What a flow records of the campus file: its power factors, or that it could not be read (None)."""
+    if campus is None:
+        return {"readable": False, "pf": {}}
+    return {
+        "readable": True,
+        "pf": {name: [round(pf, 9), typed] for name, (pf, typed) in campus.items()},
+    }
+
+
+def campus_changed(ctx, state: dict) -> list[str]:
+    """The loads whose power factor in the campus file changed since the load flow in ``state`` ran. A load that takes
+    the project's own number is not among them: the campus file does not move its result."""
+    recorded, table = state.get(CAMPUS_KEY), state.get(RESULT_KEY)
+    if gl is None or not recorded or not table:
+        return []
+    try:
+        now = _stamp(_campus(_folder(ctx)))
+    except Exception:  # noqa: BLE001 - any unreadable file is one state, compared like the others
+        now = _stamp(None)
+    if now == recorded:
+        return []
+    open_ = [r["load"] for r in table["rows"] if r["source"] != gl.STATED]
+    if now["readable"] != recorded["readable"] and not now["readable"]:
+        return open_
+    return [name for name in open_ if now["pf"].get(name) != recorded["pf"].get(name)]
+
+
+def counted_at_one(ctx, state: dict) -> list[str]:
+    """The loads a flow from before LOAD-PF-2 (no table in ``state``) took at power factor 1 for want of a number."""
+    n = getattr(ctx, "network", None)
+    if (
+        gl is None
+        or n is None
+        or state.get("ac_pf_results") is None
+        or state.get(RESULT_KEY) is not None
+    ):
+        return []
+    _, table = gl.load_mvar(n, imported=_imported(_folder(ctx)))
+    return table.loc[
+        (table["source"] != gl.STATED) & table["pf"].notna(), "load"
+    ].tolist()
+
+
+def outdated(ctx, state: dict) -> str | None:
+    """Why the load flow in ``state`` no longer holds for its loads' reactive demand, in the user's words, or None."""
+    if campus_changed(ctx, state):
+        return "a load's power factor in the campus file changed after the AC power flow: re-run it"
+    if counted_at_one(ctx, state):
+        return "the AC power flow counted loads without reactive demand at power factor 1: re-run it"
+    return None
+
+
+def _imported(folder: Path | None) -> list[str]:
+    """The loads a PowerFactory import named in ``metadata.json``: their 0 Mvar came from the file."""
+    try:
+        names = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))[
+            "import"
+        ]["names"]
+        return [str(x["name"]) for x in names if x.get("component") == "Load"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def _kinds(folder: Path | None, n) -> dict:
+    from services import site_facts
+    from services.template_marker import read_marker
+
+    try:
+        return site_facts.kinds_by_name(read_marker(folder), n) if folder else {}
+    except Exception:  # noqa: BLE001 - a kind that cannot be read is no kind: the common default, tagged assumed
+        logger.warning("load kinds not read for the load flow", exc_info=True)
+        return {}
+
+
+@contextlib.contextmanager
+def applied(n, ctx, phase):
+    """``n`` with every AC load's Mvar on it, for one flow under the caller's lock; ``n`` as it was afterwards. Yields
+    the two result keys."""
+    if gl is None:
+        phase(f"Stage 2: {NO_RULE}.")
+        yield {
+            RESULT_KEY: {"rows": [], "error": NO_RULE, "campus_file": False},
+            CAMPUS_KEY: None,
+        }
+        return
+    folder, error = _folder(ctx), None
+    try:
+        campus = _campus(folder)
+    except Exception as exc:  # noqa: BLE001 - said beside the result, never silently the default
+        logger.warning("campus file not read for the load flow", exc_info=True)
+        campus, error = (
+            None,
+            f"the campus file could not be read ({type(exc).__name__})",
+        )
+        phase(
+            f"Stage 2: {error[0].upper()}{error[1:]}; its power factors are not used."
+        )
+    typed = pd.DataFrame.from_dict(
+        campus or {}, orient="index", columns=["pf", "typed"]
+    )
+    q, table = gl.load_mvar(n, _kinds(folder, n), typed, _imported(folder))
+    assumed = int((table["source"] == gl.DEFAULT).sum())
+    if assumed:
+        phase(
+            f"Stage 2: {assumed} of {len(table)} loads have no reactive power in the project; their power factor is assumed."
+        )
+    before = n.loads_t["q_set"]
+    try:
+        n.loads_t["q_set"] = pd.concat(
+            [before.drop(columns=q.columns, errors="ignore"), q], axis=1
+        )
+        rows = json.loads(table.to_json(orient="records"))
+        yield {
+            RESULT_KEY: {"rows": rows, "error": error, "campus_file": bool(campus)},
+            CAMPUS_KEY: _stamp(campus),
+        }
+    finally:
+        n.loads_t["q_set"] = before

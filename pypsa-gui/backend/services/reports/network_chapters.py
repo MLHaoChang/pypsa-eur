@@ -147,10 +147,12 @@ def _read_sources(ctx, n, project_root: Any) -> dict | None:
 def _flow_token(ctx) -> dict:
     """The load flow chapter reads the AC power flow when one ran on the
     current edit counter (GK B B1), else the LP."""
+    from services import load_reactive
+
     state = ctx.solver_state or {}
     if state.get("ac_pf_results") is not None and state.get(
         "ac_pf_network_revision"
-    ) == int(getattr(ctx, "network_revision", 0) or 0):
+    ) == int(getattr(ctx, "network_revision", 0) or 0) and load_reactive.outdated(ctx, state) is None:
         return {"solver_kind": "ac_pf"}
     return {}
 

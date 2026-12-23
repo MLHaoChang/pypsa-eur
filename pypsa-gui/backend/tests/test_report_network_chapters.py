@@ -500,6 +500,10 @@ def test_an_unreadable_reader_leaves_its_chapter_not_established_with_a_hint(
     )
 
 
+# What every load flow records (LOAD-PF-2: the power factor of its loads).
+_FLOW = {"ac_pf_results": {}, "ac_pf_load_mvar": {"rows": [], "error": None}}
+
+
 @pytest.mark.parametrize(
     "state, revision, flow_answers, tokens",
     [
@@ -508,24 +512,24 @@ def test_an_unreadable_reader_leaves_its_chapter_not_established_with_a_hint(
         (None, 3, True, [{}]),
         ({"ac_pf_network_revision": 3}, 3, True, [{}]),  # no flow record
         (
-            {"ac_pf_results": {}, "ac_pf_network_revision": 3},
+            {**_FLOW, "ac_pf_network_revision": 3},
             3,
             True,
             [{"solver_kind": "ac_pf"}],
         ),
         (
-            {"ac_pf_results": {}, "ac_pf_network_revision": 0},
+            {**_FLOW, "ac_pf_network_revision": 0},
             None,
             True,
             [{"solver_kind": "ac_pf"}],
         ),
         # A flow with no recorded edit counter is not current, even at counter 0 (GK B 65).
-        ({"ac_pf_results": {}, "ac_pf_network_revision": None}, 0, True, [{}]),
-        ({"ac_pf_results": {}, "ac_pf_network_revision": None}, None, True, [{}]),
+        ({**_FLOW, "ac_pf_network_revision": None}, 0, True, [{}]),
+        ({**_FLOW, "ac_pf_network_revision": None}, None, True, [{}]),
         # A flow on another edit counter, or one whose read does not answer: the LP's proxy.
-        ({"ac_pf_results": {}, "ac_pf_network_revision": 2}, 3, True, [{}]),
+        ({**_FLOW, "ac_pf_network_revision": 2}, 3, True, [{}]),
         (
-            {"ac_pf_results": {}, "ac_pf_network_revision": 3},
+            {**_FLOW, "ac_pf_network_revision": 3},
             3,
             False,
             [{"solver_kind": "ac_pf"}, {}],

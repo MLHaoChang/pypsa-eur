@@ -122,6 +122,7 @@ def _plain_only(n, ctx):
 
 def _loadflow(n, ctx, *, captured=None):
     ctx.solver_state["ac_pf_results"] = {}
+    ctx.solver_state["ac_pf_load_mvar"] = {"rows": [], "error": None}  # what every flow records (LOAD-PF-2)
     ctx.solver_state["ac_pf_network_revision"] = (
         ctx.network_revision if captured is None else captured
     )

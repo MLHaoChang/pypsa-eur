@@ -1,0 +1,198 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""The project's own AC power flow gives a load without a stated reactive demand the default of its kind (LOAD-PF-2)."""
+
+import json
+import math
+import queue
+from types import SimpleNamespace
+
+import pandas as pd
+import pypsa
+import pytest
+import yaml
+
+from services import ac_pf_service, campus_electrical_service as ces, load_reactive
+from services.pypsa_service import PyPSAService
+from services.solver_service import SolverConfig
+
+
+def _net(**load):
+    """Two 110 kV buses, one line, one load: the example of engine check E2-14."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.add("Carrier", "AC")
+    n.add("Bus", ["a", "b"], v_nom=110.0, carrier="AC")
+    n.add("Generator", "g", bus="a", p_nom=200.0, marginal_cost=1.0)
+    n.add("Line", "l", bus0="a", bus1="b", r=6.0, x=40.0, s_nom=200.0)
+    n.add("Load", "mill", bus="b", p_set=[60.0, 30.0], **load)
+    n.optimize(solver_name="highs", log_to_console=False)
+    return n
+
+
+@pytest.fixture
+def ctx(tmp_path, monkeypatch):
+    c = SimpleNamespace(storage_dir=tmp_path, network_revision=1)
+    monkeypatch.setattr(
+        PyPSAService, "_transient_target", classmethod(lambda cls, **k: c)
+    )
+    return c
+
+
+def _campus(ctx, pf, source):
+    d = ctx.storage_dir / ces.SUBDIR
+    d.mkdir(exist_ok=True)
+    unit = {
+        "kind": "load",
+        "pypsa_name": "mill",
+        "p_mw": {"value": 60.0, "source": "project"},
+        "pf": {"value": pf, "source": source},
+    }
+    (d / ces.CAMPUS_FILE).write_text(
+        yaml.safe_dump({"campus": {"units": {"MILL": unit}}})
+    )
+
+
+def _flow(n):
+    log = queue.SimpleQueue()
+    out = ac_pf_service.run_ac_pf_stage(n, SolverConfig(), log)
+    said = []
+    while not log.empty():
+        said.append(log.get())
+    return out, "\n".join(said)
+
+
+def _q(out):
+    return out["ac_pf_results"]["loads_t.q"]["mill"].abs().tolist()
+
+
+def _tan(pf):
+    return math.tan(math.acos(pf))
+
+
+def test_a_load_without_mvar_gets_the_default_and_the_network_keeps_none(ctx):
+    n = _net()
+    before = n.loads.copy(), n.loads_t["q_set"].copy()
+    out, said = _flow(n)
+    assert _q(out) == pytest.approx([60 * _tan(0.95), 30 * _tan(0.95)])
+    volts = out["ac_pf_results"]["buses_t.v_mag_pu"]["b"].iloc[0]
+    assert volts == pytest.approx(0.867, abs=0.002)  # the check's own table, not 0.946
+    assert out["ac_pf_load_mvar"] == {
+        "rows": [
+            {
+                "load": "mill",
+                "source": "assumed",
+                "pf": 0.95,
+                "pf_campus_file": None,
+                "kind": None,
+            }
+        ],
+        "error": None,
+        "campus_file": False,
+    }
+    assert (
+        "1 of 1 loads have no reactive power in the project; their power factor is assumed"
+        in said
+    )
+    pd.testing.assert_frame_equal(n.loads, before[0])
+    pd.testing.assert_frame_equal(n.loads_t["q_set"], before[1])
+
+
+def test_the_projects_number_wins_over_the_campus_file_and_both_are_kept(ctx):
+    _campus(ctx, 0.9, "user")
+    out, said = _flow(_net(q_set=20.0))
+    assert _q(out) == pytest.approx([20.0, 20.0])
+    (row,) = out["ac_pf_load_mvar"]["rows"]
+    assert row["source"] == "project" and row["pf_campus_file"] == 0.9
+    assert "assumed" not in said
+
+
+@pytest.mark.parametrize(
+    ("source", "pf", "want"),
+    [
+        ("user", 0.9, "campus file"),
+        ("project", 0.95, "assumed"),
+        ("assumed", 0.95, "assumed"),
+    ],
+)
+def test_only_a_typed_power_factor_of_the_campus_file_is_used(ctx, source, pf, want):
+    _campus(ctx, 0.9, source)
+    out, _ = _flow(_net())
+    assert out["ac_pf_load_mvar"]["rows"][0]["source"] == want
+    assert _q(out)[0] == pytest.approx(60 * _tan(pf))
+
+
+def test_an_unreadable_campus_file_is_said(ctx):
+    _campus(ctx, 0.9, "user")
+    (ctx.storage_dir / ces.SUBDIR / ces.CAMPUS_FILE).write_text("campus: [")
+    out, said = _flow(_net())
+    assert "the campus file could not be read" in out["ac_pf_load_mvar"]["error"]
+    assert "The campus file could not be read" in said and _q(out)[0] == pytest.approx(
+        60 * _tan(0.95)
+    )
+
+
+def test_a_powerfactory_import_of_before_states_its_zeros(ctx):
+    names = [{"component": "Load", "name": "mill"}, {"component": "Bus", "name": "b"}]
+    (ctx.storage_dir / "metadata.json").write_text(
+        json.dumps({"import": {"names": names}})
+    )
+    out, _ = _flow(_net())
+    assert (
+        _q(out) == pytest.approx([0.0, 0.0])
+        and out["ac_pf_load_mvar"]["rows"][0]["source"] == "project"
+    )
+
+
+def test_a_failing_flow_leaves_the_network_without_the_mvar(ctx, monkeypatch):
+    n = _net()
+    monkeypatch.setattr(ac_pf_service, "_flow_and_capture", lambda n, *a: 1 / 0)
+    before = n.loads_t["q_set"].copy()
+    with pytest.raises(ZeroDivisionError):
+        _flow(n)
+    pd.testing.assert_frame_equal(n.loads_t["q_set"], before)
+
+
+def test_a_typed_power_factor_that_changes_makes_the_flow_out_of_date(ctx):
+    out, _ = _flow(_net())
+    assert load_reactive.outdated(ctx, out) is None
+    _campus(ctx, 0.9, "assumed")  # a draft states nothing: nothing changed
+    assert load_reactive.outdated(ctx, out) is None
+    _campus(ctx, 0.9, "user")
+    assert load_reactive.campus_changed(ctx, out) == ["mill"]
+    assert "campus file changed" in load_reactive.outdated(ctx, out)
+    out, _ = _flow(_net())
+    assert load_reactive.outdated(ctx, out) is None
+    _campus(ctx, 0.85, "user")
+    assert load_reactive.campus_changed(ctx, out) == ["mill"]
+
+
+def test_the_campus_file_does_not_outdate_a_load_with_the_projects_own_number(ctx):
+    out, _ = _flow(_net(q_set=20.0))
+    _campus(ctx, 0.9, "user")
+    assert load_reactive.outdated(ctx, out) is None
+
+
+def test_a_campus_file_that_can_no_longer_or_again_be_read_outdates_the_flow(ctx):
+    _campus(ctx, 0.9, "user")
+    path = ctx.storage_dir / ces.SUBDIR / ces.CAMPUS_FILE
+    good, (out, _) = path.read_text(), _flow(_net())
+    path.write_text("campus: [")
+    assert load_reactive.campus_changed(ctx, out) == ["mill"]
+    out, _ = _flow(_net())
+    assert load_reactive.campus_changed(ctx, out) == []
+    path.write_text(good)
+    assert load_reactive.campus_changed(ctx, out) == ["mill"]
+
+
+def test_a_flow_from_before_the_rule_is_out_of_date_only_where_a_load_states_nothing(
+    ctx,
+):
+    ctx.network = _net()
+    old = {"ac_pf_results": {}}
+    assert load_reactive.counted_at_one(ctx, old) == ["mill"]
+    assert "at power factor 1" in load_reactive.outdated(ctx, old)
+    assert load_reactive.outdated(ctx, {}) is None  # no flow at all
+    ctx.network = _net(q_set=20.0)
+    assert load_reactive.outdated(ctx, old) is None

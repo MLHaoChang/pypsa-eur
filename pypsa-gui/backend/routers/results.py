@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from db.models import User
 from deps import optional_user, require_user
 
+from services import load_reactive
 from services.dispatch_status import dispatch_status as _dispatch_status
 from services.pypsa_service import PyPSAService
 from services.adequacy.coupling_loop_runner import (  # noqa: F401
@@ -916,6 +917,7 @@ def get_ac_pf_status():
                  and s.get("ac_pf_convergence") is not None)
     if not available:
         return {"available": False}
+    ctx = PyPSAService.get_active_context()
     return {
         "available": True,
         "slack_bus_used": s.get("ac_pf_slack_bus_used"),
@@ -923,6 +925,11 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
+        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file}], error}; null for a flow from before it.
+        "load_mvar": s.get("ac_pf_load_mvar"),
+        # Loads whose campus file power factor changed since the run, and those an older run took at power factor 1.
+        "load_pf_changed": load_reactive.campus_changed(ctx, s),
+        "loads_at_pf_one": load_reactive.counted_at_one(ctx, s),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
         # multi-period the same ISO can map to multiple periods so the map
         # is ambiguous. New consumers should use `converged_list` —
