@@ -313,7 +313,7 @@ def test_two_events_in_one_area_draw_from_their_own_streams():
     n.links.at["poc_2", "eh_role"] = "grid_import"
     z = _freeze(n).zonal_inputs
     [area] = z.areas
-    assert [c.stream for c in area.common_mode] == [0, 1]
+    assert len({c.link for c in area.common_mode}) == 2
     st = Z._AreaState(area, z.hub, tuple(z.hub.units),
                       np.random.SeedSequence(1), len(z.hub.residual), 20000,
                       True, 1.0)

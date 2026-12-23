@@ -483,8 +483,9 @@ def _digest(obj) -> str:
     return hashlib.sha256(obj.encode()).hexdigest()[:16]
 
 
-# Literals computed on master a15fb8b9 from a fresh worktree.
-MASTER_REPORT_DIGEST = "21657c6554b9b0a6"
+# Literals computed on master a15fb8b9 from a fresh worktree; the report's again on bd213267 with one stream per
+# machine, which moves nothing but the draws' results (mc_lole_h and the certification's figures).
+MASTER_REPORT_DIGEST = "04e57497433c6fbc"
 MASTER_READINESS_DIGEST = "b4572ee04f3ec292"
 
 
