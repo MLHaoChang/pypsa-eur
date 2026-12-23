@@ -164,22 +164,23 @@ def _no_strength(project, run) -> str:
 
 def _without_grid(project) -> str | None:
     """Why no campus run can give a grid strength, before one ran: ``no_connection`` (no grid import
-    and no bus marked as the connection point), ``unmarked_connection`` (an import, but no marked bus) or ``open_connection`` (every link there is held open); None otherwise, and
-    when the project's network cannot be read."""
+    and no bus marked as the connection point), ``unmarked_connection`` (an import, but no marked bus) or
+    ``open_connection`` (every link there is held open); None otherwise, and when the project's network cannot be read."""
     import pypsa
-    from gridspine.producers.campus import _marked, _open_tie_rating
     from models.energy_hub import ImportOverlaySpec
     from services.adequacy.archetypes import select_import_links
 
     try:
         n = pypsa.Network(str(ce._network(project)))
         marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
-        poc = [b for b, v in zip(n.buses.index, marked) if _marked(v)]
+        poc = [b for b, v in zip(n.buses.index, marked) if campus_draft._marked(v)]
         if not poc:
             imports = select_import_links(n, ImportOverlaySpec())
             return "unmarked_connection" if imports else "no_connection"
         return (
-            "open_connection" if len(poc) == 1 and _open_tie_rating(n, poc[0]) else None
+            "open_connection"
+            if len(poc) == 1 and campus_draft._open_tie_rating(n, poc[0])
+            else None
         )
     except Exception:  # noqa: BLE001 - the page then asks for a run, whose own refusal names the fault
         logger.warning(
