@@ -73,6 +73,10 @@ CAVEAT = (
     "hub simulation still counts the cut-off load as demand, so its own "
     "shortfall is conservative in those hours"
 )
+COUNTED = (
+    "the outages of the feeders of must-stay-on buses ({names}) count as in "
+    "the reliability study"
+)
 LOOP_CAVEAT = (
     "this view does not sample the feeders of must-stay-on buses inside the "
     "hub ({names}); the reliability study's certification does"
@@ -980,13 +984,24 @@ def certification_note(rows: list[dict]) -> str | None:
 
 
 def loop_note(rows: list[dict]) -> str | None:
-    """The caveat for the views that keep the copper plate (the coupling and
-    margin loops, Expert's Monte Carlo), naming the Links; None with none."""
-    names = [
+    """The caveat for the view that keeps the copper plate (Expert's Monte
+    Carlo), naming the Links; None with none."""
+    names = depended_on(rows)
+    return LOOP_CAVEAT.format(names=", ".join(names)) if names else None
+
+
+def counted_note(rows: list[dict]) -> str | None:
+    """What the sizing loops say of the same Links: they count (E4-49)."""
+    names = depended_on(rows)
+    return COUNTED.format(names=", ".join(names)) if names else None
+
+
+def depended_on(rows: list[dict]) -> list[str]:
+    """The Links whose outage cuts a must-stay-on bus off, or may."""
+    return [
         str(r["name"])
         for r in rows
         if r["model"] in (COMPOSED, UNSAMPLED, SAMPLED)
         or r.get("upper_bound")
         or r.get("chained")
     ]
-    return LOOP_CAVEAT.format(names=", ".join(names)) if names else None

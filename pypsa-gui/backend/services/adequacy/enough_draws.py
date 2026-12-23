@@ -226,17 +226,22 @@ class PlanDraws:
 
 
 def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None,
-              progress=None) -> dict:  # fmt: skip
+              progress=None, feeders=None) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. A stop raises ``mc.BatchStopped``: a loop never judges a plan by the
-    draws that a stop left it. ``lole_ci`` is the range that decided the plan (``lole_verdict.deciding_range``)."""
+    draws that a stop left it. ``lole_ci`` is the range that decided the plan (``lole_verdict.deciding_range``).
+    ``feeders`` (``loop_feeders.Plan``, whose ``inputs`` these are): the draws are held against the goal less the hours
+    it adds. The two hours at once that ``compose`` takes off again are left in, at most their share of the year."""
+    from services.adequacy import loop_feeders
+    from services.adequacy.critical_feeders import compose
     from services.adequacy.mc import BatchStopped
 
     def run(hub, sides, draws):
         return simulate(hub, sides, draws=draws, max_draws=draws, seed=loop_seed(seed),
                         stop_event=stop_event)  # fmt: skip
 
-    plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress,
+    left_h = target_h - feeders.added_h if feeders is not None else target_h
+    plan = PlanDraws(inputs, left_h, areas=areas, first=first, run=run, progress=progress,
                      stop_event=stop_event)  # fmt: skip
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=loop_seed(seed),
                    until=plan, stop_event=stop_event)  # fmt: skip
@@ -244,4 +249,8 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
         raise BatchStopped
     res = ro.raise_upper_end(res, plan.lines, inputs)
     goal = plan.goal(res)
-    return {**res, "lole_ci": goal["range_h"], "goal": goal}
+    if feeders is None:
+        return {**res, "lole_ci": goal["range_h"], "goal": goal}
+    res = compose(res, feeders.pockets, weights=inputs.weights, periods=inputs.periods)
+    out = {**res, "lole_ci": goal["range_h"], "goal": goal}
+    return loop_feeders.judged(out, feeders, target_h)

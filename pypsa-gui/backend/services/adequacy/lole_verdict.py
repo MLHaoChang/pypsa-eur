@@ -288,6 +288,12 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
     from services.adequacy.rare_outages import quoted
 
+    if goal.get("feeder_bound"):
+        return (
+            f"Not decided: the plan at {lever} would meet the goal of at most {target_h:g} h of shortfall{_span(years)}, "
+            f"but it isn't known how long the load behind {quoted(goal['held_by'])} is without electricity. More supply "
+            "elsewhere doesn't settle that: add a second feeder or enter the feeder's failure rate and repair time. "
+        )
     head = (
         f"Not decided: after {int(mc['n_samples']):,} draws, the most the loop "
         f"makes for one plan, it can't be said whether the plan at {lever} meets "

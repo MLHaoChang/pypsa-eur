@@ -18,7 +18,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
-from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
+from services.adequacy.link_supply import nothing_to_sample
+from services.adequacy.loop_feeders import feeders_alone
+from services.adequacy.loop_feeders import snapshot as loop_snapshot
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import (
@@ -317,17 +319,22 @@ def start_coupling_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg)
+            first_plan = loop_snapshot(n, cfg=cfg)
+            inputs = first_plan.inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
         sized_on = sizing_note(n, inputs)
         no_data = without_data(n, storage=inputs.storage)
+        no_use = feeders_alone(n, first_plan, target, nyears)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
     if _refusal is not None:
         raise HTTPException(422, _refusal)
+    # E4-49: where the feeders of a must-stay-on bus alone miss the goal, more supply changes nothing.
+    if no_use is not None:
+        raise HTTPException(422, no_use)
 
     # [S11] the up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
@@ -373,9 +380,9 @@ def start_coupling_loop(
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
+            return loop_snapshot(n, cfg=base_cfg)
 
-    def _hash(mc_inputs) -> str:
+    def _hash(plan) -> str:
         """sha256 over exactly what the MC reads — the sorted
         ``(name, capacity_mw)`` unit vector, the sorted
         ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual bytes.
@@ -388,7 +395,7 @@ def start_coupling_loop(
         """
         # Phase 12d: one implementation for both loops, testable
         # (`tests/test_adequacy_activity.py` E8).
-        return _snapshot_hash(mc_inputs)
+        return plan.digest(_snapshot_hash(plan.inputs))
 
     _margin_bound_flag = [False]
 
@@ -397,7 +404,7 @@ def start_coupling_loop(
     plan_no_data: dict[float, dict | None] = {}
 
     def _note_missing(x: float) -> None:
-        storage = _snapshot().storage
+        storage = _snapshot().inputs.storage
         with lock:
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
@@ -466,19 +473,19 @@ def start_coupling_loop(
     eval_state: dict = {"floor": floor_h}
 
     def evaluate():
-        mc_inputs = _snapshot()
+        plan = _snapshot()
         # E4-27: every plan is drawn until it is decided, on the same random
         # numbers, so two plans share their draws up to the smaller count. A
         # stop raises: no plan is judged by the draws it left.
         metrics = draw_plan(
             lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling),
-            mc_inputs, target, first=draws, seed=seed, stop_event=stop_event,
-            progress=on_drawing)  # fmt: skip
+            plan.inputs, target, first=draws, seed=seed, stop_event=stop_event,
+            progress=on_drawing, feeders=plan)  # fmt: skip
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        return _hash(plan), metrics
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the

@@ -121,6 +121,11 @@ export function mcGoalText(g: McGoalVerdict): string {
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
   if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
+  if (g.feeders_left_out?.length) {
+    const names = g.feeders_left_out.map(f => `“${f}”`).join(', ')
+    return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but outages of ${names} are not in this figure. `
+      + 'The reliability study counts them.'
+  }
   const settle = g.settle_draws != null
     ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''
   return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but not by enough to call it a pass${settle}`

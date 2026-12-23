@@ -304,6 +304,21 @@ def hold_check(goal: dict | None, said: dict | None, missing: dict | None):
     return goal, said and _undecided(said), {**missing, "text": text, "holds": True}
 
 
+def hold_feeders(goal: dict | None, names: list[str]):
+    """The goal of the reliability check, whose simulation leaves out the feeders ``names`` of must-stay-on buses: a
+    "pass" is not decided, since only the reliability study counts their hours (E4-49)."""
+    if not names or not goal or goal["verdict"] != "pass":
+        return goal
+    return {
+        **goal,
+        "verdict": "not_confident",
+        "confident": False,
+        "settle_draws": None,
+        "settle_reason": "the outages of a feeder are not in this figure",
+        "feeders_left_out": list(names),
+    }
+
+
 def _certify(st, once, fixed_plan) -> None:
     """``once(st)`` when no simulated unit is on a range; else every case, and one section from them all.
     ``fixed_plan(st)`` gives the hub's boundary and its frozen inputs."""

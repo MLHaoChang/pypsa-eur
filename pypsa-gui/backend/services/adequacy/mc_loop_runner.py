@@ -194,6 +194,9 @@ def start_mc(
             raise HTTPException(422, str(exc)) from exc
         side = fleet_side(n, scope)
         grid_side = grid_side_assets(n, scope)
+        # Drawn by the reliability study, not here (E4-49).
+        from services.adequacy.critical_feeders import depended_on
+        feeders = depended_on(scope.critical_feeders)
         for kind, nm in assets:
             _why = grid_side_refusal(n, scope, kind, nm)
             if _why is not None:
@@ -387,6 +390,7 @@ def start_mc(
                     metrics, at, ranged, alike=alike, goal_of=goal_of,
                     inputs=inputs, stop_event=stop_event)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
+            goal = range_certificate.hold_feeders(goal, feeders)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

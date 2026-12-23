@@ -296,6 +296,8 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** Feeders of must-stay-on buses: this simulation leaves their outages out, so a goal is not called met (E4-49). */
+  feeders_left_out?: string[]
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
