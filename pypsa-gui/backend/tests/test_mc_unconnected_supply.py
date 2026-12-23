@@ -744,8 +744,8 @@ def test_a_battery_filled_by_another_battery_can_be_charged():
 
 @pytest.mark.parametrize("must_stay_on", [False, True])
 def test_the_backup_of_a_data_hall_behind_a_one_way_transformer(must_stay_on):
-    """40 MW of UPS for a hall of 35 MW: 5 MW look free for the chillers, but can't get back to them. On a must-stay-on
-    bus the simulation limits what the UPS sends back itself."""
+    """40 MW of UPS for a hall of 35 MW: 5 MW look free for the chillers, but can't get back to them. Nothing in a run
+    limits that on a must-stay-on bus either (second pass (18))."""
     n = _two_loads(pv=1.0)
     n.loads.loc["load b", "p_set"] = 35.0
     n.add(
@@ -770,11 +770,29 @@ def test_the_backup_of_a_data_hall_behind_a_one_way_transformer(must_stay_on):
         mttr_hours=24.0,
     )
     n.buses["eh_critical"] = [False, must_stay_on]
-    hidden = sampled_fleet(n).hidden
-    if must_stay_on:
-        assert hidden is None
-    else:
-        assert hidden.phrase == "leads from “pv” and “ups” to “load a”"
+    assert sampled_fleet(n).hidden.phrase == "leads from “pv” and “ups” to “load a”"
+
+
+@pytest.mark.parametrize("open_", [True, False])
+def test_solar_on_a_must_stay_on_bus_does_not_seem_to_supply_the_rest(open_):
+    """20 MW of sun for 1 MW behind a transformer that brings nothing back: the 10 MW of the rest are short in all 24
+    hours (second pass (18))."""
+    from services.adequacy.mc import mc_adequacy
+    from services.adequacy.rare_outages import raise_upper_end, rare_outages
+
+    n = _two_loads(pv=1.0)
+    n.set_snapshots(n.snapshots[:24])
+    n.loads.loc["load b", "p_set"] = 1.0
+    n.generators.loc["pv", "p_nom"] = 20.0
+    n.links["active"] = open_
+    n.buses["eh_critical"] = [False, True]
+    fleet = sampled_fleet(n)
+    done = raise_upper_end(
+        mc_adequacy(fleet, draws=50, seed=1), rare_outages(fleet, 50), fleet
+    )
+    assert done["eue_ci"][1] >= 240.0 and done["lole_ci"][1] == 24.0
+    way = "leads from “pv” to “load a”" if open_ else "joins “load b” with “load a”"
+    assert fleet.hidden.phrase == way
 
 
 def test_with_a_store_the_whole_period_is_open():

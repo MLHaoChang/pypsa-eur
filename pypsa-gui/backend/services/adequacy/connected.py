@@ -370,15 +370,10 @@ def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=
     """``(surplus.Hidden or None, {store: hours it can be charged in})`` of a
     study's fleet: its ``units``, the MW per hour of its must-take generators,
     its ``(StorageSpec, bus)`` and the supplies ``(name, bus, MW)`` that come in
-    ``beside`` the network. Stores that can always be charged are left out.
-
-    A supply on a must-stay-on bus hides nothing: the simulation itself limits
-    what it sends back (E4-28)."""
-    from services.adequacy.archetypes import _truthy
-
+    ``beside`` the network. Stores that can always be charged are left out."""
     if seen is None:
         return None, {}
-    gens, buses = n.generators, n.buses
+    gens = n.generators
     flat = [
         *((u.name, gens.at[u.name, "bus"], _full_mw(u), False) for u in units),
         *((g, gens.at[g, "bus"], mw, False) for g, mw in netted_mw.items()),
@@ -392,11 +387,6 @@ def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=
     ]
     ways = [_open(w) for _name, w in seen.ways]
     charged = charge_hours(n, ways, supplies)
-    critical = (
-        {str(b) for b in buses.index if _truthy(buses.at[b, "eh_critical"])}
-        if "eh_critical" in buses.columns
-        else set()
-    )
     hidden = hidden_hours(
         n,
         ways,
@@ -406,7 +396,6 @@ def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=
                 s, mw=s.mw if seen.at(s.bus) is None else s.mw * seen.at(s.bus)
             )
             for s in supplies
-            if s.bus not in critical
         ],
         charged,
     )
