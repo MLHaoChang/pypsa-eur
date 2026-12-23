@@ -228,8 +228,9 @@ def test_the_go_to_names_the_field_that_is_missing(tmp_path):
 
 def test_a_known_part_below_the_limit_is_a_floor_and_no_figure(tmp_path):
     n = _site(rated_mva=1.0, harmonic_source="6-pulse")
-    known, _ = _two(tmp_path, n)
-    assert known["verdict"] == "pass" and known["project_value"] > 0
+    known, known_tdd = _two(tmp_path, n)
+    for row in (known, known_tdd):
+        assert row["verdict"] == "pass" and row["project_value"] > 0
     assert "t least" not in known["note"] and "THD" in known["note"]
     n.add("StorageUnit", "ups", bus="mv", carrier="battery", p_nom=5.0)
     thd, tdd = _two(tmp_path, n)
