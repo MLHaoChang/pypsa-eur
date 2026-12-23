@@ -28,6 +28,9 @@ EVERY = G.Offer(frozenset(G.SUBJECTS), (H2,), (P99,))
 LOAD_ONLY = G.Offer(frozenset({C.ALL_LOAD, C.WHOLE_SITE}))
 
 
+MISSED = {"index": "not_delivered", "subject": "product", "product": "h2", "limit": 5.0}  # fmt: skip
+
+
 def goal(*targets, **more):
     return {"targets": list(targets), **more}
 
@@ -85,6 +88,11 @@ def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
         (goal({**HOSPITAL, "limit": "3"}), "finite number"),
         (goal({**SHARE, "limit": 99}), "at most 1"),
         (goal({**SHARE, "share_of": "budget"}), "a share of"),
+        (goal({**SHARE, "share_of": "no_failures", "limit": 99}), "0.99 is 99 %"),
+        (goal({**HOSPITAL, "limit": 8761}), "a year has 8,760 h"),
+        (goal({**HOSPITAL, "unit": "h/yr"}), "is in h/yr, so it says no unit"),
+        (goal(MISSED), "needs the unit of its limit"),
+        (goal({**MISSED, "unit": 3}), "unit must be a text"),
         (goal({**SHARE, "make_up_days": -1}), "make-up period"),
         (goal({**HOSPITAL, "make_up_days": 1}), "only a product"),
         (goal({**HOSPITAL, "make_up_confirmed": True}), "only a product"),
@@ -112,7 +120,7 @@ def test_a_wrong_goal_is_refused_with_the_reason(raw, why):
 def test_the_largest_goal_is_accepted():
     said = {"kind": "user", "text": "x" * 200}
     every = {**SHARE, "duration": "long", "source": said, "make_up_days": 7.0, "make_up_source": said, "make_up_confirmed": True, "confirmed": True, "off": True}  # fmt: skip
-    assert set(every) == G._KEYS
+    assert set(every) == G._KEYS - {"unit"}
     many = [{**SHARE, "product": f"p{i}"} for i in range(49)]
     assert G.validate(goal(every, *many))["targets"] == [every, *many]
 
@@ -156,13 +164,31 @@ def test_the_default_make_up_period_is_marked_assumed():
 @pytest.mark.parametrize(
     ("raw", "unit"),
     [
-        ({"index": "not_delivered", "subject": "product", "product": "h2"}, "t/yr"),
-        ({"index": "not_delivered", "subject": "export"}, "MWh/yr"),
+        (
+            {
+                "index": "not_delivered",
+                "subject": "product",
+                "product": "h2",
+                "unit": "t/yr",
+            },
+            "t/yr",
+        ),
+        ({"index": "not_delivered", "subject": "export", "unit": "MWh/yr"}, "MWh/yr"),
         ({"index": "eens", "subject": "heat"}, "MWh/yr"),
     ],
 )
 def test_a_yearly_amount_has_the_unit_of_its_subject(raw, unit):
     assert read(goal({**raw, "limit": 5.0})).targets[0].unit == unit
+
+
+def test_a_limit_in_another_unit_than_the_contract_has_now_is_refused():
+    with pytest.raises(G.GoalError, match="set in kg/yr and is counted in t/yr now"):
+        read(goal({**MISSED, "unit": "kg/yr"}))
+
+
+def test_the_largest_values_that_mean_something_are_accepted():
+    twice = {**SHARE, "share_of": "no_failures", "limit": 2.0}
+    assert G.validate(goal(twice, {**HOSPITAL, "limit": 8760}))["targets"][0] == twice
 
 
 def test_two_limits_of_different_durations_stand_side_by_side():

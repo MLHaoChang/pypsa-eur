@@ -110,6 +110,9 @@ class _Row:
     text: str = ""
     limit: float | None = None
     source: C.Source | None = None
+    #: For an index without a unit of its own: the unit the limit was set in, and the one the site counts in now.
+    unit: str | None = None
+    unit_now: str | None = None
     on: bool = False
     confirmed: bool = False
     make_up: C.MakeUp | None = None
@@ -152,6 +155,8 @@ def _parsed(
         return None, "is too large"
     if share_of == C.OF_CONTRACT and value > 100:
         return None, "cannot be more than 100 %"
+    if share_of == C.OF_NO_FAILURES and value > G.MOST_OF_NO_FAILURES * 100:
+        return None, f"cannot be more than {G.MOST_OF_NO_FAILURES * 100:.0f} %"
     if hours and value > C.HOURS_A_YEAR:
         return None, f"cannot be more than the {C.HOURS_A_YEAR:,} h of a year"
     return round(value / _scale(share_of), 12), ""
@@ -198,6 +203,7 @@ def _read_rows(config: Mapping, template: Mapping | None, offer: G.Offer, stored
             if not row.kept and p:
                 make_up = p.make_up
         limit, source = found or (None, None)
+        unit = G.unit_of(s[0], s[2], offer)
         on = not x.get("off", False) if row.kept else found is not None and not listed
         out.append(
             dataclasses.replace(
@@ -206,6 +212,8 @@ def _read_rows(config: Mapping, template: Mapping | None, offer: G.Offer, stored
                 text="" if limit is None else _typed(limit * _scale(share)),
                 limit=limit,
                 source=source,
+                unit=x.get("unit", unit),
+                unit_now=unit,
                 on=on,
                 confirmed=x.get("confirmed", False),
                 make_up=make_up,
@@ -242,9 +250,11 @@ def _edited(row: _Row, e: RowEdit) -> _Row:
     text = row.text if e.value is None else e.value.strip()
     limit = _value(row, text)[0]
     # “3.0” is no other value than “3”: an assumed one stays assumed.
-    if text != row.text and (limit is None or limit != row.limit):
+    typed_again = e.value is not None and row.unit != row.unit_now
+    if typed_again or text != row.text and (limit is None or limit != row.limit):
         row = dataclasses.replace(
             row,
+            unit=row.unit_now,
             text=text,
             limit=limit,
             source=G.BY_USER if text else None,
@@ -283,7 +293,7 @@ def _stored_form(row: _Row) -> dict:
     out = {"index": index, "subject": subject, "confirmed": row.confirmed, "off": not row.on}  # fmt: skip
     if row.held is not None:
         return out
-    out |= {"product": product, "duration": duration, "share_of": row.share_of, "limit": row.limit}  # fmt: skip
+    out |= {"product": product, "duration": duration, "share_of": row.share_of, "limit": row.limit, "unit": row.unit}  # fmt: skip
     if row.source != G.BY_USER:
         out["source"] = {"kind": row.source.kind, "text": row.source.text}
     if row.make_up is not None and row.make_up != C.MakeUp():

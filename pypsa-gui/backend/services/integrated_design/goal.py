@@ -16,6 +16,8 @@ lists the targets the user chose:
 * ``off`` keeps a target with its value and does not count it. ``confirmed`` says that the user looked at an assumed
   value and agrees; it stays assumed. The make-up days have a source of their own (``make_up_source``) and a mark of
   their own (``make_up_confirmed``).
+* A limit is in the unit of its index. The amount not delivered has the unit of the contract, so it is stored with that
+  ``unit``, and another one at the site is refused: the same number would mean something else.
 * A target that has no meaning for the site is refused by name, never 0. A limit the user set elsewhere that does not
   count here is named in ``Read.left_out``.
 
@@ -51,10 +53,13 @@ SUBJECTS = {
     C.WHOLE_SITE: "site",
 }
 _KEYS = frozenset(
-    ("index", "subject", "product", "duration", "share_of", "limit", "source",
+    ("index", "subject", "product", "duration", "share_of", "limit", "unit", "source",
      "make_up_days", "make_up_source", "make_up_confirmed", "confirmed", "off")
 )  # fmt: skip
 _MOST_TEXT = 200
+#: A plant can deliver more than it would without failures, by a second unit say, but not by much. More than this is
+#: percent typed as a number.
+MOST_OF_NO_FAILURES = 2.0
 BY_USER = C.Source("user", "set in the project")
 
 
@@ -154,7 +159,7 @@ def _entry(raw: Any) -> dict:
     index, subject = out.get("index"), out.get("subject")
     _need(isinstance(index, str) and index in C.INDICES, "a target needs an index the app knows")  # fmt: skip
     _need(isinstance(subject, str) and subject in SUBJECTS, "a target needs a subject the app knows")  # fmt: skip
-    for key in ("product", "duration", "share_of"):
+    for key in ("product", "duration", "share_of", "unit"):
         _need(_text(out.get(key, "x")), f"a target's {key} must be a text")
     for key in ("confirmed", "make_up_confirmed", "off"):
         _need(isinstance(out.get(key, False), bool), f"a target's {key} is true or false")  # fmt: skip
@@ -172,7 +177,11 @@ def _entry(raw: Any) -> dict:
         )
         return out
     _need("limit" in out, f"a target on {index} needs a limit")
-    _target(out, out["limit"], C.INDICES[index].unit or "-", source_of(out.get("source")))  # fmt: skip
+    unit = C.INDICES[index].unit
+    _need(("unit" in out) == (unit is None), f"a target on {index} " + (f"is in {unit}, so it says no unit" if unit else "needs the unit of its limit"))  # fmt: skip
+    target = _target(out, out["limit"], unit or out["unit"], source_of(out.get("source")))  # fmt: skip
+    _need(target.share_of != C.OF_NO_FAILURES or target.limit <= MOST_OF_NO_FAILURES, "a share of the failure-free amount is at most 2; 0.99 is 99 %")  # fmt: skip
+    _need(unit != "h/yr" or target.limit <= C.HOURS_A_YEAR, f"a year has {C.HOURS_A_YEAR:,} h, so a target cannot allow more")  # fmt: skip
     return out
 
 
@@ -275,14 +284,21 @@ def _why_not(key: tuple[str, str], listed: set, offer: Offer) -> str:
     )
 
 
+def unit_of(index: str, product: str | None, offer: Offer) -> str | None:
+    """The unit this site counts an index without a unit of its own in: a product as its contract, export in MWh."""
+    if C.INDICES[index].unit is not None:
+        return None
+    return {p.id: p.contract_unit for p in offer.products}.get(product, "MWh/yr")
+
+
 def counted(x: Mapping, settings: Mapping, offer: Offer) -> C.Target:
     """The target of one stored entry; GoalError when this site cannot have it, or its setting is empty."""
     index, subject, product = x["index"], x["subject"], x.get("product")
-    units = {p.id: p.contract_unit for p in offer.products}
+    known = {p.id for p in offer.products}
     _need(subject in offer.subjects, f"this site has no {SUBJECTS[subject]}, so it cannot have a target on it")  # fmt: skip
-    _need(product is None or product in units, f"this site has no product “{product}”")  # fmt: skip
+    _need(product is None or product in known, f"this site has no product “{product}”")  # fmt: skip
     if (index, subject) in SETTINGS:
         return _of_setting(x, settings)
-    # Export is counted in MWh, a product in the unit of its contract.
-    unit = C.INDICES[index].unit or units.get(product, "MWh/yr")
+    unit = unit_of(index, product, offer) or C.INDICES[index].unit
+    _need(x.get("unit") in (None, unit), f"the limit was set in {x.get('unit')} and is counted in {unit} now, so it has to be set again")  # fmt: skip
     return _target(x, x["limit"], unit, source_of(x.get("source")))

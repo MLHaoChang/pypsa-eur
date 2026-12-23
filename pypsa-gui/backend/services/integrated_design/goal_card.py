@@ -26,6 +26,7 @@ class Cell(NamedTuple):
 
 _FIELDS = {
     "share_of": "share of",
+    "unit": "unit",
     "make_up_days": "made up within",
     "make_up_confirmed": "make-up days confirmed",
     "confirmed": "confirmed",
@@ -51,7 +52,7 @@ def cells(goal: Mapping | None) -> dict[str, Cell]:
             values["limit"] = (
                 of.limit.rsplit(" ", 1)[0],
                 t["limit"],
-                "" if of.unit == "-" else of.long,
+                of.long,
             )
         for key, word in _FIELDS.items():
             if key in t:
@@ -75,7 +76,7 @@ def _of(t: Mapping) -> W._Of:
         t["subject"],
         index.rule,
         t.get("limit", 0.0),
-        index.unit or ("-" if product else "MWh/yr"),
+        index.unit or t["unit"],
         unknown,
         product,
         t.get("duration", C.ANY_LENGTH),

@@ -98,7 +98,7 @@ def test_what_is_stored_is_read_back_value_by_value(grid):  # noqa: F811
     assert edit_card._solver_readback(args, before) == [r["new"] for r in before]
 
 
-def test_a_missed_amount_has_the_unit_the_card_can_know():
-    missing = {"index": "not_delivered", "subject": "product", "product": "h2", "limit": 5.0}  # fmt: skip
-    cells = goal_card.cells({"minimise": "capex", "targets": [missing, {**missing, "subject": "export", "product": None}]})  # fmt: skip
-    assert [c.unit for k, c in cells.items() if k.endswith(".limit")] == ["", "MWh a year"]  # fmt: skip
+def test_a_missed_amount_has_the_unit_it_was_set_in():
+    missing = {"index": "not_delivered", "subject": "product", "product": "h2", "limit": 5.0, "unit": "t/yr"}  # fmt: skip
+    cells = goal_card.cells({"minimise": "capex", "targets": [missing, {**missing, "subject": "export", "product": None, "unit": "MWh/yr"}]})  # fmt: skip
+    assert [c.unit for k, c in cells.items() if k.endswith(".limit")] == ["t a year", "MWh a year"]  # fmt: skip

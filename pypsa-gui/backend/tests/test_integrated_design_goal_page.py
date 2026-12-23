@@ -37,6 +37,7 @@ LOAD = G.Offer(frozenset({C.ALL_LOAD, C.WHOLE_SITE}))
 WEAK = {"site_archetype": "weak_flexible"}
 HOURS, CRITICAL = "lole/all_load//any", "lole/critical_load//any"
 BELOW = "hours_below_contract/product/h2/any"
+MISSING = "not_delivered/product/h2/any"
 ENERGY, SHARE, CO2 = "eens/all_load//any", "share_delivered/product/h2/any", "co2/site//any"  # fmt: skip
 
 
@@ -201,6 +202,10 @@ def test_a_share_of_failure_free_export_can_be_above_100_percent():
     id_ = "share_delivered/export//any"
     v = P.view({}, None, offer, (), P.Edits(rows={id_: P.RowEdit(value="101")}))
     assert v["problem"] is None and "101 %" in v["sentence"]
+    v = P.view({}, None, offer, (), P.Edits(rows={id_: P.RowEdit(value="200")}))
+    assert v["problem"] is None
+    v = P.view({}, None, offer, (), P.Edits(rows={id_: P.RowEdit(value="201")}))
+    assert v["problem"]["text"] == "“Export delivered” cannot be more than 200 %."
 
 
 def test_a_limit_with_a_setting_is_stored_there_and_cleared_there():
@@ -323,9 +328,17 @@ def test_a_target_the_page_would_not_offer_keeps_its_meaning():
         v = page({"design_goal": {"targets": [{**said, **off}]}}, dataclasses.replace(EVERY, proposed=(of_plant,)), energy=dict(on=True, value="5"))  # fmt: skip
         stored = next(t for t in v["patch"]["design_goal"]["targets"] if t["subject"] == "product")  # fmt: skip
         assert {k: stored.get(k) for k in {**said, **off}} == {**said, **off}
-    missing = {"index": "not_delivered", "subject": "product", "product": "h2", "limit": 5.0}  # fmt: skip
+    missing = {"index": "not_delivered", "subject": "product", "product": "h2", "limit": 5.0, "unit": "t/yr"}  # fmt: skip
     v = page({"design_goal": {"targets": [missing]}})
-    assert row(v, "not_delivered/product/h2/any")["unit"].startswith("t ")
+    assert row(v, MISSING)["unit"] == "t a year" and v["problem"] is None
+    # The contract is in another unit now: the number means something else until it is typed again.
+    kilos = dataclasses.replace(EVERY, products=(dataclasses.replace(H2, contract_unit="kg/yr"),))  # fmt: skip
+    config = {"design_goal": {"targets": [missing]}}
+    v = page(config, kilos, energy=dict(on=True, value="5"))
+    assert v["patch"] is None and row(v, MISSING)["problem"].startswith("The limit was set in t/yr and is counted in kg/yr now")  # fmt: skip
+    v = page(config, kilos, missing=dict(value="5"))
+    assert v["problem"] is None
+    assert G.read(after(config, v), None, kilos).goal.targets[0].unit == "kg/yr"
 
 
 def test_the_assumed_days_are_confirmed_and_stay_assumed():
