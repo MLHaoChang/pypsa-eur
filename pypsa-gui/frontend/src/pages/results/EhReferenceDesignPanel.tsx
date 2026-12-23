@@ -728,12 +728,33 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
   ])
 }
 
+const REDUNDANCY_WORDS: Record<string, string> = {
+  base: 'Base design',
+  n1_generation: 'Spare generation',
+  n1_conversion: 'Spare conversion',
+  parallel_storage: 'Parallel storage',
+}
+
+/** A redundancy option's id in words: "parallel_storage@2" is "Parallel
+ *  storage (2)". The CSV keeps the ids. */
+export function redundancyWords(id: string): string {
+  const [kind, count] = id.split('@')
+  const words = REDUNDANCY_WORDS[kind]
+  if (!words) return id
+  return count ? `${words} (${count})` : words
+}
+
 /** What a row of the redundancy table cannot show: why an option does not
- *  apply, and what its cost leaves out. */
+ *  apply, and what its cost leaves out ("*" stands at that cost too). */
 export function redundancyNotes(table: EhRedundancyTable): { id: string; note: string }[] {
   return (table.options ?? []).flatMap(o => {
-    const note = o.not_applicable ? o.condition : o.cost_note
-    return note ? [{ id: o.scenario_id, note }] : []
+    const words = redundancyWords(o.scenario_id)
+    if (o.not_applicable) {
+      return o.condition
+        ? [{ id: o.scenario_id, note: `${words}: not studied, because ${o.condition}.` }]
+        : []
+    }
+    return o.cost_note ? [{ id: o.scenario_id, note: `* ${words}: ${o.cost_note}` }] : []
   })
 }
 
@@ -2248,7 +2269,9 @@ export function EhReferenceDesignPanel() {
                 </h4>
                 {selectedId && (
                   <span className="text-[10px] text-accent" data-testid="eh-redundancy-selected">
-                    selected: {selectedId}
+                    selected: {redundancyWords(selectedId)}
+                    {redTable.options.some(o => o.scenario_id === selectedId && o.cost_note)
+                      && ' (cost incomplete)'}
                   </span>
                 )}
                 <CsvButton
@@ -2281,10 +2304,11 @@ export function EhReferenceDesignPanel() {
                         data-testid={`eh-redundancy-row-${o.scenario_id}`}
                         data-selected={o.scenario_id === selectedId ? 'true' : 'false'}
                       >
-                        <td className="py-0.5 pr-3 font-sans">{o.scenario_id}</td>
+                        <td className="py-0.5 pr-3 font-sans">{redundancyWords(o.scenario_id)}</td>
                         <td className="py-0.5 pr-3 font-sans">{o.status}</td>
                         <td className="py-0.5 pr-3 text-right">
                           {o.cost_at_target_eur != null ? eur(o.cost_at_target_eur) : '—'}
+                          {o.cost_at_target_eur != null && o.cost_note && ' *'}
                         </td>
                         <td className="py-0.5 pr-3 text-right">
                           {cellNum(o.achieved_ens_mwh, 'mwh')}
@@ -2299,7 +2323,7 @@ export function EhReferenceDesignPanel() {
               </div>
               {redundancyNotes(redTable).map(({ id, note }) => (
                 <p key={id} className="text-[10px] text-muted" data-testid={`eh-redundancy-note-${id}`}>
-                  {id}: {note}
+                  {note}
                 </p>
               ))}
             </div>

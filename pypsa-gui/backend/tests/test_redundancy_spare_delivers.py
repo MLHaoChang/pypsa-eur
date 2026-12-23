@@ -112,7 +112,9 @@ def test_an_electrolyser_cannot_back_the_site_up():
 
 def test_the_hydrogen_hub_reads_its_fuel_cell_not_its_electrolyser():
     # It can already be built larger than the option would allow.
-    assert _reason(T.BUILDERS["eh_h2_hub"]()).startswith("link 'fuel_cell'")
+    assert _reason(T.BUILDERS["eh_h2_hub"]()) == (
+        "fuel_cell can already grow to 80 MW here, and this option would allow 60 MW"
+    )
     # On the staged hub it is fixed, so its 80 MW limit is no headroom.
     assert _reason(T.BUILDERS["eh_h2_hub_staged"]()) == UNPRICED.format("fuel_cell")
 
@@ -195,10 +197,15 @@ def test_a_unit_on_the_sites_other_bus_delivers_to_the_load(how):
     assert [a["name"] for a in record["applied"]] == ["fc"]
 
 
-@pytest.mark.parametrize("cut", ["active", "p_max_pu", "direction"])
+@pytest.mark.parametrize(
+    "cut", ["active", "p_max_pu", "direction", "line", "transformer"]
+)
 def test_a_unit_whose_way_to_the_load_is_cut_does_not(cut):
-    n = _behind(_short_site(), "link")
-    if cut == "active":
+    how = {"line": "line, drawn the other way", "transformer": cut}.get(cut, "link")
+    n = _behind(_short_site(), how)
+    if cut in ("line", "transformer"):
+        getattr(n, f"{cut}s")["active"] = False
+    elif cut == "active":
         n.links["active"] = False
     elif cut == "p_max_pu":
         n.links["p_max_pu"] = 0.0
@@ -206,8 +213,19 @@ def test_a_unit_whose_way_to_the_load_is_cut_does_not(cut):
         n.links.loc["x", ["bus0", "bus1"]] = ["it", "b"]
     n.add("Bus", "h2", carrier="H2")
     _with_link(n, bus0="h2", bus1="b")
-    n.links.loc["x", "eh_role"] = ""
+    n.links.loc[n.links.index != "fc", "eh_role"] = ""
     assert "(fc)" in _reason(n)
+
+
+def test_a_way_that_opens_by_the_hour_is_open():
+    n = _behind(_short_site(), "link")
+    n.links["p_max_pu"] = 0.0  # the hourly values below rule
+    n.links_t.p_max_pu["x"] = 1.0
+    n.add("Bus", "h2", carrier="H2")
+    _with_link(n, bus0="h2", bus1="b")
+    n.links.loc["x", "eh_role"] = ""
+    _, record = R.apply_redundancy_scenario(n, "n1_conversion")
+    assert [a["name"] for a in record["applied"]] == ["fc"]
 
 
 def test_a_second_output_counts_only_when_it_delivers():
@@ -225,8 +243,8 @@ def test_a_second_output_counts_only_when_it_delivers():
 # ── the supply behind the spare link is not paid for ──────────────────────
 
 UNPAID = (
-    "The cost leaves out the 50 MW supply behind the spare conversion: "
-    "only its running cost is counted."
+    "the cost leaves out the 50 MW supply behind it. "
+    "Only that supply's running cost is counted."
 )
 
 
@@ -240,7 +258,7 @@ def test_the_option_and_its_section_say_the_supply_is_not_paid_for():
     assert by_id["base"]["cost_note"] is None
     if table["selection"]["selected_id"] != "n1_conversion":
         table["selection"] = {"selected_id": "n1_conversion"}
-    assert R.redundancy_section_status(table) == ("ok", UNPAID)
+    assert R.redundancy_section_status(table) == ("ok", f"Spare conversion: {UNPAID}")
 
     def said():
         report = {"sections": {"redundancy": {"status": "ok", "payload": table}}}
@@ -249,7 +267,7 @@ def test_the_option_and_its_section_say_the_supply_is_not_paid_for():
             f["recommendation"] for f in found if f["id"] == "redundancy_unpaid_supply"
         ]
 
-    assert said() == [UNPAID]
+    assert said() == [f"Spare conversion: {UNPAID}"]
     table["selection"] = {"selected_id": "n1_generation"}
     assert R.redundancy_section_status(table) == ("ok", None)
     assert said() == []

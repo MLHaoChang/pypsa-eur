@@ -37,6 +37,7 @@ import {
   notEstablishedNotes,
   redundancyCsvRows,
   redundancyNotes,
+  redundancyWords,
   scrTone,
   statusTone,
   verdictTone,
@@ -901,15 +902,23 @@ describe('EH sibling table CSV helpers', () => {
         { scenario_id: 'n1_generation', status: 'not_applicable', not_applicable: true,
           condition: 'the site has no electrical load' },
         { scenario_id: 'n1_conversion', status: 'ok', condition: 'optimal',
-          cost_note: 'The cost leaves out the supply.' },
+          cost_note: 'the cost leaves out the supply behind it.' },
       ],
     }
     expect(redundancyNotes(table)).toEqual([
-      { id: 'n1_generation', note: 'the site has no electrical load' },
-      { id: 'n1_conversion', note: 'The cost leaves out the supply.' },
+      { id: 'n1_generation',
+        note: 'Spare generation: not studied, because the site has no electrical load.' },
+      { id: 'n1_conversion',
+        note: '* Spare conversion: the cost leaves out the supply behind it.' },
     ])
+    expect(redundancyNotes({ options: [{ scenario_id: 'x', status: 'not_applicable', not_applicable: true }] })).toEqual([])
     expect(redundancyNotes({})).toEqual([])
-    expect(redundancyCsvRows(table)[2][7]).toBe('The cost leaves out the supply.')
+    expect(redundancyCsvRows(table)[2][7]).toBe('the cost leaves out the supply behind it.')
+  })
+
+  it('names the redundancy options in words, an unknown one by its id', () => {
+    expect(['base', 'n1_conversion', 'parallel_storage@2', 'other@1'].map(redundancyWords))
+      .toEqual(['Base design', 'Spare conversion', 'Parallel storage (2)', 'other@1'])
   })
 
   it('maps lever and DtC rows', () => {
@@ -1017,16 +1026,27 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     }],
   }
 
-  it('shows what a redundancy option leaves out below the table', async () => {
+  it('marks an incomplete cost at the figure, at the selection and below the table', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
     } as never)
     vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({
-      ...RED, options: [{ ...RED.options[0], cost_note: 'The cost leaves out the supply.' }],
+      options: [
+        { scenario_id: 'base', status: 'ok', cost_at_target_eur: 9e6, meets_target: false },
+        { scenario_id: 'n1_conversion', status: 'ok', cost_at_target_eur: 1.2e6,
+          meets_target: true, cost_note: 'the cost leaves out the supply behind it.' },
+      ],
+      selection: { selected_id: 'n1_conversion' },
     } as never)
     await openPanel()
-    expect((await screen.findByTestId('eh-redundancy-note-base')).textContent)
-      .toBe('base: The cost leaves out the supply.')
+    expect((await screen.findByTestId('eh-redundancy-selected')).textContent)
+      .toBe('selected: Spare conversion (cost incomplete)')
+    const cost = (id: string) =>
+      screen.getByTestId(`eh-redundancy-row-${id}`).querySelectorAll('td')[2].textContent
+    expect(cost('n1_conversion')).toMatch(/\d.* \*$/)
+    expect(cost('base')).not.toContain('*')
+    expect(screen.getByTestId('eh-redundancy-note-n1_conversion').textContent)
+      .toBe('* Spare conversion: the cost leaves out the supply behind it.')
   })
 
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {
@@ -1039,7 +1059,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     vi.mocked(resultsApi.getEhDtcPlanning).mockResolvedValue(DTC_PLAN as never)
     await openPanel()
     expect(await screen.findByTestId('eh-redundancy')).toBeTruthy()
-    expect(screen.getByTestId('eh-redundancy-selected').textContent).toMatch(/base/)
+    expect(screen.getByTestId('eh-redundancy-selected').textContent).toBe('selected: Base design')
     expect(screen.getByTestId('eh-redundancy-row-base').getAttribute('data-selected'))
       .toBe('true')
     expect(screen.getByTestId('eh-levers')).toBeTruthy()

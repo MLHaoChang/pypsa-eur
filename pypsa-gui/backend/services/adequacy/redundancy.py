@@ -288,12 +288,13 @@ def _site_load_bus(n) -> str | None:
 def _buses_that_reach(n, target: str) -> set[str]:
     """The electrical buses whose power can flow to ``target``: over Lines and
     Transformers either way, over a Link in its own direction (both ways when
-    it is reversible). A Link that is off or closed (``p_max_pu`` 0) carries
-    nothing."""
+    it is reversible). A branch that is off or a closed Link (``p_max_pu`` 0)
+    carries nothing."""
     from services.adequacy.site_peak import electric_bus
 
     into: dict[str, set[str]] = {}
     for df in (n.lines, n.transformers):
+        df = df[df["active"].astype(bool)]
         for a, b in zip(df["bus0"], df["bus1"]):
             into.setdefault(str(b), set()).add(str(a))
             into.setdefault(str(a), set()).add(str(b))
@@ -425,8 +426,8 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                         pass
                     return undo_na, _na_mutation(
                         scenario_id,
-                        f"link {link_name!r} p_nom_max={old_max_f} already "
-                        f">= target {target_max}; refuse to shrink",
+                        f"{link_name} can already grow to {old_max_f:g} MW here, and "
+                        f"this option would allow {target_max:g} MW",
                     )
                 new_max = target_max  # strictly > old_max_f
             else:
@@ -575,8 +576,8 @@ def _cost_note(applied: list[dict[str, Any]]) -> str | None:
     conversion."""
     for a in applied:
         if a.get("note") == "firm_nameplate_zero_capex":
-            return (f"The cost leaves out the {a['p_nom']:g} MW supply behind the "
-                    "spare conversion: only its running cost is counted.")
+            return (f"the cost leaves out the {a['p_nom']:g} MW supply behind it. "
+                    "Only that supply's running cost is counted.")
     return None
 
 
@@ -791,7 +792,9 @@ def redundancy_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
 
 
 def selected_cost_note(table: dict[str, Any]) -> str | None:
-    """The selected option's ``cost_note``; None without one."""
+    """The selected option's ``cost_note`` with its subject; None without
+    one. Only the spare conversion has a note."""
     selected = (table.get("selection") or {}).get("selected_id")
-    return next((o.get("cost_note") for o in table.get("options") or []
+    note = next((o.get("cost_note") for o in table.get("options") or []
                  if selected and o.get("scenario_id") == selected), None)
+    return f"Spare conversion: {note}" if note else None
