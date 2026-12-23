@@ -1430,6 +1430,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "limiting":        {period: {"buses", "reaches_mw", "needs_mw", "uncounted"}},  # loads
                             # that can't be covered with the margin, at the largest sizes
         "imports_without_data": [grid imports taken as always available],
+        "ring":            [lines and transformers in a ring, where a branch can bind],
         "too_slow":        [periods whose figure took longer than ``seconds``],
          "imports":         [grid_import Links],
          "carrier_default": [names credited off a carrier class average],
@@ -1961,6 +1962,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "terms": terms,
         "limiting": {P: per["limiting"] for P, per in stash["periods"].items() if per["limiting"]},
         "imports_without_data": stash["imports_without_data"],
+        "ring": margin_flow.ring_branches(n) if any(
+            per["flow"] or per["too_slow"] for per in stash["periods"].values()) else [],
         "too_slow": [P for P, per in stash["periods"].items() if per["too_slow"]],
         "unpriceable": unpriceable,
         "refused_basis": refused_basis,

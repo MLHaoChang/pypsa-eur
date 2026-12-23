@@ -2517,6 +2517,17 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "margin as not met.",
         ))
 
+    ring = list(facts.get("ring") or [])
+    if ring:
+        names = ", ".join(f"“{b}”" for b in ring[:5])
+        issues.append(_warn(
+            "reserve_margin_ring", "", "",
+            f"The reserve margin can come out too high here, because connections form a ring: {names}"
+            f"{f' and {len(ring) - 5} more' if len(ring) > 5 else ''}. It counts each connection up to its "
+            "own limit. In a ring the power splits by impedance, so a weak connection can hold back the "
+            "strong ones beside it.",
+        ))
+
     no_rate = list(facts.get("imports_without_data") or [])
     if no_rate:
         names = ", ".join(f"“{lk}”" for lk in no_rate[:20])

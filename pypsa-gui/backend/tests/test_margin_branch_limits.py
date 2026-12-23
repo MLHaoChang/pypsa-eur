@@ -301,3 +301,28 @@ def test_a_cable_to_be_sized_holds_in_both_of_two_periods_with_a_growing_load():
         assert row["firm_mw"] == pytest.approx(SITE + 0.99 * built, abs=1e-3)
         assert row["met"]
     assert second["binding"] and not first["binding"]
+
+
+def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():
+    """By hand: a 10 MW line beside a way of two lines, all with the same impedance. The power flow lets 15 MW
+    through, the margin counts 110."""
+
+    def said(n):
+        return [
+            i.message
+            for i in _check_reserve_margin(n, _cfg())
+            if i.code == "reserve_margin_ring"
+        ]
+
+    n = _site(imports=False)
+    n.remove("Link", ["cable", "poc"])
+    n.add("Line", "ab", bus0="far", bus1="site", x=0.1, s_nom=10.0)
+    assert said(n) == []
+    n.add("Line", "ac", bus0="far", bus1="grid", x=0.1, s_nom=100.0)
+    n.add("Line", "cb", bus0="grid", bus1="site", x=0.1, s_nom=100.0)
+    (text,) = said(n)
+    assert "“ab”, “ac”, “cb”" in text and "too high" in text
+    n.remove("Line", "ac")
+    assert said(n) == []
+    n.add("Line", "beside", bus0="far", bus1="site", x=0.1, s_nom=10.0)
+    assert "“ab”, “beside”" in said(n)[0]

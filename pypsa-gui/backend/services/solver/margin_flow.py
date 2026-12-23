@@ -217,6 +217,21 @@ def period_flow(
     )
 
 
+def ring_branches(n) -> list[str]:
+    """The Lines and Transformers that are part of a ring, where the flow can't choose its way."""
+    import networkx as nx
+
+    g = nx.MultiGraph()
+    for comp in ("lines", "transformers"):
+        df = getattr(n, comp)
+        g.add_edges_from((str(a), str(b), str(name)) for name, a, b in zip(df.index, df["bus0"], df["bus1"]))
+    simple = nx.Graph(g)
+    apart = {frozenset(e) for e in nx.bridges(simple)}
+    return sorted(
+        name for a, b, name in g.edges(keys=True) if frozenset((a, b)) not in apart or g.number_of_edges(a, b) > 1
+    )
+
+
 class _Joined:
     """Buses between which nothing can bind, as one."""
 
