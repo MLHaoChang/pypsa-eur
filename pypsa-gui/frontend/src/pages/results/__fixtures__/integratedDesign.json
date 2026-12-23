@@ -1,0 +1,2654 @@
+{
+ "none": {
+  "state": "none",
+  "text": "No integrated design has been run for this project yet.",
+  "stored_at": null,
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": null
+ },
+ "unreadable": {
+  "state": "unreadable",
+  "text": "The stored result cannot be read. A new run replaces it.",
+  "stored_at": null,
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": null
+ },
+ "other_version": {
+  "state": "other_version",
+  "text": "The stored result comes from another version of the app and cannot be read. A new run replaces it.",
+  "stored_at": null,
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": null
+ },
+ "reached": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "reached",
+     "text": "Reliability goal reached"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "€ 10 of upgrades reach the goal",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "This result rests on assumed failure data for “Generator”.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "9.0",
+      "after": "1.0",
+      "range": "0.5 to 2.0",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "validated": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "reached",
+     "text": "Reliability goal reached"
+    },
+    {
+     "id": "validated",
+     "text": "Validated"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "€ 10 of upgrades reach the goal",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "This result rests on assumed failure data for “Generator”.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "9.0",
+      "after": "1.0",
+      "range": "0.5 to 2.0",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "The outage simulation with load flow, the grid checks and the control strategy all ran on this design, and all of them pass.",
+   "missing": {
+    "rows": [],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "not_reached": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "not_reached",
+     "text": "Reliability goal not reached"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "No set of the offered units reaches the goal of at most 3 h a year",
+   "text": "Expected shortfall of the critical load: 9.0 h a year, range 8.0 to 10.0. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "Offer more or larger units, or change the goal.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       },
+       {
+        "id": "goal",
+        "name": "Reliability goal"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "9.0",
+      "after": "9.0",
+      "range": "8.0 to 10.0",
+      "state": "not_reached",
+      "word": "not reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "The goal is not reached.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "check_fails": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "reached",
+     "text": "Reliability goal reached"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "The site reaches the reliability goal without upgrades",
+   "text": "Expected shortfall of the critical load: 2.1 h a year, range 1.5 to 3.0. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "Simulated: 1 of 2 sets of units, the cheapest first. The others cost more.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "2.1",
+      "after": "2.1",
+      "range": "1.5 to 3.0",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "A grid check was not made: voltage. Why.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 2
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 0",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "no_failure_data": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "not_decided",
+     "text": "Reliability goal not decided"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "The simulation cannot decide yet whether the site reaches the goal without upgrades",
+   "text": "Expected shortfall of the critical load: 2.1 h a year, range 1.5 to 3.0. The goal is at most 3.",
+   "why": {
+    "rows": [
+     {
+      "text": "“roof solar” has no failure data. The goal counts as reached only when every unit has them.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "Simulated: 1 of 2 sets of units, the cheapest first. More would take too long.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "2.1",
+      "after": "2.1",
+      "range": "1.5 to 3.0",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "It is not decided whether the goal is reached.",
+      "places": []
+     },
+     {
+      "text": "A grid check was not made: voltage. Why.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     },
+     {
+      "text": "No failure data for “roof solar”. The run takes it as never failing, so the real shortfall can be higher.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 2
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 0",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "two_goals_staged": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "not_decided",
+     "text": "Reliability goal not decided"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year and at least 99 % of the contract for “Concentrate”. A missed delivery still counts when it is made up within 30 days. This holds in each of 2027, 2030 and 2035.",
+   "headline": "The simulation cannot decide yet whether the site reaches the goal without upgrades",
+   "text": "",
+   "why": {
+    "rows": [
+     {
+      "text": "“roof solar” has no failure data. The goal counts as reached only when every unit has them.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "Simulated: 1 of 8 sets of units, the cheapest first. More would take too long.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": "2027",
+      "limit": "at most 3 h a year",
+      "before": "2.1",
+      "after": "2.1",
+      "range": "1.5 to 3.0",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     },
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": "2030",
+      "limit": "at most 3 h a year",
+      "before": "2.1",
+      "after": "2.1",
+      "range": "1.5 to 3.0",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     },
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": "2035",
+      "limit": "at most 3 h a year",
+      "before": "2.1",
+      "after": "2.1",
+      "range": "1.5 to 3.0",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     },
+     {
+      "name": "Concentrate delivered",
+      "period": "2027",
+      "limit": "at least 99 % of the contract",
+      "before": "99.5",
+      "after": "99.5",
+      "range": "99.0 to 100.0",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     },
+     {
+      "name": "Concentrate delivered",
+      "period": "2030",
+      "limit": "at least 99 % of the contract",
+      "before": "99.5",
+      "after": "99.5",
+      "range": "99.0 to 100.0",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     },
+     {
+      "name": "Concentrate delivered",
+      "period": "2035",
+      "limit": "at least 99 % of the contract",
+      "before": "99.5",
+      "after": "99.5",
+      "range": "99.0 to 100.0",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real figures can be worse.",
+      "places": []
+     },
+     {
+      "text": "It is not decided whether the goal is reached.",
+      "places": []
+     },
+     {
+      "text": "A grid check was not made in 2027: voltage. Why.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     },
+     {
+      "text": "No failure data for “roof solar”. The run takes it as never failing, so the real figures can be worse.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 6
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 6
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 4
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 4
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator (2027): share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator (2027): repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator (2030): share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator (2030): repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator (2035): share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator (2035): repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator (2027): price",
+      "value": "€ 0",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator (2027): yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator (2030): price",
+      "value": "€ 0",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator (2030): yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator (2035): price",
+      "value": "€ 0",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator (2035): yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Concentrate delivered",
+      "value": "at least 99 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Concentrate delivered: time to make up",
+      "value": "30 days",
+      "source": "Assumed, one month, the app's default"
+     },
+     {
+      "kind": "goal",
+      "name": "Concentrate: contract",
+      "value": "80,000 t/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator (2027): size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator (2030): size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator (2035): size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "export": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "not_decided",
+     "text": "Reliability goal not decided"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with at least 97 % of the failure-free export.",
+   "headline": "The simulation cannot decide yet whether the site reaches the goal without upgrades",
+   "text": "Export delivered: 97.5 % of the failure-free export, range 97.0 to 100.0. The goal is at least 97.",
+   "why": {
+    "rows": [
+     {
+      "text": "“roof solar” has no failure data. The goal counts as reached only when every unit has them.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "Simulated: 1 of 2 sets of units, the cheapest first. More would take too long.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Export delivered",
+      "period": null,
+      "limit": "at least 97 % of the failure-free export",
+      "before": "97.5",
+      "after": "97.5",
+      "range": "97.0 to 100.0",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real delivery can be lower.",
+      "places": []
+     },
+     {
+      "text": "It is not decided whether the goal is reached.",
+      "places": []
+     },
+     {
+      "text": "A grid check was not made: voltage. Why.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     },
+     {
+      "text": "No failure data for “roof solar”. The run takes it as never failing, so the real delivery can be lower.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 2
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 0",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Export delivered",
+      "value": "at least 97 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "switchgear_decides": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "not_decided",
+     "text": "Reliability goal not decided"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "The simulation cannot decide yet whether € 4 of upgrades reach the goal",
+   "text": "Expected shortfall of the critical load falls from 36.6, as first dimensioned, to < 0.1 h a year, range up to 3.1. The goal is at most 3.",
+   "why": {
+    "rows": [
+     {
+      "text": "The goal counts as reached when the whole likely range is within it.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [
+     {
+      "text": "Of the 3.1 h/yr at the upper end of the range, 2.7 come from switchgear faults. Their failure rate is assumed, and so is repair around the clock. Without them the goal would be reached. More units do not reduce them; a switchboard in two sections would.",
+      "places": [],
+      "decides": true
+     }
+    ],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "This result rests on assumed failure data for “Generator”.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "36.6",
+      "after": "< 0.1",
+      "range": "up to 3.1",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "It is not decided whether the goal is reached.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [
+     {
+      "goal": null,
+      "title": "Added to the upper end of the range",
+      "first": {
+       "text": "Upper end of the simulation",
+       "value": "0.350 h/yr"
+      },
+      "rows": [
+       {
+        "text": "Switchgear faults · Assumed, library value",
+        "value": "+ 2.700 h/yr"
+       },
+       {
+        "text": "Breaker that fails to open · Assumed, library value",
+        "value": "+ 0.015 h/yr"
+       }
+      ],
+      "more": 0,
+      "last": {
+       "text": "Upper end with these effects",
+       "value": "3.065 h/yr"
+      }
+     }
+    ],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "many_inputs": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "reached",
+     "text": "Reliability goal reached"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "€ 10 of upgrades reach the goal",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "This result rests on assumed failure data for “Generator”.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "9.0",
+      "after": "1.0",
+      "range": "0.5 to 2.0",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 61
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 0",
+      "value": "0 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 1",
+      "value": "1 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 2",
+      "value": "2 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 3",
+      "value": "3 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 4",
+      "value": "4 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 5",
+      "value": "5 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 6",
+      "value": "6 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 7",
+      "value": "7 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 8",
+      "value": "8 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 9",
+      "value": "9 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 10",
+      "value": "10 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 11",
+      "value": "11 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 12",
+      "value": "12 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 13",
+      "value": "13 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 14",
+      "value": "14 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 15",
+      "value": "15 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 16",
+      "value": "16 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 17",
+      "value": "17 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 18",
+      "value": "18 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 19",
+      "value": "19 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 20",
+      "value": "20 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 21",
+      "value": "21 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 22",
+      "value": "22 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 23",
+      "value": "23 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 24",
+      "value": "24 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 25",
+      "value": "25 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 26",
+      "value": "26 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 27",
+      "value": "27 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 28",
+      "value": "28 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 29",
+      "value": "29 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 30",
+      "value": "30 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 31",
+      "value": "31 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 32",
+      "value": "32 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 33",
+      "value": "33 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 34",
+      "value": "34 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 35",
+      "value": "35 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 36",
+      "value": "36 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 37",
+      "value": "37 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 38",
+      "value": "38 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 39",
+      "value": "39 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 40",
+      "value": "40 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 41",
+      "value": "41 MW",
+      "source": "Assumed, library value"
+     },
+     {
+      "kind": "others",
+      "name": "Input 42",
+      "value": "42 MW",
+      "source": "Assumed, library value"
+     }
+    ],
+    "more": 17,
+    "note": ""
+   }
+  }
+ },
+ "out_of_date": {
+  "state": "out_of_date",
+  "text": "This result is out of date: the project has changed since the run. Run the integrated design again.",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [
+    {
+     "name": "IT load",
+     "before": "55 MW",
+     "now": "60 MW"
+    }
+   ],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "reached",
+     "text": "Reliability goal reached"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "€ 10 of upgrades reach the goal",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "This result rests on assumed failure data for “Generator”.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "9.0",
+      "after": "1.0",
+      "range": "0.5 to 2.0",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "app_updated": {
+  "state": "out_of_date",
+  "text": "This result is out of date: an app update changed the calculation since the run. Run the integrated design again.",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [
+   "the app’s own calculation"
+  ],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "reached",
+     "text": "Reliability goal reached"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "€ 10 of upgrades reach the goal",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "This result rests on assumed failure data for “Generator”.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "9.0",
+      "after": "1.0",
+      "range": "0.5 to 2.0",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "unknown": {
+  "state": "unknown",
+  "text": "It cannot be checked whether this result still fits the project.",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "reached",
+     "text": "Reliability goal reached"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "€ 10 of upgrades reach the goal",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "This result rests on assumed failure data for “Generator”.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "9.0",
+      "after": "1.0",
+      "range": "0.5 to 2.0",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
+ "no_goal": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "no_goal",
+     "text": "No reliability goal set"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment, without a reliability goal.",
+   "headline": "No reliability goal is set, so no upgrade was looked for",
+   "text": "",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [],
+    "more": 0
+   },
+   "goals": {
+    "rows": [],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real figures can be worse.",
+      "places": []
+     },
+     {
+      "text": "No reliability goal is set.",
+      "places": [
+       {
+        "id": "goal",
+        "name": "Reliability goal"
+       }
+      ]
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ }
+}
