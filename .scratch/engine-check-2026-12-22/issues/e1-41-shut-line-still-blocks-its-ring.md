@@ -16,3 +16,5 @@ A line shut by the hour (`s_max_pu` 0) stays in PyPSA's cycle constraints, so no
 ## Not part of this issue: a line switched off (`active` = false)
 
 Fixed by #3073 (open since 22 December): there a switched-off line gives the same as a deleted one, checked on @1edea544cbff8299cf2f744901ff6dd27eeb901e through the app's own solve. A line shut by the hour still blocks its ring with #3073 too; that is this issue. GK A confirmed it on master, rank A, GO given.
+
+Also in this issue: a line with a fixed size of 0 blocks its ring in the same way (GK A).
