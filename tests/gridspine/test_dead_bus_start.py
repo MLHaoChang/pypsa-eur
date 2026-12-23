@@ -118,6 +118,9 @@ def test_the_settled_frequency_follows_the_droop_of_the_units_that_still_have_ro
     assert F._settled_hz([a, b], 4.0, F.F0) == pytest.approx(-0.6)
     assert math.isnan(F._settled_hz([a, b], 12.0, F.F0))
     assert F._settled_hz([a, cold("I", isochronous=True)], 4.0, F.F0) == 0.0
+    # 12 MW: 10 on the isochronous one, and the 2 it cannot take on B alone
+    full = F._settled_hz([b, cold("I", isochronous=True)], 12.0, F.F0)
+    assert full == pytest.approx(-0.4)
 
 
 @pytest.mark.parametrize("load, ok", [(10.0, True), (10.1, False)])
@@ -276,6 +279,9 @@ def test_a_block_that_has_not_settled_when_the_run_ends_stops_the_start():
     """The genset swings for seconds; a run of half a second shows no settled frequency, whatever it ends at."""
     res = F.e4_ups_bridged([cold()], [2.5] * 4, load=5.0, t_end=0.5)
     assert not res.complete and len(res.blocks) == 1
+    ride = dict(batteries=[battery()], shortfall_mwh=4.0, ride_through_mwh=5.0)
+    leaning = F.e4_ups_bridged([cold()], [2.5] * 5, load=11.0, t_end=0.2, **ride)
+    assert not leaning.complete and leaning.leans == ""
 
 
 def test_a_ups_rated_below_its_load_does_not_bridge_however_long_it_lasts():
@@ -466,7 +472,7 @@ def campus(**req):
     from gridspine.ingest.campus import build_campus
 
     s = ups_campus_spec(scenarios=("ups_bridged",))
-    s["campus"]["island"].update(pickup_blocks=t([2.5] * 5), **req)
+    s["campus"]["island"].update({"pickup_blocks": t([2.5] * 5), **req})
     return build_campus(s)
 
 
@@ -549,6 +555,18 @@ def test_an_hour_whose_shortfall_the_solve_did_not_give_is_not_checked():
     last = st.events[st.events["event"] == "E4"].groupby("hour").tail(1)
     assert [r["ok"] for r in last.to_dict("records")] == [True, None]
     assert last["binding"].iloc[1].startswith(F.NOT_CHECKED)
+
+
+def test_a_block_that_breaks_a_limit_fails_also_where_the_shortfall_is_not_known():
+    """9 MW in steps of 2.5 MW change the frequency by more than 1 Hz/s."""
+    ih, iu = tables([9.0, 9.0], shortfall=math.nan)
+    ih["shortfall_mw"] = math.nan
+    st = F.campus_frequency_study(
+        campus(), hourly(), [(2030, 0)], island_unit_hourly=iu, island_hourly=ih
+    )
+    last = st.events[st.events["event"] == "E4"].iloc[-1]
+    assert last["pickup_complete"] and F.failed(last["ok"])
+    assert "RoCoF" in last["binding"] and F.NOT_CHECKED not in last["binding"]
 
 
 def test_the_studys_ride_through_battery_makes_up_for_the_gensets_with_the_energy_of_the_table():
