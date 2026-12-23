@@ -157,6 +157,49 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
       /^GEN1_STgensetGENSAL TGOV1 SEXSAssumed valuesThe steam turbine of GEN1 is modelled as a machine of its own\. It follows GEN1 with a delay and uses an assumed machine model\. Assumed values in GENSAL \(12\) and TGOV1 \(7\)\. The README lists each one\.$/)
     expect(document.body.textContent).not.toContain('cannot word yet')
   })
+  it('names a genset written without a governor as that, and says why', async () => {
+    const note = 'no governor: the one this tool drafts is unstable at 2 times the engine\'s delay at an inertia of 0.4 s, at full load, alone on the island. Ask the supplier for the governor\'s data; typical or assumed values: GENSAL 8, SEXS 6 (see Drafted values)'
+    const rows = [{ unit_id: 'GEN1', kind: 'genset', records: 'GENSAL SEXS', status: 'missing', note }, ROWS[3]]
+    api.psse.mockResolvedValue(withRows(rows))
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-row-GEN1')).textContent).toBe(
+      'GEN1gensetGENSAL SEXSNo governorThe governor that the app can draft is unstable at 2 times the engine\'s delay at an inertia of 0.4 s, so none is written. Ask the supplier for the governor’s data. Assumed values in GENSAL (8) and SEXS (6). The README lists each one.')
+    expect(screen.getByTestId('model-assignment-expert').querySelector('summary')!.textContent).toBe(
+      'Model assignment · 2 units: 1 with no governor, 1 with no model')
+    expect(screen.getByTestId('model-assignment-key').textContent).toContain('No governorthe machine is written, but its engine keeps a constant power')
+    cleanup()
+    store.uiMode = 'guided'
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-group-no_governor')).textContent).toBe('No governorGEN1')
+  })
+  it.each([
+    [{ no_governor: ['GEN1'] }, 'This case is incomplete. It has no governor for “GEN1”, so that engine’s power stays constant. Don’t use a frequency from its island runs, even if it looks plausible. Ask the supplier for the governor’s data and add it to the .dyr file for your PSS/E version.'],
+    [{ no_dynamics: ['GEN2', 'GEN3'] }, 'This case is incomplete. It has no dynamic model for “GEN2” and “GEN3”, because the campus file gives no island data for them. Don’t use a frequency from its island runs, even if it looks plausible. Add the island data in the campus file, then run the study again.'],
+    [{ no_governor: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], no_dynamics: ['H'] }, 'This case is incomplete. It has no governor for “A”, “B”, “C”, “D”, “E” and 2 more, so the power of those engines stays constant. It has no dynamic model for “H”, because the campus file gives no island data for it. Don’t use a frequency from its island runs, even if it looks plausible. Ask the supplier for the governor’s data and add it to the .dyr file for your PSS/E version. Add the island data in the campus file, then run the study again.'],
+  ])('says beside the download that a case is incomplete (%#)', async (incomplete, text) => {
+    api.psse.mockResolvedValue(listing({ bundles: [{ ...listing().bundles[0], incomplete }] }))
+    renderSection()
+    expect((await screen.findByTestId('psse-incomplete-case_p2030_h12')).textContent).toBe(text)
+    cleanup()
+    api.psse.mockResolvedValue(listing({ bundles: [{ ...listing().bundles[0], incomplete: null }] }))
+    renderSection()
+    await screen.findByTestId('psse-bundle-case_p2030_h12')
+    expect(screen.queryByTestId('psse-incomplete-case_p2030_h12')).toBeNull()
+  })
+  it('says once above the list what every case lacks, and beside a case only where they differ', async () => {
+    const one = listing().bundles[0], gap = { no_governor: ['GEN1'] }
+    const cases = (second: object | null) => listing({ bundles: [{ ...one, incomplete: gap }, { ...one, name: 'case_p2030_h13', hour: 13, incomplete: second }] })
+    api.psse.mockResolvedValue(cases({ ...gap }))
+    renderSection()
+    expect((await screen.findByTestId('psse-incomplete')).textContent).toBe('These cases are incomplete. They have no governor for “GEN1”, so that engine’s power stays constant. Don’t use a frequency from their island runs, even if it looks plausible. Ask the supplier for the governor’s data and add it to the .dyr file for your PSS/E version, in each case.')
+    expect(screen.queryByTestId(/^psse-incomplete-/)).toBeNull()
+    cleanup()
+    api.psse.mockResolvedValue(cases(null))
+    renderSection()
+    expect((await screen.findByTestId('psse-incomplete-case_p2030_h12')).textContent).toMatch(/^This case is incomplete/)
+    expect(screen.queryByTestId('psse-incomplete')).toBeNull()
+    expect(screen.queryByTestId('psse-incomplete-case_p2030_h13')).toBeNull()
+  })
   it('Expert lists every unit in words, an unknown status or note through one fallback', async () => {
     api.psse.mockResolvedValue(withRows(ROWS))
     renderSection()
