@@ -32,7 +32,7 @@ from db.session import get_db
 from db.models import Project as ProjectRow
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from models.design_intent import DesignIntentSpec
-from services import period_utils
+from services import load_reactive, period_utils
 from models.schemas import (
     CompareState,
     CompareStudy,

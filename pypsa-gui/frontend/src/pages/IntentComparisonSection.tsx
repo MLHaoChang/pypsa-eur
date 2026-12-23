@@ -70,7 +70,7 @@ const INPUT = 'px-2.5 py-1.5 text-sm border border-border rounded focus:outline-
 const POLL_MS = 2000
 /** The point-of-connection values, in the form's words, with the decimals each field shows. */
 const PQ_FIELDS: [PqField, string, number][] = [
-  ['x_pu', 'Transformer reactance (p.u.)', 3], ['pf', 'Load power factor', 3], ['pf_req', 'Required power factor', 3],
+  ['x_pu', 'Transformer reactance (p.u.)', 3], ['pf', 'Power factor at the grid transformer', 3], ['pf_req', 'Required power factor', 3],
   ['s_n_mva', 'Transformer rating (MVA)', 2], ['p_cap_mw', 'Import cap (MW)', 2],
   ['statcom_capital_cost', 'STATCOM cost (€/Mvar/yr)', 0],
 ]
@@ -459,7 +459,7 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
 
 const USED_LABELS: Record<string, string> = {
   link: 'Campus link', ramp_mw_per_min: 'Grid ramp limit', envelope: 'Load swing and oscillation', xr: 'X/R',
-  x_pu: 'transformer reactance', pf: 'load power factor', pf_req: 'required power factor', s_n_mva: 'transformer rating',
+  x_pu: 'transformer reactance', pf: 'power factor at the grid transformer', pf_req: 'required power factor', s_n_mva: 'transformer rating',
   p_cap_mw: 'import cap', statcom_capital_cost: 'STATCOM cost',
 }
 /** What the run took for each project-held input, and from where (a run on assumed values says so). */

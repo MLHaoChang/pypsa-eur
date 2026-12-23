@@ -3767,8 +3767,9 @@ def _saved_link(path: Path, name: str, network_sha256: str | None) -> dict | Non
 
 def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
     """``(state, state_reason)`` of the pick. ``stale``: ``inputs`` when the run's network or grid code differs, else
-    ``transformer_cost`` when its comparison left the transformer out of the costs (`chosen_sheet.cost_left_out`).
-    An older pick whose costs cannot be checked is ``unknown`` with ``transformer_cost``, never ``fresh``."""
+    ``transformer_cost`` when its comparison left the transformer out of the costs (`chosen_sheet.cost_left_out`), else
+    ``load_power_factor`` when it counted loads without a reactive demand at power factor 1 (`_sized_at_pf_one`).
+    An older pick that cannot be checked for one of the two is ``unknown`` with that reason, never ``fresh``."""
     from services.compare import chosen_sheet
 
     network, grid_code = _run_pins(project)
@@ -3779,7 +3780,40 @@ def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
     left_out = chosen_sheet.cost_left_out(chosen, lambda name: _saved_link(pdir / NETWORK_FILE, name, ran))
     if left_out is None:
         return chosen_sheet.UNKNOWN, "transformer_cost"
-    return (chosen_sheet.STALE, "transformer_cost") if left_out else (state, None)
+    if left_out:
+        return chosen_sheet.STALE, "transformer_cost"
+    if "load_rule" in (chosen.get("row") or {}):
+        return state, None
+    at_one = _sized_at_pf_one(pdir, chosen_sheet.grid_link(chosen), ran)
+    if at_one is None:
+        return chosen_sheet.UNKNOWN, "load_power_factor"
+    return (chosen_sheet.STALE, "load_power_factor") if at_one else (state, None)
+
+
+@functools.lru_cache(maxsize=16)
+def _read_sized_at_pf_one(pdir: Path, link: str, _network_sha256: str) -> bool:
+    import pypsa
+
+    from services import load_reactive
+
+    n = pypsa.Network(pdir / NETWORK_FILE)
+    return bool(load_reactive.solve_tags(n, n.links.at[link, "bus1"], pdir))
+
+
+def _sized_at_pf_one(pdir: Path, link: str | None, network_sha256: str | None) -> bool | None:
+    """Whether a comparison from before LOAD-PF-2 sized the converters with a load of the connection at power factor 1
+    for want of a reactive demand. None when that cannot be read now: another network, or it is being written."""
+    lock = _netcdf_lock()
+    if link is None or network_sha256 is None or not lock.acquire(blocking=False):
+        return None
+    try:
+        if _file_digest(pdir / NETWORK_FILE) != network_sha256:
+            return None
+        return _read_sized_at_pf_one(pdir, link, network_sha256)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):     # as `_saved_link`
+        return None
+    finally:
+        lock.release()
 
 
 def control_settings_sheet(project) -> dict:

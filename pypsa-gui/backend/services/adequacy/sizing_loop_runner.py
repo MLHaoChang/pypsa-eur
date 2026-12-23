@@ -1196,7 +1196,7 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()
                      else "the year reduction fell back to the full year for some inner rounds")
     _, loads, unread = load_reactive.on_bus(base, base.links.at[inp.link, "bus1"])
-    if said := load_reactive.sizing_line(loads, unread):
+    if said := load_reactive.sizing_note(base, inp.link, loads, unread):
         lines.append(said)
     _label_uc(out, inp, config)
     lines.extend(out.pop("uc_lines"))

@@ -986,6 +986,10 @@ export default function CapacityExpansion() {
         </div>
       )}
 
+      {(cost.pcs_statcom_notes ?? []).map(note => (
+        <p key={note} data-testid="pcs-statcom-note" className="text-[11px] text-muted">{note.replace(/\.$/, '')}.</p>
+      ))}
+
       {/* ── Cost KPIs ──────────────────────────────────────────── */}
       <section>
         <div className="flex items-center justify-between mb-2.5">

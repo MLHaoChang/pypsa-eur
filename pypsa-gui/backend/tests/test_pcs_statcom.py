@@ -215,6 +215,13 @@ def check_export_hour_counts_the_loss_and_no_allowance():
     assert sol["s_x"]["highC"] == pytest.approx(need / math.sqrt(11.0), rel=1e-6)
 
 
+def test_export_hour_with_an_open_load_adds_its_assumed_mvar():
+    """The hour above without the mark: the 30 MW load draws 9.861 Mvar at 0.95, so 26.136 Mvar are needed: 7.8803 MVA."""
+    n = _campus([50.0, 30.0], [0.0, 0.0], link_p_min_pu=-PF_TR, campus_gen=[0.0, 80.0])
+    _bess(n, "highC", 119.9)
+    assert _solve(n)["s_x"]["highC"] == pytest.approx(7.8803, abs=1e-4)
+
+
 def test_export_hour_counts_the_loss_and_no_allowance():
     check_export_hour_counts_the_loss_and_no_allowance()
 

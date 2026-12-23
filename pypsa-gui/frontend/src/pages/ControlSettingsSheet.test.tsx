@@ -139,6 +139,14 @@ describe('ControlSettingsBlock', () => {
     expect((screen.getByTestId('sheet-unknown')).textContent).toBe("Can't tell whether the compared costs include the transformer. Run the comparison again › and pick a row.")
   })
 
+  it('an older pick that counted loads at power factor 1 says so, or that it cannot tell', () => {
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'stale', state_reason: 'load_power_factor' })} />))
+    expect((screen.getByTestId('sheet-stale')).textContent).toBe('The control-settings sheet is out of date: an app update corrected the reactive power of loads without a reactive demand, so the converters and the STATCOM can be too small. Run the comparison again › and pick a row.')
+    cleanup()
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'unknown', state_reason: 'load_power_factor' })} />))
+    expect((screen.getByTestId('sheet-unknown')).textContent).toBe("Can't tell whether the comparison counted the reactive power of all loads. Run the comparison again › and pick a row.")
+  })
+
   it('an unknown pick says it was not checked, never fresh', () => {
     render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'unknown' })} />))
     expect((screen.getByTestId('sheet-unknown')).textContent).toContain('Not checked against this run')

@@ -16,7 +16,7 @@ from services import workflow_tools as wt
 from services.adequacy.sizing_loop_runner import run_sizing
 from services.provenance_graph import runs
 from services.pypsa_service import PyPSAService
-from tests.test_pcs_statcom import _campus, _solve
+from tests.test_pcs_statcom import _campus, _periodic, _run, _solve
 from tests.test_sizing_loop_runner import _config, _inputs, _tiny
 
 LOADS = [100.0, 60.0]
@@ -28,6 +28,11 @@ def _tan(pf):
 
 def _net(q=(0.0, 0.0)):
     return _campus(LOADS, list(q))
+
+
+def _note(n):
+    _, rows, error = load_reactive.on_bus(n, "campus")
+    return load_reactive.sizing_note(n, "trafo", rows, error)
 
 
 def _write(folder, name, pf, source="user"):
@@ -105,8 +110,7 @@ def test_the_check_after_the_solve_reads_the_same_demand_and_the_basis_says_it(f
 
 def test_an_unreadable_campus_file_is_said(folder):
     _write(folder, "dc", 0.85).write_text("campus: [")
-    _, rows, error = load_reactive.on_bus(_net(), "campus")
-    line = load_reactive.sizing_line(rows, error)
+    line = _note(_net())
     assert "is assumed (dc 0.95)" in line and line.endswith(
         "so its power factors were not used"
     )
@@ -159,7 +163,72 @@ def test_only_the_loads_behind_the_connection_count(folder):
 
 def test_a_build_without_the_engine_keeps_the_networks_own_demand(folder, monkeypatch):
     monkeypatch.setattr(load_reactive, "gl", None)
-    q, rows, error = load_reactive.on_bus(_net([30.0, 18.0]), "campus")
+    n = _net([30.0, 18.0])
+    q, rows, _ = load_reactive.on_bus(n, "campus")
     assert q.tolist() == [30.0, 18.0] and rows == []
-    assert load_reactive.sizing_line(rows, error) == load_reactive.NO_RULE
+    assert _note(n) == load_reactive.NO_RULE
     assert load_reactive.solve_tags(_net(), "campus", folder) == []
+
+
+def test_what_counts_at_no_mvar_behind_the_connection_is_named(folder):
+    n = _net([30.0, 18.0])
+    assert _note(n) is None
+    n.add("Bus", ["mv", "far"], carrier="AC", v_nom=20.0)
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "tie", bus0="mv", bus1="campus")  # the other way round: still behind
+    n.add("Load", "mill", bus="mv", p_set=5.0)
+    assert _note(n) == (
+        "the reactive demand of “mill” on another bus behind the connection is not counted, "
+        "so the converters and the STATCOM can be too small"
+    )
+    n.add("Link", ["electrolyser", "elsewhere"], bus0=["mv", "grid"], bus1="h2")
+    n.add("Line", "grid side", bus0="grid", bus1="far", x=0.1)
+    n.add("Load", "town", bus="far", p_set=5.0)
+    assert _note(n).startswith(
+        "“electrolyser” counts at power factor 1; the reactive demand of “mill” on"
+    )
+
+
+def test_a_plain_solve_keeps_the_note_with_the_sizes(tmp_path):
+    from services.results.cost_breakdown import compute_cost_breakdown
+
+    n = _net()
+    cfg = _run(n)
+    said = "PCS/STATCOM sizes: the power factor of 1 of 1 load behind the connection is assumed (dc 0.95)"
+    assert compute_cost_breakdown(n, cfg)["pcs_statcom_notes"] == [said]
+    n.loads_t.q_set["dc"] = [30.0, 18.0]
+    cfg = _run(n)
+    assert compute_cost_breakdown(n, cfg)["pcs_statcom_notes"] == []
+
+
+def test_a_grown_year_is_sized_for_its_own_mvar():
+    """Growth scales the MW while the solve runs. The rows take the assumed Mvar of the scaled MW."""
+    from services.solver_service import SolverConfig
+
+    def size(loads, **kw):
+        n = _periodic(loads, [2030, 2035])
+        n.loads_t.q_set = n.loads_t.q_set.drop(columns="dc")
+        _run(
+            n,
+            SolverConfig(solve_strategy="myopic", multi_investment_periods=True, **kw),
+        )
+        return n.links.at["trafo", "statcom_q_ss_opt"]
+
+    grown = size([50.0, 50.0], load_scalers={"2030": 1.0, "2035": 2.0})
+    assert grown == pytest.approx(size([50.0, 100.0]), rel=1e-6) and grown > size(
+        [50.0, 50.0]
+    )
+
+
+def test_the_comparison_has_no_grown_year(folder):
+    """`_pq` reads the loads after the solve, with growth undone. The loop never has any: it takes one year, and
+    growth applies to investment periods only."""
+    from services.adequacy.demand import load_scale_factors
+    from services.solver_service import SolverConfig
+
+    config = _config()
+    config.load_scalers = {"2030": 2.0}
+    assert not load_scale_factors(_tiny(), config)
+    n = _periodic([50.0, 50.0], [2030, 2035])
+    out = run_sizing(n, SolverConfig(), _inputs(), storage_dir=folder)
+    assert out["status"] == "failed" and "period" in out["verdict"]

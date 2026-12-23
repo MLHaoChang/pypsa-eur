@@ -506,6 +506,7 @@ ROW_KEYS = {
     "assets",
     "transformer_mva",
     "cost_rule",
+    "load_rule",
     "loop_warnings",
     "loop_notes",
     "grid_code_warnings",
@@ -738,3 +739,46 @@ def test_uc_inner_is_validated_and_recorded_as_an_input(
     intent_jobs.clear()
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
     assert _wait(client, name)["inputs"]["values"]["uc_inner"] == "project"
+
+
+def test_a_comparison_reads_its_own_projects_campus_file(
+    client, api_project, monkeypatch
+):
+    """LOAD-PF-2: the power factors come from the compared project's campus file while another one is open."""
+    from pathlib import Path
+
+    from services import load_reactive, solve_capture
+    from services.project_context import ProjectContext
+    from services.pypsa_service import PyPSAService
+
+    first, second = api_project("first"), api_project("second")  # the second stays open
+    seen = {}
+
+    def fake_run(network, config, inp, *, storage_dir=None, **kw):
+        network.add("Bus", "campus", carrier="AC")
+        network.add("Load", "dc", bus="campus", p_set=10.0)
+        with PyPSAService.solving_context(
+            ProjectContext(network=network, storage_dir=storage_dir)
+        ):
+            seen.update(
+                {r["load"]: r["pf"] for r in load_reactive.on_bus(network, "campus")[1]}
+            )
+        return _result()
+
+    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", fake_run)
+    held, both = _dir_of(monkeypatch), [{"intent": "A"}, {"intent": "B"}]
+    for name, pf in ((first, 0.8), (second, 0.9)):
+        assert (
+            _post(client, name, both).status_code == 202
+        )  # names the folder; no campus file yet
+        _wait(client, name)
+        assert seen["dc"] == 0.95
+        path = Path(held["dir"]).joinpath(*load_reactive.CAMPUS_PATH)
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(
+            "campus: {units: {DC: {kind: load, pypsa_name: dc, p_mw: {value: 10, source: project}, "
+            f"pf: {{value: {pf}, source: user}}}}}}}}"
+        )
+    assert "/".join(load_reactive.CAMPUS_PATH) in solve_capture.sidecars()
+    assert _post(client, first, both).status_code == 202
+    assert _wait(client, first)["status"] == "done" and seen["dc"] == 0.8

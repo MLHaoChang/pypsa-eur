@@ -224,6 +224,18 @@ it('refuses to print a total system cost built on an unknown CAPEX', async () =>
   expect(within(card).queryByText('€500.00 k')).toBeNull()   // the bare OPEX
 })
 
+it('says what the converter and STATCOM sizes rest on, and nothing without them', async () => {
+  const said = 'PCS/STATCOM sizes: the power factor of 1 of 2 loads behind the connection is assumed (dc 0.95)'
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...unavailablePayload(), pcs_statcom_notes: [said] })
+  renderPage()
+  expect((await screen.findByTestId('pcs-statcom-note')).textContent).toBe(`${said}.`)
+  cleanup()
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
+  renderPage()
+  await screen.findByText('CAPEX (installed)')
+  expect(screen.queryByTestId('pcs-statcom-note')).toBeNull()
+})
+
 it('explains the blank PV figures once, at the top of the tab', async () => {
   // Fails if: the banner is deleted, leaving the reader to infer from four
   // identical "unavailable" cells what happened. Verified by deleting it.

@@ -123,6 +123,12 @@ export function PickLine({ sheet, jobId }: { sheet: ControlSettingsSheet | undef
   )
 }
 
+/** What cannot be checked of an older pick, by `state_reason`. */
+const CANT_TELL: Record<string, string | undefined> = {
+  transformer_cost: 'the compared costs include the transformer',
+  load_power_factor: 'the comparison counted the reactive power of all loads',
+}
+
 /** The sheet beside the PSS/E cases: the picked intent, whether it passed, its state against the latest run,
  *  its row-status counts and the two downloads. */
 export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: ControlSettingsSheet | undefined }) {
@@ -142,21 +148,23 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
   } else {
     const passed = sheet.outcome === 'pass'
     const flags = sheet.sheet_flag_count ?? 0
-    const uncheckedCost = sheet.state === 'unknown' && sheet.state_reason === 'transformer_cost'
+    const unchecked = sheet.state === 'unknown' ? CANT_TELL[sheet.state_reason ?? ''] : undefined
     body = (
       <>
         {sheet.state === 'stale' && (
           <p data-testid="sheet-stale" role="status" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
             The control-settings sheet is out of date: {sheet.state_reason === 'transformer_cost'
               ? 'an app update corrected how the comparison sizes the transformer and counts its cost.'
+              : sheet.state_reason === 'load_power_factor'
+              ? 'an app update corrected the reactive power of loads without a reactive demand, so the converters and the STATCOM can be too small.'
               : 'the network or grid code changed since the comparison.'}{' '}
             <button type="button" className={LINK} data-testid="sheet-rerun-link" onClick={showIntentComparison}>
               Run the comparison again ›
             </button>{' '}and pick a row.
           </p>)}
-        {uncheckedCost && (
+        {unchecked && (
           <p data-testid="sheet-unknown" role="status" className="text-[12px] text-muted mb-2">
-            Can't tell whether the compared costs include the transformer.{' '}
+            Can't tell whether {unchecked}.{' '}
             <button type="button" className={LINK} data-testid="sheet-rerun-link" onClick={showIntentComparison}>
               Run the comparison again ›
             </button>{' '}and pick a row.
@@ -165,7 +173,7 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
           <span>{intentWords(sheet.intent)}</span>
           {!passed && <Tag tone="warn">Picked row did not pass its checks</Tag>}
           {flags > 0 && <Tag tone="warn">{flags} {flags === 1 ? 'setting' : 'settings'} flagged</Tag>}
-          {sheet.state === 'unknown' && !uncheckedCost && (
+          {sheet.state === 'unknown' && !unchecked && (
             <span className="text-muted" data-testid="sheet-unknown">Not checked against this run</span>)}
           {sheet.files.map(f => (
             <SheetFileButton key={f.name} project={name} file={f.name} sheetState={sheet.state}

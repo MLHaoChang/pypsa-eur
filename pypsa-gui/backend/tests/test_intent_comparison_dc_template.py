@@ -557,7 +557,7 @@ def test_a_bool_point_of_connection_value_is_422_by_its_label(client, hub):
     assert r.status_code == 422
     assert (
         r.json()["detail"]
-        == "Point of connection: load power factor must be a number, got bool"
+        == "Point of connection: power factor at the grid transformer must be a number, got bool"
     )
 
 

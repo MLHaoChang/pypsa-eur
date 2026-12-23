@@ -187,7 +187,8 @@ def _capex(run) -> ViewData | None:
         return None
     d = ViewData(notes=["Costs as the Capacity expansion tab reads them (cost breakdown and "
                         "economics by carrier); capacity is each asset's optimal size, counted in "
-                        "the periods it is active.", *_mip_note(run, ebc.get("unavailable_reason"))])
+                        "the periods it is active.", *_mip_note(run, ebc.get("unavailable_reason")),
+                        *((cb or {}).get("pcs_statcom_notes") or [])])
     if cb is not None:
         by_period = cb.get("by_period") or []
         for key, label in (("capex", "Capex (annualised)"), ("opex", "Opex"),

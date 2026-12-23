@@ -256,21 +256,41 @@ def _on_bus(
     )
 
 
-def sizing_line(rows: list[dict], error: str | None) -> str | None:
-    """What a result of the converter sizing says of its loads' reactive demand, or None when all of it is stated."""
-    open_ = [r for r in rows if gl is not None and r["source"] == gl.DEFAULT]
+def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None:
+    """What a result of the converter sizing on ``link`` says of the reactive demand it was sized for: the assumed
+    power factors in ``rows`` (`on_bus`), what counts at none, and a campus file it could not read. None when all
+    of it is stated."""
+    if gl is None:
+        return NO_RULE
     said = []
+    open_ = [r for r in rows if r["source"] == gl.DEFAULT]
     if open_:
         each = ", ".join(f"{r['load']} {round(r['pf'], 3):g}" for r in open_)
         said.append(
             f"the power factor of {len(open_)} of {len(rows)} load{'' if len(rows) == 1 else 's'} behind the "
             f"connection is assumed ({each})"
         )
-    if error:
+    behind = gl.buses_behind(n, link)
+    links = [x for x in gl.links_off_ac(n) if n.links.at[x, "bus0"] in behind]
+    if links:
         said.append(
-            error if gl is None else f"{error}, so its power factors were not used"
+            f"{_quoted(links)} {'counts' if len(links) == 1 else 'count'} at power factor 1"
         )
+    others = behind - {n.links.at[link, "bus1"]}
+    loads = list(n.loads.index[n.loads["bus"].isin(others)])
+    if loads:
+        said.append(
+            f"the reactive demand of {_quoted(loads)} on another bus behind the connection is not counted"
+        )
+    if links or loads:
+        said[-1] += ", so the converters and the STATCOM can be too small"
+    if error:
+        said.append(f"{error}, so its power factors were not used")
     return "; ".join(said) or None
+
+
+def _quoted(names: list[str]) -> str:
+    return ", ".join(f"“{x}”" for x in names)
 
 
 def solve_tags(n, link_bus: str, folder: Path | None) -> list[list]:

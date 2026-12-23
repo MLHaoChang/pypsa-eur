@@ -106,7 +106,7 @@ def test_a_partly_tagged_link_takes_its_set_tags_and_assumes_the_rest(n):
     inputs, src = _resolve(n, {"pq": {}})
     assert inputs["pq"]["x_pu"] == 0.1 and src["pq"]["x_pu"] == "project"
     assert inputs["pq"]["pf"] == ii.ASSUMED_PF and src["pq"]["pf"].startswith("assumed")
-    assert "load power factor" in _refused(_resolve, n, {})
+    assert "power factor at the grid transformer" in _refused(_resolve, n, {})
 
 
 def test_another_links_tags_are_not_this_links(n):
@@ -141,7 +141,7 @@ def test_the_rating_follows_the_links_reach(n):
         (
             {},
             {},
-            "Point of connection: the project holds no transformer reactance (p.u.), load power factor",
+            "Point of connection: the project holds no transformer reactance (p.u.), power factor at the grid transformer",
         ),
     ],
 )
@@ -180,7 +180,7 @@ def test_defaults_without_a_ramp_or_envelope_say_why(n):
     "pq,words",
     [
         ({"x_pu": math.inf}, "transformer reactance (p.u.) must be a finite number"),
-        ({"pf": 1.5}, "load power factor out of range"),
+        ({"pf": 1.5}, "power factor at the grid transformer out of range"),
         ({"pf_req": 0.0}, "required power factor out of range"),
         ({"p_cap_mw": 10.0}, "import cap (MW) out of range"),
     ],
@@ -249,7 +249,7 @@ def test_a_pq_value_that_is_not_a_number_is_refused_by_its_label(n, value, kind)
     # GK B2: a bool is not 1.0 or 0.0, and a numeric string is not a number.
     for f, label in (
         ("x_pu", "transformer reactance (p.u.)"),
-        ("pf", "load power factor"),
+        ("pf", "power factor at the grid transformer"),
     ):
         text = _refused(_resolve, n, {"pq": {f: value}})
         assert text == f"Point of connection: {label} must be a number, got {kind}"
@@ -336,5 +336,5 @@ def test_the_import_cap_refusal_is_one_plain_sentence(n):
 def test_a_tag_out_of_range_names_the_value_given(n):
     inputs, _ = _resolve(n, {"pq": {"pf": 1.5}})
     assert _refused(ii.apply_pq, n, inputs) == (
-        "Point of connection: load power factor out of range. Given: load power factor = 1.5."
+        "Point of connection: power factor at the grid transformer out of range. Given: load power factor = 1.5."
     )

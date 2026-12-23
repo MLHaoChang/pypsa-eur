@@ -266,8 +266,9 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
     tan_req = math.tan(math.acos(t["pq_pf_req"]))
     p_tr = m.variables["Link-p"].sel(name=link)
     q_all, loads, unread = load_reactive.on_bus(n, t["bus1"])
-    if said := load_reactive.sizing_line(loads, unread):
-        emit(f"{said[0].upper()}{said[1:]}.")
+    n._pcs_statcom_loads = load_reactive.sizing_note(n, link, loads, unread)      # `persist_solution` keeps it
+    if n._pcs_statcom_loads:
+        emit(f"PCS/STATCOM: {n._pcs_statcom_loads}.")
     q_load = q_all.loc[snapshots]
     margin = float(t.get("pq_q_margin_mvar", np.nan))
     if np.isfinite(margin) and margin > 0:
@@ -353,6 +354,8 @@ LAST_SOLVE_BASIS = "last_solve"
 LPS_KEY = "pcs_statcom_lps"
 SKIPPED_KEY = "pcs_statcom_skipped_lps"
 PERIODS_KEY = "pcs_statcom_periods"
+#: `n.meta` key: what the sizes assumed of the loads' reactive demand (`load_reactive.sizing_note`), absent for nothing.
+LOADS_KEY = "pcs_statcom_loads"
 LAST_SOLVE_NOTE = "PCS/STATCOM sizes and cost are from the last solve only (rolling/myopic)"
 #: A size at or below this (MVA or Mvar) counts as zero.
 _ZERO_SIZE_TOL = 1e-6
@@ -364,7 +367,7 @@ def clear_solution(n: "pypsa.Network") -> None:
         for col in columns:
             if col in frame.columns:
                 frame[col] = np.nan
-    for key in (BASIS_KEY, LPS_KEY, SKIPPED_KEY, PERIODS_KEY):
+    for key in (BASIS_KEY, LPS_KEY, SKIPPED_KEY, PERIODS_KEY, LOADS_KEY):
         n.meta.pop(key, None)
 
 
@@ -444,6 +447,8 @@ def persist_solution(n: "pypsa.Network", basis: str = HORIZON_BASIS) -> list[str
         _set(n.stores, store, {"pcs_s_x_opt": s_x}, RESULT_STORE_COLUMNS)
     n.meta[BASIS_KEY] = basis
     n.meta[LPS_KEY] = len(readings)
+    if said := getattr(n, "_pcs_statcom_loads", None):
+        n.meta[LOADS_KEY] = said
     if skipped:
         n.meta[SKIPPED_KEY] = skipped
     if any(p is not None for p, _ in [*split["statcom"], *(x for v in split["stores"].values() for x in v)]):
@@ -465,6 +470,8 @@ def cost_notes(n: "pypsa.Network") -> list[str]:
         sized = frame.reindex(columns=list(cols)).loc[tagged.index].notna().all(axis=1)
         notes += [f"{what} {name}: tagged for PCS/STATCOM but no solved size; its cost is not counted"
                   for name in sized.index[~sized]]
+    if said := n.meta.get(LOADS_KEY):
+        notes.append(f"PCS/STATCOM sizes: {said}")
     if n.meta.get(BASIS_KEY) == LAST_SOLVE_BASIS:
         notes.append(LAST_SOLVE_NOTE)
     if n.meta.get(BASIS_KEY) == MAX_BASIS:
