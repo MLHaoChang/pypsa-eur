@@ -21,6 +21,7 @@ Run both sides on one machine: a solver may choose another equal-cost plan on an
 It is not part of the ordinary CI run. ``tests/test_template_numbers.py`` holds the collecting code (it
 needs the suite's isolated app) and skips it unless ``COLLECT_ENV`` is set.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -113,11 +114,19 @@ def file_values(name: str, data: bytes, left_out: dict | None = None) -> dict[st
             rows = list(csv.reader(io.StringIO(data.decode())))
             out = {f"{name}#rows": repr(len(rows))}
             for i, row in enumerate(rows):
-                out.update({f"{name}[{i}][{j}]": json.dumps(_UUID.sub("<uuid>", c)) for j, c in enumerate(row)})
+                out.update(
+                    {
+                        f"{name}[{i}][{j}]": json.dumps(_UUID.sub("<uuid>", c))
+                        for j, c in enumerate(row)
+                    }
+                )
             return out
         if name.endswith(".json"):
             dropped: dict[str, str] = {}
-            values = {f"{name}:{k}": v for k, v in flatten(json.loads(data), "", dropped).items()}
+            values = {
+                f"{name}:{k}": v
+                for k, v in flatten(json.loads(data), "", dropped).items()
+            }
             if left_out is not None:
                 left_out.update({f"{name}:{k}": v for k, v in dropped.items()})
             return values
@@ -126,13 +135,27 @@ def file_values(name: str, data: bytes, left_out: dict | None = None) -> dict[st
     return {name: "sha256 " + hashlib.sha256(data).hexdigest()}
 
 
-def write(out: Path, template: str, stages: dict[str, dict[str, str]], seconds: dict[str, float],
-          left_out: dict[str, str] | None = None, not_covered: list[str] | None = None) -> Path:
+def write(
+    out: Path,
+    template: str,
+    stages: dict[str, dict[str, str]],
+    seconds: dict[str, float],
+    left_out: dict[str, str] | None = None,
+    not_covered: list[str] | None = None,
+) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{template}.json.gz"
     with gzip.open(path, "wt") as f:
-        json.dump({"template": template, "stages": stages, "seconds": seconds, "left_out": left_out or {},
-                   "not_covered": not_covered or []}, f)
+        json.dump(
+            {
+                "template": template,
+                "stages": stages,
+                "seconds": seconds,
+                "left_out": left_out or {},
+                "not_covered": not_covered or [],
+            },
+            f,
+        )
     return path
 
 
@@ -170,7 +193,10 @@ def compare(before: Path, after: Path, limit: int = 20) -> tuple[str, bool]:
     is a difference, a value that a side could not produce is never "the same", and neither are two empty
     folders."""
     names = sorted({p.name for d in (before, after) for p in d.glob("*.json.gz")})
-    lines = ["| Template | Stage | Values | Different | Not compared |", "|---|---|---|---|---|"]
+    lines = [
+        "| Template | Stage | Values | Different | Not compared |",
+        "|---|---|---|---|---|",
+    ]
     detail, same, holes = [], bool(names), {}
     total, dropped = [0, 0, 0], collections.Counter()
     for name in names:
@@ -184,13 +210,24 @@ def compare(before: Path, after: Path, limit: int = 20) -> tuple[str, bool]:
         diff = differences(a, b)
         same = same and not diff
         for stage in sorted(a["stages"].keys() | b["stages"].keys()):
-            n = len(a["stages"].get(stage, {}).keys() | b["stages"].get(stage, {}).keys())
+            n = len(
+                a["stages"].get(stage, {}).keys() | b["stages"].get(stage, {}).keys()
+            )
             rows = [d for d in diff if d[0] == stage]
             failed = sum(map(_failed, rows))
-            lines.append(f"| {tid} | {stage} | {n - failed} | {len(rows) - failed} | {failed} |")
-            total = [t + x for t, x in zip(total, (n - failed, len(rows) - failed, failed), strict=True)]
-        for title, rows in (("not compared", [d for d in diff if _failed(d)]),
-                            ("different", [d for d in diff if not _failed(d)])):
+            lines.append(
+                f"| {tid} | {stage} | {n - failed} | {len(rows) - failed} | {failed} |"
+            )
+            total = [
+                t + x
+                for t, x in zip(
+                    total, (n - failed, len(rows) - failed, failed), strict=True
+                )
+            ]
+        for title, rows in (
+            ("not compared", [d for d in diff if _failed(d)]),
+            ("different", [d for d in diff if not _failed(d)]),
+        ):
             if rows:
                 detail += ["", f"{tid}: {len(rows)} {title}"]
                 detail += [f"  {s}  {k}: {x} -> {y}" for s, k, x, y in rows[:limit]]
@@ -202,23 +239,55 @@ def compare(before: Path, after: Path, limit: int = 20) -> tuple[str, bool]:
     lines.append(f"| all | | {total[0]} | {total[1]} | {total[2]} |")
     if dropped:
         detail += ["", f"Left out: {sum(dropped.values())} values"]
-        detail += [f"  {k}: {n}, {VOLATILE_KEYS[k]}" for k, n in sorted(dropped.items())]
+        detail += [
+            f"  {k}: {n}, {VOLATILE_KEYS[k]}" for k, n in sorted(dropped.items())
+        ]
     if holes:
-        detail += ["", "Not covered:", *(f"  {what}: {', '.join(tids)}" for what, tids in holes.items())]
+        detail += [
+            "",
+            "Not covered:",
+            *(f"  {what}: {', '.join(tids)}" for what, tids in holes.items()),
+        ]
     return "\n".join(lines + detail), same
 
 
 def templates(backend: Path = BACKEND) -> list[str]:
     """The template folders of a checkout: a template added later is covered without a change here."""
-    return sorted(p.parent.name for p in (backend / "project_templates").glob("eh_*/eh_template.json"))
+    return sorted(
+        p.parent.name
+        for p in (backend / "project_templates").glob("eh_*/eh_template.json")
+    )
 
 
 def _collect_one(backend: Path, out: Path, tid: str) -> tuple[str, int, float, str]:
-    env = {**os.environ, COLLECT_ENV: str(out), "PYTHONPATH": str(backend.parents[1]), "OMP_NUM_THREADS": "1",
-           "PYTHONHASHSEED": "0"}
+    env = {
+        **os.environ,
+        COLLECT_ENV: str(out),
+        "PYTHONPATH": str(backend.parents[1]),
+        "OMP_NUM_THREADS": "1",
+        "PYTHONHASHSEED": "0",
+    }
     t = time.time()
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-W", "ignore", "-p", "no:cacheprovider", COLLECT_TEST,
-                           "-k", f"collect and {tid}-end"], cwd=backend, env=env, capture_output=True, text=True)
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-s",
+            "-W",
+            "ignore",
+            "-p",
+            "no:cacheprovider",
+            COLLECT_TEST,
+            "-k",
+            f"collect and {tid}-end",
+        ],
+        cwd=backend,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     log = done.stdout[-6000:] + done.stderr[-2000:]
     code = done.returncode or int(not (out / f"{tid}.json.gz").is_file())
     return tid, code, time.time() - t, log
@@ -232,13 +301,27 @@ def collect(backend: Path, out: Path, tids: list[str], jobs: int) -> bool:
     for tid in tids:
         (out / f"{tid}.json.gz").unlink(missing_ok=True)
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-        for tid, code, seconds, log in pool.map(lambda t: _collect_one(backend, out, t), tids):
-            print(f"{tid}: {'ok' if code == 0 else 'FAILED'} in {seconds:.0f} s", flush=True)
+        for tid, code, seconds, log in pool.map(
+            lambda t: _collect_one(backend, out, t), tids
+        ):
+            print(
+                f"{tid}: {'ok' if code == 0 else 'FAILED'} in {seconds:.0f} s",
+                flush=True,
+            )
             if code:
                 ok = False
                 print(log, flush=True)
                 if not (out / f"{tid}.json.gz").is_file():
-                    write(out, tid, {"all": flatten({"collection": NotCompared(f"exit code {code}")})}, {})
+                    write(
+                        out,
+                        tid,
+                        {
+                            "all": flatten(
+                                {"collection": NotCompared(f"exit code {code}")}
+                            )
+                        },
+                        {},
+                    )
     return ok
 
 
@@ -246,18 +329,31 @@ def against(ref: str, out: Path, tids: list[str] | None, jobs: int) -> bool:
     """``ref`` (in a throwaway worktree, with this tool's own files copied in) against this checkout."""
     base = Path(tempfile.mkdtemp(prefix="template-numbers-"))
     tree = base / "tree"
-    subprocess.run(["git", "worktree", "add", "--detach", str(tree), ref], cwd=REPO, check=True,
-                   capture_output=True)
+    subprocess.run(
+        ["git", "worktree", "add", "--detach", str(tree), ref],
+        cwd=REPO,
+        check=True,
+        capture_output=True,
+    )
     try:
         backend = tree / BACKEND.relative_to(REPO)
         for f in OWN_FILES:
             shutil.copy2(BACKEND / f, backend / f)
-        wanted = {side: tids or templates(root) for side, root in (("before", backend), ("after", BACKEND))}
-        done = [collect(root, out / side, wanted[side], jobs)
-                for side, root in (("before", backend), ("after", BACKEND))]
+        wanted = {
+            side: tids or templates(root)
+            for side, root in (("before", backend), ("after", BACKEND))
+        }
+        done = [
+            collect(root, out / side, wanted[side], jobs)
+            for side, root in (("before", backend), ("after", BACKEND))
+        ]
     finally:
-        subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=REPO, check=False,
-                       capture_output=True)
+        subprocess.run(
+            ["git", "worktree", "remove", "--force", str(tree)],
+            cwd=REPO,
+            check=False,
+            capture_output=True,
+        )
         shutil.rmtree(base, ignore_errors=True)
     text, same = compare(out / "before", out / "after")
     print(text)
