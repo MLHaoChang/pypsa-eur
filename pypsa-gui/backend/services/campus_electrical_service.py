@@ -1447,6 +1447,7 @@ def _stale(project, d: Path) -> bool:
         *_planning_pins(d),
         _layout_pin(project, d),
         *_fault_rule_pins(d / "run"),
+        *_low_voltage_pins(d / "run"),
     ])
 
 
@@ -1474,6 +1475,21 @@ def _header(path: Path) -> list[str]:
             return f.readline().strip().split(",")
     except (OSError, UnicodeDecodeError):
         return []
+
+
+def _low_voltage_pins(run: Path) -> list[Pin]:
+    """A run whose fault table has a bus up to 1 kV and no ``ikss_min_end_ka``
+    is from before that column, when the minimum there took c = 0.95: too
+    high, so stale. No pin for any other run."""
+    path = run / cs.SHORT_CIRCUIT_CSV
+    if not path.is_file():
+        return []
+    try:
+        table = pd.read_csv(path)
+        old = bool((table["vn_kv"] <= 1.0).any()) and "ikss_min_end_ka" not in table
+    except (OSError, ValueError, KeyError, TypeError):
+        old = True                              # not readable: nobody can say which factor it took
+    return [Pin("low_voltage_minimum", "0.95", lambda: "0.90")] if old else []
 
 
 def _layout_record(path: Path) -> str:

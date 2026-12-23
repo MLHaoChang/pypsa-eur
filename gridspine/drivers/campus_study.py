@@ -2330,8 +2330,8 @@ GENSET_SK_NOTE = ("period {period}: genset(s) {names} run in every hour, so S_k'
 GENSET_IDLE_NOTE = ("period {period}: genset(s) {names} do not run in every hour, so S_k'' leaves them out "
                     "(the minimum case is the weakest hour)")
 #: The SCR of a PoC at or below 1 kV: the minimum case applies c_min there (``voltage_factor``).
-LV_C_NOTE = ("PoC at or below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.95 (IEC 60909-0 Table 1), "
-             "so SCR and ESCR read 5 % low (conservative)")
+LV_C_NOTE = ("PoC at or below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.90 (IEC 60909-0:2016 Table 1, 10 % tolerance assumed), "
+             "so SCR and ESCR read 10 % low (conservative)")
 #: Full N-1 up to this many branches; above it, outage_fault_levels pre-screens.
 STRENGTH_OUTAGE_CAP = 200
 

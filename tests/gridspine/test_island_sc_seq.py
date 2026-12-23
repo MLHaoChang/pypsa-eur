@@ -343,7 +343,7 @@ def test_an_unknown_fault_kind_is_refused():
 def test_the_voltage_factor_follows_iec_and_pandapower():
     assert SEQ.c_factor(20.0, "max") == SEQ.c_factor(0.4, "max") == 1.1
     assert SEQ.c_factor(20.0, "min") == 1.0
-    assert SEQ.c_factor(0.4, "min") == 0.95
+    assert SEQ.c_factor(0.4, "min") == 0.90
 
 
 @pytest.mark.parametrize("oltc", [False, True])

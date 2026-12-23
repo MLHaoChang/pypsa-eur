@@ -31,3 +31,19 @@ No template has a relay, and only the two microgrids have a cable (10 m to the h
 | 5 km | 1.504 | 1.502 | 1.463 |
 | 10 km | 1.342 | 1.337 | 1.255 |
 | 20 km | 1.094 | 1.085 | 0.961 |
+
+## The minimum factor up to 1 kV: 0.90 instead of 0.95
+
+IEC 60909-0 has 0.90 at 10 % tolerance since its 2016 edition (sources: `e2-iec-factors.md` of the engine check). Compared on 23 December 2026 with this PR's head before the change.
+
+**The nine templates:** every fault figure of eight is the same, on the grid and in the island, because none has a bus of 1 kV or below. `eh_ipp_hybrid` could not be compared, as above.
+
+**A 20/0.4 kV transformer of 1 MVA (6 %) behind a 300 MVA grid, three-phase fault:**
+
+| Fault at | Minimum before (kA) | after | Maximum (kA), unchanged |
+|---|---|---|---|
+| the 0.4 kV bus | 21.466 | 20.337 | 25.304 |
+| behind 50 m of cable, 0.16 ohm/km | 11.896 | 11.270 | 15.011 |
+| behind 200 m | 4.390 | 4.159 | 5.982 |
+
+Each minimum is 5.3 % smaller. A relay set to pick up between the two figures read "sees the fault" and now reads blind.
