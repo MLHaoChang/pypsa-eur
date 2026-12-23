@@ -143,7 +143,7 @@ def _has_dated_write_off(finance: dict | None, commercial: dict | None, extra_as
 
 
 def case_rules(commercial: dict | None, finance: dict | None = None, *,
-               extra_assets: bool = False, demand_months: bool = False) -> dict[str, int]:
+               extra_assets: bool = False) -> dict[str, int]:
     """{rule: version} of the app's own rules that reach this case, for the staleness key: a new
     version makes the cases it touches read out of date, and no other. Raise the version when the
     rule changes; add a rule only for the cases whose figures it can move.
@@ -153,14 +153,10 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
     case with a commercial config: only its build tells whether there is a comparison site and what
     counts as electricity. A hand case without one keeps its key.
     `write_off` 1 (E5-07): each purchase is written off on the schedule open in its own year. A case
-    with a write-off that depends on that date (`_has_dated_write_off`).
-    `demand_months` 1 (E1-07): a monthly demand charge shares the year's twelve months as the solve
-    does. A case whose months it counts otherwise (`finance_case.demand_months_shared`)."""
+    with a write-off that depends on that date (`_has_dated_write_off`)."""""
     rules = {"lcoe": 2} if commercial else {}
     if _has_dated_write_off(finance, commercial, extra_assets):
         rules["write_off"] = 1
-    if demand_months:
-        rules["demand_months"] = 1
     return rules
 
 
@@ -170,7 +166,7 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
                        energization: str | None = None,
                        degradation: str | None = None,
                        run_source: str | None = None,
-                       demand_months: bool = False) -> tuple[str, dict[str, Any]]:
+                       network_rules: dict[str, int] | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
     (so `GET /results/investment_case` can say WHICH input changed).
 
@@ -196,8 +192,10 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     A part only when the network carries one, so a key without it stays as
     it was.
 
-    `case_rules` is `case_rules(...)`, present only when one of the app's rules
-    reaches the case, so every other key is the key it was."""
+    `case_rules` joins `case_rules(...)`, the app's rules the case's settings bring
+    in, and `network_rules` (`finance_case.network_rules`), those its network
+    brings in, as {rule: version}; present only when there is one, so every other
+    key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -219,8 +217,11 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
-    if rules := case_rules(commercial, finance, extra_assets=extra_assets is not None,
-                           demand_months=demand_months):
+    rules = {
+        **case_rules(commercial, finance, extra_assets=extra_assets is not None),
+        **(network_rules or {}),
+    }
+    if rules:
         parts["case_rules"] = rules
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds

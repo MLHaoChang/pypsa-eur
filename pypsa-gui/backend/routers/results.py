@@ -2968,8 +2968,7 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
     from models.finance import FinanceInputs
     from services.dispatch_status import dispatch_digest
     from services.finance.investment_case_runner import assumptions_digest, pack_versions
-    from services.results.finance_case import (degradation_digest, demand_months_shared,
-                                               owner_assets_digest)
+    from services.results.finance_case import degradation_digest, network_rules, owner_assets_digest
 
     raw = getattr(cfg, "finance", None)
     try:
@@ -2986,14 +2985,14 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
         energization = schedule_digest(n)
         # DC chain 45: the degradation curve, when it can reach the case.
         degradation = degradation_digest(n, commercial)
-        demand_months = demand_months_shared(n, commercial, raw)
+        rules = network_rules(n, commercial, raw)
     return assumptions_digest(finance=raw, commercial=commercial,
                               dispatch=dispatch_digest(n, result_df or _result_df,
                                                        recorded=recorded_dispatch), packs=pack_versions(fin),
                               solver=solver, owner_assets=owner_assets,
                               extra_assets=extra_assets, energization=energization,
                               degradation=degradation, run_source=run_source,
-                              demand_months=demand_months)
+                              network_rules=rules)
 
 
 def _ic_key_as_stored(stored, key, n, result_df) -> tuple[str, dict]:

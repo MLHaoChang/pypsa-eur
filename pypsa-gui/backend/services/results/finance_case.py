@@ -1207,6 +1207,15 @@ def _month_shares(n, parsed, fin) -> dict:
     return out
 
 
+def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
+    """The staleness key's `case_rules` that the network brings in: {rule: version}, a rule only for a network
+    whose figures it can move. Raise the version when the rule changes.
+
+    `demand_months` 1 (E1-07): a monthly demand charge shares the year's twelve months as the solve does. A
+    case whose months were counted otherwise. The caller holds the network lock."""
+    return {"demand_months": 1} if demand_months_shared(n, commercial, finance) else {}
+
+
 def demand_months_shared(n, commercial, finance) -> bool:
     """Whether the case's demand charge differs from what it was before it
     shared the twelve months as the solve does (12 / the modelled months each,

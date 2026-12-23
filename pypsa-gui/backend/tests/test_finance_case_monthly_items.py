@@ -203,9 +203,11 @@ def _charges(n, cfg, **fin):
 
 
 def _marked(n, cfg, **fin) -> bool:
-    from services.results.finance_case import demand_months_shared
+    from services.results.finance_case import network_rules
 
-    return demand_months_shared(n, cfg.commercial, _fin(**fin).model_dump(mode="json"))
+    rules = network_rules(n, cfg.commercial, _fin(**fin).model_dump(mode="json"))
+    assert rules in ({}, {"demand_months": 1})
+    return bool(rules)
 
 
 @pytest.mark.live_solve
@@ -251,10 +253,15 @@ def test_only_a_case_whose_charge_changes_reads_out_of_date(reset_backend):
 
 
 def test_the_key_names_the_rule_only_for_such_a_case():
-    from services.finance.investment_case_runner import case_rules
+    from services.finance.investment_case_runner import assumptions_digest
+    from services.results.finance_case import network_rules
 
-    assert "demand_months" not in case_rules({"poc_link": "x"})
-    assert case_rules({"poc_link": "x"}, demand_months=True)["demand_months"] == 1
+    base = dict(finance=None, commercial={"poc_link": "x"}, dispatch=None, packs={})
+    key, parts = assumptions_digest(**base)
+    assert assumptions_digest(**base, network_rules={}) == (key, parts)
+    new, marked = assumptions_digest(**base, network_rules={"demand_months": 1})
+    assert new != key and marked["case_rules"] == {**parts["case_rules"], "demand_months": 1}
+    assert network_rules(None) == {}
 
 
 def test_a_bill_counts_its_months_and_only_those_of_the_named_items():
