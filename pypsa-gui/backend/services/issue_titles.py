@@ -70,6 +70,7 @@ ISSUE_TITLES: dict[str, str] = {
     "co2_price_no_fossil": "CO₂ price set, but no carrier emits CO₂",
 
     # Investment and horizon
+    "real_rate_unusable": "Discount rate and inflation leave no usable rate",
     "discount_rate_no_effect": "Discount rate has no effect (no overnight costs)",
     "multi_period_no_extendable": "Investment periods set, but nothing can be built",
     "multi_period_no_periods": "Multi-period planning on, but no periods defined",

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
-import { resultsApi } from '../../api/simulation'
+import { resultsApi, simulationApi } from '../../api/simulation'
 import { networkApi } from '../../api/network'
 import LostLoadTab from './LostLoadTab'
 import { findKpiValue, queryAllKpiValues } from '../../test/kpi'
@@ -30,7 +30,8 @@ vi.mock('../../api/displayedResults', async (orig) =>
   (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
-  return { ...actual, resultsApi: { ...actual.resultsApi, getLostLoad: vi.fn(), getAdequacy: vi.fn(), getCopt: vi.fn(), getMc: vi.fn(), startMc: vi.fn(), getElccCandidates: vi.fn() } }
+  return { ...actual, resultsApi: { ...actual.resultsApi, getLostLoad: vi.fn(), getAdequacy: vi.fn(), getCopt: vi.fn(), getMc: vi.fn(), startMc: vi.fn(), getElccCandidates: vi.fn() },
+    simulationApi: { ...actual.simulationApi, getStatus: vi.fn() } }
 })
 
 vi.mock('../../api/network', async (importOriginal) => {
@@ -58,6 +59,7 @@ beforeEach(() => {
   // `voll_eur_per_mwh: 0` keeps the "Lost-load cost" / "Cost (€)" / "VOLL
   // price" figures at their zero baseline (verified below), so they can't
   // coincidentally collide with the "424.2" text this test asserts on.
+  vi.mocked(simulationApi.getStatus).mockReset().mockResolvedValue({ running: false, status: 'completed' } as never)
   vi.mocked(resultsApi.getLostLoad).mockReset().mockResolvedValue({
     index: ['2026-01-01T00:00:00'], columns: ['Bus 0'], data: [[424.24]],
     total_mwh: 0, total_cost_eur: 0, voll_eur_per_mwh: 0,
@@ -360,4 +362,31 @@ it('an unreadable adequacy report says so, never "not modelled"', async () => {
     'No unserved energy in this solve. Whether a reliability target was applied could not be read. Try again in a moment.',
   )
   expect(screen.queryByText('Not modelled')).toBeNull()
+})
+
+// ── dispatch that came without its solve settings ──────────
+const SETTINGS_NOT_KEPT =
+  "The settings of this network's last solve are not known. Run the solve again to see this result."
+const statusWith = (solve_settings_kept: boolean) =>
+  vi.mocked(simulationApi.getStatus).mockResolvedValue({
+    running: false, status: 'idle', dispatch: 'fresh', solve_settings_kept,
+  } as never)
+
+it('says the settings were not kept, never that lost load was not modelled', async () => {
+  vi.mocked(resultsApi.getLostLoad).mockReset().mockResolvedValue(null as never)
+  statusWith(false)
+  renderPage()
+  expect((await screen.findByTestId('lostload-settings-not-kept')).textContent).toBe(`Not available for this run${SETTINGS_NOT_KEPT}`)
+    expect(screen.getAllByText(SETTINGS_NOT_KEPT)).toHaveLength(1)
+  expect(screen.queryByText('Not modelled')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Set VOLL in Solver settings' })).toBeNull()
+})
+
+it('a solve whose settings were kept still says that lost load was not modelled', async () => {
+  vi.mocked(resultsApi.getLostLoad).mockReset().mockResolvedValue(null as never)
+  statusWith(true)
+  renderPage()
+  await vi.waitFor(() => expect(simulationApi.getStatus).toHaveBeenCalled())
+  expect(await screen.findByText('Not modelled')).toBeTruthy()
+  expect(screen.queryByTestId('lostload-settings-not-kept')).toBeNull()
 })
