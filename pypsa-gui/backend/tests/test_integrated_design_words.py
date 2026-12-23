@@ -77,7 +77,7 @@ def test_every_shipped_template_reads_reached_or_not_decided(template, monkeypat
     assert a["marks"][0]["id"] == C.REACHED
     assert re.match("The site reaches (the reliability|every) goal", a["headline"])
     assert {x["word"] for x in a["goals"]["rows"]} == {"reached"}
-    assert len(a["goals"]["rows"]) == len(r.goal.targets) * len(r.site.periods)
+    assert len(a["goals"]["rows"]) == len(r.goal.targets)
 
     b = answer(held_back(r))
     assert b["marks"][0]["id"] == C.NOT_DECIDED
@@ -119,6 +119,75 @@ def test_a_reached_goal_stands_beside_not_validated():
         "Lowest investment with expected shortfall of the critical load of at most 3 h a year."
     )
     assert (a["why"]["rows"], a["validated"]) == ([], "")
+
+
+@pytest.mark.parametrize(
+    ("template", "limit", "value", "said"),
+    [
+        # At most 3.02 hours a year, on both sides of it and on it.
+        (None, 3.02, 3.04, "3.04"),
+        (None, 3.02, 3.01, "3.0"),
+        (None, 3.02, 3.02, "3.02"),
+        # At least 99.97 % of the contract.
+        ("eh_concentrator_staged", 0.9997, 0.9996, "99.96"),
+        ("eh_concentrator_staged", 0.9997, 0.9998, "100.0"),
+        ("eh_concentrator_staged", 0.9997, 0.9997, "99.97"),
+    ],
+)
+def test_a_figure_is_never_rounded_to_the_other_side_of_its_goal(
+    template, limit, value, said, monkeypatch
+):
+    r = example(template, monkeypatch) if template else M.result()
+    goal = R(r.goal.targets[-1], limit=limit)
+    assert (C.INDICES[goal.index].rule == C.AT_LEAST) == bool(template)
+    assert W._Of(goal, r).show(value) == said
+
+
+def test_a_share_exactly_on_its_limit_is_printed_like_the_limit():
+    share = R(M.GOAL.targets[0], index="share_delivered", rule=C.AT_LEAST, unit="share", subject=C.PRODUCT, product="p", share_of=C.OF_CONTRACT, limit=0.9)  # fmt: skip
+    r = SimpleNamespace(goal=SimpleNamespace(products=()), short_interruption=None)
+    for k in range(9000, 10001):
+        g = W._Of(R(share, limit=k / 10000), r)
+        assert float(g.show(k / 10000)) == float(g.limit.removeprefix("at least "))
+
+
+def test_a_figure_hardly_beside_its_limit_stays_on_its_side():
+    g = W._Of(R(M.GOAL.targets[0], limit=3.02), M.result())
+    assert g.show(3.0200004) == "3.0200004"
+    assert g.show(3.0199996) == "3.0"
+
+
+def test_the_smallest_shortfall_is_not_printed_as_none():
+    g = W._Of(M.GOAL.targets[0], M.result())
+    assert (g.show(1e-12), g.show(0.0)) == ("< 0.1", "0.0")
+
+
+@pytest.mark.parametrize(
+    ("amount", "text"),
+    [(-2e6, "−€ 2 m"), (-350e3, "−€ 350 k"), (-4.13, "−€ 4.13"), (-0.004, "−€ 0.004"), (-0.0, "€ 0")],
+)  # fmt: skip
+def test_an_income_is_a_cost_below_zero(amount, text):
+    assert W._money(amount, "EUR") == text
+
+
+def test_it_is_not_known_whether_an_unsolved_site_reaches_its_goal():
+    kw = dict(dispatch=C.NOT_SOLVED, dispatch_reason="the solver stopped")
+    t = W._Told(M.result(M.rows(*[HIT] * 6, **kw), C.UNDECIDED, 0))
+    assert [x["state"] for x in W._goal_rows(t)["rows"]] == [C.NOT_DECIDED]
+    t = W._Told(M.result(M.rows(*[MISS] * 6, **kw), C.UNREACHABLE, 0))
+    assert [x["state"] for x in W._goal_rows(t)["rows"]] == [C.NOT_REACHED]
+
+
+def test_no_goal_of_several_is_reached_by_a_site_that_is_not_served(monkeypatch):
+    t = W._Told(example("eh_concentrator_staged", monkeypatch))
+    # Every figure lies within its goal: only the load that is not served speaks against it.
+    hours = dict(value=1.0, low=0.5, high=2.0)
+    share = dict(value=0.998, low=0.995, high=1.0)
+    rows = tuple(R(i, held_back=(), **(share if i.answers(t.goals[1].target) else hours)) for i in t.answer.indices)  # fmt: skip
+    t.answer = R(t.answer, indices=rows, target_states=(C.REACHED,) * 2, goal_state=C.REACHED)  # fmt: skip
+    assert {x["word"] for x in W._goal_rows(t)["rows"]} == {"reached"}
+    t.answer = R(t.answer, dispatch=C.NOT_SERVED, dispatch_reason="8 MW are short")
+    assert {x["word"] for x in W._goal_rows(t)["rows"]} == {"not reached"}
 
 
 def test_the_upgrades_are_named_with_every_answer_that_has_some():
@@ -241,7 +310,9 @@ def test_a_unit_without_a_price_is_never_free():
     sets = M.unpriced(MISS, MISS, *[HIT] * 4)
     a = answer(M.result(sets, candidates=M.FREE))
     assert a["headline"] == "The upgrades reach the goal, but their price is not known"
-    assert "€ 0" not in json.dumps(a, ensure_ascii=False)
+    for x in a["tables"]["costs"]:
+        assert "€ 0" not in x["after"]
+    assert "€ 0" not in json.dumps({**a, "tables": a["tables"]["adds"]}, ensure_ascii=False)  # fmt: skip
     assert any("no price yet, so it is not shown" in x for x in texts(a["missing"]))
 
 
@@ -310,7 +381,7 @@ def test_the_switchgear_line_says_when_it_alone_decides():
     (x,) = switchgear(3.065)["switchgear"]["rows"]
     assert x["decides"] is True
     assert x["text"] == (
-        "Of the 3.1 h/yr at the upper end of the range, 2.7 come from switchgear faults. "
+        "Of the 3.1 h a year at the upper end of the range, 2.7 come from switchgear faults. "
         f"Their failure rate is assumed, and so is repair around the clock. {alone}"
     )
     for high in (2.9, 6.0):
@@ -330,7 +401,7 @@ def test_the_added_effects_add_up_as_they_are_printed():
         "Switchgear faults · Assumed, library value",
         "Breaker that fails to open · Assumed, library value",
     ]
-    assert column["last"]["value"] == "3.065 h/yr"
+    assert column["last"]["value"] == "3.065 h a year"
     total = amount(column["first"]) + sum(amount(x) for x in column["rows"])
     assert total == pytest.approx(amount(column["last"]), abs=1e-9)
     digits = {len(x["value"].split(".")[1]) for x in (column["first"], *column["rows"], column["last"])}  # fmt: skip
@@ -361,7 +432,7 @@ def test_everything_that_refuses_the_word_is_listed():
     )
     assert texts(a["missing"]) == [
         W.LOAD_FLOW.format(worse="the real shortfall can be higher"),
-        "A grid check was not made: voltage unbalance. The load has no figure.",
+        "A grid check is not decided: voltage unbalance. The load has no figure.",
         "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and "
         "sun, so the real figures can be better or worse.",
         "These inputs repeat a shorter run over the year: “wind”.",
@@ -623,10 +694,10 @@ def test_what_was_not_judged_is_said_with_its_size():
     rest = C.Unjudged("hours with the grid out", 0.5)
     sets = tuple(M.row(u, M.index(2.5, 2.0, 3.5, unjudged=(rest,))) for u in M.SETS)
     a = answer(M.result(up=M.upgrade(sets, C.UNDECIDED, 0)))
-    line = "Hours with the grid out: this adds up to 0.5 h/yr to the upper end of the range."  # fmt: skip
+    line = "Hours with the grid out: this adds up to 0.5 h a year to the upper end of the range."  # fmt: skip
     assert [x.lower() for x in texts(a["why"])][0] == line.lower()
     (column,) = a["added"]["rows"]
-    assert (column["rows"][0]["value"], column["first"]["value"]) == ("+ 0.50 h/yr", "3.00 h/yr")  # fmt: skip
+    assert (column["rows"][0]["value"], column["first"]["value"]) == ("+ 0.50 h a year", "3.00 h a year")  # fmt: skip
 
 
 def test_no_rule_is_named_when_the_same_set_is_the_answer():
@@ -1119,7 +1190,7 @@ def ranged(figure, *args, **kw):
 @pytest.mark.parametrize(
     ("cause", "deciding", "said"),
     [
-        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed. The figures are those of the bad case. That alone decides whether the figures meet the goal."),
+        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed. The figures are those of the bad case. This machine alone decides whether the figures meet the goal."),
         (C.ONE_ALONE, ((M.GAS, M.MORE_GAS), (M.OIL,)), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Each of them alone decides whether the figures meet the goal."),
         (C.SEVERAL_TOGETHER, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Together they decide whether the figures meet the goal, and none does alone."),
         (C.NO_BAD_CASE, ((M.GAS,),), "For “gas_1” no failures in operation are published, so only a good case was counted. The figures may be too good."),
@@ -1148,7 +1219,7 @@ def test_a_range_says_nothing_that_another_open_point_makes_untrue():
     sets = tuple(M.row(u, figure) for u in M.SETS)
     up = M.upgrade(sets, C.UNDECIDED, 0)
     lines = texts(answer(M.result(up=up))["why"])
-    assert any("That alone decides whether the figures meet the goal." in x for x in lines)  # fmt: skip
+    assert any("This machine alone decides whether the figures meet the goal." in x for x in lines)  # fmt: skip
     assert not any("decides whether the goal is reached" in x for x in lines)
     assert any("only a good case was counted" in x for x in lines)
 
@@ -1164,7 +1235,7 @@ def test_two_goals_open_for_two_causes_are_named(monkeypatch):
     )
     t.answer, t.state = SimpleNamespace(indices=found), C.NOT_DECIDED
     lines = [x["text"] for x in W._why(t)]
-    (first,) = [x for x in lines if "That alone" in x]
+    (first,) = [x for x in lines if "This machine alone" in x]
     (second,) = [x for x in lines if "Together they" in x]
     for text, g in ((first, a), (second, b)):
         years = [f"{g.inside} in {p.name}" for p in t.r.site.periods]

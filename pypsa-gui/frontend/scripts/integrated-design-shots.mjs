@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 /**
  * Screenshot harness of the integrated design's answer, as a component-level page (no app chrome, no backend): the
- * real component on the backend's own answers (`src/pages/results/__fixtures__/integratedDesign.json`). The words are
- * the same in Guided and Expert, so each state is taken once, and one again in dark.
+ * real component on the backend's own answers (`src/pages/results/__fixtures__/integratedDesign.json`). Expert
+ * adds only the sources of the tables, so each state is taken once in Guided, one in Expert, and some in dark.
  * Writes design-<theme>-<state>.png under outDir; commit only the `.small` copies (scripts/coord/shots.sh). The
  * temporary page and entry are removed in `finally` (UX-RULES-1107).
  *
@@ -33,7 +33,7 @@ import { IntegratedDesignLine, IntegratedDesignView } from './pages/results/Inte
 import { PageBody } from './components/PageKit'
 import { useUIStore } from './store/uiStore'
 const q = new URLSearchParams(location.search), design = examples[q.get('s')]
-useUIStore.setState({ currentProject: 'p' })
+useUIStore.setState({ currentProject: 'p', uiMode: q.has('expert') ? 'expert' : 'guided' })
 document.documentElement.dataset.theme = q.get('theme')
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 client.setQueryData(integratedDesignKey('p'), design)
@@ -51,17 +51,21 @@ const url = `http://127.0.0.1:${PORT}/src/integrated-design-shots.tmp.html`
 let vite
 const problems = []
 try {
-  const states = Object.keys(JSON.parse(await fs.readFile(path.join(root, 'src/pages/results/__fixtures__/integratedDesign.json'), 'utf8')))
+  const examples = JSON.parse(await fs.readFile(path.join(root, 'src/pages/results/__fixtures__/integratedDesign.json'), 'utf8'))
+  const states = Object.keys(examples)
   await fs.writeFile(TSX, entry); await fs.writeFile(HTML, page)
   vite = spawn('npx', ['vite', '--port', PORT, '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'ignore', detached: true })
   for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) break } catch {} await new Promise(r => setTimeout(r, 500)) }
   await fs.mkdir(OUT, { recursive: true })
   const browser = await chromium.launch()
-  const shots = [...states.map(s => ['light', s, '']), ['dark', 'switchgear_decides', ''], ['dark', 'long_name', ''], ['light', 'out_of_date', '&line'], ['light', 'many_inputs', '&open']]
+  const shots = [...states.map(s => ['light', s, '']), ['dark', 'switchgear_decides', ''], ['dark', 'long_name', ''], ['light', 'out_of_date', '&line'], ['light', 'many_inputs', '&open'],
+  ['light', 'grid_checks', '&expert'], ['dark', 'grid_checks', ''], ['dark', 'not_judged', '']]
   for (const [theme, st, line] of shots) {
     const ctx = await browser.newContext({ viewport: { width: 1180, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
     const p = await ctx.newPage()
     p.on('pageerror', e => problems.push(`${theme}/${st}: ${e.message}`))
+    // The page reads again when it opens.
+    await p.route('**/integrated-design', r => r.fulfill({ json: examples[st] }))
     await p.goto(`${url}?theme=${theme}&s=${st}${line}`)
     await p.getByTestId('harness').waitFor(); await p.waitForTimeout(500)
     if (line === '&open') await p.getByRole('button', { name: 'Show values and sources' }).click()

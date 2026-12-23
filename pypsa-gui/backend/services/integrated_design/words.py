@@ -197,9 +197,9 @@ def _lower(text: str) -> str:
     return text[:1].lower() + text[1:] if text[1:2].islower() else text
 
 
-def _rows(rows: Iterable[Any]) -> dict:
+def _rows(rows: Iterable[Any], most: int = MOST_ROWS) -> dict:
     rows = list(rows)
-    return {"rows": rows[:MOST_ROWS], "more": max(0, len(rows) - MOST_ROWS)}
+    return {"rows": rows[:most], "more": max(0, len(rows) - most)}
 
 
 def _line(text: str, *places: str) -> dict:
@@ -224,16 +224,23 @@ def _decimals(text: str) -> int:
 
 
 def _money(amount: float, currency: str) -> str:
-    """The app's one money notation. The space that does not break is an ordinary one here, as in every sentence."""
-    return fmt_money_short(amount, _clean(currency, 10)).replace("\xa0", " ")
+    """The app's one money notation, which leaves the sign to its caller: an income is a cost below zero. The space
+    that does not break is an ordinary one here, as in every sentence."""
+    shown = fmt_money_short(amount, _clean(currency, 10)).replace("\xa0", " ")
+    return f"−{shown}" if amount < 0 else shown
+
+
+def same_side(value: float, shown: float, limit: float) -> bool:
+    """Whether a rounded number stands on the same side of a limit as the number itself."""
+    return (value > limit, value < limit) == (shown > limit, shown < limit)
 
 
 class _Of:
-    """How the figures of one target (or of an index that answers it) are named and printed."""
+    """How the figures of a target, or of an index without a goal, are named and printed."""
 
-    def __init__(self, t: C.Target, r: C.Result):
+    def __init__(self, t: C.Target | C.Index, r: C.Result):
         self.target = t
-        self.at_most = t.rule == C.AT_MOST
+        self.at_most = C.INDICES[t.index].rule == C.AT_MOST
         share = t.share_of is not None
         self.scale = 100.0 if share else 1.0
         self.digits = _DIGITS.get(t.index, 1)
@@ -260,10 +267,13 @@ class _Of:
                 else f"the failure-free {export}"
             )
             self.unit, self.long = "%", f"% of {of}"
+            self.short = self.unit
             whose = "" if t.subject == C.EXPORT else f" for “{what}”"
         else:
             self.unit = _clean(t.unit, 20)
-            self.long = _UNITS.get(t.unit, self.unit)
+            self.short = self.long = _UNITS.get(t.unit, self.unit)
+        if isinstance(t, C.Index):
+            return
         self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale)}"
         #: The target inside the sentence of the goal.
         self.sentence = (
@@ -273,16 +283,17 @@ class _Of:
         )
 
     def show(self, value: float) -> str:
-        """Never 0 for what is only small, and never the limit for what is beside it."""
-        x, limit = value * self.scale, self.target.limit * self.scale
+        """Never 0 for what is only small, and never on or beyond the limit for what is on its other side."""
+        # Without a goal no limit is near. Nine digits: a share in percent carries noise of the computer beyond them.
+        limit = round(getattr(self.target, "limit", math.inf) * self.scale, 9)
+        x = round(value * self.scale, 9)
         least = 10.0**-self.digits
-        if self.at_most and 0 < x < least and x < limit:
+        if self.at_most and value > 0 and x < least and x < limit:
             return f"< {_number(least, self.digits)}"
-        for digits in range(self.digits, 7):
-            text = _number(x, digits)
-            if x == limit or float(text.replace(",", "")) != limit:
-                return text
-        return _number(x, self.digits)
+        digits = self.digits
+        while digits < 9 and not same_side(x, round(x, digits), limit):
+            digits += 1
+        return _number(x, digits)
 
     def range(self, i: C.Index) -> str:
         if self.at_most and i.low * self.scale < 10.0**-self.digits:
@@ -321,6 +332,7 @@ class _Told:
         self.answer = r.upgrade.answer
         self.base = r.baseline.result
         self.offered = {c.id: c for c in r.candidates}
+        self._at: dict[tuple[int, int], tuple[C.Evaluated, dict[str, C.Index]]] = {}
         self.none = not self.answer.units.counts
         self.goals = [_Of(t, r) for t in r.goal.targets]
         self.many = len(self.goals) > 1
@@ -360,7 +372,24 @@ class _Told:
         return [i for i in row.indices if i.answers(g.target)] if row else []
 
     def at(self, row: C.Evaluated | None, g: _Of, period: str) -> C.Index | None:
-        return next((i for i in self.found(row, g) if i.period == period), None)
+        """Looked up, not searched: the lines about every period of every goal ask for each figure many times."""
+        if row is None:
+            return None
+        key = id(row), id(g)
+        if key not in self._at:
+            # The first of a period, and the row kept, so that its id stays its own.
+            of = {i.period: i for i in reversed(self.found(row, g))}
+            self._at[key] = row, of
+        return self._at[key][1].get(period)
+
+    def row_state(self, g: _Of, i: C.Index | None) -> str:
+        """The state of one goal in one period. A site that is not served reaches none, whatever its figure, and one
+        of which that is not known is not said to reach it."""
+        if self.answer.dispatch == C.NOT_SERVED:
+            return C.NOT_REACHED
+        state = C.target_state(g.target, i) if i else C.NOT_DECIDED
+        known = self.answer.dispatch == C.SERVED or state != C.REACHED
+        return state if known else C.NOT_DECIDED
 
     def label(self, unit: str) -> str:
         """A unit on offer by its label, one the site has by its name."""
@@ -583,7 +612,11 @@ def _range_causes(t: _Told, x: C.AssumedRange, meet: str = MEET) -> list[dict]:
     ranged = not set(machines) <= set(x.good_only)
     bad = " The figures are those of the bad case." if ranged else ""
     assumed = f"The failure data of {_quoted(t.machines(machines))} are assumed.{bad}"
-    each = "That alone decides" if len(alone) == 1 else "Each of them alone decides"
+    each = (
+        "This machine alone decides"
+        if len(alone) == 1
+        else "Each of them alone decides"
+    )
     said = {
         C.ONE_ALONE: f"{assumed} {each} whether {meet}",
         C.SEVERAL_TOGETHER: f"{assumed} Together they decide whether {meet}, and none does alone",
@@ -619,7 +652,7 @@ def _unjudged(g: _Of, x: C.Unjudged) -> str:
         if g.at_most
         else "takes up to {} off the lower end"
     )
-    size = f"{g.show(x.adds)} {g.unit}"
+    size = f"{g.show(x.adds)} {g.short}"
     return f"{_clean(x.reason, 200)}: this {way.format(size)} of the range"
 
 
@@ -662,7 +695,7 @@ def _switchgear(t: _Told) -> list[dict]:
         alone = not g.within(i) and g.within(i, _switchgear_adds(i))
         of, at = (f"{g.name}: of", f"{g.name}: at") if t.many else ("Of", "At")
         if g.at_most:
-            text = f"{of} the {g.show(end)} {g.unit} at the upper end of the range, {g.show(x.adds)} come from switchgear faults."
+            text = f"{of} the {g.show(end)} {g.short} at the upper end of the range, {g.show(x.adds)} come from switchgear faults."
         else:
             left = _number(100 - float(g.show(end)), max(g.digits, _decimals(g.show(end))))  # fmt: skip
             text = f"{at} the lower end of the range, {g.show(end)} % are delivered. Of the missing {left} points, {g.show(x.adds)} come from switchgear faults."
@@ -802,17 +835,17 @@ def _cheaper(t: _Told) -> list[dict]:
 
 
 def _goal_rows(t: _Told) -> dict:
-    """The goal, a row for each target and period."""
+    """A row for each goal, in the period where the design is furthest from it. The tables have every period."""
     rows = []
-    for g in t.goals:
-        for p in t.r.site.periods:
-            now, was = t.at(t.answer, g, p.name), t.at(t.base, g, p.name)
-            state = C.target_state(g.target, now) if now else C.NOT_DECIDED
+    for g, i in zip(t.goals, t.worst):
+        for p in (i.period,) if i else ():
+            now, was = i, t.at(t.base, g, p)
+            state = t.row_state(g, now)
             judged = now is not None and now.state == C.JUDGED
             rows.append(
                 {
                     "name": g.name,
-                    "period": _clean(p.name) if t.staged else None,
+                    "period": _clean(p) if t.staged else None,
                     "limit": f"{g.limit} {g.long}",
                     "before": g.show(was.value)
                     if was and was.state == C.JUDGED
@@ -902,9 +935,10 @@ def _missing(t: _Told) -> list[dict]:
         why = _clean(r.compliance.reason, 200)
         out.append(_line(f"The grid checks are not decided: {why}"))
     for x, when in open_:
+        what = "was not made" if x.status == C.NOT_RUN else "is not decided"
         out.append(
             _line(
-                f"A grid check was not made{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 150))}"
+                f"A grid check {what}{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 150))}"
             )
         )
     if r.time.scaled_to_year and not r.time.same_all_year:
@@ -972,7 +1006,7 @@ def _added(t: _Told) -> list[dict]:
         digits = max(g.digits + 1, *(_needed(x) for x in (*milli, end)))
 
         def put(m: int) -> str:
-            return f"{_number(m / 1000, digits)} {g.unit}"
+            return f"{_number(m / 1000, digits)} {g.short}"
 
         sign, word = ("+", "Upper") if g.at_most else ("−", "Lower")
         # At the worst that is possible the sum is cut off, so the end of the simulation is not known.
@@ -1060,7 +1094,7 @@ def _assumed(t: _Told) -> dict:
         m = g.target.make_up
         # The product in the name of a goal is cut already; what the app adds behind it stays.
         long = 2 * MOST_NAME
-        add("goal", g.name, f"{g.limit} {g.unit}", g.target.source, long)
+        add("goal", g.name, f"{g.limit} {g.short}", g.target.source, long)
         if m is not None:
             add(
                 "goal",
@@ -1119,6 +1153,9 @@ def _assumed(t: _Told) -> dict:
 
 
 def _answer(r: C.Result) -> dict:
+    # Here and not above: the tables are made with the names and the notation of this module.
+    from services.integrated_design import tables
+
     t = _Told(r)
     validated = r.verdict.state == C.VALIDATED
     return {
@@ -1136,6 +1173,7 @@ def _answer(r: C.Result) -> dict:
         "not_covered": _rows(C.NOT_MODELLED[k] for k in r.not_modelled),
         "added": _rows(_added(t)),
         "assumed": _assumed(t),
+        "tables": tables.tables(t),
     }
 
 

@@ -15,6 +15,7 @@ import ResultState, { StatePill, failedReadState } from '../../components/Result
 import { useNetworkRevisionInvalidation } from '../../hooks/useNetworkRevisionInvalidation'
 import { openReliabilityGoalFrom, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
+import { IntegratedDesignTables, More, figuresTitle } from './IntegratedDesignTables'
 import { runWhen } from './runWhen'
 
 export const INTEGRATED_DESIGN_TITLE = 'Integrated design'
@@ -66,13 +67,6 @@ function Line({ line }: { line: DesignLine }) {
   ))}</>
 }
 
-/** What the backend left out of a list; nothing is dropped without a word. */
-function More({ of: { rows, more }, what }: { of: Rows<unknown>; what: string }) {
-  if (more <= 0) return null
-  const all = (rows.length + more).toLocaleString('en-US')
-  return <p className={`${body} mt-1`}>Showing the first {rows.length} of {all} {what}.</p>
-}
-
 function Paragraphs({ of, strong = false, testId }: { of: Rows<DesignLine>; strong?: boolean; testId: string }) {
   if (!of.rows.length) return null
   return (
@@ -92,7 +86,7 @@ function List({ rows, more, what }: { rows: ReactNode[]; more: number; what: str
   )
 }
 
-function Goals({ of, current }: { of: Rows<GoalRow>; current: boolean }) {
+function Goals({ of, current, tables }: { of: Rows<GoalRow>; current: boolean; tables: string }) {
   const staged = of.rows.some(r => r.period != null)
   const cell = 'py-1 pl-5'
   return (
@@ -102,7 +96,7 @@ function Goals({ of, current }: { of: Rows<GoalRow>; current: boolean }) {
         <thead>
           <tr className="text-[11px] text-muted">
             <th scope="col" className="text-left font-medium">Goal</th>
-            {staged && <th scope="col" className={`${cell} text-left font-medium`}>Period</th>}
+            {staged && <th scope="col" className={`${cell} text-left font-medium`}>Worst period</th>}
             <th scope="col" className={`${cell} text-left font-medium`}>Limit</th>
             <th scope="col" className={`${cell} text-right font-medium`}>Before</th>
             <th scope="col" className={`${cell} text-right font-medium`}>With this design</th>
@@ -128,6 +122,7 @@ function Goals({ of, current }: { of: Rows<GoalRow>; current: boolean }) {
         </tbody>
       </table>
       <More of={of} what="goals" />
+      {staged && <p className={`${body} mt-1`}>All periods are under “{tables}”.</p>}
     </div>
   )
 }
@@ -213,7 +208,7 @@ function Answer({ answer: a, current }: { answer: DesignAnswer; current: boolean
       <h2 className={`mt-2 text-[20px] font-semibold leading-tight ${text}`}>{a.headline}</h2>
       {a.upgrades && <p data-testid="design-upgrades" className={`mt-1 text-[13px] font-semibold leading-snug ${text}`}>{a.upgrades}</p>}
       {a.text && <p className={`mt-1 text-[13px] leading-snug ${text}`}>{a.text}</p>}
-      {a.goals.rows.length > 1 && <Goals of={a.goals} current={current} />}
+      {a.goals.rows.length > 1 && <Goals of={a.goals} current={current} tables={figuresTitle(a.tables)} />}
       <Paragraphs of={a.why} strong={current} testId="design-why" />
       <Paragraphs of={a.switchgear} strong={current && a.switchgear.rows.some(x => x.decides)} testId="design-switchgear" />
       <Paragraphs of={a.beside} testId="design-beside" />
@@ -275,6 +270,7 @@ export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
       </p>
       {state !== 'current' && <Changed of={design} />}
       <Answer answer={answer} current={state === 'current'} />
+      <IntegratedDesignTables tables={answer.tables} current={state === 'current'} />
       {when && <p className="text-[11px] text-muted">Run of {when}</p>}
     </>
   )
