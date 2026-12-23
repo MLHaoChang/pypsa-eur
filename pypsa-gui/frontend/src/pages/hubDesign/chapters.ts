@@ -172,7 +172,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
     value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
     basis: [npvBasis, bare && `${figureName(bare.id)}: ${signedMoney(bare.value, 'EUR')}`, equity != null && equityNpvLine(equity)]
       .filter(Boolean).join(' · '),
-    reason: stale ? 'The inputs changed since the case ran.' : undefined,
+    reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
   }
 }
 

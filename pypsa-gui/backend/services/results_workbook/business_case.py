@@ -15,6 +15,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from services.finance.investment_case_runner import changed_words
+from services.finance.tax_layers import write_off_words
 from services.results_workbook.cells import heading, put, width
 from services.run_actions import _display_name
 
@@ -108,7 +110,9 @@ def business_case_text(report: dict | None, state: dict | None) -> str:
     st = state or {}
     if st.get("stale") is not False:
         changed = (
-            ", ".join(st.get("changed") or []) or st.get("reason") or "not readable now"
+            ", ".join(map(changed_words, st.get("changed") or []))
+            or st.get("reason")
+            or "not readable now"
         )
         return (
             f"Out of date: changed since the run ({changed}). The figures describe an earlier "
@@ -178,6 +182,10 @@ def write_business_case_sheet(wb, report: dict | None, state: dict | None) -> st
     for name, cls in (pnl.get("volume_class") or {}).items():
         # BC 18: each typed line's stated class, in the edit card's words (UX 30).
         rows.append((f"{VOLUME_CLASS_LABEL}: {name}", VOLUME_CLASS_WORDS.get(cls, cls)))
+    # The page shows the same notes on a write-off that is not open to a line's purchase (E5-07).
+    rows += [
+        ("Caveat", w) for w in map(write_off_words, report.get("flags") or []) if w
+    ]
     r = 3
     for k, v in rows:
         _put(ws, r, 1, k)

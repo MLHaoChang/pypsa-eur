@@ -68,6 +68,12 @@ function mount(study: BusinessCaseStudy | null, props: Partial<BusinessCaseRunPr
 beforeEach(() => { vi.clearAllMocks() })
 afterEach(() => cleanup())
 
+it('says when the write-off set for a line is not open to its purchase (E5-07)', () => {
+  mount({ ...DONE, report: { ...REPORT, flags: ['depreciation_class_closed:plant:2031:afa_8', 'zinsschranke_simplified'] } })
+  expect(screen.getAllByTestId('bc-write-off').map(e => e.textContent)).toEqual([
+    expect.stringMatching(/^The tax write-off set for “.+” is not available for purchases in 2031: straight-line over 8 years is used instead\.$/)])
+})
+
 describe('the P&L (GK B F1–F4)', () => {
   it('shows rows.revenue as the revenue total, never a sum of the mixed-sign streams', () => {
     mount(DONE)

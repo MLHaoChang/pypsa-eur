@@ -138,6 +138,14 @@ def batteries(n, cfg) -> dict[str, dict]:
     }
 
 
+def reaches(n, cfg) -> bool:
+    """Whether a solve with these settings charges any battery: read often, so it stops at the first."""
+    return any(
+        stated is not None and rate is not None
+        for _name, _row, _price, stated, rate in _cells(n, cfg)
+    )
+
+
 def out_of_range(n, cfg) -> dict[str, dict]:
     """The batteries whose cells have a price but a lifetime or discount rate the wear can't be worked out for:
     `what` it is and the `rule` it breaks, in words."""
