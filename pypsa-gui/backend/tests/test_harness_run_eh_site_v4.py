@@ -1811,7 +1811,7 @@ def test_pilot_on_v4_stops_where_the_loop_leaves_out_the_critical_feeders(
     own = "This run's own energy hub study takes them into account."
     assert own in lole["reason"]
     assert "neither met nor missed" in lole["reason"]
-    assert re.search(r"It finds [\d.]+ h/yr of shortfall\.", lole["reason"])
+    assert re.search(r"It finds [\d.]+ h/yr of shortfall \(95% range [\d.]+ to [\d.]+\)\.", lole["reason"])
 
 
 def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(

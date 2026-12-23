@@ -289,6 +289,21 @@ LOOP_CORRECTED_WORDS = ("An app update corrected the reliability calculation aft
                         "no longer counts. Run the loop again.")
 
 
+def _study_hours_words(report):
+    """The shortfall an energy hub study found, with its 95 % range; the feeders it only bounds are on the
+    upper end, as in the readiness row."""
+    hours = report.get("mc_lole_h")
+    if hours is None:
+        return ""
+    found = f" It finds {float(hours):.3g} h/yr of shortfall"
+    cert = ((report.get("sections") or {}).get("certification") or {}).get("payload") or {}
+    if not cert.get("lole_ci"):
+        return f"{found}."
+    low, high = (float(h) / float(cert["horizon_years"]) for h in cert["lole_ci"])
+    high += float(cert.get("critical_pocket_bound_h_per_year") or 0.0)
+    return f"{found} (95% range {low:.3g} to {high:.3g})."
+
+
 def _not_confident_words(loop, own_study=None):
     """``own_study``: the record of the run's own finished energy hub study."""
     from services.adequacy.lole_verdict import settle_text
@@ -296,8 +311,7 @@ def _not_confident_words(loop, own_study=None):
         text = str(loop["held"].get("text") or "")
         if own_study:  # this run's own study has counted them: the user can look there now
             text = text.replace("The energy hub study takes", "This run's own energy hub study takes")
-            hours = (own_study.get("report") or {}).get("mc_lole_h")
-            text += f" It finds {float(hours):.3g} h/yr of shortfall." if hours is not None else ""
+            text += _study_hours_words(own_study.get("report") or {})
         return ("the loop's nearest plan estimates LOLE at or below the goal, but not everything that can fail is "
                 f"counted, so the goal is neither met nor missed; {text}"
                 + (f"; {_firm_import_words(loop)}" if _firm_import_words(loop) else ""))

@@ -1374,6 +1374,21 @@ def test_a_lole_loop_with_no_solve_left_is_not_evaluated_with_words(tmp_path):
     assert "never counts as met" in result["reason"]
 
 
+@pytest.mark.parametrize(
+    "report, words",
+    [
+        ({}, ""),
+        ({"mc_lole_h": 2.0}, " It finds 2 h/yr of shortfall."),
+        ({"mc_lole_h": 2.0, "sections": {"certification": {"payload": {
+            "lole_ci": [3.0, 5.0], "horizon_years": 2.0,
+            "critical_pocket_bound_h_per_year": 0.7}}}},
+         " It finds 2 h/yr of shortfall (95% range 1.5 to 3.2)."),
+    ],
+)  # fmt: skip
+def test_the_studys_hours_carry_their_range(report, words):
+    assert run_gates._study_hours_words(report) == words
+
+
 # ── Edges the mutant run found unpinned ──────────────────────────────────────
 
 
@@ -1782,7 +1797,7 @@ def test_the_run_stops_where_its_loop_leaves_out_the_hospitals_feeder(
     assert lole["verdict"] == "not_evaluated" and "“hospital_feeder”" in lole["reason"]
     assert "This run's own energy hub study takes them" in lole["reason"]
     # Against a goal of 2 h/yr that the loop alone would call met.
-    assert lole["reason"].endswith("It finds 87.6 h/yr of shortfall.")
+    assert lole["reason"].endswith("It finds 87.6 h/yr of shortfall (95% range 87.6 to 87.6).")
 
 
 @pytest.mark.live_solve
