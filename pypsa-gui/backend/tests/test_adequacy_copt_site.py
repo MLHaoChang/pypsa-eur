@@ -630,7 +630,7 @@ def test_two_grid_links_are_neither_the_only_one():
             SimpleNamespace(name=f"i{k}", cap_mw_max=5.0, model=m, source="asset")
             for k, m in enumerate(models)
         ]
-        scope = SimpleNamespace(mode="hub_side", import_links=[r.name for r in rows], link_models=rows)  # fmt: skip
+        scope = SimpleNamespace(mode="hub_side", import_links=[r.name for r in rows], link_models=rows, uncounted_feeds=[])  # fmt: skip
         n = _site(DIESELS)
         said = scope_statements(n, scope, None)
         return [s["text"] for s in said if s["id"] == "link_counted"]
