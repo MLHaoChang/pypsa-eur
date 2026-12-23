@@ -376,7 +376,7 @@ export const KPI_ORDER: { key: string; label: string; fmt: 'pct' | 'amount' | 'y
   { key: 'project_irr', label: 'Project IRR', fmt: 'pct' },
   { key: 'equity_npv', label: 'Equity NPV', fmt: 'amount' },
   { key: 'equity_irr', label: 'Equity IRR', fmt: 'pct' },
-  { key: 'payback_years', label: 'Payback', fmt: 'years' },
+  { key: 'payback_years', label: 'Payback from financial close', fmt: 'years' },
   { key: 'min_dscr', label: 'Minimum DSCR', fmt: 'ratio' },
   { key: 'avg_dscr', label: 'Average DSCR', fmt: 'ratio' },
   { key: 'ebitda_margin_gross', label: 'EBITDA margin (gross)', fmt: 'pct' },
@@ -483,6 +483,7 @@ export function breakEvenReason(status: string): string {
 const STALE_PART: Record<string, string> = {
   business_case_inputs: 'the business-case lines',
   investment_case: 'the investment case',
+  case_rules: 'how the app works out this case',
 }
 
 /** One out-of-date line (UX 7), or null when the report is current. */

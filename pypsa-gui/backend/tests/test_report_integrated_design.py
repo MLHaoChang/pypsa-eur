@@ -277,6 +277,46 @@ def test_two_points_are_enough_for_the_picture(n, drawn):
     assert (collect(view).sections[D.ID].payload["curve"] is not None) == drawn
 
 
+def table(view, name):
+    return collect(view).sections[D.ID].payload["tables"][f"{D.ID}_{name}"]
+
+
+def test_the_cells_of_the_goals_and_what_was_not_judged():
+    view = copy.deepcopy(ALL["two_goals_staged"])
+    rows = view["answer"]["goals"]["rows"]
+    rows[0]["before"] = rows[1]["after"] = None
+    got = table(view, "goals")
+    at = [got["columns"].index(x) for x in ("Before", "With this design")]
+    assert [[row[i] for i in at] for row in got["rows"]] == [["not judged", "2.1"], ["99.5", "not judged"]]  # fmt: skip
+
+
+def test_a_figure_without_a_goal_says_so():
+    got = table(ALL["not_judged"], "figures")
+    n = got["columns"].index("Goal")
+    assert [row[n] for row in got["rows"]][:3] == ["at most 3 h a year", "no goal", "no goal"]  # fmt: skip
+
+
+@pytest.mark.parametrize(("name", "start"), [("reached", "As first dimensioned: "), ("no_upgrade", "As first dimensioned: ")])  # fmt: skip
+def test_the_first_dimensioning_is_named(name, start):
+    tables = ALL[name]["answer"]["tables"]
+    assert (tables["before"] or tables["after"]) == "As first dimensioned"
+    assert start + D._defuse(tables["baseline"]) in [b.get("paragraph") for b in collect(ALL[name]).sections[D.ID].payload["blocks"]]  # fmt: skip
+
+
+def test_the_chosen_design_is_named_in_the_table_of_designs():
+    names = [row[0] for row in table(ALL["curve"], "designs")["rows"]]
+    assert "Diesel generator + Gas engine (This design)" in names
+    assert "As first dimensioned" in names and "Gas engine" in names
+
+
+@pytest.mark.parametrize(("long", "right"), [(40, True), (41, False)])
+def test_a_column_with_a_sentence_stands_on_the_left(long, right):
+    view = copy.deepcopy(ALL["curve"])
+    view["answer"]["tables"]["adds"]["rows"][0]["cost"] = "x" * long
+    got = table(view, "adds")
+    assert (got["columns"].index("Cost") in got["right"]) == right
+
+
 def test_a_line_ends_with_one_stop():
     assert [D._stop(x) for x in ("", "a", "a.", "a?")] == ["", "a.", "a.", "a?"]
 

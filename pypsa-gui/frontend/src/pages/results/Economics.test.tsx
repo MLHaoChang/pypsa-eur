@@ -274,6 +274,17 @@ it('A5.2 S6b: the tab root carries the bound view\'s binding with each part\'s s
   expect([binding.view, binding.asset_economics_state, binding.lcoh_state]).toEqual(['economics', 'shown', 'shown'])
 })
 
+it('shows the fixed cost of hydrogen over the years in service, so that the parts add up to the cost', async () => {
+  const parts = { h2_produced_mwh: 100, capex_eur_per_year: 1000, capex_eur: 5000, vom_cost_eur: 0, electricity_cost_eur: 3000,
+    lcoh_eur_per_mwh_h2: 80, lcoh_eur_per_kg_h2: 2.67 }
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR', total: parts,
+    rows: [{ ...parts, name: 'electrolyser', carrier: 'electrolysis', p_nom_opt_mw: 5, efficiency: 0.7 }] })
+  renderPage()
+  const section = (await screen.findByText(/Levelised Cost of Hydrogen/)).closest('section')!
+  expect(section.textContent!.split('€5.0').length - 1).toBe(2)
+  expect(section.textContent).not.toContain('€1.0')
+})
+
 it('A5.2 S6b: an unreadable LCOH says so under the table, never hides as "no electrolysers"', async () => {
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
   renderPage()
