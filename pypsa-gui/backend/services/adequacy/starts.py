@@ -312,12 +312,11 @@ def _in_a_row(inputs) -> list:
     more = MEASURE_REPEATS - 1
     x = run_up.extend(inputs, first + more)
     weights, before = np.array(x.weights), []
-    for (_, a, b), (_, start, end), n in zip(inputs.periods, x.periods, x.run_up):
-        skip = n // (first + more) * first
-        if n:
-            hours = np.asarray(inputs.weights, dtype=float)[a:b] / (more + 1)
-            weights[start + skip : end] = np.tile(hours, more + 1)
-        before.append(skip)
+    for begin, start in x.run_up:
+        size = (start - begin) // (first + more)
+        hours = weights[start : start + size] / (more + 1)
+        weights[begin + size * first : start + size] = np.tile(hours, more + 1)
+        before.append((begin, begin + size * first))
     return [(1.0, replace(x, weights=weights, run_up=tuple(before)))]
 
 
@@ -325,12 +324,10 @@ def without_stores(inputs) -> int:
     """The repeats of a run-up that only the sets need: a repair is over by then."""
     from services.adequacy import run_up
 
-    which = run_up.repeated(inputs)
-    if not any(which):
+    again = run_up._repeated_stretches(inputs)
+    if not again:
         return 0
-    shortest = min(
-        run_up._hours(inputs, a, b) for (_, a, b), x in zip(inputs.periods, which) if x
-    )
+    shortest = min(run_up._hours(inputs, a, b) for *_, a, b in again)
     repair = max(float(inputs.units[i].mttr_hours) for i, _p in inputs.starts.sets)
     return max(math.ceil(run_up.REPAIRS * repair / shortest), 1)
 
@@ -401,8 +398,10 @@ class Run:
 
     def __init__(self, inputs, up, draws, seed, *, exclude=frozenset(), pockets=None):
         from services.adequacy.mc import transition_probs
+        from services.adequacy.run_up import counted
 
         model = inputs.starts
+        self.counted = counted(inputs)
         steps = np.asarray(inputs.residual).size
         self.draws = int(draws)
         self.inputs, self.pockets = inputs, pockets
@@ -467,8 +466,9 @@ class Run:
         ]
         self.running = self.blocked = None
 
-    def start_block(self, first: int, last: int, run_up: int) -> None:
-        self.counted = first + run_up
+    def start_block(self, first: int) -> None:
+        """At the first step of each stretch: nothing carries over to it."""
+        run_up = not self.counted[first]
         shape = (self.p.size, self.draws)
         rng = self.rng_before if run_up else self.rng
         self.blocked = rng.random(shape) < self.at_start[:, None]
@@ -494,7 +494,7 @@ class Run:
     def step(self, h: int, deficit):
         """``deficit`` (load less everything that is up) with the sets taken out
         that a failed start keeps away."""
-        rng = self.rng if h >= self.counted else self.rng_before
+        rng = self.rng if self.counted[h] else self.rng_before
         call, repaired = rng.random((2, *self.blocked.shape))
         mw = self.mw[:, h, None]
         here = self.up[h] & self.here[:, None] & (mw > 0.0)
@@ -522,7 +522,7 @@ class Run:
         return deficit + out
 
     def _shared_repairs(self, h: int) -> None:
-        rng = self.shared if h >= self.counted else self.shared_before
+        rng = self.shared if self.counted[h] else self.shared_before
         repaired = rng.random(self.struck.shape)
         self.struck &= repaired >= self.repair[h]
         draw = rng.random((len(self.groups), self.draws))

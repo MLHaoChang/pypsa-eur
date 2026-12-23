@@ -206,6 +206,22 @@ def test_a_week_costs_what_52_weeks_in_a_row_cost():
     assert abs(one.mean() - row.mean()) < 3.5 * noise
 
 
+def test_two_weeks_apart_each_get_a_run_up_of_their_own():
+    """The same week twice, each standing for half of the year, costs what it costs once."""
+    units = [_set("a", 6.0, 0.04, 48.0), _set("b", 6.0, 0.04, 48.0)]
+    load = np.tile(np.where((DAY >= 8) & (DAY < 20), 9.0, 2.0), 7)
+    week = _site(units, load, 0.03, weight=YEAR / 168)
+    twice = replace(
+        _site(units, np.tile(load, 2), 0.03, weight=YEAR / 336), stretches=(168,)
+    )
+    one, _ = simulate(week, draws=20000, seed=1)
+    two, _ = simulate(twice, draws=20000, seed=2)
+    noise = np.hypot(one.std(), two.std()) / 20000**0.5
+    assert abs(one.mean() - two.mean()) < 3.5 * noise
+    # Each week forgets the other: half as much spread, not a long outage over both.
+    assert two.std() == pytest.approx(one.std() / 2**0.5, rel=0.1)
+
+
 def test_a_set_behind_a_must_stay_on_bus_starts_for_its_own_load():
     """The bus loses its only feeder in every hour a while; the hub needs nothing."""
     load = np.full(2000, 5.0)

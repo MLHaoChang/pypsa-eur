@@ -548,9 +548,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
 
     by_time = hub.step_h is not None  # as ``mc._simulate_blocks``
     out: dict = {}
-    for b, (label, first, last) in enumerate(hub.periods):
-        if calls is not None:
-            calls.start_block(first, last, hub.run_up[b] if hub.run_up else 0)
+    for label, first, last in hub.periods:
         n_store, p_nom, e_nom, eff_s, eff_d = block_store_arrays(
             all_stores, first, last, any_series=any_series)
         gate = store_gate(all_stores, first, last, any_series=any_series,
@@ -574,6 +572,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 if place is not None and end is not None:
                     end[place] = levels()
                 place = places[h]
+                if calls is not None:
+                    calls.start_block(h)
                 level = (e_nom * float(initial_soc_frac) if start is None
                          else start[place][0])
                 soc = (np.repeat(level[:, None], draws, axis=1) if n_store

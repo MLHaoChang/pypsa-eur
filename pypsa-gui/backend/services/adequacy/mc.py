@@ -2238,9 +2238,7 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
         return block_store_arrays(all_stores, start, end, any_series=any_series)
 
     out: dict = {}
-    for k, (label, first, last) in enumerate(inputs.periods):
-        if calls is not None:
-            calls.start_block(first, last, inputs.run_up[k] if inputs.run_up else 0)
+    for label, first, last in inputs.periods:
         n_store, p_nom, e_nom, eff_s, eff_d = _store_arrays(first, last)
         gate = store_gate(all_stores, first, last, any_series=any_series,
                           by_time=by_time)
@@ -2267,6 +2265,8 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                 if place is not None and end is not None:
                     end[place] = [soc[:, 0].copy() if draws == 1 else soc.copy()]
                 place = places[h]
+                if calls is not None:
+                    calls.start_block(h)
                 level = (e_nom * float(initial_soc_frac) if start is None
                          else start[place][0])
                 soc = np.repeat(level[:, None], draws,
