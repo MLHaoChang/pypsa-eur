@@ -707,7 +707,7 @@ def test_purchases_checked_at_the_selected_hours_only_are_no_evidence(hub):
     _settle(run, step)
     result = _contingency(hub, step)
     assert result["verdict"] == "not_evaluated"
-    assert "at the selected hours only" in result["reason"]
+    assert "at the critical hours only" in result["reason"]
 
 
 @pytest.mark.parametrize("check", run_actions.CONTINGENCY_CHECKS)

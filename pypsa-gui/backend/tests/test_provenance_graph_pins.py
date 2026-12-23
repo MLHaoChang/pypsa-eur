@@ -12,6 +12,7 @@ import json
 
 import pytest
 
+from gridspine.static.every_hour import HOURS_RULE
 from harness import outcomes
 from services import (
     assistant_tasks,
@@ -350,8 +351,13 @@ def test_the_milp_is_stale_when_its_basis_settings_or_copied_inputs_differ(
         "inputs": {"inv.csv": ce._file_digest(d / "run" / "inv.csv")},
     }
     (d / ce.MILP_SUBDIR / ce.MILP_BASIS_FILE).write_text(json.dumps(basis))
+    summary = d / ce.MILP_SUBDIR / ce.MILP_SUMMARY_FILE
+    summary.write_text(json.dumps({"summary": {"hours_rule": HOURS_RULE}}))
     (d / ce.SETTINGS_FILE).write_text(json.dumps({"a": 1}))
     assert ce._milp_stale("p", d) is False
+    summary.write_text(json.dumps({"summary": {}}))  # checked at the critical hours only
+    assert ce._milp_stale("p", d) is True
+    summary.write_text(json.dumps({"summary": {"hours_rule": HOURS_RULE}}))
     (d / ce.SETTINGS_FILE).write_text(json.dumps({"a": 2}))
     assert ce._milp_stale("p", d) is True
     (d / ce.SETTINGS_FILE).write_text(json.dumps({"a": 1}))
