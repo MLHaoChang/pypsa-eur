@@ -7,7 +7,8 @@ This module holds the parts the campus and island short-circuit checks share:
 * ``current_source_fault(net, fault_bus, injections)``: a bolted fault fed
   only by current sources (converters) through the passive network. Every
   injected ampere ends in the fault (KCL; IEC 60909 neglects shunts), so
-  Ik'' is the sum of the injections referred to the fault bus voltage, and
+  Ik'' is the sum of the injections referred to the fault bus voltage (less
+  what running motors, given as ``shunts``, take past the fault), and
   each branch carries what the nodal solution gives it. This is the case
   pandapower cannot solve (an inverter-only island, plan spike 4).
   - Converter currents are added **in phase**: every converter is assumed to

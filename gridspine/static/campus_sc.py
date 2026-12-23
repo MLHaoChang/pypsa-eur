@@ -10,7 +10,8 @@ fault whether or not it is producing. Every other unit is out.
 Since island plan I5 the net comes from ``island_sc.machine_net``: a genset
 is a synchronous machine behind x''d with IEC's K_G (or K_S behind its own
 unit transformer), not a current source of 1/x''d, and a GFM converter feeds
-its current limit ``i_max_pu`` instead of ``k_sc``.
+its current limit ``i_max_pu`` instead of ``k_sc``. The motors the loads
+state count in the max case (``motor_fault``, E2-06).
 
 A bus (or the PCC) with ``ik_rated_ka`` is judged by ``judge``:
 
