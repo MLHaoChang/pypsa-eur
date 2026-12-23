@@ -362,6 +362,22 @@ def test_the_bay_price_card_shows_old_to_new_per_entry(grid, island_hub):
              "invalid_edit_value", 422)
 
 
+def test_the_bay_card_says_when_a_price_of_the_new_rating_is_not_listed(island_hub):
+    """A new rated current with every price of its level: nothing stays unsaid. One left out: the card says so."""
+    entries = [e for e in _shipped_library()["switchgear"] if e["vn_kv"]["value"] == 11]
+    prices = [{"id": e["id"], "price_eur": e["capex_eur"]["value"] + 1000} for e in entries]
+    assert len(prices) > 1
+
+    def notes(listed):
+        card = edit_card.preview("campus_set_switchgear_bays", {
+            "project_id": "Island Hub", "levels": [{"vn_kv": 11, "i_rated_a": 2500}], "prices": listed})
+        return " ".join(r["note"] for r in card["rows"] if r["role"] == "note")
+
+    assert "not listed here" not in notes(prices)
+    for i in range(len(prices)):
+        assert "Prices per bay that are not listed here stay" in notes(prices[:i] + prices[i + 1:])
+
+
 def test_the_bay_price_card_names_the_librarys_currency(island_hub, monkeypatch, tmp_path):
     from services import campus_electrical_service as ce
 
