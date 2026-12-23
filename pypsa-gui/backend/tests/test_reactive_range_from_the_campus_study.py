@@ -106,9 +106,14 @@ def test_a_site_outside_the_band_warns_until_it_has_the_bank_the_study_proposes(
         row["project_value"] == pytest.approx(30.0, abs=0.1)
         and "about 30" in row["note"]
     )
+    assert re.search(
+        r"The study proposes a capacitor bank of 1\d(\.\d+)? Mvar in \d steps?\. ",
+        row["note"],
+    )
     # The entry is copied from the note as it stands, into the campus file.
     entry = re.search(
-        r'under "campus": (compensation: \[.*\]) and then run', row["note"]
+        r'Text view, add this line under "campus": (compensation: \[.*\]) Then run the campus study again\.$',
+        row["note"],
     ).group(1)
     spec["campus"].update(yaml.safe_load(entry))
     ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
@@ -129,7 +134,9 @@ def test_a_bank_too_small_gets_another_entry_with_a_free_name(hub):
     spec = _study(hub, 0.80, comp=[small])
     note = _row(hub)["note"]
     entry = json.loads(
-        re.search(r"list of the campus file: (\{.*\}) and then run", note).group(1)
+        re.search(r"add this to its compensation list: (\{.*\}) Then run", note).group(
+            1
+        )
     )
     assert entry["name"] == "CAP2"
     spec["campus"]["compensation"].append(entry)
@@ -165,7 +172,9 @@ def test_a_study_held_to_another_limit_does_not_answer(hub):
     f = _run(hub) / "campus_requirement.json"
     f.write_text(json.dumps({**json.loads(f.read_text()), "q_limit_mvar": 30.0}))
     row = _row(hub)
-    assert row["verdict"] == "unknown" and "another reactive limit" in row["note"]
+    assert row["verdict"] == "unknown" and row["note"] == (
+        "The last campus study was held to another reactive limit than this grid code sets. Run the campus study again."
+    )
 
 
 def test_an_edited_network_puts_the_study_out_of_date(hub):
@@ -202,6 +211,39 @@ def test_an_unsolved_hour_never_passes(hub):
 
     _table(hub, last)
     assert "no solution in 2 hours," in _row(hub)["note"]
+
+    def none(t):
+        t["converged"] = False
+        t[["q0_mvar", "q_final_mvar"]] = float("nan")
+
+    _table(hub, none)
+    got = _row(hub)
+    assert got["verdict"] == "unknown"
+    assert got["note"] == "No hour of the campus study has a load-flow solution."
+
+
+@pytest.mark.parametrize(
+    "entries, words",
+    [
+        ([("capacitor_bank", 10.9, 1)], "a capacitor bank of 10.9 Mvar in 1 step"),
+        ([("capacitor_bank", 30.0, 2)], "a capacitor bank of 30 Mvar in 2 steps"),
+        ([("statcom", 7.25, None)], "a STATCOM of 7.25 Mvar"),
+        ([("shunt_reactor", 5.0, None)], "a shunt reactor of 5 Mvar"),
+        ([("shunt_reactor", 5.0, None)] * 2, "2 shunt reactors of 5 Mvar each"),
+        (
+            [("capacitor_bank", 4.0, 1), ("shunt_reactor", 5.0, None)],
+            "a capacitor bank of 4 Mvar in 1 step and a shunt reactor of 5 Mvar",
+        ),
+    ],
+)
+def test_the_proposal_is_said_in_words(entries, words):
+    got = [
+        {"kind": k, "q_mvar": _v(q), **({"steps": s} if s else {})}
+        for k, q, s in entries
+    ]
+    from services.adequacy.grid_readiness import _in_words
+
+    assert _in_words(got) == words
 
     def none(t):
         t["converged"] = False

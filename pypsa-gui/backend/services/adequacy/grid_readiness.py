@@ -40,6 +40,7 @@ Rules (gatekeeper review of 02):
 """
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import math
@@ -2288,14 +2289,15 @@ def _reactive_row(inp: _Inputs) -> dict:
     if run["pf"] is not None:
         source = f"Power factor {run['pf']:g} entered for the campus study"
     elif not math.isclose(limit, float(lim["value"]) * run["p_ref"], rel_tol=1e-6):
-        return unknown(f"The last campus study used another reactive limit than this grid code. {_REACTIVE_RUN}")
+        return unknown("The last campus study was held to another reactive limit than this grid code sets. "
+                       "Run the campus study again")
     if inp.campus_outdated:
         return unknown(inp.campus_outdated, limit=round(limit, 4))
     own = run["own"]
     hours = f"{len(own.unsolved)} hour{'s' if len(own.unsolved) != 1 else ''}"
     gap = f" The load flow found no solution in {hours}, so the row cannot pass." if own.unsolved else ""
     if own.hour is None:
-        return unknown(f"No hour of the campus study has a load-flow solution.{gap}", limit=round(limit, 4))
+        return unknown("No hour of the campus study has a load-flow solution", limit=round(limit, 4))
     way = "drawn from" if own.q_mvar >= 0 else "fed into"
     # What is still to be bought is taken off a solved flow, and the losses move a little with it.
     about = "about " if own.status == "fail" else ""
@@ -2341,6 +2343,21 @@ def _reactive_run(inp: _Inputs) -> dict | None:
                              "again") from exc
 
 
+def _in_words(entries: list[dict]) -> str:
+    """``proposed_entries`` as a reader says them: "a capacitor bank of 10.9 Mvar in 1 step"."""
+    words = []
+    for kind, group in itertools.groupby(entries, key=lambda e: e["kind"]):
+        group = list(group)
+        q, steps = f"{group[0]['q_mvar']['value']:.4g} Mvar", group[0].get("steps")
+        if kind == "shunt_reactor":
+            words.append(f"a shunt reactor of {q}" if len(group) == 1 else f"{len(group)} shunt reactors of {q} each")
+        elif kind == "statcom":
+            words.append(f"a STATCOM of {q}")
+        else:
+            words.append(f"a capacitor bank of {q} in {steps} step{'' if steps == 1 else 's'}")
+    return " and ".join(words)
+
+
 def _reactive_proposal(cs, run: pathlib.Path, limit: float) -> str:
     """What the study proposes for the site, as the entry the campus file takes."""
     import pandas as pd
@@ -2354,10 +2371,10 @@ def _reactive_proposal(cs, run: pathlib.Path, limit: float) -> str:
     entries = proposed_entries(comp, limit, compensation_bus(campus), taken)
     spec = cs._run_campus_spec(run)["campus"]
     text = json.dumps(entries)
-    put = (f"add this to the compensation list of the campus file: {text[1:-1]}" if spec.get("compensation")
-           else f'add this line to the campus file, under "campus": compensation: {text}')
-    return (f"The site needs more compensation. To include what the study proposes, open the campus file as text on "
-            f"the Grid study page, {put} and then run the campus study again.")
+    put = (f"add this to its compensation list: {text[1:-1]}" if spec.get("compensation")
+           else f'add this line under "campus": compensation: {text}')
+    return (f"The site needs more compensation. The study proposes {_in_words(entries)}. To include it, open the "
+            f"campus file on the Grid study page in the Text view, {put} Then run the campus study again.")
 
 
 def service_verdict(offered, arch_counted=(), *, wanted=None, conditional=(),
