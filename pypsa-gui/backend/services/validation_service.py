@@ -1433,8 +1433,9 @@ def _check_battery_own_running_cost(n, solver_config) -> list[Issue]:
     from services.solver.battery_wear import batteries
 
     return [_warn("battery_wear_counted_twice", "StorageUnit", name,
-                  f"This battery has a running cost of {b['own_cost']:g} EUR/MWh. Sizing now charges the wear of its "
-                  "cells by itself. If this cost stands for wear, wear is counted twice: set it to 0.")
+                  f"“{name}” has a running cost of {b['own_cost']:g} EUR/MWh. Sizing already counts the wear of its "
+                  "cells. If this cost stands for wear, wear is counted twice: set it to 0. If it stands for "
+                  "something else, keep it.")
             for name, b in batteries(n, solver_config).items() if b["own_cost"] > 0]
 
 

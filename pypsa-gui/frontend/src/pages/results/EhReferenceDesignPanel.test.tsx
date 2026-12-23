@@ -578,6 +578,7 @@ describe('EhReferenceDesignPanel', () => {
     } as never)
     await openPanel()
     expect((await screen.findByTestId('eh-report-cost')).textContent).toMatch(/incl\. €.*battery wear, not a payment/)
+    expect(screen.getByTestId('eh-report-lcoe').textContent).toContain('incl. wear')
     expect(reportSummaryCsvRows({ ...REPORT, battery_wear_eur: 107_455 } as never))
       .toContainEqual(['headline', 'battery_wear_eur', 107_455])
     cleanup()

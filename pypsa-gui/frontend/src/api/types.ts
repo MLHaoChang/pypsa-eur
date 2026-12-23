@@ -1519,7 +1519,9 @@ export interface GraphVerdict {
  *  fraction / record (`progress`) or the runner's stages; the staleness is
  *  the stored report's block (`report`), whose `verdict` is the one source (PG-05). */
 /** A battery the sizing gave a longer cell life than the finance step (`finance_case.short_lived_cells`). */
-export interface ShortLivedCells { asset: string; part: string; sizing_years: number; finance_years: number }
+export interface ShortLivedCells { asset: string; part: string; sizing_years: number; finance_years: number
+  /** A new solve would count this battery's wear; false when it cannot (`battery_wear.not_charged`). */
+  sizing_can_count?: boolean }
 
 export interface InvestmentCaseStudy {
   /** Only with a report that is up to date. */

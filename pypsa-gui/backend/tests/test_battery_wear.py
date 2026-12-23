@@ -562,6 +562,13 @@ def test_only_a_network_with_priced_cells_has_batteries_to_charge():
     negative = net()
     negative.storage_units["inv_energy_overnight"] = -1.0
     assert W.batteries(negative, cfg()) == {}
+    for life in (float("nan"), 0.0, float("inf")):  # no life of their own to wear out
+        n = net()
+        n.storage_units["inv_energy_lifetime"] = life
+        assert W.batteries(n, cfg()) == {}
+    blank = net()
+    blank.storage_units["marginal_cost"] = float("nan")
+    assert W.batteries(blank, cfg())["bat"]["own_cost"] == 0.0
 
 
 def test_a_solve_without_a_battery_to_charge_gets_no_wear_variable():

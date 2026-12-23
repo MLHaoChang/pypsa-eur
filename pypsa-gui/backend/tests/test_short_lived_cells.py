@@ -23,8 +23,6 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
 ):
     from services.finance import engine
 
-    # A result from before the sizing charged the wear of the cells.
-    monkeypatch.setattr(battery_wear, "batteries", lambda n, cfg: {})
     cases, run_case = [], engine.run_case
     monkeypatch.setattr(
         engine,
@@ -33,8 +31,11 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
     )
     r = client.post("/api/projects/from_template/eh_h2_hub", params={"name": "cells"})
     assert r.status_code in (200, 201), r.text
-    assert client.post("/api/simulation/run").status_code == 200
-    assert _wait(client, "/api/simulation/status")["status"] == "completed"
+    # A result from before the sizing charged the wear of the cells.
+    with monkeypatch.context() as before:
+        before.setattr(battery_wear, "batteries", lambda n, cfg: {})
+        assert client.post("/api/simulation/run").status_code == 200
+        assert _wait(client, "/api/simulation/status")["status"] == "completed"
     assert client.post("/api/results/investment_case", json={}).status_code == 200
     study = _wait(client, "/api/results/investment_case")
     ctx = session_ctx(client)
@@ -50,6 +51,7 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
             "part": "energy",
             "sizing_years": 25.0,
             "finance_years": d.life_years,
+            "sizing_can_count": True,
         }
     ]
     assert study["report"]["stale"] is False
@@ -106,3 +108,9 @@ def test_a_battery_sized_with_its_wear_is_not_named(client, session_ctx):
     (named,) = short_lived_cells(n, cfg)
     assert named["sizing_years"] == 25.0
     assert abs(named["finance_years"] - wear["life_years"]) < 2
+    assert named["sizing_can_count"] is True
+    # Cells with a life but no cost of their own: solving again cannot count their wear.
+    n.storage_units.loc["bess_new", "inv_energy_overnight"] = float("nan")
+    assert battery_wear.not_charged(n, cfg) == ["bess_new"]
+    for c in short_lived_cells(n, cfg):
+        assert c["sizing_can_count"] is False

@@ -696,7 +696,7 @@ function ClearBatteryRunningCostButton({ name }: { name: string }) {
     onSuccess: () => {
       const project = useUIStore.getState().currentProject
       for (const key of ['storage_units', 'undoInfo', 'results', 'preflight']) qc.invalidateQueries({ queryKey: nk(project, key) })
-      toast.success(`Running cost of ${name} set to 0. Undo (Ctrl+Z) brings it back. Solve again to see the effect.`)
+      toast.success(`Running cost of “${name}” set to 0. Undo (Ctrl+Z) brings it back. Solve again to see the effect.`)
     },
     onError: (e: Error) => toast.error(e.message || `Could not change “${name}”.`),
   })

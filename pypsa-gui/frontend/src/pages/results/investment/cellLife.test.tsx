@@ -31,6 +31,13 @@ describe('the cell life note', () => {
     expect(screen.getByTestId('ic-cell-life').textContent).not.toContain('Solve again')
   })
 
+  it('does not say to solve again where the sizing cannot count the wear', () => {
+    render(<CellLifeNote cells={[cells('bess', { sizing_can_count: false })]} />)
+    const text = screen.getByTestId('ic-cell-life').textContent
+    expect(text).not.toContain('Solve again')
+    expect(text).toContain("The sizing cannot count the wear of these cells; see the battery's size in Results.")
+  })
+
   it('shows nothing without a case, or when both lives are the same whole year', () => {
     expect(shortLivedCells(undefined)).toEqual([])
     expect(shortLivedCells([cells('bess', { sizing_years: 7.4 })])).toEqual([])
@@ -86,7 +93,7 @@ describe('what the sizing counted for the wear', () => {
       { line: null, details: [], warnings: [expect.stringContaining('Energy part: lifetime')] })
   })
   it('gives no advice about fields for a battery that is a store', () => {
-    expect(wearWords('bess', undefined, ['bess'], true)!.warnings).toEqual([expect.stringContaining('only for storage units')])
+    expect(wearWords('bess', undefined, ['bess'], true)!.warnings).toEqual([expect.stringContaining('only for storage units. To count it, model the battery as a storage unit.')])
   })
   it('replaces the older note under the same row', () => {
     render(<table><tbody>
@@ -103,7 +110,8 @@ describe('what the sizing counted for the wear', () => {
     render(<UnbuiltBatteryNotes wear={[wear(none), wear({ asset: 'built' })]} />)
     const text = screen.getByTestId('battery-not-built-bess').textContent
     expect(text).toContain('Before this solve the size was 46.8 MW')
-    expect(text).toContain('running cost of 2 €/MWh')
+    const cost = screen.getByText(/It has a running cost of 2 €\/MWh\..*set it to 0 in Issues and solve again\./)
+    expect(cost.className).toContain('text-warn')
     expect(screen.queryByTestId('battery-not-built-built')).toBeNull()
   })
 })
