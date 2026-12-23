@@ -2981,11 +2981,18 @@ def _gr_row(item, label, value, unit, note, section, component=None, entity=None
             "field": field or item}
 
 
-def lole_goal_row(lole: float) -> dict:
+#: The templates whose backup engines burn pipeline gas.
+GAS_ENGINE_SITES = ("eh_datacenter", "eh_datacenter_staged")
+#: A failure of the gas supply line stops every gas engine at once; the draws do not model it yet.
+_GAS_LINE_NOTE = (". The study's figure leaves out failures of the gas supply line, which would stop all gas gensets "
+                  "at once")
+
+
+def lole_goal_row(lole: float, extra: str = "") -> dict:
     """The assumed reliability-goal row: the recommended pack's target_lole_h."""
     return _gr_row("lole_goal", "Reliability goal (LOLE)", lole, "h/yr",
                    f"assumed: the recommended pack's target_lole_h ({lole:g} h/yr); the "
-                   "reliability study certifies the site against it", "scenarios",
+                   f"reliability study certifies the site against it{extra}", "scenarios",
                    None, None, "target_lole_h", panel="simparams")
 
 
@@ -3031,7 +3038,7 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
                             "rapid-voltage-change screenings read it", "connection", "Bus", bus,
                             "eh_sk_mva"))
     if lole is not None:
-        rows.append(lole_goal_row(lole))
+        rows.append(lole_goal_row(lole, _GAS_LINE_NOTE if template_id in GAS_ENGINE_SITES else ""))
     return rows
 
 
@@ -3049,7 +3056,7 @@ if "eh_concentrator_staged" in TEMPLATE_META:
     if _lole is not None:
         _meta["ledger"] = [*_meta["ledger"], lole_goal_row(_lole)]
 
-for _tid in ("eh_datacenter", "eh_datacenter_staged"):
+for _tid in GAS_ENGINE_SITES:
     if _tid in TEMPLATE_META:
         TEMPLATE_META[_tid]["ledger"] = [*TEMPLATE_META[_tid]["ledger"],
                                          *grid_supply_outage_ledger(),

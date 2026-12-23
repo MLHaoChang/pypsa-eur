@@ -3810,7 +3810,7 @@
      "adequacy": "needs"
     },
     "group": "reliability",
-    "guide": null,
+    "guide": "## What it means\n\nThis is how long the generator is out after its transformer fails, until a spare runs or a new transformer is delivered and installed. It counts only for the machine class with a spare transformer.\n\n## Example\n\nA spare on site might run after 8 days, so you enter 192 hours. A new transformer often takes 12 to 24 months to arrive.\n",
     "id": "generator.hours_until_the_transformer_is_replaced",
     "kind": "number",
     "legacy_group": "performance",
@@ -7026,7 +7026,7 @@
      "adequacy": "needs"
     },
     "group": "reliability",
-    "guide": null,
+    "guide": "## What it means\n\nThis is how long the link is out after its transformer fails, until a spare runs or a new transformer is delivered and installed. It counts only for the machine class with a spare transformer.\n\n## Example\n\nA spare on site might run after 8 days, so you enter 192 hours. A new transformer often takes 12 to 24 months to arrive.\n",
     "id": "link.hours_until_the_transformer_is_replaced",
     "kind": "number",
     "legacy_group": "performance",
@@ -8706,7 +8706,7 @@
      "adequacy": "needs"
     },
     "group": "reliability",
-    "guide": null,
+    "guide": "## What it means\n\nThis is how long the storage unit is out after its transformer fails, until a spare runs or a new transformer is delivered and installed. It counts only for the machine class with a spare transformer.\n\n## Example\n\nA spare on site might run after 8 days, so you enter 192 hours. A new transformer often takes 12 to 24 months to arrive.\n",
     "id": "storage_unit.hours_until_the_transformer_is_replaced",
     "kind": "number",
     "legacy_group": "performance",
@@ -9791,7 +9791,7 @@
      "adequacy": "needs"
     },
     "group": "reliability",
-    "guide": null,
+    "guide": "## What it means\n\nThis is how long the store is out after its transformer fails, until a spare runs or a new transformer is delivered and installed. It counts only for the machine class with a spare transformer.\n\n## Example\n\nA spare on site might run after 8 days, so you enter 192 hours. A new transformer often takes 12 to 24 months to arrive.\n",
     "id": "store.hours_until_the_transformer_is_replaced",
     "kind": "number",
     "legacy_group": "performance",
@@ -11130,7 +11130,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "a9c0b728600a60ac954812a51ddf2f980ea5ebe34b7db613fc597e8cc42e306c"
+  "version": "e56a7381b5f530ca2a993002d4d7eef5318f1182d1b5a6f250bf13d3653f4e40"
  },
  "schemas": {
   "Bus": {

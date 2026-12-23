@@ -61,7 +61,7 @@
       "field": "target_lole_h",
       "item": "lole_goal",
       "label": "Reliability goal (LOLE)",
-      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study certifies the site against it",
+      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study certifies the site against it. The study's figure leaves out failures of the gas supply line, which would stop all gas gensets at once",
       "panel": "simparams",
       "section": "scenarios",
       "source": "assumed",
