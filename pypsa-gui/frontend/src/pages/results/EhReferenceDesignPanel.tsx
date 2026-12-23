@@ -38,6 +38,8 @@ import { openReliabilityGoal } from '../../layout/flowNavigation'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { ehStudyRefetchInterval } from './ehStudyPoll'
 import { useChatStore } from '../../store/chatStore'
+import { figureBasis, figureName } from '../../utils/figureWords'
+import { idleElectrolysersNote } from '../../utils/idleElectrolysers'
 import { nk } from '../../utils/queryKeys'
 import { blockerMessage } from './McPanel'
 import { downloadCSV, downloadJSON, fmtCurrency, fmtEnergy, fmtMwhNumber, fmtPower } from './shared'
@@ -1686,6 +1688,11 @@ export function EhReferenceDesignPanel() {
                     )}
                   </span>
                 )}
+                {report.cost_note && (
+                  <span data-testid="eh-report-cost-flag" className="text-muted">
+                    Cost@target out of date: run the study again
+                  </span>
+                )}
                 {cert && (
                   <span data-testid="eh-report-lole">
                     <span className="text-muted">MC LOLE </span>
@@ -1722,11 +1729,17 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh != null && (
-                  <span data-testid="eh-report-lcoe">
-                    <span className="text-muted">LCOE </span>
+                  <span data-testid="eh-report-lcoe" title={figureBasis('study_cost_per_mwh')}>
+                    <span className="text-muted">{figureName('study_cost_per_mwh')} </span>
                     <span className="text-text font-mono">
-                      {eur(report.tea.lcoe_eur_per_mwh)}/MWh
+                      €{report.tea.lcoe_eur_per_mwh.toFixed(1)}/MWh
                     </span>
+                  </span>
+                )}
+                {report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note && (
+                  <span data-testid="eh-report-lcoe-flag" className="text-muted">
+                    {figureName('study_cost_per_mwh')}{' '}
+                    {report.tea.lcoe_out_of_date ? 'out of date: run the study again' : 'not established'}
                   </span>
                 )}
                 {lcoh && lcoh.value != null && (
@@ -1750,6 +1763,15 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
               </div>
+
+              {/* Why a cost above is missing, and what the cost of hydrogen includes beside the plants that run. */}
+              {[report.cost_note, report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note,
+                lcoh?.status === 'not_established' && lcoh.note,
+                lcoh?.value != null && !!report.tea?.idle_electrolysers?.length
+                  && idleElectrolysersNote(report.tea.idle_electrolysers),
+              ].map(note => note && (
+                <p key={note} className="text-[10px] text-muted" data-testid="eh-report-cost-reason">{note}</p>
+              ))}
 
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
