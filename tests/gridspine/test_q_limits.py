@@ -392,6 +392,18 @@ def test_losing_a_static_generator_beside_a_machine_counts_its_reactive_power():
     assert got[3] == pytest.approx(alone.res_bus["vm_pu"].to_numpy(), abs=2e-6)
 
 
+def test_losing_a_static_generator_does_not_excuse_the_machine_with_the_same_index():
+    net = _grid("case14", 1.1)
+    pp.create_sgen(net, 3, p_mw=5, q_mvar=30.0, name="S1", index=0)      # gen 0 stands on bus 1
+    rows = _set(net).iloc[[-1]].assign(contingency_id="S1", element_ids=[["S1"]])
+    solved = QL.solve(net)
+    alone = copy.deepcopy(net)
+    alone.sgen["in_service"] = False
+    assert solved.fixed == {} and QL.solve(alone).fixed == {1: "max"}
+    got = CON.limited_outcomes(net, solved, rows)["S1"]
+    assert got[3] == pytest.approx(alone.res_bus["vm_pu"].to_numpy(), abs=2e-6)
+
+
 def test_what_the_screen_does_not_judge_stays_refused():
     net = _two_bus(max_q_mvar=1.0, min_q_mvar=0.0)
     c = pp.create_bus(net, 110, name="C")

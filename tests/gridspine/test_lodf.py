@@ -33,6 +33,7 @@ from gridspine.ingest.pandapower_source import load_case39_res, registry_from_ne
 from gridspine.schema.contingency import NON_CONVERGED_SEVERITY, validate_contingency_results
 from gridspine.schema.contracts import ContractError
 from gridspine.static.contingency import (
+    BaseCaseNotConverged,
     LOADING_MAX_PCT,
     solved_loading_pct,
     measure_prune_threshold,
@@ -350,6 +351,17 @@ def test_screen_n2_refuses_a_net_that_does_not_carry_the_hour(snapshot):
     fresh = load_case39_res()
     with pytest.raises(ContractError, match="does not carry hour"):
         screen_n2(fresh, snapshot["n2"], snapshot["dispatch"], snapshot["loads"], HOUR, snapshot["reg"], prune_threshold_pct=0.0)
+
+
+def test_an_hour_without_a_solution_is_refused_by_the_n2_screen_and_the_measurement(snapshot):
+    s = snapshot
+    net = copy.deepcopy(s["net"])
+    net.gen["max_q_mvar"] = net.gen["min_q_mvar"] = 0.0
+    args = (net, s["n2"], s["dispatch"], s["loads"], HOUR, s["reg"])
+    with pytest.raises(BaseCaseNotConverged, match="reactive power limits"):
+        screen_n2(*args, prune_threshold_pct=0.0)
+    with pytest.raises(BaseCaseNotConverged, match="reactive power limits"):
+        measure_prune_threshold(*args)
 
 
 def test_screen_n2_refuses_a_non_n2_set(snapshot):
