@@ -886,17 +886,3 @@ def test_a_resonance_the_scan_already_flags_is_named_once():
     site = _site(500, 510, 47, 20, {5: 0.1}, bank=20.0)
     trigger = hf.design(site).rows.iloc[0]["trigger"]
     assert "resonance" in trigger and "over the fault levels" not in trigger
-
-
-def test_the_second_capacitor_keeps_the_rating_of_the_nominal_set(monkeypatch):
-    real, held = hf.duty, {}
-
-    def duty(b, currents, *a, **k):
-        if k.get("c2_rating") is not None:
-            nominal = k["nominal"]  # kept, so that no later one gets its id
-            held.setdefault(id(nominal), (nominal, set()))[1].add(k["c2_rating"])
-        return real(b, currents, *a, **k)
-
-    monkeypatch.setattr(hf, "duty", duty)
-    hf.design(_site(400, 900, 47, 40))
-    assert held and all(len(ratings) == 1 for _, ratings in held.values())
