@@ -138,9 +138,10 @@ class Pocket:
 class HubNet:
     """What ``critical_feeders`` read of the hub, for ``hub_parts``."""
 
-    #: Per bus its group: what stays connected with every cut Link out.
+    #: Per bus its group: what stays connected with every Link out.
     group: dict[str, tuple]
-    #: The cut Links' ends, and their outage rates where known (else 1).
+    #: The Links' ends, and their outage rates: 1 where not known, 0 for one
+    #: without outage data that leads from no supply to a must-stay-on bus.
     ends: dict[str, tuple[str, str]]
     rate: dict[str, float]
     #: (Link, "bus0" or "bus1") -> MW per snapshot it delivers there.
@@ -149,6 +150,8 @@ class HubNet:
     lost: Callable[[str], np.ndarray]
     #: The Links with a shared outage rate.
     together: list[str]
+    #: The Links taken as always out for want of outage data.
+    unread: set[str]
 
 
 def _cap(df, name: str, col: str) -> float:
@@ -588,13 +591,15 @@ def critical_feeders(
                     "eue_mwh": None,
                 }
             )
+    apart, blocs = comps(set(internal))
     net = HubNet(
-        group={b: tuple(sorted(groups[i])) for b, i in comp.items()},
-        ends={x: (str(ldf.at[x, "bus0"]), str(ldf.at[x, "bus1"])) for x in cut},
-        rate={x: usable[x][0] for x in usable},
+        group={b: tuple(sorted(blocs[i])) for b, i in apart.items()},
+        ends={x: (str(ldf.at[x, "bus0"]), str(ldf.at[x, "bus1"])) for x in internal},
+        rate={x: usable[x][0] if x in usable else float(x in cut) for x in internal},
         into=into,
         lost=lambda lk: 1.0 / _share(n, lk) - 1.0,
         together=sorted(x for x in cut if _cap(ldf, x, "common_mode_rate") > 0),
+        unread=relevant - set(usable),
     )
     return sorted(rows, key=lambda r: r["name"]), feeder_mw, back, net
 
@@ -1194,7 +1199,7 @@ def _why_bound(p: Pocket) -> str:
     return "upper bound: " + "; ".join(why)
 
 
-def _part_short(buses, links, hours: float) -> str:
+def _part_short(buses, links, hours: float, no_data=()) -> str:
     """The sentence on a part of the hub (``hub_parts``) that can be short."""
     from services.adequacy.eh_review import _fmt
 
@@ -1205,6 +1210,12 @@ def _part_short(buses, links, hours: float) -> str:
         f"{f' and {_quoted(links)}' if links else ''} do not always carry "
         f"{'its' if one else 'their'} load. Batteries and units with a fuel limit "
         "there are not counted"
+        + (
+            f". Without outage data {_quoted(no_data)} "
+            f"{'is' if len(no_data) == 1 else 'are'} taken as out"
+            if no_data
+            else ""
+        )
     )
 
 
@@ -1277,13 +1288,26 @@ def bounded_verdict(
     over = p_h is not None and hi + p_h > target_h
     # E4-29: a part of the hub is no must-stay-on bus behind its own feeder.
     bounded = [p for p in bounded if p.unmet is None]
-    if over:
+    if over and (short or {}).get("short"):
+        said = _said_parts(short)
         unbounded += [
-            _part_short(x["buses"], x["links"], x["lole_h"])
-            + ". A larger unit there, a larger or second Link to it, or more reliable "
+            _part_short(x["buses"], x["links"], x["lole_h"], x["no_data"])
+            + (". Outage data for it, a" if x["no_data"] else ". A")
+            + " larger unit there, a larger or second Link to it, or more reliable "
             "ones would settle it"
-            for x in _said_parts(short)
+            for x in said
         ]
+        p_h = bound_hours(bounded, weights) or 0.0
+        if said and hi + p_h <= target_h:
+            bounded = []  # not what breaks the goal
+        elif not said and not bounded:
+            # Each too small to name: the sum is over the goal all the same.
+            total = sum(x["lole_h"] for x in short["short"])
+            unbounded.append(
+                f"Parts of the hub can lack supply for up to {total:.3g} h/yr "
+                "together, which with the simulated hours exceeds the goal of "
+                f"{target_h / per_year:g} h/yr"
+            )
     if unbounded:
         held["unbounded"] = unbounded
     if over and bounded:
@@ -1456,7 +1480,7 @@ def certification_note(rows: list[dict], short: dict | None = None) -> str | Non
         )
     for x in _said_parts(short):
         said.append(
-            _part_short(x["buses"], x["links"], x["lole_h"])
+            _part_short(x["buses"], x["links"], x["lole_h"], x["no_data"])
             + ". Those hours are not part of the expected value. A pass needs the "
             "goal to hold with them added"
         )

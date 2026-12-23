@@ -20,6 +20,10 @@ and each counts once, for the smallest part that is short, so nothing is added
 twice. Not counted are the parts the certification has already: a must-stay-on
 bus with a row of its own, and what such buses send back (``PocketSpec``).
 
+A battery the Links cannot charge as fast as the simulation, which charges it
+from anywhere, is not worked out: no figure and no pass (``_slow_to_charge``).
+An import Link counts with its grid's own outages (``_grids``).
+
 No supply in a part are batteries, units with a fuel limit (``e_sum_max``) and
 units in a shared outage: none is certain to carry an outage of any length.
 Not seen: 10 MW outside, a Link of 20 MW that loses 10 % and 10 MW of load
@@ -33,6 +37,7 @@ The hours are an upper bound, since the simulation can have some of them: they c
 from __future__ import annotations
 
 import math
+from typing import NamedTuple
 
 import numpy as np
 
@@ -41,7 +46,9 @@ from services.adequacy.critical_feeders import MAX_FEEDERS, Pocket
 #: Groups of buses at most: 4,096 parts.
 MAX_GROUPS = 12
 #: Snapshots gone through at a time: 4,096 combinations of each are held.
-BLOCK = 256
+BLOCK = 16
+#: Combinations x snapshots x parts at most: about a minute of work.
+MAX_CELLS = 2e9
 
 
 def _unit_bus(n, name: str, hub) -> str | None:
@@ -71,9 +78,52 @@ def _fuel_limited(n, name: str) -> bool:
     )
 
 
-def _supply(n, inputs, hub, firm) -> list[tuple]:
-    """``[(name, bus or None, outage rate, MW per snapshot, carries an outage
-    of any length)]`` of everything the simulation counts but the stores."""
+def _grids(n, zonal, hours: int) -> tuple[dict, dict]:
+    """``({import Link: (what fails with it, share of its MW the grid has)},
+    {("grid", number): its outage rate})`` of the simulated grid areas. Such an
+    area is out in an hour when its own outages leave less than its Links take,
+    or than it has with everything in service; the rate is that of its worst
+    hour. Its stores do not count."""
+    from services.adequacy.copt import _availability_mw
+    from services.adequacy.mc_zonal import _area_common_mode_q, _grid_surfaces
+
+    share, rate = {}, {}
+    for k, (area, links, taken) in enumerate(zonal):
+        up = 1.0 - _area_common_mode_q(area)
+        part = np.ones(hours)
+        if area.grid is not None:
+            for ev in area.grid.common_cause:
+                up *= 1.0 - float(ev.q)
+            ratio = np.where(area.delivery_ratio > 0.0, area.delivery_ratio, 1.0)
+            need = taken / ratio
+            left = np.asarray(area.grid.residual, dtype=float)
+            best = sum(
+                (_availability_mw(u, hours) for u in area.grid.units), np.zeros(hours)
+            )
+            # 1 MW less: the table of the grid's outages has steps of 1 MW.
+            sent = np.clip(np.minimum(need, best - left - 1.0), 0.0, None)
+            [(short, _)] = _grid_surfaces(
+                area.grid.units, [left + sent], area.grid.periods
+            )
+            up *= 1.0 - float(np.max(short, where=sent > 0.0, initial=0.0))
+            part = np.where(need > 0.0, sent / np.where(need > 0.0, need, 1.0), 0.0)
+        rate["grid", k] = min(max(1.0 - up, 0.0), 1.0)
+        share |= {lk: (("grid", k), part) for lk in links}
+    return share, rate
+
+
+class _Unit(NamedTuple):
+    """Something the simulation counts as supply, stores left out."""
+
+    key: tuple  # ("unit", name)
+    bus: str | None
+    rate: float
+    mw: np.ndarray
+    sure: bool  # carries an outage of any length
+    drawn: bool  # among the simulation's units; else netted off the load
+
+
+def _supply(n, inputs, hub, firm) -> list[_Unit]:
     from services.adequacy.activity import period_blocks
     from services.adequacy.copt import _availability_mw, must_take_generators
     from services.adequacy.critical_feeders import _sizes
@@ -88,7 +138,9 @@ def _supply(n, inputs, hub, firm) -> list[tuple]:
         if i in out_for:
             mw[np.asarray(out_for[i], dtype=bool)] = 0.0
         sure = i not in together and not _fuel_limited(n, name)
-        found.append((name, _unit_bus(n, name, hub), float(u.q), mw, sure))
+        found.append(
+            _Unit(("unit", name), _unit_bus(n, name, hub), float(u.q), mw, sure, True)
+        )
     # Without outage data: netted off the load, at its hourly availability.
     names = [
         str(g) for g in must_take_generators(n) if n.generators.at[g, "bus"] in hub
@@ -101,10 +153,14 @@ def _supply(n, inputs, hub, firm) -> list[tuple]:
             mw = np.clip(np.nan_to_num(pu[g].to_numpy(float)), 0.0, None)
             for (_, start, stop), size in zip(blocks, sizes[g]):
                 mw[start:stop] *= size if math.isfinite(size) else 0.0
-            found.append((g, _unit_bus(n, g, hub), 0.0, mw, not _fuel_limited(n, g)))
+            sure = not _fuel_limited(n, g)
+            found.append(_Unit(("unit", g), _unit_bus(n, g, hub), 0.0, mw, sure, False))
     # Import Links taken as never failing are netted off as well.
     for lk, mw in firm.items():
-        found.append((f"link:{lk}", _unit_bus(n, f"link:{lk}", hub), 0.0, mw, True))
+        name = f"link:{lk}"
+        found.append(
+            _Unit(("unit", name), _unit_bus(n, name, hub), 0.0, mw, True, False)
+        )
     return found
 
 
@@ -112,7 +168,7 @@ class _Hub:
     """The hub's groups by number, a part of it as a bit mask of them, and per
     group what it needs, has and can store (MW per snapshot)."""
 
-    def __init__(self, n, net, inputs, loads, firm):
+    def __init__(self, n, net, inputs, loads, firm, zonal):
         self.hours = hours = len(n.snapshots)
         self.groups = sorted(set(net.group.values()))
         number = {g: i for i, g in enumerate(self.groups)}
@@ -125,36 +181,48 @@ class _Hub:
         #: Most a group gives and stores; what stands at no known bus counts
         #: behind every Link.
         self.gives, self.charges = np.zeros(size), np.zeros(size)
-        self.units: list[tuple] = []  # (name, group, outage rate, MW)
-        taken = {str(u.name) for u in inputs.units}
+        self.units: list[tuple] = []  # (key, group, MW)
+        #: Per key what must be in service for it: itself, and its grid.
+        self.needs: dict = {}
         self.fleet = np.zeros(hours)
-        for name, bus, q, mw, carries in _supply(n, inputs, self.of_bus, firm):
-            at = self.of_bus.get(bus)
+        self.residual = np.asarray(inputs.residual, dtype=float)
+        behind, self.rate = _grids(n, zonal, hours)
+        for u in _supply(n, inputs, self.of_bus, firm):
+            at = self.of_bus.get(u.bus)
+            mw, needs = u.mw, (u.key,)
+            if grid := behind.get(u.key[1].removeprefix("link:")):
+                mw, needs = mw * grid[1], (u.key, grid[0])
             self.gives[slice(None) if at is None else at] += mw
-            if name in taken:
+            fails = u.drawn or len(needs) > 1
+            if fails:
                 self.fleet += mw
-            if at is None or not carries or not mw.any():
+            if not u.drawn and len(needs) > 1:
+                self.residual = self.residual + u.mw
+            if at is None or not u.sure or not mw.any():
                 continue
-            if name in taken:
-                self.units.append((name, at, q, mw))
+            if fails:
+                self.units.append((u.key, at, mw))
+                self.rate[u.key] = u.rate
+                self.needs[u.key] = needs
             else:
                 self.sure[at] += mw
+        self.unstored = self.fleet.copy()
         for s in inputs.storage:
             mw = s.p_nom_mw if s.capacity_series is None else s.capacity_series
             at = self.of_bus.get(_store_bus(n, str(s.name)))
             self.gives[slice(None) if at is None else at] += mw
             self.charges[slice(None) if at is None else at] += mw
             self.fleet += mw
-        #: (name, outage rate, groups at bus0 and bus1, MW into each, MW lost
-        #: per MW that arrives)
+        #: (key, groups at bus0 and bus1, MW into each, MW lost per MW that
+        #: arrives)
         self.links = []
         for lk, ends in sorted(net.ends.items()):
             a, b = (self.of_bus[x] for x in ends)
             into = net.into[lk, "bus0"], net.into[lk, "bus1"]
             if a != b and (into[0].any() or into[1].any()):
-                self.links.append(
-                    (lk, net.rate.get(lk, 1.0), (a, b), into, net.lost(lk))
-                )
+                key = ("link", lk)
+                self.links.append((key, (a, b), into, net.lost(lk)))
+                self.rate[key], self.needs[key] = net.rate.get(lk, 1.0), (key,)
 
     def buses(self, part: int) -> list[str]:
         return sorted(b for i, g in enumerate(self.groups) if part >> i & 1 for b in g)
@@ -166,7 +234,7 @@ class _Hub:
             piece, grown = 0, part & -part
             while grown != piece:
                 piece = grown
-                for _, _, (a, b), _, _ in self.links:
+                for _, (a, b), _, _ in self.links:
                     both = 1 << a | 1 << b
                     if piece & both and both & part == both:
                         grown |= both
@@ -187,29 +255,31 @@ class _Part:
     def __init__(self, hub: _Hub, mask: int):
         self.mask = mask
         load = hub.total(hub.load, mask)
-        for _, _, (a, b), into, lost in hub.links:
+        for _, (a, b), into, lost in hub.links:
             if mask >> a & 1 and mask >> b & 1:
                 load = load + lost * np.minimum(
                     np.maximum(*into), np.clip(load, 0, None)
                 )
         self.need = load - hub.total(hub.sure, mask)
-        self.own = {x: mw for x, at, _, mw in hub.units if mask >> at & 1}
+        self.own = {x: mw for x, at, mw in hub.units if mask >> at & 1}
         self.elsewhere = hub.fleet - sum(self.own.values(), np.zeros(hub.hours))
-        self.into: dict[str, np.ndarray] = {}
-        self.out: dict[str, np.ndarray] = {}
+        self.into: dict[tuple, np.ndarray] = {}
+        self.out: dict[tuple, np.ndarray] = {}
         self.rest = []
         everything = (1 << len(hub.groups)) - 1
         for piece in hub.pieces(everything & ~mask):
             come, go = {}, {}
-            for lk, _, (a, b), into, _ in hub.links:
+            for lk, (a, b), into, _ in hub.links:
                 if mask >> a & 1 and piece >> b & 1:
                     come[lk], go[lk] = into
                 elif mask >> b & 1 and piece >> a & 1:
                     go[lk], come[lk] = into
-            self.into |= come
-            self.out |= go
             spare = hub.total(hub.gives, piece) - hub.total(hub.load, piece)
-            self.rest.append((come, go, spare, hub.total(hub.charges, piece)))
+            charges = hub.total(hub.charges, piece)
+            self.into |= {x: mw for x, mw in come.items() if mw.any()}
+            if charges.any():
+                self.out |= {x: mw for x, mw in go.items() if mw.any()}
+            self.rest.append((come, go, spare, charges))
 
     def short(self, working, residual, sl):
         """Whether it is short, per combination and snapshot in ``sl``;
@@ -227,50 +297,61 @@ class _Part:
         return short & held
 
 
-def _working(names: list[str], on: np.ndarray, sl):
-    """``{name: MW per snapshot}`` -> the MW in service per combination
-    (rows of ``on``) and snapshot in ``sl``; a name not in ``names`` never
-    fails."""
+def _slow_to_charge(hub: _Hub, part: _Part) -> bool:
+    """Whether the Links into a part, all in service, charge its stores slower
+    than the simulation does from what the whole hub has to spare."""
+    from services.adequacy.mc import SHORTFALL_TOL as tol
+
+    charges = hub.total(hub.charges, part.mask)
+    if not charges.any():
+        return False
+    spare = np.clip(hub.unstored - hub.residual, 0.0, None)
+    room = (
+        sum((*part.into.values(), *part.own.values()), np.zeros(hub.hours)) - part.need
+    )
+    return bool((np.minimum(charges, spare) > np.clip(room, 0.0, None) + tol).any())
+
+
+def _working(needs: dict, names: list, on: np.ndarray, sl):
+    """``{key: MW per snapshot}`` -> the MW in service per combination (rows of
+    ``on``) and snapshot in ``sl``; what is not in ``names`` never fails."""
     at = {x: j for j, x in enumerate(names)}
 
     def total(sizes: dict) -> np.ndarray:
-        out = np.zeros((len(on), sl.stop - sl.start))
-        risky = [x for x in sizes if x in at]
-        for x in sizes:
-            if x not in at:
-                out += sizes[x][sl]
-        if risky:
-            out += on[:, [at[x] for x in risky]] @ np.array(
-                [sizes[x][sl] for x in risky]
-            )
+        out = np.zeros((len(on), len(sl)))
+        for x, mw in sizes.items():
+            cols = [at[y] for y in needs[x] if y in at]
+            up = on[:, cols].prod(axis=1) if cols else np.ones(len(on))
+            out += np.multiply.outer(up, mw[sl])
         return out
 
     return total
 
 
-def _can_be_short(part: _Part, fails: list[str], residual) -> bool:
-    """Whether any combination of outages leaves the part short: its supply
-    with all of ``fails`` out, its Links likewise, its own units all in."""
+def _can_be_short(hub: _Hub, part: _Part, fails: list) -> np.ndarray:
+    """Per snapshot whether any combination of outages leaves the part short:
+    its supply with all of ``fails`` out, its Links likewise, its own units all
+    in."""
     from services.adequacy.mc import SHORTFALL_TOL as tol
 
-    every = slice(0, len(residual))
-    none = _working(fails, np.zeros((1, len(fails))), every)
+    none = _working(hub.needs, fails, np.zeros((1, len(fails))), np.arange(hub.hours))
     can = part.need - none(part.own | part.into)[0] > tol
-    best = sum(part.own.values(), np.zeros(len(residual)))
-    can &= best + part.elsewhere + tol >= residual
+    best = sum(part.own.values(), np.zeros(hub.hours))
+    can &= best + part.elsewhere + tol >= hub.residual
     held = np.zeros_like(can)
     for come, go, spare, charges in part.rest:
         held |= np.clip(spare, 0.0, None) > none(come)[0] + tol
         held |= charges > none(go)[0] + tol
-    return bool((can & held).any())
+    return can & held
 
 
-def _count(hub: _Hub, parts: list[_Part], rows: list[Pocket], fails, rate, residual):
-    """Per part and snapshot its probability to be short, over every
-    combination of outages of ``fails``; the first part that is counts."""
+def _count(hub: _Hub, parts: list, rows: list[Pocket], fails: list) -> np.ndarray:
+    """Per part of ``[(part, snapshots it can be short in)]`` and snapshot its
+    probability to be short, over every combination of outages of ``fails``;
+    the first part that is counts."""
     from services.adequacy.mc import SHORTFALL_TOL
 
-    risky = [x for x in fails if rate[x] < 1.0]
+    risky = [x for x in fails if hub.rate[x] < 1.0]
     n = len(risky)
     # One row per combination; what is certain to be out stays 0.
     on = np.zeros((1 << n, len(fails)))
@@ -278,87 +359,118 @@ def _count(hub: _Hub, parts: list[_Part], rows: list[Pocket], fails, rate, resid
     for j, x in enumerate(risky):
         in_service = (np.arange(1 << n) >> j & 1) == 0
         on[:, fails.index(x)] = in_service
-        chance *= np.where(in_service, 1.0 - rate[x], rate[x])
+        chance *= np.where(in_service, 1.0 - hub.rate[x], hub.rate[x])
     prob = np.zeros((len(parts), hub.hours))
-    for start in range(0, hub.hours, BLOCK):
-        sl = slice(start, min(start + BLOCK, hub.hours))
-        working = _working(fails, on, sl)
-        seen = np.zeros((len(on), sl.stop - sl.start), dtype=bool)
+    todo = np.flatnonzero(np.any([can for _, can in parts], axis=0))
+    for start in range(0, len(todo), BLOCK):
+        sl = todo[start : start + BLOCK]
+        working = _working(hub.needs, fails, on, sl)
+        seen = np.zeros((len(on), len(sl)), dtype=bool)
         for p in rows:
-            seen |= (
-                np.clip(p.load[sl], 0.0, None) - working(p.feeder_mw) > SHORTFALL_TOL
-            )
-        for i, part in enumerate(parts):
-            short = part.short(working, residual, sl) & ~seen
-            prob[i, sl] = chance @ short
-            seen |= short
+            carried = working({("link", f): mw for f, mw in p.feeder_mw.items()})
+            seen |= np.clip(p.load[sl], 0.0, None) - carried > SHORTFALL_TOL
+        for i, (part, can) in enumerate(parts):
+            if can[sl].any():
+                short = part.short(working, hub.residual, sl) & ~seen
+                prob[i, sl] = chance @ short
+                seen |= short
     return prob
 
 
-def short_parts(n, net, pockets: list[Pocket], inputs, loads, *, firm=None) -> tuple:
+def short_parts(
+    n, net, pockets: list[Pocket], inputs, loads, *, firm=None, zonal=()
+) -> tuple:
     """``(found, why not)``: a bounded ``Pocket`` per part of the hub that can
     be short; or none and the reason why that is not known. ``net``:
     ``critical_feeders``' ``HubNet``; ``loads``: MW per snapshot and bus
     (``demand.load_by_bus``); ``firm``: MW per snapshot of each import Link
-    taken as never failing."""
+    taken as never failing; ``zonal``: ``[(GridArea, its import Links, MW they
+    take per snapshot)]``."""
     from services.adequacy.critical_feeders import _quoted
 
-    hub = _Hub(n, net, inputs, loads, firm or {})
+    hub = _Hub(n, net, inputs, loads, firm or {}, zonal)
     if len(hub.groups) > MAX_GROUPS:
         return [], (
             f"it has more than {MAX_GROUPS} groups of buses with Links between "
             "them that can fail, too many to look at every part"
         )
-    residual = np.asarray(inputs.residual, dtype=float)
-    number = {g: 1 << i for i, g in enumerate(hub.groups)}
-    counted = {number[tuple(sorted(p.pocket_buses))] for p in pockets}
+
+    def groups_of(buses) -> int:
+        return sum(1 << i for i in {hub.of_bus[b] for b in buses})
+
+    # A must-stay-on bus with a row: the whole of it is counted there, and so
+    # is what is short at the must-stay-on bus in it.
+    counted = {groups_of(p.pocket_buses): groups_of(p.buses) for p in pockets}
     everything = (1 << len(hub.groups)) - 1
-    rate = {x: q for x, _, q, _ in hub.units} | {x[0]: x[1] for x in hub.links}
-    parts, names = [], set()
+    parts, names, cells = [], set(), 0
+
+    def risky(keys) -> int:
+        return sum(hub.rate[x] < 1.0 for x in keys)
+
     for mask in sorted(range(1, everything), key=lambda m: (m.bit_count(), m)):
-        if mask in counted or hub.pieces(mask) != [mask]:
+        if hub.pieces(mask) != [mask] or any(
+            mask & ~whole == 0 and mask & crit for whole, crit in counted.items()
+        ):
             continue
-        if set(hub.pieces(everything & ~mask)) <= counted:
+        if set(hub.pieces(everything & ~mask)) <= set(counted):
             continue  # only what must-stay-on buses send back: ``PocketSpec``
         part = _Part(hub, mask)
-        fails = sorted(x for x in {*part.own, *part.into, *part.out} if rate[x] > 0.0)
-        if _can_be_short(part, fails, residual):
-            parts.append(part)
+        if _slow_to_charge(hub, part):
+            return [], (
+                f"the Links to {_quoted(hub.buses(mask))} do not charge the "
+                "batteries there as fast as the simulation does, so they can be "
+                "emptier than it takes them to be. Larger Links would settle it"
+            )
+        fails = sorted(
+            x
+            for x in {
+                y for z in (*part.own, *part.into, *part.out) for y in hub.needs[z]
+            }
+            if hub.rate[x] > 0.0
+        )
+        can = _can_be_short(hub, part, fails)
+        if can.any():
+            parts.append((part, can))
             names |= set(fails)
+            cells += int(can.sum())
+            if risky(names) > MAX_FEEDERS or cells * 2 ** risky(names) > MAX_CELLS:
+                return [], (
+                    f"more than {MAX_FEEDERS} units and Links that can fail decide "
+                    "it, or too many parts, to go through every combination of outages"
+                )
     if not parts:
         return [], None
-    if len(net.together) > 1 and names & set(net.together):
+    tagged = {("link", x) for x in net.together}
+    if len(tagged) > 1 and names & tagged:
         return [], (
             f"{_quoted(net.together)} can fail together, which is not simulated for "
             "Links inside it"
         )
-    if sum(rate[x] < 1.0 for x in names) > MAX_FEEDERS:
-        return [], (
-            f"more than {MAX_FEEDERS} units and Links that can fail decide it, too "
-            "many to go through every combination of outages"
-        )
+
     # The closed form of a must-stay-on bus's own row has the hours in which
     # its feeders leave it short.
-    rows = [
-        p
-        for p in pockets
-        if not p.sampled
-        and p.feeder_mw
-        and all(
-            f in names or rate[f] == 0.0 for f, mw in p.feeder_mw.items() if mw.any()
-        )
-    ]
-    prob = _count(hub, parts, rows, sorted(names), rate, residual)
+    rows = []
+    for p in pockets:
+        own = {
+            ("link", f)
+            for f, mw in p.feeder_mw.items()
+            if mw.any() and hub.rate["link", f] > 0.0
+        }
+        if not p.sampled and p.feeder_mw and risky(names | own) <= MAX_FEEDERS:
+            rows.append(p)
+            names |= own
+    prob = _count(hub, parts, rows, sorted(names))
     return [
         Pocket(
             buses=hub.buses(part.mask),
-            feeders=sorted(x for x, mw in part.into.items() if mw.any()),
+            feeders=sorted(x for _, x in part.into),
             u=float("nan"),
             load=part.need,
             bound=True,
+            no_data=sorted(x for _, x in part.into if x in net.unread),
             pocket_buses=hub.buses(part.mask),
             unmet=prob[i],
         )
-        for i, part in enumerate(parts)
+        for i, (part, _) in enumerate(parts)
         if prob[i].any()
     ], None

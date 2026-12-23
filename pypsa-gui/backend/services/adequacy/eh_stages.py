@@ -1231,7 +1231,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             snap.mc_pockets = cf.mc_pocket_specs(
                 network, scope.critical_feeders, snap.critical_pockets, inputs)
             snap.critical_pockets += _hub_parts(
-                network, scope, snap.critical_pockets, inputs, cfg=cfg)
+                network, scope, snap.critical_pockets, inputs, cfg=cfg,
+                zonal=snap.zonal_inputs)
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
@@ -1304,7 +1305,8 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
     return pockets
 
 
-def _hub_parts(network, scope: FleetScope, pockets: list, inputs, *, cfg) -> list:
+def _hub_parts(network, scope: FleetScope, pockets: list, inputs, *, cfg,
+               zonal=None) -> list:
     """E4-29: the parts of the hub that the Links inside it can leave short,
     each a bound on top (``hub_parts``); ``scope.critical_parts`` says them.
     Not looked for where a must-stay-on bus has no bound anyway: its row
@@ -1319,14 +1321,17 @@ def _hub_parts(network, scope: FleetScope, pockets: list, inputs, *, cfg) -> lis
         return []
     firm = {m.name: scope.link_grid[m.name]["delivered"]
             for m in scope.link_models if m.model == "firm_block"}
+    areas = [(a, e["links"], sum(scope.link_grid[x]["delivered"] for x in e["links"]))
+             for a, e in zip(zonal.areas, scope.grid_areas)] if zonal else []
     found, why_not = short_parts(network, scope.critical_net, pockets, inputs,
-                                 load_by_bus(network, cfg), firm=firm)
+                                 load_by_bus(network, cfg), firm=firm,
+                                 zonal=areas)
     years = float(getattr(inputs, "nyears", 0.0) or 0.0) or 1.0
     w = np.asarray(inputs.weights, dtype=float)
     if not found and not why_not:
         return []
     scope.critical_parts = {
-        "short": [{"buses": p.buses, "links": p.feeders,
+        "short": [{"buses": p.buses, "links": p.feeders, "no_data": p.no_data,
                    "lole_h": cf.pocket_terms([p], w)[0] / years} for p in found],
         "not_checked": why_not,
     }

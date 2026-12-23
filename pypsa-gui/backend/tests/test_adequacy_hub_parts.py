@@ -12,6 +12,7 @@ import numpy as np
 import pypsa
 import pytest
 
+from models.energy_hub import AvailabilityTarget, default_weak_flexible_pack
 from services.adequacy import critical_feeders as cf
 from services.adequacy import hub_parts as hp
 from services.adequacy.common_cause import SharedEvent
@@ -44,7 +45,7 @@ def _gen(n, name, bus, mw, rate=1e-9, **kw):
 
 
 def _on_the_way(unit=None, *, before=20.0, before_rate=0.05, **kw):
-    """island -> mid (Link ``before``, out 5 %) -> crit (10 MW, 1e-4)."""
+    """From island to mid (Link ``before``, out 5 %) -> crit (10 MW, 1e-4)."""
     n = _hub_with_one_critical_feeder(feeder_rate=1e-4)
     n.add("Bus", "mid", carrier="AC")
     n.links.at["crit_feeder", "bus0"] = "mid"
@@ -85,6 +86,8 @@ def test_a_unit_on_the_way_carries_what_its_size_allows(unit, kw, hours):
     if kw.get("p_max_pu"):
         kw["p_max_pu"] = [float(i % 2) for i in range(168)]
     ways, payload, note = _held(_on_the_way(unit, **kw))
+    # The hours in which the bus's own feeder is out are in its own row.
+    hours *= 1 - 1e-4
     assert ways.get(("crit", "mid"), 0.0) == pytest.approx(hours, rel=1e-5, abs=1e-4)
     [row] = payload["critical_feeders"]
     assert row["lole_h"] == pytest.approx(FEEDER, rel=1e-6)
@@ -94,8 +97,8 @@ def test_a_unit_on_the_way_carries_what_its_size_allows(unit, kw, hours):
             hours, rel=1e-5
         )
         assert (
-            f"“crit” and “mid” together can lack supply for up to {hours:g} h/yr"
-            in note.replace(".00 h", " h").replace("21.90", "21.9")
+            f"“crit” and “mid” together can lack supply for up to {hours:.2f} h/yr"
+            in note.replace("21.9 h", "21.90 h")
         )
         assert payload["feeder_bound"]["pockets"] == []
         assert "not part of the expected value" in payload["critical_feeder_note"]
@@ -128,14 +131,144 @@ def test_the_bus_s_own_load_needs_supply_too():
 
 def test_a_battery_on_the_way_is_no_supply():
     n = _on_the_way(0.1)
-    n.add("StorageUnit", "bat", bus="mid", p_nom=50.0, max_hours=10.0)
-    assert _held(n)[0][("crit", "mid")] == pytest.approx(438.0, rel=1e-5)
+    n.add("StorageUnit", "bat", bus="mid", p_nom=5.0, max_hours=10.0)
+    ways, _, _ = _held(n)
+    assert ways[("crit", "mid")] == pytest.approx(438.0 * (1 - 1e-4), rel=1e-5)
+
+
+def _night_shift(link):
+    """10 MW of load for 8 h a night behind a Link, with a 10 MW battery; the
+    hub's units have 60 MW for 60 at night and 40 by day."""
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [59.0, 1.0]
+    night = [i % 24 < 8 for i in range(168)]
+    n.loads_t.p_set["town"] = [50.0 if x else 30.0 for x in night]
+    n.add("Bus", "side", carrier="AC")
+    n.add("StorageUnit", "bat", bus="side", p_nom=10.0, max_hours=10.0)
+    n.add("Load", "shop", bus="side")
+    n.loads_t.p_set["shop"] = [10.0 if x else 0.0 for x in night]
+    _second(n, "side_link", bus0="island", bus1="side", p_nom=link, rate=1e-9)
+    return n
+
+
+def test_a_battery_its_links_charge_too_slowly_gives_no_pass():
+    # 1 MW charges 16 of the 80 MWh a night needs.
+    ways, payload, note = _held(_night_shift(1.0))
+    assert ways == {} and payload["verdict"] == "inconclusive"
+    assert "the Links to “side” do not charge the batteries there as fast" in note
+    assert _held(_night_shift(20.0))[1]["verdict"] == "pass"
+
+
+@pytest.mark.parametrize("back, verdict", [(0.0, "inconclusive"), (-1.0, "pass")])
+def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
+    # 58 MW of units and a battery of 5 MW for 60 MW every other hour.
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [57.0, 1.0]
+    n.loads_t.p_set["town"] = [50.0 if i % 2 else 44.0 for i in range(168)]
+    n.add("Bus", "yard", carrier="AC")
+    n.add("StorageUnit", "bat", bus="yard", p_nom=5.0, max_hours=4.0)
+    _second(n, "yard_link", bus0="yard", bus1="island", p_nom=20.0, rate=1e-9)
+    n.links.at["yard_link", "p_min_pu"] = back
+    assert _held(n)[1]["verdict"] == verdict
+
+
+@pytest.mark.parametrize("name", ["local", "before"])
+def test_a_unit_named_like_a_link_keeps_its_own_outage_rate(name):
+    n = _on_the_way(None, before=5.0, before_rate=1e-9)
+    _gen(n, name, "mid", 10.0, rate=0.05)
+    ways, payload, _ = _held(n)
+    assert ways[("crit", "mid")] == pytest.approx(438.0 * (1 - 1e-4), rel=1e-5)
+    assert payload["verdict"] == "inconclusive"
+
+
+@pytest.mark.parametrize("data", [True, False])
+def test_a_link_to_a_load_alone_has_its_size_without_outage_data_too(data):
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
+    n.add("Bus", "annex", carrier="AC")
+    n.add("Load", "shed", bus="annex", p_set=5.0)
+    _second(n, "to_annex", bus0="island", bus1="annex", p_nom=1.0, rate=1e-9)
+    if not data:
+        n.links.loc["to_annex", ["outage_rate_value", "mttr_hours"]] = np.nan
+    ways, payload, _ = _held(n)
+    assert ways[("annex",)] == pytest.approx(8760.0, rel=1e-5)
+    assert payload["verdict"] == "inconclusive"
+    n.links.at["to_annex", "p_nom"] = 6.0
+    assert _held(n)[1]["verdict"] == "pass"
+
+
+def test_hours_too_few_to_name_still_count_towards_the_goal():
+    n = _on_the_way(0.1, before_rate=4e-7)
+    n.links.at["crit_feeder", "outage_rate_value"] = 2e-4
+    assert _held(n, target=1.76)[1]["verdict"] == "pass"
+    _, payload, note = _held(n, target=1.754)  # 1.752 + 0.0035
+    assert payload["verdict"] == "inconclusive"
+    assert "Parts of the hub can lack supply for up to 0.0035 h/yr together" in note
+
+
+def test_a_link_without_outage_data_is_said_to_be_taken_as_out():
+    n = _on_the_way(0.1)
+    n.links.loc["before", ["outage_rate_value", "mttr_hours"]] = np.nan
+    _, payload, note = _held(n)
+    assert payload["critical_parts"]["short"][0]["no_data"] == ["before"]
+    assert "Without outage data “before” is taken as out. Outage data for it, a" in note
+    assert "crit behind" not in note  # its own 0.9 h/yr do not break the goal
+
+
+def test_links_that_bring_nothing_do_not_count_towards_the_limit():
+    # 9 units, and a bus with two Links and no unit that can fail: 11.
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = 10.0
+    for i in range(7):
+        _gen(n, f"set{i}", "island", 10.0, rate=1e-3)
+    n.add("Bus", "pv", carrier="AC")
+    n.add("Carrier", "solar")
+    n.add("Generator", "sun", bus="pv", p_nom=30.0, carrier="solar", p_max_pu=0.5)
+    for x in ("pv1", "pv2"):
+        _second(n, x, bus0="pv", bus1="island", p_nom=10.0, rate=0.01)
+    _second(n, "crit_feeder_2", bus0="island", bus1="crit", rate=1e-6)
+    _, payload, _ = _held(n)
+    assert payload["critical_parts"].get("not_checked") is None
+
+
+@pytest.mark.parametrize(
+    "grid, link, together",
+    [
+        (0.05, 1e-9, 0.0),
+        (1e-9, 0.05, 0.0),
+        (1e-9, 1e-9, 0.05),
+    ],
+)
+def test_an_import_has_the_outages_of_its_grid(grid, link, together):
+    n = _on_the_way(None, before=0.1, before_rate=1e-9)
+    n.links.at["import_poc", "bus1"] = "mid"
+    n.links.loc["import_poc", ["outage_rate_value", "mttr_hours"]] = [link, 8.0]
+    _gen(n, "gridgen", "grid", 500.0, rate=grid)
+    n.links["common_mode_rate"] = 0.0
+    n.links["common_mode_mttr_hours"] = 8.0
+    n.links.at["import_poc", "common_mode_rate"] = together
+    pack = default_weak_flexible_pack()
+    pack = pack.model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=2000.0,
+                target_lole_h=2.0,
+                certification_metric="mc_lole",
+            ),
+            "levers": pack.levers.model_copy(update={"storage_duration": False}),
+            "mc_draws": 200,
+        }
+    )
+    payload = _run(n, pack).sections["certification"].payload
+    [x] = [x for x in payload["critical_parts"]["short"] if x["lole_h"] > 1e-3]
+    assert x["buses"] == ["crit", "mid"]
+    assert x["lole_h"] == pytest.approx(438.0 * (1 - 1e-4), rel=1e-5)
+    assert payload["verdict"] == "inconclusive"
 
 
 def test_a_link_before_it_that_is_too_small_is_short_in_every_hour():
     # 6 MW and 0.1 MW for 10 MW.
     ways, payload, _ = _held(_on_the_way(0.1, before=6.0))
-    assert ways[("crit", "mid")] == pytest.approx(8760.0, rel=1e-6)
+    assert ways[("crit", "mid")] == pytest.approx(8760.0 * (1 - 1e-4), rel=1e-6)
     assert payload["verdict"] == "inconclusive"
 
 
@@ -147,7 +280,7 @@ def test_the_bus_before_that_is_judged_as_well():
     _second(n, "first", bus0="island", bus1="far", rate=0.05)
     _gen(n, "tiny", "far", 0.1)
     ways, payload, _ = _held(n)
-    assert ways[("crit", "far", "mid")] == pytest.approx(438.0, rel=1e-5)
+    assert ways[("crit", "far", "mid")] == pytest.approx(438.0 * (1 - 1e-4), rel=1e-5)
     assert ways.get(("crit", "mid"), 0.0) == pytest.approx(0.0, abs=1e-4)
     assert payload["verdict"] == "inconclusive"
 
@@ -164,6 +297,13 @@ def test_too_many_elements_give_no_pass(monkeypatch):
     ways, payload, note = _held(_on_the_way(10.0))
     assert ways == {} and payload["verdict"] == "inconclusive"
     assert "more than 1 units and Links that can fail decide it" in note
+
+
+def test_too_much_work_gives_no_pass(monkeypatch):
+    monkeypatch.setattr(hp, "MAX_CELLS", 100)
+    ways, payload, note = _held(_on_the_way(10.0))
+    assert ways == {} and payload["verdict"] == "inconclusive"
+    assert "too many parts" in note
 
 
 def _yard(*, link, rate, second=0.0, back=0.0):
@@ -188,7 +328,6 @@ def _yard(*, link, rate, second=0.0, back=0.0):
     [
         (dict(link=20.0, rate=1e-9), 0.0),
         # 1 MW too small for the yard's unit: short in every hour above 58 MW.
-        (dict(link=13.0, rate=1e-9), 4380.0),
         # Out 5 % of the time, short in every hour then.
         (dict(link=20.0, rate=0.05), 438.0),
         # A second battery on the yard: 45 + 15 MW carry 60 of 61, the main
@@ -203,6 +342,13 @@ def test_hours_no_link_holds_back_are_the_simulation_s(kw, hours):
     assert payload["mc_lole_h"] == pytest.approx(0.0, abs=0.05)
     assert sum(ways.values()) == pytest.approx(hours, rel=1e-5, abs=1e-3)
     assert payload["verdict"] == ("inconclusive" if hours else "pass"), note
+
+
+def test_a_battery_that_lives_on_a_link_too_small_gives_no_pass():
+    # As above with 13 MW: the main battery is charged 2 MW slower.
+    ways, payload, note = _held(_yard(link=13.0, rate=1e-9))
+    assert ways == {} and payload["verdict"] == "inconclusive"
+    assert "do not charge the batteries there" in note
 
 
 @pytest.mark.parametrize("back, hours", [(0.0, 8760.0), (-1.0, 0.0)])
@@ -260,7 +406,7 @@ def _critical(n, bus, mw=10.0):
 
 
 def _two_branches(*, own):
-    """mid -> A -> crit and mid -> B -> crit2: 20 MW hang on mid's 10 MW, or
+    """From mid -> A -> crit and mid -> B -> crit2: 20 MW hang on mid's 10 MW, or
     with ``own`` each branch has 10 MW there and a 1 % Link from the island."""
     n = (
         _on_the_way(10.0)
@@ -327,7 +473,7 @@ def test_a_unit_without_outage_data_behind_the_link_is_held_back_too(data):
         n.generators.loc["plant", ["outage_rate_value", "mttr_hours"]] = [1e-9, 8.0]
         n.generators.at["plant", "outage_rate_basis"] = "EFORd"
     ways, payload, _ = _held(n)
-    assert ways == {("crit", "mid"): pytest.approx(438.0, rel=1e-5)}
+    assert ways == {("crit", "mid"): pytest.approx(438.0 * (1 - 1e-4), rel=1e-5)}
     assert payload["verdict"] == "inconclusive"
 
 
@@ -407,6 +553,7 @@ def _net(n, links, together=()):
         },
         lost=lambda lk: np.zeros(len(n.snapshots)),
         together=list(together),
+        unread=set(),
     )
 
 
