@@ -322,13 +322,48 @@ def project(client, install_network, tmp_path, monkeypatch):
     return save
 
 
-def test_firm_credit_on_a_weighted_week_with_windows_is_refused(client, project):
+@pytest.mark.parametrize(
+    "ask",
+    [
+        {"elcc_portfolio": True},
+        {"elcc_assets": [{"kind": "generator", "name": "genset_1"}]},
+    ],
+)
+def test_firm_credit_on_a_weighted_week_with_windows_is_refused(client, project, ask):
     project(("genset_1", 0, 876))
-    got = client.post("/api/results/mc", json={"draws": 20, "elcc_portfolio": True})
+    got = client.post("/api/results/mc", json={"draws": 20, **ask})
     assert got.status_code == 422, got.text
     detail = got.json()["detail"]
     assert detail["error_kind"] == "mw_capacity_credit_needs_full_year"
     assert "Model a full year" in detail["message"]
+
+
+def test_firm_credit_with_windows_on_dates_is_not_refused(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from services.adequacy import mc_loop_runner as runner
+
+    stored = SimpleNamespace(windows=_windows(("a", 0, 20)), digest="d")
+    monkeypatch.setattr(R, "load_windows", lambda _dir: stored)
+    monkeypatch.setattr(runner, "_diagram_names", lambda n: set())
+    n = SimpleNamespace(snapshots=_snaps(8760))
+    got, *_ = runner._maintenance(
+        n, _inputs(8760, 1.0), tmp_path, {}, capacity_credit=True
+    )
+    assert got.planned_out and not got.planned_states
+
+
+def test_a_feeders_outages_are_counted_once_over_the_combinations():
+    from dataclasses import replace
+
+    pocket = mc.PocketSpec(name="it", feeders=(("f", 0.1, 10.0),), load=np.ones(168))
+    plain = replace(_inputs(), pockets=(pocket,))
+    mixed, _ = _apply(plain, _windows(("a", 0, 900), ("b", 2000, 2100)))
+    assert len(mixed.planned_states) == 3
+    kw = dict(draws=100, max_draws=100, seed=0)
+    want = mc_adequacy(plain, **kw)["pocket_cut_cells_drawn"]
+    assert want["it"] > 0
+    assert mc_adequacy(mixed, **kw)["pocket_cut_cells_drawn"] == want
 
 
 def test_the_editor_says_how_often_the_simulation_runs_and_the_run_does(
