@@ -304,7 +304,10 @@ def test_a_mapping_job_is_completed_while_running_and_when_done(env, mapping):
     _check(outcomes.project_write(note), "completed")
 
 
-@pytest.mark.parametrize("tool", ["generate_report", "propose_report_mapping"])
+@pytest.mark.parametrize(
+    "tool",
+    ["generate_report", "regenerate_report_section", "propose_report_mapping"],
+)
 def test_a_job_that_ends_during_the_read_is_completed(env, mapping, monkeypatch, tool):
     """The read takes the job's status first and its marker later; the job may
     end in between."""
@@ -312,6 +315,9 @@ def test_a_job_that_ends_during_the_read_is_completed(env, mapping, monkeypatch,
     if tool == "generate_report":
         env.install(EXEC)
         args = {"sections": [EXEC]}
+    elif tool == "regenerate_report_section":
+        env.install(EXEC)
+        args["section_id"] = EXEC
     note = outcomes.note_write(tool, args)
     _fn(tool)(**args)
     real, seen = rj._light, []
