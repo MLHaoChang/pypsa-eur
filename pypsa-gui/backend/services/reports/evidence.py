@@ -450,6 +450,11 @@ def _kv(table_id: str, rows: list[tuple[str, str]], caption: str | None,
                          source_path=source_path)
 
 
+def _study_cost_per_mwh(tea: dict) -> str:
+    value = F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)
+    return f"{value}. {tea['lcoe_note']}" if tea.get("lcoe_note") else value
+
+
 def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
     tea = headline.get("tea") or {}
     cost = F.fmt_number(headline.get("cost_at_target_eur"), unit="€")
@@ -468,8 +473,7 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
          F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
         ("Cost at target", cost),
         # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
-        (FW.name("study_cost_per_mwh"),
-         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
+        (FW.name("study_cost_per_mwh"), _study_cost_per_mwh(tea)),
         ("LCOH", lcoh),
         ("Pack hash", F.fmt_text(headline.get("pack_hash"))),
         ("Assumptions hash", F.fmt_text(headline.get("assumptions_hash"))),
@@ -899,8 +903,7 @@ def _t_expert_rows(payload: dict) -> EvidenceTable:
 def _t_tea(tea: dict) -> EvidenceTable:
     rows = [
         # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
-        (FW.name("study_cost_per_mwh"),
-         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
+        (FW.name("study_cost_per_mwh"), _study_cost_per_mwh(tea)),
         ("LCOH", F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)),
         ("LCOH status", F.fmt_status(tea.get("lcoh_status"))),
         ("Notes", F.fmt_text(tea.get("notes"))),

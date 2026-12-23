@@ -11,6 +11,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import pandas as pd
+
 from models.energy_hub import (
     REPORT_SECTIONS,
     EHStudyPipeline,
@@ -403,6 +405,35 @@ def sized_assets(n) -> list[dict[str, Any]]:
     return rows
 
 
+#: 2 (E1-08): a load typed as one number counts when it is electric. Before, such loads were
+#: left out beside a load with a profile, and all counted when none had one.
+ENERGY_RULE = 2
+LEGACY_COST_PER_MWH_NOTE = (
+    "Out of date: this cost per MWh was worked out before loads typed as one number were "
+    "counted correctly. Run the study again.")
+
+
+def _counted_loads(n) -> pd.Index:
+    from services.adequacy.site_peak import electric_loads
+
+    # A product load with a profile still counts, see
+    # .scratch/claude-growth-constant-loads/issues/02-product-loads-in-the-study-energy.md
+    return n.loads.index[n.loads.index.isin([*n.loads_t.p_set.columns, *electric_loads(n)])]
+
+
+def mark_legacy_cost_per_mwh(tea: dict | None, n) -> dict | None:
+    """A stored cost per MWh from before ``ENERGY_RULE``, with a note when that rule counts other
+    loads in this network (a copy); every other block comes back unchanged."""
+    if not isinstance(tea, dict) or tea.get("lcoe_eur_per_mwh") is None \
+            or (tea.get("energy_rule") or 1) >= ENERGY_RULE or n is None or n.loads.empty:
+        return tea
+    before = n.loads_t.p_set.columns if len(n.loads_t.p_set.columns) else n.loads.index
+    moved = _counted_loads(n).symmetric_difference(before)
+    if not (n.loads["p_set"].reindex(moved).fillna(0.0) != 0.0).any():
+        return tea
+    return {**tea, "lcoe_note": LEGACY_COST_PER_MWH_NOTE}
+
+
 def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float | None:
     """Weighted electrical demand less ENS (served energy for LCOE).
 
@@ -414,12 +445,8 @@ def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float 
         return None
     weights = n.snapshot_weightings.generators
     from services.adequacy.demand import solved_demand
-    from services.adequacy.site_peak import electric_loads
 
-    # A product load with a profile still counts, see
-    # .scratch/claude-growth-constant-loads/issues/02-product-loads-in-the-study-energy.md
-    counted = n.loads.index.isin([*n.loads_t.p_set.columns, *electric_loads(n)])
-    demand = float(solved_demand(n, n.loads.index[counted]).mul(weights, axis=0).sum().sum())
+    demand = float(solved_demand(n, _counted_loads(n)).mul(weights, axis=0).sum().sum())
     if demand <= 0:
         return None
     return demand if ens_mwh is None else max(0.0, demand - float(ens_mwh))
@@ -529,6 +556,7 @@ def compute_tea(*, cost_eur: float | None,
     else:
         block = TeaBlock(
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
+            energy_rule=ENERGY_RULE,
             notes="LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)",
         )
     if network is None:
@@ -739,13 +767,25 @@ def mark_legacy_fmea_top(payload: dict | None) -> dict | None:
 
 def mark_legacy_report(body: dict) -> dict:
     """An exported report with its ``fmea_top`` payload through
-    ``mark_legacy_fmea_top`` (a copy; the input is not mutated)."""
+    ``mark_legacy_fmea_top`` and its cost per MWh through ``mark_legacy_cost_per_mwh``,
+    against the open project's network (a copy; the input is not mutated)."""
+    if isinstance(body, dict) and isinstance(body.get("tea"), dict):
+        body = {**body, "tea": mark_legacy_cost_per_mwh(body["tea"], _open_network())}
     sections = body.get("sections") if isinstance(body, dict) else None
     fmea = sections.get("fmea_top") if isinstance(sections, dict) else None
     if not (isinstance(fmea, dict) and isinstance(fmea.get("payload"), dict)):
         return body
     return {**body, "sections": {**sections, "fmea_top": {
         **fmea, "payload": mark_legacy_fmea_top(fmea["payload"])}}}
+
+
+def _open_network():
+    from services.pypsa_service import PyPSAService
+
+    try:
+        return PyPSAService.get_active_context().network
+    except Exception:  # no project open, or none can be resolved
+        return None
 
 
 def record_report(record: dict | None) -> dict | None:

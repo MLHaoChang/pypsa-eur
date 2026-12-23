@@ -299,6 +299,11 @@ class SectionState(BaseModel):
 
 class TeaBlock(BaseModel):
     lcoe_eur_per_mwh: float | None = None
+    #: The rule that counted the energy under the cost per MWh (``eh_report.ENERGY_RULE``);
+    #: None in a report from before it.
+    energy_rule: int | None = None
+    #: Why a stored cost per MWh is out of date (``eh_report.mark_legacy_cost_per_mwh``).
+    lcoe_note: str | None = None
     lcoh_eur_per_kg: float | None = None
     notes: str | None = None
     # LCOH completeness (ADR-0001: an unresolvable number is null + a flag,
@@ -313,6 +318,12 @@ class TeaBlock(BaseModel):
     lcoa_note: str | None = None
     #: The currency of the cost figures above, as the engine reports it.
     currency: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _only_when_set(self, handler):
+        """A report stored before these two fields keeps its shape, so its evidence hash holds."""
+        out = handler(self)
+        return {k: v for k, v in out.items() if v is not None or k not in ("energy_rule", "lcoe_note")}
 
 
 class GatesBlock(BaseModel):

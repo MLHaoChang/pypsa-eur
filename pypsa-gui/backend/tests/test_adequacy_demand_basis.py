@@ -352,6 +352,43 @@ def test_the_studys_energy_leaves_out_a_product_typed_as_one_number():
     assert served_energy_mwh_from_network(n) == pytest.approx(153.0 * 2 * H)
 
 
+def test_a_stored_cost_per_mwh_from_before_is_marked_only_where_the_loads_count_anew(monkeypatch):
+    """A constant electric load beside a profile was left out; a hub's hydrogen offtake still is."""
+    from models.energy_hub import TeaBlock
+    from services.adequacy import eh_report as R
+
+    def stored(n, **tea):
+        monkeypatch.setattr(R, "_open_network", lambda: n)
+        return R.mark_legacy_report({"tea": {"lcoe_eur_per_mwh": 90.0, **tea}})["tea"]
+
+    n = two_period_network()
+    assert stored(n) == {"lcoe_eur_per_mwh": 90.0}
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "h2_offtake", bus="h2", p_set=25.0)
+    assert "lcoe_note" not in stored(n)
+    n.add("Load", "site_services", bus="b", p_set=3.0)
+    assert stored(n)["lcoe_note"] == R.LEGACY_COST_PER_MWH_NOTE
+    fresh = R.compute_tea(cost_eur=900.0, served_energy_mwh=10.0).model_dump(mode="json")
+    assert "lcoe_note" not in stored(n, **fresh) and stored(None) == {"lcoe_eur_per_mwh": 90.0}
+    # Without any profile every constant load counted, hydrogen too.
+    n.remove("Load", "l")
+    assert stored(n)["lcoe_note"] == R.LEGACY_COST_PER_MWH_NOTE
+    n.remove("Load", "h2_offtake")
+    assert "lcoe_note" not in stored(n)
+    # A report from before keeps its shape, so an exported document is not refused.
+    assert not {"energy_rule", "lcoe_note"} & set(TeaBlock(lcoe_eur_per_mwh=90.0).model_dump(mode="json"))
+
+
+def test_the_report_tables_say_that_the_cost_per_mwh_is_out_of_date():
+    from services.reports import evidence as E
+
+    for table in (E._t_tea, lambda tea: E._t_headline({"tea": tea})):
+        for note in ("Run the study again.", None):
+            rows = dict(table({"lcoe_eur_per_mwh": 90.0, "lcoe_note": note}).rows)
+            (value,) = (v for v in rows.values() if v.startswith("90"))
+            assert ("Run the study again." in value) is (note is not None)
+
+
 def test_a_comparison_of_an_unsolved_project_with_constant_loads_alone_shows_the_growth():
     from services.results.load_frames import lp_scaled_load_frame
 

@@ -754,6 +754,8 @@ export interface EhSizedAsset {
  *  Links) or `not_established` (Links that produced no H₂). */
 export interface EhTeaBlock {
   lcoe_eur_per_mwh?: number | null
+  /** Why a stored cost per MWh is out of date; absent when it is not. */
+  lcoe_note?: string | null
   lcoh_eur_per_kg?: number | null
   notes?: string | null
   lcoh_status?: EhSectionStatus | null

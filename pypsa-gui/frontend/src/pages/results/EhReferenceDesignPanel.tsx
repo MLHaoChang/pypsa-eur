@@ -1716,6 +1716,9 @@ export function EhReferenceDesignPanel() {
                     <span className="text-text font-mono">
                       {eur(report.tea.lcoe_eur_per_mwh)}/MWh
                     </span>
+                    {report.tea.lcoe_note && (
+                      <span className="text-warn"> {report.tea.lcoe_note}</span>
+                    )}
                   </span>
                 )}
                 {lcoh && lcoh.value != null && (

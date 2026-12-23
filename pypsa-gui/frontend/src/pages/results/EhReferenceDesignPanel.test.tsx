@@ -572,6 +572,16 @@ describe('EhReferenceDesignPanel', () => {
     await waitFor(() => expect(resultsApi.abortEhStudy).toHaveBeenCalledTimes(1))
   })
 
+  it('says beside the cost per MWh why a stored one is out of date', async () => {
+    const note = 'Out of date. Run the study again.'
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid',
+      report: { ...REPORT, tea: { ...REPORT.tea, lcoe_note: note } },
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-lcoe')).textContent).toContain(note)
+  })
+
   it('renders report headlines and completeness when done', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'strong_grid', report: REPORT,
