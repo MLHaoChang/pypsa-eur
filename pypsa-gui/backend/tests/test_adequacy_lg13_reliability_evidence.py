@@ -284,6 +284,7 @@ def test_lg13_05_a_private_record_stays_on_its_asset(tmp_path):
         "rate": 0.08,
         "basis": "EFORd",
         "mttr_hours": 50.0,
+        "mttr_source": "carrier_default",
         "source": "carrier_default",
         "outages_in_availability": False,
     }
@@ -325,6 +326,7 @@ def test_lg13_05_a_private_record_stays_on_its_asset(tmp_path):
         "rate": 0.3,
         "basis": "FOR",
         "mttr_hours": 12.0,
+        "mttr_source": "asset",
         "source": "asset",
         "outages_in_availability": False,
     }

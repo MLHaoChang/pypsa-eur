@@ -343,6 +343,14 @@ def test_a_basis_typed_without_a_rate_is_said_not_to_be_used():
     assert row["reason"].endswith(UNUSED)  # the repair time is used
 
 
+def test_text_in_a_number_field_is_reported_as_no_number():
+    n = _network(rate=None)
+    n.generators["mttr_hours"] = "abc"  # an imported file can hold it
+    row = _gas1(H.provenance_report(n, []))["unsourced"]
+    assert row["values"] == {"mttr_hours": None} and row["used"] is False
+    assert "is not a length of time above 0 h; the library's" in row["reason"]
+
+
 def test_a_repeated_name_is_counted_once():
     """A broken import; the report must still open."""
     n = _network()

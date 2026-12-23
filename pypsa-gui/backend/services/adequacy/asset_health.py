@@ -297,6 +297,11 @@ def _typed(row, field: str) -> float | str | None:
     return str(value) if field == "outage_rate_basis" else _as_float(value)
 
 
+def _json_value(value):
+    """None for text or infinity in a number field: NaN is not valid JSON."""
+    return None if isinstance(value, float) and not math.isfinite(value) else value
+
+
 def _engine_values(resolved) -> dict:
     """What the engines read for one asset, per recorded field."""
     if str(resolved["source"]) == "missing":
@@ -399,8 +404,8 @@ def provenance_report(n, entries: list[dict]) -> dict:
             if unrecorded:
                 unsourced.append({
                     **asset,
-                    "outage_rate_value": unrecorded.get("outage_rate_value"),
-                    "values": unrecorded,
+                    "outage_rate_value": _json_value(unrecorded.get("outage_rate_value")),
+                    "values": {f: _json_value(v) for f, v in unrecorded.items()},
                     "used": not set(unrecorded) <= set(not_used),
                     "reason": _sentences(
                         f"There is no recorded source for the asset's own {_names(unrecorded)}.",
