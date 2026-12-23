@@ -5,6 +5,7 @@ import type {
   ReserveMarginAsset, ReserveMarginPayload, ReserveMarginPeriod,
   NetWindowBlock,
 } from '../../api/simulation'
+import { useSettingsNotKept } from '../../hooks/useSettingsNotKept'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { RESERVE_MARGIN_CAVEAT } from './adequacy'
@@ -394,8 +395,12 @@ export function ReserveMarginPanel() {
     queryFn: () => resultsApi.getReserveMargin(),
   })
   const payload = (data ?? null) as ReserveMarginPayload | null
+  const settingsNotKept = useSettingsNotKept()
   const bases = Object.entries(payload?.derating_bases ?? {})
   const forNote = forOptimisticNote(payload?.derating_bases)
+
+  // The Adequacy tab says it once, above this panel.
+  if (!payload && settingsNotKept) return null
 
   return (
     <section className="border border-border rounded" data-testid="reserve-margin-panel">

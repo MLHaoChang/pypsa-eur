@@ -14,7 +14,7 @@ def _result(status="converged", failing=(), unresolved=(), cost=1.0e6):
              "sizes": {"campus_poc": 90.0, "q_ss": 12.0, "q_dyn": 8.0, "p_sm": 5.0, "e_sm": 2.0,
                        "store:bess": 320.0, "charger:bess": 80.0, "s_x:bess": 10.0}}
     return {"status": status, "verdict": f"v-{status}", "final": final, "failing": list(failing),
-            "unresolved": list(unresolved), "not_run": ["harmonics"], "library": {"transformer": 100.0},
+            "unresolved": list(unresolved), "not_run": ["harmonics"], "library": {"poc": 100.0},
             "basis_note": "same LP; UC/MIP options not reproduced", "warnings": []}
 
 
@@ -69,7 +69,7 @@ def test_not_converged_with_all_checks_ok_is_still_not_a_pass():
 
 
 def test_row_units_and_not_run():
-    row = it.build_row(DesignIntentSpec(intent="A"), _result(), 80.0, {})
+    row = it.build_row(DesignIntentSpec(intent="A"), _result(), 80.0, {}, "poc")
     assert row["cost_eur"] == 1.0e6
     assert row["assets"]["store:bess"] == {"value": 320.0, "unit": "MWh"}
     assert row["assets"]["charger:bess"]["unit"] == "MW"
@@ -87,3 +87,27 @@ def test_intent_a_autonomy_and_intent_d_warning():
     assert b["backup_autonomy_h"] is None and b["warnings"] == []
     d = it.build_row(DesignIntentSpec(intent="D"), _result(), 80.0, {})
     assert d["warnings"] and "ride-through" in d["warnings"][0]
+
+
+def test_the_transformer_size_shows_whatever_the_link_is_called():
+    """E8-04: the loop files the size under the grid link's own name."""
+    from types import SimpleNamespace
+
+    result = _result() | {"library": {"trafo": 125.0}}
+    out = it.compare_intents(lambda spec: (None, None, SimpleNamespace(link="trafo")),
+                             [DesignIntentSpec(intent="A"), DesignIntentSpec(intent="B")], critical_mw=80.0,
+                             profile={}, runner=lambda *a, **kw: result)
+    assert [r["transformer_mva"] for r in out["rows"]] == [125.0, 125.0]
+
+
+def test_an_existing_transformer_shows_its_own_rating_and_the_loops_notes_are_told_apart():
+    result = _result() | {"library": {}, "fixed_transformer_mva": 110.0, "warnings": ["act"],
+                          "notes": ["it was not resized"]}
+    row = it.build_row(DesignIntentSpec(intent="D"), result, 80.0, {}, "trafo")
+    assert row["transformer_mva"] == 110.0
+    assert row["loop_warnings"] == ["act"] and row["loop_notes"] == ["it was not resized"]
+    assert len(row["warnings"]) == 3
+    assert row["warnings"] == row["grid_code_warnings"] + row["loop_warnings"] + row["loop_notes"]
+    assert row["cost_note"] is None
+    result["final"] = {**result["final"], "cost_note": "Not the cost."}
+    assert it.build_row(DesignIntentSpec(intent="D"), result, 80.0, {}, "trafo")["cost_note"] == "Not the cost."

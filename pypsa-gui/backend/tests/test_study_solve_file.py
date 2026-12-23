@@ -30,6 +30,11 @@ REC = {"started_at": 1700000000.5, "status": "done"}
 LOCK = contextlib.nullcontext()
 
 
+def _held(record, network) -> dict:
+    """The held solve as `study_solve.keep` stores it for ``record``'s run."""
+    return {"run_id": study_solve.run_id(record), "network": network}
+
+
 @pytest.fixture
 def unedited(monkeypatch):
     seen = []
@@ -44,7 +49,7 @@ def unedited(monkeypatch):
 
 def _write(tmp_path, record=REC, body=b"solved"):
     return study_solve.write_file(
-        tmp_path, record, {"network": _Net(body)}, lock=LOCK, io_lock=LOCK
+        tmp_path, record, _held(record, _Net(body)), lock=LOCK, io_lock=LOCK
     )
 
 
@@ -343,7 +348,7 @@ def test_an_interrupted_write_leaves_nothing_a_reader_accepts(
         monkeypatch.setattr(pathlib.Path, "write_text", torn)
     with pytest.raises(OSError, match="disk full"):
         study_solve.write_file(
-            tmp_path, run_b, {"network": net}, lock=LOCK, io_lock=LOCK
+            tmp_path, run_b, _held(run_b, net), lock=LOCK, io_lock=LOCK
         )
     for record in (REC, run_b):
         assert study_solve.read_file(tmp_path, record)[0] is None, record
@@ -392,7 +397,7 @@ def test_the_file_is_written_holding_both_real_locks(tmp_path, unedited):
             super().export_to_netcdf(path)
 
     assert (
-        study_solve.write_file(tmp_path, REC, {"network": _Probe()}, **locks)
+        study_solve.write_file(tmp_path, REC, _held(REC, _Probe()), **locks)
         == "written"
     )
     assert seen == [{"lock": True, "io_lock": True}]
@@ -418,7 +423,7 @@ def test_the_write_waits_for_a_concurrent_holder(tmp_path, unedited, which):
     out = []
     w = threading.Thread(
         target=lambda: out.append(
-            study_solve.write_file(tmp_path, REC, {"network": _Net()}, **locks)
+            study_solve.write_file(tmp_path, REC, _held(REC, _Net()), **locks)
         )
     )
     try:
@@ -454,7 +459,7 @@ def test_the_study_saves_its_solve_under_those_locks(tmp_path, monkeypatch):
     eh_study_runner._save_study_solve(
         record,
         SimpleNamespace(storage_dir=str(tmp_path)),
-        {study_solve.KEY: {"network": _Net()}},
+        {study_solve.KEY: _held(REC, _Net())},
         network_lock,
     )
     assert seen == {
@@ -633,9 +638,9 @@ def served(client, install_network, tmp_projects_dir, tmp_path, monkeypatch):
     d.mkdir()
     monkeypatch.setattr(ctx, "storage_dir", str(d))
     monkeypatch.setattr(ces.project_registry, "project_dir", lambda project: d)
-    study_solve.keep(ctx.solver_state, solved, SolverConfig(), {})
     record = {**REC, "network_revision": dirty_state.revision()}
     ctx.solver_state["eh_study"] = record
+    study_solve.keep(ctx.solver_state, solved, SolverConfig(), {})
     (d / ces.NETWORK_FILE).write_bytes(b"unsolved")
     held = ctx.solver_state[study_solve.KEY]
     assert study_solve.write_file(d, record, held, **_real_locks()) == "written"

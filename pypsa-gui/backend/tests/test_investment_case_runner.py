@@ -39,7 +39,8 @@ class _Cfg:
         self.commercial = None
 
 
-def _run(case_fn, *, finance=None, layers=None, assumptions=None, stop_before=False):
+def _run(case_fn, *, finance=None, layers=None, assumptions=None, stop_before=False,
+         source="live"):
     """Run the study synchronously; returns (record, stored report dict | None)."""
     finance = finance if finance is not None else S.to_finance_case("s2").inputs.model_dump(
         mode="json")
@@ -57,7 +58,7 @@ def _run(case_fn, *, finance=None, layers=None, assumptions=None, stop_before=Fa
     out = start_investment_case(
         None, build_case=case_fn, solver_state=state, state_update=state.update,
         publish_study=publish, layers=layers, assumptions=assumptions,
-        case_hash=lambda case: "h" * 16)
+        case_hash=lambda case: "h" * 16, source=source)
     assert out["status"] == "running" and published["key"] == "investment_case"
     return state["investment_case"], state.get("investment_case_report")
 

@@ -103,7 +103,17 @@ MASTER = {
 @pytest.mark.parametrize("seed", ["absent", None, {}])
 def test_no_seed_is_byte_identical_to_master(name, seed):
     kw = {} if seed == "absent" else {"initial_cuts": seed}
-    assert _digest(SCENARIOS[name](**kw)) == MASTER[name]
+    out = SCENARIOS[name](**kw)
+    if name == "falling":
+        # The warning's words changed since; everything else is still master's, byte for byte.
+        assert out["warnings"] == [
+            "The cost fell from 100 to 99 EUR a year in round 2, which should not happen: a limit may have been "
+            "lost. Don't rely on this row."
+        ]
+        out["warnings"][0] = (
+            "round 2: LP cost fell from 100 to 99; cuts only shrink the feasible set, so a cut was lost"
+        )
+    assert _digest(out) == MASTER[name]
 
 
 def test_a_seeded_cut_is_held_from_round_one_and_never_loosened():

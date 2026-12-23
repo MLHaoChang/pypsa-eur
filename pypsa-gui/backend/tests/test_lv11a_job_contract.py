@@ -24,7 +24,7 @@ import pytest
 from fastapi import HTTPException
 
 from harness import job_adapters as ja
-from services import chat_tools
+from services import chat_tools, shutdown
 from services.solve_queue import KIND_GRIDSPINE, solve_queue
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 
@@ -124,6 +124,14 @@ def _start(
             project_uuid=project,
         )
     return job, thread, stop
+
+
+@pytest.fixture(autouse=True)
+def _no_start_time_left():
+    """The foreground solves here put `started_at` into the solver state, which no solve does."""
+    yield
+    for ctx in shutdown.resident_contexts():
+        ctx.solver_state.pop("started_at", None)
 
 
 def _stop_all(started):

@@ -166,6 +166,7 @@ def _fill(run: Run, read: dict, *, result_df_for, ic_key, solved_settings_for, d
     from services.finance.investment_case_runner import after_stale_run, staleness
     from services.finance.report import load_ic_report
     from harness import sensitivity_comparison as sc
+    from routers.simulation import settings_not_kept
     if not run.reasons and dispatch_ready is not None and not dispatch_ready(read["ctx"].network):
         run.reasons = ["case_unsolved"]
     if run.reasons:
@@ -177,7 +178,8 @@ def _fill(run: Run, read: dict, *, result_df_for, ic_key, solved_settings_for, d
     run.context = ctx
     run.figs = overview_figures(ctx.network, state.get("solver_config"),
                                 state.get("last_lost_load"), result_df,
-                                price_limit=run_price_limit(run))
+                                price_limit=run_price_limit(run),
+                                settings_known=not settings_not_kept(state))
     run.lost_load = state.get("last_lost_load")
     run.solved_settings = (solved_settings_for(state, ctx.network) if solved_settings_for
                            else lambda state=state: state.get("last_solve_settings"))

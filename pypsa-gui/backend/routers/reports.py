@@ -85,7 +85,7 @@ from starlette.responses import FileResponse
 from db.models import User
 from db.session import get_db
 from deps import optional_user
-from models.report import ReportDocument
+from models.report import FIGURES_FORMAT, ReportDocument
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import project_write_gate
 from services.http_filenames import content_disposition
@@ -597,17 +597,24 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     from types import SimpleNamespace
 
     from routers import results as results_router
+    from services.finance.investment_case_runner import case_source_unrecorded
+    from services.pypsa_service import PyPSAService
 
-    out: dict[str, Any] = {}
+    out: dict[str, Any] = {"figures_format": FIGURES_FORMAT}
     try:
         body = results_router.get_investment_case_report(detail="full")
         if getattr(body, "status_code", None) != 204 and isinstance(body, dict):
             out["ic_report"] = body
+            if case_source_unrecorded(body):
+                out["figures_format"] = None
             status = results_router.get_investment_case()
             out["ic_stale"] = bool(((status or {}).get("report") or {}).get("stale")) \
                 if isinstance(status, dict) else None
     except HTTPException as exc:
         logger.info("reports: no investment case for this project: %s", exc.detail)
+    except (AttributeError, TypeError, ValueError):         # malformed: stated as not established
+        logger.warning("reports: the stored investment case could not be read", exc_info=True)
+        out.update(figures_format=None, ic_report={}, ic_stale=None)
     d = pathlib.Path(project.directory)
     from services.flow_service import read_template
 
@@ -628,8 +635,6 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         # a record from before the list existed, or a stored study report
         # whose record is gone, says "not recorded".
         # The study record is the open project's; another project's is not read.
-        from services.pypsa_service import PyPSAService
-
         try:
             is_open = str(PyPSAService.get_active_context().project_uuid or "") \
                 == str(getattr(project, "uuid", ""))
@@ -800,6 +805,18 @@ def _require_open(
                        f"Open it, then {then}."})
 
 
+@contextlib.contextmanager
+def open_project_view(project: AuthorizedProject):
+    """The open project's own view while a report's figures are read. A project switch elsewhere does
+    not reach it; one made inside it answers `_require_open`'s 409, before anything is stored."""
+    from services.pypsa_service import PyPSAService
+    from services.workflow_tools import _isolated
+
+    with _isolated(PyPSAService.get_active_context()):
+        yield
+        _require_open(project)
+
+
 @router.post("/{name}/reports")
 def create_report(body: CreateReportBody,
                   project: AuthorizedProject = ProjectAccessDep,
@@ -818,8 +835,9 @@ def create_report(body: CreateReportBody,
     _check_lock(project, db, user)
     _require_open(project)
 
-    evidence, eh_report = _current_evidence(project)
-    figure_pngs = _render_figures(eh_report, project.directory, charts=not assistant_strict_active())
+    with open_project_view(project):
+        evidence, eh_report = _current_evidence(project)
+        figure_pngs = _render_figures(eh_report, project.directory, charts=not assistant_strict_active())
     return store_evidence_only_report(project, evidence, figure_pngs, body.title)
 
 

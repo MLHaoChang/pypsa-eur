@@ -350,6 +350,50 @@ def test_a_post_that_leaves_the_project_values_out_runs_exactly_the_defaults_and
     assert used["sources"]["pq"]["pf"].startswith("assumed")
 
 
+@pytest.mark.parametrize(
+    "rating, assumed", [("missing", True), ("typed", False), ("saved", False)]
+)
+def test_the_run_is_told_whether_the_transformer_rating_is_assumed(
+    client, hub, monkeypatch, rating, assumed
+):
+    """C2 of the sizing loop's transformer cost: the server says it, from where the rating came from."""
+    from tests.test_intent_table import _result
+
+    name, directory = hub
+    _island_off(client)
+    seen = []
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner.run_sizing",
+        lambda network, config, inp, **kw: seen.append(inp.rating_assumed) or _result(),
+    )
+    d = _defaults(client, name)
+    values = {f: v["value"] for f, v in d["pq"].items()}
+    body = _body(d, "BC")
+    if rating == "typed":
+        body["inputs"]["pq"] = {"s_n_mva": values["s_n_mva"]}
+    elif rating == "saved":
+        import pypsa
+
+        from services.solver.pcs_statcom import tag_pq_link
+
+        n = pypsa.Network()
+        n.import_from_netcdf(str(directory / "network.nc"))
+        tag_pq_link(n, d["link"]["value"], **values)
+        n.export_to_netcdf(str(directory / "network.nc"))
+    r = client.post(URL.format(name), json=body)
+    assert r.status_code == 202, r.text
+    _wait(client, name)
+    assert seen == [assumed, assumed]
+
+
+def test_a_request_that_says_whether_the_rating_is_assumed_is_422(client, hub):
+    name, _ = hub
+    body = _body(_defaults(client, name), "BC")
+    body["inputs"]["rating_assumed"] = False
+    r = client.post(URL.format(name), json=body)
+    assert r.status_code == 422 and "rating_assumed is not an input" in r.text
+
+
 def test_a_post_with_point_of_connection_values_writes_nothing(
     client, hub, monkeypatch
 ):
@@ -538,6 +582,31 @@ def test_a_link_with_no_maximum_capacity_is_refused_by_name_through_post(
     assert r.status_code == 422
     assert r.json()["detail"].startswith(
         "Campus link: grid_import has no maximum capacity"
+    )
+
+
+def test_transformer_sizes_outside_the_links_limits_are_refused_in_the_sentence_the_form_links(
+    client, hub
+):
+    """The form's "Transformer sizes" link reads the opening words, so the route puts nothing before them."""
+    import pypsa
+
+    name, project_dir = hub
+    nc = next(project_dir.rglob("network.nc"))
+    n = pypsa.Network(str(nc))
+    n.links.loc["grid_import", ["p_nom_extendable", "p_nom", "p_nom_max"]] = [
+        True,
+        0.0,
+        60.0,
+    ]
+    n.export_to_netcdf(str(nc))
+    _island_off(client)
+    body = _body(_defaults(client, name), "BC")
+    body["inputs"]["transformer_library_mva"] = [80.0]
+    r = client.post(URL.format(name), json=body)
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith(
+        "None of the transformer sizes (80 MVA) fits the capacity limits of the link “grid_import” (0 to 60 MW)."
     )
 
 

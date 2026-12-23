@@ -3,6 +3,8 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { FileText } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
+import { SETTINGS_NOT_KEPT_TEXT, useSettingsNotKept } from '../../hooks/useSettingsNotKept'
+import ResultState from '../../components/ResultState'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import {
@@ -67,6 +69,7 @@ export default function AdequacyTab() {
     queryFn: () => resultsApi.getCopt(),
   })
   const report = (adequacy ?? null) as AdequacyReportPayload | null
+  const settingsNotKept = useSettingsNotKept()
 
   return (
     <div data-testid="results-view-adequacy" className="flex flex-col h-full overflow-auto p-4 gap-4">
@@ -101,6 +104,8 @@ export default function AdequacyTab() {
 
       {report ? (
         <AdequacyChips report={report} />
+      ) : settingsNotKept ? (
+        <div data-testid="adequacy-settings-not-kept"><ResultState state="unavailable" reason={SETTINGS_NOT_KEPT_TEXT} /></div>
       ) : (
         // Not an empty tab and not a stub: "no target" is an ANSWER, and the
         // next action differs by why. Everything below still runs.

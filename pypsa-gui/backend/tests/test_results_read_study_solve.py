@@ -180,11 +180,12 @@ def test_a_live_solve_wins_over_the_study(
     live = _network(load_scale=1.5)
     install_network(live, name="P")
     ctx = R.PyPSAService.get_active_context()
-    study_solve.keep(ctx.solver_state, _network(), None, _sink(_network(), 222.0))
     ctx.solver_state["eh_study"] = {
         "status": "done",
+        "started_at": 1700000000.5,
         "network_revision": dirty_state.revision(),
     }
+    study_solve.keep(ctx.solver_state, _network(), None, _sink(_network(), 222.0))
     r = client.get("/api/results/objective_decomposition")
     assert r.status_code == 200 and SOURCE not in r.headers
     assert r.json()["n_objective"] == pytest.approx(float(live.objective))
@@ -471,7 +472,7 @@ def test_a_study_start_drops_the_previous_held_solve():
             store=store,
             on_private_copy=stop,
         )
-    assert study_solve.KEY not in store
+    assert store[study_solve.KEY] is None
 
 
 def test_the_summary_figure_with_an_objective_constant(client, after_study):
@@ -747,11 +748,31 @@ def test_headline_cards_without_any_run_read_the_live_context(
     from services.results import headline_kpis as H
 
     install_network(_network(), name="P")
+    # A project loaded with dispatch reads "completed"; "idle" means an import.
+    monkeypatch.setitem(R._state, "status", "completed")
     monkeypatch.setattr(R, "_results_run", lambda: None)
     monkeypatch.setattr(H, "headline_kpis", lambda ctx, **kw: {"ctx": ctx, **kw})
     out = R._headline_cards()
     assert out["ctx"] is R.PyPSAService.get_active_context()
     assert out["cost"] is not None and out["lost_load"] is not None
+    assert out["settings_kept"] is True
+
+
+def test_headline_cards_of_an_imported_solve_say_its_settings_are_unknown(
+    install_network, monkeypatch
+):
+    """The same network with the status "idle": it came with an import, not from a solve or a load."""
+    from routers import results as R
+
+    from services.results import headline_kpis as H
+
+    install_network(_network(), name="P")
+    assert R._state["status"] == "idle"
+    monkeypatch.setattr(R, "_results_run", lambda: None)
+    monkeypatch.setattr(H, "headline_kpis", lambda ctx, **kw: {"ctx": ctx, **kw})
+    out = R._headline_cards()
+    assert out["cost"] is not None
+    assert out["lost_load"] is None and out["settings_kept"] is False
 
 
 def test_headline_cards_use_the_runs_config_or_a_default(after_study, monkeypatch):
@@ -814,11 +835,12 @@ def test_a_live_solve_chooser_never_says_it_reads_the_study(
 
     install_network(_network(load_scale=1.5), name="P")
     ctx = R.PyPSAService.get_active_context()
-    study_solve.keep(ctx.solver_state, _network(), None, _sink(_network(), 222.0))
     ctx.solver_state["eh_study"] = {
         "status": "done",
+        "started_at": 1700000000.5,
         "network_revision": dirty_state.revision(),
     }
+    study_solve.keep(ctx.solver_state, _network(), None, _sink(_network(), 222.0))
     r = client.get("/api/results/workbook/views")
     assert r.status_code == 200 and SOURCE not in r.headers
 

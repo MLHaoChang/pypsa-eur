@@ -284,7 +284,7 @@ def test_grid_forming_with_nothing_run_serves_its_not_run_payloads_never_204(
         assert body["binding"][f"{part}_state"] == "not_run"
 
 
-@pytest.mark.parametrize("state", ["stale", "incomplete"])
+@pytest.mark.parametrize("state", ["stale", "incomplete", "not_evaluated"])
 def test_a_control_strategy_out_of_date_or_incomplete_is_shown(client, hub, state):
     hub.payloads["control_strategy"] = {**SHOWN["control_strategy"], "state": state}
     hub.payloads["gfm"] = {**SHOWN["gfm"], "state": "stale"}

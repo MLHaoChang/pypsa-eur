@@ -54,11 +54,12 @@ def after_study(install_network, tmp_projects_dir, monkeypatch):
         monkeypatch.setitem(R._state, key, value)
     cfg = SolverConfig()
     cfg.voll = 2220.0
-    study_solve.keep(ctx.solver_state, solved, cfg, _sink(solved, 222.0))
     ctx.solver_state["eh_study"] = {
         "status": "done",
+        "started_at": 1700000000.5,
         "network_revision": dirty_state.revision(),
     }
+    study_solve.keep(ctx.solver_state, solved, cfg, _sink(solved, 222.0))
     return ctx
 
 
@@ -94,11 +95,12 @@ def test_the_live_solve_wins(client, install_network, after_study):
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.get_active_context()
-    study_solve.keep(ctx.solver_state, _network(), None, {})
     ctx.solver_state["eh_study"] = {
         "status": "done",
+        "started_at": 1700000000.5,
         "network_revision": dirty_state.revision(),
     }
+    study_solve.keep(ctx.solver_state, _network(), None, {})
     assert study_solve.fallback(ctx) is None
 
 
@@ -304,11 +306,12 @@ def test_a_live_solve_workbook_never_carries_the_studys_verdict(
     assert r.status_code == 200
     assert "Verdict" not in _about(r.content)
     ctx = PyPSAService.get_active_context()
-    study_solve.keep(ctx.solver_state, _network(), None, {})  # then LOPF then study
     ctx.solver_state["eh_study"] = {
         "status": "done",
+        "started_at": 1700000000.5,
         "network_revision": dirty_state.revision(),
     }
+    study_solve.keep(ctx.solver_state, _network(), None, {})  # then LOPF then study
     r = client.get(URL)
     assert r.status_code == 200
     assert "Verdict" not in _about(r.content)

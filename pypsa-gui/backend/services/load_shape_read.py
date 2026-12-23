@@ -33,13 +33,8 @@ def _inputs_changed() -> bool | None:
     from services import workflow_tools
     from services.pypsa_service import PyPSAService
 
-    ctx = PyPSAService.get_active_context()
-    solved = ctx.network.meta.get("assistant_solve_input_fingerprint") if hasattr(ctx.network, "meta") else None
-    if not solved:
-        return None
-    from services.solver import solve_rules
-
-    return solved != workflow_tools.matching_input_fingerprint(ctx, solved) or bool(solve_rules.outdated_in(ctx))
+    current = workflow_tools.solve_is_current(PyPSAService.get_active_context())
+    return None if current is None else not current
 
 
 def _r(v: Any, nd: int = 2) -> Any:

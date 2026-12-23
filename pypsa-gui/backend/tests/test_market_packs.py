@@ -1044,10 +1044,12 @@ def test_save_a_copy_keeps_the_pending_pin_for_the_original(
     assert r.status_code == 200, r.text
     assert MP.read_pin(project_storage_dir("packcopy"))["pack_hash"] == pack.pack_hash
     assert not (pdir / MP.PIN_FILE).exists()
-    assert MP.PENDING_KEY in session_ctx(client).solver_state  # the live session
+    assert (
+        session_ctx(client).solver_state[MP.PENDING_KEY] is not None
+    )  # the live session
     assert client.post(f"/api/projects/{name}").status_code == 200
     assert MP.read_pin(pdir)["pack_hash"] == pack.pack_hash
-    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+    assert session_ctx(client).solver_state[MP.PENDING_KEY] is None
 
 
 def test_the_list_reads_a_pending_pin(
@@ -1120,9 +1122,9 @@ def test_a_queued_solve_save_neither_writes_nor_clears_the_pin(
         solver_config_override=SolverConfig(voll=2222.0),
     )
     assert not (pdir / MP.PIN_FILE).exists()
-    assert MP.PENDING_KEY in ctx.solver_state
+    assert ctx.solver_state[MP.PENDING_KEY] is not None
     _save_context(ctx, name, force=True, storage_dir=pdir)
-    assert (pdir / MP.PIN_FILE).exists() and MP.PENDING_KEY not in ctx.solver_state
+    assert (pdir / MP.PIN_FILE).exists() and ctx.solver_state[MP.PENDING_KEY] is None
 
 
 def test_the_save_reads_config_and_pin_under_the_solver_lock(
@@ -1168,7 +1170,10 @@ def test_a_failed_pin_write_is_a_warning_on_a_save_that_completed(
     assert r.status_code == 200, r.text
     assert "full" in r.json()["market_pack_pin_warning"]
     assert meta.stat().st_mtime_ns > before  # a write after the pin's slot still ran
-    assert MP.PENDING_KEY in ctx.solver_state and not (pdir / MP.PIN_FILE).exists()
+    assert (
+        ctx.solver_state[MP.PENDING_KEY] is not None
+        and not (pdir / MP.PIN_FILE).exists()
+    )
     monkeypatch.setattr(MP, "write_pin", real)
     assert client.post(f"/api/projects/{name}").status_code == 200
     assert MP.read_pin(pdir)["pack_hash"] == pack.pack_hash
@@ -1206,7 +1211,7 @@ def test_save_as_moves_the_pin_and_clears_the_pending_one(
     r = client.post("/api/projects/packas_ok", params={"rebind": True})
     assert r.status_code == 200, r.text
     assert MP.read_pin(project_storage_dir("packas_ok"))["pack_hash"] == pack.pack_hash
-    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+    assert session_ctx(client).solver_state[MP.PENDING_KEY] is None
 
 
 def test_a_new_or_templated_project_never_inherits_a_pending_pin(
@@ -1215,7 +1220,7 @@ def test_a_new_or_templated_project_never_inherits_a_pending_pin(
     name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
     assert _apply(client, MP.get("no-1-2026")).status_code == 200
     assert client.post("/api/network/reset").status_code == 200
-    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+    assert session_ctx(client).solver_state[MP.PENDING_KEY] is None
     r = client.post("/api/projects/packblank", params={"rebind": True})
     assert r.status_code == 200, r.text
     assert not (project_storage_dir("packblank") / MP.PIN_FILE).exists()
@@ -1230,7 +1235,7 @@ def test_a_new_or_templated_project_never_inherits_a_pending_pin(
             break
     else:
         pytest.skip("no template example network is built here")
-    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+    assert session_ctx(client).solver_state[MP.PENDING_KEY] is None
     assert client.post("/api/projects/packtpl").status_code == 200
     assert not (project_storage_dir("packtpl") / MP.PIN_FILE).exists()
 
@@ -1271,7 +1276,7 @@ def test_a_reload_path_clears_a_pending_pin(
     ctx = session_ctx(client)
     _seed(ctx, pdir)
     _hydrate_context_from_disk(ctx, pdir, name)
-    assert MP.PENDING_KEY not in ctx.solver_state
+    assert ctx.solver_state[MP.PENDING_KEY] is None
 
     _seed(ctx, pdir)
     assert client.post(
@@ -1280,7 +1285,7 @@ def test_a_reload_path_clears_a_pending_pin(
     snap = client.get(f"/api/projects/{name}/snapshots").json()[0]["id"]
     r = client.post(f"/api/projects/{name}/snapshots/{snap}/restore")
     assert r.status_code == 200, r.text
-    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+    assert session_ctx(client).solver_state[MP.PENDING_KEY] is None
 
     blob = client.get(f"/api/projects/{name}/bundle").content
     _seed(session_ctx(client), pdir)
@@ -1289,7 +1294,7 @@ def test_a_reload_path_clears_a_pending_pin(
         files={"file": ("a.pypsaproj.zip", blob, "application/zip")},
     )
     assert r.status_code in (200, 201), r.text
-    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+    assert session_ctx(client).solver_state[MP.PENDING_KEY] is None
 
 
 def test_a_pin_only_change_is_saved_before_a_snapshot_restore(
@@ -1323,7 +1328,7 @@ def test_a_pin_only_change_is_saved_before_a_snapshot_restore(
         and "only/the/pin" in (d / "market_pack.json").read_text()
     ]
     assert safety, "the before-restore snapshot lacks the pin-only change"
-    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+    assert session_ctx(client).solver_state[MP.PENDING_KEY] is None
 
 
 def test_a_pin_pending_for_another_folder_is_dropped_on_save(
@@ -1343,7 +1348,7 @@ def test_a_pin_pending_for_another_folder_is_dropped_on_save(
     )
     _save_context(ctx, name, force=True, storage_dir=pdir)
     assert not (pdir / MP.PIN_FILE).exists()
-    assert MP.PENDING_KEY not in ctx.solver_state
+    assert ctx.solver_state[MP.PENDING_KEY] is None
 
 
 def test_a_foreign_pin_drop_spares_an_apply_that_landed_during_the_save(

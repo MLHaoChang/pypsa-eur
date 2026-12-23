@@ -109,8 +109,9 @@ class _Campaign:
 # docs/superpowers/findings/2026-08-27-lock-holder-email-reaches-the-model.md.
 #
 # The campaign now lives in the active context's `solver_state`, under its own
-# lock, beside the study records. `reset_network` gives each test and each
-# fresh project a clean one by construction.
+# lock, beside the study records. Loading or creating a project, and importing a
+# network into the open draft, start without one (`swapped_solver_state`); undo
+# and clustering keep it. None means no campaign is open.
 _CAMPAIGN_KEY = "adequacy_campaign"
 
 
@@ -124,10 +125,7 @@ def _get(ctx) -> _Campaign | None:
 
 
 def _put(ctx, campaign: _Campaign | None) -> None:
-    if campaign is None:
-        ctx.solver_state.pop(_CAMPAIGN_KEY, None)
-    else:
-        ctx.solver_state[_CAMPAIGN_KEY] = campaign
+    ctx.solver_state[_CAMPAIGN_KEY] = campaign
 
 
 def _iso(ts: float) -> str:
