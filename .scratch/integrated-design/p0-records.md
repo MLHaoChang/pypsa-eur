@@ -1,0 +1,140 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# P0, PR 1a (records) and the plan for PR 1b (store, readers), 22 December 2026
+
+Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, the reviewers' conditions and the unreviewed search code stay on `claude/integrated-design-p0` @e8eef065; `reliability.py`, `candidates.py` and `search.py` there still use the old names.
+
+## Done in PR 1a
+
+`services/integrated_design/contracts.py` and `tests/test_integrated_design_contracts.py`, changed to GK A2's 18 points (`p0-verdict-engine-2.md`):
+
+| Point | In `contracts.py` | Test (starts with `test_`) |
+|---|---|---|
+| 1 | `DesignVersion.sizes`, `sizes_id` | `the_sizes_of_the_baseline_are_in_the_row_and_not_in_the_site` |
+| 2 | `search_outcome`, `_offered_before`, `_closer` | `the_outcome_is_what_every_value_of_the_missing_prices_shows`, `a_baseline_that_only_breaks_a_limit_…`, `the_chosen_set_breaks_a_limit_only_when_every_set_does`, `without_an_answer_the_chosen_set_is_the_closest` |
+| 3 | `Index._check_coverage`, `_at_worst` | `a_drawn_range_goes_beyond_its_value_on_the_bad_side` |
+| 4 | `Result._check_steps`, `STEP_STATUSES` | `a_stored_result_has_its_steps_done`, `compliance_is_not_run_only_without_…` |
+| 6 | `target_state`, `Index.held_back` (`LeftOut`), `Result._check_together` | `a_figure_held_back_decides_a_goal_only_where_it_cannot_change`, `a_share_judged_needs_the_load_flow_and_the_answer_has_it` |
+| 7 | `NOT_SPLIT` | `causes_add_up_…` |
+| 9 | `Result._check_row` | `a_unit_without_outage_data_is_not_one_that_never_fails` |
+| 10 | `Evaluated.annual_parts`, `COST_PARTS` | `a_yearly_cost_is_the_sum_of_its_parts_and_says_whose_it_is` |
+| 11 | `search_outcome`, `Result._check_confirmed` | `only_an_answer_needs_a_confirmation`, `the_confirmation_differs_…` |
+| 18 | `Amount`, `Index.reference` | `a_share_of_a_contract_is_at_most_1_…`, `a_share_names_its_reference_…` |
+| Lead: hours not judged | `Unjudged` | `what_was_not_judged_has_its_reason_and_what_it_adds` |
+| Lead: no price | `Candidate.capex_eur`, `Evaluated.unpriced`, `_may_cost_less` | `a_sum_with_a_missing_price_says_so`, `proven_needs_every_set_that_may_cost_less` |
+| 1, size of a unit | `DesignVersion.unit_sizes` | `the_size_of_a_unit_is_in_the_id_of_the_design` |
+| 4, model absent or out of date | `Compliance.cause` | `compliance_is_not_run_only_without_a_usable_electrical_model` |
+| 9, units of the baseline | `Baseline.no_outage_data` | `a_unit_of_the_baseline_without_outage_data_holds_every_set_back` |
+| 19a, d | replaced by GK A2 (13) 1 below | |
+| 19b | `Beside` with `BATTERY_HELP`; GK A2 (13) 2 below | `the_help_of_a_battery_never_reaches_a_goal` |
+| 19c | `Control`, `Evaluated.controls` | `a_control_that_is_counted_is_a_requirement_of_the_design` |
+| GK A2 (13) 1: each battery's treatment | `BatteryUse`, `Evaluated.batteries`, `Index.battery_matters`, `_check_batteries` | `a_design_says_how_each_of_its_batteries_is_treated`, `one_battery_can_be_held_and_another_count`, `a_battery_is_off_the_grid_exactly_without_a_connection`, `a_ups_is_the_battery_that_is_not_counted`, `a_battery_that_does_not_count_for_sure_has_its_reason`, `a_control_that_is_counted_…`, `a_figure_says_whether_a_battery_matters` |
+| 2: the figure beside | `BATTERY_HELP`, `WITHOUT_CONTROL`, `_check_together` | `beside_stands_the_other_treatment_and_only_where_it_matters`, `the_baseline_and_the_answer_show_the_other_figure_where_it_matters` |
+| 3: effects of known size | `Sized`, `Index.sized` | `an_effect_of_known_size_raises_the_bad_end`, `a_size_for_the_hours_is_none_for_the_energy` |
+| 4: effects without a size | `NOT_MODELLED`, `Result.not_modelled` | `what_no_run_counts_is_named_in_every_result`, `a_stated_common_cause_is_counted_or_refuses_validated` |
+| GK A2 (14) on 0bd2bdb0: every row counts the same outages; the confirmation shows the effects of known size of the chosen set | `Result._check_together`, `Result._check_confirmed` | `every_row_counts_the_same_outages`, `the_confirmation_shows_the_effects_of_known_size_of_the_chosen_set` |
+| Second pass (17) on 198e88ad: 1 one confidence in every row; 2 an effect of known size of the site is in the answer; 3 one stated control; 4 long and short are all; 5 the docstring's list | `Result._check_together`, `Evaluated._check_figures`, module docstring | `a_drawn_figure_has_one_confidence_in_every_row`, `an_effect_of_known_size_that_the_site_has_is_also_in_the_answer`, `what_the_project_states_of_a_battery_is_the_same_in_every_row`, `long_and_short_interruptions_are_together_all` |
+| 5: what blocks "validated" | `_check_validated`, `TimeBasis.same_all_year` | `validated_needs_the_goal_…`, `a_part_of_the_year_is_validated_only_when_nothing_changes_over_it`, `the_co2_of_the_site_needs_no_share_judged_to_be_validated` |
+| 6: goal "lifetime cost" | `lifetime_cost_low`, `lifetime_cost_high`, `outage_cost`, `_ranges_overlap` | `a_set_whose_lifetime_cost_overlaps_the_answers_blocks_proven`, `the_baseline_has_no_lifetime_cost_as_a_difference`, `the_baseline_has_a_lifetime_cost_counted_like_the_others`, `a_lifetime_cost_…`, `the_confirmation_has_the_lifetime_cost_of_its_own_draws`, `a_cut_result_keeps_the_later_set_…` |
+| Second pass (17) 1: a miss needs a range on the good side | `Index._check_coverage` | `a_drawn_range_goes_beyond_its_value_on_the_good_side_too` |
+| 2: compliance in every period | `Result._check_compliance` | `compliance_passes_only_with_a_passed_check_in_each_period` |
+| 3: the hours the model covers | `TimeBasis` | `yearly_figures_from_a_part_of_the_year_are_scaled` |
+| 4: an exact figure on fresh draws | `Result._check_confirmed` | `an_exact_figure_is_the_same_in_the_confirmation` |
+| 5: draws and confidence of the confirmation | `Result._check_confirmed` | `the_confirmation_has_no_fewer_draws_and_no_less_confidence` |
+| 6: figures of one row | `Evaluated._check_figures` | `long_and_short_interruptions_…`, `energy_is_missing_exactly_when_hours_are_short`, `the_critical_load_is_no_shorter_than_all_load`, `an_exact_figure_is_compared_with_the_range_of_all_load`, `one_outage_of_all_load_can_hold_two_of_the_critical_load` |
+| 7: small ones | `Check`, `Index._check_causes`, `Upgrade.of`, `Result._check_upgrade` | `a_check_does_not_fail_inside_its_limits`, `the_lowest_value_of_a_check_…`, `an_exact_figure_has_no_range_and_no_sampled_cause`, `every_field_refuses_…`, `a_baseline_without_figures_has_none_as_a_simulated_set` |
+| Number of outages not judged until issue 04 | `NOT_YET_JUDGED` | `the_number_of_outages_is_not_judged_yet` |
+| GK A2 (14) 1: a battery that is held gives no range | `Evaluated._check_batteries` | `only_an_unknown_connection_gives_an_exact_figure_a_range` |
+| 2: the range spans both figures | `Evaluated._check_batteries` | `where_the_connection_is_unknown_the_range_spans_both_figures` |
+| 3: an exact figure with something open | `Result._check_confirmed` | `an_exact_figure_with_something_open_may_change_inside_its_range`, `what_a_battery_does_may_change_only_with_what_was_open` |
+| 4: a share of 1 with no failure seen | `Index._check_coverage` | `a_share_of_1_with_no_failure_seen_is_the_best_of_every_share` |
+| Beside, also for shifted output | `Beside`, `Index.beside` | `a_figure_beside_never_decides` |
+
+Earlier rules and where they are:
+
+| Condition | In `contracts.py` | Test (starts with `test_`) |
+|---|---|---|
+| K1, K2, R2, e | `search_outcome`, `_offered_before`, `Result._check_upgrade` | `the_outcome_is_the_one_the_rows_show`, `proven_needs_every_cheaper_set_simulated`, `sets_are_left_out_only_above_a_named_limit` |
+| K3, D13 | `cost_key` (cost to the cent, fewer units, names) | `the_sets_come_cheapest_first_and_once`, `equal_cost_…`, `a_set_costs_the_sum_of_its_units` |
+| K4, R5 | `STEPS`, `Result.__post_init__` | `a_result_has_every_step_in_order`, `a_stored_result_has_its_steps_done` |
+| K5, d | `_check_validated` | `validated_needs_…` |
+| K6, R3 | `Index`: `draws` and a width, or `proof` | `no_shortfall_seen_is_not_zero` |
+| K7, D3 | `Draws`, `Upgrade.confirmed`, `Upgrade.answer` | `the_answer_is_the_confirmation_on_fresh_draws` |
+| K8, ISLAND-DATA-2 | `Index.covered`, `unjudged`; `COVERAGE` | `the_states_not_judged_are_inside_the_range`, `a_share_judged_that_is_not_known_…` |
+| K9, f, R4 | `_once`, `scope`, `_check_row` | `one_figure_per_scope_and_period`, `a_row_has_a_figure_for_every_target_and_period` |
+| K10, R12 | `Index._check_causes`, `Cause.sampled` | `causes_add_up_…` |
+| K11 | `INDICES`, `IndexKind.rule` | `every_index_has_its_direction_…` |
+| K12, K13, R1 | `SITE_INPUTS`, `SiteVersion`, `DesignVersion` | `a_site_version_names_every_input`, `a_row_has_its_own_design_id_…` |
+| K14, R9, c | `Candidate` | `every_figure_of_a_candidate_has_its_source`, `a_failure_rate_says_what_it_is` |
+| K15, a, b, R8 | `_build`, `_scalar`, `_finite` | `reading_fails_only_with_a_contract_error` (junk in one place per field) |
+| R6, D6 | `Index.held_back` | `a_figure_held_back_decides_…` |
+| R7, D7, D8 | `LimitCheck`, `Evaluated.fits`, `Upgrade.without_limits`, `Evaluated.dispatch` | `a_set_that_breaks_a_project_limit_…`, `a_set_that_cannot_serve_…` |
+| R10, R11, C12, C14 | `KINDS`, `MINIMISE`, `currency`, `money_year`, `Pinned` | several |
+| R13 | `MakeUp`, `Target.make_up` | `a_product_target_names_its_product_…` |
+| Goal per scope | `Evaluated.target_states`, `Upgrade.curves` (one per target) | `each_scope_has_its_own_outcome` |
+| HYBRID-GOAL-1 | `Target.share_of` | `a_share_says_what_it_is_a_share_of`, the template examples |
+| App 2c | `cut`, `Cut` | `a_cut_result_keeps_…` |
+
+**Choices the reviewers should see**
+- `confirmed` exists only for an answer. Without one, the goal state is the search row's.
+- A set with a unit without a price comes after all sets without one. The curve compares only sets that lack the same prices.
+- With a share below 1 judged and no `unjudged`, a target reads "not decided" even when the whole range misses (K8 word for word).
+- A lifetime-cost goal is "proven" only with every set simulated: the cost of a set left out is not known.
+- With the cost of outages counted, the confirmation has its own lifetime cost from the fresh draws; the higher of the two high ends is compared with the low end of every other set.
+- `connection_unknown`: the figure holds the battery and its range spans both figures, so only there has an exact figure with nothing open a range.
+- Where an exact figure had something open, the load flow of the answer may change its value, its causes, whether a battery matters and the figures beside it, inside the range of the chosen row.
+- A baseline that could not be worked out still has its row among the simulated sets, with no figure judged.
+- A stated common cause: a figure of the goal counts it, or a unit of the answer has a common-cause group.
+- `chosen` and `without_limits` are places in `simulated`, not copies of a row.
+- The baseline row must equal the simulated set without upgrades, so it also carries the limit checks.
+- `cut` trusts its count of cheaper sets; a reader can only check that count against the sets on offer.
+
+**For PR 1b:** a row takes about 1.2 kB in `metadata.json` (indented), so choose the cap from that. Not yet checked: a candidate's `stage` against the site's periods.
+
+## Next: store and readers, decided but not written
+
+1. **`study_chain/record.py`:** a `StageGroup` (stages, upstream, labels, which read the network). `STUDY` is today's eight and the default argument of `validate`, `validate_attempt`, `build_record`, `record_fingerprint` and `evaluate`; `DESIGN` is baseline, upgrade, compliance, each reading the one before. Two optional maps in `inputs`, for the design group only and stored only when present: `files` (name to sha256) and `pins` (name to fingerprint). In `evaluate` a current value of None reads "unknown", never "fresh".
+2. **Where:** `metadata.json["study_chain"]["design"] = {records, attempts, result}`. Same key, same write, so Save As, copy and export carry it and every other writer keeps it (they all copy the stored value). The eight stages' `records` and `attempts` are not touched. `stored_state` and `chain_state` must read a store with nothing beside `design` (schema version 1, empty `records`) as nothing stored; another schema version or a wrong shape stays unreadable.
+3. **Goal:** pinned through the `availability` criterion on the upgrade stage, in a table of its own beside `basis.STAGE_CRITERIA`, with `judged=` so a goal changed during the run is refused.
+4. **Pins.** Outage inputs per component table: `outage_rate_value`, `outage_rate_basis`, `mttr_hours`, `occurrence.FLAG_COL` (`p_max_pu_includes_outages`), the links' `common_mode_rate`, `common_mode_mttr_hours`, `common_mode_basis`, and `eh_columns.eh_columns_for(class)`; none of the first three is in the network fingerprint, check the others. Files: `solve_capture.sidecars()`, `ram_inputs.CC_FILE`, `ram_inputs.MW_FILE`, `solver_config.json`. Grid code: the id and the content of the profile (`grid_code_setting.resolve_dir`, `basis.load_project_profile`). An absent file is a known state, an unreadable one is unknown.
+5. **Rule stamp.** The reliability engine has none. Decided: a fingerprint of the compiled code of its modules (`mc`, `copt`, `critical_feeders`, `link_supply`, `lole_verdict`, `occurrence`, `common_cause`, `maintenance`, `eh_stages`), from `loader.get_code`, walking `co_code` and `co_consts` (sort frozensets). It works in the packaged app, ignores comments, and needs no one to raise a number. Ask GK A2.
+6. **Capture:** network, settings and files once under the context's lock; hash the bytes that are parsed. Test an edit in the middle.
+7. **Reader:** state none, unreadable, current, out of date or unknown; the run's time; the attempt beside it; what changed as data (id, label, old value from `Result.inputs`, new value), "unknown" when either cannot be read. It never waits on a lock (`study_chain._quiet`, `context_probe`) and is not called by the chain's polls. The result pins the fingerprints of its three records.
+8. **Tests:** the list in `p0-verdict-app.md`, points 1 to 3 (byte-equal pin of a store written by master, invisible design run, save, Save As, copy, export and import: patterns in `tests/test_study_chain_routes.py` from line 537).
+
+Then: check whether today's `ram` stage has the same gap (failure rate and repair time not in the fingerprint); if so file an issue, do not fix it here. Mutants, mp-code-review, release note, `prepush.sh`, PR.
+
+**Size:** the contract and its tests are about 3,800 lines; the store is a PR of its own.
+
+## Table for the PR body (ALL-TEMPLATES-1)
+
+Records: all nine shipped templates have an example that is stored and read back (`test_the_records_hold_an_example_of_every_shipped_template`). Running a design on any of them is missing until PR 2.
+
+## Package G
+
+Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the names in `contracts.PARTS`; `Product` with `bought_in_counts`; goals as `Target` with `share_of` and `make_up`; `heat` as a subject. No objection so far.
+
+## Arrived on 22 December, for PR 1b
+
+- Security (14) reviews PR 1b. A file nested very deep makes `json.loads` raise RecursionError, which is not a ValueError.
+- UX (66): the 22 conditions in `p0-conditions.md` on `claude/integrated-design-p0` stand; keep that file. Sets that break a project rule have no GO on the page until they are drawn.
+
+## For PR 3 (page), from UX (67) on 22 December
+
+- `NOT_MODELLED` stands right beside the word "Validated" as visible muted text, not a tooltip and not folded, with the same words in the report. Lead-in: "Not covered by this result:". The items have no full stop.
+- Security is now (15), session_01G7qCujAQDSLirD9kF13t6G; GK GridSpine (10), session_01G7qCukigTbf5qMiHJFbkrA; UX (67), session_01G7qCujmycTjSmrzEcewJDk.
+
+## For PR 2 (engine, flow, job)
+
+- Issue 31 (a battery at the grid connection, a PR of its own) merges before PR 2.
+- GK GridSpine (10): "A breaker or its relay fails to clear a fault" (0.01 per demand, one relay and breaker chain) is one `Sized` line. A trip without a fault (`protection_spurious_trip` in `bop.py`, 0.05 a year, 2 h, for the source bus) becomes an outage state of the bus or a `Sized` line. The 0.1 h a year is the time the bus is out; it equals the hours short only where the load hangs on that one bus. A run that does neither names it in `left_out`.
+- GK A2 (14): an outage of a feeder or transformer in front of the critical load counts in "all load" too, from the same draws; an engine that cannot do that stores "all load" as not judged.
+- The engine holds the battery unless the project states a control, and shows its help as `Beside` (`BATTERY_HELP`).
+- GK A2 (12): an outage already running at the start of a modelled period may not be counted as a new event. The hours are right, the count of outages is not.
+- An effect whose size is known for one figure of the goal needs a size in each; 0 is one.
+- PR 2 refuses the goal `lifetime_cost` by name before the run, until an engine fills it.
+- A compliance step that crashes on a usable model is a failed job, not "not run".
+- A share's reference is the failure-free delivery of the baseline as first dimensioned; the record cannot check that.
+- Transformer row: `BOP_LIBRARY["power_transformer_above_10mva"]` on `claude/sourced-outage-data`, not merged, the name can still change.
+- `claude/real-rate-1` changes the rate in `periodized_capital_costs`: an upfront cost worked back from a yearly one then comes out higher.
