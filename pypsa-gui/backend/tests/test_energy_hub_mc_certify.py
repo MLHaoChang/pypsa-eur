@@ -254,8 +254,19 @@ def test_a_repair_longer_than_the_modelled_week_is_noted_not_refused():
     sec = _cert(_run(n, _pack()))
     assert sec.status == "ok"
     assert "1,000 h) is longer than the 168 h modelled" in sec.payload["repair_note"]
+    assert "repair_low" not in sec.payload
     from services.reports.evidence import _t_certification
     assert "1,000 h" in str(_t_certification(sec.payload))
+
+
+def test_a_long_repair_beside_a_battery_is_marked_as_reading_low():
+    n = _cert_network()
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
+    n.generators["mttr_hours"] = 1000.0
+    n.generators["outage_rate_value"] = 0.05
+    n.add("StorageUnit", "bat", bus=n.generators.bus.iloc[0], p_nom=1.0, max_hours=2.0)
+    payload = _cert(_run(n, _pack())).payload
+    assert payload["repair_low"] is True and "too low" in payload["repair_note"]
 
 
 def test_the_repair_note_says_what_a_store_changes():

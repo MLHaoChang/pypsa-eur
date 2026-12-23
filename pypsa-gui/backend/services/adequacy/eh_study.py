@@ -770,7 +770,9 @@ def _stage_mc_certify(st: _Study) -> None:
                      else "sequential_mc"),
         **disclosure,
         # Only when there is one: a study without it keeps the keys it had.
-        **({"repair_note": repairs} if (repairs := repair_note(inputs, max_mttr, stores)) else {}),
+        # ``repair_low``: the figure can come out too low, so the note is a warning.
+        **({"repair_note": repairs, **({"repair_low": True} if stores else {})}
+           if (repairs := repair_note(inputs, max_mttr, stores)) else {}),
         "verdict": verdict,
         "met_on_mean": met,
         "confident": confident,
