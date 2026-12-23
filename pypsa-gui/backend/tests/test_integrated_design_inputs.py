@@ -326,7 +326,11 @@ def test_the_rules_are_those_of_the_reliability_engine(monkeypatch):
     from services.adequacy import assumed_ranges, occurrence
 
     assert occurrence.FLAG_COL in OUTAGE_COLUMNS
-    assert {assumed_ranges.CLASS_COL, *assumed_ranges.GOOD_COLS, *assumed_ranges.BAD_COLS} <= set(OUTAGE_COLUMNS)
+    assert {
+        assumed_ranges.CLASS_COL,
+        *assumed_ranges.GOOD_COLS,
+        *assumed_ranges.BAD_COLS,
+    } <= set(OUTAGE_COLUMNS)
     assert set(inputs.RULE_MODULES) == RULE_MODULES
     whole = inputs.rules()
     with monkeypatch.context() as m:
