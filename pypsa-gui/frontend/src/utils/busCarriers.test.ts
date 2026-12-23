@@ -48,6 +48,7 @@ describe('isElectrolyser', () => {
     ['H2', 'hydrogen', 'AC', false],
     ['H2 turbine', 'H2 storage', 'AC', false],
     ['H2 pipeline', 'H2', 'H2', false],
+    ['H2 pipeline', 'hydrogen', 'H2', false],
     ['SMR', 'gas', 'H2', false],
     ['H2 ready boiler', 'AC', 'urban central heat', false],
     ['DC', 'AC', 'AC', false],

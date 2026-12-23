@@ -90,6 +90,7 @@ def test_the_app_and_the_study_say_it_in_the_same_words(hub):
         ("H2", "hydrogen", "AC", False),
         ("H2 turbine", "H2 storage", "AC", False),
         ("H2 pipeline", "H2", "H2", False),
+        ("H2 pipeline", "hydrogen", "H2", False),
         ("SMR", "gas", "H2", False),
         ("H2 ready boiler", "AC", "urban central heat", False),
         ("DC", "AC", "AC", False),
