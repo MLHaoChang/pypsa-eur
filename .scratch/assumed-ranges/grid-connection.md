@@ -52,6 +52,32 @@ Norway counts lasting faults only and leaves voluntary waiting out of the repair
 | CIGRE 1988-89, 100 to 200 kV ([2], table 17, p. 29) | not given | 1/140 | 49 | 0.35 |
 | Germany 2004-2011, 110 kV ([4], pp. 36 and 38) | 23 to 206 per kind | 0.0003 to 0.0032 | 4 to 19 | below 0.1 |
 
+## With no spare, a spare or a second transformer
+
+**No spare in reach: a new transformer takes 12 to 24 months.** Planners' assumptions, not counted: 12 months in Victoria ([5], p. 44, which adds that it may take longer), 24 months for one station of the Australian market operator [6]. At 1 % a year, 12 months are 88 h/yr. This belongs beside the range in the app, so that a user without a spare sees it.
+
+**A spare that must be brought and connected.** No source counts this time; all three are estimates:
+
+| Source | Time | h/yr with 1/65 a year | h/yr with 0.0260 a year |
+|---|---|---|---|
+| IEEE 1979, above 10 MVA ([2], table 3, p. 7) | 192 h, work around the clock | 3.0 | 5.0 |
+| US utility group, 115 kV, before 1984 ([7], p. 17) | 1 week | 2.6 | 4.4 |
+| Victoria 2025, 150 MVA ([5], p. 45) | 1 month | 11 | 19 |
+
+So a spare in a warehouse alone does not bring the bad case below 3 h/yr.
+
+**A second transformer already connected**, each able to carry the whole load:
+
+| What remains | h/yr at the bad end | From |
+|---|---|---|
+| both fail independently | 0.11 | 0.35 % x 0.35 % x 8,760 h |
+| both fail from one cause | about 1.1, at most 1.4 | 3.6 % of the failures (upper value 4.5 %) x 0.0260 a year x 1,178.5 h |
+
+- The 3.6 % is **not from transformers**. It is the share for groups of two over all components of US nuclear plants that fail while running, 99 shared failures from 1997 to 2010 ([8], p. 380). The 2020 edition, with 55 shared failures, gives 2.2 % (upper value 3.0 %; [9], p. 435). No count of double failures of transformers was found.
+- The hours are an upper bound: the outage ends when the first of the two is back.
+- Fire or mechanical force from one transformer can damage the one beside it. No figure was found.
+- What both share still counts in full: the line, and any breaker or board that both hang on.
+
 ## Questions for GK A2
 
 1. **0.35 % includes "operational" outages** (0.19 of it): switched off by hand to avoid an emergency or to keep limits. NERC says that some owners were in no hurry because a second transformer was there. Without them 0.16 % remains, which is better than today's value, so step 4 would keep 18.1.
@@ -67,3 +93,6 @@ Norway counts lasting faults only and leaves voluntary waiting out of the repair
 4. Vennegeerts, Schröders, Holthausen, Quadflieg, Moser, "Ermittlung von Eingangsdaten zur Zuverlässigkeitsberechnung aus der FNN-Störungsstatistik", 2013, https://www.vde.com/resource/blob/1650568/41ebfe7535ea27fb916ecd41b542a98c/vde-fnn-fgh-iaew-studie-eingangsdaten-zuverlaessigkeitsberechung-2013-data.pdf
 5. "2025 Transmission Connection Planning Report", Victoria, December 2025, https://dapr.ausnetservices.com.au/ausnet_data/2025%20TCPR%20for%20publication_18%20Dec%202025.pdf
 6. AEMO, SMTS H transformer replacement, project assessment draft report, 2025, https://aemo.com.au/-/media/files/stakeholder_consultation/consultations/nsp_consultations/2025/smts-h-transformer-replacement-padr.pdf
+7. J. McCalley, Iowa State University, module U18, "Data for power system reliability", p. 17, https://home.engineering.iastate.edu/~jdm/ee552/U18.doc.pdf, after Lauby and others, IEEE Transactions PAS-103, no. 1, 1984. The paper itself was not read.
+8. US NRC, "CCF Parameter Estimations, 2010 Update", the edition used in [gensets.md](gensets.md).
+9. Idaho National Laboratory, "CCF Parameter Estimations, 2020 Update", the edition used in [gensets.md](gensets.md).
