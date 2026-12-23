@@ -469,6 +469,19 @@ def test_a_draft_stands_when_the_metadata_cannot_be_parsed(hub, error, monkeypat
     assert ce.planned_draft(hub)[0] == plain
 
 
+def test_a_case_lists_what_makes_it_incomplete(island):
+    """The page says so beside the download (E3-05)."""
+    run = _run(island)
+    gaps = {"no_governor": ["GEN1"], "why": "This pack is incomplete."}
+    first, *rest = sorted(run.glob("psse/*/manifest.json"))
+    m = json.loads(first.read_text())
+    first.write_text(json.dumps({**m, "incomplete": gaps}))
+    listed = {b["name"]: b["incomplete"] for b in ce.psse_bundles(island)["bundles"]}
+    assert listed.pop(first.parent.name) == gaps
+    for f in rest:
+        assert listed[f.parent.name] == json.loads(f.read_text()).get("incomplete")
+
+
 @pytest.mark.parametrize(
     "kind, new, old",
     [

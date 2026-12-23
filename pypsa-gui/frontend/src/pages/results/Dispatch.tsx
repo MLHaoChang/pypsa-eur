@@ -318,7 +318,7 @@ export default function Dispatch() {
   // the earliest period appears tiny (~25% of full) because the denominator
   // includes vintages that don't yet exist.
   const { data: vintageResults } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: networkApi.listVintageResults,
   })
 
