@@ -221,6 +221,23 @@ def test_with_a_fuel_curve_its_fuel_is_the_fuel_and_run_hours_and_starts_are_not
 
 
 @pytest.mark.live_solve
+def test_gas_bought_for_a_boiler_grows_at_the_fuel_rate(reset_backend):
+    """The ledger books this supply as running cost, not as a fuel purchase."""
+    n = _f6_network()
+    n.add("Bus", ["gas", "heat"], carrier=["gas", "heat"])
+    n.add(
+        "Generator", "gas_supply", bus="gas", carrier="gas", p_nom=9, marginal_cost=20
+    )
+    n.add("Link", "boiler", bus0="gas", bus1="heat", p_nom=5.0, efficiency=0.9)
+    n.add("Load", "heat_load", bus="heat", p_set=0.9)
+    n, cfg = _solve(n, _f6_com())
+    case = _case(n, cfg, _finance(None))
+    lines = _lines(case.templates[0])
+    (line,) = [ln for key, ln in lines.items() if key.endswith(":gas_supply")]
+    assert (line.stream, line.esc_class) == ("vom", "fuel")
+
+
+@pytest.mark.live_solve
 def test_a_fuel_share_of_0_needs_no_fuel_rate(reset_backend):
     n, cfg = _site()
     fin = _finance(
