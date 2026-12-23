@@ -967,7 +967,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows), hours=hours,
     )
     study = campus_hours.study_hours(
-        selected_hours(run_dir), campus_hours.worst_hours(bus, trafo, line, cap, q, pd.DataFrame(pcc_rows)))
+        selected_hours(run_dir), campus_hours.worst_hours(bus, trafo, line, cap, q, pd.DataFrame(pcc_rows),
+                                                               campus_hours.named_hours(compliance, sizing, comp)))
     keep, left_out = campus_hours.kept_hours(study, compliance.attrs["failing"])
     tables = {LF_TRAFO_CSV: (trafo, campus_hours.trimmed(trafo, keep)),
               LF_BUS_CSV: (bus, campus_hours.trimmed(bus, keep, bus["bus"].astype(str) == pcc_bus))}
