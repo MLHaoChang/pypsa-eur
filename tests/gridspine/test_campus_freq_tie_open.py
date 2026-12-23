@@ -99,7 +99,9 @@ def test_an_open_tie_hour_is_not_judged_and_a_closed_one_is(tmp_path):
         [2030, h]
         for h in sorted({int(h) for h, ok in zip(ev["hour"], ev["ok"]) if F.failed(ok)})
     ]
-    assert summary["hours_judged"] == summary["hours_total"] == 3  # not run is a stated result
+    assert (
+        summary["hours_judged"] == summary["hours_total"] == 3
+    )  # not run is a stated result
 
 
 def test_e2_e3_e5_are_judged_the_same_whatever_the_tie_when_the_genset_runs(tmp_path):

@@ -71,23 +71,43 @@ def test_the_listings_say_how_many_failing_hours_have_no_case(island_run):
     before = path.read_text()
     summary = json.loads(before)
     selected = summary["island_hours"]
-    empty = {"failing_hours": [], "bridge_failing_hours": [], "planned_infeasible_hours": []}
+    empty = {
+        "failing_hours": [],
+        "bridge_failing_hours": [],
+        "planned_infeasible_hours": [],
+    }
     try:
         path.write_text(json.dumps({**summary, **empty, "failing_hours": selected}))
         assert ce.psse_bundles(project)["hours_note"] is None
         # one hour in two lists counts once; a selected hour has its case
-        path.write_text(json.dumps({**summary, **empty, "failing_hours": [*selected, [2099, 1], [2099, 2]],
-                                    "bridge_failing_hours": [[2099, 1]]}))
+        path.write_text(
+            json.dumps(
+                {
+                    **summary,
+                    **empty,
+                    "failing_hours": [*selected, [2099, 1], [2099, 2]],
+                    "bridge_failing_hours": [[2099, 1]],
+                }
+            )
+        )
         for listing in (ce.psse_bundles(project), ce.powerfactory_bundles(project)):
-            assert listing["hours_note"] == ("2 hours that fail the frequency check have no case here. "
-                                             "Only the critical hours do.")
+            assert listing["hours_note"] == (
+                "2 hours that fail the frequency check have no case here. "
+                "Only the critical hours do."
+            )
         path.write_text(json.dumps({**summary, **empty, "failing_hours": [[2099, 1]]}))
-        assert ce.psse_bundles(project)["hours_note"].startswith("1 hour that fails the frequency check has no")
+        assert ce.psse_bundles(project)["hours_note"].startswith(
+            "1 hour that fails the frequency check has no"
+        )
         from services import campus_island_report as cir
 
-        table = next(t for t in cir._static_tables(run, []) if t["id"] == "static_summary")
-        assert table["note"] == ("1 hour that fails the frequency check has no load flow, fault levels or relay "
-                                 "check. Only the critical hours do.")
+        table = next(
+            t for t in cir._static_tables(run, []) if t["id"] == "static_summary"
+        )
+        assert table["note"] == (
+            "1 hour that fails the frequency check has no load flow, fault levels or relay "
+            "check. Only the critical hours do."
+        )
     finally:
         path.write_text(before)
 

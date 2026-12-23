@@ -531,10 +531,16 @@ def test_the_island_load_flow_says_that_it_judged_the_chosen_hours_only(tmp_path
 
     run = empty_battery_run(tmp_path / "run", None)
     hours = pd.read_csv(run / cs.PCC_CSV)
-    assert cs.island_static_campus(run)["hours_note"] == "Judged at the chosen hours only, 2 of 3."
+    assert (
+        cs.island_static_campus(run)["hours_note"]
+        == "Judged at the chosen hours only, 2 of 3."
+    )
     more = [hours.iloc[[0]].assign(hour=h) for h in (3, 4)]
     pd.concat([hours, *more]).to_csv(run / cs.PCC_CSV, index=False)
-    assert cs.island_static_campus(run)["hours_note"] == "Judged at the chosen hours only, 2 of 5."
+    assert (
+        cs.island_static_campus(run)["hours_note"]
+        == "Judged at the chosen hours only, 2 of 5."
+    )
 
 
 def _dies(context, at):

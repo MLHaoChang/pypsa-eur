@@ -1,5 +1,7 @@
-"""The recommended settings hold at every hour, not only in the search's cases
-(E3-09). Oracle: the events of the hours run by hand with the settings found."""
+"""
+The recommended settings hold at every hour, not only in the search's cases
+(E3-09). Oracle: the events of the hours run by hand with the settings found.
+"""
 
 import dataclasses
 
@@ -117,7 +119,9 @@ def test_the_check_reads_the_settings_the_search_chose(run):
     hourly, _ = D.campus_tables(run)
     iu = D._island_tables(run)[0]
     limits, req = F._limits(campus)
-    limits = T.shrunk(limits, 0.95, 50.0)  # so tight that every event exceeds one, by how much shows the settings
+    limits = T.shrunk(
+        limits, 0.95, 50.0
+    )  # so tight that every event exceeds one, by how much shows the settings
     eq, window = F.equipment(campus, 50.0), req["values"]["rocof_window_ms"]
     tie_open = {(2030, h) for h in range(4)}
     c = D._settings_context(
@@ -141,8 +145,13 @@ def test_an_event_whose_island_does_not_form_is_no_fault_of_the_settings(monkeyp
     assert D._settings_hold(c, (None, None)) == (True, 0.0)
 
 
-def test_settings_that_cannot_work_for_the_worst_events_are_not_checked_further(run, monkeypatch):
+def test_settings_that_cannot_work_for_the_worst_events_are_not_checked_further(
+    run, monkeypatch
+):
     only_the_first_cases(monkeypatch)
-    searches(monkeypatch, lambda rec: dataclasses.replace(rec, achievable=False, status="not_achievable"))
+    searches(
+        monkeypatch,
+        lambda rec: dataclasses.replace(rec, achievable=False, status="not_achievable"),
+    )
     out = D.gfm_settings_campus(run, max_sims=300)
     assert out["status"] == "not_achievable" and out["events_checked"] == 0

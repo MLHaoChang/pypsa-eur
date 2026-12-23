@@ -250,9 +250,7 @@ def _stopped_early(events, blocks) -> dict:
     }
 
 
-def _not_covered(
-    scenarios, hours, events, planned, losses
-) -> list[str]:
+def _not_covered(scenarios, hours, events, planned, losses) -> list[str]:
     """What the run should have checked at ``hours``, all of the plan, and has no row for."""
     from services.adequacy.grid_readiness import SCENARIO_WORDS
 
@@ -351,13 +349,15 @@ def judge(run, proposed=(), new=()) -> Judgement:
     try:
         summary = json.loads((run / cs.FREQ_SUMMARY_JSON).read_text())
         scenarios = set(summary["scenarios"])
-        if not scenarios or not scenarios <= set(SCENARIOS):    # an imported project can hold any value
+        if not scenarios or not scenarios <= set(
+            SCENARIOS
+        ):  # an imported project can hold any value
             raise ValueError(scenarios)
         judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
         whole = judged_every_hour(summary)
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         gaps.append("the summary of the frequency check is missing or cannot be read")
-        scenarios, judged, total, whole = set(SCENARIOS), 0, 0, True   # the gap says it
+        scenarios, judged, total, whole = set(SCENARIOS), 0, 0, True  # the gap says it
     seamless = "seamless" in scenarios
 
     def table(name, title, columns, expected=True):

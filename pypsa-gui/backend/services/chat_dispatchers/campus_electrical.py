@@ -151,10 +151,19 @@ def campus_island_cuts(project_id: str) -> dict:
     with _acting() as (db, user):
         project = _gridspine_project(db, user, project_id)
         cuts = _cic.get_cuts(project)
-        trials = [{**t, "added": t["added"][:CUTS_SHOWN], "added_total": len(t["added"])} for t in cuts["trials"]]
-        return {**cuts, "proposed_total": len(cuts["proposed"]), "proposed": cuts["proposed"][:CUTS_SHOWN],
-                "applied_total": len(cuts["applied"]), "applied": cuts["applied"][:CUTS_SHOWN],
-                "trials": trials, "job": _cic.apply_status(project)}
+        trials = [
+            {**t, "added": t["added"][:CUTS_SHOWN], "added_total": len(t["added"])}
+            for t in cuts["trials"]
+        ]
+        return {
+            **cuts,
+            "proposed_total": len(cuts["proposed"]),
+            "proposed": cuts["proposed"][:CUTS_SHOWN],
+            "applied_total": len(cuts["applied"]),
+            "applied": cuts["applied"][:CUTS_SHOWN],
+            "trials": trials,
+            "job": _cic.apply_status(project),
+        }
 
 
 def campus_apply_island_cuts(project_id: str) -> dict:
