@@ -220,7 +220,9 @@ def test_a_unit_without_a_price_is_never_free():
     sets = M.unpriced(MISS, MISS, *[HIT] * 4)
     a = answer(M.result(sets, candidates=M.FREE))
     assert a["headline"] == "The upgrades reach the goal, but their price is not known"
-    assert "€ 0" not in json.dumps(a, ensure_ascii=False)
+    for x in a["tables"]["costs"]:
+        assert "€ 0" not in x["after"]
+    assert "€ 0" not in json.dumps({**a, "tables": a["tables"]["adds"]}, ensure_ascii=False)  # fmt: skip
     assert any("no price yet, so it is not shown" in x for x in texts(a["missing"]))
 
 

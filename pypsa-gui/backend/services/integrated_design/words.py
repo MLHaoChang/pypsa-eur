@@ -229,11 +229,11 @@ def _money(amount: float, currency: str) -> str:
 
 
 class _Of:
-    """How the figures of one target (or of an index that answers it) are named and printed."""
+    """How the figures of one target or of an index without a goal, are named and printed."""
 
-    def __init__(self, t: C.Target, r: C.Result):
+    def __init__(self, t: C.Target | C.Index, r: C.Result):
         self.target = t
-        self.at_most = t.rule == C.AT_MOST
+        self.at_most = C.INDICES[t.index].rule == C.AT_MOST
         share = t.share_of is not None
         self.scale = 100.0 if share else 1.0
         self.digits = _DIGITS.get(t.index, 1)
@@ -264,6 +264,8 @@ class _Of:
         else:
             self.unit = _clean(t.unit, 20)
             self.long = _UNITS.get(t.unit, self.unit)
+        if isinstance(t, C.Index):
+            return
         self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale)}"
         #: The target inside the sentence of the goal.
         self.sentence = (
@@ -274,7 +276,9 @@ class _Of:
 
     def show(self, value: float) -> str:
         """Never 0 for what is only small, and never the limit for what is beside it."""
-        x, limit = value * self.scale, self.target.limit * self.scale
+        # Without a goal no limit is near.
+        limit = getattr(self.target, "limit", math.inf) * self.scale
+        x = value * self.scale
         least = 10.0**-self.digits
         if self.at_most and 0 < x < least and x < limit:
             return f"< {_number(least, self.digits)}"
@@ -1097,6 +1101,9 @@ def _assumed(t: _Told) -> dict:
 
 
 def _answer(r: C.Result) -> dict:
+    # Here and not above: the tables are made with the names and the notation of this module.
+    from services.integrated_design import tables
+
     t = _Told(r)
     validated = r.verdict.state == C.VALIDATED
     return {
@@ -1113,6 +1120,7 @@ def _answer(r: C.Result) -> dict:
         "not_covered": _rows(C.NOT_MODELLED[k] for k in r.not_modelled),
         "added": _rows(_added(t)),
         "assumed": _assumed(t),
+        "tables": tables.tables(t),
     }
 
 
