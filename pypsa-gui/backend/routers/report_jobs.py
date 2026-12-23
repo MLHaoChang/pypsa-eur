@@ -329,7 +329,8 @@ _NO_LLM_KINDS = ("missing_api_key", "sdk_not_installed")
 
 
 def _plain_report_if_no_llm(project: AuthorizedProject, profile: Any,
-                            body: GenerateReportBody, option_ranking: Any = None) -> dict | None:
+                            body: GenerateReportBody, option_ranking: Any = None,
+                            unusable: str | None = None) -> dict | None:
     """TE2E-16-PLAIN-1: with no usable LLM profile (`missing_api_key` or
     `sdk_not_installed` only), Generate report stores the plain evidence-only
     report built from the stored results (no key needed) and answers
@@ -339,20 +340,25 @@ def _plain_report_if_no_llm(project: AuthorizedProject, profile: Any,
     body with an LLM-only input — a template, an instruction, summaries, a
     section subset or a language other than English — which a plain report
     cannot honour, so those keep the 400 naming the missing key. `title`
-    carries over."""
+    carries over.
+
+    `unusable` is the reason the chosen profile cannot be read; there is no
+    `profile` then, and the answer carries the reason as `model_problem`."""
     if assistant_strict_active():
         return None
     if (body.template_file_id is not None or (body.instruction or "").strip()
             or body.summaries or body.sections
             or (body.language or "en").strip().lower() != "en"):
         return None
-    _provider, err = _provider_for_profile(profile)
-    if err not in _NO_LLM_KINDS:
-        return None
+    if unusable is None:
+        _provider, err = _provider_for_profile(profile)
+        if err not in _NO_LLM_KINDS:
+            return None
     evidence, figure_pngs = _evidence_for(project)
     stored = store_evidence_only_report(project, evidence, figure_pngs, body.title,
                                         option_ranking=option_ranking)
-    return {"status": "done", "report_id": stored["report_id"], "mode": "plain"}
+    out = {"status": "done", "report_id": stored["report_id"], "mode": "plain"}
+    return out if unusable is None else {**out, "model_problem": unusable}
 
 
 # ── routes ──────────────────────────────────────────────────────────────────
@@ -402,7 +408,15 @@ def generate_report(body: GenerateReportBody,
         language = language or outline.language
     with open_project_view(project):
         option_ranking = _option_ranking(project, db, body)
-    profile = _resolve_profile()
+    try:
+        profile = _resolve_profile()
+    except HTTPException as exc:
+        # Only a report that needs the model stops here.
+        plain = _plain_report_if_no_llm(
+            project, None, body, option_ranking, unusable=exc.__cause__.reason)
+        if plain is None:
+            raise
+        return plain
     plain = _plain_report_if_no_llm(project, profile, body, option_ranking)
     if plain is not None:
         return plain
