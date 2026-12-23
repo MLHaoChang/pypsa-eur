@@ -26,7 +26,8 @@ Blocked by: 01, 02 (G4), sourced failure data
 10. **A larger grid connection** (issue 38), for any site whose connection is smaller than its load. Two inputs, both empty by default: the user's own connection cost, and the largest size the grid operator allows. **Offered only when both are typed;** no price or size is assumed. Up to that size the search may choose it. The result says that the operator has to confirm it.
 11. **A second transformer at the grid connection** (issue 38; coordinator, 23 December) is a candidate like any other: tried with and without the other measures, for every site whose grid connection joins two voltages, read from the network, never from a template's name.
     - The standing transformer stays, one is added: own breaker on each side, own board section where the board has two, sized to carry the whole connection.
-    - Price from the library: the smallest unit that carries it at the site's power factor, plus one bay each side. **A part without a price is named and the sum shown as "at least EUR ...";** then the design is not called the cheapest (as in issue 37). While the operator's own charge and a second line are empty, the result names them too, but they do not block the ranking.
+    - Price from the library: the smallest unit that carries it at the site's power factor, plus one bay each side. **A part without a price is named and the sum shown as "at least EUR ...";** then the design is not called the cheapest (as in issue 37). While the operator's own charge and a second line are empty, the result names them too, but they do not block the ranking. Both can be typed and then count in full.
+    - **While one is empty, the answer says how far it may go:** "stays cheapest up to EUR x of further connection cost" (coordinator, 23 December). x is the distance, in the cost the ranking uses and shown as a purchase price, to the cheapest design that reaches the goal **without** the added transformer; another design with one carries the same unknown cost and is skipped. If there is no such design: "no other design reaches the goal". Data centre, by hand: 4 + 2 with two transformers against 4 + 3 with one, 5.81 + 0.07 - 1.96 = about EUR 3.9 million before upkeep.
     - Both out together: a share with a source or an input, named when not counted. The common line: named, or counted per km.
     - A connection at one voltage has no transformer to double; there a second circuit is the measure. Its bad end is the breaker's alone (issue 30, point 10).
 12. **A spare transformer on site** is offered only when the user has typed the time to swap it.
@@ -36,7 +37,7 @@ Blocked by: 01, 02 (G4), sourced failure data
 - Every offered unit has a source for each figure that is set.
 - The 2030 candidate costs what the 2030 file says.
 - A changed cost reaches the ranking.
-- Second transformer at the grid connection: offered on a made-up network with two voltages, not offered at one voltage; the standing one is still there afterwards; a missing bay price gives "at least" and never the cheapest. Spare: not offered while the time to swap is empty.
+- Second transformer at the grid connection: offered on a made-up network with two voltages, not offered at one voltage; the standing one is still there afterwards; a missing bay price gives "at least" and never the cheapest. Spare: not offered while the time to swap is empty. The limit x: typed as the cost, it makes the two designs equal, and one euro more changes the cheapest; a mutant that compares with the next design of any kind fails where that one has the added transformer too.
 - Connection cost or allowed size empty: no larger connection is offered. Both typed: never chosen above the allowed size.
 
 ## Templates (ALL-TEMPLATES-1)
