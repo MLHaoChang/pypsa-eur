@@ -51,12 +51,12 @@ export type AssetIconName =
   | 'electrolyzer' | 'fuel_cell' | 'power_to_heat' | 'chp'
   | 'battery' | 'psh' | 'caes' | 'flywheel' | 'hydrogen' | 'thermal_storage'
   | 'load_elec' | 'load_h2' | 'load_heat'
-  | 'sun' | 'box' | 'factory' | 'waypoints'
+  | 'sun' | 'box' | 'factory' | 'server' | 'waypoints'
 
 export const ASSET_ICON_NAMES: readonly AssetIconName[] = [
   'bus', 'line', 'transformer', 'thermal', 'renewable', 'electrolyzer', 'fuel_cell', 'power_to_heat', 'chp',
   'battery', 'psh', 'caes', 'flywheel', 'hydrogen', 'thermal_storage', 'load_elec', 'load_h2', 'load_heat',
-  'sun', 'box', 'factory', 'waypoints',
+  'sun', 'box', 'factory', 'server', 'waypoints',
 ]
 
 /** The pure half of an asset type: identity, naming, colour, icon, and which components it matches. */
@@ -134,7 +134,7 @@ const RAW_TYPES: Omit<AssetTypeSpec, 'color' | 'colourToken'>[] = [
 
   // ── Demand ────────────────────────────────────────────────────────────────
   { id: 'offtake', label: 'Offtake (H₂ / heat)', icon: 'factory', match: [{ cls: 'Load', carrier: OFFTAKE_RE }] },
-  { id: 'dataHall', label: 'Data hall', icon: 'load_elec', match: [{ cls: 'Link', carrier: /data.?cent/i, port: 'bus0' }, { cls: 'Load', carrier: /data.?cent/i }, { cls: 'Load', carrier: ELECTRICAL_RE, name: DATA_HALL_NAME_RE }] },
+  { id: 'dataHall', label: 'Data hall', icon: 'server', match: [{ cls: 'Link', carrier: /data.?cent/i, port: 'bus0' }, { cls: 'Load', carrier: /data.?cent/i }, { cls: 'Load', carrier: ELECTRICAL_RE, name: DATA_HALL_NAME_RE }] },
   // The Load fallback: any other electrical load.
   { id: 'load', label: 'Electrical load', icon: 'load_elec', match: [{ cls: 'Load', genericUnless: ELECTRICAL_RE }] },
 

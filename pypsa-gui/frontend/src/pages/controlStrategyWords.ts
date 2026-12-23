@@ -157,6 +157,7 @@ export function cutOffWords(cutOff: ControlStrategyState['cut_off']): string | n
  *  (services/control_strategy.py; a parity test holds the two together). */
 export const NO_STRENGTH_WORDS: Record<NonNullable<ControlStrategyState['cause']>, string> = {
   no_connection: 'Does not apply: this project has no connection to the grid, so there is no grid strength to base this control on.',
+  unmarked_connection: 'Not yet available: no bus is marked as the point of connection to the grid. Mark it, then run the campus study.',
   open_connection: 'Does not apply: the connection to the grid is normally open, so there is no grid strength to base this control on.',
   no_converter: 'Nothing to propose: the campus file has no converter.',
   failed: 'Not available: the grid-strength study failed in the last campus run. The reason is in the grid readiness list.',

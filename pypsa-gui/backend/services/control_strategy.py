@@ -102,12 +102,14 @@ LINE_START = (
 )
 
 #: Why a finished run has no strength table (state ``not_evaluated``): per ``cause``, one sentence.
-#: ``no_connection`` and ``open_connection`` also stand on ``not_run``, where a run would not help.
+#: ``no_connection``, ``unmarked_connection`` and ``open_connection`` also stand on ``not_run``, where a run would not help.
 #: The study's own failure text is an exception's, so it is not repeated here: the grid readiness
 #: rows carry it. The page has the same sentences (``controlStrategyWords.ts``, parity-tested).
 NO_STRENGTH = {
     "no_connection": "Does not apply: this project has no connection to the grid, so there is no "
     "grid strength to base this control on.",
+    "unmarked_connection": "Not yet available: no bus is marked as the point of connection to the grid. "
+    "Mark it, then run the campus study.",
     "open_connection": "Does not apply: the connection to the grid is normally open, so there is "
     "no grid strength to base this control on.",
     "no_converter": "Nothing to propose: the campus file has no converter.",
@@ -161,18 +163,21 @@ def _no_strength(project, run) -> str:
 
 
 def _without_grid(project) -> str | None:
-    """Why no campus run can give a grid strength, before one ran: ``no_connection`` (no bus is marked as
-    the connection point) or ``open_connection`` (every link there is held open); None otherwise, and
+    """Why no campus run can give a grid strength, before one ran: ``no_connection`` (no grid import
+    and no bus marked as the connection point), ``unmarked_connection`` (an import, but no marked bus) or ``open_connection`` (every link there is held open); None otherwise, and
     when the project's network cannot be read."""
     import pypsa
     from gridspine.producers.campus import _marked, _open_tie_rating
+    from models.energy_hub import ImportOverlaySpec
+    from services.adequacy.archetypes import select_import_links
 
     try:
         n = pypsa.Network(str(ce._network(project)))
         marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
         poc = [b for b, v in zip(n.buses.index, marked) if _marked(v)]
         if not poc:
-            return "no_connection"
+            imports = select_import_links(n, ImportOverlaySpec())
+            return "unmarked_connection" if imports else "no_connection"
         return (
             "open_connection" if len(poc) == 1 and _open_tie_rating(n, poc[0]) else None
         )

@@ -93,6 +93,8 @@ describe('controlStrategyStateWords', () => {
     for (const cause of ['no_connection', 'open_connection'] as const) {
       expect(controlStrategyStateWords({ state: 'not_run', cause, missing: [] })).toMatch(/^Does not apply: .+ no grid strength/)
     }
+    expect(controlStrategyStateWords({ state: 'not_run', cause: 'unmarked_connection', missing: [] }))
+      .toBe('Not yet available: no bus is marked as the point of connection to the grid. Mark it, then run the campus study.')
   })
   it('the page and the server say the same sentence per cause', async () => {
     const { readFileSync } = await import('node:fs')

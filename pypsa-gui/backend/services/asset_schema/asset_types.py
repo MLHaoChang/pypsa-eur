@@ -294,7 +294,7 @@ ASSET_TYPES: tuple[AssetTypeSpec, ...] = (
         "Data hall",
         "Data halls",
         "demand",
-        "load_elec",
+        "server",
         (
             Match("Link", carrier=r"data.?cent", port="bus0"),
             Match("Load", carrier=r"data.?cent"),

@@ -54,6 +54,11 @@ export default function SnapshotPicker() {
     // A solve run through the queue or API never touches this page: poll only while the toggle is disabled.
     refetchInterval: (q) => (hasSolvedDispatch(q.state.data) ? false : STATUS_POLL_MS),
   })
+  // `study` is set only while the results shown are the Guided study's (the canvas reads the same query).
+  const { data: vintage } = useQuery({
+    queryKey: nk(currentProject, 'vintage_results'), queryFn: () => networkApi.listVintageResults(),
+    enabled: hasSolvedDispatch(status),
+  })
   // AC PF status — when available, decorate the timestamp with a ✓ / ✗
   // glyph reflecting the current snapshot's convergence so users see
   // mismatches in the playback bar without leaving the canvas.
@@ -201,7 +206,8 @@ export default function SnapshotPicker() {
       <button
         type="button"
         onClick={() => setResultsOverlay(!resultsOverlayEnabled)}
-        title={resultsOverlayEnabled ? 'Hide results overlay' : 'Show results overlay'}
+        title={(resultsOverlayEnabled ? 'Hide results overlay' : 'Show results overlay')
+          + (vintage?.study ? '. From the last Guided study. The sizes are the ones it chose.' : '')}
         disabled={!hasResults}
         className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors disabled:opacity-40 ${
           resultsOverlayEnabled ? 'bg-accent text-on-accent' : 'text-muted hover:text-text hover:bg-panel'
