@@ -198,6 +198,34 @@ def test_a_start_with_nothing_to_spare_says_so():
     )
 
 
+def test_the_energy_of_the_load_steps_is_what_the_battery_gives_until_each_has_settled():
+    """Two equal blocks on a genset and a battery with room for both: twice the battery's part of one."""
+    units = [dataclasses.replace(u, p0=0.0, join_s=0.0) for u in (cold(), battery())]
+    run = (0.1, 0.05, 500.0, 60.0, 5e-3, F.F0, True)
+    _, times, _, complete, given = F._e4_pickup(units, [2.5, 2.5], *run)
+    one = F.simulate(units, F.step(2.5), t_end=20.0, dt=5e-3)
+    until = one.t <= times[1] + 1e-9
+    mws = float(((one.dp["B"][until][1:] + one.dp["B"][until][:-1]) / 2.0 * 5e-3).sum())
+    assert complete and mws > 0.1
+    assert given * 3600.0 == pytest.approx(2.0 * mws, rel=1e-6)
+
+
+def test_only_charged_grid_forming_batteries_of_the_ride_through_take_part():
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    names = ["IN", "OUT", "EMPTY", "FOLLOWS"]
+    units = [dataclasses.replace(battery(), name=n) for n in names]
+    units[3] = dataclasses.replace(units[3], model="none")
+    site = SimpleNamespace(units=pd.DataFrame({"e_mwh": 10.0}, index=names))
+    rows = pd.DataFrame({"unit_id": names, "soc_start_mwh": [5.0, 5.0, 0.0, 5.0]})
+    named = {"ride_through_storage": ["IN", "EMPTY", "FOLLOWS"]}
+    assert [u.name for u in F._ride_through(site, named, units, rows)] == ["IN"]
+    assert F._ride_through(site, named, units, None) == []
+    assert F._ride_through(site, {"ride_through_storage": None}, units, rows) == []
+
+
 def test_a_battery_takes_no_part_where_the_gensets_are_enough():
     assert start(5.0, [battery()], shortfall_mwh=0.0, ride_through_mwh=5.0).blocks[
         0
