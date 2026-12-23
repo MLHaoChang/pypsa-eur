@@ -121,6 +121,35 @@ class Unsolved(NamedTuple):
         return (self.cases, self.cases) if reads == "any" else (self.as_is, self.after)
 
 
+class OwnExchange(NamedTuple):
+    """The reactive exchange a site has with the equipment it owns (``own_exchange``)."""
+    status: str             # pass, fail or unknown
+    q_mvar: float           # at the worst solved hour, + when the grid supplies the site
+    period: int | None
+    hour: int | None
+    inverters_mvar: float   # what the inverters supply in that hour, + capacitive
+    unsolved: tuple         # (period, hour) without a corrected load flow
+
+
+def own_exchange(reactive, limit_mvar: float) -> OwnExchange:
+    """The PCC exchange with the site's own inverters and installed compensation in use, read from the hourly
+    table of ``campus_reactive.reactive_need``. ``q0_mvar`` leaves both out and ``q_final_mvar`` counts the
+    compensation still to be bought, so neither is it: what is still needed (``q_comp_mvar``, + capacitive) is
+    taken off again, with its sign. That is exact when nothing is needed and about right otherwise, because the
+    losses move a little with the flow; the status does not depend on it. ``pass``: nothing is needed in any
+    hour, and every hour is solved. ``fail``: something is, whatever the unsolved hours hold."""
+    solved = reactive["converged"].astype(bool)
+    ok = reactive[solved]
+    missing = tuple((int(r.period), int(r.hour)) for r in reactive[~solved].itertuples(index=False))
+    if ok.empty:
+        return OwnExchange("unknown", math.nan, None, None, math.nan, missing)
+    q = ok["q_final_mvar"].astype(float) + ok["q_comp_mvar"].astype(float)
+    i = q.abs().idxmax()
+    short = q.abs().max() > limit_mvar + Q_TOL
+    return OwnExchange("fail" if short else "unknown" if missing else "pass", float(q[i]), int(ok.at[i, "period"]),
+                       int(ok.at[i, "hour"]), float(ok.at[i, "q_inverters_mvar"]), missing)
+
+
 def unsolved_cases(reactive, pcc) -> Unsolved:
     """What has no solution in the study's own tables. An hour whose first
     solve gave Q but whose correction failed has a known exchange as is."""
