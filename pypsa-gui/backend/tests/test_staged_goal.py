@@ -506,6 +506,19 @@ def test_the_start_check_takes_the_harder_of_two_unequal_stages():
     assert (weight / years, years) == (pytest.approx(week), pytest.approx(5.0))
 
 
+def test_the_start_check_leaves_out_hours_that_stand_for_none():
+    """An hour of weight 0 is not simulated; counted, it would read as a study that resolves anything."""
+    from services.adequacy.eh_study import resolution_weight
+
+    n = _staged(_hub_with_one_critical_feeder())
+    before = resolution_weight(n)
+    first = np.flatnonzero(n.snapshots.get_level_values(0) == 2030)[0]
+    for column in n.snapshot_weightings:
+        n.snapshot_weightings.loc[n.snapshots[first], column] = 0.0
+    weight, _years = resolution_weight(n)
+    assert weight == pytest.approx(before[0]) and weight > 0
+
+
 def test_met_and_confident_are_said_of_every_stage():
     """The average is 2.92 h/yr with 2030 at 0: both would read as reached on it, or on one stage."""
     p = _late_failure(goal=3.0).payload
