@@ -489,7 +489,7 @@ SETTINGS: tuple[Setting, ...] = (
         _s(
             "co2_price_pays_removal",
             "Pay for removed CO₂ at this price",
-            "A plant that removes CO₂ earns the CO₂ price for each tonne. Off: it earns nothing for it. Without a CO₂ price it has no effect. A period with its own price pays that price.",
+            "A plant that removes CO₂ earns the CO₂ price for each tonne. Off: it earns nothing for it.",
             kind="bool",
             depth="advanced",
             aliases=("negative emissions", "carbon removal", "BECCS", "CDR"),
