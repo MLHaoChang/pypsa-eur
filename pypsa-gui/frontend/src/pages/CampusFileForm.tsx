@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useId, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { CAMPUS_SOURCE_WORDS, ONLY_THE_APP, WRITTEN_BY_DRAFT } from './islandWords'
-import type { SiteLoadDemand, SiteValues } from '../api/campusElectrical'
+import type { SiteLoadDemand, SiteMissing, SiteValues } from '../api/campusElectrical'
 import { samePf, defaultLoadPf, kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
@@ -86,22 +86,25 @@ const UNITS: [string, string][] = [
   ['_ohm_per_km', 'Ω/km'], ['_nf_per_km', 'nF/km'], ['_mwh', 'MWh'], ['_mw', 'MW'], ['_mva', 'MVA'], ['_km', 'km'], ['_ka', 'kA'],
 ]
 
-/** What the project and its solve give now for the element at the path of a value, by field; null: a draft made now
- *  would leave the element out. */
-const SiteItem = createContext<SiteValues[string][string] | null | undefined>(undefined)
+/** What the project and its solve give now for the element at the path of a value, by field. */
+const SiteItem = createContext<SiteValues[string][string] | undefined>(undefined)
+const SiteGone = createContext<SiteMissing[string] | undefined>(undefined)
+const SiteMissingNow = createContext<SiteMissing>({})
 const SiteValuesNow = createContext<SiteValues>({})
 
 /** A value the draft took over that the project or its last solve now gives otherwise. */
 function BehindNote({ path, value }: { path: Path; value: { value: unknown; source: unknown } }) {
   const field = String(path[path.length - 1])
-  const item = useContext(SiteItem)
-  const now = item?.[field]
+  const now = useContext(SiteItem)?.[field]
+  const gone = useContext(SiteGone)
   const inFile = Number(value.value)
   if (!(String(value.source) in ONLY_THE_APP)) return null
-  if (item === null && value.source === 'result' && field === 'p_mw' && inFile > 0) {
+  if (gone && field === 'p_mw' && inFile > 0) {
     return (
       <p data-testid={`campus-behind-${keyOf(path)}`} className="text-warn max-w-[340px]">
-        The last solve no longer builds this. The study still uses {Number(inFile.toPrecision(4))} MW from this file. To follow the solve, draft the file again.
+        {gone === 'unbuilt' ? 'The last solve no longer builds this.' : 'This is no longer in the project.'} The study still
+        uses {Number(inFile.toPrecision(4))} MW from this file. {gone === 'unbuilt' ? 'To follow the solve' : 'To take it out'}, choose
+        “Draft again”. This replaces your edits.
       </p>
     )
   }
@@ -214,6 +217,7 @@ const isLoadUnit = (path: Path, value: Record<string, unknown>) =>
 
 function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { name: string; label?: string; path: Path; value: unknown }) {
   const site = useContext(SiteValuesNow)
+  const missing = useContext(SiteMissingNow)
   const label = given ?? campusLabel(name)
   if (isTagged(value)) return <Tagged label={label} path={path} value={value} onSet={onSet} />
   if (Array.isArray(value)) {
@@ -235,9 +239,10 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
     const load = isLoadUnit(path, value)
     // a share of an element is the layout's: the project gives the whole, so there is nothing to compare
     const item = path[0] === 'campus' && value.pypsa_share === undefined && typeof value.pypsa_name === 'string'
-      ? site[String(path[1])]?.[value.pypsa_name] ?? (path[1] === 'units' && site.units ? null : undefined) : undefined
+      ? site[String(path[1])]?.[value.pypsa_name] : undefined
+    const gone = path[0] === 'campus' && path[1] === 'units' && path.length === 3 ? missing[String(value.pypsa_name)] : undefined
     return (
-      <SiteItem.Provider value={item}>
+      <SiteItem.Provider value={item}><SiteGone.Provider value={gone}>
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>
         <legend className="text-[11.5px] font-semibold px-1">{label}</legend>
         <div className="flex flex-wrap gap-3">
@@ -247,7 +252,7 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
           {load && <LoadKindField path={path} unit={value} onSet={onSet} />}
         </div>
       </fieldset>
-      </SiteItem.Provider>
+      </SiteGone.Provider></SiteItem.Provider>
     )
   }
   return <Scalar label={label} path={path} value={value} onSet={onSet} />
@@ -256,21 +261,22 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
 const NO_KINDS: Record<string, string> = {}
 const NO_DEMANDS: Record<string, SiteLoadDemand> = {}
 const NO_VALUES: SiteValues = {}
+const NONE_MISSING: SiteMissing = {}
 
-/** The form for a parsed Campus file (`{campus: {...}}`). `siteLoadKinds`, `siteLoadDemands` and
- *  `siteValues` are the state's `site_load_kinds`, `site_load_demands` and `site_values`. */
-export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, siteLoadDemands = NO_DEMANDS, siteValues = NO_VALUES, onSet, onRemove }: FormEdits & {
-  tree: Tree; siteLoadKinds?: Record<string, string>; siteLoadDemands?: Record<string, SiteLoadDemand>; siteValues?: SiteValues
+/** The form for a parsed Campus file (`{campus: {...}}`). `siteLoadKinds`, `siteLoadDemands`,
+ *  `siteValues` and `siteMissing` are the state's `site_…` fields. */
+export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, siteLoadDemands = NO_DEMANDS, siteValues = NO_VALUES, siteMissing = NONE_MISSING, onSet, onRemove }: FormEdits & {
+  tree: Tree; siteLoadKinds?: Record<string, string>; siteLoadDemands?: Record<string, SiteLoadDemand>; siteValues?: SiteValues; siteMissing?: SiteMissing
 }) {
   const campus = isObj(tree) ? tree.campus : undefined
   if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
-    <SiteLoadKinds.Provider value={siteLoadKinds}><SiteLoadDemands.Provider value={siteLoadDemands}><SiteValuesNow.Provider value={siteValues}>
+    <SiteLoadKinds.Provider value={siteLoadKinds}><SiteLoadDemands.Provider value={siteLoadDemands}><SiteValuesNow.Provider value={siteValues}><SiteMissingNow.Provider value={siteMissing}>
       <div className="flex flex-col gap-3" data-testid="campus-file-form">
         {Object.entries(campus).map(([k, v]) => (
           <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
         ))}
       </div>
-    </SiteValuesNow.Provider></SiteLoadDemands.Provider></SiteLoadKinds.Provider>
+    </SiteMissingNow.Provider></SiteValuesNow.Provider></SiteLoadDemands.Provider></SiteLoadKinds.Provider>
   )
 }

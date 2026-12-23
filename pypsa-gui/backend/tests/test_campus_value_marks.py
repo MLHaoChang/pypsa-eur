@@ -116,11 +116,64 @@ def test_a_stated_power_factor_is_left_to_its_own_note(hub):  # noqa: F811
     assert all("pf" not in fields for fields in state["site_values"]["units"].values())
 
 
+def test_the_state_tells_a_deleted_unit_from_one_the_solve_no_longer_builds(
+    hub, monkeypatch
+):  # noqa: F811
+    units = yaml.safe_load(ce.draft(hub)["campus_yaml"])["campus"]["units"].values()
+    pv = next(u["pypsa_name"] for u in units if u["kind"] == "pv")
+    assert ce.get_state(hub)["site_missing"] == {}
+
+    def unbuilt(n):
+        n.generators.loc[pv, ["p_nom_extendable", "p_nom_opt"]] = [True, 0.0]
+
+    def unsolve(n):
+        for frame, series in (
+            (n.generators_t, ("p",)),
+            (n.storage_units_t, ("p",)),
+            (n.links_t, ("p0", "p1")),
+            (n.loads_t, ("p",)),
+        ):
+            for name in series:
+                frame[name] = frame[name].iloc[:, :0]
+
+    _edit_network(hub, unbuilt)
+    assert ce.get_state(hub)["site_missing"] == {pv: "unbuilt"}
+    # edited since the solve: the 0 MW may be a unit nobody has solved yet
+    from services import workflow_tools
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setitem(
+        PyPSAService._contexts, project_registry.registry_key(hub), "the context"
+    )
+    for changed, want in (
+        (True, {}),
+        (False, {pv: "unbuilt"}),
+        (None, {pv: "unbuilt"}),
+    ):
+        monkeypatch.setattr(
+            workflow_tools,
+            "solve_freshness",
+            lambda ctx, c=changed: (
+                ctx == "the context" and {"inputs_changed_since_solve": c}
+            ),
+        )
+        assert ce.get_state(hub)["site_missing"] == want
+    monkeypatch.undo()
+    _edit_network(hub, unsolve)
+    assert ce.get_state(hub)["site_missing"] == {}
+    _edit_network(
+        hub, lambda n: n.remove("Generator", pv)
+    )  # gone is gone, solved or not
+    assert ce.get_state(hub)["site_missing"] == {pv: "removed"}
+
+
 def test_values_that_cannot_be_read_never_fail_the_state(hub, monkeypatch):  # noqa: F811
     ce.draft(hub)
     ce._read_site_values.cache_clear()
     monkeypatch.setattr(ce.cs, "draft_from_project", lambda *a, **k: 1 / 0)
-    assert ce.get_state(hub)["site_values"] == {}
+    monkeypatch.setattr(ce, "_read_site_names", lambda *a: 1 / 0)
+    state = ce.get_state(hub)
+    assert state["site_values"] == {} and state["site_missing"] == {}
 
 
 def test_an_edit_in_the_app_is_the_users_own_and_never_a_datasheet():

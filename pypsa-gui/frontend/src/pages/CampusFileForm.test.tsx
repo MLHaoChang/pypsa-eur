@@ -314,15 +314,17 @@ describe('where a value comes from (E7-07)', () => {
       .toBe('Calculated from the project as it is now, this is 12.63 MVA. The study still uses 10.53 MVA from this file. To use the new value, enter it above.')
   })
 
+  const TAIL = 'choose “Draft again”. This replaces your edits.'
   it.each([
-    ['result', { units: { pv: {} } }, true],
-    ['project', { units: { pv: {} } }, false],
-    ['user', { units: { pv: {} } }, false],
-    ['result', {}, false], // the project could not be read: nothing is known
-  ] as const)('says when the solve no longer builds a %s unit', (source, now, want) => {
-    render(<CampusFileForm tree={file('p_mw', 10, source)} siteValues={now} onSet={() => {}} onRemove={() => {}} />)
-    expect(screen.queryByTestId(/^campus-behind-/)?.textContent ?? null)
-      .toBe(want ? 'The last solve no longer builds this. The study still uses 10 MW from this file. To follow the solve, draft the file again.' : null)
+    ['result', { bess: 'unbuilt' }, `The last solve no longer builds this. The study still uses 10 MW from this file. To follow the solve, ${TAIL}`],
+    ['result', { bess: 'removed' }, `This is no longer in the project. The study still uses 10 MW from this file. To take it out, ${TAIL}`],
+    ['project', { bess: 'removed' }, `This is no longer in the project. The study still uses 10 MW from this file. To take it out, ${TAIL}`],
+    ['user', { bess: 'removed' }, null], // the user's own number
+    ['result', { pv: 'removed' }, null], // another unit
+    ['result', {}, null], // without a solve the state names nothing
+  ] as const)('says why a %s unit is gone: %o', (source, missing, want) => {
+    render(<CampusFileForm tree={file('p_mw', 10, source)} siteMissing={missing} onSet={() => {}} onRemove={() => {}} />)
+    expect(screen.queryByTestId(/^campus-behind-/)?.textContent ?? null).toBe(want)
   })
 })
 

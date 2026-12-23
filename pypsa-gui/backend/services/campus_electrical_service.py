@@ -1612,6 +1612,7 @@ def get_state(project) -> dict:
         # The reactive demand the project states on a load now, for the form: {name: {pf, p_mw, q_mvar, q_leading_mvar}}.
         "site_load_demands": _site_demands_or_none(project) if campus.is_file() else {},
         "site_values": _site_values_or_none(project) if campus.is_file() else {},
+        "site_missing": _site_missing_or_none(project, campus) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
@@ -2763,6 +2764,45 @@ def _site_values_or_none(project) -> dict:
         return _read_site_values(_file_key(_network(project)), _stated_f_hz(project))
     except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
         logger.warning("campus values not read from the project %s", project.name, exc_info=True)
+        return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_names(nc_key: tuple) -> tuple[frozenset, frozenset]:
+    """Every element's name in the project, and the units its last solve sized to nothing (none without a solve)."""
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    names, unbuilt, solved = set(), set(), cs.is_solved(n)
+    for table in ("generators", "storage_units", "links", "loads"):
+        df = getattr(n, table)
+        names |= set(df.index)
+        if solved and "p_nom_extendable" in df:
+            unbuilt |= set(df.index[df["p_nom_extendable"].astype(bool) & (df["p_nom_opt"].fillna(0.0) <= 1e-6)])
+    return frozenset(names), frozenset(unbuilt)
+
+
+def _changed_since_solve(project) -> bool:
+    """The app knows that the open project was edited after its last solve. The file cannot tell: a unit added since
+    reads there as solved, at 0 MW."""
+    from services.pypsa_service import PyPSAService
+    from services.workflow_tools import solve_freshness
+
+    ctx = PyPSAService.get_context(project_registry.registry_key(project))
+    return ctx is not None and solve_freshness(ctx)["inputs_changed_since_solve"] is True
+
+
+def _site_missing_or_none(project, campus_path: Path) -> dict:
+    """The units of the campus file the project no longer has (``removed``) or its last solve no longer builds
+    (``unbuilt``), by project name. Never fails the state."""
+    try:
+        names, unbuilt = _read_site_names(_file_key(_network(project)))
+        units = yaml.safe_load(campus_path.read_text())["campus"]["units"]
+        mine = {str(u["pypsa_name"]) for u in units.values() if isinstance(u, dict) and u.get("pypsa_name")}
+        if mine & unbuilt and _changed_since_solve(project):
+            unbuilt = frozenset()
+        return {x: "unbuilt" if x in names else "removed" for x in sorted(mine) if x not in names or x in unbuilt}
+    except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
+        logger.warning("campus units not compared with the project %s", project.name, exc_info=True)
         return {}
 
 

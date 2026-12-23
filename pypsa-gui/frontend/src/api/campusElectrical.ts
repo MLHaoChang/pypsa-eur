@@ -744,6 +744,8 @@ export interface CampusState {
   site_load_demands?: Record<string, SiteLoadDemand>
   /** What a draft made now would take from the project and its solve, by section, element name and field. */
   site_values?: SiteValues
+  /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
+  site_missing?: SiteMissing
   skipped: string[]
   profiles: Record<string, string>
   settings: CampusSettings | null
@@ -774,6 +776,7 @@ export interface CampusState {
   run_job?: CampusRunJob | null
 }
 
+export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
 export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
 export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
 
