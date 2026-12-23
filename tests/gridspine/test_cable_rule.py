@@ -163,6 +163,14 @@ def test_a_failed_check_reads_as_before_and_the_cable_rule_as_a_sentence():
     assert set(CI._CABLE_LIMIT) == {k for k in checks if not k.startswith("_")}
 
 
+@pytest.mark.parametrize("select", [select_assets, select_assets_milp])
+def test_a_cable_without_a_fault_level_says_so(tmp_path, monkeypatch, select):
+    assert row(_bought(tmp_path, *THREE, select=select), "cable CB1")["reason"] == ""
+    monkeypatch.setattr(CI, "_cable_ith", lambda *a: math.nan)
+    need = row(_bought(tmp_path, *THREE, select=select), "cable CB1")
+    assert (need["status"], need["reason"]) == ("chosen", CI.NO_WITHSTAND)
+
+
 def test_the_joint_optimisation_leaves_only_the_current_to_its_own_check(tmp_path):
     """Its linear model weighs the current; the voltage drop and the withstand it does not know."""
     lib = _library(tmp_path, ("THIN", 0.7, 50, 10e3), *THREE)

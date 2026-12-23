@@ -1047,6 +1047,9 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
     return out
 
 
+#: A cable chosen without a fault level at one of its ends, in the words of the equipment schedule.
+NO_WITHSTAND = "short-circuit withstand not evaluated"
+
 #: What a cable uses up, per criterion of ``cable_checks``.
 _CABLE_LIMIT = {"ampacity": "usable current", "voltage drop": "voltage drop limit",
                 WITHSTAND: "short-circuit withstand"}
@@ -1325,7 +1328,9 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
     trafos = c.get("transformers") or {}
     for need in needs:
         status = "unresolved" if need.unresolved else "chosen"
-        base = {"need": need.key, "existing": False, "status": status, "reason": need.unresolved or "",
+        no_ith = need.kind == "cable" and need.choice is not None and not math.isfinite(need.target["ith_ka"])
+        base = {"need": need.key, "existing": False, "status": status,
+                "reason": need.unresolved or (NO_WITHSTAND if no_ith else ""),
                 "length_km": math.nan, "action": ""}
         cand = need.choice
         if cand is None or not cand.items:
