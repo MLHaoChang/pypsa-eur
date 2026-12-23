@@ -121,7 +121,7 @@ def test_a_fresh_milp_feeds_the_case_with_its_rows_and_says_so(hub, monkeypatch)
     assert tr["quantity"] == 2.0 and tr["parts"][0]["upfront_per_unit"] == 1_652_200.0 and tr["basis"] == "lump"
     assert assets[1]["basis"] == "per_bay" and assets[1]["quantity"] == 3.0
     out = ce.owner_assets_response(hub)
-    assert list(out) == ["assets", "source_hash", "stale", "study_method", "unresolved"]
+    assert list(out) == ["assets", "source_hash", "stale", "study_method", "unresolved", "not_costed"]
     assert out["study_method"] == "milp" and out["stale"] is False and out["assets"] == assets
     assert out["source_hash"] == ce.campus_study_hash(hub) == assets[0]["source_hash"] == assets[1]["source_hash"]
     state = ce.get_state(hub)

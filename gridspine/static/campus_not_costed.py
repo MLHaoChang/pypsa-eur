@@ -37,7 +37,7 @@ def _cable_reason(study, name: str) -> str:
         .dropna()
     )
     not_costed = "the price of the cable itself is not counted"
-    if len(loading) and loading.max() > 100.0 + 1e-9:
+    if loading.max() > 100.0 + 1e-9:  # without a loading: NaN, so False
         return f"loaded to {loading.max():.1f} %, and the study chose no other cable; {not_costed}"
     if not cases or len(loading) < cases:
         return (

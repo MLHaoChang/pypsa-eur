@@ -384,7 +384,7 @@ def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(hub, monk
     assert m["status"]["state"] == "done" and m["stale"] is False
     res = m["results"]
     assert set(res) == {"investment", "cost", "compliance_invested", "history", "comparison", "summary",
-                        "fallback", "stop", "taps"}
+                        "fallback", "stop", "taps", "not_costed"}
     assert res["taps"] == []             # plan C15: the tap table, empty: the drafted hub has no tap data
     assert res["investment"] and res["cost"] and res["compliance_invested"]
     assert [r["iteration"] for r in res["history"]] == [0, 1, 2]
