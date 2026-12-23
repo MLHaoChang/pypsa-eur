@@ -166,3 +166,20 @@ def test_the_cuts_name_the_hours_they_do_not_come_from(tmp_path, monkeypatch):
         "hours_used": 2,
         "not_used": [{"why": why, "hours": 1, "first": [period, hour]}],
     }
+
+
+def test_equal_hours_share_the_answer_and_another_hour_keeps_its_own(
+    tmp_path, monkeypatch
+):
+    """The flow is part of the hour's own check, on the rows that say which hours are alike."""
+    without_flow(monkeypatch)
+    ran, real = [], F._study_hour
+    monkeypatch.setattr(F, "_study_hour", lambda c, h: ran.append(h) or real(c, h))
+    run = closed_run(tmp_path / "run", [GOOD, OTHER, OTHER])
+    s = D.island_frequency_campus(run)
+    assert set(ran) == {(2030, 0), (2030, 1)}  # hour 2 is hour 1 again
+    e1 = studied(run)
+    e1 = e1[e1["event"] == "E1"]
+    assert e1["ok"].map(F.passed).tolist() == [True, False, False]
+    assert e1.loc[[1, 2], "binding"].tolist() == [SAID, SAID]
+    assert [h for _, h, _ in s["not_judged_hours"]] == [1, 2]
