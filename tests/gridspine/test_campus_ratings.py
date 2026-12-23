@@ -433,7 +433,7 @@ def test_the_design_basis_is_short_sentences():
     # one clause per sentence, capitalised and closed: no "; " join
     assert "; " not in CABLE_DESIGN_BASIS
     assert CABLE_DESIGN_BASIS == (
-        "The study's selected hours, intact and every N-1 transformer outage. "
+        "The study's critical hours, intact and every N-1 transformer outage. "
         "The study has no cable-outage case."
     )
 

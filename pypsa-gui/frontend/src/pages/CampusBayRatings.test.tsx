@@ -48,7 +48,7 @@ describe('CampusBayRatings', () => {
     expect((screen.getByLabelText(PRICE) as HTMLInputElement).value).toBe('40300')
     expect((screen.getByLabelText('Price per bay for 40 kA (EUR), 11 kV') as HTMLInputElement).value).toBe('52400')
     expect((screen.getByLabelText('Price per bay for 31.5 kA (EUR), 132 kV') as HTMLInputElement).value).toBe('343600')
-    expect(text).toContain('Published price')
+    expect(text).toContain('Published source')
     expect(text).toContain('Prices are in EUR of 2025.')
     expect(text).not.toContain('still the library')
     expect(text).toContain('Rated currents marked Assumed: the price list behind the prices gives none.')

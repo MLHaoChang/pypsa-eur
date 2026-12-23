@@ -66,7 +66,7 @@ export function SourceChip({ source }: { source: EquipmentScheduleRow['source'] 
 /** What an assumption's value rests on: the schedule's own sources, or a price list's or datasheet's. */
 export function AssumptionChip({ source }: { source: string }) {
   if (source in SOURCE) return <SourceChip source={source as EquipmentScheduleRow['source']} />
-  const words: Record<string, string> = { datasheet: 'Datasheet', measured: 'Measured', literature: 'Published price' }
+  const words: Record<string, string> = { datasheet: 'Datasheet', measured: 'Measured', literature: 'Published source' }
   return <Tag tone="neutral">{words[source] ?? 'Source not known'}</Tag>
 }
 

@@ -51,7 +51,7 @@ function renderTab() {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('Hand-off › Equipment schedule', () => {
-  it.each([['assumed', 'Assumed'], ['declared', 'Declared'], ['datasheet', 'Datasheet'], ['literature', 'Published price'],
+  it.each([['assumed', 'Assumed'], ['declared', 'Declared'], ['datasheet', 'Datasheet'], ['literature', 'Published source'],
     ['computed', 'Computed'], ['x', 'Source not known']])('an assumption with the source %s reads %s', async (source, words) => {
     useUIStore.setState({ currentProject: 'dc-a', uiMode: 'expert' })
     api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, assumptions: [{ applies_to: 'switchgear', name: 'bay_rated_current',

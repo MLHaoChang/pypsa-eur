@@ -13,7 +13,7 @@ import { ISLAND_SOURCE_WORDS } from './islandWords'
 export const BAYS_KEY = (name: string) => ['campusElectrical', 'switchgearBays', name] as const
 
 const INPUT = 'px-2.5 py-1.5 text-sm border border-border rounded focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20'
-const SOURCE: Record<string, string> = { ...ISLAND_SOURCE_WORDS, literature: 'Published price', declared: 'Your value' }
+const SOURCE: Record<string, string> = { ...ISLAND_SOURCE_WORDS, literature: 'Published source', declared: 'Your value' }
 
 const asTyped = (x: number | null) => (x == null ? '' : String(x))
 /** The number of a field, null when it is empty or no number. */
