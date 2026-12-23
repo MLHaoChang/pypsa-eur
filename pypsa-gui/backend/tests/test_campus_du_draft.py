@@ -39,7 +39,11 @@ def _sha(spec):
 
 def _all_assumed(x):
     if isinstance(x, dict):
-        return {**x, "source": "assumed"} if set(x) == {"value", "source"} else {k: _all_assumed(v) for k, v in x.items()}
+        return (
+            {**x, "source": "assumed"}
+            if set(x) == {"value", "source"}
+            else {k: _all_assumed(v) for k, v in x.items()}
+        )
     return x
 
 
