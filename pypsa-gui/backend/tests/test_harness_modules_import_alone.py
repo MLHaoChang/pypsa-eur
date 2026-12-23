@@ -12,8 +12,8 @@ import sys
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
-# One process: before each import it drops every module loaded from the backend,
-# so the third-party packages load once.
+# One process: before each import it drops every module loaded from the backend
+# and gridspine, so the third-party packages load once.
 _IMPORT_EACH_ALONE = """
 import importlib, pathlib, sys, traceback
 
@@ -23,10 +23,12 @@ names = [
     for p in sorted((backend / "harness").rglob("*.py"))
 ]
 assert "harness.edit_card" in names
+# gridspine goes too: it holds the netCDF lock its first importer set
+ours = (str(backend), str(backend.parents[1] / "gridspine"))
 failed = 0
 for name in names:
     for key, mod in list(sys.modules.items()):
-        if str(getattr(mod, "__file__", None) or "").startswith(str(backend)):
+        if str(getattr(mod, "__file__", None) or "").startswith(ours):
             del sys.modules[key]
     try:
         importlib.import_module(name)
