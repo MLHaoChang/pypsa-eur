@@ -952,7 +952,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                     <td className="py-1 pr-3 whitespace-nowrap align-top">{CHECK_LABEL[c.check] ?? c.check}</td>
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_as_is, c.limit, c.limit_min, c.limit_max)} detail={c.detail} /></td>
                     <td className="pr-3 align-top">{invested && r.investment_out_of_date
-                      ? <Tag tone="neutral">out of date</Tag>
+                      ? <span className="whitespace-nowrap"><Tag tone="neutral">out of date</Tag></span>
                       : <StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
                       {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>
