@@ -347,6 +347,20 @@ def test_a_level_nothing_settles_starts_empty():
     )
 
 
+def test_a_grid_battery_nothing_refills_starts_empty():
+    """The Link takes all the plant gives, so the battery never charges and is worth nothing."""
+    z = _two_areas()
+    grid = replace(z.areas[0].grid, units=(_unit("plant", 10.0, 0.01),))
+    z = replace(z, areas=(replace(z.areas[0], grid=grid),))
+    plan = run_up.plan_of(z.hub, z.areas)
+    assert not plan.refills and np.array_equal(plan.start["ALL"][1], [0.0])
+    seen = {"draws": 500, "seed": 3}
+    got = mc_zonal.simulate_zonal_blocks(z, **seen)["ALL"][0]
+    bare = replace(z, areas=(replace(z.areas[0], grid=replace(grid, storage=())),))
+    want = mc_zonal.simulate_zonal_blocks(bare, **seen)["ALL"][0]
+    assert got.mean() == pytest.approx(want.mean()) and got.mean() > 0.0
+
+
 def test_a_run_with_a_rare_outage_in_every_draw_has_a_run_up_of_its_own():
     # 200 h of repairs: after such an outage the store settles slowly.
     week = _week(
@@ -535,6 +549,19 @@ def test_the_outages_counted_for_the_feeders_are_those_of_the_counted_hours():
     for x in (week, bare):
         sink: dict = {}
         mc._simulate_blocks(x, draws=300, seed=9, pocket_drawn=sink)
+        seen.append(sink)
+    assert seen[0] == seen[1] and seen[0]["crit"] > 0
+
+
+def test_with_a_grid_area_too_only_the_counted_hours_count_for_the_feeders():
+    week = CASES["must-stay-on bus"]()
+    week = replace(week, units=(*week.units, _unit("link:poc", 10.0)))
+    bare = replace(week, storage=(), pockets=(replace(_pocket(), stores=()),))
+    area = replace(_two_areas().areas[0], grid=None, import_idx=(2,))
+    seen: list[dict] = []
+    for x in (week, bare):
+        z, sink = mc_zonal.ZonalInputs(hub=x, areas=(area,)), {}
+        mc_zonal.simulate_zonal_blocks(z, draws=300, seed=9, pocket_drawn=sink)
         seen.append(sink)
     assert seen[0] == seen[1] and seen[0]["crit"] > 0
 
