@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The reliability engine can follow a site hour by hour through given outages: which loads and products it still serves, what its stores cover, and what it delivers late. This is the second part of the simulation of a product's delivery while machines are out. No page shows a result of it yet.
