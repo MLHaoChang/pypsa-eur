@@ -1101,6 +1101,7 @@ _SOLVER_WORDS: dict[str, tuple[str, str, dict | None]] = {
     "inflation_rate": ("Inflation rate", "", None),
     "default_lifetime": ("Default lifetime", "yr", None),
     "auto_discount_periods": ("Discount periods automatically", "", None),
+    "co2_price_pays_removal": ("Pay for removed CO\u2082 at this price", "", None),
     "voll": ("Price of undelivered energy", "EUR/MWh", None),
     "target_lole_h": ("Allowed shortfall", "h/yr", None),
     "ens_cap_permyriad": ("Energy strictness", "\u2031 of demand", None),

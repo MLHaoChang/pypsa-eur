@@ -132,6 +132,7 @@ def source(ctx, entity, network):
         "cap": cap,
         "mu": mu,
         "co2_price": _number(getattr(config, "co2_price", 0.0)),
+        "co2_price_pays_removal": bool(getattr(config, "co2_price_pays_removal", False)),
         "valid_solve": common.lp_outputs_live(ctx),
     }
 
@@ -195,4 +196,7 @@ def notes(raw, label):
     if raw["entity_id"] == "network" and raw["valid_solve"] and not raw["cap"] and (raw["co2_price"] or 0) > 0:
         price = answer_numbers.figure(raw["co2_price"], "EUR/tCO2")
         lines.append(f"CO2 is priced at {price}, as a price and not as a cap. There is no shadow price.")
+        if any((u["co2"] or 0) < 0 for u in raw["generators"].values()):
+            lines.append("The price is paid for removed CO2 too." if raw.get("co2_price_pays_removal")
+                         else "The price is not paid for removed CO2.")
     return lines

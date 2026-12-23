@@ -208,7 +208,8 @@ OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "min_cfe_share", "reserve_
                             "reserve_fast_share", "reserve_fast_response_s", "reserve_fast_duration_min",
                             "reserve_spinning_response_min", "reserve_spinning_duration_min",
                             "firm_power_k", "firm_power_availability_target",
-                            "firm_power_bess_duration_h", "firm_power_unit_mw"})
+                            "firm_power_bess_duration_h", "firm_power_unit_mw",
+                            "co2_price_pays_removal"})
 # Opt-in LP fields whose 0 is a setting (the CO2 limit's 0 means no
 # emissions): left out only while None, for the same reason.
 OFF_WHEN_NONE = frozenset({"co2_limit_t_per_yr"})

@@ -10,6 +10,7 @@
     "co2_price_not_applied",
     "co2_price_not_established",
     "co2_price_period",
+    "co2_removal_credit_not_a_cash_flow",
     "cod_from_build_year",
     "contract_ends",
     "counterfactual_baseline_shed_unknown",

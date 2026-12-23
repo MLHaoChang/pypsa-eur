@@ -211,6 +211,9 @@ class SolverConfig:
     # On flat (single-period) networks this dict is ignored — log a warning
     # at solve time so the user notices the silent no-op.
     co2_price_per_period: dict = field(default_factory=dict)
+    # Pay the CO2 price for removed CO2 too: a generator on a carrier with
+    # negative co2_emissions earns it (owner decision CO2-REMOVAL-1).
+    co2_price_pays_removal: bool = False
     # CO2 limit goal (DC template review 02): t CO2 per YEAR, written per
     # investment period as PyPSA's primary_energy CO2 cap for the solve only
     # (`services/solver/co2_cap.py`). None = off; 0 = no emissions at all.

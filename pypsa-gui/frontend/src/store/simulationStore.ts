@@ -64,6 +64,7 @@ const defaultConfig: SolverConfig = {
   default_lifetime: 25,
   co2_price: 0,
   co2_price_per_period: {},
+  co2_price_pays_removal: false,
   voll: 0,
   ens_cap_permyriad: null,
   ens_zone_cap_multiple: null,

@@ -31,7 +31,7 @@ import ContingencyResult from './ContingencyResult'
 import FirmPowerResult from './FirmPowerResult'
 import { solveWords } from './solveWords'
 import HeadlineStrip, { useHeadlineKpis } from './HeadlineStrip'
-import { COST_WORDS, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
+import { CO2_REMOVAL_CREDIT, COST_WORDS, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
 import {
   currencyInScaleOf, gridSupplyWords, objectiveBasis, objectiveConstant, objectiveGapReasons, objectiveName,
   totalCostBasis,
@@ -372,6 +372,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               <Line label={COST_WORDS.capital} value={fmtCurrency(c.capital)} />
               <Line label="Operating cost" value={fmtCurrency(c.operating)} />
               {c.co2 > 0 && <Line label="of which CO₂ price" value={fmtCurrency(c.co2)} />}
+              {c.co2Removal < 0 && <Line label={`of which ${CO2_REMOVAL_CREDIT}`} value={fmtCurrency(c.co2Removal)} />}
               {/* Horizon only (new build is not split per period). A null on
                   the horizon is a failed expansion compute: it reads as
                   unavailable, never a missing line (ui-modern 06). */}

@@ -254,6 +254,9 @@ def _headline(results: dict | None, emissions: dict | None) -> dict | None:
         for k in ("total", "capex", "opex", "fom")
         if _num(cost.get(k)) is not None
     }
+    # What the CO2 price pays for removed CO2, inside `opex` and the total: named only where there is some.
+    if _num(cost.get("co2_removal_credit")):
+        out["co2_removal_credit"] = cost["co2_removal_credit"]
     total = ((emissions or {}).get("emissions") or {}).get("total_tCO2")
     if _num(total) is not None:
         out["emissions_tCO2"] = total

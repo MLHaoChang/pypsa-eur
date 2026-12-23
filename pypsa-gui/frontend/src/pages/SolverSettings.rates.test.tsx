@@ -35,6 +35,15 @@ describe('Solver settings: rates', () => {
     expect(screen.getByTestId('solver-rate-discount').textContent).toContain('not set')
   })
 
+  it('pays for removed CO₂ only when asked to (CO2-REMOVAL-1)', () => {
+    const patch = vi.fn()
+    wrap(<EconomicAssumptions draft={DRAFT} patch={patch} />)
+    const box = screen.getByRole('checkbox', { name: 'Pay for removed CO₂ at this price' }) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    fireEvent.click(box)
+    expect(patch).toHaveBeenCalledWith({ co2_price_pays_removal: true })
+  })
+
   it('is the anchor the lifetime and CO₂ links scroll to', () => {
     const { container } = wrap(<EconomicAssumptions draft={DRAFT} patch={vi.fn()} />)
     expect(container.querySelector('#solver-economic-assumptions')).toBeTruthy()

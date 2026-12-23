@@ -585,12 +585,22 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
     cfg = solver_config
 
     # CO2 price > 0 but no carrier has co2_emissions > 0 → no fossil to charge.
+    from services.co2_override import priced_carriers, unpaid_removal
     if getattr(cfg, "co2_price", 0.0) > 0.0:
         co2 = n.carriers.get("co2_emissions", pd.Series(dtype=float)) if not n.carriers.empty else pd.Series(dtype=float)
-        if co2.empty or not (co2.fillna(0.0) > 0).any():
+        if (co2.empty or not (co2.fillna(0.0) > 0).any()) and priced_carriers(n, cfg).empty:
             out.append(_warn("co2_price_no_fossil", "", "",
                 f"co2_price={cfg.co2_price} €/tCO2 set, but no carrier has co2_emissions > 0. "
                 "Surcharge applies to nothing."))
+
+    # A price, and a plant that removes CO2 but is not paid for it (CO2-REMOVAL-1).
+    if names := unpaid_removal(n, cfg):
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        one = len(names) == 1
+        out.append(_warn("co2_removal_not_paid", "", "",
+            f"{', '.join(names[:5])}{more} {'removes' if one else 'remove'} CO₂ and {'earns' if one else 'earn'} "
+            "nothing for it: the CO₂ price is charged on emissions only. To pay for the removal, turn on "
+            "“Pay for removed CO₂ at this price”."))
 
     # VOLL > 0 but no loads → slack generators are pointless overhead.
     if getattr(cfg, "voll", 0.0) > 0.0:

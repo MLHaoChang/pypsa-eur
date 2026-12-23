@@ -938,7 +938,8 @@ def build_ledger(inputs: LedgerInputs, vf: ValueFlowConfig) -> Ledger:
         notes.append(f"asset_under_external_ppa:{cid}")
     disclosures = {p: dict(inputs.disclosures.get(p) or {}) for p in inputs.periods}
     for d in disclosures.values():
-        for key, name in (("dsr_slack", "dsr_slack"), ("voll", "voll"), ("co2_price", "co2_price")):
+        for key, name in (("dsr_slack", "dsr_slack"), ("voll", "voll"), ("co2_price", "co2_price"),
+                          ("co2_removal_credit", "co2_removal_credit")):
             if key not in d:
                 continue
             if d[key] is None:

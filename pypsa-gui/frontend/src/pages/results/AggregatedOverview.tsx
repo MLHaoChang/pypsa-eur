@@ -22,6 +22,7 @@ import { storageCarrierKey, loadCarrierKey } from './carrierAliases'
 import NotSolved from './NotSolved'
 import ResultState from '../../components/ResultState'
 import { type LostLoadMeta, vollOf } from './summary'
+import { CO2_REMOVAL_CREDIT } from './headlineWords'
 import { NOT_RECORDED_KPI, NotRecordedNote } from './NotRecorded'
 import { failedReadState } from '../../components/ResultState'
 
@@ -586,7 +587,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
             <button
               onClick={() => {
                 const rows = cost.by_component
-                  .filter(b => b.opex > 0)
+                  .filter(b => b.opex > 0 || b.component === CO2_REMOVAL_CREDIT)
                   .map(b => [b.component, b.opex] as [string, number])
                 if (curtailmentCost > 0) rows.push(['Curtailment penalty', curtailmentCost])
                 downloadCSV('results_opex_by_component.csv',
@@ -613,7 +614,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                     ...(curtailmentCost > 0 ? {} : { state: 'zero' as const }) })}
               hint="Σ curtailment_t × curtailment_cost over renewable generators that opted in. Set curtailment_cost > 0 on a renewable to start charging the optimiser for spilled energy." />
             {cost.by_component
-              .filter(b => b.opex > 0)
+              .filter(b => b.opex > 0 || b.component === CO2_REMOVAL_CREDIT)
               .sort((a, b) => b.opex - a.opex)
               .map(b => (
                 <KPI key={b.component} label={b.component} value={fmtCurrency(b.opex)} />

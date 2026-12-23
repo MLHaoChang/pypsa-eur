@@ -142,6 +142,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "solver_unavailable": "scenarios",
     "unknown_mode": "scenarios",
     "co2_price_no_fossil": "scenarios",
+    "co2_removal_not_paid": "scenarios",
     "voll_no_loads": "scenarios",
     # Grid-to-process ticket 08 (design §5 table): the lost-production value lives
     # in 8 beside VoLL; the criticality tier on the demand, in 4.

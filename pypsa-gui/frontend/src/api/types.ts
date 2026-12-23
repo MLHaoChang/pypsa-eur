@@ -243,6 +243,8 @@ export interface SolverConfig {
   // snapshot uses the period's price; periods missing from the dict fall
   // back to the scalar `co2_price`. Ignored on flat (single-period) networks.
   co2_price_per_period?: Record<string, number>
+  // Pay the CO₂ price for removed CO₂ too (CO2-REMOVAL-1). Missing or false: it earns nothing.
+  co2_price_pays_removal?: boolean
   // The CO₂ limit goal (DC review 02, `services/solver/co2_cap.py`): t CO₂ per
   // year, one cap row per investment period. null = off; 0 = no emissions.
   co2_limit_t_per_yr?: number | null

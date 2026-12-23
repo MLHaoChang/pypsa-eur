@@ -1,0 +1,1 @@
+* Add(pypsa-gui): a project can pay the CO₂ price for removed CO₂ ("Pay for removed CO₂ at this price", beside the CO₂ price). It is off by default: a plant that removes CO₂ then earns nothing for it, as before, and the check now says so. Switched on, what it earns is a line of its own beside the cost of the CO₂ price. The investment case does not hold it yet and says so.

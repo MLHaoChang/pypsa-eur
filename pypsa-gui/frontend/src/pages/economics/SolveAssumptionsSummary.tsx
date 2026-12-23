@@ -39,7 +39,7 @@ export default function SolveAssumptionsSummary() {
           note="Used by every asset with no lifetime of its own." />
         <Line testId="economics-co2-price" label="CO₂ price"
           value={`${cfg.co2_price ?? 0} €/tCO₂`}
-          note={`Per-period overrides: ${overrides}`} />
+          note={`Per-period overrides: ${overrides}${cfg.co2_price_pays_removal ? ' · paid for removed CO₂ too' : ''}`} />
       </div>
     </section>
   )

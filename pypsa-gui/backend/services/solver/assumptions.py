@@ -785,12 +785,19 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    scalar + surcharge. Bumping only the scalar silently dropped the
         #    CO2 cost of every series; writing scalar + surcharge into the
         #    table overwrote the user's series.
-        from services.co2_override import co2_price_applies, co2_price_series, record_price
+        #
+        #    With `co2_price_pays_removal`, a carrier with negative emissions is
+        #    priced the same way: its cost falls by what it removes.
+        from services.co2_override import (
+            co2_price_applies, co2_price_series, priced_carriers, record_price, unpaid_removal)
         record_price(n, cfg)
         co2_priced, has_per_period_price = co2_price_applies(n, cfg)
         if co2_priced and not n.generators.empty and not n.carriers.empty:
-            co2 = n.carriers["co2_emissions"] if "co2_emissions" in n.carriers.columns else pd.Series(dtype=float)
-            co2 = co2[co2 > 0]
+            co2 = priced_carriers(n, cfg)
+            if removing := [str(g) for g in n.generators.index[n.generators["carrier"].map(co2) < 0]]:
+                phase(f"The CO2 price is paid for removed CO2: {len(removing)} plant(s) earn it.")
+            elif removing := unpaid_removal(n, cfg):
+                phase(f"The CO2 price is not paid for removed CO2: {len(removing)} plant(s) earn nothing for it.")
             if not co2.empty:
                 gens = n.generators
                 if has_per_period_price:
@@ -899,7 +906,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                     },
                     dtype=float,
                 )
-                no_load_t_co2_per_h = no_load_t_co2_per_h[no_load_t_co2_per_h > 0]
+                no_load_t_co2_per_h = no_load_t_co2_per_h[no_load_t_co2_per_h.abs() > 0]
                 if not no_load_t_co2_per_h.empty:
                     nl_idx = list(no_load_t_co2_per_h.index)
                     # A curve genset never carries a stand-by cost series (`fuel_curve.guard` refuses one before

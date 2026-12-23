@@ -68,6 +68,7 @@ ISSUE_TITLES: dict[str, str] = {
     "carrier_zero_co2": "Fossil carrier has zero CO₂ emissions",
     "carrier_co2_nan": "Carrier CO₂ emissions missing under a CO₂ limit",
     "co2_price_no_fossil": "CO₂ price set, but no carrier emits CO₂",
+    "co2_removal_not_paid": "Removed CO₂ earns nothing at this CO₂ price",
 
     # Investment and horizon
     "discount_rate_no_effect": "Discount rate has no effect (no overnight costs)",

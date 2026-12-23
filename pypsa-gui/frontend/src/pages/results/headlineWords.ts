@@ -19,6 +19,9 @@ export const COST_WORDS = {
 } as const
 /** The two lines beside the total (CO2-TOTAL-1): one inside it, one outside. */
 export const CO2_PRICE_COST = 'Cost of the CO₂ price'
+/** What the price pays for removed CO₂ (CO2-REMOVAL-1), inside the total and never netted with the cost.
+ *  The same words as the backend's component (`CO2_REMOVAL_COMPONENT`). */
+export const CO2_REMOVAL_CREDIT = 'CO₂ removal credit'
 export const UNSERVED_PENALTY = 'Penalty for unserved energy'
 export const UNSERVED_ENERGY = 'Unserved energy'
 /** The CO₂ limit goal's card (DC review 02): the tile and Guided's figure. */

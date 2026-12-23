@@ -294,12 +294,19 @@ describe('what stands inside and beside the total cost (CO2-TOTAL-1)', () => {
     await waitFor(() => expect(cost.textContent).toContain('of which CO₂ price'))
     expect(cost.textContent).toContain('Penalty for unserved energy, not in the total')
   })
+  it('names what is paid for removed CO₂ on a line of its own (CO2-REMOVAL-1)', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, co2_cost: 1000, co2_removal_credit: -400 })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('of which CO₂ removal credit'))
+    expect(cost.textContent).toContain('of which CO₂ price')
+  })
   it('leaves both lines out when there is neither', async () => {
     api.getLostLoad.mockResolvedValue({ total_mwh: 0, total_cost_eur: 0, voll_eur_per_mwh: 3000, shed_hours: { total: 0, by_period: {} } })
     renderTab()
     const cost = await screen.findByTestId('summary-cost')
     await waitFor(() => expect(cost.textContent).toContain('Operating cost'))
-    expect(cost.textContent).not.toMatch(/CO₂ price|Penalty/)
+    expect(cost.textContent).not.toMatch(/CO₂ price|CO₂ removal|Penalty/)
   })
 })
 

@@ -193,6 +193,7 @@ _HEADLINE_LABELS = {
     "cost_eur / capex": "Capital cost (EUR)",
     "cost_eur / opex": "Operating cost (EUR)",
     "cost_eur / fom": "Fixed operation and maintenance cost (EUR)",
+    "cost_eur / co2_removal_credit": "Of which paid for removed CO₂ (EUR)",
     "emissions_tCO2": "Total emissions (tCO₂)",
     "basis": "Cost basis",
 }

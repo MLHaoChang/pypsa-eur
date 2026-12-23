@@ -120,6 +120,38 @@ def co2_price_series(n, cfg) -> pd.Series:
     )
 
 
+def carrier_factors(n) -> pd.Series:
+    """t CO2 per MWh of fuel of each carrier that has a figure other than 0. Negative: it removes CO2."""
+    if "co2_emissions" not in n.carriers.columns:
+        return pd.Series(dtype=float)
+    fuel_t = pd.to_numeric(n.carriers["co2_emissions"], errors="coerce").fillna(0.0)
+    return fuel_t[fuel_t != 0]
+
+
+def pays_removal(cfg) -> bool:
+    """Whether the CO2 price is paid for removed CO2 too (owner decision CO2-REMOVAL-1). A project or a
+    recorded price without the field: no."""
+    return bool(getattr(cfg, "co2_price_pays_removal", False))
+
+
+def priced_carriers(n, cfg) -> pd.Series:
+    """`carrier_factors` the CO2 price applies to: the emitting carriers, and the removing ones when the
+    project pays for removal. The solve and the cost items both price these."""
+    fuel_t = carrier_factors(n)
+    return fuel_t if pays_removal(cfg) else fuel_t[fuel_t > 0]
+
+
+def unpaid_removal(n, cfg) -> list[str]:
+    """The active plants on a removing carrier that earn nothing under the CO2 price in ``cfg``."""
+    if not co2_price_applies(n, cfg)[0] or pays_removal(cfg):
+        return []
+    fuel_t = carrier_factors(n)
+    removing = n.generators["carrier"].isin(fuel_t.index[fuel_t < 0])
+    if "active" in n.generators.columns:
+        removing &= n.generators["active"].astype(bool)
+    return [str(g) for g in n.generators.index[removing]]
+
+
 def priced_by_hourly_efficiency(n, cfg) -> list[str]:
     """The emitters a CO2 price in ``cfg`` charges by their hourly efficiency. Solves
     from before E1-06 charged them by the single value, so the input fingerprint
@@ -139,7 +171,7 @@ def priced_by_hourly_efficiency(n, cfg) -> list[str]:
 
 #: `meta` key of a solved network: the CO2 price its solve used.
 SOLVED_PRICE = "solved_co2_price"
-_PRICE_FIELDS = ("co2_price", "co2_price_per_period")
+_PRICE_FIELDS = ("co2_price", "co2_price_per_period", "co2_price_pays_removal")
 
 
 def record_price(n, cfg) -> None:
@@ -161,20 +193,27 @@ def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
     period's years, period None on a flat network. The solve puts the price on the
     marginal and stand-by costs and takes it off again (`solver.assumptions`), so the
     statistics of a solved network do not hold it. `tests/test_co2_in_the_total.py`
-    ties this sum to the solve's own objective for every way of pricing."""
+    ties this sum to the solve's own objective for every way of pricing. What the price
+    pays for removed CO2 is not in it: `co2_removal_items`."""
+    return _co2_items(n, cfg)[0]
+
+
+def co2_removal_items(n, cfg) -> list[tuple[str, object, float]]:
+    """What the CO2 price of the solve pays for removed CO2, in the form of `co2_cost_items`: EUR below 0.
+    Empty when the solve did not pay for removal."""
+    return _co2_items(n, cfg)[1]
+
+
+def _co2_items(n, cfg) -> tuple[list[tuple[str, object, float]], list[tuple[str, object, float]]]:
+    """(costs, removal credits). Each snapshot counts by its own sign, so a credit never nets a cost."""
     from services import fuel_curve
 
     p, cfg = n.generators_t.p, _solved_price(n, cfg)
     if not co2_price_applies(n, cfg)[0] or p.empty:
-        return []
-    fuel_t = (
-        n.carriers["co2_emissions"]
-        if "co2_emissions" in n.carriers.columns
-        else pd.Series(dtype=float)
-    )
-    fuel_t = fuel_t[fuel_t > 0]
+        return [], []
+    fuel_t = priced_carriers(n, cfg)
     if fuel_t.empty:  # the solve prices nothing then, an override included
-        return []
+        return [], []
     weight = n.snapshot_weightings.objective.reindex(n.snapshots).fillna(0.0)
     periods = (
         n.snapshots.get_level_values(0)
@@ -183,7 +222,8 @@ def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
     )
     price = co2_price_series(n, cfg)
     no_load = fuel_curve.no_load_fuel_t(n)
-    out: dict[tuple[str, object], float] = {}
+    costs: dict[tuple[str, object], float] = {}
+    credits: dict[tuple[str, object], float] = {}
     for g, gen in n.generators.iterrows():
         carrier = gen["carrier"]
         per_fuel = float(fuel_t.get(carrier, 0.0))
@@ -199,9 +239,13 @@ def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
         if g in no_load.columns:
             tonnes = tonnes + no_load[g] * per_fuel
         eur = tonnes * price * weight
-        sums = {None: eur.sum()} if periods is None else eur.groupby(periods).sum()
-        for period, v in sums.items():
-            if v:
-                key = (str(carrier), period if period is None else int(period))
-                out[key] = out.get(key, 0.0) + float(v)
-    return [(carrier, period, v) for (carrier, period), v in out.items()]
+        split = [(costs, eur)]
+        if pays_removal(cfg):
+            split = [(costs, eur.where(tonnes > 0, 0.0)), (credits, eur.where(tonnes < 0, 0.0))]
+        for out, part in split:
+            sums = {None: part.sum()} if periods is None else part.groupby(periods).sum()
+            for period, v in sums.items():
+                if v:
+                    key = (str(carrier), period if period is None else int(period))
+                    out[key] = out.get(key, 0.0) + float(v)
+    return tuple([(carrier, period, v) for (carrier, period), v in out.items()] for out in (costs, credits))

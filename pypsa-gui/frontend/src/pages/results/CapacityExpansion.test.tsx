@@ -552,12 +552,24 @@ it('shows the CO₂ price inside the total and the unserved penalty beside it (C
   expect(kpiCard('Penalty for unserved energy').textContent).toContain('not in the total')
 })
 
+it('steps the CO₂ removal credit down on its own, never netted with the cost (CO2-REMOVAL-1)', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
+    ...unavailablePayload(), co2_cost: 200_000, co2_removal_credit: -50_000 })
+  renderPage()
+  const rows = await waterfallRows()
+  expect(rows.map(r => r[0])).toEqual(
+    ['Existing CAPEX', 'New-build CAPEX', 'Other OPEX', 'CO₂ price', 'CO₂ removal credit', 'Total'])
+  expect([rows[2][1], rows[3][1], rows[4][1]]).toEqual([350_000, 200_000, -50_000])
+  expect(kpiCard('CO₂ removal credit').textContent).toContain('in the total')
+})
+
 it('shows neither tile without a CO₂ price and without unserved energy', async () => {
   vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
   renderPage()
   await waterfallRows()
   expect(screen.queryByText('Cost of the CO₂ price')).toBeNull()
   expect(screen.queryByText('Penalty for unserved energy')).toBeNull()
+  expect(screen.queryByText('CO₂ removal credit', { ignore: '#recharts_measurement_span' })).toBeNull()
 })
 
 it('shows the Fuel & run hours section only when the cost breakdown carries a fuel-curve generator', async () => {
