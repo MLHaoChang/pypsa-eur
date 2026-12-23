@@ -138,6 +138,9 @@ class StorageSpec:
     # charge it.
     chargeable: np.ndarray | None = field(default=None, compare=False,
                                           hash=False, repr=False)
+    # E4-38: ``((group, (H,) MW), ...)`` of the groups of stores it is in that
+    # can give less together than their size (``connected.store_limits``).
+    limits: tuple = field(default=(), compare=False, hash=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -802,10 +805,11 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     stores_w = n.snapshot_weightings["stores"].reindex(snapshots).to_numpy(
         dtype=np.float64)
     step_h, clock = step_clock(snapshots, stores_w, blocks)
-    spare, charged = spare_supply(
+    spare, charged, limits = spare_supply(
         n, seen, units, netted_mw, zip(storage, store_buses), beside)
-    storage = [s if charged.get(s.name) is None
-               else replace(s, chargeable=charged[s.name]) for s in storage]
+    storage = [s if charged.get(s.name) is None and s.name not in limits
+               else replace(s, chargeable=charged.get(s.name),
+                            limits=limits.get(s.name, ())) for s in storage]
     hidden = spare and spare.hidden()
     reach = tuple(reach_lines(n, seen, units, hidden, zip(storage, store_buses)))
     return MCInputs(
@@ -1710,13 +1714,15 @@ class _PocketRun:
             pockets, H, draws, seed, blocks,
             **({} if step_h is None else {"step_h": step_h}), **sink), paths)
 
-    def start_block(self, stores, start: int, end: int, *, any_series: bool):
+    def start_block(self, stores, start: int, end: int, *, any_series: bool,
+                    by_time: bool = False):
         names = _block_store_names(stores, start, end, any_series=any_series)
         # (pockets, S): which stores sit in which pocket this block.
         self.in_pocket = np.array(
             [[nm in p.stores for nm in names] for p in self.pockets],
             dtype=bool).reshape(len(self.pockets), len(names))
-        self.gate = store_gate(stores, start, end, any_series=any_series)
+        self.gate = store_gate(stores, start, end, any_series=any_series,
+                               by_time=by_time)
         # Which row of the charging room and of what may be given back each
         # store shares; the last: no limit.
         self.room_of = np.where(self.in_pocket.any(axis=0),
@@ -1785,7 +1791,7 @@ class _PocketRun:
             before = soc.copy()
             self.own_def[k] = _dispatch(self.own_def[k], soc,
                                         self.gate(h, np.where(m, p_nom[:, None], 0.0),
-                                                  self.own_def[k]),
+                                                  self.own_def[k], soc),
                                         e_nom, eff_s, eff_d, order)
             left -= np.abs(_store_mw(soc - before, eff_s, eff_d))
         room = give = None
@@ -1793,7 +1799,7 @@ class _PocketRun:
             free = np.full(deficit.shape, np.inf)
             room = (self.room_of, np.array([*self.room, free]))
             give = (self.room_of, np.array([*self.give, free]))
-        left = self.gate(h, np.maximum(left, 0.0), deficit)
+        left = self.gate(h, np.maximum(left, 0.0), deficit, soc)
         if not self._exports():
             return _dispatch(deficit, soc, left, e_nom, eff_s, eff_d, order, room,
                              give)
@@ -1831,14 +1837,14 @@ class _PocketRun:
         short = np.zeros(deficit.shape, dtype=bool)
         for own, m in zip(self.own_def, self._mine()):
             own, used = _fullest_first(own, soc,
-                                       self.gate(h, np.where(m, p_nom[:, None], 0.0), own),
+                                       self.gate(h, np.where(m, p_nom[:, None], 0.0), own, soc),
                                        e_nom, eff_s, eff_d, busy)
             own_slope += used
             unserved += np.maximum(own, 0.0)
             short |= own > SHORTFALL_TOL
         power = np.maximum(
             power - np.abs(_store_mw(own_slope, eff_s, eff_d)), 0.0)
-        power = self.gate(h, power, deficit)
+        power = self.gate(h, power, deficit, soc)
         rest, slope = _fullest_first(deficit, soc, power, e_nom, eff_s, eff_d,
                                      busy)
         if self.in_pocket.any():
@@ -1911,27 +1917,68 @@ class _PocketRun:
         return short
 
 
-def store_gate(stores, start: int, end: int, *, any_series: bool):
-    """``gate(h, power, need)``: ``power`` (``(S,)`` or ``(S, draws)``) of the
-    stores in step ``h``, and 0 where they could not use it (E4-38): in the
-    draws with a shortfall (``need`` above 0) for a store that no open path
-    joins to a load, in the others for one that no supply has an open path to.
-    ``power`` itself when neither is ever so."""
+def store_gate(stores, start: int, end: int, *, any_series: bool,
+               by_time: bool = False):
+    """``gate(h, power, need, soc)``: ``power`` (``(S,)`` or ``(S, draws)``) of
+    the stores in step ``h`` as far as they could use it (E4-38). In the draws
+    with a shortfall (``need`` above 0) a store that no open path joins to a
+    load gives nothing, and stores with a limit in common (``StorageSpec.limits``)
+    give together at most that, the fullest first; ``given``: MW they already
+    gave in this step. In the other draws a store that no supply has an open
+    path to takes nothing. ``power`` itself when none of this is ever so.
+
+    ``by_time``: for ``_follow_step``, where the stores of a group share the
+    limit by their power, so that it does not jump from one to the next."""
     gives, takes = (_store_hours(stores, name, start, end, any_series=any_series)
                     for name in ("connected", "chargeable"))
-    if gives is None and takes is None:
-        return lambda h, power, need: power
-    every = np.ones_like(takes if gives is None else gives)
+    groups = _limited(stores, start, end, any_series=any_series)
+    if gives is None and takes is None and not groups:
+        return lambda h, power, need, soc, given=None: power
+    _n, _p, e_nom, _es, eff_d = block_store_arrays(stores, start, end, any_series=any_series)
+    every = np.ones((len(e_nom), end - start))
     gives, takes = (every > 0.0 if x is None else x > 0.0 for x in (gives, takes))
 
-    def gate(h, power, need):
+    def gate(h, power, need, soc, given=None):
         out, into = gives[:, h - start], takes[:, h - start]
-        if out.all() and into.all():
+        if out.all() and into.all() and not groups:
             return power
         power = power if np.ndim(power) == 2 else power[:, None]
-        return np.where(np.where(need > 0.0, out[:, None], into[:, None]), power, 0.0)
+        may = np.where(out[:, None], power, 0.0)
+        for rows, most in groups:
+            left = np.full(soc.shape[1], most[h - start])
+            if given is not None:
+                left = np.maximum(left - given[rows].sum(axis=0), 0.0)
+            mine = np.broadcast_to(may[rows], (len(rows), soc.shape[1]))
+            if by_time:
+                mine = np.where(soc[rows] > _empty_tol(e_nom)[rows], mine, 0.0)
+                total = mine.sum(axis=0)
+                now = mine * np.divide(left, total, out=np.ones(total.shape),
+                                       where=total > left)
+            else:
+                # In ``_dispatch``'s order, so what one cannot give the next may.
+                by = np.argsort(soc[rows], axis=0, kind="stable")[::-1]
+                can = np.take_along_axis(
+                    np.minimum(mine, soc[rows] * eff_d[rows, None]), by, axis=0)
+                before = np.cumsum(can, axis=0) - can
+                now = np.empty(can.shape)
+                np.put_along_axis(now, by, np.clip(left - before, 0.0, can), axis=0)
+            if may.shape[1] == 1 and now.shape[1] > 1:
+                may = np.repeat(may, now.shape[1], axis=1)
+            may[rows] = now
+        return np.where(need > 0.0, may, np.where(into[:, None], power, 0.0))
 
     return gate
+
+
+def _limited(stores, start: int, end: int, *, any_series: bool) -> list:
+    """``[(rows, (steps,) MW)]`` of the stores in ``block_store_arrays``' order
+    with a limit in common: those of one bus before those of one reach."""
+    found: dict[str, tuple] = {}
+    kept = _block_stores(stores, start, end, any_series=any_series)
+    for i, s in enumerate(kept):
+        for group, most in getattr(s, "limits", ()):
+            found.setdefault(group, ([], most[start:end]))[0].append(i)
+    return [(np.array(rows), most) for _group, (rows, most) in sorted(found.items())]
 
 
 def _store_hours(stores, name: str, start: int, end: int, *, any_series: bool):
@@ -2027,7 +2074,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     out: dict = {}
     for label, start, end in inputs.periods:
         n_store, p_nom, e_nom, eff_s, eff_d = _store_arrays(start, end)
-        gate = store_gate(all_stores, start, end, any_series=any_series)
+        gate = store_gate(all_stores, start, end, any_series=any_series,
+                          by_time=by_time)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         # float64 accumulators: EUE sums 8760 terms of very different
         # magnitudes and float32 would lose the small ones (global constraint).
@@ -2041,7 +2089,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
         soc = np.repeat((e_nom * float(initial_soc_frac))[:, None], draws,
                         axis=1) if n_store else np.zeros((0, draws))
         if run is not None:
-            run.start_block(all_stores, start, end, any_series=any_series)
+            run.start_block(all_stores, start, end, any_series=any_series,
+                            by_time=by_time)
 
         for h in range(start, end):
             _check_stop(stop_event)
@@ -2053,7 +2102,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                 def flows(busy):
                     if run is None:
                         rest, slope = _fullest_first(
-                            deficit, soc, gate(h, p_nom[:, None], deficit),
+                            deficit, soc, gate(h, p_nom[:, None], deficit, soc),
                             e_nom, eff_s, eff_d, busy)
                         return (np.maximum(rest, 0.0), rest > SHORTFALL_TOL,
                                 (slope,))
@@ -2075,7 +2124,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                     # backwards. Stable so ties resolve by fleet order.
                     order = np.argsort(soc, axis=0, kind="stable")
                 if run is None:
-                    deficit = _dispatch(deficit, soc, gate(h, p_nom, deficit),
+                    deficit = _dispatch(deficit, soc, gate(h, p_nom, deficit, soc),
                                         e_nom, eff_s, eff_d, order)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,

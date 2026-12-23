@@ -313,6 +313,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
             h.update(b"\x1c" + np.asarray(st.connected, dtype=bool).tobytes())
         if getattr(st, "chargeable", None) is not None:
             h.update(b"\x1b" + np.asarray(st.chargeable, dtype=bool).tobytes())
+        for group, most in getattr(st, "limits", ()):
+            h.update(b"\x1a" + group.encode() + np.asarray(most, dtype=float).tobytes())
         h.update(b"\x1e")
     h.update(b"\x1d")
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())

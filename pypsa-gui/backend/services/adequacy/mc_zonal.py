@@ -277,7 +277,8 @@ class _AreaState:
         (self.n_s, self.p_nom, self.e_nom, self.eff_s,
          self.eff_d) = block_store_arrays(self.stores, start, end,
                                           any_series=self.any_series)
-        self.gate = store_gate(self.stores, start, end, any_series=self.any_series)
+        self.gate = store_gate(self.stores, start, end, any_series=self.any_series,
+                               by_time=self.step_h is not None)
         self.soc = (np.repeat((self.e_nom * self.soc_frac)[:, None],
                               self.draws, axis=1)
                     if self.n_s else np.zeros((0, self.draws)))
@@ -311,7 +312,8 @@ class _AreaState:
 
     def _give(self, h, need):
         """``_discharge_only`` of the stores that reach a load in step ``h``."""
-        held = self.gate(h, self.p_rem, np.ones(self.draws))
+        held = self.gate(h, self.p_rem, np.ones(self.draws), self.soc,
+                         given=self.p_nom[:, None] - self.p_rem)
         kept = None if held is self.p_rem else self.p_rem - held
         out = _discharge_only(need, self.soc, held, self.e_nom, self.eff_s,
                               self.eff_d)
@@ -347,7 +349,7 @@ class _AreaState:
         left = np.maximum(self.surplus_g - reserved, 0.0)
         if left.any():
             before = self.soc.sum() if self.track else 0.0
-            _charge_only(left, self.soc, self.gate(h, self.p_rem, -left), self.e_nom, self.eff_s,
+            _charge_only(left, self.soc, self.gate(h, self.p_rem, -left, self.soc), self.e_nom, self.eff_s,
                          self.eff_d)
             if self.track:
                 self.charge_mwh += float(self.soc.sum() - before)
@@ -367,7 +369,7 @@ class _AreaState:
         left = np.maximum(self.surplus_g - (imp / r if r > 0.0 else 0.0), 0.0)
         rest, slope = _fullest_first(
             np.where(need > 0.0, need, -left), self.soc,
-            self.gate(h, self.p_nom[:, None], need), self.e_nom, self.eff_s, self.eff_d, busy)
+            self.gate(h, self.p_nom[:, None], need, self.soc), self.e_nom, self.eff_s, self.eff_d, busy)
         given = np.where(need > 0.0, need - rest, 0.0)
         support = np.maximum(given - self.own, 0.0)
         self.now = (given - support, support, np.maximum(slope, 0.0).sum(axis=0))
@@ -468,7 +470,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     for label, start, end in hub.periods:
         n_store, p_nom, e_nom, eff_s, eff_d = block_store_arrays(
             all_stores, start, end, any_series=any_series)
-        gate = store_gate(all_stores, start, end, any_series=any_series)
+        gate = store_gate(all_stores, start, end, any_series=any_series,
+                          by_time=by_time)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         lole = np.zeros(draws, dtype=np.float64)
         eue = np.zeros(draws, dtype=np.float64)
@@ -477,7 +480,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
         for a in areas:
             a.start_block(start, end)
         if run is not None:
-            run.start_block(all_stores, start, end, any_series=any_series)
+            run.start_block(all_stores, start, end, any_series=any_series,
+                            by_time=by_time)
         for h in range(start, end):
             _check_stop(stop_event)
             offers = [a.offer(h) for a in areas]
@@ -495,7 +499,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                 def flows(busy):
                     if run is None:
                         rest, slope = _fullest_first(
-                            deficit, soc, gate(h, p_nom[:, None], deficit),
+                            deficit, soc, gate(h, p_nom[:, None], deficit, soc),
                             e_nom, eff_s, eff_d, busy)
                         own, short = 0.0, False
                     else:
@@ -523,7 +527,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                 order = (single_order if n_store == 1
                          else np.argsort(soc, axis=0, kind="stable"))
                 if run is None:
-                    deficit = _dispatch(deficit, soc, gate(h, p_nom, deficit),
+                    deficit = _dispatch(deficit, soc, gate(h, p_nom, deficit, soc),
                                         e_nom, eff_s, eff_d, order)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,

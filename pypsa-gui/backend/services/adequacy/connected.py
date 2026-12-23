@@ -41,6 +41,7 @@ __all__ = [
     "reach_lines",
     "reach_of",
     "spare_supply",
+    "store_limits",
     "supply_notes",
     "time_steps",
 ]
@@ -287,6 +288,43 @@ def _separated(n, wants, opened) -> SeparatedLoads | None:
     return SeparatedLoads(hours, max(found)[1]) if found else None
 
 
+def store_limits(n, seen: Connected, stores) -> dict[str, tuple]:
+    """``{store: ((group, MW per hour), ...)}`` for ``(name, bus, MW at full
+    size)``: what the stores of one group can give together, only where that is
+    less than their size (GK A2 (14)). A group is the stores on one bus, which
+    give at most its own loads and what its open branches carry away, and the
+    stores that reach the same loads, which give at most what the study counts
+    for those. That is the load without the losses on the way, as in the
+    balance: with them, a store for 10 MW behind a Link of 95 % would take
+    another 0.53 MW off a shortfall it can't reach (E4-41 puts the losses into
+    the demand, and so in here)."""
+    stores = [
+        (str(name), str(bus), np.asarray(mw, dtype=float)) for name, bus, mw in stores
+    ]
+    if not stores:
+        return {}
+    away = _outlets(n, seen)
+    opened = [_open(w) for _name, w in seen.ways]
+    to = {at: reach_through(n, opened, [at]) for _load, at, _mw in seen.wants}
+    of_bus, of_reach = {}, {}
+    for bus in {bus for _name, bus, _mw in stores}:
+        own = [mw for _load, at, mw in seen.wants if at == bus]
+        of_bus[bus] = (bus, sum(own) + away[bus])
+        taken = [mw * to[at][bus] for _load, at, mw in seen.wants]
+        of_reach[bus] = (b"".join(mw.tobytes() for mw in taken), sum(taken))
+    out: dict[str, list] = {name: [] for name, _bus, _mw in stores}
+    for kind, limit in (("bus", of_bus), ("reach", of_reach)):
+        groups: dict = {}
+        for name, bus, mw in stores:
+            key, most = limit[bus]
+            groups.setdefault(key, (most, []))[1].append((name, mw))
+        for i, (most, held) in enumerate(groups.values()):
+            if (sum(mw for _name, mw in held) > most * (1 + 1e-12)).any():
+                for name, _mw in held:
+                    out[name].append((f"{kind} {i}", most))
+    return {name: tuple(limits) for name, limits in out.items() if limits}
+
+
 def _open(branch: dict) -> dict:
     return {way: mw > 0 for way, mw in branch.items()}
 
@@ -369,12 +407,12 @@ def larger_notes(n, seen: Connected | None, supplies) -> list[str]:
 
 
 def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=()):
-    """``(surplus.Spare or None, {store: hours it can be charged in})`` of a
-    study's fleet: its ``units``, the MW per hour of its must-take generators,
+    """``(surplus.Spare or None, {store: hours it can be charged in}, {store:
+    its limits})`` (``store_limits``) of a study's fleet: its ``units``, the MW per hour of its must-take generators,
     its ``(StorageSpec, bus)`` and the supplies ``(name, bus, MW)`` that come in
     ``beside`` the network. Stores that can always be charged are left out."""
     if seen is None:
-        return None, {}
+        return None, {}, {}
     gens = n.generators
     flat = [
         *((u.name, gens.at[u.name, "bus"], _full_mw(u), False) for u in units),
@@ -389,19 +427,49 @@ def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=
     ]
     ways = [_open(w) for _name, w in seen.ways]
     charged = charge_hours(n, ways, supplies)
+    limits = store_limits(n, seen, [(s.name, s.bus, s.mw) for s in supplies if s.store])
     spare = Spare(
         H,
         tuple(ways),
         tuple(seen.wants),
-        tuple(
-            dataclasses.replace(
-                s, mw=s.mw if seen.at(s.bus) is None else s.mw * seen.at(s.bus)
-            )
-            for s in supplies
+        _within(
+            [
+                dataclasses.replace(
+                    s, mw=s.mw if seen.at(s.bus) is None else s.mw * seen.at(s.bus)
+                )
+                for s in supplies
+            ],
+            limits,
         ),
         {s.name: charged[s.name] & (s.mw > 0) for s in supplies if s.store},
     )
-    return spare, {name: when for name, when in charged.items() if not when.all()}
+    return (
+        spare,
+        {name: when for name, when in charged.items() if not when.all()},
+        limits,
+    )
+
+
+def _within(supplies, limits) -> tuple:
+    """``supplies`` with the stores of each group in ``limits`` at their share
+    of what they give together."""
+    for kind in ("bus", "reach"):
+        held: dict[str, tuple] = {}
+        for s in supplies:
+            for group, most in limits.get(s.name, ()) if s.store else ():
+                if group.startswith(kind):
+                    held.setdefault(group, (most, []))[1].append(s)
+        part = {
+            id(s): np.divide(most, total, out=np.ones(len(most)), where=total > most)
+            for most, group in held.values()
+            for total in [sum(s.mw for s in group)]
+            for s in group
+        }
+        supplies = [
+            dataclasses.replace(s, mw=s.mw * part[id(s)]) if id(s) in part else s
+            for s in supplies
+        ]
+    return tuple(supplies)
 
 
 def _full_mw(asset):
@@ -422,7 +490,7 @@ def reach_lines(
 
     if seen is None:
         return []
-    gens = n.generators
+    gens, stores = n.generators, list(stores)
     supplies = [
         *((u.name, gens.at[u.name, "bus"], u.capacity_mw) for u in units),
         *(
@@ -434,7 +502,8 @@ def reach_lines(
     out = []
     for kind, notes in (
         ("left_out", supply_notes(n, seen, supplies)),
-        ("larger", larger_notes(n, seen, supplies)),
+        # What a store gives is held to what can leave it (``store_limits``).
+        ("larger", larger_notes(n, seen, supplies[: len(supplies) - len(stores)])),
     ):
         if len(notes) > MOST_NOTES:
             rest = len(notes) - MOST_NOTES

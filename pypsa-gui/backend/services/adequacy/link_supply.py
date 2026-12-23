@@ -164,21 +164,24 @@ def reach_matters(n) -> bool:
             return True
         stores = {str(e.bus) for e in list_storages(n)} & here
         places = [w[1] for w in wants] + sorted(stores)
-        if all(
+        every = all(
             reach_of(n, [("", b, always)], without)[0][x].all()
             for b in places
             for x in here
-        ):
-            continue  # every supply reaches every load and store
+        )
+        if every and not stores:
+            continue  # every supply reaches every load
         if wants is not loads_here:
+            if every:
+                continue
             return True
-        # Some do not: whether that hides anything, only the sizes say.
+        # Whether that hides anything, or a store counted for too much, only the sizes say.
         try:
             inputs = assemble_fleet(n, scope)
         except ValueError:
             return True  # the study refuses these inputs by itself
         if inputs.hidden is not None or any(
-            s.chargeable is not None for s in inputs.storage
+            s.chargeable is not None or s.limits for s in inputs.storage
         ):
             return True
     return False

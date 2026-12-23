@@ -140,7 +140,7 @@ def _stores_alike(stores) -> bool:
         on = tuple(
             None if when is None else np.asarray(when, dtype=bool).tobytes()
             for when in (getattr(s, "connected", None), getattr(s, "chargeable", None))
-        )
+        ) + tuple((group, most.tobytes()) for group, most in getattr(s, "limits", ()))
         return s.p_nom_mw, s.e_nom_mwh, s.eff_store, s.eff_dispatch, series, on
 
     return len({shape(s) for s in stores}) <= 1

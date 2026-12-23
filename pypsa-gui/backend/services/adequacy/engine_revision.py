@@ -27,8 +27,9 @@ limited too, and Links inside the hub that carry too little take a "pass" away.
 The same studies are marked as for revisions 3 and 4.
 
 Revision 6 (E4-38): a supply counts only while an open branch path joins it to
-a load, and loads that nothing open joins hold a pass back. An older study is
-marked when that is so for some supply or load of its network
+a load, loads that nothing open joins hold a pass back, and stores that reach
+only some loads give no more than those need. An older study is marked when that
+is so for some supply or load of its network
 (``link_supply.reach_matters``), or when that network is not at hand.
 """
 
