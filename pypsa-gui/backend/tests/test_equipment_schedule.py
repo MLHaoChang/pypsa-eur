@@ -1048,7 +1048,7 @@ def test_a_campus_file_with_empty_sections_still_reads_the_ratings(tmp_path):
     sg.to_csv(run / cs.SWITCHGEAR_RATING_CSV, index=False)
     assert all(
         r["location"] == r["asset"].removesuffix(" switchgear")
-        for r in es._switchgear(run, {"buses": None})
+        for r in es._switchgear(run, {"buses": None}, load_asset_library())
     )
 
 
