@@ -1202,7 +1202,9 @@ def scenario_i() -> None:
 
     client = qa_support.client()
     n, com = _hourly_year()
+    # The BESS keeps its capacity: the identities below are the year's as solved (E5-23 wears it).
     fin = _fin_json()
+    fin = {**fin, "degradation_by_asset": {**fin["degradation_by_asset"], "bess": [0.0]}}
     ctx = _setup("I", "hourly", n, com, fin)
     if ctx is None:
         return
