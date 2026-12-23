@@ -917,7 +917,13 @@ def not_counted_message(not_counted: dict[str, list[str]], *, has_data: bool = F
     if branches:
         out += f" {this} {carries} no power in any {when}"
         out += "." if has_data else f", so the {supply} {needs} no outage data."
-        fix = f"let {the_branch} carry power in those hours"
+        no_rating = branches & set(rated_zero)
+        if no_rating == branches:
+            fix = f"give {the_branch} a rating above 0"
+        elif no_rating:
+            fix = f"open {the_branch} in those hours and give those rated 0 a rating"
+        else:
+            fix = f"let {the_branch} carry power in those hours"
     else:
         fix = f"connect the {supply} to a load"
     if not has_data:

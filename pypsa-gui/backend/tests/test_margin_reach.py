@@ -128,9 +128,9 @@ def test_a_supply_left_out_is_named_with_the_branch_and_its_rating():
         "carry power in those hours."
     )
     n.links.loc["cable", ["p_max_pu", "p_nom"]] = [1.0, 0.0]
-    assert "“unit” (behind “cable”, rated 0)" in "".join(
-        left_out_messages(reserve_margin_facts(n, _cfg()))
-    )
+    (text,) = left_out_messages(reserve_margin_facts(n, _cfg()))
+    assert "“unit” (behind “cable”, rated 0)" in text
+    assert text.endswith("If it should count, give the connection a rating above 0.")
     n.remove("Link", "cable")
     (text,) = left_out_messages(reserve_margin_facts(n, _cfg()))
     assert text == (
@@ -147,6 +147,9 @@ def test_only_the_shut_branch_on_the_way_is_named():
     f = reserve_margin_facts(n, _cfg())
     assert f["cut_off"] == {"unit": ["cable", "second"]}
     assert f["rated_zero"] == {"second"}
+    assert left_out_messages(f)[0].endswith(
+        "If it should count, open the connections in those hours and give those rated 0 a rating."
+    )
 
 
 def test_the_net_load_window_reads_the_same_hours():

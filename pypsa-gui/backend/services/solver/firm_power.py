@@ -68,7 +68,7 @@ NO_CREDIT = {
     "load_side": "load-side battery: sub-hourly ride-through only, no hourly credit",
     "energy_limited": "energy-limited unit (inflow): not firm for a duration",
     "store": "Store: no power rating, so no firm-power credit",
-    "cut_off": "cannot reach the site in every hour: a connection on its way is shut, rated 0 or missing",
+    "cut_off": "is cut off from the site in at least one hour: a connection on its way is shut, rated 0 or missing",
     "behind_import": "reaches the site only through a grid_import Link: firm power is on-site supply",
 }
 
