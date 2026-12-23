@@ -684,6 +684,21 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
 export function caseWhen(b: { name: string, period: number | null, hour: number | null }): string {
   return b.period != null && b.hour != null ? `Period ${b.period} · hour ${b.hour}` : b.name
 }
+/** What cases from before an app update get wrong, or null: every load with data-centre parameters, and the capacitor
+ *  banks and shunt reactors left out. One notice for both. */
+function oldCaseNotice(bundles: { load_kinds_known?: boolean | null; shunts_written?: boolean | null }[]): string | null {
+  const loads = bundles.some(b => b.load_kinds_known === false)
+  const shunts = bundles.some(b => b.shunts_written === false)
+  if (!loads && !shunts) return null
+  const one = bundles.length === 1
+  return [
+    one ? 'This case was written before an app update.' : 'These cases were written before an app update.',
+    loads && `${one ? 'It gives' : 'They give'} every load data-centre load parameters, also a load that is not IT.`,
+    shunts && `${one ? 'It' : 'They'} ${loads ? 'also ' : ''}${one ? 'leaves' : 'leave'} out any capacitor banks and shunt reactors.`,
+    `Run the study again in the Grid study panel to correct ${one ? 'it' : 'them'}.`,
+  ].filter(Boolean).join(' ')
+}
+
 /** The same words as a button's accessible name tail ("period 3, hour 7"). */
 export const caseWhenAria = (b: { name: string, period: number | null, hour: number | null }): string =>
   caseWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')
@@ -693,6 +708,7 @@ export function CampusPsseSection({ name }: { name: string }) {
   const guided = useUIStore(st => st.uiMode) === 'guided'
   const [failure, setFailure] = useState<string | null>(null)
   const d = psse.data
+  const oldCases = oldCaseNotice(d?.bundles ?? [])
   let body: ReactNode
   if (psse.isError) body = <p data-testid="psse-error" className="text-[12px] text-warn">The PSS/E cases could not be loaded. Reload the page to try again.</p>
   else if (!d) body = <p className="text-[12px] text-muted">Loading the PSS/E cases</p>
@@ -706,16 +722,14 @@ export function CampusPsseSection({ name }: { name: string }) {
           These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
         </p>
       )}
-      {d.bundles.some(b => b.load_kinds_known === false) && (
-        <p data-testid="psse-old-loads" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-          {d.bundles.length === 1
-            ? 'This case was written before an app update. It gives every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct it.'
-            : 'These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct them.'}
+      {oldCases && (
+        <p data-testid="psse-old-loads" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{oldCases}</p>
+      )}
+      {d.bundles.some(b => b.shunts_written !== false) && (
+        <p data-testid="psse-uncorrected" className="text-[12px] text-muted mb-2">
+          Each case holds its hour before reactive correction: any capacitor banks and shunt reactors are switched off, and the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction.
         </p>
       )}
-      <p data-testid="psse-uncorrected" className="text-[12px] text-muted mb-2">
-        Each case holds its hour before reactive correction: the capacitor banks and shunt reactors are switched off, and the converters give no reactive power.
-      </p>
       <ul className="space-y-1">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">

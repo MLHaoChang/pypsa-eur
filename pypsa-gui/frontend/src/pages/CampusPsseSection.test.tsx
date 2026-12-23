@@ -64,7 +64,7 @@ describe('the PSS/E case section of the grid-code results', () => {
     store.uiMode = mode
     api.psse.mockResolvedValue(listing())
     renderSection()
-    expect((await screen.findByTestId('psse-uncorrected')).textContent).toMatch(/before reactive correction: the capacitor banks and shunt reactors are switched off/)
+    expect((await screen.findByTestId('psse-uncorrected')).textContent).toBe('Each case holds its hour before reactive correction: any capacitor banks and shunt reactors are switched off, and the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study\'s results with the correction.')
     cleanup()
     api.psse.mockResolvedValue(listing({ bundles: [] }))
     renderSection()
@@ -259,6 +259,22 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     api.psse.mockResolvedValue(withRows([it48]))
     renderSection()
     expect((await screen.findByTestId('model-assignment-row-HALL')).textContent).toMatch(/^HALL.*Its DC load parameters are in dc_load_models\.csv\. .* The electronic share of 0\.90 is assumed for a whole data centre, fans included\. If cooling is a load of its own here, part of it is counted twice\.$/)
+  })
+
+  it('says that an older case leaves out the banks, alone or beside its load parameters, and not that they are switched off', async () => {
+    const bundle = (name: string, kinds: boolean | null) => ({ ...(withRows(ROWS).bundles[0]), name, load_kinds_known: kinds, shunts_written: false })
+    const again = 'Run the study again in the Grid study panel to correct '
+    for (const [bundles, text] of [
+      [[bundle('a', true)], `This case was written before an app update. It leaves out any capacitor banks and shunt reactors. ${again}it.`],
+      [[bundle('a', false)], `This case was written before an app update. It gives every load data-centre load parameters, also a load that is not IT. It also leaves out any capacitor banks and shunt reactors. ${again}it.`],
+      [[bundle('a', false), bundle('b', false)], `These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. They also leave out any capacitor banks and shunt reactors. ${again}them.`],
+    ] as const) {
+      api.psse.mockResolvedValue(listing({ bundles: [...bundles] }))
+      renderSection()
+      expect((await screen.findByTestId('psse-old-loads')).textContent).toBe(text)
+      expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+      cleanup()
+    }
   })
 
   it('says once that older cases give every load data-centre parameters', async () => {
