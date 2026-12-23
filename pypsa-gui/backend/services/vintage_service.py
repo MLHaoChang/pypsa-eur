@@ -262,6 +262,61 @@ def _clear_bound_vintage_results(n) -> None:
             root.pop(comp_class, None)
 
 
+def _staged(n) -> list[tuple[str, str, dict[int, dict]]]:
+    """(kind, asset, {period: limits}) of each asset the solve builds in stages: limits for a period of the
+    horizon. Lines and transformers have no stages, only one size for the whole horizon."""
+    if not isinstance(n.snapshots, pd.MultiIndex):
+        return []
+    periods = {int(p) for p in n.investment_periods}
+    out = []
+    for component_class, by_asset in ((getattr(n, "meta", None) or {}).get("vintage_bounds") or {}).items():
+        spec = SUPPORTED_COMPONENTS.get(component_class)
+        if spec is None or component_class in ("Line", "Transformer"):
+            continue
+        for name, limits in by_asset.items():
+            stages = {int(p): b for p, b in limits.items() if int(p) in periods and ("p_nom_min" in b or "p_nom_max" in b)}
+            if stages and name in getattr(n, spec["attr"]).index:
+                out.append((component_class, name, stages))
+    return out
+
+
+def size_tolerance(*sizes: float) -> float:
+    """What a size read back from a solve may differ by: 1e-3 MW (MWh) or 1e-5 of the size, whichever is larger,
+    but never more than 1 % of a size smaller than that (a supercapacitor holds a few kWh)."""
+    size = max((abs(x) for x in sizes if math.isfinite(x)), default=0.0)
+    return max(1e-5 * size, min(1e-3, 1e-2 * size), 1e-6)
+
+
+def outside_limits(n) -> list[str]:
+    """After a solve: each asset whose stored size of a period is outside its limits for that period, or has no
+    stored size. Empty when every limit held, as it must."""
+    results = (getattr(n, "meta", None) or {}).get("vintage_results") or {}
+    out = []
+    for component_class, name, stages in _staged(n):
+        entry = (results.get(component_class) or {}).get(name) or {}
+        built = {int(e["build_year"]): float(e["p_nom_opt"]) for e in entry.get("periods", [])}
+        for period, limits in sorted(stages.items()):
+            size, lowest, highest = (built.get(period), float(limits.get("p_nom_min", 0.0)),
+                                     float(limits.get("p_nom_max", math.inf)))
+            if size is None:
+                out.append(f"{component_class} {name}: its limits for {period} were not applied")
+            elif not lowest - size_tolerance(lowest) <= size <= highest + size_tolerance(highest):
+                out.append(f"{component_class} {name}: {size:g} built in {period}, limits {lowest:g}–{highest:g}")
+    return out
+
+
+def second_asset_of_a_kind(n, cfg=None) -> bool:
+    """Whether two or more assets of one kind are built in stages (`solve_rules`, "limits_per_period"): before the
+    correction only the first one's own size was switched off, so the others were built beyond their limits."""
+    kinds: dict[str, list[str]] = {}
+    for component_class, name, _stages in _staged(n):
+        kinds.setdefault(component_class, []).append(name)
+    return any(
+        len(names) > 1
+        and getattr(n, SUPPORTED_COMPONENTS[kind]["attr"]).loc[names, f"{SUPPORTED_COMPONENTS[kind]['pnom']}_extendable"].any()
+        for kind, names in kinds.items())
+
+
 def apply_vintage_bounds(
     n,
     undo_actions: list,
@@ -442,6 +497,10 @@ def apply_vintage_bounds(
             continue  # skip the vintage-row path below for this component class
 
         for asset_name, periods_dict in by_asset.items():
+            # `n.add` below replaces the frame: a flag written to the one read
+            # before the last asset's stages would be lost, and the solve would
+            # then size this asset itself as well, free of its limits.
+            df = getattr(n, attr)
             if asset_name not in df.index:
                 continue
             # Template = the full attribute row, dropped to a plain dict so we

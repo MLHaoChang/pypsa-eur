@@ -43,6 +43,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from models.finance import FinanceInputs
+from models.report import FIGURES_FORMAT, known_figures_format
 from services import project_write_gate
 from services.finance.case import FinanceCase, FinanceRefused
 from services.reliability_goal import goal_free_config
@@ -173,20 +174,35 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     return json_digest(parts), parts
 
 
+def _solve_rules_changed(ctx) -> bool:
+    from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
+
+    ctx = ctx or PyPSAService.get_active_context()
+    if not solve_rules.recorded(ctx.network) and not ctx.network.meta.get("assistant_solve_input_fingerprint"):
+        return False  # no solve recorded: nothing the case could have read
+    return bool(solve_rules.outdated_in(ctx))
+
+
 def after_stale_run(report: dict, ctx=None) -> dict:
     """The case valued the run the inputs have since left (provenance-graph 13): an edit that keeps the
     dispatch's shape leaves the dispatch digest alone, so the key reads fresh while the optimisation's own
     verdict is stale. The report is then out of date on `dispatch`, as it was when an edit cleared the run.
+    The same for a run from before a corrected solve rule (`solve_rules`): the case reads that run's dispatch.
     Every reader of `staleness` (the report route, the business case, the scenarios) passes it through."""
     from services.provenance_graph import runs
 
     if not report.get("present") or report.get("stale") is not False:
         return report
-    if not runs.kept_run_stale(ctx):
+    if runs.kept_run_stale(ctx):
+        part = "dispatch"
+    elif _solve_rules_changed(ctx):
+        part = "solve_rules"
+    else:
         return report
     # The client reads the verdict first (`studyStale`), so it says stale too.
     verdict = {**(report.get("verdict") or {}), "state": "stale"}
-    return {**report, "stale": True, "changed": ["dispatch"], "reason": "inputs_changed", "verdict": verdict}
+    return {**report, "stale": True, "changed": [part], "reason": "inputs_changed", "verdict": verdict}
 
 
 def recorded_parts(stored: Any) -> dict:
@@ -198,6 +214,21 @@ def recorded_parts(stored: Any) -> dict:
     prov = (((stored.get("sections") or {}).get("project") or {}).get("payload") or {}) \
         .get("provenance") or {}
     return prov.get("inputs") or {}
+
+
+def case_source_unrecorded(stored: Any) -> bool:
+    """Whether a stored report may value a study's solve without the `figures_format` that every run
+    records. A live case from before it reads as recorded: its inputs name no `run_source`. One whose
+    inputs cannot be read, a refused run's included, does not."""
+    node = stored
+    for key in ("sections", "project", "payload", "provenance"):
+        node = node.get(key) if isinstance(node, dict) else None
+    if not isinstance(node, dict):
+        return True
+    if known_figures_format(node.get("figures_format")) is not None:
+        return False
+    inputs = node.get("inputs")
+    return not isinstance(inputs, dict) or not inputs or "run_source" in inputs
 
 
 def recorded_dispatch(stored: Any) -> str | None:
@@ -399,7 +430,10 @@ def start_investment_case(
             finish("failed", error=project_write_gate.MESSAGE,
                    error_code=project_write_gate.KIND)
             return False
-        state_update(**{"investment_case_report": report.model_dump(mode="json")})
+        stored = report.model_dump(mode="json")
+        # Beside the inputs, not among them: no part of the staleness key.
+        stored["sections"]["project"]["payload"].setdefault("provenance", {})["figures_format"] = FIGURES_FORMAT
+        state_update(**{"investment_case_report": stored})
         return True
 
     def worker():

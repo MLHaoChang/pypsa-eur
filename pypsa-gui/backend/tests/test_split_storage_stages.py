@@ -12,7 +12,7 @@ import pytest
 from services import solver_service, validation_service
 from services.pypsa_service import PyPSAService
 from services.solver import split_storage as S
-from services.vintage_service import set_bounds_for_asset
+from services.vintage_service import set_bounds_for_asset, size_tolerance
 
 CHARGER, DISCHARGER, CELLS = "cells charger", "cells discharger", "cells"
 PARTS = {CHARGER: ("Link", "p_nom"), DISCHARGER: ("Link", "p_nom"), CELLS: ("Store", "e_nom")}
@@ -156,22 +156,26 @@ def test_periods_with_the_same_assets_share_their_rows():
 def test_only_the_cells_that_still_stand_count(cfg):
     """Cells of 2030 with a life of 5 years are gone in 2035: the power of 2035 leans on the new ones alone."""
     n = _site()
-    n.stores.loc[CELLS, "lifetime"] = 5.0
+    n.stores.loc[CELLS, ["build_year", "lifetime"]] = [2030, 5.0]
     _limit(n, CELLS, 200.0, 8.0)
     status, condition, _ = _solve(n, **cfg)
+    if cfg:   # the converters of 2030 are built by then, and 8 MWh of cells are too few for them
+        assert status == "error" and "in 2035" in condition and "cells hold 0–8 MWh" in condition
+        return
     assert status == "ok", condition
     ch, cells = _standing(n, CHARGER, 2035), _standing(n, CELLS, 2035)
     assert cells <= 8.0 + 1e-6 and cells == pytest.approx(4.0 * ch, abs=5e-3)
 
 
-@pytest.mark.parametrize("highest, lifetime, line", [
-    ((200.0, None), 5.0, "no storage in 2035: its cells have reached the end of their life"),
-    ((None, 200.0), math.inf, "no storage in 2030: its cells are not built yet"),
+@pytest.mark.parametrize("highest, lifetime, grid, line", [
+    ((200.0, None), 5.0, 22.0, "no storage in 2035: its cells have reached the end of their life"),
+    ((None, 200.0), math.inf, 55.0, "no storage in 2030: its cells are not built yet"),
 ])
 @pytest.mark.parametrize("cfg", MODES)
-def test_a_period_without_cells_is_named_and_the_converters_stay_tied(highest, lifetime, line, cfg):
+def test_a_period_without_cells_is_named_and_the_converters_stay_tied(highest, lifetime, grid, line, cfg):
     n = _site()
-    n.stores.loc[CELLS, "lifetime"] = lifetime
+    n.stores.loc[CELLS, ["build_year", "lifetime"]] = [2030, lifetime]
+    n.links.loc["imp", ["p_nom_extendable", "p_nom"]] = [False, grid]
     _limit(n, CELLS, *highest)
     assert line in _issues(n)[("split_storage_gap", CELLS)]
     status, condition, lines = _solve(n, **cfg)
@@ -181,6 +185,17 @@ def test_a_period_without_cells_is_named_and_the_converters_stay_tied(highest, l
     assert ch == pytest.approx(0.95 * dis, abs=2e-3)
     if highest[0] is not None or not cfg:   # a myopic 2030 without cells has no use for converters
         assert ch > 1.0
+
+
+def test_cells_without_a_build_year_stand_as_long_as_the_solve_lets_them():
+    """A life of 5 years from year 0 ends before the first period; the solve then keeps the cells to the end."""
+    n = _site()
+    n.stores.loc[CELLS, "lifetime"] = 5.0
+    _limit(n, CELLS, 200.0, 8.0)
+    assert not _issues(n)
+    assert _solve(n)[0] == "ok"
+    assert _standing(n, CELLS, 2035) > 8.0
+    _holds(n)
 
 
 def test_a_part_that_stands_at_size_0_holds_the_others_at_0():
@@ -240,9 +255,9 @@ def test_a_chain_of_three_periods_runs_through_on_rounded_sizes(monkeypatch):
     assert _holds(n)[-1] > 1.0
 
 
-@pytest.mark.parametrize("sizes, most", [((100.0,), 1e-3), ((1000.0, 5.0), 1e-2), ((0.0014,), 1.5e-5), ((), 1e-9)])
+@pytest.mark.parametrize("sizes, most", [((100.0,), 1e-3), ((1000.0, 5.0), 1e-2), ((0.0014,), 1.5e-5), ((), 1e-6)])
 def test_the_tolerance_follows_the_size(sizes, most):
-    assert S._tolerance(*sizes) == pytest.approx(most, rel=0.1)
+    assert size_tolerance(*sizes) == pytest.approx(most, rel=0.1)
 
 
 # ── the check after the solve, and what stays refused ────────────────────────

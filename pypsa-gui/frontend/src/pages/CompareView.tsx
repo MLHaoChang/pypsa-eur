@@ -176,6 +176,7 @@ export default function CompareView({ embedded = false, onClose, initialTab }: C
             a page reload. */}
         {bothPicked && (
           <ErrorBoundary key={`${a}|${b}|${tab}`} label="This comparison failed to render">
+            <OutdatedSolves a={a} b={b} />
             {tab === 'overview'        && <OverviewTab       a={a} b={b} />}
             {tab === 'capacity'        && <CapacityTab       a={a} b={b} />}
             {tab === 'dispatch'        && <DispatchTab       a={a} b={b} />}
@@ -190,6 +191,23 @@ export default function CompareView({ embedded = false, onClose, initialTab }: C
         )}
       </div>
     </div>
+  )
+}
+
+/** Above every tab: a plan from before a corrected solve rule beside one from after it would show the
+ *  correction as a difference between the two projects. */
+function OutdatedSolves({ a, b }: { a: string; b: string }) {
+  const qA = useQuery({ queryKey: ['results-summary', a], queryFn: () => projectsApi.resultsSummary(a), staleTime: 30_000 })
+  const qB = useQuery({ queryKey: ['results-summary', b], queryFn: () => projectsApi.resultsSummary(b), staleTime: 30_000 })
+  const old = [qA.data?.solve_outdated && a, qB.data?.solve_outdated && b].filter(Boolean) as string[]
+  if (old.length === 0) return null
+  const names = old.map(x => `“${x}”`).join(' and ')
+  return (
+    <p role="status" data-testid="compare-outdated-solves"
+      className="mb-3 rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
+      The app now solves {names} more accurately. Open {old.length > 1 ? 'each project' : 'the project'}, run it
+      again and save it before you compare: until then a difference can come from the correction.
+    </p>
   )
 }
 

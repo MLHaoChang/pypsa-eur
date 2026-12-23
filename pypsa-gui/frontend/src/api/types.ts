@@ -739,6 +739,9 @@ export interface SimulationStatus {
   /** When the solve behind the dispatch was recorded (ISO-8601 UTC), saved with the project; null when the
    *  dispatch is gone or the project predates the stamp (control-strategy 06). */
   solved_at?: string | null
+  /** False when the dispatch came with an import or an undone import, so no record says which standards
+   *  its solve had. */
+  solve_settings_kept?: boolean
   /** What `objective` is, from the solve's own record (template-e2e 18): the LP objective, or under myopic
    *  foresight and rolling horizon the horizon system cost (undiscounted, as the Summary's total); "unknown"
    *  for a result solved before the record. Null without an objective. */
@@ -1147,6 +1150,8 @@ export interface ResultsSummary {
   is_multi_period: boolean
   periods: number[]
   has_solve: boolean
+  /** The stored solve is from before a corrected solve rule that reaches this project. */
+  solve_outdated?: boolean
   capacity: CapacityComparison | null
   dispatch: DispatchComparison | null
   loading: LoadingComparison | null

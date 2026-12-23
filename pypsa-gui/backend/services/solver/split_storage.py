@@ -28,6 +28,7 @@ import pandas as pd
 
 from services.solver import bess_roles
 from services.solver.runtime import _safe_log
+from services.vintage_service import size_tolerance
 
 if TYPE_CHECKING:
     import pypsa
@@ -476,6 +477,9 @@ def _part_rows(n, part: str, name: str, limits: dict) -> list[_Row]:
     if built:
         return rows + [_row(frame, nom, f"{name}@{p}", p) for p in built]
     life = own.lifetime if math.isfinite(own.lifetime) and own.lifetime > 0 else None
+    if life and not any(own.stands(p) for p in periods):
+        # Typed to end before the horizon: the solve moves it to the first period and lengthens its life to the last.
+        life = max(life, periods[-1] - periods[0] + 1)
     for p in periods:
         bounds = by_period.get(str(p)) or {}
         if "p_nom_min" in bounds or "p_nom_max" in bounds:
@@ -490,13 +494,6 @@ def _stage_groups(n, s, limits: dict, periods) -> list[tuple[int, dict[str, list
     return [(p, {part: [r for r in rows if r.stands(p)] for part, rows in parts.items()}) for p in periods]
 
 
-def _tolerance(*sizes: float) -> float:
-    """What a size read back from a solve may differ by: 1e-3 MW (MWh) or 1e-5 of the size, whichever is larger,
-    but never more than 1 % of a size smaller than that (a supercapacitor holds a few kWh)."""
-    size = max((abs(x) for x in sizes if math.isfinite(x)), default=0.0)
-    return max(1e-5 * size, min(1e-3, 1e-2 * size), 1e-9)
-
-
 def _span(rows: list[_Row]) -> tuple[float, float]:
     return sum(r.lower for r in rows), sum(r.upper for r in rows)
 
@@ -507,7 +504,7 @@ def _group_problem(s, eff: float, group: dict[str, list[_Row]]) -> str | None:
         return None
     (c_lo, c_hi), (d_lo, d_hi) = _span(group["charger"]), _span(group["discharger"])
     p_lo, p_hi = max(c_lo, eff * d_lo), min(c_hi, eff * d_hi)
-    if p_lo > p_hi + _tolerance(p_lo, p_hi):
+    if p_lo > p_hi + size_tolerance(p_lo, p_hi):
         return (f"the charger can be {c_lo:g}–{c_hi:g} MW and the discharger can deliver {eff * d_lo:g}–"
                 f"{eff * d_hi:g} MW, but both must be equal")
     if not group["cells"]:
@@ -518,9 +515,9 @@ def _group_problem(s, eff: float, group: dict[str, list[_Row]]) -> str | None:
     sizes = f"its power is {p_lo:g}–{p_hi:g} MW and its cells hold {e_lo:g}–{e_hi:g} MWh"
     for hours, limit in ((lo, f"its minimum of {lo:g} h"),
                          (1.0 / c if math.isfinite(c) and c > 0 else 0.0, f"its C-rate limit of {c:g} per hour")):
-        if hours * p_lo > e_hi + _tolerance(hours * p_lo, e_hi):
+        if hours * p_lo > e_hi + size_tolerance(hours * p_lo, e_hi):
             return f"{sizes}, which breaks {limit}"
-    if e_lo > hi * p_hi + _tolerance(e_lo, hi * p_hi):
+    if e_lo > hi * p_hi + size_tolerance(e_lo, hi * p_hi):
         return f"{sizes}, which breaks its maximum of {hi:g} h"
     return None
 
@@ -648,7 +645,7 @@ def _add_stage_rows(n, emit, s, snapshots, limits: dict, held: dict) -> int:
 
     A myopic run looks ahead at periods whose stages it has not decided yet and holds at 0: they get their rows in
     their own turn. What it has already built enters as a fixed number, read back from the last solve, so a
-    remainder within `_tolerance` counts as 0. Sizes that break a limit beyond that stop the run."""
+    remainder within `vintage_service.size_tolerance` counts as 0. Sizes that break a limit beyond that stop the run."""
     eff = float(n.links.at[s["discharger"], "efficiency"])
     lo, hi, c = float(s["min_hours"]), float(s["max_hours"]), float(s["c_rate_max"])
     periods = sorted({int(p) for p in snapshots.get_level_values(0)})
@@ -688,7 +685,7 @@ def _add_stage_rows(n, emit, s, snapshots, limits: dict, held: dict) -> int:
             if expr is None:
                 continue     # every size is fixed, and `_group_problem` found them right
             rest = sum(fixed)
-            if abs(rest) <= _tolerance(*fixed):
+            if abs(rest) <= size_tolerance(*fixed):
                 rest = 0.0
             n.model.add_constraints(expr, sign, -rest, name=f"split_storage_{kind}-{s.name}-{period}")
             added += 1

@@ -733,6 +733,8 @@ const STALE_PART_LABELS: Record<string, string> = {
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
   owner_assets: "the owner assets' investment columns",
+  // The app's own rules, not an input (`services/solver/solve_rules.py`).
+  solve_rules: 'how the app solves this project',
 }
 
 /** A `changed` part of the report's staleness block, in words. */
