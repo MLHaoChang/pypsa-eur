@@ -113,7 +113,9 @@ def _left(until: float | None) -> float | None:
 
 
 @lru_cache(maxsize=512)
-def rings(lines: tuple[tuple[str, str, str, float | None], ...]) -> tuple[dict[str, float], ...]:
+def rings(
+    lines: tuple[tuple[str, str, str, float | None], ...],
+) -> tuple[dict[str, float], ...]:
     """The independent rings of ``lines`` (``Group.ringed``): per ring, each branch's impedance, negative where the
     ring runs from its bus1 to its bus0."""
     lines = [one for one in lines if one[3] is not None]
@@ -216,7 +218,11 @@ def _add_group(out: Program, g: int, group: Group) -> None:
         if mw > 0
     )
     for ring in rings(group.ringed):
-        row = {c: z * sign for branch, z in ring.items() for c, sign in net.get(branch, {}).items()}
+        row = {
+            c: z * sign
+            for branch, z in ring.items()
+            for c, sign in net.get(branch, {}).items()
+        }
         if row:
             out.rings.append(row)
 
@@ -247,7 +253,9 @@ def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, floa
     return set(taken)
 
 
-def firm_capacity(groups: list[Group], until: float | None = None) -> tuple[list[dict], int]:
+def firm_capacity(
+    groups: list[Group], until: float | None = None
+) -> tuple[list[dict], int]:
     """Every hour with its sizes known, and how many flows the solve would need for all of them. Per hour:
     ``factor``, ``by_supply`` (what arrives of each supply, together the factor times the loads), ``limiting`` (the
     loads that hold it down), ``dark`` (the loads that nothing reaches), ``at_limit`` (the branches that do) and
@@ -352,7 +360,9 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
             for c, col in enumerate(p.columns)
             if col[1] == "flow" and x[c] > 1e-6
         },
-        "at_limit": sorted(b for b, passing in full.items() if not passing or all(full.values())),
+        "at_limit": sorted(
+            b for b, passing in full.items() if not passing or all(full.values())
+        ),
     }
 
 

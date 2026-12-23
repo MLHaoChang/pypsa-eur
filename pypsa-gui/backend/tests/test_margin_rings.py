@@ -16,7 +16,7 @@ from scipy.optimize import linprog
 
 from services.adequacy.report import reserve_margin_payload
 from services.solver import solve_rules
-from services.solver.adequacy import ReserveMarginError, reserve_margin_facts
+from services.solver.adequacy import reserve_margin_facts
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _cfg, _outage
@@ -52,8 +52,12 @@ def _pair(x2=0.2, *, s1=30.0, s2=30.0, **second):
 
 def test_the_ring_by_hand():
     assert _firm(_ring()) == pytest.approx(15.0)
-    assert _firm(_ring(x=0.2)) == pytest.approx(20.0)  # as long as the other way: half each
-    assert _firm(_ring(direct=300.0)) == pytest.approx(200.0)  # 100 the other way, so 200 direct; there are 200
+    assert _firm(_ring(x=0.2)) == pytest.approx(
+        20.0
+    )  # as long as the other way: half each
+    assert _firm(_ring(direct=300.0)) == pytest.approx(
+        200.0
+    )  # 100 the other way, so 200 direct; there are 200
 
 
 def test_two_transformers_by_hand():
@@ -104,7 +108,8 @@ def test_a_load_that_moves_inside_a_ring_is_told_apart():
     n.lines.loc[["ac", "cb"], "s_nom"] = 1e4
     n.add("Load", "at_c", bus="c")
     n.loads_t.p_set = pd.DataFrame(
-        {"l": [0.0, 0.0, 100.0, 0.0], "at_c": [100.0, 100.0, 0.0, 100.0]}, index=n.snapshots
+        {"l": [0.0, 0.0, 100.0, 0.0], "at_c": [100.0, 100.0, 0.0, 100.0]},
+        index=n.snapshots,
     )
     assert _firm(n) == pytest.approx(15.0)
 
@@ -125,7 +130,9 @@ def _angles(n, k=0) -> float:
     m, big = n.copy(), 1e4
     m.calculate_dependent_values()
     buses = list(m.buses.index)
-    branches = [(b, r) for c in ("lines", "transformers") for b, r in getattr(m, c).iterrows()]
+    branches = [
+        (b, r) for c in ("lines", "transformers") for b, r in getattr(m, c).iterrows()
+    ]
     gens, cols = list(m.generators.index), len(buses) + len(m.generators) + 1
     cost = np.zeros(cols)
     cost[-1] = -1.0
@@ -143,8 +150,17 @@ def _angles(n, k=0) -> float:
     loads = m.get_switchable_as_dense("Load", "p_set").iloc[k]
     for name, mw in loads.items():
         eq[buses.index(m.loads.at[name, "bus"]), -1] += mw
-    bounds = [(-big, big)] * len(buses) + [(0, p) for p in m.generators.p_nom] + [(0, None)]
-    res = linprog(cost, A_ub=np.array(ub), b_ub=rhs, A_eq=eq, b_eq=np.zeros(len(buses)), bounds=bounds)
+    bounds = (
+        [(-big, big)] * len(buses) + [(0, p) for p in m.generators.p_nom] + [(0, None)]
+    )
+    res = linprog(
+        cost,
+        A_ub=np.array(ub),
+        b_ub=rhs,
+        A_eq=eq,
+        b_eq=np.zeros(len(buses)),
+        bounds=bounds,
+    )
     assert res.status == 0
     return float(res.x[-1])
 
@@ -160,15 +176,27 @@ def _mesh(rng, buses=6, extra=5):
         mw = float(rng.choice([5.0, 20.0, 60.0, 500.0]))
         ends = {"bus0": names[i], "bus1": names[j], "s_nom": mw}
         if rng.random() < 0.3:
-            n.add("Transformer", f"t{k}", **ends, x=float(rng.uniform(0.05, 0.2)), r=0.001,
-                  tap_ratio=float(rng.choice([1.0, 1.05])))
+            n.add(
+                "Transformer",
+                f"t{k}",
+                **ends,
+                x=float(rng.uniform(0.05, 0.2)),
+                r=0.001,
+                tap_ratio=float(rng.choice([1.0, 1.05])),
+            )
         else:
             n.add("Line", f"l{k}", **ends, x=float(rng.uniform(5.0, 40.0)), r=0.5)
     for i in rng.choice(buses, 3, replace=False):
         n.add("Load", f"d{i}", bus=names[i], p_set=float(rng.uniform(5, 40)))
     for i in rng.choice(buses, 3, replace=False):
-        n.add("Generator", f"g{i}", bus=names[i], carrier="gas", p_nom=float(rng.uniform(10, 80)),
-              marginal_cost=float(rng.uniform(1, 9)))
+        n.add(
+            "Generator",
+            f"g{i}",
+            bus=names[i],
+            carrier="gas",
+            p_nom=float(rng.uniform(10, 80)),
+            marginal_cost=float(rng.uniform(1, 9)),
+        )
         _outage(n, "generators", f"g{i}", 0.0)
     return n
 
@@ -208,7 +236,14 @@ def _solved(n, margin=0.1, peak_hours=None):
 
 def test_the_solve_builds_what_the_ring_leaves_open():
     n = _ring(load=60.0)
-    n.add("Generator", "new", bus="b", carrier="gas", p_nom_extendable=True, capital_cost=1e3)
+    n.add(
+        "Generator",
+        "new",
+        bus="b",
+        carrier="gas",
+        p_nom_extendable=True,
+        capital_cost=1e3,
+    )
     _outage(n, "generators", "new", 0.0)
     _solved(n)
     assert n.generators.p_nom_opt["new"] == pytest.approx(51.0, abs=1e-3)  # 66 less 15
@@ -221,7 +256,9 @@ def test_the_check_says_what_the_ring_lets_through():
 
 
 def _said(n, code="reserve_margin_ring", cfg=None):
-    return [i.message for i in _check_reserve_margin(n, cfg or _cfg()) if i.code == code]
+    return [
+        i.message for i in _check_reserve_margin(n, cfg or _cfg()) if i.code == code
+    ]
 
 
 def test_a_ring_without_doubts_needs_no_warning():
@@ -229,7 +266,11 @@ def test_a_ring_without_doubts_needs_no_warning():
 
 
 def test_the_reason_says_that_power_cant_choose_its_way():
-    (text,) = [i.message for i in _check_reserve_margin(_ring(), _cfg()) if i.severity == "error"]
+    (text,) = [
+        i.message
+        for i in _check_reserve_margin(_ring(), _cfg())
+        if i.severity == "error"
+    ]
     assert (
         "15.0 MW can reach the load, and with the margin it needs 110.0 MW, because “ab” is at its limit, where it "
         "holds back the connections beside it. In a ring, power splits by impedance and can't choose its way."
@@ -255,17 +296,29 @@ def test_a_line_on_which_supplies_pass_each_other_is_not_called_full():
     _outage(n, "generators", "far", 0.05)
     facts = reserve_margin_facts(n, _cfg())
     deciding = facts["deciding"]["ALL"]
-    assert (deciding["buses"], deciding["at_limit"], deciding["split_by"]) == (["b"], ["ab"], ["ab"])
+    assert (deciding["buses"], deciding["at_limit"], deciding["split_by"]) == (
+        ["b"],
+        ["ab"],
+        ["ab"],
+    )
     assert 0.95 * 12.5 <= deciding["reaches_mw"] <= 12.5
-    (text,) = [i.message for i in _check_reserve_margin(n, _cfg()) if i.severity == "error"]
-    assert "can reach the load at “b”, and with the margin it needs 13.2 MW, because “ab” is at its limit" in text
+    (text,) = [
+        i.message for i in _check_reserve_margin(n, _cfg()) if i.severity == "error"
+    ]
+    assert (
+        "can reach the load at “b”, and with the margin it needs 13.2 MW, because “ab” is at its limit"
+        in text
+    )
 
 
 def test_a_line_that_is_shut_in_a_peak_hour_is_named():
     n = _ring()
     n.lines_t.s_max_pu = pd.DataFrame({"ab": [0.0, 1.0, 1.0, 1.0]}, index=n.snapshots)
     (text,) = _said(n)
-    assert text.startswith("“ab” can carry nothing in at least one peak hour.") and "dispatch" in text
+    assert (
+        text.startswith("“ab” can carry nothing in at least one peak hour.")
+        and "dispatch" in text
+    )
     payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
     assert payload["warning"] == text
     n.lines.at["cb", "active"] = False  # it is out of the ring now

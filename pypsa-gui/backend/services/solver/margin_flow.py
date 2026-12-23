@@ -73,7 +73,15 @@ def ordinary_ways(n, imports) -> list[Way]:
             extendable, ways = branch_ways(n, comp, name)
             bus0 = str(getattr(n, comp).at[name, "bus0"])
             out += [
-                Way((comp, str(name)), a, b, mw, eff, extendable, forward=comp == "links" or a == bus0)
+                Way(
+                    (comp, str(name)),
+                    a,
+                    b,
+                    mw,
+                    eff,
+                    extendable,
+                    forward=comp == "links" or a == bus0,
+                )
                 for (a, b), (mw, eff) in ways.items()
             ]
     return out
@@ -101,7 +109,13 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
     # Working them out writes to the network, and ``n`` is only read here.
     now, sized = pypsa.Network(), pypsa.Network()
     for net in (now, sized):
-        for comp in ("buses", "line_types", "transformer_types", "lines", "transformers"):
+        for comp in (
+            "buses",
+            "line_types",
+            "transformer_types",
+            "lines",
+            "transformers",
+        ):
             getattr(net.c, comp).static = getattr(n, comp).copy()
         for comp in ("lines", "transformers"):
             df = getattr(net, comp)
@@ -112,8 +126,12 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
     typed = none["lines"] & n.lines.type.isin(n.line_types.index)
     sized.lines.loc[typed, "num_parallel"] = 1.0
     kv = n.lines.bus0.map(n.buses.v_nom)
-    per["lines"][typed] = (np.sqrt(3) * n.lines.type.map(n.line_types.i_nom) * kv)[typed]
-    per["transformers"][none["transformers"]] = sized.transformers.loc[none["transformers"], "s_nom"] = 1.0
+    per["lines"][typed] = (np.sqrt(3) * n.lines.type.map(n.line_types.i_nom) * kv)[
+        typed
+    ]
+    per["transformers"][none["transformers"]] = sized.transformers.loc[
+        none["transformers"], "s_nom"
+    ] = 1.0
     for net in (now, sized):
         try:
             net.calculate_dependent_values()
@@ -123,14 +141,21 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
     ac = n.buses.carrier == "AC"
 
     def of(net, comp: str, name: str, bus0: str) -> float:
-        return float(getattr(net, comp).at[name, "x_pu_eff" if ac[bus0] else "r_pu_eff"])
+        return float(
+            getattr(net, comp).at[name, "x_pu_eff" if ac[bus0] else "r_pu_eff"]
+        )
 
     out = {}
     for comp, name in ringed:
         row = getattr(n, comp).loc[name]
         x, x_per = (of(net, comp, name, row.bus0) for net in (now, sized))
         out[comp, name] = Line(
-            str(row.bus0), str(row.bus1), x if np.isfinite(x) else None, x_per, float(per[comp][name]))
+            str(row.bus0),
+            str(row.bus1),
+            x if np.isfinite(x) else None,
+            x_per,
+            float(per[comp][name]),
+        )
     return out
 
 
@@ -145,17 +170,29 @@ def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
     for comp in ("lines", "transformers"):
         df = getattr(n, comp)
         there = active_mask(n, comp, period)
-        for name in df.index[there.reindex(df.index, fill_value=False).to_numpy(dtype=bool)]:
+        for name in df.index[
+            there.reindex(df.index, fill_value=False).to_numpy(dtype=bool)
+        ]:
             r = df.loc[name]
-            size = _number(r, "s_nom")  # one that can't be read counts as none, as in ``branch_ways``
+            size = _number(
+                r, "s_nom"
+            )  # one that can't be read counts as none, as in ``branch_ways``
             if size <= 0 and (r.s_nom_extendable or comp == "transformers"):
                 continue
-            mw = _per_hour(n, comp, name, "s_max_pu", 1.0) * (1.0 if r.s_nom_extendable else size)
+            mw = _per_hour(n, comp, name, "s_max_pu", 1.0) * (
+                1.0 if r.s_nom_extendable else size
+            )
             if (mw[hours] <= 0).any():
                 dead.add((comp, str(name)))
             one = np.ones(len(mw))
-            every.append(Way((comp, str(name)), str(r.bus0), str(r.bus1), one, one, False))
-    return sorted(name for _c, name in dead & set(ring_branches(every, hours, np.inf))) if dead else []
+            every.append(
+                Way((comp, str(name)), str(r.bus0), str(r.bus1), one, one, False)
+            )
+    return (
+        sorted(name for _c, name in dead & set(ring_branches(every, hours, np.inf)))
+        if dead
+        else []
+    )
 
 
 def import_ways(n, caps: dict[str, tuple[float, float, float]]) -> list[Way]:
@@ -234,13 +271,20 @@ class PeriodFlow:
 
     def resized(self, sizes: dict) -> list[str]:
         """The lines and transformers of rings whose size changed, and so their impedance."""
-        return sorted({
-            b[1] for g in self.groups for b, _b0, _b1, x in g.ringed
-            if g.sizes.get(b, 1.0) is None and (mw := sizes.get(b) or 0.0) > 0
-            and (x is None or abs(mw - self.lines[b].per) > 1e-3)})
+        return sorted(
+            {
+                b[1]
+                for g in self.groups
+                for b, _b0, _b1, x in g.ringed
+                if g.sizes.get(b, 1.0) is None
+                and (mw := sizes.get(b) or 0.0) > 0
+                and (x is None or abs(mw - self.lines[b].per) > 1e-3)
+            }
+        )
 
     def built(self, sizes: dict) -> PeriodFlow:
         """With the impedances that lines and transformers of these sizes have. The solve keeps today's."""
+
         def scaled(g: Group) -> Group:
             lines = []
             for b, b0, b1, x in g.ringed:
@@ -260,7 +304,10 @@ class PeriodFlow:
         with the open sizes filled in from ``sizes``; one that is missing counts 0."""
         groups = [sized(g, sizes) for g in self.groups]
         each, flows = firm_capacity(groups, until)
-        at = min(range(len(each)), key=lambda g: (round(each[g]["factor"], 9), -self.totals[g][0]))
+        at = min(
+            range(len(each)),
+            key=lambda g: (round(each[g]["factor"], 9), -self.totals[g][0]),
+        )
         return {
             "firm_mw": each[at]["factor"] * self.peak,
             "by_supply": each[at]["by_supply"],
@@ -284,17 +331,26 @@ def deciding_hour(flow: PeriodFlow, got: dict, factor: float) -> dict:
         held = set(one["dark"] or one["limiting"])
         full = set(one["at_limit"])
         while more := {
-            a.a for a in group.arcs if a.b in held and a.a not in held and a.branch not in full
+            a.a
+            for a in group.arcs
+            if a.b in held and a.a not in held and a.branch not in full
         }:
             held |= more
         # Where a supply is, or could send from if every branch were open.
-        fed = {s.bus for h in flow.groups for s in h.supplies if s.mw != 0 and s.weight > 0}
+        fed = {
+            s.bus for h in flow.groups for s in h.supplies if s.mw != 0 and s.weight > 0
+        }
         ways = [(a.a, a.b) for a in group.arcs] + [(a, b) for _w, a, b in flow.shut[g]]
         while more := {b for a, b in ways if a in fed and b not in fed}:
             fed |= more
-        shut = {w for w, a, b in flow.shut[g] if b in held and a not in held and a in fed}
+        shut = {
+            w for w, a, b in flow.shut[g] if b in held and a not in held and a in fed
+        }
         return sorted(name for _c, name in shut), sorted(
-            name for a in group.arcs if a.branch in full and a.b in held for name in [a.branch[1]]
+            name
+            for a in group.arcs
+            if a.branch in full and a.b in held
+            for name in [a.branch[1]]
         )
 
     def firm(g: int) -> float:
@@ -388,7 +444,9 @@ def period_flow(
         state = tuple((bool(w.mw[k] > 0), bool(w.mw[k] >= most)) for w in passive)
         if state not in rings_at:
             rings_at[state] = tuple(
-                (b, lines[b].bus0, lines[b].bus1, lines[b].x) for b in ring_branches(passive, hours[:1], most))
+                (b, lines[b].bus0, lines[b].bus1, lines[b].x)
+                for b in ring_branches(passive, hours[:1], most)
+            )
         ringed = rings_at[state]
         held = {b for b, *_r in ringed}
         for w in ways:
@@ -399,7 +457,13 @@ def period_flow(
                 continue
             arcs.append(Arc(w.branch, w.a, w.b, mw, eff, w.availability, w.forward))
             sizes[w.branch] = None if w.extendable else 1.0
-            if not w.extendable and mw >= most and eff == 1.0 and w.availability == 1.0 and w.branch not in held:
+            if (
+                not w.extendable
+                and mw >= most
+                and eff == 1.0
+                and w.availability == 1.0
+                and w.branch not in held
+            ):
                 both.setdefault(w.branch, set()).add((w.a, w.b))
         for pairs in both.values():
             for a, b in pairs:
@@ -447,7 +511,9 @@ def period_flow(
         simple &= not any(mw is None for mw in group.sizes.values())
         whole &= len(place) == 1 and all(s.bus in place for s in counted)
     found = tuple(out.values())
-    alone = len(found) == 1 and not any(len(h) and not together[h].any() for h, _m in groups)
+    alone = len(found) == 1 and not any(
+        len(h) and not together[h].any() for h, _m in groups
+    )
     return PeriodFlow(
         tuple(g for g, _h, _c in found),
         whole and alone,
@@ -499,7 +565,9 @@ def seen(
     return rows
 
 
-def ring_branches(ways: list[Way], hours: np.ndarray | None, most: float) -> list[tuple[str, str]]:
+def ring_branches(
+    ways: list[Way], hours: np.ndarray | None, most: float
+) -> list[tuple[str, str]]:
     """The Lines and Transformers in every connected part of rings that can hold power back: one of the whole part
     can reach its limit (it carries less than ``most``, what all supplies have, in one of ``hours``, or its size is
     open). ``hours`` None: all. Read from the network as it is, before any buses are taken as one."""
@@ -546,14 +614,16 @@ def ring_text(dead: list[str], loose: list[str]) -> str | None:
             f"{quoted(dead)} can carry nothing in at least one peak hour. The margin takes "
             f"{'it' if len(dead) == 1 else 'them'} as an open switch then, but the dispatch doesn't yet: it still "
             "holds back the other connections of that ring. So in such an hour the margin can be higher than what "
-            "the dispatch delivers.")
+            "the dispatch delivers."
+        )
     if loose:
         one = len(loose) == 1
         out.append(
             f"{quoted(loose)} {'has' if one else 'have'} no size today, and so no impedance. The solve lets power "
             f"choose its way there, though in a ring it splits by impedance. So it can build "
             f"{'a size' if one else 'sizes'} with which less arrives. The results count the margin again with the "
-            "impedance of the size that is built. With a size to start from, the solve counts the split too.")
+            "impedance of the size that is built. With a size to start from, the solve counts the split too."
+        )
     return " ".join(out) or None
 
 
@@ -596,7 +666,11 @@ def only_imports_bind(
         to_load = [Arc(("load", b), b, SITE, np.inf) for b in g.loads]
         sizes = {**g.sizes, **{a.branch: 1.0 for a in to_load}}
         return replace(
-            g, arcs=(*arcs, *to_load), loads={SITE: sum(g.loads.values())}, sizes=sizes, ringed=()
+            g,
+            arcs=(*arcs, *to_load),
+            loads={SITE: sum(g.loads.values())},
+            sizes=sizes,
+            ringed=(),
         )
 
     before = replace(flow, groups=tuple(free(g) for g in flow.groups))

@@ -1360,7 +1360,11 @@ def test_a_unit_whose_cable_is_shut_in_an_hour_is_not_credited(pu):
     n.add("Generator", "remote", bus="far", carrier="gas", p_nom=70.0)
     n.generators.at["remote", "outage_rate_value"] = float("nan")
     n.add("Link", "cable", bus0="far", bus1="site", p_nom=100.0, eh_role="")
-    cfg = _cfg(firm_power_k=1, firm_power_bess_duration_h=2.0, firm_power_unit_mw={"fuel_cell_new": 10.0})
+    cfg = _cfg(
+        firm_power_k=1,
+        firm_power_bess_duration_h=2.0,
+        firm_power_unit_mw={"fuel_cell_new": 10.0},
+    )
     assert "remote" in F.facts(n, cfg)["periods"]["ALL"]["fleet"]
     if isinstance(pu, list):
         n.links_t.p_max_pu["cable"] = pu
@@ -1380,7 +1384,11 @@ def test_a_unit_whose_cable_is_shut_in_an_hour_is_not_credited(pu):
 def test_a_unit_at_the_grid_with_a_load_of_its_own_stays_behind_the_import():
     n = _fixture()
     n.add("Load", "town", bus="grid", p_set=1.0)
-    cfg = _cfg(firm_power_k=1, firm_power_bess_duration_h=2.0, firm_power_unit_mw={"fuel_cell_new": 10.0})
+    cfg = _cfg(
+        firm_power_k=1,
+        firm_power_bess_duration_h=2.0,
+        firm_power_unit_mw={"fuel_cell_new": 10.0},
+    )
     f = F.facts(n, cfg)
     assert f["periods"]["ALL"]["behind_import"] == ["grid_supply"]
     assert f["periods"]["ALL"]["cut_off"] == []

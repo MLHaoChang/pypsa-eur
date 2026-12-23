@@ -81,7 +81,9 @@ def test_a_cut_off_supply_does_not_lower_what_the_others_send_through_the_import
 
 
 def test_without_an_import_a_shut_cable_counts_nothing_either():
-    assert _firm(_site(imports=False)) == pytest.approx(SITE + 40.0 * 0.99)  # “poc” passes 40
+    assert _firm(_site(imports=False)) == pytest.approx(
+        SITE + 40.0 * 0.99
+    )  # “poc” passes 40
     n = _site(0.0, imports=False)
     f = reserve_margin_facts(n, _cfg())
     assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE)
