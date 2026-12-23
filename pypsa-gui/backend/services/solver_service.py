@@ -1680,7 +1680,10 @@ def run_simulation(
                     # DC-07 S2: the curtailed energy, apart from unserved energy.
                     _dc_curtailment.commit(network, captured)
                     # Template-e2e 18: the basis this solve was priced on, stamped only now it succeeded.
+                    # So is its CO2 price, which the cost of a kept dispatch is read with (E1-05).
+                    from services.co2_override import record_price
                     _assumptions.commit_solve_basis(network, captured)
+                    record_price(network, config)
                     # Published only after a successful solve, like the commit
                     # (WP1.5a review #6); None after a plain successful solve.
                     _emit_state(last_commercial_terms=(

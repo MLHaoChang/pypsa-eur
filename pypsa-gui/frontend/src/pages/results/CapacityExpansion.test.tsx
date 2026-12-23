@@ -563,6 +563,23 @@ it('steps the CO₂ removal credit down on its own, never netted with the cost (
   expect(kpiCard('CO₂ removal credit').textContent).toContain('in the total')
 })
 
+it('keeps the tile of a CO₂ price it cannot read, with the reason', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...unavailablePayload(), co2_cost: null })
+  renderPage()
+  await waterfallRows()
+  expect(kpiCard('Cost of the CO₂ price').textContent).toContain('its cost is missing from the total')
+})
+
+it('keeps the tile of a penalty the solve did not record', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
+  vi.mocked(resultsApi.getEconomicsByCarrier).mockResolvedValue({ available: true, by_carrier: {}, lost_load_cost_unknown: true } as never)
+  renderPage()
+  await waterfallRows()
+  expect(kpiCard('Penalty for unserved energy').textContent).toContain('—')
+  expect(screen.getByTestId('not-recorded-note')).toBeTruthy()
+  expect(document.body.textContent).toContain('The penalty for unserved energy, not recorded by this solve, is not part of Total.')
+})
+
 it('shows neither tile without a CO₂ price and without unserved energy', async () => {
   vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
   renderPage()

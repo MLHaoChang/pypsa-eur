@@ -789,9 +789,13 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    With `co2_price_pays_removal`, a carrier with negative emissions is
         #    priced the same way: its cost falls by what it removes.
         from services.co2_override import (
-            co2_price_applies, co2_price_series, pays_removal, priced_carriers, priced_intensity, prices_anything,
-            record_price, removing_plants)
-        record_price(n, cfg)
+            SOLVED_PRICE, co2_price_applies, co2_price_series, pays_removal, priced_carriers, priced_intensity, prices_anything,
+            removing_plants)
+        # The kept price is that of the dispatch on the network: not this solve's before it has
+        # one (`run_simulation` records it then), and back again when it fails.
+        if SOLVED_PRICE in n.meta:
+            kept_price = n.meta.pop(SOLVED_PRICE)
+            undo_actions.append(("call", lambda: n.meta.__setitem__(SOLVED_PRICE, kept_price)))
         co2_priced, has_per_period_price = co2_price_applies(n, cfg)
         if co2_priced and not n.generators.empty:
             co2 = priced_carriers(n, cfg)

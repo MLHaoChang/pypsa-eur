@@ -205,13 +205,11 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         cb_line("system_cost", "Total system cost", "total",
                 "annualised capex + opex with the cost of a CO2 price; the penalty for unserved energy "
                 "is not in it"),
-        *([Line("co2_cost", "  of which CO2 price", "M EUR", cb["co2_cost"] / 1e6,
-                {p: cb_pp[p]["co2_cost"] / 1e6 if p in cb_pp else None for p in periods}, "cost_breakdown.co2_cost", None)]
-          if cb.get("co2_cost") else []),
-        *([Line("co2_removal_credit", "  of which CO2 removal credit", "M EUR", cb["co2_removal_credit"] / 1e6,
-                {p: cb_pp[p]["co2_removal_credit"] / 1e6 if p in cb_pp else None for p in periods},
-                "cost_breakdown.co2_removal_credit", None)]
-          if cb.get("co2_removal_credit") else []),
+        *([cb_line("co2_cost", "  of which CO2 price", "co2_cost",
+                   None if cb["co2_cost"] else "the price of the solve can't be read; its cost is missing from the total")]
+          if cb and cb["co2_cost"] != 0 else []),
+        *([cb_line("co2_removal_credit", "  of which CO2 removal credit", "co2_removal_credit", None)]
+          if cb and cb["co2_removal_credit"] else []),
         Line("energy_served", "Energy served", "GWh",
              None if energy_mwh is None else energy_mwh / 1e3,
              {p: (energy_pp[p] / 1e3 if p in energy_pp else None) for p in periods},

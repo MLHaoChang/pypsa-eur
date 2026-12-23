@@ -22,6 +22,8 @@ export const CO2_PRICE_COST = 'Cost of the CO₂ price'
 /** What the price pays for removed CO₂ (CO2-REMOVAL-1), inside the total and never netted with the cost.
  *  The same words as the backend's component (`CO2_REMOVAL_COMPONENT`). */
 export const CO2_REMOVAL_CREDIT = 'CO₂ removal credit'
+/** The solve's own CO₂ price can't be read (`co2_cost` null): the total is without its cost. */
+export const CO2_COST_UNREAD = 'The CO₂ price of this solve can’t be read, so its cost is missing from the total. Run the model again.'
 export const UNSERVED_PENALTY = 'Penalty for unserved energy'
 export const UNSERVED_ENERGY = 'Unserved energy'
 /** The CO₂ limit goal's card (DC review 02): the tile and Guided's figure. */

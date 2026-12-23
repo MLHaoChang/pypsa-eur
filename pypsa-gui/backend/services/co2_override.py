@@ -121,7 +121,7 @@ def co2_price_series(n, cfg) -> pd.Series:
 
 
 def carrier_factors(n) -> pd.Series:
-    """t CO2 per MWh of fuel of each carrier that has a figure other than 0. Negative: it removes CO2."""
+    """CO2 in t per MWh of fuel, for each carrier with a figure other than 0. Negative: it removes CO2."""
     if "co2_emissions" not in n.carriers.columns:
         return pd.Series(dtype=float)
     fuel_t = pd.to_numeric(n.carriers["co2_emissions"], errors="coerce").fillna(0.0)
@@ -233,23 +233,39 @@ def priced_by_hourly_efficiency(n, cfg) -> list[str]:
 
 #: `meta` key of a solved network: the CO2 price its solve used.
 SOLVED_PRICE = "solved_co2_price"
-_PRICE_FIELDS = ("co2_price", "co2_price_per_period", "co2_price_pays_removal")
+_SWITCH = "co2_price_pays_removal"
+_PRICE_FIELDS = ("co2_price", "co2_price_per_period", _SWITCH)
 
 
 def record_price(n, cfg) -> None:
-    """Keep the solve's CO2 price with the network, no price included: the settings can be
-    edited while its dispatch is still shown."""
+    """Keep the solve's CO2 price with its dispatch, no price included: the settings can be
+    edited while the dispatch is still shown. Only after a solve that has one."""
     n.meta[SOLVED_PRICE] = {k: getattr(cfg, k, None) for k in _PRICE_FIELDS}
 
 
 def _solved_price(n, cfg):
     """The price the dispatch of ``n`` was solved with: its record, or ``cfg`` for a network
-    solved before the record existed. Such a solve knew no switch, so the result has none
-    (`_before_the_switch`)."""
-    kept = n.meta.get(SOLVED_PRICE)
-    if kept is None:
-        kept = {k: getattr(cfg, k, None) for k in _PRICE_FIELDS[:2]}
-    return SimpleNamespace(**kept)
+    solved before the record existed. None when the record can't be read (it travels with
+    an imported project)."""
+    if SOLVED_PRICE not in n.meta:
+        # Such a solve knew no switch, so the result has none (`_before_the_switch`).
+        return SimpleNamespace(
+            **{k: getattr(cfg, k, None) for k in _PRICE_FIELDS if k != _SWITCH}
+        )
+    kept = n.meta[SOLVED_PRICE]
+    try:
+        price = float(kept["co2_price"] or 0.0)
+        by_period = {
+            int(k): float(v) for k, v in (kept["co2_price_per_period"] or {}).items()
+        }
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in (price, *by_period.values())):
+        return None
+    solved = SimpleNamespace(co2_price=price, co2_price_per_period=by_period)
+    if _SWITCH in kept:  # a record without it is from before the switch, not unreadable
+        solved.co2_price_pays_removal = bool(kept[_SWITCH])
+    return solved
 
 
 def _before_the_switch(price) -> bool:
@@ -263,7 +279,7 @@ def solved_removal(n, cfg) -> tuple[list[str], bool]:
     """(the plants that remove CO2 under the solve's CO2 price, whether it paid them); no plants without a
     price."""
     price = _solved_price(n, cfg)
-    if not co2_price_applies(n, price)[0]:
+    if price is None or not co2_price_applies(n, price)[0]:
         return [], False
     if _before_the_switch(price):
         paid = set(_removes_by_the_hour(n)) if prices_anything(n, price) else set()
@@ -271,30 +287,37 @@ def solved_removal(n, cfg) -> tuple[list[str], bool]:
     return removing_plants(n), pays_removal(price)
 
 
-def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
+def co2_cost_items(n, cfg) -> list[tuple[str, object, float]] | None:
     """What the CO2 price of the solve (`record_price`) costs over the solved dispatch, as ``(carrier, period,
     EUR)`` on the basis of ``n.statistics()``: weighted by the snapshots, not by the
     period's years, period None on a flat network. The solve puts the price on the
     marginal and stand-by costs and takes it off again (`solver.assumptions`), so the
     statistics of a solved network do not hold it. `tests/test_co2_in_the_total.py`
     ties this sum to the solve's own objective for every way of pricing. What the price
-    pays for removed CO2 is not in it: `co2_removal_items`."""
+    pays for removed CO2 is not in it: `co2_removal_items`. None when the kept price can't
+    be read: the cost is then unknown, not zero."""
     return _co2_items(n, cfg)[0]
 
 
-def co2_removal_items(n, cfg) -> list[tuple[str, object, float]]:
+def co2_removal_items(n, cfg) -> list[tuple[str, object, float]] | None:
     """What the CO2 price of the solve pays for removed CO2, in the form of `co2_cost_items`: EUR below 0.
-    Empty when the solve did not pay for removal."""
+    Empty when the solve did not pay for removal, None as there."""
     return _co2_items(n, cfg)[1]
 
 
 def _co2_items(
     n, cfg
-) -> tuple[list[tuple[str, object, float]], list[tuple[str, object, float]]]:
-    """(costs, removal credits). The sign of the intensity decides, hour by hour, so a removing plant never nets an emitter. What a plant takes back (output below 0) stays in its own part."""
+) -> tuple[
+    list[tuple[str, object, float]] | None, list[tuple[str, object, float]] | None
+]:
+    """(costs, removal credits). The sign of the intensity decides, hour by hour, so a
+    removing plant never nets an emitter. What a plant takes back (output below 0) stays
+    in its own part."""
     from services import fuel_curve
 
     p, cfg = n.generators_t.p, _solved_price(n, cfg)
+    if cfg is None:
+        return None, None
     if not co2_price_applies(n, cfg)[0] or p.empty:
         return [], []
     if not prices_anything(n, cfg):  # an override included

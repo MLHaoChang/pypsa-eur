@@ -165,6 +165,11 @@ def _years_of(n) -> Callable[[Any], float]:
     return lambda p: years_for_period(ymap, p)
 
 
+def _co2_parts(row) -> float:
+    """The CO2 price's cost and removal credit in a row of the cost breakdown; an unknown one is not in its total."""
+    return (row["co2_cost"] or 0.0) + (row["co2_removal_credit"] or 0.0)
+
+
 def _cost_breakdown_total(n, cb) -> dict[str, float | None]:
     """`cost_breakdown`'s total per period on the unweighted basis: the flat
     total, or each period's `by_period` entry ÷ its years. Less the cost of a
@@ -174,13 +179,13 @@ def _cost_breakdown_total(n, cb) -> dict[str, float | None]:
         return {_key(p): None for p in _periods(n)}
     if not isinstance(n.snapshots, pd.MultiIndex):
         total = _fin(cb.get("total"))
-        return {"_": None if total is None else total - cb["co2_cost"] - cb["co2_removal_credit"]}
+        return {"_": None if total is None else total - _co2_parts(cb)}
     years = _years_of(n)
     out = {}
     for entry in cb.get("by_period") or []:
         y, total = years(entry["period"]), _fin(entry.get("total"))
         out[_key(entry["period"])] = (
-            (total - entry["co2_cost"] - entry["co2_removal_credit"]) / y if (y and total is not None) else None)
+            (total - _co2_parts(entry)) / y if (y and total is not None) else None)
     return out
 
 
@@ -441,7 +446,9 @@ def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
     for p in _periods(n):
         m = _period_mask(n, p)
         d: dict[str, float | None] = {"dsr_slack": 0.0, "voll": 0.0}
-        if co2:
+        if co2 is None:
+            d["co2_price"] = None               # its kept price can't be read
+        elif co2:
             d["co2_price"] = sum(v for _, at, v in co2 if p is None or at == p)
         if removed:
             d["co2_removal_credit"] = sum(v for _, at, v in removed if p is None or at == p)

@@ -474,8 +474,9 @@ def compute_cost_breakdown(n, cfg):
     _co2_totals = {}
     for _component, _items in ((CO2_COMPONENT, co2_cost_items(n, cfg)),
                                (CO2_REMOVAL_COMPONENT, co2_removal_items(n, cfg))):
-        _co2_totals[_component] = 0.0
-        for _carrier, _period, _v in _items:
+        # None: the kept price can't be read, so the cost is unknown and missing from the total.
+        _co2_totals[_component] = None if _items is None else 0.0
+        for _carrier, _period, _v in _items or ():
             _v *= _years_for_period(_period) if _period is not None else 1.0
             _co2_totals[_component] += _v
             _accumulate(_component, _carrier.lower(), _period, 0.0, _v)
@@ -714,8 +715,8 @@ def compute_cost_breakdown(n, cfg):
             "opex": entry["opex"],
             "fom": entry["fom"],
             "total": entry["capex"] + entry["opex"],
-            "co2_cost": entry["by_component"].get(CO2_COMPONENT, {}).get("opex", 0.0),
-            "co2_removal_credit": entry["by_component"].get(CO2_REMOVAL_COMPONENT, {}).get("opex", 0.0),
+            **{key: None if _co2_totals[comp] is None else entry["by_component"].get(comp, {}).get("opex", 0.0)
+               for key, comp in (("co2_cost", CO2_COMPONENT), ("co2_removal_credit", CO2_REMOVAL_COMPONENT))},
             "by_component": [
                 {"component": c, "capex": v["capex"], "opex": v["opex"], "fom": v["fom"]}
                 for c, v in sorted(entry["by_component"].items())

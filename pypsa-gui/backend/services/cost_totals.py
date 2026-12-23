@@ -165,7 +165,7 @@ def horizon_cost_cells(n, cfg) -> list[CostCell] | None:
     ``variable_opex`` and is flagged ``unserved_energy_not_separated``);
     the Edge commercial terms; and the cost of a CO2 price as
     ``variable_opex``. None when the network has no usable
-    statistics."""
+    statistics, or its CO2 price can't be read."""
     # Local import: services.solver_service imports plenty of this package, and
     # routers.results imports solver_service — keep this module leaf-ish.
     from services.economics import statistics_fom_lookup
@@ -287,7 +287,10 @@ def horizon_cost_cells(n, cfg) -> list[CostCell] | None:
     # The CO2 price, taken off the network after the solve like the commercial terms
     # (owner decision CO2-TOTAL-1). The penalty for unserved energy stays outside.
     from services.co2_override import co2_cost_items, co2_removal_items
-    for carrier, period, v in co2_cost_items(n, cfg):
+    co2_items = co2_cost_items(n, cfg)
+    if co2_items is None:  # its kept price can't be read: no total rather than one without it
+        return None
+    for carrier, period, v in co2_items:
         cell(f"co2:{carrier}", "", period, [(lc.VARIABLE_OPEX, v)])
     # What the price pays for removed CO2, below 0 (CO2-REMOVAL-1).
     for carrier, period, v in co2_removal_items(n, cfg):

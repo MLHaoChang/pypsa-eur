@@ -414,3 +414,18 @@ def test_every_reader_has_the_credit_on_its_own_line():
     )
     plain = _headline({"cost_breakdown": {**cb, "co2_removal_credit": 0.0}}, None)
     assert "co2_removal_credit" not in plain["cost_eur"]
+
+
+def test_a_price_record_that_cannot_be_read_leaves_the_credit_unknown():
+    n = _with_removal()
+    cfg, _state, _log = _solve(n, co2_price=100.0, co2_price_pays_removal=True)
+    whole = compute_cost_breakdown(n, cfg)
+    assert whole["co2_removal_credit"] < 0
+    n.meta[SOLVED_PRICE] = {"co2_price": "dear", "co2_price_pays_removal": True}
+    cb = compute_cost_breakdown(n, cfg)
+    assert cb["co2_removal_credit"] is None and cb["co2_cost"] is None
+    assert cb["co2_removal_unpaid"] == []
+    assert cb["total"] == pytest.approx(
+        whole["total"] - whole["co2_cost"] - whole["co2_removal_credit"]
+    )
+    assert horizon_cost_cells(n, cfg) is None
