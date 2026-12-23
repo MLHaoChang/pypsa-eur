@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness import research, run_model
+from harness import research, run_loops, run_model
 from harness import runner as harness_runner
 from harness import session as harness_session
 from harness.providers import wiring
@@ -375,6 +375,43 @@ def test_the_report_is_written_by_the_runs_model(models, monkeypatch, tmp_path):
     models.save(_profile("other"))
     assert run_report.start(path, ctx, step, instance="a") == "model_unusable"
     assert used == ["chat", "chat"]
+    # Stopped as before any other step: Resume can go on with another model.
+    stopped = json.loads(path.read_text())
+    run = stopped["run"]
+    assert (run["status"], run["reason"]) == ("needs_user", "model_unusable")
+    assert run["model_problem"] == "“Model chat”: It was deleted"
+    assert stopped["steps"][0]["status"] == "pending"
+    run_model.choose(run, "other")
+    assert run["model"]["profile_id"] == "other" and "model_problem" not in run
+
+
+@pytest.mark.parametrize("reason", ["envelope_expired", "step_failed", None])
+def test_a_run_stopped_for_another_reason_keeps_its_model(models, reason):
+    own = run_model.record("chat")
+    run = {"reason": reason, "model": dict(own)}
+    run_model.choose(run, "other")
+    assert run["model"] == own
+
+
+def test_research_on_an_unusable_model_stops_the_run(
+    session, granted, profile, models, monkeypatch
+):
+    profile({**BLOCK, "research": {"allowed": True, "cost_cap_eur": 2.0}})
+    session.profile_id = "chat"
+    task, path, _ = granted(
+        envelope={**BLOCK, "research": {"allowed": True, "cost_cap_eur": 2.0}}
+    )
+    models.save(_profile("other"))
+    runner, turns = harness_runner.Runner("a"), []
+    monkeypatch.setattr(run_loops, "due", lambda task: False)
+    monkeypatch.setattr(research, "due", lambda task: True)
+    monkeypatch.setattr(
+        runner, "_research_turn", lambda *a: turns.append(a) or "waiting"
+    )
+    run = go(runner, path, task)["run"]
+    assert (run["status"], run["reason"]) == ("needs_user", "model_unusable")
+    assert run["model_problem"] == "“Model chat”: It was deleted"
+    assert not turns and not models.asked
 
 
 def test_the_run_view_and_unattended_go_by_the_runs_model(

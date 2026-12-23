@@ -72,6 +72,22 @@ def _stop(path, step_id, reason, detail=None):
     runner._update(path, change)
 
 
+def _model_stop(path, step_id, exc):
+    """The run's model can't be used any more: the run stops as the runner's
+    own check stops it, and the step waits for the resumed run."""
+    from harness import runner
+
+    def change(task):
+        step = next(s for s in task["steps"] if s["id"] == step_id)
+        step["status"] = "pending"
+        step.pop("attempt_id", None)
+        if task["run"]["status"] in ("running", "waiting_job"):
+            runner._stop_in(task, "needs_user", exc.reason)
+            task["run"]["model_problem"] = exc.cause
+
+    runner._update(path, change)
+
+
 def harness_source(path, task: dict, profile: dict, network=None) -> dict:
     """The `harness_run` evidence source: the run record, its envelope, the
     chapters the profile asks for and the request coverage so far (HH-09A).
@@ -168,7 +184,7 @@ def start(
         runner._update(path, unclaim)
         return "network_busy"
     except run_model.ModelUnusableError as exc:
-        _stop(path, step["id"], exc.reason, exc.cause)
+        _model_stop(path, step["id"], exc)
         return exc.reason
     except HTTPException as exc:
         detail = (
