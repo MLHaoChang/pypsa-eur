@@ -930,6 +930,14 @@ def _walk_digests(ctx, forms, recipes=None):
         if present and table[present].notna().any().any():
             both(f"composite-parts/{comp_class}/1")
             frame(table[present])
+    # E1-14: the years after which a purchase is made again; the solve staging turns them into the yearly cost
+    # (`periodized_costs._price_repeated_purchases`). Appended only when a row holds a value.
+    from services.asset_schema.access import INVESTMENT_LIFE
+    for comp_class, attr in CLASS_ATTR.items():
+        table = getattr(n, attr)
+        if INVESTMENT_LIFE in table.columns and table[INVESTMENT_LIFE].notna().any():
+            both(f"investment-lifetime/{comp_class}/1")
+            frame(table[[INVESTMENT_LIFE]])
     # AS-05: the PCS/STATCOM tags and their costs change the LP rows and the
     # objective. Appended only when a Store or Link carries one.
     from services.solver.pcs_statcom import pcs_statcom_tags

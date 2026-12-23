@@ -55,11 +55,11 @@ def upfront_parts(n, component_class: str, name: str, *,
             out.append(UpfrontPart(spec.name, overnight * scale, number(life),
                                    number(row.get(spec.column("fom_share")))))
         return out
-    lifetime = number(row.get("lifetime"))
+    again = number(row.get(INVESTMENT_LIFE))
+    lifetime = number(row.get("lifetime")) if again is None else again
     typed = number(row.get("overnight_cost"))
     if typed is not None and typed != 0:
-        again = number(row.get(INVESTMENT_LIFE))
-        return [UpfrontPart("investment", typed, lifetime if again is None else again, None)]
+        return [UpfrontPart("investment", typed, lifetime, None)]
     capital = number(row.get("capital_cost"))
     if capital is None or capital == 0:
         return None
