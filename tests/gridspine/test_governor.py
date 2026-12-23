@@ -130,6 +130,36 @@ def test_the_step_settles_on_the_droop_and_an_isochronous_one_returns_to_nominal
     )
 
 
+@pytest.mark.parametrize("td", [0.024, 0.1])
+def test_the_delay_in_the_eigenvalues_is_the_delay(td):
+    top, bottom = G._pade(td)
+    s = 1j * np.linspace(0.5, 60.0, 50)
+    np.testing.assert_allclose(
+        np.polyval(top, s) / np.polyval(bottom, s), np.exp(-s * td), atol=2e-3
+    )
+
+
+@pytest.mark.parametrize("h, k", [(0.6, 27.2), (1.5, 27.2 * 0.8), (12.0, 27.2 * 0.8)])
+def test_the_worse_of_the_two_readings_of_the_gain_counts(h, k):
+    """At low inertia the higher gain is the worse one, at high inertia the lower one."""
+    _ok, worst = G.fits(drafted(), h)
+    assert worst.margin_deg == G.check({**drafted(), "k": k}, h, 0.8).margin_deg
+
+
+def test_the_two_nadirs_are_those_of_the_gensets_own_data():
+    """10 MW, 12.5 MVA, 4 % droop, T_g 0.5 s, 0.2 pu/s and a step of 50 %, as the island block of ``genset()`` says."""
+    from gridspine.static import frequency as F
+
+    (s,) = G.screen(build_campus(with_inertia(0.6)))
+    unit = F.Unit(
+        "a", "genset", 0.0, 10.0, 12.5, 0.0, 10.0,
+        r=0.04, h=0.6, t_g=0.5, isochronous=False, step_mw=5.0, ramp_mw_per_s=2.0,
+    )  # fmt: skip
+    assert s.step_mw == 5.0
+    assert s.check_nadir_hz == float(F.simulate([unit], F.step(5.0), f0=50.0).df.min())
+    assert s.nadir_hz == G.load_step(drafted(), 0.6, 0.0, 0.4, 50.0)[0]
+
+
 def test_twice_the_delay_must_hold_even_with_a_wide_margin():
     slow = {**drafted(), "td": 0.1, "k": 141.0, "t1": 0.0174, "t2": 0.0063}
     c = G.check(slow, 4.4, 0.8)
@@ -142,9 +172,9 @@ def test_the_fuel_gives_a_torque_and_the_load_takes_a_power():
     from scipy.integrate import solve_ivp
 
     held = {**drafted(), "k": 0.0, "te": 0.0}
-    own = solve_ivp(lambda _t, v: (0.5 - 0.6 / v) / 2.0, (0.0, 1.0), [1.0], rtol=1e-9)
+    own = solve_ivp(lambda _t, v: (0.5 - 0.6 / v) / 2.6, (0.0, 1.0), [1.0], rtol=1e-9)
     want = (own.y[0, -1] - 1.0) * 50.0
-    lowest, final = G.load_step(held, 1.0, 0.5, 0.1, 50.0, t_end=1.0)
+    lowest, final = G.load_step(held, 1.3, 0.5, 0.1, 50.0, t_end=1.0)
     assert lowest == pytest.approx(want, rel=2e-3) and math.isnan(final)
 
 
