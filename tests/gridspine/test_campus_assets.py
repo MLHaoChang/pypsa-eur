@@ -83,10 +83,11 @@ def test_every_entry_carries_every_field_tagged():
                 assert set(e[f]) >= {"value", "source"}, (e["id"], f)
 
 
-#: sha256 of the shipped library: the defaults pack 2026-12-22 manifest pins the same bytes
+#: sha256 of the shipped library: the defaults pack 2026-12-24 manifest pins the same bytes
 #: (2026-10-23 .. 2026-10-30 pinned the library before the 220/110 kV units, 2026-11-06 .. 2026-11-10
-#: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the 110/33 kV units).
-SHIPPED_SHA256 = "3a24632a91f3f37a59a27c0c2edc2dea132884654490722974b4ab50baa04ca2"
+#: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the 110/33 kV units,
+#: 2026-12-22 before the 33/11 kV prices of 31.5 and 40 MVA).
+SHIPPED_SHA256 = "83c1dedb90fe3042bfe4482a94927e645d57d5c49adce5d59590e8d4bfb0777e"
 #: How many cost fields of each kind are cited reference values (tag literature).
 LITERATURE_COUNTS = {
     ("transformers", "capex_eur"): 36,
@@ -805,6 +806,12 @@ def _without_110_33(text):
     units = text.index("  - id: TR_110_33_16\n")
     text = text[:units] + text[text.index("  - id: TR_110_20_16\n", units):]
     assert "TR_110_33" not in text and "110/33" not in text
+    # The two 33/11 kV prices of 2026-12-24 (integrated design 06) back to the extrapolation before them.
+    for unit, eur in (("TR_33_11_31p5", 1173600), ("TR_33_11_40", 1360800)):
+        a = text.index("    capex_eur: ", text.index(f"  - id: {unit}\n"))
+        text = (text[:a] + f"    capex_eur: {{value: {eur}, source: assumed, note: \"outside the source's range "
+                "(Ei 24-36/12 kV: 4-25 MVA): power law fitted to its six rows, 1334738 x S^0.619 SEK (2022), "
+                "extrapolated, -> EUR 2025\"}" + text[text.index("\n", a):])
     return text
 
 

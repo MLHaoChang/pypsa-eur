@@ -81,6 +81,10 @@ two faces" §3 rule 4). The pack holds:
 - from version 2026-12-22, seven 110/33 kV campus transformers (16 to 63 MVA, integrated design 27): cost, lifetime
   and fixed O&M, priced from Ei's R-NR-T-5 rows as the 132/33 kV units. Every 2026-12-19 row is unchanged. The
   build script is `.scratch/integrated-design/library-110-33/make_pack_2026-12-22.py`;
+- from version 2026-12-24, the 33/11 kV campus transformers of 31.5 and 40 MVA cost what Ei publishes for the next
+  voltage class (52/12-24 kV, R-NR-T-2-6 and -7; tagged assumed) instead of an extrapolation (integrated design 06).
+  Every other 2026-12-22 row is unchanged. The build script is
+  `.scratch/integrated-design/transformer-prices-33-11/make_pack_2026-12-24.py`;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;
