@@ -53,7 +53,7 @@ PLANT = Plant("PV1", PocBranch("trafo", 0, 0))  # TR1, grid end at the PCC
 #: dropped dc_load_models.csv: this campus states no load kind; every .dyr, .raw and pack file is unchanged.
 #: E3-06 (droop, gain and limits of a governor on the machine's MVA) re-recorded each hour's README.md, manifest.json,
 #: model_assignment.csv, both .dyr and the psse_v35 manifest; every .raw is unchanged.
-#: E3-05 (the drafted governor is a published one) re-recorded each hour's README.md, manifest.json, both .dyr and the
+#: E3-05 (the drafted governor is a published one) re-recorded each hour's README.md, manifest.json, model_assignment.csv, both .dyr and the
 #: psse_v35 manifest; every .raw is unchanged.
 #: The hour after its reactive correction: both READMEs and both manifests of each hour say whether the case is
 #: before or after it; every .raw and .dyr is unchanged, as this run stored no correction.
