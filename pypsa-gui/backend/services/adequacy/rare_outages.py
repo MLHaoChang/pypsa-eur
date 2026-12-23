@@ -868,9 +868,19 @@ def quoted(names, most: int = 5) -> str:
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
+def outages_of(names) -> str:
+    """What follows "outages": of which units, and of several at once (``SEVERAL``), which is no unit's name."""
+    names = list(names)
+    single = [x for x in names if x != SEVERAL]
+    of = [f"of {quoted(single)}"] if single else []
+    return " and ".join([*of, f"of {SEVERAL}"] if SEVERAL in names else of)
+
+
 def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     """Why a pass is withheld, in the user's words: which outages the runs hardly hold, what they may add, and what
     settles it (UX (68))."""
+    from services.adequacy.joint_outages import EVERYTHING
+
     single = [x for x in lines if x["name"] != SEVERAL]
     joint = [x for x in lines if x["name"] == SEVERAL]
     runs = f"the {n_samples:,} runs"
@@ -897,12 +907,16 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
             f"Several units rarely fail together: {'none' if not seen else f'only {seen}'} of {runs} "
             f"{'has' if seen < 2 else 'have'} a shortfall."
         )
-        if x.get("roughly"):
+        rough = x.get("roughly") or []
+        if rough:
             said.append(
-                f"What outages of {quoted(x['roughly'])} do can't be worked out exactly, so they count at their worst."
+                "There are too many combinations of outages to work out exactly, so every hour counts at its worst, which "
+                "can be too much."
+                if EVERYTHING in rough
+                else f"What outages of {quoted(rough)} do can't be worked out exactly, so they count at their worst, "
+                "which can be too much."
             )
-    if joint:
-        said.append("This assumes the fuel lasts through every outage.")
+    fuel = ", or more if the fuel runs out during an outage" if joint else ""
     need = max(int(x["draws_needed"]) for x in lines)
     of = quoted(x["name"] for x in single) if single and not joint else "the units"
     settle = (
@@ -913,5 +927,5 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     )
     return (
         f"{' '.join(said)} The upper end of the range therefore counts what {'it' if len(lines) == 1 else 'they'} "
-        f"may add: up to {sum(x['upper_h_per_year'] for x in lines):.3g} h/yr. {settle}"
+        f"may add: up to {sum(x['upper_h_per_year'] for x in lines):.3g} h/yr{fuel}. {settle}"
     )
