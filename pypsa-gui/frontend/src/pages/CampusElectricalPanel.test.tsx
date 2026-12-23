@@ -285,6 +285,24 @@ describe('CampusElectricalPanel', () => {
     await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', expect.objectContaining({ cable_derating: 0.725 })))
   })
 
+  it.each(['0', '', '120', 'abc'])('does not start a run with "%s" as the usable cable current, and says why at the field', async typed => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
+    renderPanel()
+    const share = (await screen.findByLabelText('Usable cable current (% of rated)')) as HTMLInputElement
+    expect(share.getAttribute('aria-invalid')).toBeNull()
+    await userEvent.clear(share)
+    if (typed) await userEvent.type(share, typed)
+    const why = document.getElementById(share.getAttribute('aria-describedby')!)!
+    expect(why.textContent).toBe('Usable cable current must be above 0 and at most 100 %.')
+    expect(share.getAttribute('aria-invalid')).toBe('true')
+    const run = screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement
+    expect(run.disabled).toBe(true)
+    await userEvent.clear(share)
+    await userEvent.type(share, '100')
+    expect(screen.queryByText(/must be above 0/)).toBeNull()
+    expect(run.disabled).toBe(false)
+  })
+
   it('leaves the PCC switchgear to the campus by default, and sends the operator setting when it is ticked', async () => {
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     api.run.mockResolvedValue(sized())

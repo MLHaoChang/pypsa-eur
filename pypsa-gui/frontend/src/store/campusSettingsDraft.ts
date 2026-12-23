@@ -37,6 +37,12 @@ export function settingsFromDraft(d: CampusDraft): CampusSettings {
   }
 }
 
+/** What is wrong with the draft's usable cable current, or null. */
+export function cableShareError(d: CampusDraft): string | null {
+  const share = Number(d.cableShare)            // empty reads 0
+  return share > 0 && share <= 100 ? null : 'Usable cable current must be above 0 and at most 100 %.'
+}
+
 interface DraftStore {
   drafts: Record<string, CampusDraft>
   patch: (project: string, base: CampusDraft, p: Partial<CampusDraft>) => void

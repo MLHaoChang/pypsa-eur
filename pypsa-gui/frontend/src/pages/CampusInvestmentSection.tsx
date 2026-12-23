@@ -510,7 +510,7 @@ function HistoryList({ rows }: { rows: HistoryRow[] }) {
           {rows.map(h => (
             <li key={`${h.iteration}-${h.need}`} className="tabular-nums">
               {h.iteration}. {h.need}: {h.from} → {h.to}
-              <span className="text-muted"> — {h.check}: {h.detail}</span>
+              <span className="text-muted"> — {h.check === 'cable_rule' ? '' : `${h.check}: `}{h.detail}</span>
             </li>
           ))}
         </ul>

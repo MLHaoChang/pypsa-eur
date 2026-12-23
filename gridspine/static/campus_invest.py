@@ -217,7 +217,7 @@ from gridspine.static.campus_flow import (
     trafo_groups,
 )
 from gridspine.static.campus_ratings import (
-    CableAssumptions, SwitchgearAssumptions, bus_thermal_currents, cable_checks, cable_ith_ka, usable_i_ka,
+    WITHSTAND, CableAssumptions, SwitchgearAssumptions, bus_thermal_currents, cable_checks, cable_ith_ka, usable_i_ka,
 )
 from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
@@ -1026,7 +1026,8 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
                                   criteria.margin, cables, float(camp.net.f_hz))
             worst = max((k for k in checks if not k.startswith("_")), key=checks.get)
             if checks[worst] > 1 + 1e-9:
-                out.append((need.key, "cable_rule", f"{t['cable']}: {n} x {lid} uses {checks[worst]:.1%} of its {worst}", 0))
+                out.append((need.key, "cable_rule", f"the chosen cable no longer passes: {t['cable']}, {n} x {lid}, uses "
+                                                    f"{100 * checks[worst]:.1f} % of its {_CABLE_LIMIT[worst]}", 0))
     q = study.q[study.q["converged"].astype(bool)]
     excess = q["q_final_mvar"].abs() - req.q_limit_mvar
     if (excess > Q_TOL).any():
@@ -1044,6 +1045,16 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
         if len(bad):
             out.append((f"switchgear {bus}", "switchgear", f"{bus}: {bad['detail'].iloc[0]}", int(bad["period"].min())))
     return out
+
+
+#: What a cable uses up, per criterion of ``cable_checks``.
+_CABLE_LIMIT = {"ampacity": "usable current", "voltage drop": "voltage drop limit",
+                WITHSTAND: "short-circuit withstand"}
+
+
+def _finding(check, detail) -> str:
+    """A failed check as part of a need's reason; the cable rule's detail is a sentence of its own."""
+    return detail if check == "cable_rule" else f"{check}: {detail}"
 
 
 def _voltage_reason(check, study):
@@ -1520,7 +1531,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                 for need in needs:
                     if need.key == key and (not need.unresolved or need.unresolved == pcc_reported.get(key)):
                         need.unresolved = _also(need.unresolved,
-                                                f"{check}: {detail}; stopped at the iteration cap ({max_iter})")
+                                                f"{_finding(check, detail)}; stopped at the iteration cap ({max_iter})")
             break
         by_key = {n.key: n for n in needs}
         if fails[0][1] == "load_flow":
@@ -1553,7 +1564,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                 last_voltage = now
             if not _escalate(need, check, extra if check == "pcc_reactive" else 0, lib_by_id):
                 need.unresolved = _also(need.unresolved,
-                                        f"{check}: {detail}; no further candidate in the library" if need.candidates
+                                        f"{_finding(check, detail)}; no further candidate in the library" if need.candidates
                                         else _no_candidate(need))
                 if need.pos < 0:
                     need.pos = 0

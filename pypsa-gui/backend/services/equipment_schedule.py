@@ -130,18 +130,32 @@ ASSUMPTION_LABELS = {
     "n": "Thermal heat factor",
     "tk_s": "Fault duration",
     "tkr_s": "Rated short-time duration",
-    "derating": "Usable cable current, share of rated",
+    "derating": "Usable cable current",
     "vd_limit_pct": "Voltage drop limit",
     "pf": "Power factor",
     "t_clear_s": "Clearing time",
     "conductor": "Conductor",
     "k": "Conductor heat constant",
     "design_cases": "Design cases",
-    "margin": "Margin",
+    "margin": "Design margin",
     "bays": "Switchgear bays",
     "filter_price": "Harmonic filter price per Mvar",
     "cable_r_basis": "Cable resistance for voltage drop",
 }
+
+
+#: Shares shown in percent, as the study settings take them, with their unit.
+PERCENT_ASSUMPTIONS = {"derating": "% of rated", "margin": "%"}
+
+
+def _in_percent(a: dict) -> dict:
+    """The value and unit of an assumption the study settings hold in percent."""
+    unit, share = PERCENT_ASSUMPTIONS.get(a.get("name")), _num(a.get("value"))
+    return (
+        {}
+        if unit is None or share is None
+        else {"value": round(100 * share, 1), "unit": unit}
+    )
 
 
 #: The label of an assumption the word map does not know: never its engine name.
@@ -890,6 +904,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
                 if isinstance(a.get("unit"), str)
                 else {}
             ),
+            **_in_percent(a),
         }
         for a in assumptions
     ]

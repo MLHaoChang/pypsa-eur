@@ -289,6 +289,17 @@ describe('investment: unresolved needs and history', () => {
     expect(details.textContent).toContain('104 % at h158')
   })
 
+  it('shows the sentence of the cable rule without the name of the check', async () => {
+    const detail = 'the chosen cable no longer passes: CB1, 2 x C400, uses 104.3 % of its usable current'
+    api.state.mockResolvedValue(stateWith(results({
+      history: [{ iteration: 1, need: 'cable CB1', from: 'A', to: 'B', check: 'cable_rule', detail }],
+    })))
+    renderPanel()
+    const details = await screen.findByTestId('invest-history')
+    expect(details.textContent).toContain(`— ${detail}`)
+    expect(details.textContent).not.toContain('cable_rule')
+  })
+
   it('says there was no escalation when the history is empty', async () => {
     renderPanel()
     expect((await screen.findByTestId('invest-history')).textContent).toMatch(/Escalation history \(0\)/)

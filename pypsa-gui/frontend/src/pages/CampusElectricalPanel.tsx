@@ -48,7 +48,7 @@ import { openPanel } from './results/openPanel'
 import { ALL_TABS } from './results/resultTabs'
 import { withReturnFrom } from '../layout/flowNavigation'
 import { GridCodeSelect } from '../components/GridCodeSelect'
-import { settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
+import { cableShareError, settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
 import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
 import EmptyState from '../components/EmptyState'
@@ -460,6 +460,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
 }) {
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
   const { k, margin, n1, invest, cableShare } = draft
+  const shareError = cableShareError(draft)
   const [refusal, setRefusal] = useState<string | null>(null)
   // The grid connection (profile, power factor, PCC ownership) is edited in section 3.
   const settings = (): CampusSettings => settingsFromDraft(draft)
@@ -500,7 +501,8 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
           <input aria-label="Design margin (%)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={margin} onChange={e => patch({ margin: e.target.value })} />
         </Field>
         <Field label="Usable cable current (% of rated)">
-          <input aria-label="Usable cable current (% of rated)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={cableShare} onChange={e => patch({ cableShare: e.target.value })} />
+          <input aria-label="Usable cable current (% of rated)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={cableShare} onChange={e => patch({ cableShare: e.target.value })}
+                 aria-invalid={shareError != null || undefined} aria-describedby={shareError ? 'cable-share-error' : undefined} />
         </Field>
         <Field label="Transformer N-1" row>
           <input type="checkbox" aria-label="Transformer N-1" checked={n1} onChange={e => patch({ n1: e.target.checked })} />
@@ -509,7 +511,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
           <input type="checkbox" aria-label="Buy assets from the library (least cost, AC-checked)" checked={invest}
                  onChange={e => patch({ invest: e.target.checked })} />
         </Field>
-        <Btn variant="primary" onClick={() => run.mutate(settings())} disabled={busy}>
+        <Btn variant="primary" onClick={() => run.mutate(settings())} disabled={busy || shareError != null}>
           <Play size={13} /> {run.isPending ? 'Queueing…' : isActiveRun(job) ? 'Running…' : 'Run study'}
         </Btn>
         <Btn
@@ -520,6 +522,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
           <Workflow size={13} /> {milp.isStarting ? 'Starting…' : 'Joint optimisation (MILP, slow — minutes)'}
         </Btn>
       </div>
+      {shareError && <p id="cable-share-error" role="alert" className="text-[12px] text-warn mt-2">{shareError}</p>}
       {job != null && <RunJobStatus job={job} onAbort={() => abortRun.mutate(job.id)} aborting={abortRun.isPending} />}
       <p className="text-[11.5px] text-muted mt-2">
         Usable cable current: a library cable carries less than its rated current once laid, because of grouping, soil

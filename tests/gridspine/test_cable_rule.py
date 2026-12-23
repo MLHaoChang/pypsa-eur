@@ -7,6 +7,7 @@ current a cable carries as laid.
 """
 
 import math
+import re
 
 import pytest
 
@@ -16,6 +17,7 @@ from gridspine.static.campus_invest import select_assets
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_ratings import (
     CableAssumptions,
+    cable_checks,
     choose_cable,
     thermal_current,
 )
@@ -137,6 +139,28 @@ def test_the_withstand_is_checked_again_at_the_fault_levels_after_the_purchases(
     edge = ("EDGE", 0.7, math.floor(s_after) - 1, 100e3)
     out = _bought(tmp_path, edge, *THREE, select=select)
     assert row(out, "cable CB1")["library_id"] == "C400"
+    if (
+        select is select_assets
+    ):  # with nothing larger to go to, the need says why in plain words
+        need = row(_bought(tmp_path, edge), "cable CB1")
+        assert need["status"] == "unresolved"
+        assert re.fullmatch(
+            r"the chosen cable no longer passes: CB1, \d x EDGE, uses 10\d\.\d % of its short-circuit withstand; "
+            r"no further candidate in the library",
+            need["reason"],
+        )
+
+
+def test_a_failed_check_reads_as_before_and_the_cable_rule_as_a_sentence():
+    assert (
+        CI._finding("cable_loading", "CB1: loading up to 120 %")
+        == "cable_loading: CB1: loading up to 120 %"
+    )
+    assert CI._finding("cable_rule", "a sentence") == "a sentence"
+    checks = cable_checks(
+        load_asset_library()["cables"][0], 1, 0.1, 1.0, 20.0, 10.0, 0.2
+    )
+    assert set(CI._CABLE_LIMIT) == {k for k in checks if not k.startswith("_")}
 
 
 def test_the_joint_optimisation_leaves_only_the_current_to_its_own_check(tmp_path):
