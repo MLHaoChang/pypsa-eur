@@ -89,15 +89,21 @@ def test_kinds_that_cannot_be_read_are_said_with_the_results(hub, monkeypatch): 
     assert state["results"]["load_pf"] == {"error": "no kinds", "verdict": "error"}
 
 
-@pytest.mark.parametrize("exc", [ContractError("no such hour"), RuntimeError("boom")])
-def test_a_failure_is_shown_and_never_fails_the_run(hub, monkeypatch, exc):  # noqa: F811
+@pytest.mark.parametrize(
+    ("exc", "said"),
+    [
+        (ContractError("no such hour"), "no such hour"),
+        (RuntimeError("boom"), "an unexpected error, written to the server's log"),
+    ],
+)
+def test_a_failure_is_shown_and_never_fails_the_run(hub, monkeypatch, exc, said):  # noqa: F811
     def broken(*a, **kw):
         raise exc
 
     monkeypatch.setattr(ce.cs, "load_pf_campus", broken)
     ce.draft(hub)
     state = ce.run(hub, {**SETTINGS, "invest": True})
-    assert state["results"]["load_pf"] == {"error": str(exc), "verdict": "error"}
+    assert state["results"]["load_pf"] == {"error": said, "verdict": "error"}
     assert state["results"]["compliance"] and state["results"]["investment"]
     assert not (ce.campus_dir(hub) / "run" / ce.cs.LOAD_PF_CSV).exists()
     monkeypatch.undo()

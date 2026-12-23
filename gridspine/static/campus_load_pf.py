@@ -59,8 +59,11 @@ BY_SIDE = ("campus_voltage", "pcc_reactive")
 #: Rows no load's power factor moves here: the grid voltage, which this load flow holds, and the fault current. A real
 #: grid's voltage does move with a load's Mvar; the voltage stability study covers that. ``lower`` reads every other row.
 UNMOVED = ("pcc_voltage", "switchgear")
+#: ``detail`` in words, and what it says as fields: how many cases of the check have no load flow solution and the
+#: first of them; the Mvar a pass takes from the site's own units, which units and on what rating.
 COLUMNS = ("case", "check", "side", "status", "value", "limit", "unit", "worst_period", "worst_hour", "worst_case",
-           "source", "detail")
+           "source", "detail", "unsolved", "unsolved_period", "unsolved_hour", "unsolved_case", "own_mvar", "own_units",
+           "own_rating")
 #: ``project_kind`` only where the project now contradicts the file's ``load_kind``.
 LOAD_COLUMNS = ("case", "unit", "load_kind", "project_kind", "pf", "pf_case", "basis")
 
@@ -156,7 +159,17 @@ def unity_hours(metrics, selection, k) -> list:
 
 def _row(case, check, side, status, value=math.nan, limit=math.nan, unit="", at=(None, None, None), source=None,
          detail=""):
-    return dict(zip(COLUMNS, (case, check, side, status, value, limit, unit, *at, source, detail)))
+    return {**dict.fromkeys(COLUMNS),
+            **dict(zip(COLUMNS, (case, check, side, status, value, limit, unit, *at, source, detail))), "unsolved": 0}
+
+
+def _with_unsolved(row, unsolved) -> dict:
+    """``row`` with the cases its check has no load flow solution for."""
+    cases = unsolved.of(row["check"])[0] if row["check"] in READS else ()
+    if not cases:
+        return row
+    period, hour, name = cases[0]
+    return {**row, "unsolved": len(cases), "unsolved_period": period, "unsolved_hour": hour, "unsolved_case": name}
 
 
 def _judged(row, unsolved) -> dict:
@@ -185,17 +198,19 @@ def _voltage(case, study, compliance, profile):
                 float(limit[over.idxmax()]), "pu", (int(w["period"]), int(w["hour"]), str(w["case"])), source)
 
 
-def _own_mvar(study, sign) -> str:
-    """The Mvar the site's own units give in the hour this side needs them most; empty where it needs none."""
-    results = [study.reactive[(int(p), int(h))] for p, h in study.q.loc[study.q["converged"].astype(bool), ["period", "hour"]].itertuples(index=False)]
+def _own_mvar(study, sign) -> dict:
+    """The Mvar the site's own units give in the hour this side needs them most, as the row's ``own_*``
+    fields; empty where it needs none."""
+    solved = study.q[study.q["converged"].astype(bool)]
+    results = [study.reactive[(int(p), int(h))] for p, h in solved[["period", "hour"]].itertuples(index=False)]
     r = max(results, key=lambda x: sign * x.q_inverters_mvar)
     if sign * r.q_inverters_mvar < 0.05:
-        return ""
+        return {}
     ids = [uid for uid, q in r.unit_q.items() if abs(q) > 1e-9]
     machines = [study.campus.units.at[uid, "kind"] == "genset" for uid in ids]
     who = "generators" if all(machines) else "inverters and generators" if any(machines) else "inverters"
-    return (f"with {sign * r.q_inverters_mvar:.1f} Mvar from the site's {who} "
-            f"({supplier_rating(study.campus, ids)})")
+    return {"own_mvar": round(sign * float(r.q_inverters_mvar), 1), "own_units": who,
+            "own_rating": supplier_rating(study.campus, ids)}
 
 
 def _exchange(case, study, req):
@@ -208,9 +223,10 @@ def _exchange(case, study, req):
     w = solved.loc[q.idxmax()]
     value = max(float(q.max()), 0.0)
     status = "fail" if value > req.q_limit_mvar + Q_TOL else "pass"
-    detail = _own_mvar(study, sign) if status == "pass" else ""
-    return _row(case, "pcc_reactive", side, status, value,
-                float(req.q_limit_mvar), "Mvar", (int(w["period"]), int(w["hour"]), "intact"), req.source, detail)
+    own = _own_mvar(study, sign) if status == "pass" else {}
+    detail = "with {own_mvar:.1f} Mvar from the site's {own_units} ({own_rating})".format(**own) if own else ""
+    return {**_row(case, "pcc_reactive", side, status, value, float(req.q_limit_mvar), "Mvar",
+                   (int(w["period"]), int(w["hour"]), "intact"), req.source, detail), **own}
 
 
 def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: SizingCriteria = SizingCriteria(), k=3,
@@ -235,17 +251,19 @@ def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: Sizi
             why = f"No load-flow solution in {_named(unsolved.cases)}."
             sides = zip(BY_SIDE, ("low", "drawing") if case == LOWER else ("high", "feeding"))
             rest = [c for c, reads in READS.items() if reads and c not in BY_SIDE + UNMOVED] if case == LOWER else []
-            checks += [_row(case, c, s, "unknown", detail=why) for c, s in [*sides, *((c, None) for c in rest)]]
+            checks += [_with_unsolved(_row(case, c, s, "unknown", detail=why), unsolved) for c, s in [*sides, *((c, None) for c in rest)]]
             continue
         compliance = _compliance(study, req, profile)
         whole = compliance[~compliance["check"].isin(BY_SIDE + UNMOVED)] if case == LOWER else compliance.iloc[:0]
-        checks += [_judged(r, unsolved) for r in (_voltage(case, study, compliance, profile), _exchange(case, study, req))]
+        checks += [_with_unsolved(_judged(r, unsolved), unsolved)
+                   for r in (_voltage(case, study, compliance, profile), _exchange(case, study, req))]
         for r in whole.itertuples(index=False):
             if r.check == "cable_loading" and study.line.empty:
                 continue                                # no cable, so nothing that could hold
             # as is: this study is of the equipment in place, and a larger size on offer is no pass
-            checks.append(_row(case, r.check, None, r.status_as_is, r.value, r.limit, r.unit,
-                               (r.worst_period, r.worst_hour, r.worst_case), r.source, r.detail))
+            checks.append(_with_unsolved(_row(case, r.check, None, r.status_as_is, r.value, r.limit, r.unit,
+                                              (r.worst_period, r.worst_hour, r.worst_case), r.source, r.detail),
+                                         unsolved))
     checks = withhold_leading(pd.DataFrame(checks, columns=list(COLUMNS)), demands, ("status",))
     return {"checks": checks,
             "loads": pd.DataFrame(moved, columns=list(LOAD_COLUMNS))}
