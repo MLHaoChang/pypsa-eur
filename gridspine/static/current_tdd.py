@@ -22,7 +22,8 @@ Generation equipment: IEEE 519-2014, Tables 2-4, note c, limits it to the
 lowest Isc/IL row whatever the actual ratio ("All power generation equipment is
 limited to these values of current distortion, regardless of actual Isc/IL", as
 published reproductions give it; to be confirmed in the standard). The note
-limits the equipment's own current. This screen reads it more strictly: a PCC
+limits the equipment's own current. A published excerpt of the 2022 edition
+says "power generation facilities" instead, which can mean the whole site. This screen reads it more strictly: a PCC
 with any unit flagged ``generation`` is judged as a whole on that row, and its
 note names the units and says so (``READING``). The row for the site's own
 Isc/IL is judged beside it (``own_row_verdict``), and the orders that fail only
@@ -121,8 +122,9 @@ TABLES = (
 
 STRICTER = ("band from S_sc,min, while IEEE 519 uses the maximum short-circuit current, so the screen is "
             "stricter than the standard")
-READING = ("IEEE 519 (note c of its limit tables) limits only the generation equipment's own current. This screen is "
-           "stricter: it holds the whole connection point to that row. The standard's wording is still to be confirmed")
+READING = ("IEEE 519-2014 (note c of its limit tables) limits only the generation equipment's own current. This screen "
+           "is stricter: it holds the whole connection point to that row. The 2022 edition names generation "
+           "facilities, which can mean the whole site. The wording of both is still to be confirmed")
 #: What an order, a row or a purchase says that rests on ``READING`` alone.
 READING_ONLY = "only through the strict reading for sites with generation"
 I_L_NOTE = "I_L: rated campus load, not IEEE 519's average of monthly maximum demands"

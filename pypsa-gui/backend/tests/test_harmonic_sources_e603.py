@@ -104,7 +104,8 @@ def test_a_mixed_site_that_fails_only_through_the_strict_reading_says_so(tmp_pat
         and f"It fails {td.READING_ONLY}." in after["note"]
     )
     assert f" {td.READING}. " in after["note"]
-    assert "IEEE 519 (note c of its limit tables)" in td.READING
+    assert "IEEE 519-2014 (note c of its limit tables)" in td.READING
+    assert "2022 edition" in td.READING
     assert "still to be confirmed" in td.READING
 
 
