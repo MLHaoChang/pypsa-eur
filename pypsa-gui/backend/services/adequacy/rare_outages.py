@@ -154,9 +154,7 @@ def _touched(inputs, chain, k: int, repeats: int) -> float:
     _label, start, end = inputs.periods[k]
     times = 1 + (repeats if repeated(inputs)[k] else 0)
     step_h = None if inputs.step_h is None else np.tile(inputs.step_h[start:end], times)
-    return touch_probability(
-        chain.q, chain.mttr_hours, (end - start) * times, step_h
-    )
+    return touch_probability(chain.q, chain.mttr_hours, (end - start) * times, step_h)
 
 
 def _in_run_up(line: RareOutage, inputs, plan) -> RareOutage:
