@@ -55,6 +55,12 @@ describe('chapterTiles', () => {
     expect(t.reliability).toMatchObject({ value, basis, unit: 'h/yr' })
   })
 
+  it('reliability on assumed failure data without a bad case: the good case, named as the only one', () => {
+    const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 3.2, target: 25, verdict: 'inconclusive',
+      assumed: { good: 3.2, bad: null, verdict: 'inconclusive' } } })
+    expect(t.reliability).toMatchObject({ value: '3.2', basis: 'Good case only. Not decided: the goal is 25 h/yr · Monte Carlo' })
+  })
+
   it('reliability: the basis names the hours the study modelled (N10)', () => {
     const basis = (horizonYears?: number | null) => byId({ ...NONE, reliability: {
       hasResults: true, running: false, lole: 1, target: 3, verdict: 'pass', horizonYears } }).reliability.basis

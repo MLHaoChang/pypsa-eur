@@ -182,11 +182,12 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   /** The verdict is held back by a feeder bound (GK A F6'): under the goal is not a pass. */
   feederBound?: boolean
   belowFloor?: boolean
-  /** Both cases of assumed failure data: the bar is the case that decides, the line runs from the good to the bad one. */
+  /** Both cases of assumed failure data: the bar is the case that decides, or the good one when none does; the line runs
+   *  from the good to the bad one. */
   assumed?: AssumedCases | null
 }) {
-  const lole = assumed ? decidingCase(assumed) ?? assumed.bad : figure
-  const range: [number, number] | null = assumed ? [assumed.good, assumed.bad] : runs
+  const lole = assumed ? decidingCase(assumed) ?? assumed.good : figure
+  const range: [number, number] | null = !assumed ? runs : assumed.bad == null ? null : [assumed.good, assumed.bad]
   const undecided = assumed != null && decidingCase(assumed) == null
   const top = Math.max(lole, target ?? 0, range?.[1] ?? 0) * 1.2 || 1
   const x = (v: number) => `${Math.min(100, (v / top) * 100)}%`
@@ -257,6 +258,11 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
           <p data-testid="hub-results-reliability-ci-words" className="mt-1 text-[10.5px] text-muted">
             {assumed ? `The line runs from the good case (${words(ci[0])}) to the bad case (${words(ci[1])}) of the assumed failure data.`
               : `The line marks the likely range: ${words(ci[0])} to ${words(ci[1])}.`}
+          </p>
+        )}
+        {undecided && assumed.bad == null && (
+          <p data-testid="hub-results-reliability-good-only" className="mt-1 text-[10.5px] text-muted">
+            This is the good case. There is no bad case.
           </p>
         )}
         <p className="mt-1 text-[10.5px] text-muted" aria-hidden="true">Expected shortfall (h/yr) · lower is better</p>
