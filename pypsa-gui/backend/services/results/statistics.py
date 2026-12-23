@@ -92,7 +92,6 @@ def _with_stage_curtailment(n, view, stats):
         hourly = view.c[cls].dynamic.p_max_pu
         view.c[cls].dynamic["p_max_pu"] = hourly.drop(columns=parents, errors="ignore").join(available)
         static.loc[parents, "p_nom_opt"] = whole[parents]
-        static.loc[list(owner), "p_nom_opt"] = 0.0
     curtailment = view.statistics.curtailment()
     for p in curtailment.columns:
         stats[("Curtailment", p)] = curtailment[p].reindex(stats.index)
