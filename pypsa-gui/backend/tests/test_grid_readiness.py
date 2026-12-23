@@ -895,6 +895,30 @@ def test_a_chained_feeder_withholds_the_scorecards_pass(tmp_path):
     assert row["verdict"] == "warn" and "g" in row["note"]
 
 
+def test_a_loads_only_feed_left_out_withholds_the_scorecards_pass(tmp_path):
+    # E4-13: with a study goal the verdict is withheld, without one the scorecard reads the scope itself.
+    d, n = _project(tmp_path, "eh_datacenter")
+    said = "The outages of “t1” are not counted, although a load can't be fully supplied without it."
+    held = {"pockets": [], "chained": [], "uncounted": ["t1"], "uncounted_text": said}
+
+    def row(study):
+        return _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+
+    got = row(_held(_study(1.0, [0.0, 2.0], target=3.0), verdict="inconclusive", feeder_bound=held))
+    assert got["verdict"] == "warn" and got["note"].count(said) == 1
+    feed = {"name": "t1", "component": "lines", "loads": ["b"], "has_rate": True}
+    got = row(_held(_study(1.0, [0.0, 2.0]), fleet_scope={"uncounted_feeds": [feed]}))
+    assert got["verdict"] == "warn" and got["note"].count(said) == 1
+    # A real study carries both, and it is said once.
+    got = row(_held(_study(1.0, [0.0, 2.0], target=3.0), verdict="inconclusive", feeder_bound=held,
+                    fleet_scope={"uncounted_feeds": [feed]}))
+    assert got["verdict"] == "warn" and got["note"].count(said) == 1
+    note = "Not counted: a load can't be fully supplied without “t1”, which has no outage data. Enter its outage data and run again."
+    got = row(_held(_study(1.0, [0.0, 2.0]), fleet_scope={"uncounted_feeds": [{**feed, "has_rate": False}]},
+                    feeds_without_rate_note=note))
+    assert got["verdict"] == "pass" and note in got["note"]
+
+
 def test_each_pocket_adds_its_own_bound_to_the_note(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     fb = {"pockets": [{"buses": ["bus_a"], "feeders": ["fa"], "bound_h_per_year": 2.0},

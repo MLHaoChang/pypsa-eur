@@ -3,7 +3,7 @@
 
 # E4-13 — The Monte Carlo run on the Reliability tab takes the grid's own units as never failing
 
-Status: ready-for-agent
+Status: part A in review, part B open
 Rank: A
 Area: E4, Monte Carlo
 
@@ -37,3 +37,16 @@ The run has a note that it "does not sample the feeders of must-stay-on buses", 
 **Fix.** The run adds the feeders as the study does, before the verdict. The screening adds the same hours, and its sentence `feeder_not_counted` goes. Test: data centre, goal 1 h/yr, not met.
 
 **Both sizing loops too.** Same master, data centre, goal 1 h/yr, 2,000 draws, seed 1 (`repro/e13/test_loops_met_without_the_feeder.py`). The coupling loop and the margin loop each stop after their first plan, with status **met**, "confident": 0.365 h (0 to 0.79). The transformer's 43.8 h/yr are not in it. No size of any plant can reach this goal.
+
+## Part A: no "met" without these outages
+
+The figures stay as they were. What changes is what is said of them:
+
+- **The tab's run and both loops** say "not decided" where they would say "met", if a grid unit that can fail or a feeder of a load that must stay on is left out. The verdict names them and says that the hub study takes them into account (`services/adequacy/not_counted.py`).
+- **Everywhere, the hub study too:** where a load can't be fully supplied without a line, transformer or link that has outage data and is in no figure, nothing says "met", and the verdict names it (`single_feeds.py`). The answer is the largest flow of firm supply over the ways left, each at its rating, so a second cable that is too small, switched off or not built is no replacement. A feed without outage data doesn't withhold "met"; it is named beside the verdict.
+- **Projects with common-cause groups or maintenance windows:** both loops say "not decided" (E4-22).
+- **Older records:** a study that says "pass" with such a feed left out is marked out of date. A loop's kept "met" is no evidence for a run's gate where today's loop would withhold it.
+
+## Part B
+
+The run, both loops and the screening count these outages through one function, and the hold and its sentences go.

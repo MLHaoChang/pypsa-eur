@@ -668,6 +668,7 @@ def _stage_mc_certify(st: _Study) -> None:
     # is out loses supply whatever the hub's fleet does; the copper-plate MC
     # never draws that, so its hours are added here (`critical_feeders`).
     from services.adequacy import critical_feeders as cf
+    from services.adequacy.scope_statements import no_rate_text
 
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
     # frozen plan a later stage (fmea_top) records.
@@ -702,9 +703,10 @@ def _stage_mc_certify(st: _Study) -> None:
     verdict, note, feeder_bound = cf.bounded_verdict(
         verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
         rows=feeders, weights=inputs.weights, target_h=target_h,
-        years=horizon_years)
+        years=horizon_years, uncounted=scope.get("uncounted_feeds") or [])
     if verdict != "pass" and confident:
         confident = False
+    rateless = no_rate_text(scope.get("uncounted_feeds") or [])
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
                                     inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
@@ -753,6 +755,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # Why a pass was withheld (F6'), or None: read by the review and the
         # Guided headline so they name the feeder, not "more draws".
         "feeder_bound": feeder_bound,
+        # Beside the verdict: a load's only feed without outage data (E4-13).
+        **({"feeds_without_rate_note": rateless} if rateless else {}),
         "critical_pocket_lole_h_per_year": (
             res["critical_pocket_lole_hours"] / horizon_years
             if "critical_pocket_lole_hours" in res else None),

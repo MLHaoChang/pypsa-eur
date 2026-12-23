@@ -2536,6 +2536,14 @@ def _lole_row(inp: _Inputs) -> dict:
         if chained and verdict == "pass":
             verdict = "warn"
             why += f"; {', '.join(chained)} feeds a must-stay-on bus through a bus with no supply, which has no bound"
+        out = [f for f in (payload.get("fleet_scope") or {}).get("uncounted_feeds") or [] if f.get("has_rate")]
+        if out and verdict == "pass":
+            from services.adequacy.scope_statements import withheld_text
+            verdict = "warn"
+            if not (held and payload["feeder_bound"].get("uncounted_text")):  # said below
+                why += f"; {withheld_text(out).rstrip('.')}"
+        if payload.get("feeds_without_rate_note"):
+            why += f"; {payload['feeds_without_rate_note'].rstrip('.')}"
         if payload.get("verdict") in ("inconclusive", "fail") and verdict == "pass":
             verdict = "warn"
             why += f"; the reliability study did not certify a pass ({payload.get('verdict')})"
@@ -2552,6 +2560,8 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
+            if payload["feeder_bound"].get("uncounted_text"):
+                why += f"; {payload['feeder_bound']['uncounted_text'].rstrip('.')}"
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.

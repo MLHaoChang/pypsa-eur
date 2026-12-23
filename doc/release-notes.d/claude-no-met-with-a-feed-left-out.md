@@ -1,0 +1,5 @@
+* Fix(pypsa-gui): A reliability goal reads "met" only when everything that can fail is counted. The Monte Carlo run on the Reliability tab and both sizing loops don't yet count the outages of the grid's own units and of the feeders of loads that must stay on, but they could still call a goal met that the plan misses. On the data centre template, with a goal of 1 h/yr, they said "met"; the site transformer alone is out for 43.8 h/yr. Now they say "not decided", name what they leave out, and point to the energy hub study, which takes it into account.
+
+  - If a load can't be fully supplied without a line, transformer or link whose outages are counted nowhere yet, nothing says "met", the energy hub study included, and the verdict names it. A second cable that is too small or switched off is no replacement. A feed without outage data is named beside the verdict.
+  - On a project with common-cause groups or maintenance windows, both loops read "not decided", because they don't count them yet. The Monte Carlo run does.
+  - The estimated hours don't change. A "met" that an assistant run stored earlier no longer counts if such outages were left out.

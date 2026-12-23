@@ -184,6 +184,9 @@ class FleetScope:
     # Walkthrough 2026-11-17 issue 02: Links inside the hub that are the only
     # path to an eh_critical bus (``critical_feeders.critical_feeder_rows``).
     critical_feeders: list = field(default_factory=list)
+    # The only feed of some load that no figure counts, whatever its type
+    # (``single_feeds.uncounted_feeds``).
+    uncounted_feeds: list = field(default_factory=list)
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
 
@@ -298,6 +301,8 @@ class FleetScope:
             "copt_import_model": self.copt_import_model(),
             "copt_import_note": self.copt_import_note(),
             "critical_feeders": [dict(r) for r in self.critical_feeders],
+            **({"uncounted_feeds": [dict(r) for r in self.uncounted_feeds]}
+               if self.uncounted_feeds else {}),
             "note": self.note,
         }
 
@@ -371,14 +376,20 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     2026-11-17 issue 02): the copper plate merges every bus on the hub side,
     so an outage of such a Link is never drawn by the MC itself."""
     from services.adequacy.critical_feeders import critical_feeder_rows
+    from services.adequacy.single_feeds import uncounted_feeds
 
     scope = _hub_fleet_scope(n, overlay, sample_links=sample_links,
                              boundary=boundary,
                              keep_zero_capacity=keep_zero_capacity)
     ex = set(scope.excluded_buses)
-    scope.critical_feeders = critical_feeder_rows(
-        n, hub_buses=[str(b) for b in n.buses.index if str(b) not in ex],
-        import_links=list(scope.import_links))
+    hub = {"hub_buses": [str(b) for b in n.buses.index if str(b) not in ex],
+           "import_links": list(scope.import_links)}
+    scope.critical_feeders = critical_feeder_rows(n, **hub)
+    # Of feeders side by side, the figures count only the hours all are out, as
+    # if each alone could carry the load (E4-23).
+    alone = {r["name"] for r in scope.critical_feeders
+             if len({*r["feeders"], *r["no_data_feeders"]}) == 1}
+    scope.uncounted_feeds = uncounted_feeds(n, **hub, counted=alone)
     return scope
 
 
@@ -564,6 +575,8 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 name=str(lk), model="sampled_unit", cap_mw_max=0.0,
                 q=float(occ["rate"]), mttr_hours=mttr0,
                 basis=str(occ["basis"] or "FOR"), source=src))
+            link_grid[str(lk)] = {"comp": comp[g], "delivered": delivered,
+                                  "sending": sending}
             continue
         if cap_max <= 0.0:
             models.append(ImportLinkModel(name=str(lk), model="islanded",
@@ -1161,19 +1174,19 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
 
 
 def scope_fleet(network, scope: FleetScope, *, cfg=None,
-               import_model: str = "auto"):
+               import_model: str = "auto", **fleet):
     """
     The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
     residual, and the two-area inputs when the grid behind a Link can be
-    sampled (else ``None``). The one way the screening reads a network,
-    behind both ``freeze_fixed_plan`` and ``/results/copt``. Call under the
-    PyPSAService lock.
+    sampled (else ``None``). The one way the screening reads a
+    network, behind both ``freeze_fixed_plan`` and ``/results/copt``. ``fleet``: ``assemble_fleet``'s options.
+    Call under the PyPSAService lock.
     """
     from services.adequacy.link_supply import assemble_fleet
 
     # Adequacy loops 01 (Q1 = a): the loops' own assembly of units, residual
     # and notes, on the caller's scope.
-    inputs = assemble_fleet(network, scope, cfg=cfg)
+    inputs = assemble_fleet(network, scope, cfg=cfg, **fleet)
     zonal, why = None, None
     if scope.mode == "hub_side":
         if import_model == "auto":

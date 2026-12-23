@@ -379,14 +379,14 @@ export function worstPeriod(m: CoptPayload['metrics']): string | null {
 
 export interface ScopeStatement {
   id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
-    | 'link_unmarked' | 'feeder_not_counted' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'ranking' | 'ranking_events'
+    | 'link_unmarked' | 'feeder_not_counted' | 'only_feed_not_counted' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'ranking' | 'ranking_events'
   text: string
   /** The links the sentence quotes, each as “name”. */
   names: string[]
 }
 
 /** The sentences the user has to act on. */
-const WARNINGS = new Set<ScopeStatement['id']>(['feeder_not_counted', 'link_unmarked', 'link_bypassed'])
+const WARNINGS = new Set<ScopeStatement['id']>(['feeder_not_counted', 'only_feed_not_counted', 'link_unmarked', 'link_bypassed'])
 
 /** COPT screening's limits, for the hover texts. */
 export const coptLimits = (mode?: string) =>

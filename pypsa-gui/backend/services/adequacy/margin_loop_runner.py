@@ -20,7 +20,9 @@ from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.not_counted import loop_left_out
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -364,9 +366,10 @@ def start_margin_loop(
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
+            return (sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg),
+                    loop_left_out(n, base_cfg, record))
 
-    def _hash(mc_inputs) -> str:
+    def _hash(mc_inputs, left_out) -> str:
         """sha256 over exactly what the MC reads — the sorted
         ``(name, capacity_mw)`` unit vector, the sorted
         ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual
@@ -375,7 +378,8 @@ def start_margin_loop(
         draw count, so the controller's plateau reuse is exact."""
         # Phase 12d: one implementation for both loops, testable
         # (`tests/test_adequacy_activity.py` E8).
-        return _snapshot_hash(mc_inputs)
+        # E4-13: and what the figure leaves out, which another size can change.
+        return f"{_snapshot_hash(mc_inputs)} {left_out}"
 
     def _margin_out_of_reach(m: float) -> str | None:
         """Is THIS margin impossible from the candidate set — the same
@@ -611,7 +615,7 @@ def start_margin_loop(
         ignoring `cov_target` would leave the adaptive cap in play and
         `n_samples` would drift between iterates, breaking the common random
         numbers the plateau reuse rests on — and the same plan hash."""
-        mc_inputs = _snapshot()
+        mc_inputs, left_out = _snapshot()
         # `stop_event` is NEVER passed here: this is a REPLAY of one batch
         # sequence (see `mc_adequacy`'s note), and the loop's own abort is
         # checked between iterates, never inside an evaluation.
@@ -621,10 +625,11 @@ def start_margin_loop(
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:                                # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        told = {"withheld": left_out.held, "not_counted": left_out.note}
+        return _hash(mc_inputs, left_out), {**metrics, **told}
 
     def _plan_hash():
-        return _hash(_snapshot())
+        return _hash(*_snapshot())
 
     evaluate.plan_hash = _plan_hash
 
@@ -710,6 +715,7 @@ def start_margin_loop(
     stop_event = _threading.Event()
     record: dict = {
         "study": "margin_loop",
+        ENGINE_KEY: ENGINE_REVISION,
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
@@ -1028,6 +1034,7 @@ def start_margin_loop(
                     (out for src, out in zip(src_rows, rows_out)
                      if src is nearest_src), None)
 
+            fields = goal_fields(nearest_out, final_out)
             warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
             if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
                    for r in rows_out):
@@ -1046,14 +1053,15 @@ def start_margin_loop(
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
-                **goal_fields(nearest_out, final_out),
+                **fields,
                 lever_star=m_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                      base_restored=bool(base_restored)),
+                                      base_restored=bool(base_restored))
+                + (f" {fields['not_counted']}" if fields.get("not_counted") else ""),
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

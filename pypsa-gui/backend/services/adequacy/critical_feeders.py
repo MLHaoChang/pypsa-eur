@@ -804,6 +804,7 @@ def bounded_verdict(
     weights: np.ndarray,
     target_h: float | None,
     years: float,
+    uncounted=(),
 ) -> tuple[str | None, str | None, dict | None]:
     """GK A F6': a ``pass`` stands only if the pockets this certification
     cannot simulate cannot break it. A bounded pocket's figure (its units
@@ -811,7 +812,12 @@ def bounded_verdict(
     stay at or under the target; a chained pocket has no bound. Otherwise
     ``inconclusive`` — never ``fail`` — naming the pocket, its bound and what
     clears it. The third item, set only when it withholds the pass, says why
-    in fields the review and the Guided headline read (``feeder_bound``)."""
+    in fields the review and the Guided headline read (``feeder_bound``).
+
+    ``uncounted`` (``single_feeds.uncounted_feeds``): a load's only feed that has an outage
+    rate and is in no figure withholds the pass too (E4-13)."""
+    from services.adequacy.scope_statements import withheld_text
+
     if verdict != "pass" or target_h is None:
         return verdict, note, None
     chained = sorted({str(r["name"]) for r in rows if r.get("chained")})
@@ -858,6 +864,10 @@ def bounded_verdict(
             "bus with no supply of its own, which this certification cannot "
             "bound. A feeder straight from a bus with supply would settle it"
         )
+    if out := [f for f in uncounted if f["has_rate"]]:
+        held["uncounted"] = [f["name"] for f in out]
+        held["uncounted_text"] = withheld_text(out)
+        parts.append(held["uncounted_text"].rstrip("."))
     if not parts:
         return verdict, note, None
     held["target_h_per_year"] = target_h / per_year

@@ -61,6 +61,14 @@ describe('certificationHeadline.next', () => {
     expect(next).not.toMatch(/raise the MC draws/)
   })
 
+  it('inconclusive held by a feed no figure counts → a second feed (E4-13)', () => {
+    const bound = { pockets: [], chained: [], uncounted: ['t1'], uncounted_text: 'x' }
+    const next = (feeder_bound: unknown) => certificationHeadline(
+      report({ verdict: 'inconclusive', target_lole_h: 3, feeder_bound }))!.next
+    expect(next(bound)).toBe('Next: add a second feeder to the load. More simulation runs would not settle this verdict.')
+    expect(next({ ...bound, chained: ['f'] })).toMatch(/must-stay-on bus/)
+  })
+
   it('a feeder without outage data → ask for its data first (GK R2)', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['crit_feeder'],

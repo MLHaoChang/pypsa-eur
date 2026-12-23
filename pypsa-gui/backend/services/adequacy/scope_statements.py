@@ -128,6 +128,9 @@ def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
     out = _feeders(left_out) + _named(unmarked, _unmarked)
     if not split:
         out += _named(scope.import_links, _bypassed)
+    if rated := [f for f in scope.uncounted_feeds if f["has_rate"]]:
+        names = [f["name"] for f in rated][:_LINKS_NAMED]
+        out.append(_statement("only_feed_not_counted", withheld_text(rated), *names))
     open_links = [m for m in scope.link_models if m.model != "islanded"]
     alone = not links and len(open_links) <= 1
     out += _named(scope.link_models, lambda m: _import_link(m, alone=alone))
@@ -177,6 +180,62 @@ def quoted(names) -> str:
     if (k := len(names) - _LINKS_NAMED) > 0:
         parts.append(f"{k} more")
     return _listed(parts)
+
+
+def withheld_text(feeds: list[dict]) -> str:
+    """Why a goal isn't called met: ``single_feeds.uncounted_feeds`` entries
+    with ``has_rate``."""
+    texts = [_too_small_text(small)] if (small := _too_small(feeds)) else []
+    if out := [f["name"] for f in feeds if not f.get("too_small")]:
+        without = "it" if len(out) == 1 else "them"
+        texts.append(
+            f"The outages of {quoted(out)} are not counted, although a load can't be "
+            f"fully supplied without {without}."
+        )
+    return " ".join(texts)
+
+
+def _too_small(feeds: list[dict]) -> list[dict]:
+    return [f for f in feeds if f.get("too_small")]
+
+
+def _too_small_text(feeds: list[dict]) -> str:
+    """What the draws miss: a shortfall without any outage."""
+    ways = [f["name"] for f in feeds if f["component"] != "buses"]
+    if not ways:
+        cut = quoted([f["name"] for f in feeds])
+        return f"Not all of the plant's supply can reach {cut}, and this shortfall is not counted."
+    bring = "is" if len(ways) == 1 else "are together"
+    behind = "it" if len(ways) == 1 else "them"
+    return (
+        f"{quoted(ways)} {bring} too small for the load behind {behind} even with "
+        "everything in service, and this shortfall is not counted."
+    )
+
+
+def no_rate_text(feeds: list[dict]) -> str | None:
+    """What a verdict leaves out for want of outage data; None with nothing."""
+    small = [f["name"] for f in _too_small(feeds) if not f["has_rate"]]
+    less = "carries" if len(small) == 1 else "carry"
+    texts = [
+        f"Not counted: {quoted(small)} {less} less than the highest load behind "
+        f"{'it' if len(small) == 1 else 'them'}, so storage there has to cover the rest."
+    ] if small else []  # fmt: skip
+    names = [f["name"] for f in feeds if not f["has_rate"] and not f.get("too_small")]
+    if names:
+        texts.append(_without_data_text(names))
+    return " ".join(texts) or None
+
+
+def _without_data_text(names: list[str]) -> str:
+    if len(names) == 1:
+        lost, enter = f"{quoted(names)}, which has", "its"
+    else:
+        lost, enter = f"{quoted(names)}, which have", "their"
+    return (
+        f"Not counted: a load can't be fully supplied without {lost} no outage data. "
+        f"Enter {enter} outage data and run again."
+    )
 
 
 _HOURS = {

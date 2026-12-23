@@ -9,6 +9,7 @@ import types
 
 import pandas as pd
 import pypsa
+import numpy as np
 import pytest
 
 from services import dirty_state, study_state
@@ -124,6 +125,13 @@ def test_a_record_it_cannot_read_counts_as_old(odd):
         reports.append(odd)
     for report in reports:
         assert R.outdated(_record(report=report), None) is True
+
+
+@pytest.mark.parametrize("key", ["stage", "status"])
+@pytest.mark.parametrize("odd", [None, 5, ["front"], np.array(["front", "run"])])
+def test_a_step_it_cannot_read_counts_as_old(key, odd):
+    step = {"stage": "front", "status": "skipped", key: odd}
+    assert R.outdated(_record(report={"pipeline": {"stages": [step]}}), None) is True
 
 
 @pytest.mark.parametrize("odd", ["text", 5, True, {"a": 1}, [None, 4], [["x"]]])
@@ -358,3 +366,73 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert front._mc_record({**res, "clock": CLOCK}, 0.1)["clock"] == CLOCK
     assert "Steps of 3 h." not in str(evidence._t_certification({}))
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
+
+
+# ── Revision 5 (E4-13): what "met" left out ───────────────────────────────────
+
+
+def _passed(verdict="pass", **kw):
+    cert = {"certification": {"payload": {"verdict": verdict}}}
+    return _record(report={"mc_lole_h": 1.0, "sections": cert}, **kw)
+
+
+def _behind_a_line(rate):
+    n = _net()
+    n.loads["bus"] = "c"
+    n.add("Line", "cable", bus0="b", bus1="c", s_nom=99.0, x=0.1,
+          outage_rate_value=rate, outage_rate_basis="FOR", mttr_hours=5.0)  # fmt: skip
+    return n
+
+
+@pytest.mark.parametrize("made_with", [None, 2, 4])
+def test_an_older_pass_with_a_loads_only_feed_left_out_is_marked(made_with):
+    stamp = {R.ENGINE_KEY: made_with}
+    left_out = _behind_a_line(0.01)
+    assert R.outdated(_passed(**stamp), left_out) is True
+    assert R.outdated(_passed(**stamp), _behind_a_line(float("nan"))) is False
+    assert R.outdated(_passed("fail", **stamp), left_out) is False
+    assert R.outdated(_passed(**stamp), None) is True
+    damaged = _passed(**stamp)
+    damaged["report"]["sections"] = "x"
+    assert R.outdated(damaged, left_out) is True
+    assert R.outdated(_passed(**{R.ENGINE_KEY: 5}), left_out) is False
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (_net, False),
+        (lambda: _behind_a_line(float("nan")), False),
+        (lambda: _behind_a_line(0.01), True),
+        (lambda: object(), True),
+        (lambda: None, True),
+    ],
+)
+def test_an_older_loops_met_counts_only_where_nothing_was_left_out(net, marked):
+    met = {"status": "met"}
+    assert R.loop_outdated(met, net()) is marked
+    assert R.loop_outdated({**met, R.ENGINE_KEY: 4}, net()) is marked
+    assert R.loop_outdated({**met, R.ENGINE_KEY: 5}, net()) is False
+    assert R.loop_outdated({"status": "unreachable"}, net()) is False
+
+
+def test_an_older_loops_met_behind_a_feeder_or_a_grid_that_can_fail_does_not_count():
+    from tests.test_adequacy_copt_site import DIESELS, _site
+    from tests.test_energy_hub_critical_feeder import _hub_with_one_critical_feeder
+
+    met = {"status": "met"}
+    assert R.loop_outdated(met, _hub_with_one_critical_feeder()) is True
+    tie = dict(link=(12.0, 1.0, 0.02), grid_load=5.0)
+    assert R.loop_outdated(met, _site(DIESELS, supply=[(30.0, 0.04)], **tie)) is True
+    assert R.loop_outdated(met, _site(DIESELS, supply=[(500.0, None)], **tie)) is False
+
+
+def test_the_reports_certification_table_says_what_is_not_counted():
+    from services.reports import evidence
+
+    def cells(**payload):
+        return str(evidence._t_certification({"verdict": "pass", **payload}))
+
+    assert "Not counted" not in cells(feeder_bound={"pockets": [], "chained": []})
+    assert "no outage data" in cells(feeds_without_rate_note="“t1” has no outage data.")
+    assert "“t1” out" in cells(feeder_bound={"uncounted_text": "“t1” out"})

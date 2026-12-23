@@ -236,8 +236,13 @@ def review_report(report: dict, record: dict | None = None,
                     + (["The study did not resolve these hours."]
                        if any(_num(p.get("bound_h_per_year")) is not None
                               for p in pk) else []))
-        title = " ".join([lead] + (resolved if pk else
-                                   [f"{', '.join(feeders)} cannot be bounded."]))
+        # E4-13: a load's only feed that no figure counts, in the study's words.
+        uncounted = fb.get("uncounted_text")
+        title = " ".join([lead]
+                         + (resolved if pk else
+                            [f"{', '.join(feeders)} cannot be bounded."]
+                            if feeders or not uncounted else [])
+                         + ([uncounted] if uncounted else []))
         # GK R2: a feeder without outage data is taken as always out; its
         # data is then the first thing that settles the verdict.
         unread = sorted({str(f) for p in pk for f in (p.get("no_data") or [])})
@@ -248,8 +253,11 @@ def review_report(report: dict, record: dict | None = None,
                "Not a failure: this upper bound leaves out the bus's own "
                "units, which the certification does not simulate behind its "
                "feeder. A")
+        only_uncounted = bool(uncounted) and not feeders
         add("certification_inconclusive", "medium", title,
             {**ev, "feeder_bound": fb},
+            "Not a failure: the study does not count this feeder yet. A second "
+            "feeder settles it; more simulation runs do not." if only_uncounted else
             why + " second feeder, a lower outage rate on the feeder or "
             "simulating the bus as its own area (the two-area treatment, "
             "issue 09) settles it; more simulation draws do not.")
@@ -571,6 +579,8 @@ def review_report(report: dict, record: dict | None = None,
         "certified": report.get("certified"),
         "verdict": verdict,
         # Why an inconclusive verdict is held (GK A F6'), or None.
+        **({"feeds_without_rate_note": cert["feeds_without_rate_note"]}
+           if cert.get("feeds_without_rate_note") else {}),
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         "mc_lole_h_per_year": lole,
