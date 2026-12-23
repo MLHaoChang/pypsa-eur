@@ -31,7 +31,7 @@ import pandas as pd
 
 from services import period_utils as _period_utils
 from services.adequacy.slack import DSR_SLACK_CARRIER, is_slack_carrier
-from services.solver.periodized_costs import _annuity
+from services.solver.periodized_costs import _annuity, rates_on
 
 
 # The named-constraint hints of the last diagnosis on this thread (issue
@@ -1209,14 +1209,10 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
                 except (TypeError, ValueError):
                     oc = 0.0
                 if _math.isfinite(oc) and oc > 0:
-                    dr = float(getattr(cfg, "discount_rate", 0.0) or 0.0)
-                    if "discount_rate" in df.columns:
-                        try:
-                            dr_asset = float(df.at[name, "discount_rate"])
-                            if _math.isfinite(dr_asset):
-                                dr = dr_asset
-                        except (TypeError, ValueError):
-                            pass
+                    from services.asset_schema.derive import effective_discount_rate
+                    dr = effective_discount_rate(
+                        df.at[name, "discount_rate"] if "discount_rate" in df.columns else None,
+                        rates_on(network, cfg))
                     lt = float(getattr(cfg, "default_lifetime", 25.0) or 25.0)
                     if "lifetime" in df.columns:
                         try:

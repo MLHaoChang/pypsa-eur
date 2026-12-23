@@ -686,10 +686,11 @@ def _intent_inputs(row, project, network, config, req: dict | None = None, link:
     `grid_code` when the request names one (GRID-04), else under the project's grid code."""
     from services.adequacy.grid_readiness import grid_readiness_for
     from services.dc_load_profile import read_envelope
+    from services.solver.periodized_costs import rates_in_force
 
     card = grid_readiness_for(row, grid_code)
     ramp = next((r for r in card.get("rows", []) if r.get("id") == "ramp_rate"), None)
-    kw = dict(ramp_row=ramp, envelope=read_envelope(project.directory), rate=float(config.discount_rate))
+    kw = dict(ramp_row=ramp, envelope=read_envelope(project.directory), rate=rates_in_force(config).real())
     if req is None:
         return intent_inputs.defaults(network, link=link, **kw), card.get("profile") or {}
     return intent_inputs.resolve(network, req, **kw)
