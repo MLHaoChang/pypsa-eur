@@ -10,6 +10,7 @@ import dataclasses
 import json
 import math
 import sys
+import types
 
 import pandas as pd
 import pytest
@@ -382,6 +383,39 @@ def test_a_lost_island_names_no_time_until_a_battery_is_empty(lost):
     gone = dataclasses.replace(tr, **lost)
     assert math.isnan(F._lasts_min(gone, units, 20.0))
     assert F._next_end(gone, units, 20.0) == math.inf
+
+
+@pytest.mark.parametrize(
+    "limit, viable", [({}, True), ({"e_in": 0.0}, True), ({"e_out": 0.0}, False)]
+)
+def test_the_island_does_not_start_on_power_an_empty_battery_does_not_have(
+    limit, viable
+):
+    """25 MW of load on 10 MW of PV and a 10 MW genset: the rest is the battery's."""
+    camp = ups_campus()
+    rows, _, units, _ = F._hour_units(camp, hourly(), None, 2030, 0)
+    units = [dataclasses.replace(u, **limit) if u.name == "BESS1" else u for u in units]
+    i4, start = F._island_start(camp, rows, units, set(), False)
+    assert i4.viable is viable
+    assert viable or start == []
+
+
+@pytest.mark.parametrize(
+    "out, into, fails",
+    [(5.0, 5.0, False), (0.0, 5.0, True), (5.0, 0.0, True)],
+)
+def test_an_hour_that_cannot_start_for_lack_of_energy_fails_and_is_no_gap(
+    monkeypatch, out, into, fails
+):
+    lost = types.SimpleNamespace(viable=False, reason="no former")
+    monkeypatch.setattr(F, "_island_start", lambda *a, **kw: (lost, []))
+    table = _table(unit_id=["BESS1"], energy_out_mwh=[out], energy_in_mwh=[into])
+    events = F.campus_frequency_study(
+        ups_campus(), hourly(), [(2030, 0)], island_unit_hourly=table
+    ).events
+    lost_rows = events[events["event"].isin(["E2", "E3", "E5"])]
+    assert set(lost_rows["event"]) == ({"E2", "E3", "E5"} if fails else set())
+    assert all(F.failed(ok) for ok in lost_rows["ok"])
 
 
 @pytest.mark.parametrize("source", ["I3a lossless", "island table"])
