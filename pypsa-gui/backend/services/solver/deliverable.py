@@ -194,7 +194,7 @@ def firm_capacity(groups: list[Group], until: float | None = None) -> dict:
     peak = sum(p.loads.values())
     dark = sorted(b for b in p.loads if not p.arrive.get(b))
     if peak <= 0 or dark:
-        return {"firm_mw": 0.0, "factor": 0.0, "by_supply": {}, "limiting": dark}
+        return {"firm_mw": 0.0, "factor": 0.0, "by_supply": {}, "limiting": [], "dark": dark}
     f = len(p.columns)  # the factor's column
     # A small cost on every flow keeps power from running in circles. It is far below what a MW is worth.
     cost = np.array(

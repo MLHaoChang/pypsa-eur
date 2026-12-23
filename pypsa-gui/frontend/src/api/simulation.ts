@@ -1446,7 +1446,7 @@ export interface ReserveMarginPeriod {
   /** Phase 12b. Optional: a payload persisted before 12b lacks it. */
   net_window?: NetWindowBlock | null
   /** The loads that hold the firm capacity down, when it isn't all of them. Absent on an older result. */
-  limiting_loads?: { buses: string[]; reaches_mw: number; needs_mw: number } | null
+  limiting_loads?: { buses: string[]; reaches_mw: number; needs_mw: number; uncounted: string[] } | null
 }
 
 export interface ReserveMarginPayload {
@@ -1463,6 +1463,8 @@ export interface ReserveMarginPayload {
   assets: ReserveMarginAsset[]
   /** basis → how many credited assets carried it. */
   derating_bases: Record<string, number>
+  /** Grid imports without outage data, counted as always available. Absent on an older result. */
+  imports_without_data?: string[]
 }
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */

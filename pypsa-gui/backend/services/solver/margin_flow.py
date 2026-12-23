@@ -112,17 +112,19 @@ class PeriodFlow:
 
 def limiting_loads(flow: PeriodFlow, got: dict, factor: float) -> dict | None:
     """The loads that hold the firm capacity ``got`` (``PeriodFlow.firm``) down: what reaches them and what they
-    need with the margin (``factor`` times their part of the peak). None when that is every load."""
+    need with the margin (``factor`` times their part of the peak). None when that is every load, unless
+    nothing reaches them."""
     need: dict[str, float] = {}
     for g in flow.groups:
         for at, mw in g.loads.items():
             need[at] = need.get(at, 0.0) + g.hours * mw
-    held = [at for at in got["limiting"] if need.get(at)]
-    if not held or len(held) == len(need):
+    dark = got.get("dark") or []
+    held = dark or [at for at in got["limiting"] if need.get(at)]
+    if not held or (len(held) == len(need) and not dark):
         return None
     mw = sum(need[at] for at in held)
     buses = sorted({b for at in held for b in flow.load_buses.get(at, (at,))})
-    return {"buses": buses, "reaches_mw": got["factor"] * mw, "needs_mw": factor * mw}
+    return {"buses": buses, "reaches_mw": got["factor"] * mw, "needs_mw": factor * mw, "uncounted": []}
 
 
 def sized(group: Group, sizes: dict) -> Group:

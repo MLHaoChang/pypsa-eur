@@ -218,6 +218,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
     limiting: dict[str, dict | None] = {}
     for P, per in (stash.get("periods") or {}).items():
         flow = per.get("flow")
+        if per.get("limiting") and per["limiting"]["reaches_mw"] <= 0:   # nothing counted reaches it
+            limiting[str(P)] = per["limiting"]
         if flow is None or flow.simple:
             continue
         sizes = {f'{r["kind"]}:{r["name"]}': cap for r, cap in rows_by_period.get(str(P), [])}
@@ -227,7 +229,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 sizes[comp, str(name)] = _fin(mw, 0.0)
         built = flow.firm(sizes)
         delivered[str(P)] = built["firm_mw"]
-        if per.get("peak_mw"):
+        if per.get("peak_mw") and str(P) not in limiting:
             limiting[str(P)] = limiting_loads(flow, built, per["required_mw"] / per["peak_mw"])
         for row, _cap in rows_by_period.get(str(P), []):
             row["credit_mw"] = built["by_supply"].get(f'{row["kind"]}:{row["name"]}', 0.0)
@@ -420,6 +422,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         "partial_periods": bool(partial),
         "by_period": by_period,
         "assets": assets,
+        "imports_without_data": list(stash.get("imports_without_data") or []),
         "derating_bases": {b: len(names) for b, names in sorted(bases.items())},
     }
 

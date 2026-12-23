@@ -146,8 +146,14 @@ export function reachText(
 export function limitingLoadsText(row: Pick<ReserveMarginPeriod, 'limiting_loads'>): string | null {
   const l = row.limiting_loads
   if (!l || l.buses.length === 0) return null
-  const more = l.buses.length > 3 ? ` and ${l.buses.length - 3} more` : ''
-  return `limited by the load at ${l.buses.slice(0, 3).join(', ')}${more}: `
+  const first = (names: string[]) =>
+    names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '')
+  if (l.reaches_mw <= 0) {
+    return l.uncounted.length === 0
+      ? `nothing feeds the load at ${first(l.buses)} in the peak hours`
+      : `the load at ${first(l.buses)} is fed only by supply the margin doesn't count: ${first(l.uncounted)}`
+  }
+  return `limited by the load at ${first(l.buses)}: `
     + `${mw(l.reaches_mw)} can reach it, ${mw(l.needs_mw)} needed`
 }
 
@@ -479,6 +485,13 @@ export function ReserveMarginPanel() {
             </p>
 
             <PeriodTable rows={payload.by_period} />
+
+            {payload.imports_without_data && payload.imports_without_data.length > 0 && (
+              <p className="text-[10px] text-muted" data-testid="rm-imports-without-data">
+                Counted as always available, because no outage data was entered:{' '}
+                {payload.imports_without_data.join(', ')}.
+              </p>
+            )}
 
             {/* Phase 12b — the net-load window, one line per period. A
                 SECOND PROXY: the margin credits profile-bearing capacity on

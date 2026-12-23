@@ -7,6 +7,7 @@ on both. The cable passes 10 MW, so 0.99 x (50 + 10) = 59.4 MW count.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from services.adequacy.report import reserve_margin_payload
@@ -14,7 +15,7 @@ from services.solver.adequacy import reserve_margin_facts
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _asset, _cfg, _outage, _per
-from tests.test_margin_reach import SITE, _firm, _site
+from tests.test_margin_reach import BEHIND, SITE, _firm, _site
 
 
 def _narrow(mw=10.0, *, straight=True):
@@ -131,6 +132,7 @@ def test_the_check_and_the_results_name_the_load_that_limits():
         "buses": ["site"],
         "reaches_mw": pytest.approx(49.5),
         "needs_mw": pytest.approx(66.0),
+        "uncounted": [],
     }
     n.remove("Load", "own")  # one load: the figure is its own
     f = reserve_margin_facts(n, _cfg())
@@ -147,6 +149,68 @@ def test_an_import_without_outage_data_is_named():
         if i.code == "reserve_margin_import_without_outage_data"
     ]
     assert "always available" in issue.message and "“poc”" in issue.message
+    payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
+    assert payload["imports_without_data"] == ["poc"]
+
+
+@pytest.mark.parametrize("site_load", [True, False])
+def test_a_load_nothing_feeds_is_told_from_one_the_margin_cannot_judge(site_load):
+    n = _site()
+    if not site_load:
+        n.remove("Load", "site_load")
+    n.add("Bus", "alone", carrier="AC")
+    n.add("Load", "own", bus="alone", p_set=5.0)
+
+    def said():
+        f = reserve_margin_facts(n, _cfg())
+        (text,) = [
+            i.message
+            for i in _check_reserve_margin(n, _cfg())
+            if i.code == "reserve_margin_unreachable"
+        ]
+        (row,) = reserve_margin_payload(n, f["stash"])["by_period"]
+        assert row["firm_mw"] == 0.0 and row["limiting_loads"]["buses"] == ["alone"]
+        return text, row["limiting_loads"]["uncounted"]
+
+    text, uncounted = said()
+    assert "Nothing feeds the load at bus “alone” in the peak hours." in text
+    assert uncounted == []
+    # A fuel cell on stored hydrogen feeds it, which the margin doesn't count.
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Store", "tank", bus="h2", e_nom=100.0)
+    n.add("Link", "fuel_cell", bus0="h2", bus1="alone", p_nom=10.0, eh_role="")
+    text, uncounted = said()
+    assert "feeds the load at bus “alone”: “tank”." in text and "supplied" in text
+    assert "Nothing feeds" not in text and uncounted == ["tank"]
+
+
+def test_a_load_that_is_0_in_all_peak_hours_limits_nothing():
+    n = _site()
+    n.add("Bus", "alone", carrier="AC")
+    n.add("Load", "own", bus="alone")
+    n.loads_t.p_set = pd.DataFrame(
+        {"site_load": [60.0] * 12 + [30.0] * 12, "own": [0.0] * 12 + [5.0] * 12},
+        index=n.snapshots,
+    )
+    f = reserve_margin_facts(n, _cfg())
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE + BEHIND)
+    assert f["limiting"] == {}
+
+
+def test_the_rows_add_up_and_stay_the_same_from_run_to_run():
+    """Two equal units at different buses share the import: the first in the list counts first."""
+    n = _site()
+    n.add("Generator", "beside", bus="grid", carrier="gas", p_nom=70.0)
+    _outage(n, "generators", "beside", 0.01)
+    runs = [reserve_margin_facts(n, _cfg()) for _ in range(3)]
+    for f in runs:
+        credit = {a["name"]: a["credit_mw"] for a in f["stash"]["assets"]}
+        assert credit == {
+            "diesel": pytest.approx(SITE),
+            "unit": pytest.approx(BEHIND),
+            "beside": pytest.approx(0.0, abs=1e-6),
+        }
+        assert sum(credit.values()) == pytest.approx(_per(f)["firm_fixed_mw"])
 
 
 def test_a_check_that_would_take_too_long_leaves_the_figure_to_the_solve(monkeypatch):

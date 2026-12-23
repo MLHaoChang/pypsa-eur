@@ -1021,6 +1021,25 @@ def not_counted_message(not_counted: dict[str, list[str]], *, has_data: bool = F
     return f"{out} If {it} should count, {fix}."
 
 
+def _uncounted_feeding(n, buses: list[str], paths: dict, hours: np.ndarray, counted: set, active) -> list[str]:
+    """What feeds these buses in some peak hour although the margin counts nothing of it: a Store, a unit
+    without a credit, one at a bus that is not electrical."""
+    from services.adequacy.slack import slack_generator_mask
+    from services.adequacy.supply_reach import reach_through
+
+    near = reach_through(n, [*paths["ways"].values(), *paths["import_ways"].values()], set(buses))
+    slack = slack_generator_mask(n.generators) if len(n.generators) else {}
+    out = []
+    for comp, kind in (("stores", "store"), ("generators", "generator"), ("storage_units", "storage")):
+        on = active(comp) if len(getattr(n, comp)) else {}
+        for name, bus in getattr(n, comp)["bus"].items():
+            if (kind, str(name)) in counted or (kind == "generator" and bool(slack.get(name, False))):
+                continue
+            if bool(on.get(name, False)) and str(bus) in near and near[str(bus)][hours].any():
+                out.append(str(name))
+    return sorted(out)
+
+
 def limiting_loads_text(limiting: dict | None) -> str:
     """One sentence on the loads that hold the margin down (``facts["limiting"]``), for the check."""
     if not limiting:
@@ -1028,6 +1047,16 @@ def limiting_loads_text(limiting: dict | None) -> str:
     buses = [f"“{b}”" for b in limiting["buses"][:20]]
     more = " …" if len(limiting["buses"]) > 20 else ""
     one = len(buses) == 1
+    if limiting["reaches_mw"] <= 0:
+        them = f"the load{'' if one else 's'} at bus{'' if one else 'es'} {', '.join(buses)}{more}"
+        fed = [f"“{u}”" for u in limiting["uncounted"]]
+        if not fed:
+            return f" Nothing feeds {them} in the peak hours."
+        return (
+            f" Only supply that the margin doesn't count feeds {them}: {', '.join(fed[:5])}"
+            f"{f' and {len(fed) - 5} more' if len(fed) > 5 else ''}. It counts generators and storage units at "
+            f"electrical buses, with outage data or a profile, and no stores. So the margin can't be shown for "
+            f"{'this load' if one else 'these loads'}, though {'it is' if one else 'they are'} supplied.")
     return (
         f" The load{'' if one else 's'} at bus{'' if one else 'es'} {', '.join(buses)}{more} "
         f"limit{'s' if one else ''} it: {limiting['reaches_mw']:,.1f} MW can reach "
@@ -1398,7 +1427,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "not_counted":     {name: [branches]},  # no outage data, no way in
          "cut_off":         {name: [branches]},  # outage data, no way in at peak
          "rated_zero":      {branches of the two that are rated 0},
-         "limiting":        {period: {"buses", "reaches_mw", "needs_mw"}},  # loads
+         "limiting":        {period: {"buses", "reaches_mw", "needs_mw", "uncounted"}},  # loads
                             # that can't be covered with the margin, at the largest sizes
         "imports_without_data": [grid imports taken as always available],
         "too_slow":        [periods whose figure took longer than ``seconds``],
@@ -1877,6 +1906,11 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 max_achievable = at_most["firm_mw"]
                 if max_achievable < required:
                     limiting_p = margin_flow.limiting_loads(flow, at_most, 1.0 + margin)
+            if at_most.get("dark"):
+                limiting_p = margin_flow.limiting_loads(flow, at_most, 1.0 + margin)
+                limiting_p["uncounted"] = _uncounted_feeding(
+                    n, limiting_p["buses"], paths, np.concatenate([g["hours"] for g in groups_p]),
+                    {(m["kind"], m["name"]) for m in members}, lambda comp, P=P: _active(comp, P))
         terms[str(P)] = ext_here
         ext_sets.append(frozenset(m["name"] for m, _d in ext_here))
         stash["periods"][str(P)] = {
@@ -1902,6 +1936,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     # One horizon-wide variable set ⇒ one horizon-wide standard at the
     # maximum peak, NOT a per-period one. Say which it is (§2.1).
     stash["horizon_wide"] = len(set(ext_sets)) <= 1
+    stash["imports_without_data"] = sorted(set(link_nodata) & used)
 
     cut_off = {
         mem["name"]: _shut_branches(n, mem["bus"], paths, np.concatenate(peaks_missed[key]))
@@ -1923,7 +1958,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "stash": stash,
         "terms": terms,
         "limiting": {P: per["limiting"] for P, per in stash["periods"].items() if per["limiting"]},
-        "imports_without_data": sorted(set(link_nodata) & used),
+        "imports_without_data": stash["imports_without_data"],
         "too_slow": [P for P, per in stash["periods"].items() if per["too_slow"]],
         "unpriceable": unpriceable,
         "refused_basis": refused_basis,

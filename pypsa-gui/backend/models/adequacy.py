@@ -187,6 +187,8 @@ class LimitingLoads(BaseModel):
     buses: list[str]
     reaches_mw: float
     needs_mw: float
+    # What feeds them although the margin counts nothing of it, such as a store.
+    uncounted: list[str] = Field(default_factory=list)
 
 
 class ReserveMarginPeriod(BaseModel):
@@ -255,6 +257,8 @@ class ReserveMarginBlock(BaseModel):
     # applies to the COPT's metrics, with more force: here a wrong basis
     # moves the built plan, not a diagnostic.
     derating_bases: dict[str, int] = Field(default_factory=dict)
+    # Grid imports without outage data, counted as always available.
+    imports_without_data: list[str] = Field(default_factory=list)
 
 
 class MetricsBlock(BaseModel):
