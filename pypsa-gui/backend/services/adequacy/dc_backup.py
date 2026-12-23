@@ -424,14 +424,66 @@ def genset_units(n, island: dict | None) -> list[str]:
     return genset_names(n, island)
 
 
-def link_gensets(n, island: dict | None) -> list[str]:
-    """The sidecar's gensets that are Links from a fuel bus. This module sizes,
-    prices and takes out Generators only, so a proof with one is not shown:
-    the Link would run through the outage, its spare included."""
+def link_gensets(n, island: dict | None, period) -> list[str]:
+    """The gensets that are Links from a fuel bus: the sidecar's, and a Link the
+    sidecar does not list that can turn a fuel into power in ``period``. This
+    module sizes, prices and takes out Generators only, so a proof with one is
+    not shown: the Link would run through the outage, its spare included."""
+    from services.adequacy.activity import active_mask
+    from services.adequacy.site_peak import electric_bus
+
     units = (island or {}).get("units") or {}
-    return [
-        u for u, d in units.items() if d.get("kind") == "genset" and u in n.links.index
+    links = n.links
+    solved = n.is_solved and "p_nom_opt" in links.columns
+    out = []
+    for k, on in active_mask(n, "Link", period).items():
+        size = (
+            "p_nom_opt" if solved and bool(links.at[k, "p_nom_extendable"]) else "p_nom"
+        )
+        if units.get(k, {}).get("kind") == "genset" or (
+            on
+            and not float(links.at[k, size]) <= 1e-3  # an unknown size counts
+            and not electric_bus(n, links.at[k, "bus0"])
+            and electric_bus(n, links.at[k, "bus1"])
+        ):
+            out.append(str(k))
+    return out
+
+
+def uncounted_plants(n, island: dict | None, period) -> list[str]:
+    """The Generators that can carry the outage in ``period``, connected to a
+    critical load without the import, and are no genset of the sidecar (a gas
+    turbine candidate): they would run through it uncounted, their spare included.
+    Sun, wind and river plants follow their own profile and count as they are."""
+    from services.adequacy.site_peak import (
+        electric_bus,
+        genset_units_in_service,
+        import_links,
+    )
+    from services.adequacy.slack import is_slack_carrier, is_slack_name
+    from services.profile_gen.families import is_weather_carrier
+    from services.solver.adequacy import _reach
+
+    units = (island or {}).get("units") or {}
+    near: dict[str, set[str]] = {}
+    for branches in (n.lines, n.transformers, n.links.drop(import_links(n))):
+        for a, b in zip(branches.bus0, branches.bus1):
+            near.setdefault(a, set()).add(b)
+            near.setdefault(b, set()).add(a)
+    site = _reach(
+        {n.loads.at[c, "bus"] for c in critical_loads(island) if c in n.loads.index},
+        near,
+    )
+    names = [
+        g
+        for g, carrier in n.generators.carrier.items()
+        if units.get(g, {}).get("kind") != "genset"
+        and n.generators.at[g, "bus"] in site
+        and electric_bus(n, n.generators.at[g, "bus"])
+        and not (is_slack_name(g) or is_slack_carrier(carrier))
+        and not (is_weather_carrier(carrier) or str(carrier).lower() == "ror")
     ]
+    return sorted({u for _mw, u in genset_units_in_service(n, {}, names, period)})
 
 
 def _names(gensets: list[str], most: int = 5) -> str:
@@ -1300,7 +1352,7 @@ def _proof(
     }
     if unsized:
         return {**base, "verdict": "not_shown", "reason": unsized}
-    linked = link_gensets(nn, island)
+    linked = link_gensets(nn, island, period)
     if linked:
         return {
             **base,
@@ -1312,6 +1364,18 @@ def _proof(
                 if len(linked) == 1
                 else "take their fuel from a bus of the network, and this test cannot yet "
                 "take such gensets out"
+            ),
+        }
+    uncounted = uncounted_plants(nn, island, period)
+    if uncounted:
+        return {
+            **base,
+            "verdict": "not_shown",
+            "reason": f"{_names(uncounted)} can run through the outage, but the island "
+            + (
+                "settings do not list it as a genset, so this test cannot count it"
+                if len(uncounted) == 1
+                else "settings do not list them as gensets, so this test cannot count them"
             ),
         }
     if not crit or not links:

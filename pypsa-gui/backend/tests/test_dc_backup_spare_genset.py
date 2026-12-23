@@ -401,3 +401,99 @@ def test_an_unsolved_fleet_is_sized_and_taken_out_in_one_unit(
     out, asked = _assess("N+1", "genset", monkeypatch, unit_mw)
     assert out["cost"]["genset_unit_mw"] == unit
     assert asked[0]["candidate_unit_mw"] == unit
+
+
+def _proof_of(n, island, tier, mode="genset", **kw):
+    load = np.full(24, 10.0)
+    bk = _bk(mode=mode, autonomy_h=4.0, ride_through_s=0.0)
+    sizing = dc_backup.size_bess(
+        load, firm_genset_mw=0.0, backup=bk, redundancy=tier, years=10
+    )
+    window = dc_backup.outage_window(load, np.ones(24), 4.0)
+    return dc_backup._proof(n, island, sizing, bk, window, **{**_run(), **kw})
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("mw,verdict", [(12.0, "fail"), (16.0, "pass")])
+def test_a_genset_that_loses_a_unit_runs_with_the_rest(mw, verdict):
+    """Units of 4 MW, N+1: of 12 MW 8 are left for 10 MW of load, of 16 MW 12."""
+    n, island = _site([mw], unit_mw=4.0)
+    proof = _proof_of(n, island, "N+1")
+    assert proof["verdict"] == verdict
+    assert proof["genset_in_service_mw"] == mw - 4.0
+    assert proof["window_unserved_mwh"] == pytest.approx(
+        4 * max(0.0, 10.0 - (mw - 4.0)), abs=1e-3
+    )
+
+
+@pytest.mark.live_solve
+def test_a_solved_candidate_that_loses_a_unit_runs_with_the_rest():
+    """Solved at 20 MW with units of 15 MW: 5 MW are left, 5 MW short for 4 h."""
+    n, island = _site([20.0], unit_mw=15.0)
+    n.generators.loc["g1", ["p_nom_extendable", "p_nom_min", "p_nom_max"]] = (
+        True,
+        20.0,
+        20.0,
+    )
+    n.generators.loc["g1", "capital_cost"] = 1.0
+    status, _ = n.optimize(solver_name="highs")
+    assert status == "ok" and n.generators.at["g1", "p_nom_opt"] == pytest.approx(20.0)
+    n.model.solver_model = None  # a copy refuses it
+    proof = _proof_of(n, island, "N+1")
+    assert proof["verdict"] == "fail"
+    assert proof["window_unserved_mwh"] == pytest.approx(20.0, abs=1e-3)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("mode", ["genset", "bess", "hybrid"])
+@pytest.mark.parametrize("carrier", ["gas", "", "nuclear"])
+def test_a_plant_the_island_settings_do_not_list_is_never_a_pass(mode, carrier):
+    """A turbine candidate stays in the copy and would carry the outage."""
+    n, island = _site([12.0])
+    n.add("Carrier", carrier or "none")
+    n.add("Generator", "turbine", bus="site", p_nom=100.0, carrier=carrier)
+    proof = _proof_of(n, island, "N", mode, energy_scale=0.01)
+    assert proof["verdict"] == "not_shown"
+    assert proof["reason"].startswith("“turbine” can run through the outage")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"p_nom": 0.0},
+        {"p_nom": 0.0, "p_nom_extendable": True},
+        {"active": False},
+        {"carrier": "solar"},
+        {"carrier": "onwind"},
+        {"carrier": "ror"},
+        {"bus": "grid"},
+        {"bus": "fuel"},
+    ],
+)
+def test_what_cannot_carry_the_outage_uncounted_is_not_named(change):
+    n, island = _site([12.0])
+    n.links["eh_role"] = ""  # the import is found by its carrier too
+    n.links["carrier"] = "AC"
+    n.add("Bus", "fuel", carrier="gas")
+    n.add(
+        "Generator",
+        "x",
+        **{"bus": "site", "p_nom": 100.0, "carrier": "gas", **change},
+    )
+    assert dc_backup.uncounted_plants(n, island, "ALL") == []
+
+
+def test_a_link_that_burns_a_networks_fuel_is_named_listed_or_not():
+    n, island = _site([])
+    n.add("Bus", "fuel", carrier="gas")
+    n.add("Bus", "it", carrier="AC")
+    n.add("Link", "engine", bus0="fuel", bus1="site", p_nom=50.0, efficiency=0.4)
+    n.add("Link", "idle", bus0="fuel", bus1="site", p_nom=0.0, efficiency=0.4)
+    n.add("Link", "transformer", bus0="site", bus1="it", p_nom=50.0)
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Link", "boiler", bus0="fuel", bus1="heat", p_nom=50.0)
+    n.add("Link", "new", bus0="fuel", bus1="site", p_nom_extendable=True)
+    assert dc_backup.link_gensets(n, island, "ALL") == ["engine"]
+    n.links["p_nom_opt"] = n.links.p_nom.where(n.links.index != "new", 30.0)
+    n._objective = 0.0  # a solved plan: its sizes are the ones that run
+    assert dc_backup.link_gensets(n, island, "ALL") == ["engine", "new"]
