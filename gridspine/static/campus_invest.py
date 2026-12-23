@@ -1048,7 +1048,7 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
 
 
 #: A cable chosen without a fault level at one of its ends, in the words of the equipment schedule.
-NO_WITHSTAND = "short-circuit withstand not evaluated"
+NO_WITHSTAND = "short-circuit withstand not evaluated: the fault level at one end is not known"
 
 #: What a cable uses up, per criterion of ``cable_checks``.
 _CABLE_LIMIT = {"ampacity": "usable current", "voltage drop": "voltage drop limit",
@@ -1328,9 +1328,10 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
     trafos = c.get("transformers") or {}
     for need in needs:
         status = "unresolved" if need.unresolved else "chosen"
-        no_ith = need.kind == "cable" and need.choice is not None and not math.isfinite(need.target["ith_ka"])
+        no_ith = (NO_WITHSTAND if need.kind == "cable" and need.choice is not None
+                  and not math.isfinite(need.target["ith_ka"]) else "")
         base = {"need": need.key, "existing": False, "status": status,
-                "reason": need.unresolved or (NO_WITHSTAND if no_ith else ""),
+                "reason": need.unresolved or no_ith,
                 "length_km": math.nan, "action": ""}
         cand = need.choice
         if cand is None or not cand.items:
@@ -1356,7 +1357,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
         base["action"] = ("add" if cand.keep else "replace" if t.get("existing") and need.kind in ("transformer", "cable")
                           else "buy")
         if base["action"] == "replace":
-            base["reason"] = "; ".join(x for x in (need.unresolved, _replace_reason(t)) if x)
+            base["reason"] = "; ".join(x for x in (need.unresolved, _replace_reason(t), no_ith) if x)
         names = iter(added.get(need.key, []))
         for kind, lid, n in cand.items:
             e = lib_by_id[lid]

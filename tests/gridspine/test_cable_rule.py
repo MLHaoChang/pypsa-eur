@@ -179,6 +179,16 @@ def test_a_cable_without_a_fault_level_says_so(tmp_path, monkeypatch, select):
     monkeypatch.setattr(CI, "_cable_ith", lambda *a: math.nan)
     need = row(_bought(tmp_path, *THREE, select=select), "cable CB1")
     assert (need["status"], need["reason"]) == ("chosen", CI.NO_WITHSTAND)
+    spec = campus_spec()
+    spec["campus"]["cables"]["CB1"]["existing"] = True
+    table, sel = hourly((2030, 7, H7, {}))
+    library = _library(tmp_path, *THREE)
+    out = select(spec, table, sel, library, WIDE, PROFILE, MARGIN)
+    need = row(out, "cable CB1")
+    assert need["action"] == "replace"
+    assert need["reason"].startswith("replaces CB1") and need["reason"].endswith(
+        f"; {CI.NO_WITHSTAND}"
+    )
 
 
 def test_the_joint_optimisation_leaves_only_the_current_to_its_own_check(tmp_path):
