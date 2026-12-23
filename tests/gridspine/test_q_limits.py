@@ -228,7 +228,7 @@ def test_a_machine_that_must_give_too_much_is_named_as_the_likely_cause():
         in note
     )
     assert "G_BUS_32 (at least 550 Mvar" in note and "Cannot give" not in note
-    assert note.endswith("Check these limits")
+    assert note.endswith("Check these limits.")
 
 
 # --- the limits themselves ----------------------------------------------------------------------------------
@@ -284,7 +284,10 @@ def test_a_lowest_limit_above_the_highest_is_refused_by_name():
 def test_a_missing_limit_is_no_limit_and_is_named():
     net = _two_bus(max_q_mvar=np.nan, min_q_mvar=0.0)
     assert QL.solve(net).fixed == {}
-    assert "no reactive power limit stated for G1" in run_lf(net).reactive_note
+    assert run_lf(net).reactive_note == (
+        "No reactive power limit is stated for G1, so voltages near it may be too good. "
+        "Enter its limits in the grid data."
+    )
 
 
 def test_zero_and_zero_is_a_limit_and_says_to_check_it():
@@ -293,8 +296,8 @@ def test_zero_and_zero_is_a_limit_and_says_to_check_it():
     assert net.res_gen.at[0, "q_mvar"] == pytest.approx(0.0)
     assert lf.bus.at["B", "vm_pu"] < 0.97
     assert (
-        "G1: the limits are 0 and 0 Mvar" in lf.reactive_note
-        and "check them" in lf.reactive_note
+        "The limits of G1 are 0 and 0 Mvar" in lf.reactive_note
+        and "Check them" in lf.reactive_note
     )
 
 
@@ -315,7 +318,9 @@ def test_machines_on_one_bus_share_their_limits():
         and QL.solve(free).fixed == {}
     )
     assert short.res_gen["q_mvar"].tolist() == pytest.approx([need / 2, need / 2 - 1.0])
-    assert "no reactive power limit stated for G2" in QL.limits_note(free)
+    assert "No reactive power limit is stated for G2" in QL.limits_note(free)
+    free.gen["max_q_mvar"] = np.nan
+    assert "for G1, G2, so voltages near them" in QL.limits_note(free)
 
 
 def test_the_slack_is_not_limited_but_named_with_the_machines_on_its_bus():
@@ -327,9 +332,11 @@ def test_the_slack_is_not_limited_but_named_with_the_machines_on_its_bus():
     pp.create_gen(net, 0, p_mw=5, vm_pu=1.0, name="G2", max_q_mvar=1.0, min_q_mvar=0.0)
     solved = QL.solve(net)
     assert set(solved.nodes) == {1}
-    assert "the slack at A gives" in QL.limits_note(
-        net
-    ) and "more than its limit of 6" in QL.limits_note(net)
+    note = QL.limits_note(net)
+    assert note.startswith("The slack at A gives") and note.endswith(
+        "more than its limit of 6, so the real voltages can differ. "
+        "Check its limit or the reactive power of the generators near it."
+    )
     net.ext_grid["max_q_mvar"] = 500.0
     assert QL.limits_note(net) == ""
 

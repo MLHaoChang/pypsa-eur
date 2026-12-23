@@ -401,11 +401,11 @@ def no_solution_note(net) -> str:
         said += f". Must give more than the grid needs: {'; '.join(low)}"
     if high:
         said += f". Cannot give what the grid needs: {'; '.join(high)}"
-    return f"{said}. Check these limits" if low or high else said
+    return f"{said}. Check these limits." if low or high else said
 
 
 def limits_note(net) -> str:
-    """What the limits leave open on a solved ``net``, in one line; empty when nothing."""
+    """What the limits leave open on a solved ``net``, in full sentences; empty when nothing."""
     on = _on(net.gen)
     lo, hi = _column(net.gen, "min_q_mvar"), _column(net.gen, "max_q_mvar")
     node = _groups(net)
@@ -415,17 +415,20 @@ def limits_note(net) -> str:
     open_ended = net.gen.index[on & ~at_slack & (lo.isna() | hi.isna())]
     if len(open_ended):
         said.append(
-            f"no reactive power limit stated for {', '.join(_named(net, open_ended))}, "
-            "so voltages near them may be too good"
+            f"No reactive power limit is stated for {', '.join(_named(net, open_ended))}, "
+            "so voltages near it may be too good. Enter its limits in the grid data."
+            if len(open_ended) == 1
+            else f"No reactive power limit is stated for {', '.join(_named(net, open_ended))}, "
+            "so voltages near them may be too good. Enter their limits in the grid data."
         )
     zero = net.gen.index[on & ~at_slack & (lo == 0) & (hi == 0)]
     if len(zero):
         said.append(
-            f"{', '.join(_named(net, zero))}: the limits are 0 and 0 Mvar, so no reactive power is given; "
-            "check them, since some files write 0 for a limit that is not known"
+            f"The limits of {', '.join(_named(net, zero))} are 0 and 0 Mvar, so no reactive power is given. "
+            "Check them: some files write 0 for a limit that is not known."
         )
     said += _slack_note(net, node, slack, on & at_slack, lo, hi)
-    return "; ".join(said)
+    return " ".join(said)
 
 
 def _slack_note(net, node, slack, at_slack, lo, hi) -> list:
@@ -452,12 +455,13 @@ def _slack_note(net, node, slack, at_slack, lo, hi) -> list:
             hi.loc[gens].sum(skipna=False)
         )
         bus = str(net.bus.at[k, "name"])
+        so = "so the real voltages can differ. Check its limit or the reactive power of the generators near it."
         if q > q_hi + Q_TOL_MVAR:
             out.append(
-                f"the slack at {bus} gives {q:.0f} Mvar, more than its limit of {q_hi:.0f}"
+                f"The slack at {bus} gives {q:.0f} Mvar, more than its limit of {q_hi:.0f}, {so}"
             )
         elif q < q_lo - Q_TOL_MVAR:
             out.append(
-                f"the slack at {bus} takes {-q:.0f} Mvar, more than its limit of {-q_lo:.0f}"
+                f"The slack at {bus} takes {-q:.0f} Mvar, more than its limit of {-q_lo:.0f}, {so}"
             )
     return out

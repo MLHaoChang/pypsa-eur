@@ -242,7 +242,7 @@ def _left_out(base: _State, before: str) -> tuple:
     cut = [cid for cid, (_conv, isl, _ld, _vm) in base.n1.items() if isl]
     return (
         f"the load flow {NO_SOLUTION} in {len(none)} of {len(base.n1)} outages, even {before} "
-        f"({_named(none)}). The grid itself has no solution there: check its data and the machines' reactive power limits for "
+        f"({_named(none)}). The grid itself has no solution there: check its data and the generators' reactive power limits for "
         f"{'this outage' if len(none) == 1 else 'these outages'}, or choose another hour" if none else None,
         f"Not compared, since {'it cuts' if len(cut) == 1 else 'they cut'} the grid in two: {_named(cut)}"
         if cut else None,
@@ -270,7 +270,8 @@ def capacity_ac(net, bus, kind, contingencies, criteria=DEFAULT_CRITERIA, start_
         raise ContractError("capacity_ac takes an N-1 set; got rows with order != 1")
     base = _evaluate(copy.deepcopy(net), cset)
     if base is None:
-        unsolved, cut = f"the load flow {QL.NO_SOLUTION} in this hour, even before anything connects", None
+        unsolved, cut = (f"the load flow {QL.NO_SOLUTION} in this hour, even before anything connects. Check the grid's "
+                         "data and the generators' reactive power limits, or choose another hour"), None
     else:
         unsolved, cut = _left_out(base, "before anything connects")
     if unsolved:

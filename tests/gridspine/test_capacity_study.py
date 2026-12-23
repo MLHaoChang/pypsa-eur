@@ -91,7 +91,7 @@ def test_an_outage_without_a_solution_leaves_the_hour_not_judged(run):
     assert sorted(got["hour"]) == _hours(result)
     assert (got["binding_kind"] == "not_judged").all() and got["capacity_mw"].isna().all()
     assert got["not_evaluated"].str.contains("found no solution in 1 of 60 outages, even before anything connects (BUS_21-BUS_22-1). The grid itself has no "
-                                             "solution there: check its data and the machines' reactive power limits for this outage, or choose another hour",
+                                             "solution there: check its data and the generators' reactive power limits for this outage, or choose another hour",
                                              regex=False).all()
 
 

@@ -652,6 +652,7 @@ def test_ac_capacity_is_not_judged_where_an_outage_has_no_solution(ran):
     assert {r["binding_kind"] for r in got.values()} == {"not_judged"}
     assert all(r["capacity_mw"] is None for r in got.values())
     assert "with every generator within its reactive power limits in this hour" in got[3]["not_evaluated"]
+    assert got[3]["not_evaluated"].endswith("the generators' reactive power limits, or choose another hour")
     assert "no solution in 2 of 60 outages, even before anything connects (G_BUS_39, BUS_21-BUS_22-1)" in got[19]["not_evaluated"]
 
 

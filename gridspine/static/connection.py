@@ -207,7 +207,7 @@ def assess_connection(net, fac: Facility, contingencies, profile: dict, criteria
     base = _evaluate(copy.deepcopy(net), cset)
     if base is None:
         why = (f"The load flow {QL.NO_SOLUTION} in this hour, even without the site, so there is nothing to compare "
-               "with: check the grid's data and the machines' reactive power limits, or choose another hour")
+               "with: check the grid's data and the generators' reactive power limits, or choose another hour")
         q_rule = profile["q_range_demand"]
         rows += [_row("connection", "not_judged", None, "violations", None, why, CONNECTION_CLAUSE, poc_band["source"])]
         rows += [_row(check, "not_judged", None, "%", rvc["value"], why, rvc["clause"], rvc["source"])

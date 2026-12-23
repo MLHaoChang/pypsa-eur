@@ -785,9 +785,11 @@ export function UnsolvedHours({ hours }: { hours?: number[] }) {
   const shown = hours.slice(0, 12).join(', ') + (hours.length > 12 ? ` and ${hours.length - 12} more` : '')
   return (
     <p className="mb-2 text-[12px]" data-testid="unsolved-hours">
-      <Tag tone="err">not judged</Tag>{' '}
+      <Tag tone="warn">not judged</Tag>{' '}
       {hours.length === 1 ? '1 hour of this study has' : `${hours.length} hours of this study have`} no load-flow
-      solution with every generator within its reactive power limits: {shown}.
+      solution with every generator within its reactive power limits: {shown}.{' '}
+      {hours.length === 1 ? 'It is' : 'They are'} left out of the N-1 severity ranking, {hours.length === 1
+        ? 'and may be the worst one' : 'so a worse hour may be among them'}. Check the generators' limits in the grid data.
     </p>
   )
 }
@@ -846,7 +848,7 @@ export function SnapshotTable({ rows, name, bundles }: { rows: RankedSnapshot[];
               <td className="py-1 pr-3 text-right font-mono">{fmt(r.ibr_share * 100, 1)} %</td>
               <td className="py-1 pr-3 text-right font-mono">{fmt(r.n1_severity_ac, 2)}</td>
               <td className="py-1 pr-3">
-                {r.converged ? <Tag tone="ok">ok</Tag> : <Tag tone="err">no solution</Tag>}
+                {!r.converged ? <Tag tone="err">no solution</Tag> : r.reactive_note ? <Tag tone="warn">check</Tag> : <Tag tone="ok">ok</Tag>}
                 {r.reactive_note && <span className="block max-w-[28ch] text-[10.5px] text-muted">{r.reactive_note}</span>}
               </td>
               <td className="py-1">
@@ -914,9 +916,13 @@ export function CapacitySection({ name, locked, onAssess, readOnly = false }: {
   })
   const compute = useMutation({
     mutationFn: (bus: string) => gridspineApi.computeCapacity(name, bus, kind),
-    onSuccess: async (_r, bus) => {
+    onSuccess: async ({ rows: got }, bus) => {
       await qc.invalidateQueries({ queryKey: CAPACITY_KEY(name) })
-      toast.success(`AC capacity at ${bus} (${kind}) computed for every selected hour`)
+      const what = `AC capacity at ${bus} (${kind})`
+      const judged = got.filter(r => r.binding_kind !== 'not_judged').length
+      if (judged === got.length) toast.success(`${what} computed for every selected hour`)
+      else if (judged) toast(`${what} computed for ${judged} of ${got.length} selected hours; the others are not judged. The table says why.`)
+      else toast(`${what}: not judged in any of the ${got.length} selected hours. The table says why.`)
     },
     onError: (e) => toast.error(`Could not compute capacity: ${errorText(e)}`),
   })
