@@ -6,6 +6,7 @@ E3-03, E3-04, E3-08: an event is judged on its settled frequency and on
 what its UPSs were asked for. Every number below is worked by hand.
 """
 
+import dataclasses
 import json
 import math
 
@@ -237,6 +238,18 @@ def test_a_lost_island_says_only_that():
 
 
 # ── the whole study: the hours lists and the cuts ──────────────────────────
+
+
+@pytest.mark.parametrize("lost", [{"collapse": 0.5}, {"trip": (0.5, "x")}])
+def test_nothing_is_left_to_happen_after_the_island_is_lost(lost):
+    """An undersized UPS still on its battery: not settled, a failure and an open question, unless the island is lost."""
+    units = [genset(), battery(), ups(rating=5.0)]
+    tr = F.simulate(units, F.step(11.0), t_end=1.0, dt=1e-3, f0=F.F0)
+    tr = dataclasses.replace(tr, collapse=None, trip=None)
+    tr.ups["U"].energy_mwh, tr.ups["U"].t_online_s = 0.01, None
+    assert not F._settled(tr, units) and all(F.ups_findings(tr))
+    gone = dataclasses.replace(tr, **lost)
+    assert F._settled(gone, units) and F.ups_findings(gone) == ([], [])
 
 
 def test_the_study_and_its_summary_name_the_ups_and_the_hours_not_checked(
