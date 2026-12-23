@@ -186,6 +186,29 @@ def _critical_buses(n, dtc: DtcConfig) -> set[str]:
     return buses
 
 
+def _loads_at(n, buses: set[str]) -> list[str]:
+    return [str(i) for i, b in n.loads["bus"].items() if str(b) in buses]
+
+
+def _refuse_all_off(n, loads, error: type[Exception]) -> None:
+    """Every critical load switched off: nothing has to ride the outage."""
+    from services.adequacy.demand import NoLoadInService, refuse_no_load
+
+    try:
+        refuse_no_load(n, sorted(loads), "critical load")
+    except NoLoadInService as exc:
+        raise error(str(exc)) from exc
+
+
+def _name_loads_off(out: dict[str, Any], n) -> None:
+    """The table says which loads are switched off: they are not in its demand."""
+    from services.adequacy.demand import loads_off
+
+    if off := loads_off(n):
+        out["loads_off"] = off
+        out["honesty_notes"].append("switched_off_loads_not_counted")
+
+
 def _critical_loads(n, dtc: DtcConfig) -> set[str]:
     """``per_load`` critical set: named Loads plus every Load on a critical
     bus (``critical_bus_ids`` / ``eh_critical``). A named Load does NOT
@@ -424,6 +447,7 @@ def run_dtc_stress(
         crit_loads = _critical_loads(network, dtc)
         if not crit_loads:
             raise DtcStressError("no critical Loads resolved from DtC config")
+        _refuse_all_off(network, crit_loads, DtcStressError)
         noncrit_loads = {str(i) for i in network.loads.index} - crit_loads
         load_bus = _load_to_bus(network)
         critical = {load_bus.get(lid, "") for lid in crit_loads} - {""}
@@ -433,6 +457,7 @@ def run_dtc_stress(
         critical = _critical_buses(network, dtc)
         if not critical:
             raise DtcStressError("no critical buses resolved from DtC config")
+        _refuse_all_off(network, _loads_at(network, critical), DtcStressError)
         noncritical = _all_load_buses(network) - critical
         premium = {}
 
@@ -566,6 +591,7 @@ def run_dtc_stress(
         out["priority_caveat_line_losses"] = line_losses
         if not exact:
             out["honesty_notes"].append("priority_may_invert_on_lossy_paths")
+    _name_loads_off(out, network)
     if store is not None:
         store["eh_dtc_stress"] = out
     return out
@@ -598,6 +624,7 @@ def apply_retained_critical_demand(
             raise DtcPlanningError("no critical buses resolved for retained demand")
         keep = {str(lid) for lid in n.loads.index
                 if "bus" in n.loads.columns and str(n.loads.at[lid, "bus"]) in crit}
+    _refuse_all_off(n, keep, DtcPlanningError)
     snap = n.loads.copy(deep=True)
     zeroed: list[str] = []
     for lid in list(n.loads.index):
@@ -751,6 +778,7 @@ def run_dtc_planning(
         "aborted": aborted,
         "budget_exhausted": budget_exhausted,
     }
+    _name_loads_off(out, network)
     if store is not None:
         store["eh_dtc_planning"] = out
     return out
