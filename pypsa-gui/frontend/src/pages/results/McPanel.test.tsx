@@ -462,7 +462,7 @@ describe('McPanel', () => {
     const user = await openPanel()
     expect(screen.queryByLabelText(/draws/i)).toBeNull()
     await waitFor(() => expect(screen.getByTestId('mc-goal-values').textContent).toBe(
-      'allowed shortfall not set · MC draws 250 first, then more until the estimate\'s spread is under 5 %, up to 2,000'))
+      'allowed shortfall not set · first look at 500 draws, then more until it is clear whether the goal is met (without a goal: until the estimate\'s spread is under 5 %), up to 256,000'))
     expect(screen.getByTestId('mc-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
     await user.click(screen.getByRole('button', { name: /run study/i }))
     await waitFor(() => expect(resultsApi.startMc).toHaveBeenCalledWith({}))
@@ -597,6 +597,22 @@ describe('McPanel goal verdict', () => {
     await openPanel()
     await waitFor(() => expect(screen.getByTestId('mc-goal-values').textContent).toBe(
       'allowed shortfall not set · MC draws 400 first, then more until the estimate\'s spread is under 2.5 %, up to 1,600'))
+  })
+
+  it('an undecided run says why in the study\'s words, a missed one has no upper end (E4-32)', async () => {
+    const goal = { target_lole_h: 3, target_source: 'stored' as const, confident: false, settle_draws: null, settle_reason: null }
+    expect(mcGoalText({ ...goal, verdict: 'not_confident', undecided: 'Not decided: too few draws.' })).toBe('Not decided: too few draws.')
+    expect(ciRange([12, null], 'h/yr')).toBe('above 12 h/yr')
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!, elcc_draws: 2000 } })
+    await openPanel()
+    expect((await screen.findByTestId('elcc-own-run')).textContent).toMatch(/a simulation of its own, with 2,000 draws/)
+  })
+
+  it('shows where the drawing stands while it runs', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ status: 'running', result: null, error: null,
+      drawing: { draws: 4000, expected_draws: 16000, limit_draws: 256000, seconds_left: 40, seconds_left_at_most: 700 } })
+    await openPanel()
+    expect((await screen.findByTestId('mc-drawing')).textContent).toMatch(/4,000 draws so far.*decided at 16,000/)
   })
 
   it('shows no verdict when no goal applies', async () => {

@@ -27,7 +27,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
 
 const FAIL_NEXT = 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.'
 // W3b-R: the draws and the target are the reliability goal's, linked by the line.
-const INCONCLUSIVE_NEXT = 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.'
+const INCONCLUSIVE_NEXT = 'Next: run the study again: it now draws outages until the goal is decided. An inconclusive verdict is not a failure.'
 const NO_TARGET_NEXT = 'Next: set an allowed shortfall in the reliability goal to certify.'
 const GOAL_LINK = 'Change in Scenarios & optimisation ›'
 
@@ -59,6 +59,16 @@ describe('certificationHeadline.next', () => {
     expect(next).toBe('It would take 3,585 runs.')
   })
 
+  it('an undecided study → its own sentence', () => {
+    const cert = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, undecided: 'Not decided: too few draws.' }))!
+    expect(cert.next).toBe('Not decided: too few draws.')
+  })
+
+  it('a missed goal\'s range has no upper end, per year', () => {
+    expect(certificationHeadline(report({ verdict: 'fail', target_lole_h: 3, lole_h_per_year: 9, horizon_years: 2,
+      lole_ci: [12, null] }))!.ci).toEqual([6, null])
+  })
+
   it('a damaged reason of an imported study → the usual next step, never an object on the page', () => {
     for (const held of [{}, { text: { a: 1 } }, 'x', 3]) {
       expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
@@ -71,7 +81,7 @@ describe('certificationHeadline.next', () => {
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],
         bound_h_per_year: 43.8 }], chained: [] } }))!.next
     expect(next).toMatch(/second feeder/)
-    expect(next).not.toMatch(/raise the MC draws/)
+    expect(next).not.toMatch(/run the study again/)
   })
 
   it('feeders that can fail together → what the note says, not a second feeder', () => {
@@ -86,7 +96,7 @@ describe('certificationHeadline.next', () => {
       feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['crit_feeder'],
         bound_h_per_year: 8760, no_data: ['crit_feeder'] }], chained: [] } }))!.next
     expect(next).toMatch(/^Next: add outage data for the must-stay-on bus's feeder/)
-    expect(next).not.toMatch(/raise the MC draws/)
+    expect(next).not.toMatch(/run the study again/)
   })
 
   // template-e2e 21: a goal under the resolution floor names the draws, not

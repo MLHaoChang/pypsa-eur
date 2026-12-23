@@ -295,9 +295,8 @@ export function normalisedVerdict(verdict: unknown): string | null {
 /** What to do after each verdict (spec §2.9); null when nothing is owed. */
 export const CERTIFICATION_NEXT = {
   fail: 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.',
-  // The draws and the target are the reliability goal's (W3b-R); the line
-  // links there ("Change in Scenarios & optimisation ›").
-  inconclusive: 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.',
+  // A study from before E4-32; a newer one says why itself (`undecided`).
+  inconclusive: 'Next: run the study again: it now draws outages until the goal is decided. An inconclusive verdict is not a failure.',
   noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.

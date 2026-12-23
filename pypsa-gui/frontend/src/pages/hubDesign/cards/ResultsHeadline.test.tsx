@@ -306,6 +306,14 @@ describe('Results headline', () => {
 })
 
 describe('ReliabilityBullet', () => {
+  it('a missed goal\'s range has no upper end: the line runs to the edge and the words say above (E4-32)', () => {
+    render(<ReliabilityBullet lole={9} target={3} ci={[6, null]} stale={false} />)
+    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent).toBe('The line marks the likely range: above 6.0 h/yr.')
+    expect(screen.getByTestId('hub-results-reliability-ci').className).toContain('border-l')
+    // From 6 to the edge of the axis (1.2 × 9 = 10.8): 1 − 6/10.8.
+    expect(screen.getByTestId('hub-results-reliability-ci').style.width).toBe('calc(44.4444%)')
+  })
+
   it('puts the numbers in the title and marks the goal and the interval', () => {
     render(<ReliabilityBullet lole={12.38} target={3} ci={[10, 14.5]} stale={false} />)
     const frame = screen.getByTestId('hub-results-reliability-chart')

@@ -130,7 +130,7 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   if (verdict === 'inconclusive' && s.rare_outages_held) return `${verdictWord('inconclusive')}: ${s.rare_outages_held.text}`
   // E4-32: the study's own sentence says why it stayed undecided and what to do.
   const undecided = verdict === 'inconclusive' && report ? certificationPayload(report)?.undecided : null
-  if (undecided) return undecided
+  if (typeof undecided === 'string') return undecided
   // template-e2e 21: a goal under the smallest shortfall the run can show is
   // not a straddle; more runs settle it only up to the stated count.
   const floorLine = verdict === 'inconclusive' && target != null ? belowFloor(report, target) : null
