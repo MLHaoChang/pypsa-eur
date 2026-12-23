@@ -153,7 +153,7 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
     case with a commercial config: only its build tells whether there is a comparison site and what
     counts as electricity. A hand case without one keeps its key.
     `write_off` 1 (E5-07): each purchase is written off on the schedule open in its own year. A case
-    with a write-off that depends on that date (`_has_dated_write_off`)."""""
+    with a write-off that depends on that date (`_has_dated_write_off`)."""
     rules = {"lcoe": 2} if commercial else {}
     if _has_dated_write_off(finance, commercial, extra_assets):
         rules["write_off"] = 1

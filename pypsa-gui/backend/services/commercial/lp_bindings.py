@@ -1265,6 +1265,7 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
                                         "h": "h"}[item.settlement])
         for k, name in enumerate(names):
             for p in pd.unique(inv):
+                share = factors.get(None if p is None else int(p), {})
                 for m in sorted(set(months[(inv == p) & (window == k)])):
                     pos = np.flatnonzero((inv == p) & (window == k) & (months == m))
                     rate = window_rate(item, frag[pos])
@@ -1294,8 +1295,7 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
                         "item": item.id, "period": name, "month": m,
                         "inv_period": None if p is None else int(p),
                         "eur_per_mw": rate * _KWH_PER_MWH, "tiers": segments,
-                        "months_factor": (1.0 if item.id in seasonal else
-                                          factors.get(None if p is None else int(p), {}).get(m, 1.0)),
+                        "months_factor": 1.0 if item.id in seasonal and not all_months(share) else share.get(m, 1.0),
                         "net": item.measured_on == "net", "positions": pos})
     if len({k["key"] for k in keys}) != len(keys):  # '|' is refused in ids and names
         raise CommercialBindingError("demand peak keys are not unique")
@@ -1502,12 +1502,13 @@ def _in_words(info: dict | None, estimated: str, touched: str) -> str | None:
     with the months' weights where the period leaves out months, `touched` with the
     number of billing months where it holds them all; None when it did nothing."""
     info = info or {}
-    if not set(info.get("items") or []) - set(info.get("seasonal_items") or []):
-        return None
+    shared = set(info.get("items") or []) - set(info.get("seasonal_items") or [])
     out = []
     for p, by_month in sorted((info.get("month_factors") or {}).items()):
         if all_months(by_month):
             said = touched.format(count=len(by_month))
+        elif not shared:
+            continue
         else:
             parts = [f"{pd.Period(m, freq='M').strftime('%B')} counts {_times(f)} times"
                      for m, f in sorted(by_month.items())]

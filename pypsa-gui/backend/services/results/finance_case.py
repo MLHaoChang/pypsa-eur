@@ -1210,14 +1210,26 @@ def _month_shares(n, parsed, fin) -> dict:
 def _demand_months_recounted(n, commercial, finance) -> bool:
     """Whether the case's demand charge differs from what it was before it
     shared the twelve months as the solve does (12 / the modelled months each,
-    and thirteen for a year that touches a thirteenth): for its staleness key."""
+    thirteen for a year that touches a thirteenth, and without `annualise` a
+    figure from twelve labels of which one is a month twice): for its staleness key."""
     from models.finance import FinanceInputs
 
     if not commercial or finance is None:
         return False
     parsed = _lp._parse(commercial)
-    if not (monthly := _monthly_items(parsed.import_tariff)):
+    monthly = _monthly_items(parsed.import_tariff)
+    for it in parsed.import_tariff.items if monthly else ():
+        if not any(r for per in it.periods for r in (per.rate, *(per.tier_rates or ()))) and not any(
+                t.rate for t in it.tiers or ()):
+            monthly.pop(it.id, None)  # charges nothing, then as now
+    if not monthly:
         return False
+    if not FinanceInputs.model_validate(finance).annualise:
+        months = _lp.local_months(n, parsed)
+        for p in _periods(n):
+            labels = set(months[_mask(n, p)])
+            if len(labels) >= 12 and not _lp.all_months(labels):
+                return True
     shares = _month_shares(n, parsed, FinanceInputs.model_validate(finance))
     for by_month in shares.values():
         full = _lp.all_months(by_month)

@@ -539,3 +539,47 @@ def test_a_sliver_of_a_month_is_said_as_less_than_a_hundredth():
     }
     note = L.demand_year_note(info)
     assert "January counts 12 times, February counts less than 0.01 times" in note
+
+
+@pytest.mark.live_solve
+def test_a_sampled_period_does_not_undo_the_twelve_months_of_a_full_one():
+    """2030 is a whole year that Berlin reads as thirteen months, 2035 one week for
+    a year; the item's windows name months, so only 2035 is not established."""
+    year = pd.date_range("2030-01-01", periods=8760, freq="h")
+    week = pd.date_range("2035-01-08", periods=168, freq="h")
+    n = _flat()
+    n.set_snapshots(
+        pd.MultiIndex.from_arrays(
+            [[2030] * 8760 + [2035] * 168, year.append(week)],
+            names=["period", "timestep"],
+        )
+    )
+    n.investment_periods = [2030, 2035]
+    n.snapshot_weightings.loc[:, :] = np.r_[np.ones(8760), np.full(168, 8760 / 168)][
+        :, None
+    ]
+    halves = _item(
+        periods=[
+            {"name": "winter", "rate": 12.0, "months": [1, 2, 3, 10, 11, 12]},
+            {"name": "summer", "rate": 12.0, "months": [4, 5, 6, 7, 8, 9]},
+        ]
+    )
+    _, cfg = _solve(n, {**_commercial(_tariff(halves)), "timezone": "Europe/Berlin"})
+    gap = G.billing_vs_lp_gap(n, cfg.commercial, B.bill_site(n, cfg.commercial))
+    assert gap["gates"] == []
+    got = {str(p): d["demand"] for p, d in gap["periods"].items()}
+    assert (
+        got["2030"]["lp"]
+        == pytest.approx(got["2030"]["billed"])
+        == pytest.approx(12 * ONE_MONTH)
+    )
+    assert (
+        got["2035"]["lp"]
+        == pytest.approx(got["2035"]["billed"])
+        == pytest.approx(ONE_MONTH)
+    )
+    assert "months_scaled" in [c["cause"] for c in got["2030"]["causes"]]
+    assert "months_scaled" not in [c["cause"] for c in got["2035"]["causes"]]
+    note = L.demand_year_note(n.meta[L.META_DEMAND_INFO])
+    assert "2030: The year touches 13 billing months" in note
+    assert "2035:" not in note and "is not established" in note

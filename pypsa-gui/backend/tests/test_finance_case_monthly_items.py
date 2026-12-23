@@ -250,6 +250,9 @@ def test_only_a_case_whose_charge_changes_reads_out_of_date(reset_backend):
     assert not _marked(n, cfg, annualise=True)  # no figure before, none now
     n, cfg = _solved("M12")
     assert not _marked(n, cfg, annualise=True)
+    free = {**DEMAND, "periods": [{"name": "all", "rate": 0.0}]}
+    n, cfg = _solved("2030-01-28 00:00", items=(TOU, free, FIXED))
+    assert not _marked(n, cfg, annualise=True)  # charges nothing, then as now
 
 
 def test_the_key_names_the_rule_only_for_such_a_case():
@@ -283,3 +286,13 @@ def test_a_bill_counts_its_months_and_only_those_of_the_named_items():
     assert list(got.per_period[None].demand_lines["amount"]) == [1100.0, 10.0, 7.0]
     assert got.per_period[2040] is None and got.per_period[2050] is res
     assert list(res.demand_lines["amount"]) == [100.0, 10.0, 7.0]  # the bill itself is untouched
+
+
+@pytest.mark.live_solve
+def test_twelve_labels_with_january_twice_and_no_december_state_no_figure(reset_backend):
+    """The case took them for a year; its stored figure goes, so it reads out of date."""
+    days = [pd.date_range(f"2030-{m:02d}-08", periods=24, freq="h") for m in range(1, 12)]
+    idx = days[0].append([*days[1:], pd.date_range("2031-01-08", periods=24, freq="h")])
+    n, cfg = _flat_site(idx, np.full(288, 10.0), "UTC")
+    assert _lines(_case(n, cfg).templates[0])["bill:demand"].amount is None
+    assert _marked(n, cfg) and _marked(n, cfg, annualise=True)

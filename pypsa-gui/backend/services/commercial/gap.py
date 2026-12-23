@@ -515,10 +515,11 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
             seasonal = demand_info.get("seasonal_items") or []
             factors = (demand_info.get("month_factors") or {}).get(
                 "_" if period is None else str(period)) or {}
+            holds_all = _lp.all_months(factors)
             for item in by_kind["demand"]:
                 b = billed_of(item.id)
                 reason = _lp._lp_reason(item)
-                if b is not None and reason is None and factors and item.id not in seasonal:
+                if b is not None and reason is None and factors and (holds_all or item.id not in seasonal):
                     b = months_sum(res, item.id, factors)
                 lp_i = 0.0 if reason is not None or demand is None and not wanted_demand else (
                     None if demand is None else (demand.get(item.id) or {}).get(period, 0.0))
@@ -533,7 +534,7 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
             if gone:
                 causes.append({"cause": "months_not_established", "amount": 0.0,
                                "months": gone})
-            if factors and set(demand_info.get("items") or []) - set(seasonal):
+            if factors and (holds_all or set(demand_info.get("items") or []) - set(seasonal)):
                 causes.append({"cause": "months_scaled", "amount": 0.0, "factors": dict(factors),
                                "months": _of_period(demand_info.get("scaled_months") or [],
                                                     period, ax.multi)})
