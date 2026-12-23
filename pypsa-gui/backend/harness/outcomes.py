@@ -1971,12 +1971,15 @@ def _want_bus_types(gens, circuits, buses) -> list[int]:
     graph.add_edges_from(
         row[:2] for rows in circuits.values() for row in rows if row[-1]
     )
-    out = dict.fromkeys(buses, 1)
-    for part in nx.connected_components(graph):
-        own = [(g.bus, g.control) for g in gens.itertuples() if g.bus in part]
-        out |= {bus: 2 for bus, control in own if control in ("PV", "Slack")}
-        if own:
-            out[next((b for b, c in own if c == "Slack"), own[0][0])] = 3
+    part = {b: k for k, own in enumerate(nx.connected_components(graph)) for b in own}
+    out, first, slack = dict.fromkeys(buses, 1), {}, {}
+    for gen in gens.itertuples():
+        if gen.control in ("PV", "Slack"):
+            out[gen.bus] = 2
+        first.setdefault(part[gen.bus], gen.bus)
+        if gen.control == "Slack":
+            slack.setdefault(part[gen.bus], gen.bus)
+    out |= dict.fromkeys((first | slack).values(), 3)
     return [out[bus] for bus in buses]
 
 

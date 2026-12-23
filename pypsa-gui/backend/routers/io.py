@@ -273,6 +273,11 @@ def _export_matpower_text() -> str:
     return _export_matpower()[0]
 
 
+def _one_line(text, limit: int = 100) -> str:
+    """``text`` on one line, in characters that can be written, cut at ``limit``."""
+    return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())[:limit]
+
+
 def _per_unit(n):
     """The branches and shunts of ``n`` alone, on a new network, with PyPSA's own per-unit values on 1 MVA: types
     resolved, a transformer's own base and T model converted. The live network stays as it is."""
@@ -291,7 +296,14 @@ def _per_unit(n):
     try:
         m.calculate_dependent_values()
     except ValueError as e:  # a line or transformer names a type that the network does not have
-        raise HTTPException(422, f"The branches' values cannot be read: {e}") from e
+        unknown = [t for table, types in ((m.lines, m.line_types), (m.transformers, m.transformer_types))
+                   for t in dict.fromkeys(table["type"]) if t and t not in types.index]
+        why = _one_line(e, 200)
+        if unknown:
+            why = f"the network does not have the type{'s' if len(unknown) > 1 else ''} "
+            why += ", ".join(_one_line(t, 40) for t in unknown[:3])
+            why += f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
+        raise HTTPException(422, f"The branches' values cannot be read: {why}.") from e
     return m
 
 
@@ -337,12 +349,21 @@ def _matpower_branches(m, bus_idx: dict, base_mva: float) -> tuple[list[dict], d
 def _matpower_bus_types(m, generators) -> dict:
     """``{bus: 3 reference, 2 holds its voltage, 1 the rest}`` from the ``generators`` that are on, by PyPSA's own rule:
     each part of the network that is connected by lines and transformers has one reference, its first generator set to
-    Slack or else its first one. A bus's ``control`` in the network is only right after a flow. Writes to ``m``."""
-    m.remove("Transformer", m.transformers.index[_unsized(m.transformers)])
-    m.add("Generator", generators.index, bus=generators["bus"], control=generators["control"])
-    m.determine_network_topology()
-    supplied, code = set(generators["bus"]), {"Slack": 3, "PV": 2}
-    return {b: code.get(c, 1) if b in supplied else 1 for b, c in m.buses["control"].items()}
+    Slack or else its first one. A bus's ``control`` in the network is only right after a flow. The parts are found in
+    one pass: PyPSA's own way makes an object for each, and here every heat or hydrogen bus is a part."""
+    import pandas as pd
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    number = pd.Series(range(len(m.buses)), m.buses.index)
+    ends = pd.concat([t.loc[t["active"].astype(bool), ["bus0", "bus1"]]
+                      for t in (m.lines, m.transformers[~_unsized(m.transformers)])])
+    joined = coo_matrix(([1] * len(ends), (number[ends["bus0"]], number[ends["bus1"]])), shape=(len(number),) * 2)
+    gens = generators.loc[generators["bus"].isin(number.index), ["bus", "control"]]
+    gens = gens.assign(part=connected_components(joined, directed=False)[1][number[gens["bus"]]])
+    holds = gens.loc[gens["control"].isin(["PV", "Slack"]), "bus"]
+    first = gens.sort_values("control", key=lambda c: c != "Slack", kind="stable").drop_duplicates("part")
+    return dict.fromkeys(number.index, 1) | dict.fromkeys(holds, 2) | dict.fromkeys(first["bus"], 3)
 
 
 #: What a MATPOWER case holds of a network; the types are in its values.
@@ -404,7 +425,7 @@ def _matpower_text(n) -> str:
     env = Environment(loader=FileSystemLoader(str(BASE_DIR / "templates")))
     tmpl = env.get_template("matpower.jinja2")
     content = tmpl.render(
-        name=n.name,
+        name=_one_line(n.name),
         baseMVA=100,
         buses=buses,
         gens=gens,
@@ -718,6 +739,8 @@ def _parse_matpower(n, text: str) -> None:
         bus_name = f"bus_{bus_i}"
         bus_map[bus_i] = bus_name
         bus_types[bus_i] = row[1] if len(row) > 1 else 1
+        if len(row) > 9 and not math.isfinite(row[9]):
+            raise HTTPException(422, "MATPOWER bus voltages (baseKV) must be finite numbers")
         n.add("Bus", bus_name, v_nom=float(row[9]) if len(row) > 9 else 1.0,
               v_mag_pu_set=row[7] if len(row) > 9 else 1.0)
         # MATPOWER embeds demand at the bus rather than in a separate table.
