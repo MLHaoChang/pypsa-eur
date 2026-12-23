@@ -185,6 +185,7 @@ class FleetScope:
     # E4-06: what each carries per snapshot, for ``pocket_series``; not payload.
     critical_feeder_mw: dict = field(default_factory=dict)
     critical_back_mw: dict = field(default_factory=dict)
+    critical_net: object | None = None
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
 
@@ -378,7 +379,7 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                              keep_zero_capacity=keep_zero_capacity)
     ex = set(scope.excluded_buses)
     (scope.critical_feeders, scope.critical_feeder_mw,
-     scope.critical_back_mw) = critical_feeders(
+     scope.critical_back_mw, scope.critical_net) = critical_feeders(
         n, hub_buses=[str(b) for b in n.buses.index if str(b) not in ex],
         import_links=list(scope.import_links))
     return scope
@@ -1293,7 +1294,23 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
             if r["name"] in p.feeders or r["name"] in p.no_data:
                 r["lole_h"] = hours / years if years > 0 else None
                 r["eue_mwh"] = energy / years if years > 0 else None
-    return pockets
+    if scope.critical_net is None or not pockets:
+        return pockets
+    # E4-29: the buses on the way, each a bound of its own on top.
+    from services.adequacy.demand import load_by_bus
+    from services.adequacy.upstream_buses import upstream_pockets
+
+    found, unknown = upstream_pockets(network, scope.critical_net, pockets, inputs,
+                                      load_by_bus(network, cfg))
+    for r in scope.critical_feeders:
+        on_way = [p for p in found if set(p.upstream_of) & set(r["buses"])]
+        if on_way and years > 0:
+            r["upstream"] = [{"buses": p.buses, "feeders": p.feeders,
+                              "lole_h": cf.pocket_terms([p], w)[0] / years}
+                             for p in on_way]
+        if many := [list(g) for g, goal in unknown if set(goal) & set(r["buses"])]:
+            r["upstream_unknown"] = many
+    return pockets + found
 
 
 def _flatten_mode(row: dict, *, rank: int) -> dict:

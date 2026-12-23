@@ -270,7 +270,7 @@ def test_supply_behind_a_feeder_is_judged_in_each_period():
     n = _staged(n)
     n.generators.at["late", "build_year"] = 2035
     n.generators.at["late", "lifetime"] = 40.0
-    rows, mw, _ = cf.critical_feeders(
+    rows, mw, *_ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "far"], import_links=["import_poc"]
     )
     [p] = cf.pocket_series(n, rows, feeder_mw=mw)
@@ -307,7 +307,7 @@ def test_a_feeder_supplies_nothing_until_the_link_before_it_is_built():
     for df, x in ((n.generators, "late"), (n.links, "up")):
         df.at[x, "build_year"] = 2035
         df.at[x, "lifetime"] = 40.0
-    rows, mw, _ = cf.critical_feeders(
+    rows, mw, *_ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
     )
     assert not any(r["chained"] for r in rows)
@@ -384,7 +384,7 @@ def test_a_feeder_without_capacity_gives_a_chained_bus_no_figure():
     n.links.at["crit_feeder", "bus0"] = "mid"
     _second(n, "up", bus0="island", bus1="mid")
     _second(n, "none", p_nom=0.0)
-    rows, mw, _ = cf.critical_feeders(
+    rows, mw, *_ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
     )
     assert {r["name"]: r["model"] for r in rows} == {

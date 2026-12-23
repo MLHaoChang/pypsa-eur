@@ -1,0 +1,193 @@
+"""
+E4-29: a bus on the way to a must-stay-on bus is not supplied because it has
+some unit. A must-stay-on bus's figure takes the far end of each feeder as
+supplied; here that far end is judged like a must-stay-on bus itself.
+
+For every group of buses a feeder starts from (``critical_feeders``' groups:
+what stays connected with every Link that can fail out) and that is reached
+through such a Link:
+
+* load: its own, plus what its feeders must deliver to each must-stay-on bus
+  behind it (at most their size), added up;
+* supply: its own units with their outage rates and hourly availability, and
+  the Links that reach it with theirs. Never a battery, nor a generator with an
+  energy cap (``e_sum_max``): neither carries an outage of any length. A
+  unit in a common-cause group is left out too, since the product below takes
+  every outage as independent;
+* every combination of outages is gone through, and the hours in which the
+  supply that is left does not cover the load are its shortfall. Not counted
+  is a combination in which the whole hub has too little: the simulation
+  counts those hours already.
+
+The Links' own far ends are judged the same way, one after the other; a bus
+already on the path supplies nothing back. The shortfall is an upper bound:
+it comes back as a bounded ``Pocket`` (``unmet``), and the study passes only
+if the goal holds with it added.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from services.adequacy.critical_feeders import MAX_FEEDERS, Pocket
+
+
+def _own_units(n, inputs, buses: set[str], hours: int) -> list[tuple]:
+    """``[(name, outage rate, MW per snapshot)]`` of the sampled units at
+    ``buses`` that can carry an outage of any length."""
+    from services.adequacy.copt import _availability_mw
+
+    together = {
+        str(m) for ev in inputs.common_cause for m in getattr(ev, "members", ()) or ()
+    }
+    out_for = dict(getattr(inputs, "planned_out", ()) or ())
+    gens, links = n.generators, n.links
+    found = []
+    for i, u in enumerate(inputs.units):
+        name = str(u.name)
+        if name in gens.index:
+            bus = str(gens.at[name, "bus"])
+            cap = (
+                gens.at[name, "e_sum_max"] if "e_sum_max" in gens.columns else math.inf
+            )
+            if math.isfinite(float(cap)):
+                continue
+        elif name.startswith("link:") and name[5:] in links.index:
+            bus = str(links.at[name[5:], "bus1"])
+        else:
+            continue
+        if bus not in buses or name in together:
+            continue
+        mw = np.array(_availability_mw(u, hours), dtype=float)
+        if i in out_for:
+            mw[np.asarray(out_for[i], dtype=bool)] = 0.0
+        if mw.any():
+            found.append((name, float(u.q), mw))
+    return found
+
+
+def _short_hours(load, elements, own_names, elsewhere, residual) -> tuple:
+    """``(probability, expected MW missing)`` per snapshot that the elements
+    left cannot carry ``load``, without the combinations in which the hub as a
+    whole is short: ``residual`` above the own units left plus all of
+    ``elsewhere``."""
+    from services.adequacy.mc import SHORTFALL_TOL
+
+    prob = np.zeros(len(load))
+    missing = np.zeros(len(load))
+    sure = [mw for _, q, mw in elements if q <= 0.0]
+    sure_own = [mw for x, q, mw in elements if q <= 0.0 and x in own_names]
+    base = sum(sure, np.zeros(len(load)))
+    base_own = sum(sure_own, np.zeros(len(load)))
+    risky = [e for e in elements if e[1] > 0.0]
+    for k in range(1 << len(risky)):
+        p, left, own = 1.0, base.copy(), base_own.copy()
+        for j, (x, q, mw) in enumerate(risky):
+            if k >> j & 1:
+                p *= q
+                continue
+            p *= 1.0 - q
+            left += mw
+            if x in own_names:
+                own += mw
+        lost = load - left
+        short = (lost > SHORTFALL_TOL) & (residual <= own + elsewhere + SHORTFALL_TOL)
+        prob += p * short
+        missing += p * np.where(short, lost, 0.0)
+    return prob, missing
+
+
+def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
+    """``(found, unknown)``: a bounded ``Pocket`` per group of buses on the
+    way that can be short, and ``[(buses, must-stay-on buses)]`` of those with
+    too many elements to go through. ``net``: ``critical_feeders``' ``HubNet``;
+    ``loads``: MW per snapshot and bus (``demand.load_by_bus``)."""
+    hours = len(n.snapshots)
+    residual = np.asarray(inputs.residual, dtype=float)
+    storage = sum(
+        (
+            np.broadcast_to(
+                s.p_nom_mw if s.capacity_series is None else s.capacity_series, (hours,)
+            )
+            for s in inputs.storage
+        ),
+        np.zeros(hours),
+    )
+    from services.adequacy.copt import _availability_mw
+
+    fleet = {str(u.name): _availability_mw(u, hours) for u in inputs.units}
+    found: list[Pocket] = []
+    unknown: list[tuple] = []
+
+    # What each group must deliver, and to which must-stay-on buses.
+    start: dict[tuple, dict] = {}
+    for p in pockets:
+        by_group: dict[tuple, np.ndarray] = {}
+        for f, mw in p.feeder_mw.items():
+            if not mw.any():
+                continue
+            a, b = net.ends[f]
+            group = net.group[b if a in p.pocket_buses else a]
+            by_group[group] = by_group.get(group, 0.0) + mw
+        for group, mw in by_group.items():
+            at = start.setdefault(group, {"need": 0.0, "for": [], "past": set()})
+            at["need"] = at["need"] + np.minimum(mw, np.clip(p.load, 0.0, None))
+            at["for"] += p.buses
+            at["past"].add(tuple(sorted(p.pocket_buses)))
+
+    def judge(group: tuple, need, goal: list[str], past: set[tuple]) -> None:
+        inside = set(group)
+        away = {b for g in past for b in g} | inside
+        links = []
+        for lk, (a, b) in net.ends.items():
+            if (a in inside) == (b in inside):
+                continue
+            end, far = ("bus0", b) if a in inside else ("bus1", a)
+            if far in away:
+                continue
+            mw = np.where(net.supplied_without(away)[far], net.into[lk, end], 0.0)
+            if mw.any():
+                links.append((lk, net.rate.get(lk, 1.0), mw, far))
+        if not links:
+            return  # what it lacks, the hub lacks: the simulation counts it
+        own = _own_units(n, inputs, inside, hours)
+        names = {x for x, *_ in own}
+        load = need + sum((loads[b] for b in group if b in loads), np.zeros(hours))
+        elements = own + [x[:3] for x in links]
+        if sum(q > 0.0 for _, q, _ in elements) > MAX_FEEDERS:
+            unknown.append((group, sorted(set(goal))))
+            return
+        elsewhere = storage + sum(
+            (mw for x, mw in fleet.items() if x not in names), np.zeros(hours)
+        )
+        prob, missing = _short_hours(load, elements, names, elsewhere, residual)
+        if prob.any():
+            found.append(
+                Pocket(
+                    buses=list(group),
+                    feeders=[x[0] for x in links],
+                    u=float("nan"),
+                    load=load,
+                    bound=True,
+                    pocket_buses=list(group),
+                    unmet=(prob, missing),
+                    upstream_of=sorted(set(goal)),
+                )
+            )
+        # What the Links must bring while the units that can fail are out.
+        gap = np.maximum(
+            load - sum((mw for _, q, mw in own if q <= 0.0), np.zeros(hours)), 0.0
+        )
+        if not gap.any():
+            return
+        onward: dict[tuple, np.ndarray] = {}
+        for _, _, mw, far in links:
+            onward[net.group[far]] = onward.get(net.group[far], 0.0) + mw
+        for g, mw in onward.items():
+            judge(g, np.minimum(mw, gap), goal, past | {group})
+
+    for group, at in start.items():
+        judge(group, at["need"], at["for"], at["past"])
+    return found, unknown

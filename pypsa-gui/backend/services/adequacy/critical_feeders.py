@@ -124,8 +124,28 @@ class Pocket:
     # or not) its outage rate and repair time (None: not known) and the MW per
     # snapshot the hub gets through it at most.
     back: dict[str, tuple] = field(default_factory=dict)
+    # E4-29, a bus on the way (``upstream_buses``): per snapshot the probability
+    # that it is short and the MW it is expected to lack, in place of its
+    # feeders' combinations; and the must-stay-on buses it leads to.
+    unmet: tuple | None = None
+    upstream_of: list[str] = field(default_factory=list)
     # Only these combinations count (``bound_undrawn``); None: all.
     only_out: list[tuple[str, ...]] | None = None
+
+
+@dataclass
+class HubNet:
+    """What ``critical_feeders`` read of the hub, for ``upstream_buses``."""
+
+    #: Per bus its group: what stays connected with every cut Link out.
+    group: dict[str, tuple]
+    #: The cut Links' ends, and their outage rates where known (else 1).
+    ends: dict[str, tuple[str, str]]
+    rate: dict[str, float]
+    #: (Link, "bus0" or "bus1") -> MW per snapshot it delivers there.
+    into: dict[tuple[str, str], np.ndarray]
+    #: Buses left out -> per other bus and snapshot, whether supply reaches it.
+    supplied_without: object
 
 
 def _cap(df, name: str, col: str) -> float:
@@ -275,10 +295,10 @@ def critical_feeder_rows(
 
 def critical_feeders(
     n, *, hub_buses: list[str], import_links: list[str]
-) -> tuple[list[dict], dict, dict]:
-    """The rows described in the module docstring, sorted by Link name, and
+) -> tuple[list[dict], dict, dict, HubNet | None]:
+    """The rows described in the module docstring, sorted by Link name;
     for ``pocket_series`` ``{(pocket buses, Link): MW per snapshot}`` and
-    ``{pocket buses: Pocket.back}``."""
+    ``{pocket buses: Pocket.back}``; and the ``HubNet``."""
     from services.adequacy.activity import period_blocks
     from services.adequacy.eh_stages import (
         _branch_edges,
@@ -298,11 +318,11 @@ def critical_feeders(
     # supplying unit the fleet walk already samples, not a feeder.
     buses = [str(b) for b in electrical_columns(n, [str(b) for b in hub_buses])]
     if not buses or "eh_critical" not in n.buses.columns:
-        return [], {}, {}
+        return [], {}, {}, None
     crit = {b for b in buses if _truthy(n.buses.at[b, "eh_critical"])}
     ldf = getattr(n, "links", None)
     if not crit or ldf is None or ldf.empty:
-        return [], {}, {}
+        return [], {}, {}, None
     inside = set(buses)
     skip = {str(x) for x in import_links}
     internal = [
@@ -369,6 +389,19 @@ def critical_feeders(
     )
     relevant = {lk for lk, hit in on_path.items() if hit}
     cut = set(usable) | relevant | empty
+
+    def reached_without(away) -> dict[str, np.ndarray]:
+        """Per bus outside ``away`` and period block, whether supply reaches it."""
+        rest = [b for b in buses if b not in away]
+        out = {b: np.zeros(len(blocks), bool) for b in rest}
+        for k in range(len(blocks)):
+            off = {lk for lk in internal if sizes[lk][k] <= 0}
+            live = _components(rest, _branch_edges(n, skip | relevant | empty | off))
+            live_fed = {live[b] for b in rest if b in supply and supply[b][k]}
+            for b in rest:
+                out[b][k] = live[b] in live_fed
+        return out
+
     rows: list[dict] = []
     feeder_mw: dict = {}
     back: dict = {}
@@ -391,14 +424,7 @@ def critical_feeders(
         # itself: supply that reaches the far side only back through the
         # pocket cannot feed it (GK R2''). Per period: a far side whose first
         # unit comes later feeds nothing before (E4-06).
-        rest = [b for b in buses if b not in g]
-        reached: dict[str, np.ndarray] = {b: np.zeros(len(blocks), bool) for b in rest}
-        for k in range(len(blocks)):
-            off = {lk for lk in internal if sizes[lk][k] <= 0}
-            live = _components(rest, _branch_edges(n, skip | relevant | empty | off))
-            live_fed = {live[b] for b in rest if b in supply and supply[b][k]}
-            for b in rest:
-                reached[b][k] = live[b] in live_fed
+        reached = reached_without(g)
         # What would feed the pocket if it had any size. A pocket with supply
         # of its own loses nothing by one that leads to no supply.
         unbuilt = [
@@ -551,7 +577,17 @@ def critical_feeders(
                     "eue_mwh": None,
                 }
             )
-    return sorted(rows, key=lambda r: r["name"]), feeder_mw, back
+    steps = [stop - start for _, start, stop in blocks]
+    net = HubNet(
+        group={b: tuple(sorted(groups[i])) for b, i in comp.items()},
+        ends={x: (str(ldf.at[x, "bus0"]), str(ldf.at[x, "bus1"])) for x in cut},
+        rate={x: usable[x][0] for x in usable},
+        into=into,
+        supplied_without=lambda away: {
+            b: np.repeat(on, steps) for b, on in reached_without(away).items()
+        },
+    )
+    return sorted(rows, key=lambda r: r["name"]), feeder_mw, back, net
 
 
 def pocket_series(
@@ -569,7 +605,7 @@ def pocket_series(
     and gives back (``feeder_mw``, ``back``, from ``critical_feeders``). A pocket whose loads are all
     switched off is not evaluated: no ``Pocket``, and its rows say why."""
     from services.adequacy.demand import (
-        demand_frame_for,
+        load_by_bus,
         loads_in_service,
         loads_off,
         off_words,
@@ -606,19 +642,12 @@ def pocket_series(
             pockets[key].q[str(r["name"])] = float(r["q"])
     if not pockets:
         return []
-    snapshots = n.snapshots
-    p_set_t = demand_frame_for(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
     loads = n.loads
+    by_bus = load_by_bus(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
     for key, p in pockets.items():
-        load = np.zeros(len(snapshots))
-        for l in loads_in_service(n):
-            if str(loads.at[l, "bus"]) not in key:
-                continue
-            if p_set_t is not None and l in getattr(p_set_t, "columns", []):
-                load += p_set_t[l].reindex(snapshots).fillna(0.0).to_numpy(float)
-            else:
-                load += _cap(loads, str(l), "p_set")
-        p.load = load
+        p.load = sum(
+            (by_bus[b] for b in key if b in by_bus), np.zeros(len(n.snapshots))
+        )
     off = [
         x
         for x in loads_off(n)
@@ -847,6 +876,9 @@ def _states(p: Pocket, sl=slice(None)):
     from services.adequacy.mc import SHORTFALL_TOL
 
     load = np.clip(p.load[sl], 0.0, None)
+    if p.unmet is not None:
+        yield (), 1.0, p.unmet[0][sl], p.unmet[1][sl]
+        return
     if not p.feeder_mw:
         yield tuple(p.feeders), p.u, load > 0, load
         return
@@ -1121,6 +1153,11 @@ def bound_hours(pockets: list[Pocket], weights: np.ndarray) -> float | None:
     return pocket_terms(bounded, np.asarray(weights, dtype=float))[0]
 
 
+#: A bus on the way that lacks supply for less than this (h/yr) is not named in
+#: the note; the verdict adds it all the same.
+SAID_FROM_H = 0.005
+
+
 def _quoted(names) -> str:
     """“a”, “b” and “c”; at most five names, then "and N more"."""
     q = [f"“{x}”" for x in names]
@@ -1140,6 +1177,27 @@ def _why_bound(p: Pocket) -> str:
     if p.own_units or not p.no_data:
         why.append(f"{bus}'s own units not counted")
     return "upper bound: " + "; ".join(why)
+
+
+def _way_short(p: Pocket, w_h: float) -> str:
+    """The sentence on a bus on the way (``upstream_buses``) that can be short."""
+    from services.adequacy.eh_review import _fmt
+
+    return (
+        f"{_quoted(p.buses)}, on the way to {_quoted(p.upstream_of)}, can lack supply "
+        f"for up to {_fmt(w_h)} h/yr: its own units and {_quoted(p.feeders)} do not "
+        "always carry what hangs on it. Batteries and units with a fuel limit there "
+        "are not counted"
+    )
+
+
+def _unknown_ways(rows: list[dict]) -> list[tuple]:
+    """``[(buses on the way, must-stay-on buses)]`` not gone through."""
+    goals: dict[tuple, set] = {}
+    for r in rows:
+        for way in r.get("upstream_unknown") or ():
+            goals.setdefault(tuple(way), set()).update(r["buses"])
+    return [(way, sorted(goal)) for way, goal in sorted(goals.items())]
 
 
 def bounded_verdict(
@@ -1191,16 +1249,35 @@ def bounded_verdict(
             )
         ]
     )
+    unbounded += [
+        f"{_quoted(way)}, on the way to {_quoted(goal)}, has too many units and "
+        "Links that can fail to go through every combination of outages "
+        f"(more than {MAX_FEEDERS}), so its supply is not checked"
+        for way, goal in _unknown_ways(rows)
+    ]
     no_bound = sorted(
         set(chained)
         | {str(f) for names in together for f in names}
         | {str(r["name"]) for r in rows if r.get("too_many")}
     )
     held: dict = {"pockets": [], "chained": no_bound}
+    p_h = bound_hours(bounded, weights)
+    over = p_h is not None and hi + p_h > target_h
+    # E4-29: a bus on the way is no must-stay-on bus behind its own feeder.
+    ways = [p for p in bounded if p.upstream_of]
+    bounded = [p for p in bounded if not p.upstream_of]
+    if over:
+        unbounded += [
+            _way_short(
+                p, w_h=pocket_terms([p], np.asarray(weights, dtype=float))[0] / per_year
+            )
+            + ". A larger unit there, a larger or second Link to it, or more reliable "
+            "ones would settle it"
+            for p in ways
+        ]
     if unbounded:
         held["unbounded"] = unbounded
-    p_h = bound_hours(bounded, weights)
-    if p_h is not None and hi + p_h > target_h:
+    if over and bounded:
         for p in bounded:
             b_h, _ = pocket_terms([p], np.asarray(weights, dtype=float))
             bus = ", ".join(p.buses)
@@ -1367,6 +1444,24 @@ def certification_note(rows: list[dict]) -> str | None:
             "limits what goes back to the hub, and the hub can look better "
             "supplied than it is"
         )
+    ways: dict[tuple, dict] = {}
+    for r in rows:
+        for u in r.get("upstream") or ():
+            at = ways.setdefault(tuple(u["buses"]), {**u, "goal": set()})
+            at["goal"].update(r["buses"])
+    for way, u in sorted(ways.items()):
+        if u["lole_h"] >= SAID_FROM_H:
+            p = Pocket(
+                buses=list(way),
+                feeders=u["feeders"],
+                u=float("nan"),
+                upstream_of=sorted(u["goal"]),
+            )
+            said.append(
+                _way_short(p, u["lole_h"])
+                + ". Those hours are not part of the expected value. A pass needs "
+                "the goal to hold with them added"
+            )
     for names in sorted({tuple(r["fails_with"]) for r in rows if r.get("fails_with")}):
         said.append(
             f"{_quoted(names)} each have a shared outage rate, which is not "

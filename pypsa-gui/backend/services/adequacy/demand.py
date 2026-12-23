@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pandas as pd
 
 
@@ -195,3 +196,24 @@ def demand_frame_for(n, cfg, *, demand_scaled_in_place: bool):
         loads_t = getattr(n, "loads_t", None)
         return getattr(loads_t, "p_set", None) if loads_t is not None else None
     return lp_demand_frame(n, cfg)
+
+
+def load_by_bus(n, cfg, *, demand_scaled_in_place: bool = False) -> dict:
+    """``{bus: MW per snapshot}`` of the loads in service, on the demand basis
+    of ``demand_frame_for``; a bus without one is left out."""
+    frame = demand_frame_for(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
+    columns = getattr(frame, "columns", [])
+    out: dict[str, np.ndarray] = {}
+    for x in loads_in_service(n):
+        if x in columns:
+            mw = frame[x].reindex(n.snapshots).fillna(0.0).to_numpy(float)
+        else:
+            mw = np.full(len(n.snapshots), _p_set(n.loads, x))
+        bus = str(n.loads.at[x, "bus"])
+        out[bus] = out[bus] + mw if bus in out else mw
+    return out
+
+
+def _p_set(loads, x) -> float:
+    v = float(loads.at[x, "p_set"]) if "p_set" in loads.columns else 0.0
+    return v if np.isfinite(v) else 0.0
