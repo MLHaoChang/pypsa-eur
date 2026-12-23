@@ -111,6 +111,20 @@ def test_the_battery_rule_marks_a_study_of_revision_2(net, marked):
     assert R.outdated(_record(**{R.ENGINE_KEY: 2}), net()) is marked
 
 
+def test_the_battery_rule_marks_a_study_the_first_correction_spares():
+    """A site with a grid supply but no import link: only the unknown connection can change its figures."""
+    n = _battery_net(tie=None)
+    assert R.outdated(_record(), n) is False
+    n.add("Generator", "supply", bus="b", carrier="grid", p_nom=100.0, outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=5.0)  # fmt: skip
+    assert R._unaffected(n) and R.outdated(_record(), n) is True
+
+
+def test_the_note_on_batteries_needs_a_network_where_the_rule_matters():
+    assert R.battery_note_field(_battery_net(), "x") == {"battery_note": "x"}
+    assert R.battery_note_field(_net(), "x") == R.battery_note_field(None, "x") == {}
+
+
 def test_the_words_name_the_battery_rule_only_where_it_can_matter():
     assert R.corrected_text(_net()) == R.corrected_text(None) == R.CORRECTED_TEXT
     assert R.corrected_text(_battery_net()) == f"{R.CORRECTED_TEXT} {R.BATTERY_TEXT}"

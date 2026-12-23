@@ -416,6 +416,83 @@ def test_a_shortage_in_the_grid_area_holds_the_battery_beyond_its_planned_part(s
     _is(_zonal(hub, _area(hub, grid)), 5.0, 5 * 30.0)
 
 
+def _with_ratio(area, ratio):
+    return dataclasses.replace(area, delivery_ratio=np.full(H, ratio))
+
+
+def test_the_losses_of_the_connection_are_planned_for(states):
+    """Half of what the grid sends arrives, so 30 of the 80 MW are the battery's planned part and nothing is short."""
+    hub = _inputs([_unit("a", 100.0)], 80.0, [_bat("site", 80.0)])
+    grid = _grid([_unit("big", 100.0)], 0.0)
+    _is(_zonal(hub, _with_ratio(_area(hub, grid), 0.5)), 0.0, 0.0)
+
+
+def test_an_empty_grid_battery_or_a_connection_that_passes_nothing_is_not_up(states):
+    hub = _inputs([_unit("a", 100.0)], 80.0, [_bat("site", 80.0)])
+    grid = _grid([_unit("big", 100.0)], 20.0, [_bat("grid_bat", 100.0, 100.0)])
+    states(big=range(5))
+    # It carries the first hour and is empty then: the site's battery has to do the rest.
+    _is(_zonal(hub, _area(hub, grid)), 0.0, 0.0)
+    states(big=(), own=range(5))
+    hub = _inputs(
+        [_unit("a", 100.0), _unit("own", 50.0)],
+        80.0,
+        [_bat("site", 80.0)],
+        imports=("a",),
+    )
+    _is(_zonal(hub, _with_ratio(_area(hub, grid), 0.0)), 0.0, 0.0)
+
+
+def test_with_a_grid_area_a_control_need_not_watch_a_connection_that_is_down(states):
+    states(a=range(5))
+    bat = _bat(control=_control(protects=("b",)))
+    nothing = np.zeros(H)
+    hub = _inputs(TWO, 80.0, [bat], import_firm=(("c", nothing),))
+    _is(_zonal(hub, _area(hub, _grid([_unit("big", 200.0)], 0.0))), 0.0, 0.0)
+    states(a=())
+    _is(_zonal(hub, _area(hub, _grid([_unit("big", 200.0)], 0.0))), 0.0, 0.0)
+
+
+def test_a_zonal_run_says_whether_the_treatment_changed_anything(states):
+    hub = _inputs([_unit("a", 100.0)], 80.0, [_bat("site", 80.0)])
+    area = _area(hub, _grid([_unit("big", 60.0), _unit("small", 30.0)], 0.0))
+    seen = {}
+    _zonal(hub, area, relief_seen=seen)
+    assert seen == {}
+    states(small=range(5))
+    _zonal(hub, area, relief_seen=seen, battery_help=True)
+    assert seen == {}
+    _zonal(hub, area, relief_seen=seen)
+    assert seen == {"matters": True}
+
+
+@pytest.mark.parametrize("imports, firm", [(("a",), False), ((), True)])
+def test_the_note_on_a_short_grid_area_stands_only_where_it_applies(imports, firm):
+    from services.adequacy.grid_connection import GRID_AREA_NOTE
+
+    def said(use, grid):
+        uses = (BatteryUse("site", use, None, "x"),)
+        line = (("c", np.full(H, 100.0)),) if firm else ()
+        units = [_unit("a", 100.0)] if imports else []
+        hub = _inputs(
+            units,
+            80.0,
+            [_bat("site", 80.0)],
+            imports,
+            import_firm=line,
+            battery_uses=uses,
+        )
+        got = Z.zonal_mc_adequacy(
+            Z.ZonalInputs(hub=hub, areas=(_area(hub, grid),)), draws=2, max_draws=2
+        )
+        return GRID_AREA_NOTE in got["batteries"]["notes"]
+
+    grid = _grid([_unit("big", 200.0)], 0.0)
+    assert (
+        said("held", grid) and not said("held", None) and not said("not_counted", grid)
+    )
+
+
 @pytest.mark.parametrize("protects, response, fails, words", [
     ((), 1.0, 0.1, "connections it watches"),
     (("a",), 0.0, 0.1, "start"),

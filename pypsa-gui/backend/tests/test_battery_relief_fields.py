@@ -390,3 +390,14 @@ def test_a_network_without_a_statement_keeps_masters_fingerprints(
         network_fingerprint(n)
         == "v2:d3f993093d720e3f3f7d6b1734a40076caafd196f74b397e79b97e033cd483d3"
     )
+
+
+def test_the_stored_columns_take_an_empty_and_a_full_length_entry():
+    """The bulk edit and the workbook check the values by themselves, without the form's model."""
+    from services.adequacy.eh_columns import coerce_eh_value
+
+    assert coerce_eh_value("StorageUnit", "relief_source", "x" * 500) == "x" * 500
+    for empty in (None, ""):
+        assert coerce_eh_value("StorageUnit", "relief_control", empty) == ""
+        assert coerce_eh_value("StorageUnit", "relief_protects", empty) == ""
+        assert math.isnan(coerce_eh_value("StorageUnit", "relief_response_s", empty))

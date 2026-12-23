@@ -214,6 +214,50 @@ def test_two_statements_about_one_connection_are_refused_by_name():
         _fleet(n)
 
 
+def _scope(n):
+    return link_supply.loop_scope(n)
+
+
+def test_only_the_links_with_the_same_text_become_one_unit_with_their_sizes_added():
+    n = _site(links=(("a", 60.0), ("b", 40.0), ("c", 30.0), ("d", 20.0)))
+    n.links["physical_connection"] = ["cable 1", "cable 1", "", ""]
+    scope = _scope(n)
+    assert {u.name: u.capacity_mw for u in scope.import_units} == {
+        "link:a": 100.0, "link:c": 30.0, "link:d": 20.0,
+    }  # fmt: skip
+    drawn = {m.name: m.as_payload().get("drawn_with", "own") for m in scope.link_models}
+    assert drawn == {"a": "own", "b": "a", "c": "own", "d": "own"}
+
+
+def test_one_connection_without_outage_data_needs_no_joining():
+    n = _site()
+    n.links["physical_connection"] = "cable 1"
+    n.links[["outage_rate_value", "mttr_hours"]] = np.nan
+    n.links["outage_rate_basis"] = ""
+    scope = _scope(n)
+    assert scope.import_units == [] and scope.import_firm_mw.max() == 120.0
+
+
+def test_the_event_with_the_grid_counts_once_for_one_connection():
+    """Two Links of one cable carry the same event; a third one keeps its own."""
+    n = _site(links=(("a", 60.0), ("b", 40.0), ("c", 30.0)))
+    n.links["physical_connection"] = ["cable 1", "cable 1", ""]
+    n.links["common_mode_rate"] = [0.02, 0.02, 0.03]
+    n.links["common_mode_mttr_hours"] = 6.0
+    events = {e["link"]: (e["applied"], e["reason"]) for e in _scope(n).common_mode}
+    assert events == {
+        "a": (True, None),
+        "b": (False, "the same connection as a, whose event counts"),
+        "c": (True, None),
+    }
+    # An event that is not modelled at all keeps its own reason.
+    n.links["common_mode_mttr_hours"] = np.nan
+    assert all("never guessed" in e["reason"] for e in _scope(n).common_mode)
+    n.links["common_mode_mttr_hours"] = [6.0, 12.0, 6.0]
+    with pytest.raises(OutageRateError, match="failures together with the grid differ"):
+        _scope(n)
+
+
 def test_a_connection_text_on_one_link_moves_nothing():
     n = _site()
     before = _mc(_fleet(n))
@@ -654,6 +698,19 @@ def test_one_connection_with_two_outage_rates_is_refused():
 def test_a_goal_is_judged_on_the_worse_of_two_results(first, second):
     got = lole_verdict(first, [1.8, 3.4], 3.0, 0.5, 2000, 2000, second)
     assert got["verdict"] == "not_confident"
+
+
+@pytest.mark.parametrize("first, second", [(3.0, 2.9), (2.9, 3.0)])
+def test_a_result_exactly_at_the_goal_agrees_with_one_below_it(first, second):
+    got = lole_verdict(first, [2.8, 3.4], 3.0, 0.5, 2000, 2000, second)
+    assert "only one of the two results" not in str(got["settle_reason"])
+
+
+def test_a_connection_without_a_size_need_not_be_watched():
+    n = _site(control={**STATED, "relief_protects": '["a"]'})
+    n.links.loc["b", "p_nom"] = 0.0
+    (got,) = _fleet(n, keep_zero_capacity=True).battery_uses
+    assert got.use == "controlled"
 
 
 def test_a_control_without_a_source_says_so():
