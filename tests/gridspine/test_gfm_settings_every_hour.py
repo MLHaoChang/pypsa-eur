@@ -198,3 +198,63 @@ def test_an_hour_whose_units_cannot_form_the_island_is_not_checked(three_hours):
     events.to_csv(run / D.FREQ_EVENTS_CSV, index=False)
     rec = D.gfm_settings_campus(run)
     assert (rec["hours_checked"], rec["hours_total"]) == (2, 3)
+
+
+def test_events_of_an_hour_without_an_island_are_left_out_of_the_check(
+    three_hours, monkeypatch
+):
+    events = pd.read_csv(three_hours / D.FREQ_EVENTS_CSV)
+    lost = (events["hour"] == 2) & (events["event"] == "E3")
+    events["binding"] = events["binding"].astype(object).where(~lost, F.NOT_VIABLE)
+    events.to_csv(three_hours / D.FREQ_EVENTS_CSV, index=False)
+    given, real = [], F.event_keys
+    monkeypatch.setattr(
+        F, "event_keys", lambda rows, *a: given.extend(rows) or real(rows, *a)
+    )
+    D.gfm_settings_campus(three_hours)
+    assert lost.any() and given
+    assert not [r for r in given if (r["hour"], r["event"]) == (2, "E3")]
+
+
+def test_the_check_on_every_hour_keeps_the_margin(run, monkeypatch):
+    only_the_first_cases(monkeypatch)
+    real, seen = D._settings_context, []
+
+    def context(*a):
+        seen.append(a[5])
+        return real(*a)
+
+    monkeypatch.setattr(D, "_settings_context", context)
+    D.gfm_settings_campus(run, max_sims=300, margin=0.2)
+    limits, _ = F._limits(D.load_run_campus(run))
+    assert seen and all(x == T.shrunk(limits, 0.2, 50.0) for x in seen)
+    assert T.shrunk(limits, 0.2, 50.0) != limits
+
+
+def test_the_same_event_at_another_dispatch_is_another_event():
+    rows = [
+        pd.Series({"period": 2030, "hour": h, "event": "E2", "dp_mw": -1.0})
+        for h in range(3)
+    ]
+    dispatch = pd.DataFrame(
+        {"period": 2030, "hour": [0, 1, 2], "unit_id": "GEN1", "p_mw": [5.0, 5.0, 2.0]}
+    )
+    a, b, c = F.event_keys(rows, [dispatch], frozenset())
+    assert a == b != c
+
+
+def test_an_events_key_holds_the_islands_own_units_table(run, monkeypatch):
+    """The UPS and genset rows of an hour stand in a table of their own."""
+    units = pd.DataFrame({"period": [2030], "hour": [0], "unit_id": ["UPS1"]})
+    monkeypatch.setattr(D, "_island_tables", lambda _: (units, None))
+
+    class Seen(Exception):
+        pass
+
+    def keys(rows, tables, *a):
+        raise Seen([t is units for t in tables])
+
+    monkeypatch.setattr(F, "event_keys", keys)
+    with pytest.raises(Seen) as seen:
+        D.gfm_settings_campus(run)
+    assert seen.value.args[0] == [False, True]

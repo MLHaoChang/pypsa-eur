@@ -268,3 +268,13 @@ def test_a_small_difference_makes_two_hours_of_it(tmp_path, monkeypatch, what):
         rerun_hours=rerun,
     )
     assert ran == [(2030, 0), (2030, 1)]
+
+
+def test_the_reruns_at_a_further_hour_add_no_second_row_of_its_events(tmp_path):
+    """The ranking picked hour 0; the reruns at the worst hour run its events once more."""
+    run = run_of(tmp_path / "run", [GOOD, GOOD, UNSEEN["E2"]], 6.0)
+    D.island_frequency_campus(run)
+    events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    assert 2 in set(events.loc[events["i_max_pu"].notna(), "hour"])
+    first = events[events["i_max_pu"].isna()]
+    assert not first.duplicated().any()
