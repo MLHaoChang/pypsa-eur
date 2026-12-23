@@ -208,7 +208,7 @@ def enqueue_settings(project, user=None, *, allow_i_max: bool = False) -> dict:
     return sq.solve_queue.get_job(job.id) or job.to_public(None)
 
 
-def run_queued(project, settings: dict, *, progress, should_stop) -> None:
+def run_queued(project, settings: dict, *, progress, should_stop, hour_progress=None) -> None:
     """The ``campus`` job's body for ``ACTION``: the recommender on the run."""
     try:
         from gridspine.static.gfm_tuning import SearchStopped
@@ -220,7 +220,7 @@ def run_queued(project, settings: dict, *, progress, should_stop) -> None:
     progress(STAGE, 0, 1)
     try:
         recommend(_run_dir(project), allow_i_max=bool(settings.get("allow_i_max")), max_sims=MAX_SIMS,
-                  should_stop=should_stop, progress=lambda *items: progress(STAGE, 0, 1, items))
+                  should_stop=should_stop, progress=hour_progress)
     except SearchStopped as exc:
         raise ce.CampusRunAborted(f"aborted during {STAGE}") from exc
     progress(STAGE, 1, 1)

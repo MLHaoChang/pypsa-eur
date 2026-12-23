@@ -1156,6 +1156,12 @@ def _ibr_q_curve_not_computed(run: Path) -> bool:
     return "q_capability_unit" in code
 
 
+def _reactive(run: Path) -> list[dict] | None:
+    table = pd.read_csv(run / cs.REACTIVE_CSV)
+    study = cs.study_hours(run)[["period", "hour"]]
+    return _records(table.merge(study, on=["period", "hour"]))
+
+
 def _results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1169,7 +1175,10 @@ def _results(run: Path):
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
         "short_circuit": _read_csv(run / cs.SHORT_CIRCUIT_CSV),
         "compliance": _read_csv(run / cs.COMPLIANCE_CSV),
-        "reactive": _read_csv(run / cs.REACTIVE_CSV),
+        # The hours the sizing judged and what its tables leave out (E9-01), and its reactive table at the hours
+        # studied further; the file holds every hour.
+        "hours": json.loads((run / cs.HOURS_JSON).read_text()) if (run / cs.HOURS_JSON).is_file() else None,
+        "reactive": _reactive(run),
         # DC 15: each IBR unit against the grid code's per-unit reactive capability curve; None when the grid
         # code has no curve or the campus no IBR unit, and for a run from before the table was kept.
         "ibr_q_curve": _read_csv(run / cs.IBR_Q_CURVE_CSV),
@@ -1417,6 +1426,16 @@ def _grid_code_changed(project, d: Path) -> bool:
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
+def _judged_chosen_hours_only(d: Path) -> bool:
+    """The study's run is from before the sizing judged every hour (E9-01)."""
+    from gridspine.static.every_hour import out_of_date
+
+    run = d / "run"
+    if not (run / cs.COMPLIANCE_CSV).is_file():
+        return False
+    return not (run / cs.HOURS_JSON).is_file() or out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1427,6 +1446,8 @@ def _stale(project, d: Path) -> bool:
         nc = solved_network(project) or nc      # the run the campus reads now (DC coherence 04)
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
+    if _judged_chosen_hours_only(d):
+        return True
     m = json.loads(manifest.read_text())
     text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
     return pin_stale(f"campus_study:{d}", [
@@ -1589,6 +1610,7 @@ def get_state(project) -> dict:
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
         "results": results,
         "stale": stale,
+        "chosen_hours_only": bool(results) and _judged_chosen_hours_only(d),
         # SCORECARD-STALE-1: the run's grid-code profile was published again with other content since.
         "grid_code_changed": bool(results) and _grid_code_changed(project, d),
         "hub_cost": cost,
@@ -1614,8 +1636,8 @@ INVESTMENT_NOTES = (
     "compensation cannot shrink is reported unresolved with the reason (range exhausted, or no on-load tap data); "
     "the PCC voltage is the grid's set-point and never a campus measure: it is reported at once, with nothing "
     "bought for it. taps lists every position used.",
-    "A steady-state study at the critical hours, with an asset bought from the first period that needs it; "
-    "unresolved needs are priced but not summed.",
+    "A steady-state study at the critical hours and the worst hours of the sizing, with an asset bought from the "
+    "first period that needs it; unresolved needs are priced but not summed.",
     "An asset whose life ends inside the study horizon (the project's investment-period weightings, in "
     "scope.horizon; a single-period study spans one year) is bought again like for like: renew rows, one per "
     "purchase, linked by lineage and replaces. An existing asset is renewed from its commissioning year, or "
@@ -2788,13 +2810,12 @@ def _publish_run(work: Path, published: Path) -> None:
     _remove_tree(backup)
 
 
-def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
+def run(project, settings: dict, *, progress=None, should_stop=None, hour_progress=None) -> dict:
     """Prepare, rank and size the campus, then buy the electrical assets from
     the library (``invest``, default on); returns ``get_state``.
 
-    ``progress(stage, done, total)`` is told before each of ``RUN_STAGES``,
-    and within the island checks and the cuts with a fourth argument, the
-    ``(done, total)`` of their hours or events;
+    ``progress(stage, done, total)`` is told before each of ``RUN_STAGES``, and
+    ``hour_progress(done, total)`` after each hour (the cuts: failing event) of a stage that runs so;
     ``should_stop()`` is asked there too, and a True ends the run with
     ``CampusRunAborted`` (the queue job's abort). The run is a solve-queue
     job (``enqueue_run``); this is its body, and what tests call directly.
@@ -2828,10 +2849,6 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
         if progress is not None:
             progress(name, RUN_STAGES.index(name), total)
 
-    def within(name):
-        if progress is not None:
-            return lambda *items: progress(name, RUN_STAGES.index(name), total, items)
-
     with _lock(published):
         _recover_run(published)
         if work.exists() or work.is_symlink():
@@ -2847,12 +2864,14 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("rank")
                 cs.rank_campus(work, k=s["k"])
                 stage("island_checks")
-                frequency = _run_island_hours(work, should_stop, within("island_checks"))
+                frequency = _run_island_hours(work, should_stop, hour_progress)
                 stage("cuts")
                 if frequency:
-                    _run_cuts(work, should_stop, within("cuts"))
+                    _run_cuts(work, should_stop, hour_progress)
                 stage("size")
-                cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)
+                with _aborted_on_stop("size"):
+                    cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs,
+                                   workers=parallel.workers(), should_stop=should_stop, progress=hour_progress)
                 # DC review 09: switchgear and cable ratings chosen from this sizing
                 # ... from a copy of the library kept with the run, so the schedule prices on that one basis
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
@@ -2971,19 +2990,21 @@ def run_queued(job, progress, stop_event) -> None:
                               org_id=org or None, id=pid or None)
     settings = json.loads(job.solver_config_json or "{}")
 
-    def report(stage, done, total, items=None):
+    def report(stage, done, total):
         with _RUN_PROGRESS_LOCK:
-            _RUN_PROGRESS[str(job.id)] = {"stage": stage, "done": done, "total": total, "items": items,
-                                          "at": time.time()}
-        if items is None:                          # the queue's log names the stages, not each hour
-            progress(stage, done, total)
+            _RUN_PROGRESS[str(job.id)] = {"stage": stage, "done": done, "total": total, "at": time.time()}
+        progress(stage, done, total)
+
+    def hours(done, total):
+        with _RUN_PROGRESS_LOCK:
+            _RUN_PROGRESS[str(job.id)].update(hours_done=done, hours_total=total)
 
     if settings.get("action") == "gfm_settings":       # recommended GFM settings (GFM-b)
         from services import campus_island_tuning as cit
 
-        cit.run_queued(project, settings, progress=report, should_stop=stop_event.is_set)
+        cit.run_queued(project, settings, progress=report, should_stop=stop_event.is_set, hour_progress=hours)
         return
-    run(project, settings, progress=report, should_stop=stop_event.is_set)
+    run(project, settings, progress=report, should_stop=stop_event.is_set, hour_progress=hours)
 
 
 def run_job_state(project):
@@ -2999,9 +3020,8 @@ def run_job_state(project):
     job = max(jobs, key=lambda j: j.get("enqueued_at") or 0.0)
     with _RUN_PROGRESS_LOCK:
         stage = dict(_RUN_PROGRESS.get(job["id"]) or {})
-    done, count = stage.get("items") or (None, None)
     return {**job, "stage": stage.get("stage"), "stage_done": stage.get("done"), "stage_total": stage.get("total"),
-            "items_done": done, "items_total": count}
+            "hours_done": stage.get("hours_done"), "hours_total": stage.get("hours_total")}
 
 
 # ── the joint optimisation (MILP) as a background job (plan C12) ────────────

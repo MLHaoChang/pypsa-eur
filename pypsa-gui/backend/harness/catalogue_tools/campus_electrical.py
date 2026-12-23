@@ -15,8 +15,8 @@ TOOLS = [
     _t(
         "campus_get_study",
         "The campus electrical study of a capacity-expansion (hub) project: the "
-        "solved hub taken to its electrical design by AC load flow at its "
-        "critical hours. Returns {campus_yaml (the campus description, every "
+        "solved hub taken to its electrical design by AC load flow at every "
+        "hour. Returns {campus_yaml (the campus description, every "
         "value tagged measured|datasheet|assumed, or null before a draft), "
         "skipped (what the draft left out), profiles (grid codes a study can use), "
         "settings, results, stale}. results is null before a run, else "
@@ -26,7 +26,11 @@ TOOLS = [
         "(capacitive and inductive Mvar after the inverters' own headroom), "
         "short_circuit (IEC 60909 per bus and period against the switchgear "
         "rating), compliance (per check: status_as_is, status_with_measures, "
-        "value, limit, worst hour and its case, clause and its code|assumed tag), "
+        "value, limit, worst hour and its case, clause and its code|assumed tag, "
+        "hours_judged, hours_failing and hours_unsolved: say in how many hours a "
+        "check fails), hours (how many hours the sizing judged; the investment "
+        "re-check, the N-1 screen and the island checks judge chosen hours, as "
+        "their own details say), "
         "requirement (the PCC reactive band applied and where P_ref came from), "
         "and after an investing run taps (the on-load tap positions per hour and "
         "case) and tap_hours_moved (how many critical hours moved a tap)}. "
@@ -37,7 +41,8 @@ TOOLS = [
         "owner_assets_unresolved is how many needs that same run could not meet; "
         "when it is above 0 they are passed to the investment case as a flag "
         "(the case is not compliant without them): say so. "
-        "When stale is true the campus or the project changed since the run: say "
+        "When stale is true the campus or the project changed since the run, or "
+        "(chosen_hours_only) the run judged the chosen hours only: say "
         "so before quoting numbers. It is a steady-state study, not a compliance "
         "certificate. 409 for a project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
@@ -60,7 +65,7 @@ TOOLS = [
         "campus_run_study",
         "Run the campus electrical study of a capacity-expansion (hub) project: "
         "hourly results per investment period, the critical hours (k per "
-        "criterion), AC load flow intact and transformer N-1, transformer and "
+        "criterion), AC load flow at every hour, intact and transformer N-1, transformer and "
         "compensation sizing with the design margin, IEC 60909 short circuit, "
         "and the PCC compliance report against the grid-code profile. pf is "
         "the connection agreement's power factor; omit it to use the code's "
@@ -70,7 +75,7 @@ TOOLS = [
         "stage) and tell the user to wait; abort it with the solve_queue_* "
         "tools. One job per project at a time (409 otherwise). invest (default true) also buys the "
         "electrical assets from the project's asset library at least cost, "
-        "re-checked by AC load flow at every critical hour: read the purchase "
+        "re-checked by AC load flow at the critical and the worst hours: read the purchase "
         "with campus_get_investment. pcc_switchgear_by_operator (default "
         "false) says the grid operator owns the PCC switchgear, so it is "
         "neither bought nor costed: ask the user who owns it before assuming. "

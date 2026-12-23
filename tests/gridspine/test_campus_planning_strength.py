@@ -359,6 +359,9 @@ def test_the_run_writes_both_csvs_and_islanding_is_never_skipped(sized):
     table = pd.read_csv(sized / PLANNING_CSV)
     # the hub imports in every hour, so its second hour is the least import, not an export
     assert set(table["hour_kind"]) == {"max_import", "min_import"}
+    n = len(table[["period", "hour"]].drop_duplicates())
+    hours = len(pd.read_csv(sized / "campus_pcc.csv"))
+    assert f"Judged at the chosen hours only, {n} of {hours}." in planning["notes"]
     trafo = table[table["contingency_id"] == "GRID-MV-1"]
     assert len(trafo) and (trafo["verdict"] == "fail").all() and trafo["islanded"].all()
     assert planning["verdict"] == "fail" and planning["failures"] == len(trafo)

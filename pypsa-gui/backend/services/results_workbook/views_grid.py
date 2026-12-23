@@ -263,9 +263,12 @@ def _grid_code(run, project) -> ViewData | None:
     state, res = got
     invested = res.get("investment") is not None
     d = ViewData(notes=["Campus PCC compliance against the chosen grid code, as the Grid code "
-                        "tab reads it (the campus study): a steady-state screen at the selected "
-                        "hours, not a compliance certificate.", NO_PERIODS])
-    if state.get("stale"):
+                        "tab reads it (the campus study): a steady-state screen of every hour, and "
+                        "with the assets at the chosen hours, not a compliance certificate.", NO_PERIODS])
+    if state.get("chosen_hours_only"):
+        d.notes.append(f"{run.name}: this study judged the chosen hours only, not every hour, so it can miss the "
+                       "worst one.")
+    elif state.get("stale"):
         d.notes.append(f"{run.name}: the campus changed since this study ran.")
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp

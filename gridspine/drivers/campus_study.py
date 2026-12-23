@@ -61,12 +61,12 @@ relays as the island forms and once it is steady (``campus_island_sc.csv``,
 ``campus_island_earth*.csv``), with a summary
 (``campus_island_summary.json``) of what fails.
 
-``size_campus`` solves every selected hour, intact and transformer N-1
+``size_campus`` solves every hour of the run, not the ranked ones alone (E9-01), intact and transformer N-1
 (``gridspine.static.campus_flow``). It writes the per-hour results
 (``campus_lf_trafo.csv``, ``campus_lf_bus.csv`` and ``campus_lf_pcc.csv``,
 with a ``case`` column; ``campus_lf_series_cap.csv`` too when the campus
 has a series capacitor, GC-01f) and the transformer sizing
-(``campus_sizing_trafo.csv``). It also corrects every selected hour into
+(``campus_sizing_trafo.csv``). It also corrects every hour into
 the PCC reactive band (``gridspine.static.campus_reactive``), writing
 ``campus_reactive.csv``, the compensation sizing
 (``campus_sizing_compensation.csv``), and the requirement it applied
@@ -75,6 +75,11 @@ the PCC reactive band (``gridspine.static.campus_reactive``), writing
   connection-agreement power factor.
 - Its P_ref is the campus file's ``p_connection_mw``, or else the year's
   peak import. The requirement records which one was used.
+Every size, verdict and count is read from every hour; the transformer and
+bus tables then keep the hours that matter, and
+``campus_hours.json`` says how many rows are left out
+(``gridspine.static.campus_hours``). ``campus_study_hours.csv`` holds the
+ranked hours and the worst ones of the sizing, for the investment below.
 Finally it runs IEC 60909 at every bus for each period, with the units
 installed in that period energised, against any switchgear ratings
 (``campus_short_circuit.csv``, ``gridspine.static.campus_sc``), and
@@ -84,10 +89,10 @@ assembles the PCC compliance report (``campus_compliance.csv``,
 ``invest_campus`` then buys the electrical assets (plan C8,
 ``gridspine.static.campus_invest``): least cost from the asset library (the
 shipped one, or a project's copy), every choice re-checked by AC load flow at
-every selected hour and case. It recomputes part one's sizing from the
+every hour of ``campus_study_hours.csv`` and case. It recomputes part one's sizing from the
 prepared and ranked run, with the same profile and power factor as
-``size_campus``, so it needs ``campus_selected.csv`` but not the sizing
-files. It writes:
+``size_campus``; without the sizing's table it takes the ranked hours of
+``campus_selected.csv`` alone. It writes:
 
 ``campus_investment.csv``
     One row per need and purchase: library id, kind, units, length, the
@@ -176,6 +181,7 @@ import os
 import shutil
 import tempfile
 import uuid
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import pandas as pd
@@ -232,6 +238,11 @@ CAMPUS_YAML = "campus.yaml"
 CAMPUS_MANIFEST = "campus_manifest.json"
 METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
+#: The hours the steps after the sizing solve: the ranked ones and the worst of the sizing (``campus_hours``).
+STUDY_HOURS_CSV = "campus_study_hours.csv"
+#: How many hours the sizing judged per period, by which rule (``every_hour.HOURS_RULE``), and what its per-hour
+#: tables leave out. A run without it is from before the sizing judged every hour (E9-01).
+HOURS_JSON = "campus_hours.json"
 DEFAULT_K = 3
 LF_TRAFO_CSV = "campus_lf_trafo.csv"
 LF_BUS_CSV = "campus_lf_bus.csv"
@@ -243,7 +254,7 @@ SWITCHGEAR_RATING_CSV = "campus_switchgear_rating.csv"
 CABLE_RATING_CSV = "campus_cable_rating.csv"
 RATING_ASSUMPTIONS_JSON = "campus_rating_assumptions.json"
 #: The cases a cable's design current is the maximum over (``rate_campus``).
-CABLE_DESIGN_BASIS = ("The study's selected hours, intact and every N-1 transformer outage. "
+CABLE_DESIGN_BASIS = ("Every hour of the study, intact and every N-1 transformer outage. "
                       "The study has no cable-outage case.")
 SIZING_TRAFO_CSV = "campus_sizing_trafo.csv"
 REACTIVE_CSV = "campus_reactive.csv"
@@ -457,12 +468,23 @@ def rank_campus(run_dir, k: int = DEFAULT_K) -> pd.DataFrame:
     _write_text_atomic(run_dir / METRICS_CSV, metrics.reset_index().to_csv(index=False))
     _write_text_atomic(run_dir / SELECTED_CSV,
                        selection.assign(reasons=selection["reasons"].map(";".join)).to_csv(index=False))
+    (run_dir / STUDY_HOURS_CSV).unlink(missing_ok=True)      # of an earlier ranking; the sizing writes it again
     return selection
 
 
 def selected_hours(run_dir) -> pd.DataFrame:
     """The stored selection: ``period``, ``hour``, ``reasons`` (a list)."""
     df = pd.read_csv(_require(Path(run_dir), SELECTED_CSV))
+    return df.assign(reasons=df["reasons"].str.split(";"))
+
+
+def study_hours(run_dir) -> pd.DataFrame:
+    """The hours the steps after the sizing solve, as ``selected_hours`` gives them: the sizing's own table
+    (``STUDY_HOURS_CSV``), or the ranked hours of a run that is not sized."""
+    path = Path(run_dir) / STUDY_HOURS_CSV
+    if not path.is_file():
+        return selected_hours(run_dir)
+    df = pd.read_csv(path)
     return df.assign(reasons=df["reasons"].str.split(";"))
 
 
@@ -653,6 +675,7 @@ def island_static_campus(run_dir) -> dict:
             table = with_basis(table, campus.net)
         _write_text_atomic(run_dir / fname, table.to_csv(index=False))
     summary = IH.summary(study, hours)
+    summary["hours_note"] = _chosen_hours_only(run_dir, pd.DataFrame(hours, columns=["period", "hour"])) or None
     summary["models"] = {ISLAND_STATIC_CSV[name]: text for name, text in summary["models"].items()}
     _write_text_atomic(run_dir / ISLAND_STATIC_SUMMARY_JSON, json.dumps(summary, indent=2))
     return summary
@@ -1003,41 +1026,87 @@ def _p_ref(campus, pcc: pd.DataFrame):
     return peak, "peak |import| over every hour of the prepared periods"
 
 
+def _size_context(spec, req, hourly, hours):
+    """What every hour of ``size_campus`` shares; built once per worker (``every_hour.judge_hours``)."""
+    by_hour = {(int(p), int(h)): rows for (p, h), rows in hourly.groupby(["period", "hour"])}
+    return build_campus(spec), req, {h: by_hour.get(h, hourly.iloc[:0]) for h in hours}
+
+
+def _size_hour(context, at) -> dict:
+    """One hour of ``size_campus``: its rows of the per-hour tables without the hour (hours that are alike share
+    them), its flows and its reactive correction."""
+    campus, req, by_hour = context
+    rows = by_hour[at]
+    try:
+        cases = solve_cases(campus, rows)
+        r = reactive_need(campus, rows, req)
+    except Exception as exc:
+        raise ContractError(f"The load flow of period {at[0]} hour {at[1]} failed: {exc}") from exc
+    out = {"trafo": [], "bus": [], "pcc": [], "q": [], "line": [], "cap": [], "reactive": r,
+           # the sizing reads the transformers alone; the other tables of an hour are not kept twice
+           "flows": {c: dataclasses.replace(f, bus=None, line=None, series_cap=None) for c, f in cases.items()}}
+    for case, f in cases.items():
+        key = {"case": case}
+        out["pcc"].append({**key, "converged": f.converged, "p_mw": f.pcc_p_mw, "q_mvar": f.pcc_q_mvar,
+                           "losses_mw": f.losses_mw})
+        out["trafo"] += [{**key, **r} for r in f.trafo.to_dict("records")]
+        out["bus"] += [{**key, **r} for r in f.bus.to_dict("records")]
+        out["line"] += [{**key, "cable": r["cable"], "i_ka": r["i_ka"]} for r in f.line.to_dict("records")]
+        out["cap"] += [{**key, **r} for r in f.series_cap.to_dict("records")]
+    out["q"].append({"converged": r.converged, "q0_mvar": r.q0_mvar,
+                     "q_final_mvar": r.q_final_mvar, "q_inverters_mvar": r.q_inverters_mvar,
+                     "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
+    return out
+
+
 def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
-                pf: float | None = None, profile_dirs=()) -> dict:
-    """Solve the selected hours, size the transformers, and correct each hour
-    into the PCC reactive band. Writes the per-hour tables, the two sizing
+                pf: float | None = None, profile_dirs=(), workers=1, should_stop=None, progress=None) -> dict:
+    """Solve every hour of the run (not only the ranked ones, which are picked
+    by their MW: E9-01), size the transformers, and correct each hour into the
+    PCC reactive band. The hours run over ``workers`` processes, and
+    ``should_stop()`` is asked between them (``parallel.Stopped``, nothing
+    written); ``progress(done, total)`` counts them. Every size, verdict and
+    count is read from every hour; the bus and transformer tables
+    then keep the hours ``campus_hours.kept_hours`` names (the
+    connection point's bus every one), and ``HOURS_JSON`` says how many rows
+    they leave out. Writes the per-hour tables, ``STUDY_HOURS_CSV``, the two sizing
     tables and the requirement. Returns ``{"transformers", "compensation",
     "requirement"}``. ``profile`` may name a project profile in
     ``profile_dirs``; its unconfirmed limits reach the report as
     ``extracted``."""
+    from gridspine.static import campus_hours, parallel
+    from gridspine.static.every_hour import alike_hours, judge_hours, mark, summarise
+
     run_dir = Path(run_dir)
     code = load_grid_code(profile, extra_dirs=profile_dirs)
     hourly, pcc = campus_tables(run_dir)
-    selection = selected_hours(run_dir)
     campus = load_run_campus(run_dir)
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
-    flows, reactive, trafo_rows, bus_rows, pcc_rows, q_rows, line_rows = {}, {}, [], [], [], [], []
-    cap_rows = []
-    for period, hour in selection[["period", "hour"]].itertuples(index=False):
-        period, hour = int(period), int(hour)
-        rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
-        cases = solve_cases(campus, rows)
-        flows[(period, hour)] = cases
-        for case, f in cases.items():
-            key = {"period": period, "hour": hour, "case": case}
-            pcc_rows.append({**key, "converged": f.converged, "p_mw": f.pcc_p_mw, "q_mvar": f.pcc_q_mvar,
-                             "losses_mw": f.losses_mw})
-            trafo_rows += [{**key, **r} for r in f.trafo.to_dict("records")]
-            bus_rows += [{**key, **r} for r in f.bus.to_dict("records")]
-            line_rows += [{**key, "cable": r["cable"], "i_ka": r["i_ka"]} for r in f.line.to_dict("records")]
-            cap_rows += [{**key, **r} for r in f.series_cap.to_dict("records")]
-        r = reactive_need(campus, rows, req)
-        reactive[(period, hour)] = r
-        q_rows.append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
-                       "q_final_mvar": r.q_final_mvar, "q_inverters_mvar": r.q_inverters_mvar,
-                       "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
+    hours = sorted({(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])})
+    alike = alike_hours(hours, [hourly])
+    ran = [0, len(set(alike.values()))]
+
+    def count(done, total):
+        ran[:] = done, total
+        if progress is not None:
+            progress(done, total)
+
+    try:
+        parts = judge_hours(hours, _size_hour, _size_context,
+                            (yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text()), req, hourly, hours),
+                            alike=alike, n_workers=workers, should_stop=should_stop, progress=count)
+    except BrokenProcessPool as exc:                  # its hour is lost with the process
+        raise ContractError(
+            f"A process of the load flow ended before its result, after {ran[0]} of {ran[1]} hours. The machine "
+            f"may be out of memory. Nothing was written. Set {parallel.WORKERS_ENV}=1 to solve the hours one after "
+            "another in one process; an hour that fails is then named.") from exc
+    flows = {at: part["flows"] for at, part in parts.items()}
+    reactive = {at: part["reactive"] for at, part in parts.items()}
+    trafo_rows, bus_rows, pcc_rows, q_rows, line_rows, cap_rows = (
+        [{"period": p, "hour": h, **r} for (p, h), part in parts.items() for r in part[k]]
+        for k in ("trafo", "bus", "pcc", "q", "line", "cap"))
     require_solved(pd.DataFrame(pcc_rows))  # before anything is written
+    _record_workers(run_dir, "size", parallel.used(workers, ran[1]))
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
     sc_frames = []
@@ -1049,30 +1118,48 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
     if campus.tie_normally_open:
         requirement["tie_open"] = True
-    _write_text_atomic(run_dir / LF_TRAFO_CSV, pd.DataFrame(trafo_rows).to_csv(index=False))
-    _write_text_atomic(run_dir / LF_BUS_CSV, pd.DataFrame(bus_rows).to_csv(index=False))
+    net = campus.net
+    pcc_bus = str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"])
+    bus, trafo, q = pd.DataFrame(bus_rows), pd.DataFrame(trafo_rows), pd.DataFrame(q_rows)
+    line = pd.DataFrame(line_rows, columns=["period", "hour", "case", "cable", "i_ka"])
+    cap = pd.DataFrame(cap_rows, columns=["period", "hour", "case", *SERIES_CAP_COLUMNS])
+    compliance = campus_compliance(
+        bus=bus, trafo=trafo, reactive=q, sizing=sizing, compensation=comp, short_circuit=short_circuit,
+        requirement=requirement, profile=code, pcc_bus=pcc_bus,
+        bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
+        held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows), hours=hours,
+    )
+    study = campus_hours.study_hours(
+        selected_hours(run_dir), campus_hours.worst_hours(bus, trafo, line, cap, q, pd.DataFrame(pcc_rows)))
+    keep, left_out = campus_hours.kept_hours(study, compliance.attrs["failing"])
+    tables = {LF_TRAFO_CSV: (trafo, campus_hours.trimmed(trafo, keep)),
+              LF_BUS_CSV: (bus, campus_hours.trimmed(bus, keep, bus["bus"].astype(str) == pcc_bus))}
+    per_period = pd.Series([p for p, _ in hours]).value_counts().sort_index()
+    solved = pd.DataFrame(pcc_rows).groupby(["period", "hour"])["converged"].all()
+    # an hour without a load flow solution has no verdict here; each check counts its own hours in the compliance table
+    found = summarise(solved.to_dict(), hours, value=lambda ok: 0.0, failed=lambda ok: False if ok else None)
+    record = {**mark(found), "hours_per_period": {str(p): int(n) for p, n in per_period.items()},
+              "ranked": int(study["ranked"].sum()), "studied_further": len(study), "rows_kept_of_hours": len(keep),
+              "failing_hours_left_out": left_out,
+              "rows": {name: {"written": len(kept), "left_out": len(full) - len(kept)}
+                       for name, (full, kept) in tables.items() if len(full)}}
+    _write_text_atomic(run_dir / STUDY_HOURS_CSV,
+                       study.assign(reasons=study["reasons"].map(";".join)).to_csv(index=False))
+    _write_text_atomic(run_dir / HOURS_JSON, json.dumps(record, indent=2))
+    _write_text_atomic(run_dir / LF_TRAFO_CSV, tables[LF_TRAFO_CSV][1].to_csv(index=False))
+    _write_text_atomic(run_dir / LF_BUS_CSV, tables[LF_BUS_CSV][1].to_csv(index=False))
     pcc_frame = with_basis(pd.DataFrame(pcc_rows), campus.net)  # LG-05 (GK A R3)
     _write_text_atomic(run_dir / LF_PCC_CSV, pcc_frame.to_csv(index=False))
-    _write_text_atomic(run_dir / LF_LINE_CSV,
-                       pd.DataFrame(line_rows, columns=["period", "hour", "case", "cable", "i_ka"]).to_csv(index=False))
+    _write_text_atomic(run_dir / LF_LINE_CSV, line.to_csv(index=False))
     if campus.series_capacitors.empty:  # GC-01f: no file for a campus without one, and none left from before
         (run_dir / LF_SERIES_CAP_CSV).unlink(missing_ok=True)
     else:
-        _write_text_atomic(run_dir / LF_SERIES_CAP_CSV, pd.DataFrame(
-            cap_rows, columns=["period", "hour", "case", *SERIES_CAP_COLUMNS]).to_csv(index=False))
+        _write_text_atomic(run_dir / LF_SERIES_CAP_CSV, cap.to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
-    _write_text_atomic(run_dir / REACTIVE_CSV, pd.DataFrame(q_rows).to_csv(index=False))
+    _write_text_atomic(run_dir / REACTIVE_CSV, q.to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
     _write_text_atomic(run_dir / REQUIREMENT_JSON, json.dumps(requirement, indent=2))
     _write_text_atomic(run_dir / SHORT_CIRCUIT_CSV, short_circuit.to_csv(index=False))
-    net = campus.net
-    compliance = campus_compliance(
-        bus=pd.DataFrame(bus_rows), trafo=pd.DataFrame(trafo_rows), reactive=pd.DataFrame(q_rows),
-        sizing=sizing, compensation=comp, short_circuit=short_circuit, requirement=requirement,
-        profile=code, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
-        bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
-        held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows),
-    )
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1197,7 +1284,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
         raise ContractError("progress and should_stop belong to method='milp'; the least-cost pick takes neither")
     run_dir = Path(run_dir)
     hourly, pcc = campus_tables(run_dir)
-    selection = selected_hours(run_dir)
+    selection = study_hours(run_dir)
     spec = yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text())
     lib = load_asset_library(library)
     grid_code = load_grid_code(profile, extra_dirs=profile_dirs)
@@ -1207,7 +1294,8 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     manifest = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())
     out = choose(spec, hourly, selection, lib, req, grid_code, criteria,
                  pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
-                 period_years=manifest.get("period_weightings"), **hooks)
+                 period_years=manifest.get("period_weightings"), hours_of_run=len(pcc[["period", "hour"]].drop_duplicates()),
+                 **hooks)
     build_campus(out["spec"])                                # the invested file must build before it is written
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
@@ -1653,7 +1741,7 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
     """The residual compensation of the sized hours without and with ``q_mvar`` always in at ``bus``:
     the largest capacitive (+) and inductive (-) need over the hours (``reactive_need``)."""
     try:
-        selection = selected_hours(run_dir)
+        selection = study_hours(run_dir)
         hourly, pcc = campus_tables(run_dir)
     except ContractError:
         return {"balance_note": BALANCE_NOT_SIZED}
@@ -2199,6 +2287,10 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     if float(eg["s_sc_max_mva"]) == float(eg["s_sc_min_mva"]):
         grid_note += ": no separate S_k''max entered, so the strong grid differs from the weak one only by c"
     card = scorecard_rows(code, chart, outcomes, why, grid_note=grid_note)
+    words = _chosen_hours_only(run_dir, outcomes[["period", "hour"]]) if len(outcomes) else ""
+    if words:
+        droop = card["check"] == "q_v_droop"
+        card.loc[droop, "detail"] = card.loc[droop, "detail"] + f". {words}"
     _write_text_atomic(run_dir / POC_PQ_CSV, with_basis(chart, campus.net).to_csv(index=False))  # LG-05 (GK A R3)
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_LF_CSV, with_basis(outcomes, campus.net).to_csv(index=False))
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_CSV, card.to_csv(index=False))
@@ -2283,6 +2375,14 @@ def _gc03_hours(run_dir, periods):
         low = "max_export" if float(p.min()) < 0 else "min_import"
         out[period] = [("max_import", imp)] + ([] if exp == imp else [(low, exp)])
     return out
+
+
+def _chosen_hours_only(run_dir, hours: pd.DataFrame) -> str:
+    """``campus_invest.chosen_hours_only`` for the ``hours`` a step ran, against every hour of the run."""
+    from gridspine.static.campus_invest import chosen_hours_only
+
+    pcc = campus_tables(run_dir)[1]
+    return chosen_hours_only(len(hours.drop_duplicates()), len(pcc[["period", "hour"]].drop_duplicates()))
 
 
 def _gc03_case_verdict(r) -> str:
@@ -2385,6 +2485,9 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     if not emergency:
         notes.append(NO_EMERGENCY_NOTE)
     notes.append(UNIT_Q_NOTE)
+    words = _chosen_hours_only(run_dir, table[["period", "hour"]])
+    if words:
+        notes.append(words)
     label = ("TSO list" + (f" {source}" if source else "")) if imported else "campus N-1 (branches and units)"
     out = {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
            "not_converged": not_converged, "unscreened": unscreened, "source": label,
