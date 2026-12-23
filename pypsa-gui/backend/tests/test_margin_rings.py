@@ -90,6 +90,25 @@ def test_a_line_that_is_shut_is_an_open_switch():
     assert _firm(n) == pytest.approx(15.0)  # the hour in which it is there decides
 
 
+def test_hours_that_differ_only_inside_a_ring_are_told_apart():
+    """The two other lines can carry everything. The weak one still decides, in the hours in which it is there."""
+    n = _ring()
+    n.lines.loc[["ac", "cb"], "s_nom"] = 1e4
+    n.lines_t.s_max_pu = pd.DataFrame({"ab": [0.0, 0.0, 1.0, 0.0]}, index=n.snapshots)
+    assert _firm(n) == pytest.approx(15.0)
+
+
+def test_a_load_that_moves_inside_a_ring_is_told_apart():
+    """To “c” a third goes over the weak line, to “b” two thirds: 30 MW and 15 MW."""
+    n = _ring()
+    n.lines.loc[["ac", "cb"], "s_nom"] = 1e4
+    n.add("Load", "at_c", bus="c")
+    n.loads_t.p_set = pd.DataFrame(
+        {"l": [0.0, 0.0, 100.0, 0.0], "at_c": [100.0, 100.0, 0.0, 100.0]}, index=n.snapshots
+    )
+    assert _firm(n) == pytest.approx(15.0)
+
+
 def test_a_dc_ring_splits_by_resistance():
     n = _ring()
     n.buses["carrier"] = "DC"
