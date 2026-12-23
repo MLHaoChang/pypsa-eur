@@ -120,7 +120,7 @@ def active_input_fingerprint(
 # from (`_stamp`): the context and network objects, the edit counter (`network_revision`, bumped by every edit
 # seam), the input generation (`dirty_state.bump_inputs`: the chat seam after its handler, and every writer of a
 # hashed input that crosses no edit seam), and a digest of the hashed inputs kept outside the network (the
-# goal-free config, the DC spec and island sidecars). One hash per state at a time (single flight): a concurrent
+# goal-free config, the DC spec, island and campus sidecars). One hash per state at a time (single flight): a concurrent
 # poll waits for it instead of hashing again. The chat and the edit card read live.
 _cache: dict[tuple, tuple[Any, Any, tuple, Any]] = {}
 _flights: dict[tuple, threading.Lock] = {}
@@ -134,7 +134,7 @@ def _stamp(ctx) -> tuple:
     import json
     import pathlib
 
-    from services import template_marker
+    from services import load_reactive, template_marker
     from services.reliability_goal import goal_free_config
 
     h = hashlib.sha256()
@@ -152,6 +152,8 @@ def _stamp(ctx) -> tuple:
     for name, path in (
         ("template marker", marker),
         ("island_config.json", pathlib.Path(d, "island_config.json") if d else None),
+        # LOAD-PF-2: the converter sizing reads the campus file's power factors.
+        ("campus file", pathlib.Path(d, *load_reactive.CAMPUS_PATH) if d else None),
     ):
         h.update(name.encode())
         try:

@@ -11,8 +11,8 @@ Tags (custom columns, so the rows survive the project's .nc round-trip and enter
   * `Store`: `pcs_r_max` (r, NaN = no oversize) and `pcs_capital_cost` (per MVA of S_x per year), on a split
     storage only. P is its charger p_nom, the AC-side MW (AS-02).
   * one grid-connection `Link` (bus0 grid, bus1 campus): `pq_x_pu`, `pq_pf`, `pq_s_n_mva`, `pq_p_cap_mw`,
-    `pq_pf_req` and `statcom_capital_cost` (per Mvar per year). Q_load(t) is the native `q_set` of the Loads on
-    bus1.
+    `pq_pf_req` and `statcom_capital_cost` (per Mvar per year). Q_load(t) is the reactive
+    demand of the Loads on bus1 (`load_reactive.on_bus`: stated, or by a power factor, LOAD-PF-2).
   * optional on that Link: `pq_q_margin_mvar`, the sizing loop's PQ cut (AS-06), added to Q_load(t).
 
 `_wrap_with_pcs_statcom` adds:
@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from services import load_reactive
 from services.solver.periodized_costs import fom_horizon_factor
 from services.solver.runtime import _safe_log
 
@@ -264,8 +265,10 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
     k_loss = t["pq_x_pu"] * t["pq_p_cap_mw"] / (t["pq_pf"] ** 2 * t["pq_s_n_mva"])
     tan_req = math.tan(math.acos(t["pq_pf_req"]))
     p_tr = m.variables["Link-p"].sel(name=link)
-    q_set = n.get_switchable_as_dense("Load", "q_set").loc[snapshots]
-    q_load = q_set[n.loads.index[n.loads["bus"] == t["bus1"]]].sum(axis=1)
+    q_all, loads, unread = load_reactive.on_bus(n, t["bus1"])
+    if said := load_reactive.sizing_line(loads, unread):
+        emit(f"{said[0].upper()}{said[1:]}.")
+    q_load = q_all.loc[snapshots]
     margin = float(t.get("pq_q_margin_mvar", np.nan))
     if np.isfinite(margin) and margin > 0:
         q_load = q_load + margin

@@ -950,6 +950,15 @@ def _walk_digests(ctx, forms, recipes=None):
         if tags is not None:
             both(label)
             frame(tags)
+        if tags is not None and label.startswith("pcs-statcom-links"):
+            # LOAD-PF-2: the power factors its rows take from the campus file or a default. Only when one is taken.
+            from services import load_reactive
+            home = getattr(ctx, "storage_dir", None)
+            found = [load_reactive.solve_tags(n, n.links.at[k, "bus1"], Path(home) if home else None)
+                     for k in tags.index]
+            if any(found):
+                both("load-pf/1")
+                both(json.dumps(found))
     # AS-06: the sizing loop's cut tags, likewise only when a Store or Link carries one.
     from services.solver.sizing_cuts import sizing_cuts_tags
     for label, tags in zip(("sizing-cuts-stores/1", "sizing-cuts-links/1"), sizing_cuts_tags(n)):

@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 
 #: The result state's keys: the table with its notes, and the campus file's power factors the flow ran with.
 RESULT_KEY, CAMPUS_KEY = "ac_pf_load_mvar", "ac_pf_campus_pf"
+#: `campus_electrical_service`'s SUBDIR and CAMPUS_FILE; that module is too heavy to import for a solve's input hash.
+CAMPUS_PATH = ("campus_electrical", "campus_input.yaml")
 NO_RULE = "this build has no rule for loads without reactive power, so they count as power factor 1"
 
 
@@ -49,9 +51,7 @@ def _read_campus(path: str, _mtime: int, _size: int) -> pd.DataFrame:
 
 def _campus(folder: Path | None) -> pd.DataFrame | None:
     """What the campus file says of the loads; None without a file. A file that cannot be read raises."""
-    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
-
-    path = folder / SUBDIR / CAMPUS_FILE if folder else None
+    path = folder.joinpath(*CAMPUS_PATH) if folder else None
     if path is None or not path.is_file():
         return None
     st = path.stat()
@@ -184,3 +184,89 @@ def applied(n, ctx, phase):
         }
     finally:
         n.loads_t["q_set"] = before
+
+
+# ── the converter sizing of a solve (`solver.pcs_statcom`) ───────────────────
+
+
+def mark_imported(n, project_dir) -> None:
+    """Write the proof of `_imported` into ``n``, a private copy whose solve will not see ``metadata.json``."""
+    names = n.loads.index.intersection(
+        _imported(Path(project_dir) if project_dir else None)
+    )
+    if gl is None or names.empty:
+        return
+    column = (
+        n.loads[gl.Q_SET_SOURCE]
+        if gl.Q_SET_SOURCE in n.loads
+        else pd.Series("", n.loads.index)
+    )
+    n.loads[gl.Q_SET_SOURCE] = column.where(~n.loads.index.isin(names), gl.FROM_FILE)
+
+
+def _solve_folder() -> Path | None:
+    from services.pypsa_service import PyPSAService
+
+    return _folder(PyPSAService.solve_target_context())
+
+
+def on_bus(n, bus: str) -> tuple[pd.Series, list[dict], str | None]:
+    """The Mvar per snapshot of the loads on ``bus``, their rows (``gl.MVAR_TABLE``) and what could not be read, by
+    the load flow's rule, for the project being solved."""
+    return _on_bus(n, bus, _solve_folder())
+
+
+def _on_bus(
+    n, bus: str, folder: Path | None
+) -> tuple[pd.Series, list[dict], str | None]:
+    names = n.loads.index[n.loads["bus"] == bus]
+    if gl is None:
+        return (
+            n.get_switchable_as_dense("Load", "q_set")[names].sum(axis=1),
+            [],
+            NO_RULE,
+        )
+    error = None
+    try:
+        campus = _campus(folder)
+    except Exception as exc:  # noqa: BLE001 - said beside the result, never silently the default
+        logger.warning("campus file not read for the converter sizing", exc_info=True)
+        campus, error = (
+            None,
+            f"the campus file could not be read ({type(exc).__name__})",
+        )
+    q, table = gl.load_mvar(n, _kinds(folder, n), campus, _imported(folder))
+    rows = table[table["load"].isin(names)]
+    return (
+        q[list(rows["load"])].sum(axis=1),
+        json.loads(rows.to_json(orient="records")),
+        error,
+    )
+
+
+def sizing_line(rows: list[dict], error: str | None) -> str | None:
+    """What a result of the converter sizing says of its loads' reactive demand, or None when all of it is stated."""
+    open_ = [r for r in rows if gl is not None and r["source"] == gl.DEFAULT]
+    said = []
+    if open_:
+        each = ", ".join(f"{r['load']} {round(r['pf'], 3):g}" for r in open_)
+        said.append(
+            f"the power factor of {len(open_)} of {len(rows)} load{'' if len(rows) == 1 else 's'} behind the "
+            f"connection is assumed ({each})"
+        )
+    if error:
+        said.append(
+            error if gl is None else f"{error}, so its power factors were not used"
+        )
+    return "; ".join(said) or None
+
+
+def solve_tags(n, link_bus: str, folder: Path | None) -> list[list]:
+    """What the solve's input fingerprint must hold besides the network: the power factors that do not come from it."""
+    if gl is None:
+        return []
+    return [
+        [r["load"], r["pf"]]
+        for r in _on_bus(n, link_bus, folder)[1]
+        if r["source"] != gl.STATED
+    ]

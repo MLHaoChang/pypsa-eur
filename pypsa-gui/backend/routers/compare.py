@@ -795,6 +795,7 @@ def post_intent_comparison(
                                      "from the study's RAM record only")
         resolved, sources = _intent_inputs(row, project, network, config, body.inputs, grid_code=body.grid_code)
         sizing = intent_inputs.apply_pq(network, resolved)
+        load_reactive.mark_imported(network, project.directory)   # its solves see no metadata.json
         # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
         # intent's run take the same inputs.
         inputs = project_inputs(sizing, project.directory)

@@ -207,6 +207,7 @@ def check_export_hour_counts_the_loss_and_no_allowance():
     # Hour 0: 50 MW import, no Q load. Hour 1: 80 MW of campus generation against a 30 MW load, 50 MW export.
     # Export need: 0 + K_LOSS x 50 - TAN_REQ x (-50) = 16.276 Mvar (loss positive, allowance not credited).
     n = _campus([50.0, 30.0], [0.0, 0.0], link_p_min_pu=-PF_TR, campus_gen=[0.0, 80.0])
+    n.loads["q_set_source"] = "file"                                # a stated 0, not an empty field (LOAD-PF-2)
     _bess(n, "highC", 119.9)
     sol = _solve(n)
     need = K_LOSS * 50.0 + TAN_REQ * 50.0
