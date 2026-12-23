@@ -186,6 +186,8 @@ neglected in short-circuit calculations, so the fault-level paths short it
 Any element may carry ``pypsa_name``, the name it has in the capacity-
 expansion project. It is a plain string and not a value, so it is untagged.
 It is how the project's hourly results find the element (plan C2).
+A cable or transformer that is one connection of several project links (an
+import and an export link) carries ``pypsa_names``, their list, instead.
 A unit may also carry ``pypsa_share`` (untagged, 0 < s <= 1): the unit is
 that fraction of its project element, as a campus drafted with deployment
 units (DC 14) splits one lumped load or storage over many units. When any
@@ -206,7 +208,7 @@ import pandapower as pp
 import pandas as pd
 import yaml
 
-from gridspine.schema.campus import TORSIONAL_MODES_KEY, check_torsional_modes, check_vendor_models
+from gridspine.schema.campus import TORSIONAL_MODES_KEY, check_torsional_modes, check_vendor_models, clipped
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import (
     EARTHINGS,
@@ -572,6 +574,22 @@ def _fields(where, spec, required, structural=()):
     unknown = sorted(set(spec) - set(required) - set(structural))
     if unknown:
         raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {sorted(set(required) | set(structural))}")
+    if not isinstance(spec.get("pypsa_name"), (str, type(None))):
+        raise ContractError(f"{clipped(where)}.pypsa_name must be text, the element's name in the project, got a "
+                            f"{type(spec['pypsa_name']).__name__}")
+
+
+def _stands_for(where, spec):
+    """``pypsa_names``, when a cable or transformer has it: the two or more
+    project links that are this one connection, in place of ``pypsa_name``."""
+    if "pypsa_names" not in spec:
+        return
+    names = spec["pypsa_names"]
+    if (not isinstance(names, list) or len(names) < 2 or not all(isinstance(x, str) and x.strip() for x in names)
+            or len(set(names)) != len(names)):
+        raise ContractError(f"{clipped(where)}.pypsa_names must list the names of two or more different project links")
+    if "pypsa_name" in spec:
+        raise ContractError(f"{clipped(where)}: give pypsa_name or pypsa_names, not both")
 
 
 def _share(where, us):
@@ -741,8 +759,9 @@ def build_campus(spec) -> Campus:
     for tname, ts in trafos.items():
         where = f"transformers.{tname}"
         _fields(where, ts, _TRAFO_FIELDS,
-                ("hv_bus", "lv_bus", "pypsa_name", "vector_group", "tap", *_ASSET_FLAGS, _COMMISSIONED,
+                ("hv_bus", "lv_bus", "pypsa_name", "pypsa_names", "vector_group", "tap", *_ASSET_FLAGS, _COMMISSIONED,
                  *(f for pair in _TRAFO_EARTHING.values() for f in pair)))
+        _stands_for(where, ts)
         _flags(where, ts)
         _commissioned(where, ts, rows)
         hv, lv = str(ts.get("hv_bus")), str(ts.get("lv_bus"))
@@ -790,8 +809,9 @@ def build_campus(spec) -> Campus:
 
     for cname, cs in cables.items():
         where = f"cables.{cname}"
-        _fields(where, cs, _CABLE_FIELDS, ("from_bus", "to_bus", "pypsa_name", "parallel", *_CABLE_ZERO, *_ASSET_FLAGS,
-                                           _COMMISSIONED, "r_basis", R_OPERATING))
+        _fields(where, cs, _CABLE_FIELDS, ("from_bus", "to_bus", "pypsa_name", "pypsa_names", "parallel", *_CABLE_ZERO,
+                                           *_ASSET_FLAGS, _COMMISSIONED, "r_basis", R_OPERATING))
+        _stands_for(where, cs)
         _flags(where, cs)
         _commissioned(where, cs, rows)
         parallel = _whole(where, "parallel", cs["parallel"]) if "parallel" in cs else 1

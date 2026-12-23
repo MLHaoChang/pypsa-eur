@@ -129,6 +129,11 @@ describe('cutOffWords', () => {
     expect(cutOffWords(at(8))).toMatch(/, and 3 more buses are cut off by an outage\. These/)
     expect(cutOffWords([])).toBeNull()
   })
+  it('names the open question when the grid strength was not judged, not the missing fault level', () => {
+    const why = 'the project does not say whether the links “a” and “b” are one connection.'
+    expect(controlStrategyStateWords({ state: 'incomplete', cause: null, missing: ['MV1'], not_judged: why }))
+      .toBe(`Not judged: ${why}`)
+  })
 })
 
 describe('rowForUnit', () => {

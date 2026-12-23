@@ -76,6 +76,10 @@ function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { name: string; label?: string; path: Path; value: unknown }) {
   const label = given ?? campusLabel(name)
   if (isTagged(value)) return <Tagged label={label} path={path} value={value} onSet={onSet} />
+  // Set by the draft from the links' Physical connection, so shown here and not edited.
+  if (name === 'pypsa_names' && Array.isArray(value)) {
+    return <p className="w-full text-[11.5px] text-muted">{label}: <span className="text-text">{value.join(', ')}</span></p>
+  }
   if (Array.isArray(value)) {
     return (
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>

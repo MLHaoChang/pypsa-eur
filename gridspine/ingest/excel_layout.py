@@ -93,6 +93,8 @@ HORIZON_SETTINGS = (
     ("multi_investment_periods", "Plan over several investment periods", "", 1.0),
     ("investment_periods", "Investment periods (comma separated)", "year", 1.0),
     ("snapshot_kind", "Time column holds", "", 1.0),
+    ("f_hz", "Grid frequency", "Hz", 1.0),
+    ("f_hz_assumed", "Grid frequency is assumed", "", 1.0),
 )
 PERIOD_COLUMNS = (
     ("period", "Investment period", "year"),

@@ -169,7 +169,7 @@ def _verdict(proposed) -> str:
 #: The ratings a trial refreshes from the re-solved hub (owner, 2026-10-14):
 #: the size of each unit. Every other field, and every other part of the
 #: campus file, is the user's and stays.
-RATING_FIELDS = ("p_mw", "s_mva", "e_mwh")
+RATING_FIELDS = ("p_mw", "s_mva", "e_mwh")        # p_mw first: s_mva is worked out from it
 
 
 def _same_split(a: dict, b: dict) -> bool:
@@ -185,7 +185,9 @@ def refresh_ratings(project) -> list[dict]:
     """Bring the campus file's unit sizes up to the re-solved hub: re-draft
     in memory (with the project's DC 14 layout, as ``planned_draft`` does),
     copy each unit's ``RATING_FIELDS`` by ``pypsa_name``, and add the units
-    the solve newly built. An element split over several units is matched
+    the solve newly built. The MVA is the new MW over the rated power factor
+    the campus file holds, so the two agree in that file also while the
+    island settings state another one. An element split over several units is matched
     by campus id, so each split unit gets its own share-sized rating; a
     split the campus file and the layout draw differently is refused (422:
     draft the campus again). Saved (validated) only when something
@@ -232,8 +234,12 @@ def refresh_ratings(project) -> list[dict]:
                 if field not in unit:
                     continue
                 old, new = (target.get(field) or {}).get("value"), unit[field]["value"]
+                if field == "s_mva":     # the MW just written over the power factor this file keeps
+                    new = ce.cs.rated_mva(target)
                 if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
-                    target[field] = {**(target.get(field) or {}), "value": new}
+                    # a derived MVA is never a datasheet value, whatever the old one was
+                    target[field] = ({"value": new, "source": "assumed"} if field == "s_mva"
+                                     else {**(target.get(field) or {}), "value": new})
                     changed.append({"unit": tid, "field": field, "from": old, "to": new})
         elif unit.get("bus") not in campus["buses"]:
             changed.append({"unit": uid, "added": False,

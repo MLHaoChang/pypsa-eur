@@ -67,6 +67,8 @@ export interface Link {
   overnight_cost: number | null
   discount_rate: number | null
   build_year: number; lifetime: number | null
+  /** Links with the same text are one cable or transformer. */
+  physical_connection?: string | null
 }
 export interface Generator {
   // Adequacy occurrence attributes (custom GUI columns, spec §5.4).

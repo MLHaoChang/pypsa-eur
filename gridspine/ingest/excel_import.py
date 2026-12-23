@@ -34,6 +34,7 @@ from pandas._libs.parsers import STR_NA_VALUES
 
 from gridspine.ingest import excel_layout as L
 from gridspine.ingest import xlsx_safe as X
+from gridspine.ingest.frequency import set_frequency
 from gridspine.ingest.import_result import Assumed, ImportReport, ImportResult, Unmapped
 
 logger = logging.getLogger(__name__)
@@ -629,6 +630,10 @@ class _Reader:
                                 f"“{str(v)[:20]}” is not one of {', '.join(L.SNAPSHOT_KINDS)}"
                             )
                         solver[key] = v
+                    elif key == "f_hz":
+                        solver[key] = _convert(v, float, scale=1.0)
+                    elif key == "f_hz_assumed":
+                        solver[key] = _convert(v, bool, scale=1.0)
                 except _Bad as exc:
                     self.unmapped(shown, str(exc))
             elif [self.s.cell(sheet, r, j) for j in (1, 2, 3)] == [
@@ -971,6 +976,11 @@ def _read_input_workbook(
     rd.load_exact()
     solver = rd.horizon()
     kind = solver.pop("snapshot_kind", "dates")
+    warning = set_frequency(
+        rd.n, solver.pop("f_hz", None), assumed=solver.pop("f_hz_assumed", False)
+    )
+    if warning:
+        report.warnings.append(warning)
     known = {L.ABOUT, L.TIME_SERIES, L.HORIZON, L.LISTS, L.UPLOADED, L.EXACT} | set(
         L.CLASS_OF_SHEET
     )

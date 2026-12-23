@@ -186,6 +186,8 @@ def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # no
           efficiency=1.0, marginal_cost=0.0)
     n.add("Link", "grid_export", bus0="poi", bus1="grid", carrier="AC", p_nom=EXPORT_MW,
           efficiency=1.0, marginal_cost=0.0)
+    # Both meters sit on one cable: its loss takes the import and the export.
+    n.links["physical_connection"] = "grid connection"
     wind, sun = profiles(year)
     # Forced-size candidates (G5): the investment case counts their capex and the
     # counterfactual (the site without its candidates) is empty.

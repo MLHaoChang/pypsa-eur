@@ -51,6 +51,25 @@ TIE_OPEN_TOL_MW = 0.01
 _TRUE = frozenset({"true", "1", "1.0"})
 
 
+#: A sentence shows this many characters of a name, and this many names.
+QUOTED_CHARS, QUOTED_NAMES = 60, 5
+
+
+def clipped(name) -> str:
+    """A name for a sentence, cut when it is long."""
+    text = str(name)
+    return text if len(text) <= QUOTED_CHARS else f"{text[:QUOTED_CHARS]}…"
+
+
+def quoted(names) -> str:
+    """The names for a sentence: “a”, “b” and “c”. Of many, the first few and how many more there are."""
+    names = list(names)
+    words = [f"“{clipped(x)}”" for x in names[:QUOTED_NAMES]]
+    if len(names) > QUOTED_NAMES:
+        words.append(f"{len(names) - QUOTED_NAMES} more")
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+
+
 def _tie_flag(v) -> bool:
     """One ``tie_open`` cell: True only for a clear true; anything else
     (false, empty, NaN, junk) is closed (fail closed)."""

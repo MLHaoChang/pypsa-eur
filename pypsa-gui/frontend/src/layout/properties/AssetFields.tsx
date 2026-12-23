@@ -287,6 +287,8 @@ type FieldProps = {
    * the constant that editor starts from (UX review, checklist §6.2).
    */
   series?: Record<string, SeriesField>
+  /** Texts to offer while typing in a text field, by field. */
+  suggest?: Record<string, readonly string[]>
   /** A fix link's field: scrolled to, focused and highlighted once the form is shown. */
   focusField?: string | null
   /**
@@ -304,7 +306,7 @@ type FieldProps = {
  * arrives the schema's own groups show, every field open.
  */
 export function AssetFieldsEdit(props: FieldProps) {
-  const { schema, fs, set, current, carriers, buses, onCheck, after, provenance, series, focusField, suggestions } = props
+  const { schema, fs, set, current, carriers, buses, onCheck, after, provenance, series, suggest, focusField, suggestions } = props
   useEffect(() => { if (focusField) focusFieldControl(focusField) }, [focusField])
   const catalogue = useCatalogue()
   const specs = schemaFields(schema)
@@ -349,7 +351,7 @@ export function AssetFieldsEdit(props: FieldProps) {
         </>
       ) : (
         <CatalogueField spec={f} entry={byKey.get(f.key)} fs={fs} set={set} current={current} carriers={carriers}
-          buses={buses} provenance={provenance} series={series} onCheck={onCheck?.[f.key]} depth={depth}
+          buses={buses} provenance={provenance} series={series} onCheck={onCheck?.[f.key]} depth={depth} suggest={suggest?.[f.key]}
           typeName={typeName} derivedValue={f.derived ? derivedStored(f.key, current) : undefined} />
       )}
       {f.key === 'overnight_cost' && referenceClass && assetName ? (

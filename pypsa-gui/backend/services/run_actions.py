@@ -1862,6 +1862,8 @@ def contingency(project, task, revision: int) -> dict:
             "state": "campus_rerun",
             "reason": "the published campus run is not the run's own campus study",
         }
+    if ce.unstated_not_recorded(run):
+        return {"state": "campus_rerun", "reason": ce.UNSTATED_NOT_RECORDED}
     recorded = result.get("network_revision")
     if (
         not isinstance(recorded, int)
