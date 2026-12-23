@@ -1109,7 +1109,8 @@ def test_gridspines_own_ups_bridged_failure_is_not_all_pass(saved):
     assert out["stopped"] == NO_CUT_PROPOSED
     assert out["trials"][0]["verdict"] == (
         "fails in 1 hour. No new cut is proposed for: UPS “UPS1” is rated 8 MW, below its IT load of 20 MW at hour 0 of 2030 · "
-        "stored energy of “UPS1” at hour 0 of 2030")
+        "stored energy of “UPS1”, for the stated bridge time at hour 0 of 2030. Start from a dead bus (E4) at hour 0 of 2030 "
+        "takes every genset unit left as synchronised before the first block, 15 s after the grid is lost")
 
 
 def test_with_nothing_to_apply_the_loop_is_refused_before_any_solve(saved):
