@@ -221,6 +221,7 @@ function StudyView({ name }: { name: string }) {
           count={snapshots.data?.length}
           hint="The union of the k most extreme hours under each criterion"
         >
+          <UnsolvedHours hours={status.data?.hours_without_solution} />
           {snapshots.data ? (
             <SnapshotTable rows={snapshots.data} name={name} bundles={status.data?.bundles ?? {}} />
           ) : (
@@ -775,6 +776,19 @@ function Stages({ status, live }: { status: StageStatus; live: boolean }) {
         )
       })}
     </ol>
+  )
+}
+
+/** Hours of the year that were not judged: they have no severity, so the ranking cannot pick them by it. */
+export function UnsolvedHours({ hours }: { hours?: number[] }) {
+  if (!hours?.length) return null
+  const shown = hours.slice(0, 12).join(', ') + (hours.length > 12 ? ` and ${hours.length - 12} more` : '')
+  return (
+    <p className="mb-2 text-[12px]" data-testid="unsolved-hours">
+      <Tag tone="err">not judged</Tag>{' '}
+      {hours.length === 1 ? '1 hour of the year has' : `${hours.length} hours of the year have`} no load-flow
+      solution with every generator within its reactive power limits: {shown}.
+    </p>
   )
 }
 

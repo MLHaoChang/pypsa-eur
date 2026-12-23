@@ -406,7 +406,7 @@ def run_lf(net) -> LFResult:
     rather than merely unusual.
     """
     if QL.solve(net) is None:
-        return LFResult(converged=False, reactive_note=f"The load flow {QL.NO_SOLUTION}")
+        return LFResult(converged=False, reactive_note=QL.no_solution_note(net))
     bus = pd.DataFrame(
         {"vm_pu": net.res_bus["vm_pu"].values, "va_degree": net.res_bus["va_degree"].values},
         index=pd.Index(net.bus["name"].values, name="bus"),

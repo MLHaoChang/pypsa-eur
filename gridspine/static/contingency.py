@@ -453,24 +453,59 @@ def _branch_outcomes(work, gm, v0, branch_rows, volts=None) -> dict:
 _BATCH_ROUNDS = 8
 
 
+class _LimitedModel:
+    """One GridModel for every set of machines at a limit: beside each machine that
+    holds a voltage stands a static generator with its output at a limit, and
+    ``at`` switches the one or the other on. A build per set cost most of the
+    screen's time."""
+
+    def __init__(self, work, nodes):
+        self.nodes = nodes
+        every = QL.model(work, nodes, dict.fromkeys(nodes, "max"))
+        self.first = len(work.sgen)
+        self.gens = [g for n in nodes.values() for g in n.gens]
+        self.lo, self.hi = QL.gen_limits(work)
+        self.net, self.gm = every, gridmodel_for(every)
+        self.pos = {g: work.gen.index.get_loc(g) for g in self.gens}
+
+    def at(self, fixed: dict):
+        """``(net, GridModel)`` with the machines of ``fixed`` at their limit and the others free."""
+        side = {g: fixed.get(k) for k, n in self.nodes.items() for g in n.gens}
+        for i, g in enumerate(self.gens):
+            pq = self.first + i
+            if side[g] is None:
+                self.gm.reactivate_gen(self.pos[g])
+                self.gm.deactivate_sgen(pq)
+            else:
+                self.gm.deactivate_gen(self.pos[g])
+                self.gm.reactivate_sgen(pq)
+                self.gm.change_q_sgen(pq, float((self.hi if side[g] == "max" else self.lo).at[g]))
+        net = copy.copy(self.net)
+        net.gen, net.sgen = net.gen.copy(), net.sgen.copy()
+        net.gen.loc[self.gens, "in_service"] = [side[g] is None for g in self.gens]
+        net.sgen.loc[net.sgen.index[self.first:], "in_service"] = [side[g] is not None for g in self.gens]
+        return net, self.gm
+
+
 def _within_limits(work, solved, jobs, batch) -> dict:
     """``{key: (converged, islanded, loading, vm)}`` of the outages ``jobs``, every
     machine within its reactive limits. ``solved`` is ``q_limits.solve`` of ``work``.
 
     ``jobs``: ``{key: (branches out, unit out or None)}``, each ``(table, index)``.
-    ``batch(model, v0, keys)`` solves some of them with lightsim2grid on a model
+    ``batch(model, gm, v0, keys)`` solves some of them with lightsim2grid on a model
     that holds a given set of machines at a limit, and returns their outcomes and
     complex voltages. ``v0`` is the base case's voltages with each machine that is
     not at a limit at its set voltage: lightsim2grid holds the start's magnitude.
     The first set is the base case's. An outage whose voltages obey both rules of
-    ``q_limits`` is done; for the others the set changes as the
-    rules ask, and those with the same set go through the batch together again.
-    What does not converge there or does not settle is solved by
-    ``q_limits.solve``. An outage that cuts the grid in two keeps its row."""
+    ``q_limits`` is done; for the others the set changes as the rules ask, and
+    those with the same set go through the batch together again. One that does not
+    converge starts once more with every machine free; then it has no solution.
+    What does not settle is solved by ``q_limits.solve``. An outage that cuts the
+    grid in two keeps its row."""
     check = QL.OutageCheck(solved)
     if not check.plain:
         gridmodel_for(solved.net)          # refuses what the screen does not judge, whoever solves it
-    out, left, without, seen = {}, [], {}, {}
+    out, left, without, seen, afresh = {}, [], {}, {}, set()
     machine_buses = {b for n in solved.nodes.values() for b in n.buses}
     todo: dict = {}
     for key, (gone, lost) in jobs.items():
@@ -486,17 +521,23 @@ def _within_limits(work, solved, jobs, batch) -> dict:
         without[key], seen[key] = node, set()
         start = frozenset((k, s) for k, s in solved.fixed.items() if k != node)
         todo.setdefault(start, []).append(key)
+    models = _LimitedModel(work, solved.nodes) if todo else None
     for _ in range(_BATCH_ROUNDS):
         again: dict = {}
         for fixed, keys in todo.items():
-            model = QL.model(work, solved.nodes, dict(fixed))
-            got, volts = batch(model, check.start(dict(fixed)), keys)
+            got, volts = batch(*models.at(dict(fixed)), check.start(dict(fixed)), keys)
             for key in keys:
                 if got[key][1]:
                     out[key] = got[key]
                     continue
                 if key not in volts:
-                    left.append(key)
+                    # no solution from there: once more with every machine free, then it has none
+                    if fixed and key not in afresh:
+                        afresh.add(key)
+                        seen[key] = set()
+                        again.setdefault(frozenset(), []).append(key)
+                    else:
+                        out[key] = got[key]
                     continue
                 seen[key].add(fixed)
                 wrong = check.wrong(volts[key], dict(fixed), jobs[key][0], without[key])
@@ -546,8 +587,7 @@ def limited_outcomes(work, solved, rows) -> dict:
         else:
             jobs[r.contingency_id] = ([gone], None)
 
-    def batch(model, v0, keys):
-        gm = gridmodel_for(model)
+    def batch(model, gm, v0, keys):
         some = rows[rows["contingency_id"].isin(keys)]
         is_unit = some["kind"] == "unit"
         volts: dict = {}
@@ -715,8 +755,8 @@ def _limited_pairs(work, solved, pairs):
     at = [(k.element_type, k.element_index) for k in branch_keys(work).itertuples(index=False)]
     jobs = {i: ([at[int(p)] for p in pair], None) for i, pair in enumerate(pairs)}
 
-    def batch(model, v0, keys):
-        amps, v, connected = _ac_pairs(model, [pairs[i] for i in keys], v0)
+    def batch(model, gm, v0, keys):
+        amps, v, connected = _ac_pairs(model, [pairs[i] for i in keys], gm, v0)
         got, volts = {}, {}
         for n, i in enumerate(keys):
             got[i] = (False, not connected[n], None, None)
@@ -729,7 +769,7 @@ def _limited_pairs(work, solved, pairs):
     return [got[i] for i in range(len(pairs))]
 
 
-def _ac_pairs(work, pairs, v0=None):
+def _ac_pairs(work, pairs, gm=None, v0=None):
     """AC solve of the given (a, b) pairs, one analysis per pair on one GridModel.
 
     NOT batched on purpose. lightsim2grid deduplicates and reorders the
@@ -758,8 +798,8 @@ def _ac_pairs(work, pairs, v0=None):
     connected = np.zeros(len(pairs), dtype=bool)
     if not pairs:
         return amps, volts, connected
-    gm = gridmodel_for(work)
-    v0 = work._ppc["internal"]["V"] if v0 is None else v0
+    if gm is None:
+        gm, v0 = gridmodel_for(work), work._ppc["internal"]["V"]
     for i, (a, b) in enumerate(pairs):
         ca = ContingencyAnalysisCPP(gm)
         la, lb = int(order[a]), int(order[b])

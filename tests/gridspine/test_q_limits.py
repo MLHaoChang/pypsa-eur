@@ -15,7 +15,7 @@ import pandapower.networks as pn
 import pandas as pd
 import pytest
 
-from gridspine.drivers.status import ranked_snapshots
+from gridspine.drivers.status import ranked_snapshots, stage_status
 from gridspine.drivers.study import StudyConfig, run_study
 from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
 from gridspine.schema.contracts import ContractError
@@ -192,6 +192,19 @@ def test_no_solution_is_none_and_never_the_last_figure():
     lf = run_lf(net)
     assert not lf.converged and lf.bus.empty
     assert "within its reactive power limits" in lf.reactive_note
+    assert "Cannot give what the grid needs: G_BUS" in lf.reactive_note and "Check these limits" in lf.reactive_note
+
+
+def test_a_machine_that_must_give_too_much_is_named_as_the_likely_cause():
+    """Hour 3 of the 39-bus year: two units must give 140 and 150 Mvar and the grid needs none."""
+    net = _night()
+    net.gen["min_q_mvar"] += 400.0 * net.gen["name"].isin(["G_BUS_30", "G_BUS_32"])
+    net.gen["max_q_mvar"] += 400.0
+    assert QL.solve(net) is None
+    note = run_lf(net).reactive_note
+    assert "Must give more than the grid needs: G_BUS_30 (at least 540 Mvar, needed" in note
+    assert "G_BUS_32 (at least 550 Mvar" in note and "Cannot give" not in note
+
 
 
 # --- the limits themselves ----------------------------------------------------------------------------------
@@ -307,14 +320,17 @@ def test_every_outage_of_the_screen_is_the_outage_solved_alone(name, share):
     assert n > 10
 
 
-def test_the_batch_does_the_work_and_pandapower_only_what_is_left(monkeypatch):
+def test_one_model_does_the_work_and_pandapower_solves_none_of_it(monkeypatch):
     net = _grid("case118")
     solved = QL.solve(net)
     alone = []
     real = CON._solved_here
     monkeypatch.setattr(CON, "_solved_here", lambda *a, **k: alone.append(1) or real(*a, **k))
+    built = []
+    build = CON.gridmodel_for
+    monkeypatch.setattr(CON, "gridmodel_for", lambda *a: built.append(1) or build(*a))
     CON.limited_outcomes(net, solved, branch_contingencies(net))
-    assert len(alone) <= 3
+    assert not alone and len(built) == 1
 
 
 def test_every_pair_of_outages_is_the_pair_solved_alone():
@@ -409,4 +425,5 @@ def test_a_study_records_such_an_hour_and_finishes(tmp_path):
     assert manifest["screening"]["0"]["n1_diverged"] == manifest["screening"]["0"]["n1_rows"]
     assert manifest["n2_prune_threshold_measured"] == {"0": None}
     row = ranked_snapshots(out).iloc[0]
+    assert stage_status(out)["hours_without_solution"] == [0]
     assert not row["converged"] and "within its reactive power limits" in row["reactive_note"]

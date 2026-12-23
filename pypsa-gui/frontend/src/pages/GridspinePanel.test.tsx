@@ -11,7 +11,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CapacityRow, CapacityTable, ConnectionRow, Ledger, RankedSnapshot, StageStatus, StudyConfig } from '../api/gridspine'
-import GridspinePanel, { SnapshotTable } from './GridspinePanel'
+import GridspinePanel, { SnapshotTable, UnsolvedHours } from './GridspinePanel'
 import toast from 'react-hot-toast'
 
 const store = vi.hoisted(() => ({
@@ -185,6 +185,16 @@ describe('GridspinePanel', () => {
     expect(table.getByTestId('snapshot-3').textContent).toContain(`no solution${note}`)
     expect(table.getByTestId('snapshot-4').textContent).toContain('okthe slack at BUS_31 gives 340 Mvar')
     expect(table.getByTestId('snapshot-5').textContent).toMatch(/ok—$/)
+  })
+
+  it('counts the hours of the year without a solution apart, and says nothing when there are none', () => {
+    const { container, rerender } = render(<UnsolvedHours hours={[3, 27]} />)
+    expect(container.textContent).toContain('not judged 2 hours of the year have no load-flow solution')
+    expect(container.textContent).toContain('reactive power limits: 3, 27.')
+    rerender(<UnsolvedHours hours={Array.from({ length: 15 }, (_, i) => i)} />)
+    expect(container.textContent).toContain('11 and 3 more.')
+    rerender(<UnsolvedHours hours={[]} />)
+    expect(container.textContent).toBe('')
   })
 
   it('shows the ledger provenance counts and the recorded edits with who made them', async () => {

@@ -126,7 +126,8 @@ def _named(net, gens) -> list:
     return sorted(str(net.gen.at[g, "name"]) for g in gens)
 
 
-def _limits(net) -> tuple:
+def gen_limits(net) -> tuple:
+    """``(lowest, highest)`` reactive power per machine; no stated limit is infinite."""
     lo, hi = _column(net.gen, "min_q_mvar"), _column(net.gen, "max_q_mvar")
     crossed = net.gen.index[_on(net.gen) & (lo > hi)]
     if len(crossed):
@@ -139,7 +140,7 @@ def _limits(net) -> tuple:
 
 def machine_nodes(net) -> dict:
     """``{node: Node}`` of every machine in service that holds a voltage, those on the slack's node left out."""
-    lo, hi = _limits(net)
+    lo, hi = gen_limits(net)
     node = _groups(net)
     slack = _slack_nodes(net, node)
     out = {}
@@ -164,7 +165,7 @@ def model(net, nodes, fixed):
     gens = [g for k in fixed for g in nodes[k].gens]
     if not gens:
         return w
-    lo, hi = _limits(net)
+    lo, hi = gen_limits(net)
     w.gen = net.gen.copy()
     w.gen.loc[gens, "in_service"] = False
     w.sgen = net.sgen.copy()
@@ -373,6 +374,28 @@ class OutageCheck:
         q = {k: q_bus[self.at[k]] - self.other[k] for k in nodes}
         vm = {k: abs(v[self.at[k]]) for k in nodes}
         return _wrong(nodes, fixed, q, vm)
+
+
+def no_solution_note(net) -> str:
+    """Why ``solve`` found nothing on ``net``, in one line: each machine that would leave its limits without them."""
+    said = f"The load flow {NO_SOLUTION}"
+    w, nodes = copy.copy(net), machine_nodes(net)
+    try:
+        pp.runpp(w)
+    except pp.LoadflowNotConverged:
+        return f"{said}, and none without the limits either"
+    low, high = [], []
+    for n in nodes.values():
+        q, names = float(w.res_gen["q_mvar"].loc[n.gens].sum()), ", ".join(_named(net, n.gens))
+        if q < n.q_min - Q_TOL_MVAR:
+            low.append(f"{names} (at least {n.q_min:.0f} Mvar, needed {q:.0f})")
+        elif q > n.q_max + Q_TOL_MVAR:
+            high.append(f"{names} (at most {n.q_max:.0f} Mvar, needed {q:.0f})")
+    if low:
+        said += f". Must give more than the grid needs: {'; '.join(low)}"
+    if high:
+        said += f". Cannot give what the grid needs: {'; '.join(high)}"
+    return f"{said}. Check these limits" if low or high else said
 
 
 def limits_note(net) -> str:

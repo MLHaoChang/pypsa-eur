@@ -38,6 +38,7 @@ from gridspine.schema.dc import (
     save_dc_sensitivities,
     validate_dc_sensitivities,
 )
+from gridspine.ranking.select import RANKED_COLUMNS, select_snapshots
 from gridspine.static.contingency import BaseCaseNotConverged, screen_n1
 from gridspine.static.contingency_set import branch_contingencies
 from gridspine.static.lodf import dc_base, dc_loading_pct, n1_dc_flows, to_sensitivities
@@ -231,6 +232,11 @@ def test_dc_severity_tracks_ac_severity_with_a_measured_rank_correlation(fixture
     rho = dc.rank().corr(ac.rank(), method="pearson")   # Spearman
     worst = int((dc.rank() - ac.rank()).abs().max())
     assert rho > 0.5, (rho, worst)
+    # DC may misplace an hour, so a study picks its hours by the AC severity: the worst AC hour is always among them
+    metrics = pd.DataFrame({c: 0.0 for c in RANKED_COLUMNS}, index=ac.index)
+    metrics["n1_severity_ac"], metrics["n1_severity_dc"] = ac, dc
+    picked = select_snapshots(metrics, k=1).set_index("hour")["reasons"]
+    assert "max_n1_severity" in picked[ac.idxmax()] and ac.idxmax() != dc.idxmax()
     # pinned after measurement — see SEVERITY_LEDGER
     text = " ".join(SEVERITY_LEDGER)
     assert f"rho = {rho:.2f}" in text, (rho, worst)
