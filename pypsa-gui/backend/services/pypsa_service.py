@@ -969,7 +969,31 @@ class PyPSAService:
         from services.adequacy.occurrence import normalise_flag_column
         normalise_flag_column(n)
         normalise_eh_columns(n)
-        n.export_to_netcdf(str(path))
+        # The same network is written as the same bytes (E6-16): what compares the
+        # file's hash (the grid study, a decision study, a comparison) must not
+        # read "out of date" after a save that changed nothing. PyPSA itself walks
+        # its components as a set, in another order after every restart, and puts
+        # the columns of a result in the order of the components only at a load.
+        ds = n.export_to_netcdf()
+        lists = []
+        for name in sorted(n.all_components):
+            c = n.components[name]
+            lists.append(c["list_name"])
+            place = {x: i for i, x in enumerate(n.static(name).index)}
+            for attr in c["defaults"].index[~c["defaults"]["static"].astype(bool)]:
+                dim = f"{c['list_name']}_t_{attr}_i"
+                if dim in ds.dims:
+                    columns = list(ds[dim].values)
+                    order = sorted(range(len(columns)), key=lambda i: (place.get(columns[i], len(place)), columns[i]))
+                    if order != list(range(len(columns))):
+                        ds = ds.isel({dim: order})
+        lists.sort(key=len, reverse=True)
+
+        def component(variable) -> str:
+            return next((x for x in lists if str(variable).startswith(f"{x}_")), "")
+
+        # Within a component the order stays: it is the order of its columns after a load.
+        ds[sorted(ds.variables, key=component)].to_netcdf(path)
 
     @staticmethod
     def import_network_from_netcdf(n, path) -> None:
