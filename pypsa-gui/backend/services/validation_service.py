@@ -2517,6 +2517,9 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "margin as not met.",
         ))
 
+    if facts.get("longer_solve"):
+        issues.append(_warn("reserve_margin_longer_solve", "", "", facts["longer_solve"]))
+
     if facts.get("warning"):
         issues.append(_warn("reserve_margin_ring", "", "", facts["warning"]))
 

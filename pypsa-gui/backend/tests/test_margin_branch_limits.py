@@ -16,6 +16,7 @@ import pytest
 
 from services.adequacy.report import reserve_margin_payload
 from services.solver.adequacy import ReserveMarginError, reserve_margin_facts
+from services.solver.margin_flow import longer_solve_text
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _asset, _cfg, _outage, _per
@@ -307,16 +308,30 @@ def test_a_solve_with_too_many_flows_is_refused_by_name(monkeypatch):
     assert _per(reserve_margin_facts(n, _cfg()))["firm_fixed_mw"] == pytest.approx(59.4)
 
 
-def test_the_log_says_when_the_margin_makes_the_solve_longer(monkeypatch):
+def test_the_check_and_the_log_say_how_much_longer_the_solve_takes(monkeypatch):
     n = _taking_turns()
     n.links["p_nom_extendable"] = True
-    monkeypatch.setattr("services.solver.margin_flow.SLOW_IN_SOLVE", 3)
     n.links["capital_cost"] = 1e3
+    codes = [i.code for i in _check_reserve_margin(n, _cfg())]
+    assert "reserve_margin_longer_solve" not in codes  # below a minute
+    monkeypatch.setattr("services.solver.margin_flow._SECONDS_AT_150_000", 1e12)
+    (issue,) = [
+        i
+        for i in _check_reserve_margin(n, _cfg())
+        if i.code == "reserve_margin_longer_solve"
+    ]
     said = queue.SimpleQueue()
     wrapped = _wrap_with_reserve_margin(n, None, _cfg(), said)
     n.optimize(extra_functionality=wrapped, solver_name="highs")
     lines = [str(said.get()) for _ in range(said.qsize())]
-    assert any("2 different combinations of loads" in line for line in lines)
+    assert "2 different combinations of loads" in issue.message
+    assert any(issue.message in line for line in lines)
+
+
+def test_the_expected_time_follows_the_measurement():
+    assert longer_solve_text([60_000], 200) is None
+    assert "roughly 25 min" in longer_solve_text([450_000], 1500)
+    assert "roughly 8 h" in longer_solve_text([2_000_000], 6600)
 
 
 def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():

@@ -167,6 +167,8 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
         # `_ens_cap_targets`.
         n._reserve_margin_targets = stash
 
+        if facts["longer_solve"]:
+            _emit(facts["longer_solve"])
         for P, per in stash["periods"].items():
             peak = per["peak_mw"]
             required = per["required_mw"]
@@ -175,7 +177,7 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
 
             flow = per["flow"]
             if flow is not None and not flow.simple and required > 0:
-                from services.solver.margin_flow import SLOW_IN_SOLVE, add_to_model
+                from services.solver.margin_flow import add_to_model
                 added = add_to_model(n, flow, 1.0 + margin, f"reserve_margin_{P}",
                                      {f'{m["kind"]}:{m["name"]}': m for m, _d in facts["terms"].get(P, ())})
                 _emit(
@@ -183,10 +185,6 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
                     f"capacity required against a {peak:,.1f} MW peak, delivered to every load "
                     f"through its connections; {firm_fixed:,.1f} MW are there already"
                     + ("." if added else ", and nothing can be built: no constraint added."))
-                if added > SLOW_IN_SOLVE:
-                    _emit(
-                        f"Period {P}: the peak hours have {len(flow.groups):,} different combinations of loads and "
-                        "connections, so this solve takes longer. A lower number of peak hours shortens it.")
                 continue
 
             terms: list = []
@@ -1437,6 +1435,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                             # that can't be covered with the margin, at the largest sizes
         "imports_without_data": [grid imports taken as always available],
         "warning":         what the figure can't show (a ring), or None,
+        "longer_solve":    how much longer the solve takes, from a minute on, or None,
         "too_slow":        [periods whose figure took longer than ``seconds``],
          "imports":         [grid_import Links],
          "carrier_default": [names credited off a carrier class average],
@@ -1640,6 +1639,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         members = [m for m in members if (m["kind"], m["name"]) not in no_data]
     # Per period: [(topology or None, the group's hours)], see the docstring.
     groups_of: dict = {}
+    solve_flows: list[tuple[int, int]] = []   # per period: how many, for how many different hours
     rows_seen = [paths["connected"][b] for b in sorted({m["bus"] for m in members})]
     ways = margin_flow.ordinary_ways(n, set(imports or ()))
     load_mw = _load_by_bus(n, cfg, scope, demand_scaled_in_place=demand_scaled_in_place)
@@ -1901,8 +1901,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 at_most = flow.firm(largest, until)
         except TimeoutError:
             late, flow, max_achievable = True, None, math.inf
-        if flow is not None and flow.open and not flow.simple and at_most["flows"] > margin_flow.MOST_IN_SOLVE:
-            raise ReserveMarginError(margin_flow.too_large_message(at_most["flows"], len(flow.groups)))
+        if flow is not None and flow.open and not flow.simple:
+            if at_most["flows"] > margin_flow.MOST_IN_SOLVE:
+                raise ReserveMarginError(margin_flow.too_large_message(at_most["flows"], len(flow.groups)))
+            solve_flows.append((at_most["flows"], len(flow.groups)))
         if flow is not None:
             firm_fixed = built["firm_mw"]
             for key, row in fixed_rows.items():
@@ -1970,6 +1972,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "limiting": {P: per["limiting"] for P, per in stash["periods"].items() if per["limiting"]},
         "imports_without_data": stash["imports_without_data"],
         "warning": stash["warning"],
+        "longer_solve": margin_flow.longer_solve_text(
+            [flows for flows, _g in solve_flows], sum(g for _f, g in solve_flows)),
         "too_slow": [P for P, per in stash["periods"].items() if per["too_slow"]],
         "unpriceable": unpriceable,
         "refused_basis": refused_basis,

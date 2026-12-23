@@ -15,10 +15,23 @@ VARIABLE = {
 }
 
 
-# The solve holds the flows of all different peak hours at once. Measured with HiGHS on 20 buses: 60,000 flows add
-# about half a minute, 150,000 add 165 s and 0.5 GB, and the time grows almost with the square.
-MOST_IN_SOLVE = 500_000
-SLOW_IN_SOLVE = 50_000
+# The solve holds the flows of all different peak hours at once. Measured with HiGHS on 20 buses: 150,000 flows add
+# 166 s, 450,000 add 1,451 s and 1.4 GB. The time grows with the square, the memory by about 3 KB per flow.
+MOST_IN_SOLVE = 2_000_000
+_SECONDS_AT_150_000 = 166.0
+
+
+def longer_solve_text(flows: list[int], groups: int) -> str | None:
+    """How long the margin makes the solve, with ``flows`` per period. None below a minute."""
+    minutes = sum(_SECONDS_AT_150_000 * (f / 150_000) ** 2 for f in flows) / 60.0
+    if minutes < 1.0:
+        return None
+    long = f"{minutes:.0f} min" if minutes < 90 else f"{minutes / 60:.0f} h"
+    return (
+        f"The reserve margin makes this solve longer, by roughly {long}: its peak hours have {groups:,} different "
+        "combinations of loads and connections. A lower number of peak hours shortens the solve, but then fewer "
+        "hours count towards the margin."
+    )
 
 
 def too_large_message(flows: int, groups: int) -> str:

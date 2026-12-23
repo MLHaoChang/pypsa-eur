@@ -129,13 +129,17 @@ ISSUE_TITLES: dict[str, str] = {
     "min_cfe_share_invalid": "Carbon-free energy target is not a share from 0 to 100 %",
     "load_growth_stale": "Load growth multipliers out of date for the investment periods",
     "reserve_margin_unsupported_strategy": "Reserve margin not supported by this solve strategy",
-    "reserve_margin_unreadable": "Reserve margin cannot read which units are active",
+    "reserve_margin_unreadable": "Reserve margin cannot be worked out for this network",
     "reserve_margin_myopic_report_is_partial": "Reserve margin report covers only part of a myopic run",
     "reserve_margin_unpriceable_assets": "Reserve margin cannot price some assets",
     "reserve_margin_supply_not_counted": "Reserve margin leaves out supply that cannot reach the site",
     "reserve_margin_import_group_extendable": "Reserve margin cannot credit candidates behind the grid import",
     "reserve_margin_import_link_extendable": "Reserve margin cannot credit supply behind an extendable grid import",
     "reserve_margin_unreachable": "Reserve margin cannot be reached",
+    "reserve_margin_left_to_the_solve": "Reserve margin is worked out in the solve, not in this check",
+    "reserve_margin_longer_solve": "Reserve margin makes the solve longer",
+    "reserve_margin_ring": "Reserve margin can be too high in a ring of lines",
+    "reserve_margin_import_without_outage_data": "Reserve margin takes a grid import as always available",
     "reserve_margin_carrier_default_derating": "Reserve margin uses default derating for some assets",
 
     # Tariff sanity (decision study)
