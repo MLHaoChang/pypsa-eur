@@ -3,6 +3,7 @@
 Every case drives `main.app`: the middleware, the app-level dependency and the
 route together. The lookup is broken with the pool's own timeout.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -80,13 +81,19 @@ def _refused(response) -> None:
 def _state(session_local, ctx) -> tuple:
     """What a refused request must leave as it was."""
     with session_local() as db:
-        pointers = sorted((str(s.id), str(s.active_project_id)) for s in db.query(SessionRow))
+        pointers = sorted(
+            (str(s.id), str(s.active_project_id)) for s in db.query(SessionRow)
+        )
         locks = sorted(
             (str(k.project_id), str(k.holder_user_id), str(k.expires_at))
             for k in db.query(ProjectLock)
         )
     return (
-        ctx.network_revision, len(ctx.undo.stack), sorted(ctx.network.buses.index), pointers, locks,
+        ctx.network_revision,
+        len(ctx.undo.stack),
+        sorted(ctx.network.buses.index),
+        pointers,
+        locks,
     )
 
 
@@ -153,10 +160,13 @@ def test_a_request_that_arrives_without_a_binding_is_refused(
     assert "NEW" not in mine.network.buses.index
 
 
-@pytest.mark.parametrize("error", [
-    sa_exc.TimeoutError("pool"),
-    sa_exc.OperationalError("select 1", {}, Exception("gone")),
-])
+@pytest.mark.parametrize(
+    "error",
+    [
+        sa_exc.TimeoutError("pool"),
+        sa_exc.OperationalError("select 1", {}, Exception("gone")),
+    ],
+)
 def test_a_database_error_while_the_project_loads_is_refused(
     client, api_project, monkeypatch, error
 ):
@@ -174,10 +184,13 @@ def test_a_database_error_while_the_project_loads_is_refused(
     assert _names(_read(client)) == {"B1"}
 
 
-@pytest.mark.parametrize("target", [
-    "routers.projects._hydrate_context_from_disk",  # an unreadable file
-    "services.project_registry.project_dir",  # an unreadable directory
-])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "routers.projects._hydrate_context_from_disk",  # an unreadable file
+        "services.project_registry.project_dir",  # an unreadable directory
+    ],
+)
 def test_a_project_that_cannot_be_opened_does_not_lock_its_user_out(
     client, api_project, monkeypatch, target
 ):
@@ -217,6 +230,7 @@ def test_no_draft_either_is_refused(client, monkeypatch):
 
 # ── Signing out ──────────────────────────────────────────────────────────────
 
+
 def test_signing_out_works_and_touches_no_network(client, api_project, monkeypatch):
     _open(client, api_project)
     _break(monkeypatch, "both")
@@ -229,7 +243,9 @@ def test_signing_out_works_and_touches_no_network(client, api_project, monkeypat
     assert client.get("/api/auth/me").status_code == 401
 
 
-def test_signing_out_clears_the_cookie_of_a_session_that_just_ended(client, monkeypatch):
+def test_signing_out_clears_the_cookie_of_a_session_that_just_ended(
+    client, monkeypatch
+):
     _break(monkeypatch, "both", _no_row)
     response = client.post("/api/auth/logout")
     assert response.status_code == 200
@@ -240,25 +256,37 @@ def test_signing_out_is_the_only_exemption():
     exempt = []
     for path, methods in main.app.openapi()["paths"].items():
         for method in methods:
-            scope = {"type": "http", "method": method.upper(), "path": path,
-                     "headers": [], "query_string": b"", "server": ("testserver", 80),
-                     "scheme": "http"}
+            scope = {
+                "type": "http",
+                "method": method.upper(),
+                "path": path,
+                "headers": [],
+                "query_string": b"",
+                "server": ("testserver", 80),
+                "scheme": "http",
+            }
             if deps.is_logout(Request(scope)):
                 exempt.append((method.upper(), path))
     assert exempt == [("POST", "/api/auth/logout")]
 
 
-@pytest.mark.parametrize("method, path", [
-    ("GET", "/api/auth/me"), ("GET", "/api/auth/account"),
-    ("POST", "/api/auth/change-password"), ("GET", "/api/projects/"),
-    ("GET", "/api/simulation/status"),
-])
+@pytest.mark.parametrize(
+    "method, path",
+    [
+        ("GET", "/api/auth/me"),
+        ("GET", "/api/auth/account"),
+        ("POST", "/api/auth/change-password"),
+        ("GET", "/api/projects/"),
+        ("GET", "/api/simulation/status"),
+    ],
+)
 def test_everything_else_is_refused(client, monkeypatch, method, path):
     _break(monkeypatch, "both")
     _refused(client.request(method, path, json={} if method == "POST" else None))
 
 
 # ── The desktop app ──────────────────────────────────────────────────────────
+
 
 def test_the_desktop_app_works_without_a_session(anon_client, _auth_db, monkeypatch):
     import local_mode
@@ -275,6 +303,7 @@ def test_the_desktop_app_works_without_a_session(anon_client, _auth_db, monkeypa
 
 
 # ── Two users ────────────────────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize("first", ["one", "other"])
 def test_two_users_at_once(client, other_org_client, monkeypatch, session_ctx, first):
@@ -295,6 +324,7 @@ def test_two_users_at_once(client, other_org_client, monkeypatch, session_ctx, f
 
 
 # ── A new session's draft ────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def held(monkeypatch):
@@ -318,7 +348,9 @@ def test_a_new_session_starts_with_an_empty_draft(
         assert _names(_read(user)) == ({"NEW"} if write_first else set())
     assert PyPSAService._active is held
     assert list(held.network.buses.index) == ["HELD"]
-    lines = [r.getMessage() for r in caplog.records if "process foreground" in r.getMessage()]
+    lines = [
+        r.getMessage() for r in caplog.records if "process foreground" in r.getMessage()
+    ]
     assert lines and not any("HELD" in line for line in lines)
 
 
@@ -370,7 +402,8 @@ def test_the_app_never_sets_the_mark():
     assert (repo / "gridspine").is_dir()
     found = sorted(
         (path.name, line.strip())
-        for root in (backend, repo / "gridspine") for path in root.rglob("*.py")
+        for root in (backend, repo / "gridspine")
+        for path in root.rglob("*.py")
         if not {"tests", ".venv", "node_modules"} & set(path.relative_to(root).parts)
         for line in path.read_text(encoding="utf-8").splitlines()
         if "adoptable" in line
@@ -379,11 +412,15 @@ def test_the_app_never_sets_the_mark():
         ("project_context.py", "adoptable: bool = False"),
         ("pypsa_service.py", "ctx.adoptable = False"),
         ("pypsa_service.py", "if ctx.adoptable or local_mode.is_local_mode():"),
-        ("pypsa_service.py", "session. The exception is a context marked `adoptable`, which only the"),
+        (
+            "pypsa_service.py",
+            "session. The exception is a context marked `adoptable`, which only the",
+        ),
     ]
 
 
 # ── A viewer ─────────────────────────────────────────────────────────────────
+
 
 def _pool_empty(monkeypatch) -> None:
     """From the dependency's lookup on, no database read is answered."""
