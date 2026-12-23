@@ -195,9 +195,9 @@ def grid_still_feeds(n, link_ids, critical=(), window: tuple[int, int] | None = 
                 ways.setdefault(b, []).append((a, label))
                 continue
             if _link_value(n, name, "p_max_pu", hours, max, 1.0)[0] > 0:
-                for col in (c for c in df.columns if c.startswith("bus") and c[3:].isdigit() and c != "bus0"):
+                for col in (c for c in df.columns if c.startswith("bus") and c[3:].isdigit()):
                     eff = "efficiency" if col == "bus1" else f"efficiency{col[3:]}"
-                    if str(df.at[name, col]) and _link_value(n, name, eff, hours, max, 1.0)[0] > 0:
+                    if _link_value(n, name, eff, hours, max, 1.0)[0] > 0:
                         ways.setdefault(a, []).append((str(df.at[name, col]), label))
             if _link_value(n, name, "p_min_pu", hours, min, 0.0)[0] < 0:
                 ways.setdefault(b, []).append((a, label))

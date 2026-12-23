@@ -326,16 +326,20 @@ def test_a_way_counts_only_in_the_hours_and_the_years_of_the_outage():
     n = _hub_with_a_second_way()
     n.links_t.p_max_pu["way_2"] = [1.0, 0.0, 0.0, 1.0]
     said = "Link way_2, Line inside"
-    feeds = lambda window=None: D.grid_still_feeds(n, ["import_poc"], (), window)  # noqa: E731
+
+    def feeds(window=None):
+        return D.grid_still_feeds(n, ["import_poc"], (), window)
+
     assert (feeds(), feeds((0, 2)), feeds((1, 2)), feeds((2, 2))) == (
         said,
         said,
         None,
         said,
     )
-    kinds = lambda window: [
-        c.kind for c in D.islanding_cases(n, ["import_poc"], (), window)
-    ]  # noqa: E731
+
+    def kinds(window):
+        return [c.kind for c in D.islanding_cases(n, ["import_poc"], (), window)]
+
     assert (kinds((1, 2)), kinds((2, 2))) == (["grid_loss"], ["connection"])
     n.links_t.p_max_pu = n.links_t.p_max_pu.drop(columns="way_2")
     n.lines["s_max_pu"] = 0.0
@@ -400,6 +404,21 @@ def test_the_grid_side_is_the_import_link_s_first_bus_or_its_marked_end():
     assert D.grid_still_feeds(n, ["tie", "way_2"]) is None
     n.add("Line", "over", bus0="grid", bus1="crit", s_nom=10.0, x=0.1)
     assert D.grid_still_feeds(n, ["tie", "way_2"]) == "Line over"
+
+
+def test_an_import_link_known_by_its_carrier_alone_has_its_first_bus_on_the_grid_side():
+    n = _weak_network()
+    n.remove("Link", "crit_flex")
+    n.links["eh_role"], n.buses["eh_poc"] = "", False
+    assert _cases(n, ["import_poc"]) == [("grid_loss", "import_poc", ("import_poc",))]
+    n.add("Line", "over", bus0="grid", bus1="crit", s_nom=10.0, x=0.1)
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Line over"
+
+
+def test_a_line_with_the_name_of_an_import_link_is_still_a_way():
+    n = _weak_network()
+    n.add("Line", "import_poc", bus0="grid", bus1="crit", s_nom=10.0, x=0.1)
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Line import_poc"
 
 
 def test_a_site_without_an_import_link_has_no_grid_to_lose():
