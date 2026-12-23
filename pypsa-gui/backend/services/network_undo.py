@@ -53,10 +53,10 @@ def push_undo_snapshot():
     try:
         with PyPSAService.get_lock():
             n = PyPSAService.get_network()
-            # Into the snapshot's own copy: a series the store takes in here
+            # Into the undo snapshot's own copy: a series the store takes in here
             # would be written back over the coming edit by the next save.
             with _user_ts_lock:
-                store, meta = dict(_user_ts.items()), dict(_user_ts_meta.items())
+                store, meta = _user_ts.copy(), _user_ts_meta.copy()
             _backup_network_ts_to_user_ts(n, store, meta)
             with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
                 tmp = pathlib.Path(f.name)
