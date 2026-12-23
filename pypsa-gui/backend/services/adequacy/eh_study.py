@@ -836,6 +836,13 @@ def _stage_mc_certify(st: _Study) -> None:
             note=f"verdict {verdict}" if verdict else note)
 
 
+def _stage_mc_certify_ranges(st: _Study) -> None:
+    """The certificate, at both ends of every assumed range the plan's units take (``range_certificate``)."""
+    from services.adequacy.range_certificate import certify
+
+    certify(st, _stage_mc_certify, _fixed_plan)
+
+
 def _private_copy(network):
     """A disposable copy of the (possibly solved) study network."""
     from services.adequacy.redundancy import _detach_solver_model
@@ -1491,7 +1498,7 @@ _STAGE_HANDLERS = {
     "ens_solve": _stage_ens_solve,
     "frontier": _stage_frontier,
     "front": _stage_front,
-    "mc_certify": _stage_mc_certify,
+    "mc_certify": _stage_mc_certify_ranges,
     "fmea_top": _stage_fmea_top,
     "redundancy": _stage_redundancy,
     "levers": _stage_levers,

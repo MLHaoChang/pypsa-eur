@@ -672,6 +672,7 @@ def hub_boundary_copy(n, pack: ArchetypePack):
     of their hub-side capacity (decision 6: import is firm only when its
     outages are modelled); the rest are excluded.
     """
+    from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
     from services.adequacy.occurrence import resolve_outage_params
 
     links, rule = select_import_links_with_rule(n, pack.import_overlay)
@@ -772,7 +773,7 @@ def hub_boundary_copy(n, pack: ArchetypePack):
                     f"energy budget of {float(energy_budget):,.0f} MWh/yr — an "
                     "energy-limited import is not firm capacity in the MC")})
             continue
-        if src != "asset":
+        if src not in ("asset", RANGE_SOURCE):
             info["excluded_import_links"].append(
                 {"link": link, "reason": "no outage data on the Link — import "
                  "is a planning limit, not firm capacity (decision 6)"})

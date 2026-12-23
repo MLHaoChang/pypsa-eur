@@ -160,6 +160,7 @@ class Bracket:
     cause: str | None = None
     deciding: tuple[tuple[str, ...], ...] = ()
     proven: bool = True
+    bad_ci: list | None = None  # the bad ends' own range of the first of ``ranges``
 
 
 def bracket(
@@ -234,7 +235,9 @@ def bracket(
             result[key] = [min(x[0] for x in found), max(x[1] for x in found)]
 
     def done(verdict, cause=None, named=()):
-        return Bracket(result, good, verdict, cause, tuple(named), not turn_all)
+        return Bracket(
+            result, good, verdict, cause, tuple(named), not turn_all, bad.get(ranges[0])
+        )
 
     said = [at_bad, at_good, *turns]
     no_end = [(u,) for u, r in units.items() if r.bad is None and not failing_helps[u]]

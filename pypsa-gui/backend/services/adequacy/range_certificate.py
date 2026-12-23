@@ -1,0 +1,220 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+The reference-design study's certificate with units on an assumed range (ASSUMED-RANGE-1): the ``mc_certify`` stage
+once at all bad ends, once at all good ends, and once for each unit's turn (``assumed_ranges.bracket``).
+
+Every case is the whole stage on its own copy of the solved plan, so feeders, common causes and rare outages are
+read at that case's values. Without a unit on a range the stage runs once, exactly as before.
+"""
+
+from __future__ import annotations
+
+import copy
+
+from services.adequacy import assumed_ranges as ranges
+
+#: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
+MAX_TURNED = 12
+
+COMPONENTS = ("generators", "links", "storage_units", "stores")
+
+#: What an undecided case says about its own cause, taken from the case that is not decided.
+_REASONS = (
+    "rare_outages",
+    "rare_outages_held",
+    "feeder_bound",
+    "below_floor",
+    "min_draws",
+    "resolution_floor_h",
+)
+
+
+def ranged_units(n) -> dict[tuple[str, str], tuple[ranges.Range, str]]:
+    """``{(component, name): (range, class key)}`` of the units that take their outage data from a range."""
+    from services.adequacy.occurrence import resolve_outage_params
+
+    out = {}
+    for component in COMPONENTS:
+        df = getattr(n, component, None)
+        if df is None or df.empty or ranges.CLASS_COL not in df.columns:
+            continue
+        params = resolve_outage_params(n, component)
+        for name in params.index[params["source"] == ranges.SOURCE]:
+            found = params.at[name, "range"]
+            if found is not None:
+                key = str(df.at[name, ranges.CLASS_COL]).strip()
+                out[component, str(name)] = (found, key)
+    return out
+
+
+def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
+    """A copy of ``n`` whose units in ``ends`` have that end typed in as their outage rate and repair time."""
+    out = n.copy()
+    for (component, name), end in ends.items():
+        df = getattr(out, component)
+        never = end is None or end.out <= 0.0
+        for col, value in (
+            ("outage_rate_value", 0.0 if never else end.out),
+            ("outage_rate_basis", "FOR"),
+            ("mttr_hours", 1.0 if never else end.hours_to_repair),
+        ):
+            if col not in df.columns:
+                df[col] = None if col == "outage_rate_basis" else float("nan")
+            df.at[name, col] = value
+    return out
+
+
+def _drawn(frozen) -> set[str]:
+    """The names the certificate's simulation reads: units, stores, import Links and feeders."""
+    names: set[str] = set()
+    inputs = [frozen.mc_inputs]
+    areas = tuple(getattr(frozen.zonal_inputs, "areas", None) or ())
+    inputs += [a.grid for a in areas]
+    for side in inputs:
+        if side is not None:
+            names |= {str(u.name).removeprefix("link:") for u in side.units}
+            names |= {str(s.name) for s in side.storage}
+    for p in (*frozen.mc_pockets, *frozen.critical_pockets):
+        names |= {str(f[0] if isinstance(f, tuple) else f) for f in p.feeders}
+    return names
+
+
+def certify(st, once, fixed_plan) -> None:
+    """``once(st)`` when no simulated unit is on a range; else every case, and one section from them all.
+    ``fixed_plan(st)`` gives the hub's boundary and its frozen inputs."""
+    units = ranged_units(st.network)
+    if units:
+        try:
+            _boundary, frozen = fixed_plan(st)
+        except Exception:  # noqa: BLE001 — the stage itself reports it
+            units = {}
+        else:
+            drawn = _drawn(frozen)
+            units = {k: v for k, v in units.items() if k[1] in drawn}
+    if not units:
+        return once(st)
+
+    from services.adequacy.rare_outages import _stores, _stores_alike
+
+    hub = (
+        frozen.zonal_inputs.hub if frozen.zonal_inputs is not None else frozen.mc_inputs
+    )
+    areas = tuple(getattr(frozen.zonal_inputs, "areas", None) or ())
+    halted: list = []
+
+    def run(ends) -> dict:
+        case = copy.copy(st)
+        case.sections = {}
+        case.network, case.fixed_plan = network_at(st.network, ends), None
+        once(case)
+        status, payload, note = case.sections["certification"]
+        if status != "ok":
+            halted.append((case, status, payload, note))
+            raise _NoFigure
+        return {**payload, "_note": note}
+
+    def alike(key):
+        component, name = key
+        df = getattr(st.network, component)
+        size = next(
+            (float(df.at[name, c]) for c in ("p_nom", "e_nom") if c in df.columns), 0.0
+        )
+        buses = tuple(
+            str(df.at[name, c]) for c in ("bus", "bus0", "bus1") if c in df.columns
+        )
+        return component, units[key], size, buses
+
+    turns = iter(range(2 * MAX_TURNED))
+    try:
+        found = ranges.bracket(
+            run,
+            {k: r for k, (r, _key) in units.items()},
+            judge=lambda payload: payload["verdict"] or "none",
+            # Everything this simulation lets fail is supply, a feeder or a store.
+            failing_helps=dict.fromkeys(units, False),
+            alike=alike,
+            turn_all=not _stores_alike(_stores(hub, areas)),
+            time_left=lambda: next(turns, None) is not None,
+        )
+    except _NoFigure:
+        case, *section = halted[-1]
+        st.aborted = case.aborted
+        st.sections["certification"] = tuple(section)
+        return None
+
+    payload, good = found.result, found.good
+    verdict = found.verdict if payload["verdict"] is not None else None
+    note = payload.pop("_note")
+    if verdict == "inconclusive" and found.cause == "draws":
+        case = payload if payload["verdict"] == "inconclusive" else good
+        payload.update({k: case[k] for k in _REASONS if k in case})
+        note = note if case is payload else good["_note"]
+    elif verdict == "inconclusive":
+        for key in _REASONS[:3]:
+            payload.pop(key, None)
+        payload.update(feeder_bound=None, below_floor=False, min_draws=None)
+        note = None
+    years = payload["horizon_years"]
+    payload.update(
+        verdict=verdict,
+        confident=payload["confident"]
+        if verdict == "pass"
+        else (None if verdict is None else False),
+        assumed_ranges={
+            "units": [
+                _unit(name, component, r, key)
+                for (component, name), (r, key) in units.items()
+            ],
+            "good_case": _figures(good, years),
+            "bad_case": _figures(
+                {**payload, "lole_ci": found.bad_ci or payload["lole_ci"]}, years
+            ),
+            "cause": found.cause,
+            "deciding": [[name for _c, name in group] for group in found.deciding],
+            "every_mix": found.proven,
+        },
+    )
+    st.mc_lole_h = payload["mc_lole_h"]
+    st.certified = (verdict == "pass") if verdict is not None else None
+    st.sections["certification"] = ("ok", payload, note)
+    st.mark(
+        "mc_certify",
+        "run",
+        solves_charged=0,
+        note=f"verdict {verdict}" if verdict else note,
+    )
+    return None
+
+
+class _NoFigure(Exception):
+    """A case gave no figures; its own section says why."""
+
+
+def _figures(case: dict, years: float) -> dict:
+    return {
+        "lole_h_per_year": case["lole_h_per_year"],
+        "lole_ci_h_per_year": [x / years for x in case["lole_ci"]],
+    }
+
+
+def _unit(name: str, component: str, found: ranges.Range, key: str) -> dict:
+    cls = ranges.CLASSES.get(key)
+
+    def end(e, source):
+        return e and {
+            "failures_per_year": e.failures_per_year,
+            "repair_hours": e.hours_to_repair,
+            "source": source,
+        }
+
+    own = "Your values"
+    return {
+        "name": name,
+        "component": component,
+        "class": key,
+        "label": cls.label if cls else None,
+        "published": bool(cls and cls.published),
+        "good": end(found.good, cls.good_source if cls else own),
+        "bad": end(found.bad, cls.bad_source if cls else own),
+    }
