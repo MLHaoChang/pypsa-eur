@@ -223,6 +223,8 @@ UX has answered its three questions; see the conditions below.
 
 ## Owner questions: decided provisionally
 
+**Decided by the owner on 23 December** ("All as recommended", rows LOAD-PF-1, LOAD-PF-2 and INPUT-ASSUMED-1 in `.scratch/owner-decisions-2026-12-23.md`): IT 0.98 and all other loads 0.95, marked assumed, each design also tested with a lower power factor; the same defaults in the project's own load flow (E2-14), a typed value wins, a 0 counts as stated only in imported grids; "Pass, on 2 assumed values", counted as a pass, with totals such as "8 passes, 5 on assumed values". What follows is the state before that.
+
 Decided on 22 December under the owner's night rule and relayed by the coordinator. The owner sees them at 02:00Z on 23 December and can change them. Until the coordinator confirms, nothing merges that shows INPUT-ASSUMED-1's words. GK GridSpine keeps the last word on the method.
 
 ### INPUT-ASSUMED-1: "Pass, on 2 assumed values", counted as a pass
