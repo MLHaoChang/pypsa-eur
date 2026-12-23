@@ -347,6 +347,32 @@ def test_a_level_nothing_settles_starts_empty():
     )
 
 
+@pytest.mark.parametrize(
+    "off, mwh, grid_mwh",
+    [("storage_enabled", 600.0, 100.0), ("grid_storage_enabled", 10.0, 600.0)],
+)
+def test_a_run_without_some_stores_has_a_run_up_of_its_own(off, mwh, grid_mwh):
+    """The ELCC rows switch stores off. The run-up of the full system must not serve them, nor theirs the full one."""
+
+    def system():
+        z = _two_areas()
+        # 2 MW to spare on each side: the large battery needs 300 hours to fill, and it is the one that is off.
+        units = (*z.hub.units, _unit("own", 2.0))
+        hub = replace(z.hub, units=units, storage=(_store(10.0, mwh, "own"),))
+        grid = replace(z.areas[0].grid, storage=(_store(10.0, grid_mwh),))
+        z = replace(z, areas=(replace(z.areas[0], grid=grid),))
+        return replace(z, hub=hub)
+
+    def hours(z, **kw):
+        got = mc_zonal.simulate_zonal_blocks(z, draws=300, seed=4, **kw)
+        return got["ALL"][0].tolist(), mc_zonal.run_up_plan(z, **kw).repeats
+
+    alone, full = hours(system(), **{off: False}), hours(system())
+    assert alone[0] != full[0] and alone[1] != full[1]
+    z = system()
+    assert [hours(z), hours(z, **{off: False}), hours(z)] == [full, alone, full]
+
+
 def test_a_grid_battery_nothing_refills_starts_empty():
     """The Link takes all the plant gives, so the battery never charges and is worth nothing."""
     z = _two_areas()
