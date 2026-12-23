@@ -88,6 +88,25 @@ def _no_price() -> C.Result:
     return M.result(up=up, candidates=M.FREE, baseline=base)
 
 
+def _curve(monkeypatch) -> C.Result:
+    """Nine sets: one breaks a rule of the project, some are beaten by others, and one is better for more money."""
+    price = {"g": 6.2e6, "b": 2.4e6}
+    monkeypatch.setattr(M, "PRICE", price)
+    ranges = (
+        ({}, (9.0, 8.1, 10.2)), ({"b": 1}, (5.1, 4.6, 5.7)), ({"b": 2}, (3.9, 3.5, 4.4)),
+        ({"g": 1}, (2.2, 1.9, 2.6)), ({"g": 1, "b": 1}, (1.4, 1.1, 1.8)), ({"g": 1, "b": 2}, (1.3, 1.0, 1.7)),
+        ({"g": 2}, (1.6, 1.3, 2.0)), ({"g": 2, "b": 1}, (0.6, 0.4, 0.9)), ({"g": 2, "b": 2}, (0.5, 0.3, 0.8)),
+    )  # fmt: skip
+    alone = C.LimitCheck("island", C.BROKEN, "one unit cannot start alone")
+    held = C.LimitCheck("island", C.HELD, "")
+    sets = tuple(
+        M.row(C.UnitSet(u), M.index(*r), limits=(alone if u == {"g": 1} else held,))
+        for u, r in ranges
+    )
+    up = M.upgrade(sets, C.PROVEN, 4, without_limits=3, of=9)
+    return M.result(up=up, candidates=(M.candidate("g"), M.candidate("b")), limits=(X.ISLAND,))  # fmt: skip
+
+
 def _not_judged() -> C.Result:
     """A site without upgrades whose goal was not judged, a figure that never was, and one not calculated."""
     help_ = C.Beside("battery", "With the battery’s help", 0.7, 0.2, 1.1)
@@ -166,6 +185,8 @@ def examples(monkeypatch) -> dict:
         "app_updated": _told(M.result(), S.OUT_OF_DATE, because=(f"pin:{I.RULES}",)),
         "unknown": _told(M.result(), S.UNKNOWN),
     }
+    with monkeypatch.context() as m:
+        out["curve"] = _told(_curve(m))
     goal = C.Goal(C.CAPEX)
     sets = (M.row(M.NOTHING, M.index(*X.MISS), goal=goal),)
     up = M.upgrade(sets, C.NO_GOAL, 0, goal, limit=C.SearchLimit(1, "10 s a set"))

@@ -187,11 +187,13 @@ function Checks({ of: c, current }: { of: DesignTables['checks']; current: boole
   )
 }
 
-export function IntegratedDesignTables({ tables, current }: { tables: DesignTables; current: boolean }) {
+/** `children` stand between what the design adds and the grid checks. */
+export function IntegratedDesignTables({ tables, current, children }: { tables: DesignTables; current: boolean; children?: ReactNode }) {
   return (
     <>
       <BeforeAfter of={tables} current={current} />
       <Adds of={tables} current={current} />
+      {children}
       <Checks of={tables.checks} current={current} />
     </>
   )

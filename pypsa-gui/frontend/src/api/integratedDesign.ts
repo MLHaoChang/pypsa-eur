@@ -73,6 +73,51 @@ export interface DesignTables {
     summary: string; reason: string; skipped: Rows<string>; grid_code: string; strategy: string; note: string
   }
 }
+/** One design of the search: its upgrades, their cost, and what of the project's rules it breaks. */
+export interface CurveSet {
+  name: string
+  /** Written on the point: the site without upgrades and the chosen design. */
+  tag: string
+  chosen: boolean
+  amount: number
+  cost: string
+  /** A price is missing: it costs more than `amount`. */
+  partial: boolean
+  breaks: string
+}
+/** Its figure for one goal in its worst period. Without one the numbers are null and `value` says why. */
+export interface CurvePoint {
+  at: number | null
+  low: number | null
+  high: number | null
+  value: string
+  range: string
+  period: string | null
+  state: GoalState
+  word: string
+  /** The line it stands on; null when another design costs no more and is at least as reliable. */
+  line: number | null
+}
+export interface CurveGoal {
+  name: string
+  axis: string
+  unit: string
+  limit: string
+  /** Where the limit is drawn. */
+  at: number
+  lower: boolean
+  /** One for each of `DesignCurve.sets`. */
+  points: CurvePoint[]
+  more: string
+}
+export interface DesignCurve {
+  cost: string
+  currency: string
+  count: string
+  sets: CurveSet[]
+  goals: Rows<CurveGoal>
+  notes: string[]
+}
 export interface DesignAnswer {
   marks: { id: MarkId; text: string }[]
   goal: string
@@ -90,6 +135,8 @@ export interface DesignAnswer {
   added: Rows<AddedColumn>
   assumed: AssumedInputs
   tables: DesignTables
+  /** Null without a goal or with one design only. */
+  curve: DesignCurve | null
 }
 export interface IntegratedDesign {
   state: DesignState

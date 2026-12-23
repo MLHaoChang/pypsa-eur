@@ -371,13 +371,16 @@ class _Told:
     def at(self, row: C.Evaluated | None, g: _Of, period: str) -> C.Index | None:
         return next((i for i in self.found(row, g) if i.period == period), None)
 
-    def row_state(self, g: _Of, i: C.Index | None) -> str:
-        """The state of one goal in one period. A site that is not served reaches none, whatever its figure, and one
+    def row_state(
+        self, g: _Of, i: C.Index | None, row: C.Evaluated | None = None
+    ) -> str:
+        """The state of one goal in one period, for the answer or another set (``row``). A site that is not served reaches none, whatever its figure, and one
         of which that is not known is not said to reach it."""
-        if self.answer.dispatch == C.NOT_SERVED:
+        dispatch = (row or self.answer).dispatch
+        if dispatch == C.NOT_SERVED:
             return C.NOT_REACHED
         state = C.target_state(g.target, i) if i else C.NOT_DECIDED
-        known = self.answer.dispatch == C.SERVED or state != C.REACHED
+        known = dispatch == C.SERVED or state != C.REACHED
         return state if known else C.NOT_DECIDED
 
     def label(self, unit: str) -> str:
@@ -1143,7 +1146,7 @@ def _assumed(t: _Told) -> dict:
 
 def _answer(r: C.Result) -> dict:
     # Here and not above: the tables are made with the names and the notation of this module.
-    from services.integrated_design import tables
+    from services.integrated_design import curve, tables
 
     t = _Told(r)
     validated = r.verdict.state == C.VALIDATED
@@ -1163,6 +1166,7 @@ def _answer(r: C.Result) -> dict:
         "added": _rows(_added(t)),
         "assumed": _assumed(t),
         "tables": tables.tables(t),
+        "curve": curve.curve(t),
     }
 
 
