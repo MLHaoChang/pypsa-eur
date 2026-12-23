@@ -197,7 +197,11 @@ def test_a_case_without_a_comparison_site_does_not_move(reset_backend):
     [
         ({"p_nom_extendable": True, "fom_cost": 9.0}, True),
         ({"overnight_cost": 5e5, "marginal_cost": 2.0}, True),
+        ({"p_nom_extendable": True, "stand_by_cost": 40.0}, True),
+        ({"p_nom_extendable": True, "start_up_cost": 40.0}, True),
+        ({"p_nom_extendable": True, "om_cost_per_run_hour": 40.0}, True),
         ({"overnight_cost": 0.0, "fom_cost": 9.0}, False),
+        ({"overnight_cost": 0.0, "stand_by_cost": 40.0}, False),
         ({"p_nom_extendable": True}, False),
     ],
 )
@@ -223,6 +227,32 @@ def test_a_stored_case_reads_out_of_date_where_a_bought_asset_has_a_running_cost
     )
     assert (before[0] != after[0]) is touched
     assert after[1].get("case_rules") == (rules or None)
+
+
+def test_the_mark_reads_every_cost_pypsa_gives_an_asset():
+    """All cost inputs but the purchase itself; a new one in PyPSA fails here."""
+    import pypsa
+
+    from services.results.baseline import _FRAMES
+    from services.results.finance_case import _RUNNING_COST_COLS
+
+    n = pypsa.Network()
+    costs = {a for c in _FRAMES for a in n.components[c].defaults.index if "cost" in a}
+    assert costs - {"capital_cost", "overnight_cost"} == set(_RUNNING_COST_COLS)
+
+
+@pytest.mark.parametrize(
+    "col", ["stand_by_cost", "marginal_cost", "marginal_cost_quadratic"]
+)
+def test_a_running_cost_given_as_a_time_series_marks_the_case(col):
+    import pypsa
+
+    n = pypsa.Network(snapshots=range(3))
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", p_nom_extendable=True)
+    assert network_rules(n) == {}
+    n.generators_t[col]["g"] = [1.0, 2.0, 3.0]
+    assert network_rules(n) == {"lcoe_upkeep": 1}
 
 
 def test_a_network_that_cannot_be_read_is_version_0():

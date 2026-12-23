@@ -2385,16 +2385,25 @@ def network_rules(n) -> dict[str, int]:
         return {"lcoe_upkeep": 0}
 
 
+#: Every column an asset's yearly and running cost lines are priced from: `fom_cost` and all that
+#: `n.statistics.opex` reads.
+_RUNNING_COST_COLS = ("fom_cost", "marginal_cost", "marginal_cost_quadratic", "marginal_cost_storage", "spill_cost",
+                      "start_up_cost", "shut_down_cost", "stand_by_cost")
+
+
 def _bought_with_running_cost(n) -> list[str]:
-    """The assets the project may buy (growing, or fixed with a price) that have a yearly or hourly cost."""
+    """The assets the project may buy (growing, or fixed with a price) that have a yearly or running cost: a typed
+    column, a time series of it, or one that a fuel curve or a cost per running hour sets for the solve."""
     from services.results.baseline import _FRAMES, charges_no_capex
 
     out = []
     for frame, col in _FRAMES.values():
-        df, hourly = getattr(n, frame), getattr(getattr(n, f"{frame}_t"), "marginal_cost", pd.DataFrame())
+        df, dyn = getattr(n, frame), getattr(n, f"{frame}_t")
+        timed = {name for c in _RUNNING_COST_COLS if c in dyn for name in dyn[c].columns}
         for name, row in df.iterrows():
             if (bool(row[f"{col}_extendable"]) or not charges_no_capex(row)) and (
-                    any(_fin(row.get(c)) for c in ("fom_cost", "marginal_cost")) or name in hourly):
+                    any(_fin(row.get(c)) for c in _RUNNING_COST_COLS) or name in timed
+                    or (frame == "generators" and fuel_curve.owned(row))):
                 out.append(str(name))
     return out
 
