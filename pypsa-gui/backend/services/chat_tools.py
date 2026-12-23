@@ -3090,6 +3090,8 @@ def _ic_headlines(report: dict) -> dict:
 
 
 def _ic_summary(status: dict | None, report: dict | None) -> dict:
+    from services.finance.investment_case_runner import changed_words
+
     st = status or {}
     rep_state = st.get("report") or {}
     out: dict[str, Any] = {
@@ -3106,7 +3108,7 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         return out
     stale = rep_state.get("stale")
     out["report"] = {"present": True, "stale": _NE if stale is None else stale,
-                     "changed": list(rep_state.get("changed") or [])[:8],
+                     "changed": [changed_words(c) for c in list(rep_state.get("changed") or [])[:8]],
                      "reason": _cut(rep_state.get("reason"), 120)}
     p = _section(report, "project").get("payload") or {}
     out.update(case_id=_cut(report.get("case_id")), owner=_cut(p.get("owner")),
@@ -8639,8 +8641,8 @@ def get_asset_health(name: str) -> dict:
     """
     The provenance ledger for `name`, reconciled against the LIVE network.
 
-    The reconciliation is the point — which asset-level rates have no source,
-    which have drifted away from what was measured — but it is only meaningful
+    The reconciliation is the point — which asset-level rates, bases and
+    repair times have no source, which are not what was recorded — but it is only meaningful
     when `name` is the project currently loaded in the foreground. When it is
     not, the ledger is still served and `provenance` is null with a note
     saying why: silently reporting drift computed against a DIFFERENT

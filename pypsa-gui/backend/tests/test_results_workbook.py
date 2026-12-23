@@ -488,6 +488,25 @@ def test_route_exports_a_current_run_with_the_stored_case(client, install_networ
         results_router._state.pop(IC_REPORT_STORE_KEY, None)
 
 
+def test_a_case_stale_by_the_case_rules_says_so_in_words(solved):
+    """E5-01: the rule is the app's own, so no text prints its key."""
+    from services.chat_tools import _ic_summary
+    from services.ic_counterfactual import reason_words
+    from services.reports.chapters import investment_disclosures
+
+    state = {"present": True, "stale": True, "changed": ["case_rules"], "reason": "inputs_changed"}
+    wb = _wb(_build(solved, report=_report(), case_state=state, views=["investment"]))
+    texts = [str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None]
+    assert sum("changed since: how the app works out this case" in t for t in texts) == 2
+    assert not any("case_rules" in t for t in texts)
+    chat = _ic_summary({"report": {"present": True, "stale": True, "changed": ["finance", "case_rules"]}},
+                       {"sections": {}})
+    assert chat["report"]["changed"] == ["finance", "how the app works out this case"]
+    assert "its inputs or the app's calculation changed" in investment_disclosures({"stale": True})[0]
+    assert reason_words({"reasons": ["changed:case_rules"]}) == \
+        "How the app works out this case changed since the case"
+
+
 def test_a_stale_case_is_labelled_and_its_figures_not_shown(solved):
     state = {"present": True, "stale": True, "changed": ["dispatch"], "reason": "inputs_changed"}
     wb = _wb(_build(solved, report=_report(), case_state=state, views=["investment"]))
@@ -602,3 +621,25 @@ def test_chat_tool_keeps_the_stale_kind_for_a_kept_run(install_network, monkeypa
     with pytest.raises(HTTPException) as exc:
         T.export_results_workbook()
     assert exc.value.detail["error_kind"] == "results_workbook_stale"
+
+
+def test_the_overview_names_the_tariff_the_solve_charged(solved, monkeypatch):
+    """Tariff and contract terms belong to no component, so no carrier's Opex holds them: their own row,
+    and nothing of them left in the reconciliation."""
+    from services.results import cost_breakdown
+
+    cb = cost_breakdown.compute_cost_breakdown(solved, SolverConfig())
+    plain = _wb(_build(solved))["Overview"]
+    assert not any("Tariff and contract" in str(r[0].value) for r in plain.iter_rows())
+    for block, eur in ((cb, 22.5e6), (cb["by_period"][0], 7.5e6), (cb["by_period"][1], 15.0e6)):
+        block["by_component"].append({"component": "Commercial", "capex": 0.0, "opex": eur})
+        block["total"] += eur
+    monkeypatch.setattr(cost_breakdown, "compute_cost_breakdown", lambda *a, **k: cb)
+    ws = _wb(_build(solved))["Overview"]
+    terms = _row(ws, "Tariff and contract terms (not in Capex or Opex above)")
+    assert [c.value for c in terms[1:4]] == pytest.approx([7.5, 15.0, 22.5])
+    rec = _row(ws, "Reconciliation: total system cost − (annualised capex + opex + the terms not in them)")
+    total, cap, op = (_row(ws, x) for x in ("Total system cost", "Capex, annualised (incl. fixed O&M)", "Opex"))
+    for j in (1, 2, 3):
+        assert rec[j].value == (f"={total[j].coordinate}-({cap[j].coordinate}+{op[j].coordinate}"
+                                f"+{terms[j].coordinate})")

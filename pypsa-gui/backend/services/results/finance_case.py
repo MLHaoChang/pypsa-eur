@@ -411,6 +411,16 @@ def _difference_price(c, stream_p2: str, year: int) -> float | None:
     return None
 
 
+def _is_sale(c, stream_p2: str, owner: str) -> bool:
+    """The line settles output the owner sells: a PPA's energy with the owner as its seller, or
+    a CfD's difference with the owner as its generator (E5-01). A sleeving fee is a service
+    somebody pays for, not a sale."""
+    t = getattr(c, "type", None)
+    if t == "ppa" and stream_p2 == "ppa_energy":
+        return same_party(c.seller, owner)
+    return t == "cfd" and stream_p2 == "cfd_difference" and same_party(c.generator_owner, owner)
+
+
 def _contract_link(c, owner_gens: set[str]) -> tuple[bool, str | None, list[str]]:
     """(generation-linked, the degrading owner generator or None, the owner
     generators it names). A single-asset pay-as-produced, sleeved or
@@ -602,7 +612,7 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                 key=key, amount=amount, contract_id=a.contract_id, degrades_with=asset,
                 indexation=None if pct is None else float(pct) / 100.0,
                 tenor_years=getattr(c, "tenor_years", None) if c is not None else None,
-                price=price, price_qty_mwh=qty,
+                price=price, price_qty_mwh=qty, sale=_is_sale(c, stream_p2, owner),
                 changes_dispatch=bool(getattr(c, "changes_dispatch", False)), **base))
             continue
         base["money_year"] = base_year
@@ -2950,6 +2960,9 @@ def _canon(o):
         # A line that is not a difference line (IPP ticket 01) keeps its hash.
         if isinstance(o, TemplateLine) and o.price_qty_mwh is None:
             del out["price_qty_mwh"]
+        # A line that is no sale under a contract (E5-01) keeps its hash.
+        if isinstance(o, TemplateLine) and not o.sale:
+            del out["sale"]
         return out
     if hasattr(o, "model_dump"):
         return _canon(o.model_dump(mode="json"))

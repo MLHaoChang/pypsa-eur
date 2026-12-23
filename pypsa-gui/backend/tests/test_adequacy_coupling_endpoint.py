@@ -175,7 +175,14 @@ def _metrics(lole: float, *, floor: float = 1.0 / DRAWS, by_period=None) -> dict
         "eue_ci": (0.0, lole * 20.0),
         "by_period": by_period
         if by_period is not None
-        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0}},
+        else {
+            "ALL": {
+                "lole_hours": lole,
+                "eue_mwh": lole * 10.0,
+                "lole_ci": (max(lole - 0.1, 0.0), lole + 0.1),
+                "eue_ci": (0.0, lole * 20.0),
+            }
+        },
         "n_samples": DRAWS,
         "converged": True,
         "time_basis": "hours_per_horizon",
@@ -844,6 +851,24 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     ]
 
 
+def test_the_payload_names_steps_that_are_not_one_hour(
+    client, install_network, monkeypatch
+):
+    """E4-03: an hourly study says nothing, a 3 h one says how it counts."""
+    for freq, hours in (("h", 1.0), ("3h", 3.0)):
+        n = _network()
+        n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq=freq))
+        n.snapshot_weightings.loc[:, :] = hours
+        _install_stubs(monkeypatch, _Stubs(lole_seq=[0.5]))
+        _setup(client, install_network, n)
+        r = client.post(
+            LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED}
+        )
+        assert r.status_code == 200, r.text
+        clock = _poll(client).get("clock")
+        assert (clock or {}).get("step_hours") == (None if hours == 1.0 else [3.0])
+
+
 def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     client, install_network, monkeypatch
 ):
@@ -1424,3 +1449,72 @@ def test_dc17_the_frontier_record_names_the_ram_state_and_what_it_applied(
     else:
         assert ram["applied"] is None
         assert margins and all(m is None for m in margins)
+
+
+def test_stop_reaches_the_extra_runs_for_rare_outages(
+    client, install_network, monkeypatch
+):
+    """The replay itself never gets the flag; the runs `against_goal` adds do,
+    so Stop does not wait for all of them (Security (15))."""
+    from services.adequacy import coupling_loop_runner as runner
+
+    given = []
+    real = runner.against_goal
+    monkeypatch.setattr(
+        runner,
+        "against_goal",
+        lambda *a, **kw: given.append(kw["stop_event"]) or real(*a, **kw),
+    )
+    stubs = _Stubs(lole_seq=[0.5])
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    _poll(client)
+    assert len(given) == 1 and isinstance(given[0], threading.Event)
+
+
+def _undrawn_connection() -> pypsa.Network:
+    """100 MW behind one connection that is out for 500 h once in a long time: 200 draws of a week hold no such outage,
+    so the simulation alone sees no shortfall, while the outage is worth 0.3 h."""
+    n = _network()
+    n.remove("Generator", "firm")
+    n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
+    n.add(
+        "Generator",
+        "connection",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        outage_rate_value=0.002,
+        outage_rate_basis="FOR",
+        mttr_hours=500.0,
+    )
+    n.loads["p_set"] = 100.0
+    return n
+
+
+def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
+    client, install_network, monkeypatch
+):
+    """The real simulation on every plan: the line of the outage reaches the plan's range, its verdict and the text.
+    A merge that drops any of the three would say "met" again (second pass (18))."""
+    stubs = _Stubs(lole_seq=[0.0])
+    import services.adequacy.mc as mc
+
+    real = mc.mc_adequacy
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr(mc, "mc_adequacy", real)
+    _setup(client, install_network, _undrawn_connection())
+    goal = {"target_lole_h": 0.15, "draws": 200, "seed": SEED, "max_solves": 2}
+    r = client.post(LOOP_URL, json=goal)
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["nearest"], body
+    nearest = body["nearest"]["mc"]
+    assert nearest["lole_hours"] == 0.0  # no draw holds the outage
+    assert nearest["lole_ci"][1] > 0.15
+    assert [r["name"] for r in nearest["rare_outages"]] == ["connection"]
+    assert nearest["goal"]["held_by"] == ["connection"]
+    assert body["status"] == "not_confident" and body["confident"] is False
+    assert "too few outages of “connection”" in body["verdict"]

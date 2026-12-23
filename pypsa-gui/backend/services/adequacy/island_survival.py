@@ -214,9 +214,11 @@ def survival(n, island, *, solve=None) -> dict:
     out.update(
         _facts(facts), solver={"status": str(status), "condition": str(condition)}
     )
+    # a row the storage holds only while it charges is short where the solve failed, never on its own
+    infeasible = str(condition) in rows.INFEASIBLE
     short = [
         {"row": sh["row"], "sentence": rows.shortfall_sentence(sh)}
-        for sh in rows.island_shortfalls(facts)
+        for sh in rows.island_shortfalls(facts, idle=infeasible)
     ]
     if status == "ok" and str(condition) == "optimal" and not short:
         why = rows.not_checked_reason(
@@ -225,7 +227,7 @@ def survival(n, island, *, solve=None) -> dict:
         if why:
             return {**out, "state": NOT_EVALUATED, "reason": why}
         return {**out, "state": SURVIVES, "binding": rows.binding_rows(c)}
-    if short or str(condition) in rows.INFEASIBLE:
+    if short or infeasible:
         return {
             **out,
             "state": FAILS,
