@@ -363,8 +363,8 @@ def test_the_every_hour_cut_leaves_a_transferring_ups_out_as_the_sweep_does():
     row = sweep[(sweep["hour"] == 0) & ~sweep["ok"].astype(bool)]
     cuts = F.propose_cuts(camp, hourly(), None, row, island_hourly=ih, island_unit_hourly=iu)
     rows0 = hourly()[hourly()["hour"] == 0][["unit_id", "p_mw", "status"]].reset_index(drop=True)
-    # half full: it can run empty within the hour (9.5 MWh at 20 MW), not fill up
-    kept = [dataclasses.replace(u, e_out=9.5) if u.name == "BESS1" else u
+    # half full: it can run empty within the hour (9.5 MWh at 20 MW), not fill up; GEN1 takes 10 + 5 s to take over
+    kept = [dataclasses.replace(u, e_out=9.5, site_gensets={"GEN1": (10.0, 5.0)}) if u.name == "BESS1" else u
             for u in F.units_from_campus(camp, rows0, online=F.built(rows0)) if u.model != "ups"]
     assert repr(kept) == repr(F._sweep_units(camp, rows0, validate_island_unit_hourly(iu[iu["hour"] == 0])))
     limits, req = F._limits(camp)

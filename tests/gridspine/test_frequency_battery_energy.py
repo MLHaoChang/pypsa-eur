@@ -69,22 +69,71 @@ def test_an_empty_battery_alone_loses_the_island_and_the_row_says_why():
     assert event([held()], 3.0)[1]["ok"] is True
 
 
-@pytest.mark.parametrize("mwh, ok", [(0.85, None), (1.0, True)])
-def test_a_battery_that_ends_before_the_late_genset_joins_leaves_the_event_open(
-    mwh, ok
-):
+@pytest.mark.parametrize("mwh", [0.85, 1.0])
+def test_a_battery_that_has_to_last_longer_than_is_simulated_leaves_the_event_open(mwh):
     """5 MW from 0.85 MWh last 612 s and from 1 MWh 720 s; the genset joins after 700 s, which is not simulated."""
     late = dataclasses.replace(genset(p0=0.0), name="C", join_s=700.0)
     _, r = event([held(out=mwh), late], 5.0)
-    assert r["ok"] is ok and r["note"].startswith(
+    assert r["ok"] is None and r["note"].startswith(
         "judged for the first 20 s: C joins after 700 s"
     )
     assert F.SHORT_BATTERY in r["note"]
-    if ok is None:
-        assert (
-            r["binding"]
-            == "not checked: a battery is empty or full after 10.2 min, before C joins after 700 s"
-        )
+    assert r["binding"] == (
+        "not checked: the battery must last 700 s (genset C), longer than the 600 s that are simulated"
+    )
+
+
+# ── how long it has to last (RESERVE-TIME-1) ───────────────────────────────
+
+STEP = 0.1  # s, at 5 MW
+
+
+def outage(seconds, **gensets):
+    """The battery alone carries 5 MW for ``seconds``, on a site with ``gensets``."""
+    unit = dataclasses.replace(held(out=5.0 * seconds / 3600.0), site_gensets=gensets)
+    return event([unit], 5.0)[1]
+
+
+@pytest.mark.parametrize(
+    "gensets, must, what",
+    [
+        ({}, 20.0, "the event settles"),
+        ({"G1": (5.0, 5.0)}, 20.0, "the event settles"),
+        ({"G1": (10.0, 20.0), "G2": (30.0, 15.0)}, 45.0, "genset G2"),
+    ],
+)
+def test_a_battery_has_to_last_until_the_slowest_genset_can_have_started(
+    gensets, must, what
+):
+    """No genset counts in the event, as at an open tie; a site without one has the settling time alone."""
+    assert F.battery_must_last(gensets) == (must, what)
+    short, good = outage(must - STEP, **gensets), outage(must + STEP, **gensets)
+    assert short["ok"] is False and "battery B runs empty" in short["binding"]
+    assert good["ok"] is True and good["lasts_min"] == pytest.approx(
+        (must + STEP) / 60.0, abs=0.02 / 60.0
+    )
+    assert f"the battery must last {must:g} s: {what}" in good["note"]
+    assert ("must have started, which is not checked" in good["note"]) is bool(gensets)
+
+
+@pytest.mark.parametrize("times", [(None, 15.0), (30.0, math.nan)])
+def test_a_genset_without_a_time_leaves_what_rests_on_the_battery_open(times):
+    r = outage(300.0, G1=times)
+    assert r["ok"] is None and r["binding"] == (
+        "not checked: how long the battery must last is not known: genset G1 has no start or synchronising time"
+    )
+    assert outage(4000.0, G1=times)["ok"] is True  # more than the hour
+
+
+def test_an_event_that_settles_late_asks_for_that_time():
+    """The battery has to last 40 s where the event took 40 s to settle, though it is steady with it at 20 s."""
+    assert F._must_last([held()], 40.0) == (40.0, "the event settles")
+
+
+def test_where_the_island_holds_without_the_battery_nothing_has_to_start():
+    unit = dataclasses.replace(held(out=0.002), site_gensets={"G1": (30.0, 15.0)})
+    _, r = event([genset(), unit], 3.0)
+    assert r["ok"] is True and r["note"] == F.SHORT_BATTERY
 
 
 def test_a_battery_that_runs_empty_stops_holding_the_island():
@@ -120,7 +169,10 @@ def test_a_battery_that_ends_after_the_first_horizon_is_run_to_its_end():
     1 MW of the genset is left for 4 MW, so the battery gives 3 MW: 0.03 MWh last 36 s, and the 20 s of the first
     horizon show nothing.
     """
-    tr, r = event([genset(p0=9.0), held(out=0.03, p_n=20.0)], 4.0)
+    unit = dataclasses.replace(
+        held(out=0.03, p_n=20.0), site_gensets={"G2": (30.0, 15.0)}
+    )
+    tr, r = event([genset(p0=9.0), unit], 4.0)
     assert tr.batteries["B"] == (pytest.approx(36.0, abs=1.0), "empty")
     assert r["ok"] is False and "battery B runs empty" in r["binding"]
 
@@ -157,7 +209,9 @@ def test_minutes_until_the_first_battery_is_empty():
     """5 MW from 2.5 MWh: half an hour."""
     _, r = event([held(out=2.5)], 5.0)
     assert r["ok"] is True and r["lasts_min"] == pytest.approx(30.0, abs=0.05)
-    assert r["note"] == F.SHORT_BATTERY
+    assert (
+        r["note"] == f"{F.SHORT_BATTERY}; the battery must last 20 s: the event settles"
+    )
     for u in (held(), held(out=5.1)):  # no limit, and 5 MW for 61 minutes
         r = event([u], 5.0)[1]
         assert math.isnan(r["lasts_min"]) and r["note"] == ""
@@ -312,6 +366,14 @@ def _study(tmp_path, soc):
     return pd.read_csv(run / D.FREQ_EVENTS_CSV), json.loads(
         (run / D.FREQ_SUMMARY_JSON).read_text()
     )
+
+
+def test_at_an_open_tie_the_battery_knows_the_gensets_that_do_not_run(tmp_path):
+    """GEN1 stands still at the hour and counts nowhere, but the battery has to last until it could have started."""
+    events, _ = _study(tmp_path, 3.0)
+    at = events[(events["hour"] == HOUR[1]) & events["event"].isin(["E2", "E3", "E5"])]
+    noted = at["note"].dropna()
+    assert noted.str.contains("must have started, which is not checked").any()
 
 
 def test_the_critical_hours_and_every_hour_both_keep_the_schedule_at_the_opening(
