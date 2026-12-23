@@ -75,13 +75,13 @@ Four have an ordinary branch between their supply and a critical bus. None of th
 
 ## Done for the reserve margin
 
-Each peak hour has its own firm capacity: the peak times the largest factor by which that hour's loads, scaled to the peak, can grow together, each branch at its limit. The figure is the average over the peak hours, so a surplus at one load in one hour doesn't serve another load in another hour (`services/solver/deliverable.py`, `margin_flow.py`). The check, the solve and the results use the same equations; a branch to be sized is a variable in the solve.
+MARGIN-HOUR-1 (GK A; the owner confirms it): each peak hour has a factor of its own, the largest one by which its actual loads can grow together, each branch at its limit. The lowest factor, times the peak, is the firm capacity (`services/solver/deliverable.py`, `margin_flow.py`). The check, the solve and the results use the same equations; a branch to be sized is a variable in the solve.
 
 | Template | Fixed fleet before → after (MW) | Highest reachable before → after (MW) |
 |---|---|---|
 | `eh_datacenter` | 81.25 → 80.67 | 149.45 → 148.68 |
-| `eh_datacenter_staged` 2030 | 96.42 (unchanged) | 232.82 → 196.61 |
-| `eh_datacenter_staged` 2035 | 96.42 (unchanged) | 301.02 → 235.25 |
+| `eh_datacenter_staged` 2030 | 96.42 (unchanged) | 232.82 → 196.76 |
+| `eh_datacenter_staged` 2035 | 96.42 (unchanged) | 301.02 → 235.64 |
 | `eh_microgrid` | 18.07 → 18.01 | 44.17 → 44.04 |
 | `eh_microgrid_staged` 2035 | 18.07 (unchanged) | 80.31 → 75.42 |
 
@@ -93,4 +93,5 @@ The other periods and the other five templates are unchanged. The fixed fleet fa
 - **The outage studies**: the simulation, the analytic table and the co-optimisation, after E4-35, E4-38 and E4-40. The plan goes to GK A2.
 - **A supply or a cable to be sized behind a grid import** is still refused by name.
 - **Rings of lines**: issue 09.
+- **What the hour that decides costs**: issue 10.
 - Left out of the figure: reactive power, the outage rates of ordinary branches, and the power that hydrogen or heat demand takes from the plants on the way.

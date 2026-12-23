@@ -112,8 +112,9 @@ def _peak_decides(per: dict, firm: float) -> dict | None:
     needs = float(per.get("required_mw") or 0.0)
     at_peak = [demand[x] for x in demand.index if snapshot_label(x) in set(per.get("peak_snapshots") or [])]
     return {
-        "hour": snapshot_label(demand.idxmax()), "load_mw": peak, "buses": [], "reaches_mw": firm,
-        "needs_mw": needs, "hours_short": sum(bool(firm < needs / peak * mw * (1 - 1e-9)) for mw in at_peak),
+        "hour": snapshot_label(demand.idxmax()), "load_mw": peak, "arrives_mw": firm, "buses": [],
+        "reaches_mw": firm, "needs_mw": needs,
+        "hours_short": sum(bool(firm < needs / peak * mw * (1 - 1e-9)) for mw in at_peak),
         "shut": [], "at_limit": [], "uncounted": [], "next": None,
     }
 

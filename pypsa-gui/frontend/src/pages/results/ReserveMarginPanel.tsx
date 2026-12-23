@@ -181,6 +181,17 @@ export function decidingHourText(row: Pick<ReserveMarginPeriod, 'deciding' | 'n_
   return out.join(' ')
 }
 
+/** How the firm capacity follows from the hour that decides. The rows of the assets are that hour's. */
+export function firmCapacityText(
+  row: Pick<ReserveMarginPeriod, 'deciding' | 'peak_mw' | 'firm_mw'>,
+): string | null {
+  const d = row.deciding
+  if (!d || d.arrives_mw == null || row.peak_mw == null || !(d.load_mw > 0)) return null
+  return `In that hour ${mw(d.arrives_mw)} can arrive, for a load of ${mw(d.load_mw)}: `
+    + `${(d.arrives_mw / d.load_mw).toFixed(3)} times the load. `
+    + `Times the peak of ${mw(row.peak_mw)}, that is the firm capacity of ${mw(row.firm_mw)}.`
+}
+
 export function marginPriceText(row: Pick<ReserveMarginPeriod, 'price_eur_per_mw'>): string | null {
   const price = row.price_eur_per_mw
   if (price == null || !Number.isFinite(price)) return null
@@ -530,9 +541,10 @@ export function ReserveMarginPanel() {
 
             <PeriodTable rows={payload.by_period} />
 
-            {payload.by_period.map(r => [decidingHourText(r), marginPriceText(r)].map((line, k) => line && (
-              <p key={`${r.period}-${k}`} className="text-[10px] text-muted"
-                data-testid={`${k === 0 ? 'rm-deciding' : 'rm-price'}-${r.period}`}>
+            {payload.by_period.map(r => ([
+              ['rm-deciding', decidingHourText(r)], ['rm-firm-from-hour', firmCapacityText(r)], ['rm-price', marginPriceText(r)],
+            ] as const).map(([id, line]) => line && (
+              <p key={`${r.period}-${id}`} className="text-[10px] text-muted" data-testid={`${id}-${r.period}`}>
                 {payload.by_period.length > 1 && <strong>{r.period}: </strong>}{line}
               </p>
             )))}
@@ -541,8 +553,9 @@ export function ReserveMarginPanel() {
               <p className="text-[10px] text-muted" data-testid="rm-weather-note">
                 Assumption: a supply that depends on the weather counts with its average over all peak hours, also in
                 the hour that decides. In that hour its full size has to fit through the connections, which is on the
-                safe side. The number of peak hours (<code>prm_peak_hours</code>) changes this average. The margin
-                doesn't prove that there is supply in a calm, dark hour. The reliability run judges that.
+                safe side. The number of peak hours (<code>prm_peak_hours</code>) changes this average. You can ask the
+                assistant to set it. The margin doesn't prove that there is supply in a calm, dark hour. The
+                reliability run judges that.
               </p>
             )}
 
@@ -595,8 +608,9 @@ export function ReserveMarginPanel() {
               />
               {supplyIsShared(payload.assets) && (
                 <span className="text-[10px] text-muted" data-testid="rm-split-note">
-                  Connections limit or lose part of this supply. How a shared limit is split between supplies
-                  follows their order in the project, so only their total describes the site.
+                  Firm is what arrives in the hour that decides. Connections limit or lose part of this supply. How
+                  a shared limit is split between supplies follows their order in the project, so only their total
+                  describes the site.
                 </span>
               )}
             </div>

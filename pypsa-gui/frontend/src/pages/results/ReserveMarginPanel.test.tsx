@@ -22,7 +22,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi, simulationApi } from '../../api/simulation'
 import type { ReserveMarginPayload } from '../../api/simulation'
-import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, reachText, supplyIsShared, decidingHourText, marginPriceText, scopeSentence } from './ReserveMarginPanel'
+import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, reachText, supplyIsShared, decidingHourText, firmCapacityText, marginPriceText, scopeSentence } from './ReserveMarginPanel'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -292,14 +292,14 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
   it('names the hour that decides, why, the next cause and the price of the last MW', async () => {
     const [row] = PAYLOAD.by_period
     const deciding = {
-      hour: '2030-01-07 18:00', load_mw: 60, buses: ['site'], reaches_mw: 49.5, needs_mw: 66, hours_short: 1,
+      hour: '2030-01-07 18:00', load_mw: 50, arrives_mw: 40, buses: ['site'], reaches_mw: 49.5, needs_mw: 66, hours_short: 1,
       shut: ['cable'], at_limit: [], uncounted: [],
       next: { hour: '2030-01-08 17:00', firm_mw: 89.1, shut: [], at_limit: ['poc'] },
     }
     vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
       ...PAYLOAD,
       by_period: [
-        { ...row, n_peak_hours: 24, period: '2030', deciding, price_eur_per_mw: 71234.4 },
+        { ...row, n_peak_hours: 24, period: '2030', peak_mw: 60, firm_mw: 48, deciding, price_eur_per_mw: 71234.4 },
         { ...row, n_peak_hours: 24, period: '2035' },
       ],
       imports_without_data: ['poc'],
@@ -315,6 +315,9 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
       + '49.5 MW can reach the load at site then, and with the margin it needs 66.0 MW. On the way, cable is shut. '
       + 'There is too little in 1 of the 24 peak hours. The lowest hour with another cause is 2030-01-08 17:00, '
       + 'with a firm capacity of 89.1 MW: poc is at its limit.')
+    expect(text('rm-firm-from-hour-2030')).toBe(
+      '2030: In that hour 40.0 MW can arrive, for a load of 50.0 MW: 0.800 times the load. '
+      + 'Times the peak of 60.0 MW, that is the firm capacity of 48.0 MW.')
     expect(text('rm-price-2030')).toContain('The last MW of this margin costs EUR 71,234 in the plan.')
     expect(screen.queryByTestId('rm-deciding-2035')).toBeNull()
     expect(screen.queryByTestId('rm-price-2035')).toBeNull()
@@ -325,6 +328,7 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(decidingHourText({ n_peak_hours: 24, deciding: { ...dark, uncounted: ['tank'] } }))
       .toContain("Only supply that the margin doesn't count feeds the load at site then: tank.")
     expect(marginPriceText({ price_eur_per_mw: null })).toBeNull()
+    expect(firmCapacityText({ peak_mw: 60, firm_mw: 0, deciding: null })).toBeNull()
   })
 
   it('says that the split of a shared limit follows the order, only where a connection holds supply back', async () => {

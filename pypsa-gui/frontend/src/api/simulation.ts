@@ -1418,6 +1418,9 @@ export interface NetWindowBlock {
 export interface DecidingHour {
   hour: string
   load_mw: number
+  /** What arrives in that hour at most. The rows of the assets add up to it. Over the load, times the peak, it is
+   *  the firm capacity. */
+  arrives_mw: number | null
   /** The loads that hold it down; empty when they are all the loads there are. */
   buses: string[]
   reaches_mw: number | null

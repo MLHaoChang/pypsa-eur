@@ -140,6 +140,7 @@ def test_the_check_and_the_results_name_the_load_that_limits():
     assert row["deciding"] == {
         "hour": "2030-01-01 00:00:00",
         "load_mw": 65.0,
+        "arrives_mw": pytest.approx(65 * 49.5 / 60),
         "buses": ["site"],
         "reaches_mw": pytest.approx(49.5),
         "needs_mw": pytest.approx(66.0),
@@ -173,6 +174,21 @@ def test_the_results_name_the_hour_its_cause_and_the_next_one():
         "at_limit": ["poc"],
     }
     assert not payload.get("judged_by_average")
+
+
+def test_the_rows_add_up_to_what_arrives_in_a_deciding_hour_below_the_peak():
+    """The cable is shut while the load is 50 of 60 MW: 45 MW from the diesel cover 0.9 of it."""
+    n = _site([0.0] + [1.0] * 23)
+    n.loads_t.p_set = pd.DataFrame({"site_load": [50.0] + [60.0] * 23}, index=n.snapshots)
+    n.generators.at["diesel", "p_nom"] = 45 / 0.99
+    cfg = _cfg()
+    cfg.prm_peak_hours = 24
+    payload = reserve_margin_payload(n, reserve_margin_facts(n, cfg)["stash"])
+    (row,) = payload["by_period"]
+    d = row["deciding"]
+    assert (d["load_mw"], d["arrives_mw"]) == (50.0, pytest.approx(45.0))
+    assert sum(a["firm_mw"] for a in payload["assets"]) == pytest.approx(45.0)
+    assert row["firm_mw"] == pytest.approx(0.9 * 60)
 
 
 def test_an_older_result_says_that_it_was_judged_by_the_average():
@@ -407,7 +423,7 @@ def test_the_check_and_the_log_say_how_much_longer_the_solve_takes(monkeypatch):
     n.links["capital_cost"] = 1e3
     codes = [i.code for i in _check_reserve_margin(n, _cfg())]
     assert "reserve_margin_longer_solve" not in codes  # below a minute
-    monkeypatch.setattr("services.solver.margin_flow._SECONDS_AT_150_000", 1e12)
+    monkeypatch.setattr("services.solver.margin_flow._SECONDS_AT_450_000", 1e12)
     (issue,) = [
         i
         for i in _check_reserve_margin(n, _cfg())
@@ -423,8 +439,8 @@ def test_the_check_and_the_log_say_how_much_longer_the_solve_takes(monkeypatch):
 
 def test_the_expected_time_follows_the_measurement():
     assert longer_solve_text([60_000], 200) is None
-    assert "roughly 25 min" in longer_solve_text([450_000], 1500)
-    assert "roughly 8 h" in longer_solve_text([2_000_000], 6600)
+    assert "roughly 1 min" in longer_solve_text([450_000], 1500)
+    assert "roughly 10 min" in longer_solve_text([2_000_000], 6600)
 
 
 def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():

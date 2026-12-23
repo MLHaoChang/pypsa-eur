@@ -193,8 +193,10 @@ class NextHour(BaseModel):
 class DecidingHour(BaseModel):
     """The peak hour that decides the firm capacity (MARGIN-HOUR-1): the one that is covered least."""
     hour: str
-    # The load in that hour.
+    # The load in that hour, and what arrives then at most when all loads grow alike. The rows of the assets add up to
+    # it. Divided by the load, times the peak, it is the period's firm capacity.
     load_mw: float
+    arrives_mw: float | None
     # The loads that hold it down, by bus; empty when they are all the loads there are.
     buses: list[str] = Field(default_factory=list)
     # What can reach them then, with outages and losses, and what they need with the margin.

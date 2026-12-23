@@ -15,15 +15,15 @@ VARIABLE = {
 }
 
 
-# The solve holds the flows of all different peak hours at once. Measured with HiGHS on 20 buses: 150,000 flows add
-# 166 s, 450,000 add 1,451 s and 1.4 GB. The time grows with the square, the memory by about 3 KB per flow.
+# The solve holds the flows of all different peak hours at once. Measured with HiGHS on 20 buses, whole solves:
+# 60,000 flows 8 s, 150,000 17 s, 450,000 72 s and 1.4 GB, 2,000,000 578 s and 5.8 GB. The limit is set by the memory.
 MOST_IN_SOLVE = 2_000_000
-_SECONDS_AT_150_000 = 166.0
+_SECONDS_AT_450_000 = 72.0
 
 
 def longer_solve_text(flows: list[int], groups: int) -> str | None:
     """How long the margin makes the solve, with ``flows`` per period. None below a minute."""
-    minutes = sum(_SECONDS_AT_150_000 * (f / 150_000) ** 2 for f in flows) / 60.0
+    minutes = sum(_SECONDS_AT_450_000 * (f / 450_000) ** 1.4 for f in flows) / 60.0
     if minutes < 1.0:
         return None
     long = f"{minutes:.0f} min" if minutes < 90 else f"{minutes / 60:.0f} h"
@@ -197,6 +197,7 @@ def deciding_hour(flow: PeriodFlow, got: dict, factor: float) -> dict:
     out = {
         "at": int(flow.hours[at][0]),
         "load_mw": float(flow.totals[at][0]),
+        "arrives_mw": one["factor"] * float(flow.totals[at][0]),
         "buses": sorted({b for h in held for b in flow.load_buses.get(h, (h,))}),
         "reaches_mw": one["factor"] * load,
         "needs_mw": factor * load,
