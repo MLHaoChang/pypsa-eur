@@ -438,6 +438,7 @@ def get_results_summary(
         is_multi_period=is_multi,
         periods=periods,
         has_solve=has_solve,
+        solve_outdated=has_solve and _solve_outdated(src, temp_n),
         capacity=capacity,
         dispatch=dispatch,
         loading=loading,
@@ -608,6 +609,17 @@ def _project_solver_config(directory: pathlib.Path):
         return _solver_config_from_dict(raw)
     except (TypeError, ValueError) as exc:
         raise HTTPException(422, f"The project's saved solver settings cannot be used: {exc}")
+
+
+def _solve_outdated(directory: pathlib.Path, n) -> bool:
+    """Whether the saved project's solve is from before a solve rule that reaches it (`solve_rules`)."""
+    from services.solver import solve_rules
+
+    try:
+        cfg = _project_solver_config(directory)
+    except HTTPException:
+        cfg = None  # unreadable settings: the rules read their defaults
+    return bool(solve_rules.outdated(n, cfg))
 
 
 def _price_limit(directory: pathlib.Path, n):

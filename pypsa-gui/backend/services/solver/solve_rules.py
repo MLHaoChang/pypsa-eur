@@ -43,14 +43,26 @@ def record(n, cfg) -> None:
     n.meta[META_KEY] = touching(n, cfg)
 
 
-def outdated(n, cfg) -> tuple[str, ...]:
-    """The rules this network's stored plan was not made under."""
+def recorded(n) -> dict[str, int]:
+    """The rules the network's stored plan was made under; empty for one that no rule reached, and for a plan from
+    before the rules."""
     meta = getattr(n, "meta", None)
     held = meta.get(META_KEY) if isinstance(meta, dict) else None
+    return held if isinstance(held, dict) else {}
+
+
+def missing(held, n, cfg) -> tuple[str, ...]:
+    """The rules that reach this network today and that ``held`` (`touching`, kept by a study that solved copies
+    of it) lacks."""
     held = held if isinstance(held, dict) else {}
     return tuple(
         name for name, version in touching(n, cfg).items() if held.get(name) != version
     )
+
+
+def outdated(n, cfg) -> tuple[str, ...]:
+    """The rules this network's stored plan was not made under."""
+    return missing(recorded(n), n, cfg)
 
 
 def outdated_in(ctx) -> tuple[str, ...]:
