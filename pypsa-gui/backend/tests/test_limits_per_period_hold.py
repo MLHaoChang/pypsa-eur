@@ -184,6 +184,9 @@ def test_a_size_below_its_lower_limit_is_named_and_rounding_is_not():
         return outside_limits(n)
 
     assert stored(10.0005) == [] and stored(4.9995) == []
+    assert stored(10.05) == [
+        "Generator “a”: 10.05 MW built in 2030, but the limit is 5 to 10 MW"
+    ]
     assert stored(4.9) == [
         "Generator “a”: 4.9 MW built in 2030, but the limit is 5 to 10 MW"
     ]
