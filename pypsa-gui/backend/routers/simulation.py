@@ -2231,9 +2231,11 @@ async def log_stream(
         return time.monotonic() - dead_since > 2.0
 
     def done() -> str | None:
+        from services.solve_queue import solve_queue
+
         s = run_state()
-        if s is None:
-            return None  # the other run's outcome is not this one's
+        if s is None or solve_queue.solve_awaits_context(ctx.registry_key, q):
+            return None  # another run follows; the browser reconnects to it
         payload = json.dumps({
             "status": s["status"],
             "objective": s["objective"],

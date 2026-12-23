@@ -354,6 +354,39 @@ def test_an_outcome_written_just_after_the_worker_ended_is_the_one_sent(
     assert json.loads(reading.frames()[-1][1])["status"] == "completed"
 
 
+@pytest.mark.parametrize(
+    "job, names",
+    [
+        ({"status": "running"}, []),
+        ({"status": "queued"}, ["done"]),
+        ({"status": "running", "capture": object()}, ["done"]),
+        ({"status": "running", "kind": "gridspine"}, ["done"]),
+        ({"status": "running", "project_key": "another"}, ["done"]),
+        ({"status": "running", "own_log": True}, ["done"]),
+    ],
+)
+def test_an_outcome_is_sent_unless_the_next_solve_has_begun(
+    as_user, shared, job, names
+):
+    solve_queue.reset_for_tests()
+    http = as_user(shared["editor"])
+    _open(http, shared["P1"], "load")
+    run = Run("open project", _context(shared["P1"]), shared["P1"])
+    run.queue.put("one")
+    run.status("completed")
+    following = Run("queue job", run.ctx, shared["P1"]).job
+    if job.pop("own_log", False):
+        following.log_queue = run.queue
+    for field, value in job.items():
+        setattr(following, field, value)
+    try:
+        frames = run.read(http).frames()
+    finally:
+        solve_queue.reset_for_tests()
+    assert _lines(frames) == ["one"]
+    assert _names(frames) == names
+
+
 def test_the_project_of_a_stream_is_the_one_it_was_opened_for(as_user, shared):
     http = as_user(shared["editor"])
     _open(http, shared["P1"], "load")
