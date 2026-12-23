@@ -217,7 +217,7 @@ def _meta_store_for(store: dict) -> dict | None:
     The pairing rule of `_serialize_user_ts` / `_restore_user_ts` is "store
     and meta store describe the same project" — the same rule the docstrings
     there state for `n`/`store` pairs. Rather than threading a second
-    parameter through every call site (save, hydrate, undo), the owner is
+    parameter through every call site (save, hydrate), the owner is
     found BY IDENTITY: the one resident context whose `user_ts` IS this dict
     instance. Candidates mirror `services/shutdown.resident_contexts` — the
     registry, the process-foreground bootstrap slot, and the request-scoped
@@ -712,12 +712,15 @@ def _backup_network_ts_to_user_ts(
                             meta_store[key] = dict(NETWORK_NATIVE_META)
 
 
-def _live_columns(n) -> dict:
-    """The network's own column for each series in the active context's store
-    (copies), to compare after an edit with ``_forget_rewritten``."""
-    out = {}
+def _stored_series_of(n) -> dict:
+    """The network's own column (a copy) for each series in the active context's
+    store, to compare after an edit with ``_refresh_rewritten``. Empty when ``n``
+    is not the active network: the store describes that one only."""
+    if n is None or n is not PyPSAService.get_network():
+        return {}
     with _user_ts_lock:
         keys = list(_user_ts)
+    out = {}
     for comp, attr, col in keys:
         frame = getattr(n, f"{comp}_t", {}).get(attr)
         if frame is not None and col in frame.columns:
@@ -725,20 +728,23 @@ def _live_columns(n) -> dict:
     return out
 
 
-def _forget_rewritten(n, before: dict) -> None:
-    """Drop the store's copy of each series that an edit of the network rewrote
-    or removed since ``before`` (``_live_columns``), with its provenance.
+def _refresh_rewritten(n, before: dict) -> None:
+    """Bring the store in line with each series that an edit rewrote on the
+    network or removed from it since ``before`` (``_stored_series_of``).
 
-    Every save copies the input series into the store and re-applies the store. An
-    edit that writes the network alone would be put back by the next one. That
-    save takes the network's new column in again."""
-    now = _live_columns(n)
+    Every save re-applies the store, so an edit that writes the network alone
+    would be put back by the next one. A rewritten series is the network's own
+    now: what was recorded about the old one no longer describes it."""
+    now = _stored_series_of(n) if before else {}
     with _user_ts_lock:
         for key, old in before.items():
             new = now.get(key)
-            if new is None or not new.equals(old):
+            if new is None:
                 _user_ts.pop(key, None)
                 _user_ts_meta.pop(key, None)
+            elif not new.equals(old):
+                _user_ts[key] = new
+                _user_ts_meta[key] = dict(NETWORK_NATIVE_META)
 
 
 def _rebase_flat_user_ts(new_idx: pd.DatetimeIndex) -> int:

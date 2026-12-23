@@ -1252,6 +1252,9 @@ def get_timeseries(
             s.rename(k[2]) for k, s in _user_ts.items() if k[:2] == prefix
         ]
         if user_series_list:
+            if net_df is not None:
+                stored = {s.name for s in user_series_list}
+                user_series_list += [net_df[c] for c in net_df.columns if c not in stored]
             df = pd.concat(user_series_list, axis=1)
         elif net_df is not None and not net_df.empty:
             df = net_df
@@ -1320,6 +1323,9 @@ def set_timeseries(component: str, attribute: str, body: dict):
         _reject_nonfinite_timeseries(df, component, attribute)
         _reject_out_of_range_timeseries(df, component, attribute, stored=ts_store.get(attribute))
         prior = growth_placeholders.before(n, component, attribute, df.columns)
+        # The body may name some of the columns only: the others go to the
+        # store first, from which the next save or solve writes them back.
+        _backup_network_ts_to_user_ts(n)
         ts_store[attribute] = df
         # Persist edits in _user_ts so they survive project reload.
         # Hold _user_ts_lock for the mutation — autosave's
@@ -1550,6 +1556,10 @@ async def upload_timeseries(
 
     with PyPSAService.get_lock():
         prior = growth_placeholders.before(n, component, attribute, matched)
+        if period is not None:
+            # One period's rows are merged into the stored series, so the
+            # network's own series must be in the store with its other periods.
+            _backup_network_ts_to_user_ts(n)
         with _user_ts_lock:
             for col in matched:
                 new_s = df[col]
@@ -1641,6 +1651,9 @@ def delete_timeseries(
         raise HTTPException(400, f"Unsupported component '{component}'")
     n = PyPSAService.get_network()
 
+    with PyPSAService.get_lock():
+        # A series the network came with is deletable too, stored or not.
+        _backup_network_ts_to_user_ts(n)
     with _user_ts_lock:
         keys_to_drop = [
             (c, a, col) for (c, a, col) in _user_ts
