@@ -107,6 +107,26 @@ def flatten(value, path: str = "", left_out: dict | None = None) -> dict[str, st
     return {path: json.dumps(_UUID.sub("<uuid>", str(value)))}
 
 
+def without_figure(answers: dict) -> list[str]:
+    """The names of the ``answers`` (``{"http", "body"}`` each) that hold no figure: a refusal, an empty answer, or
+    words only. Two of those are "the same", but they compare no calculation. What a side could not produce is
+    named by ``compare`` already."""
+    return [
+        k
+        for k, a in answers.items()
+        if not isinstance(a, NotCompared)
+        and not (a["http"] == 200 and _has_figure(a["body"]))
+    ]
+
+
+def _has_figure(value) -> bool:
+    if isinstance(value, dict):
+        return any(map(_has_figure, value.values()))
+    if isinstance(value, list | tuple):
+        return any(map(_has_figure, value))
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 def file_values(name: str, data: bytes, left_out: dict | None = None) -> dict[str, str]:
     """A written file as values: a CSV cell by cell, a JSON file flattened, any other file its SHA-256."""
     try:

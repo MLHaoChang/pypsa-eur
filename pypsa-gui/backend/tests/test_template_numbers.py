@@ -277,6 +277,24 @@ def test_against_is_the_same_only_when_both_sides_ran_and_agree(
     assert asked == [("after", ["all"], 3), ("after", ["eh_x"], 3)]
 
 
+def test_a_route_that_gives_no_figure_is_listed_as_not_covered(tmp_path):
+    answers = {
+        "empty": {"http": 204, "body": "0 bytes of "},
+        "refused": {"http": 422, "body": {"limit": 3}},
+        "words": {"http": 200, "body": {"status": "not_established", "ok": True}},
+        "nested": {"http": 200, "body": {"rows": [{"name": "a", "mw": 0.0}]}},
+        "crash": TN.NotCompared("boom"),
+    }
+    bare = TN.without_figure(answers)
+    assert bare == ["empty", "refused", "words"]
+    for side in ("before", "after"):
+        TN.write(
+            tmp_path / side, "eh_x", {"results": {"a": "1.0"}}, {}, not_covered=bare
+        )
+    text, same = TN.compare(tmp_path / "before", tmp_path / "after")
+    assert same and "Not covered:\n  empty: eh_x\n" in text
+
+
 def test_every_shipped_template_is_covered():
     assert TN.templates() == sorted(T.BUILDERS)
 
@@ -302,9 +320,13 @@ MC = {"draws": 2000, "seed": 1}
 #: 0.1 % on the time between failures left every figure of one seed as it was. The last one is ``MC``'s, for the
 #: result routes.
 SEEDS = range(10, 0, -1)
+#: The load a data centre is created with, as a user's own does: without it the project has no backup setting, and
+#: the screens in ``POSTS`` refuse it. The other templates take no such body.
+DC_LOAD = {"backup": {"mode": "hybrid"}}
 #: The data-centre screens that G4 and G5 make generic, run on every template: a refusal is a result too.
 POSTS = {
     "dc-backup/assess [bess]": ("dc-backup/assess", {"mode": "bess"}),
+    "dc-backup/assess [hybrid]": ("dc-backup/assess", {"mode": "hybrid"}),
     "dc-backup/assess [genset]": ("dc-backup/assess", {"mode": "genset"}),
     "dc-architecture/compare": ("dc-architecture/compare", {}),
 }
@@ -396,6 +418,7 @@ def test_collect(
     import uuid
 
     from db.models import Project
+    from models.energy_hub import EH_PIPELINE_STAGES, MAX_EH_BUDGET_SOLVES
     from routers import projects as P
     from services import campus_electrical_service as ce
     from services import project_registry
@@ -403,9 +426,14 @@ def test_collect(
     stages: dict[str, dict] = {}
     seconds: dict[str, float] = {}
     left_out: dict[str, str] = {}
+    not_covered = ["the Guided study"]
 
     def values(x) -> dict:
         return TN.flatten(x, "", left_out)
+
+    def answers(x) -> dict:
+        not_covered.extend(f"no figure from {k}" for k in TN.without_figure(x))
+        return values(x)
 
     def stage(name, fn):
         t = time.time()
@@ -424,9 +452,14 @@ def test_collect(
     network.export_to_netcdf(str(src / "network.nc"))
     T.write_sidecars(src, tid)
     name = f"numbers_{tid}"
-    with monkeypatch.context() as only_here:  # the routes below read the shipped folder
-        only_here.setattr(P, "_PROJECT_TEMPLATES_DIR", tmp_path)
-        r = client.post(f"/api/projects/from_template/{tid}", params={"name": name})
+    create = f"/api/projects/from_template/{tid}"
+    if tid.startswith("eh_datacenter"):  # built by the route itself, from its body
+        r = client.post(create, params={"name": name}, json={"dc_load": DC_LOAD})
+    else:
+        # Only here: the routes below read the shipped folder.
+        with monkeypatch.context() as only_here:
+            only_here.setattr(P, "_PROJECT_TEMPLATES_DIR", tmp_path)
+            r = client.post(create, params={"name": name})
     assert r.status_code == 200, r.text
 
     def save():
@@ -473,7 +506,7 @@ def test_collect(
                 f"{p}?period={y}": _ask(client, "GET", p, params={"period": int(y)})
                 for y in network.investment_periods
             }
-        return values(out)
+        return answers(out)
 
     def posted(url, body):
         try:
@@ -508,19 +541,38 @@ def test_collect(
             k: _ask(client, "POST", f"{url}/{p}", json=b) for k, (p, b) in POSTS.items()
         }
         run = row(lambda p: project_registry.project_dir(p) / ce.SUBDIR / "run")
+        for asked in (out["get"], out["post"]):
+            answers(asked)  # for the list of what gave no figure; the values follow
         return values(out) | (_run_files(run, left_out) if run.is_dir() else {})
 
     stage("solve", solve)
     stage(
         "reliability",
-        lambda: values(
+        lambda: answers(
             {f"seed {s}": posted("/api/results/mc", MC | {"seed": s}) for s in SEEDS}
         ),
+    )
+    stage(
+        "contingencies",
+        lambda: answers({"fmea_sweep": posted("/api/results/fmea_sweep", {})}),
+    )
+    marker = json.loads((src / "eh_template.json").read_text())
+    study = {
+        "archetype": marker["recommended_archetype"],
+        "stages": list(EH_PIPELINE_STAGES),  # by default it leaves half of them out
+        "budget_solves": MAX_EH_BUDGET_SOLVES,
+        "pack_overrides": marker["pack_overrides"],
+        "dtc_attribution": marker["dtc_attribution"],
+        "mc": MC,
+    }
+    stage(
+        "hub study",
+        lambda: answers({"eh_study": posted("/api/results/eh_study", study)}),
     )
     stage("campus", campus)
     stage(
         "finance",
-        lambda: values(
+        lambda: answers(
             {
                 "run": posted("/api/results/investment_case", {}),
                 "report": _ask(client, "GET", "/api/results/investment_case/report"),
@@ -534,6 +586,7 @@ def test_collect(
     ) in SEARCHES.items():  # last: a search may leave its answer in the settings
         if tid == where:
             stage(
-                search, lambda s=search, b=body: values(posted(f"/api/results/{s}", b))
+                search,
+                lambda s=search, b=body: answers({s: posted(f"/api/results/{s}", b)}),
             )
-    TN.write(pathlib.Path(OUT), tid, stages, seconds, left_out, ["the Guided study"])
+    TN.write(pathlib.Path(OUT), tid, stages, seconds, left_out, not_covered)
