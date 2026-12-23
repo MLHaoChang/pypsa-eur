@@ -206,3 +206,11 @@ def test_a_genset_sets_the_strictest_row_and_blocks_nothing(tmp_path):
     after = _two(tmp_path, n)[1]
     assert after["limit"] < before["limit"] and after["verdict"] == "pass"
     assert "has generation: Generator genset" in after["note"]
+
+
+def test_storage_and_generation_carry_the_same_source_columns():
+    from services.adequacy.eh_columns import eh_columns_for
+
+    want = {"harmonic_source", "harmonic_spectrum", "rated_mva"}
+    for component in ("StorageUnit", "Generator"):
+        assert want <= set(eh_columns_for(component)), component
