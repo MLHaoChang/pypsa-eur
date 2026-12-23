@@ -461,7 +461,8 @@ def test_the_sizing_loop_deflates_a_dispatch_contract_like_the_project_solve():
 
 
 def test_the_island_cost_study_charges_the_real_rate(project, monkeypatch):
-    """The I2c hand case with the battery headroom priced overnight: seamless needs 10 MW of it."""
+    """The I2c hand case with the battery headroom priced overnight: seamless needs 10 MW of it,
+    and 1 % of that for the site's losses."""
     from services import project_registry
 
     d = project_registry.project_dir(project)
@@ -484,7 +485,7 @@ def test_the_island_cost_study_charges_the_real_rate(project, monkeypatch):
         )
         out = _island.ce.run_island_study(project)
         assert out["cost_of_seamless"] == pytest.approx(
-            10 * 1000 * crf(rate, 25) * share, rel=1e-6
+            10.1 * 1000 * crf(rate, 25) * share, rel=1e-6
         )
 
 
