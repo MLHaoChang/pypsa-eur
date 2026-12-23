@@ -2262,7 +2262,7 @@ def get_eh_study():
     st = _state.get("eh_study")
     if not st:
         return Response(status_code=204)
-    from services.study_state import edited_since
+    from services.study_state import corrected_since_field, edited_since
     out = run_evidence.wire_record(st)
     # C#14 (and LC-30): the panel reads this report first, so a report saved
     # before a basis change is marked here as `/eh_reference_design` marks it.
@@ -2272,6 +2272,7 @@ def get_eh_study():
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)
+    out.update(corrected_since_field(st))
     return out
 
 
@@ -3060,7 +3061,9 @@ def get_investment_case():
     any input changed since the run — the finance inputs, the value flows, the
     commercial config, the solve (dispatch digest), a pack, the owner assets'
     investment columns or the campus study (IC G3) — with `changed` naming
-    them; a report whose current key cannot be read is stale too.
+    them; a report whose current key cannot be read is stale too. With a
+    current report, `short_lived_cells` names each battery whose cells the
+    sizing expected to last longer than the finance step does.
     204 when neither a run nor a report exists.
     """
     from services.finance.investment_case_runner import public_record, staleness
@@ -3074,7 +3077,29 @@ def get_investment_case():
     current, why = _ic_current_assumptions() if stored else (None, None)
     body = record or {"status": "idle", "study": "investment_case"}
     body["report"] = _ic_report_after_stale_run(staleness(stored, current, reason=why))
+    if stored and body["report"].get("stale") is False:
+        body["short_lived_cells"] = _ic_short_lived_cells()
     return body
+
+
+def _ic_short_lived_cells() -> list[dict]:
+    """The batteries the sizing gave a longer cell life than the finance step (`finance_case.short_lived_cells`), of
+    the run a current case values; empty when they cannot be read now."""
+    from services.results.finance_case import short_lived_cells
+
+    run = _ic_run()
+    if run is None:
+        return []
+    lock = PyPSAService.get_lock()
+    if not lock.acquire(timeout=_IC_LOCK_WAIT_S):
+        return []
+    try:
+        return short_lived_cells(run.network, _ic_cfg(run))
+    except Exception as exc:  # noqa: BLE001 — a note must not fail the status read
+        logger.warning("investment_case: the cell lives could not be read: %s", exc)
+        return []
+    finally:
+        lock.release()
 
 
 def _ic_report_after_stale_run(report: dict) -> dict:
@@ -3760,11 +3785,13 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
 
     if not stored:
         return staleness(None, inputs_raw=None, ic_current=(None, None))
+    finance = getattr(_state["solver_config"], "finance", None)
+    tax_pack = finance.get("tax_pack_id") if isinstance(finance, dict) else None
     if not _state.get("investment_case_report"):
-        return staleness(stored, inputs_raw=_bc_raw(),
+        return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                          ic_current=(None, "investment_case_missing"))
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
-    return staleness(stored, inputs_raw=_bc_raw(),
+    return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                      ic_current=(current[0] if current else None, why))
 
 
@@ -3883,13 +3910,17 @@ def _workbook_project(run):
 
 
 def _workbook_verdict(store: dict, record) -> str | None:
-    """The finished study's verdict line for About, or None when its review is missing or stale. Called
+    """The finished study's verdict line for About, or None when its review is missing or stale, or
+    an app update corrected its calculation since. Called
     only when `study_solve.fallback()` returned the study's solve: a done, unedited study with no live
     dispatch, whose report sits in the context's store (`held["state"]` has only the ENS solve's side
     results, the report is written to the store later). The same review the Guided Results card reads."""
     from services.adequacy.eh_review import review_latest
     from services.adequacy.verdict_line import verdict_line
+    from services.study_state import corrected_since
 
+    if corrected_since(record):
+        return None
     try:
         review = review_latest(store, record if isinstance(record, dict) else None)
     except Exception:  # noqa: BLE001 - the workbook never fails for want of a verdict
@@ -4397,11 +4428,21 @@ def get_eh_redundancy():
 
 @results_router.get("/eh_levers")
 def get_eh_levers():
-    """Last import/storage lever comparison table (Phase 3c). 204 if none."""
+    """
+    Last import/storage lever comparison table (Phase 3c). 204 if none.
+
+    A later solve clears the stored table; the study record's report keeps its
+    copy, which is served with ``stale: true`` (as `/eh_reference_design` does).
+    """
+    from services.adequacy.eh_report import record_report
+
     table = _state.get("eh_lever_comparison")
-    if not table:
-        return Response(status_code=204)
-    return table
+    if table:
+        return table
+    kept = record_report(_state.get("eh_study"))
+    for key in ("sections", "levers", "payload"):      # a stored record: any step may be damaged
+        kept = kept.get(key) if isinstance(kept, dict) else None
+    return {**kept, "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
 
 
 

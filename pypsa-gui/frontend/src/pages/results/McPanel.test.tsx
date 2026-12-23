@@ -505,6 +505,14 @@ describe('McPanel ELCC table', () => {
     }
   })
 
+  it('says under the credits that their baseline ranges leave rare outages out', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, rare_outages: [{ name: 'grid_import' }] } } })
+    await openPanel()
+    expect((await screen.findByTestId('elcc-rare-outages')).textContent)
+      .toBe('Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.')
+  })
+
   it('states that credits do not add up', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
     await openPanel()
@@ -890,6 +898,15 @@ describe('McPanel — aborting a run', () => {
     const note = (await screen.findByTestId('mc-aborted')).textContent ?? ''
     expect(note).toMatch(/stopped/i)
     expect(note).toMatch(/absent, not zero/i)
+  })
+
+  it('says a study stopped in its first batch has no result', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue(
+      { ...DONE, status: 'aborted', result: null, error: 'stopped' })
+    await openPanel()
+    expect((await screen.findByTestId('mc-aborted')).textContent)
+      .toBe('Stopped before the first batch of draws finished, so there is no result.')
+    expect(screen.queryByTestId('mc-error')).toBeNull()
   })
 
   // ★ Bite: render nothing for `truncated`. It is a BOOLEAN beside the status,

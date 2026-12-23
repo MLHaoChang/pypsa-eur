@@ -15,6 +15,7 @@ import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
+import { StepClockNote } from './StepClockNote'
 import {
   compact, entryHorizonYears, eur, leverSpelling, loleCell, restoreSentence,
   notHeldWord,
@@ -457,6 +458,8 @@ export function MarginLoopPanel() {
               <span>{payload.warning}</span>
             </p>
           )}
+
+          <StepClockNote clock={payload?.clock} testId="margin-loop-step-clock" />
 
           {/* ── the iterates ───────────────────────────────────────────── */}
           {payload && rows.length > 0 && (

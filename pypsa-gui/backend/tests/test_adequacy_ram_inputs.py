@@ -1364,6 +1364,9 @@ VERDICT_MAKERS = {
     # Coupling and margin loop iterates: the record's common_cause_note and
     # maintenance_note (private_study.mark_basis).
     ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
+    # Only whether a rare outage is simulated once more; the verdict shown is
+    # one of the two above.
+    ("services/adequacy/rare_outages.py", "lole_verdict"): "no verdict of its own",
     # EH certification: the payload's notes and the report notes.
     ("services/adequacy/eh_study.py", "certification_verdict"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",

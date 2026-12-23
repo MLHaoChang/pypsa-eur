@@ -508,7 +508,7 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
     block.currency = payload.get("currency") or block.currency
     block.lcoa_status = "ok"
     block.lcoa_note = (
-        f"Cost of ammonia = (fixed + VOM + electricity + H2 at their bus prices) / NH3 made, over "
+        f"Cost of ammonia: fixed cost, VOM, electricity and H2 at their bus prices, divided by the NH3 made, over "
         f"{len(payload.get('rows') or [])} ammonia-synthesis Link(s), {total.get('nh3_t', 0.0):,.0f} t "
         f"({'; '.join(total.get('t_basis') or [])})")
     block.notes = f"{block.notes}; {block.lcoa_note}"
@@ -535,7 +535,9 @@ def compute_tea(*, cost_eur: float | None,
     else:
         block = TeaBlock(
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
-            notes="LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)",
+            # In words: a delivered PDF refuses a formula (services/reports/deliverable_check.py).
+            notes="LCOE: the cost at the reliability target, without the cost of shed load, "
+                  "divided by the energy served",
         )
     if network is None:
         return block
@@ -583,7 +585,7 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
     block.currency = payload.get("currency") or block.currency
     block.lcoh_status = "ok"
     block.lcoh_note = (
-        f"LCOH = fleet (CAPEX + VOM + electricity) / H₂ produced over "
+        f"LCOH: the electrolyser fleet's CAPEX, VOM and electricity cost, divided by the H₂ produced, over "
         f"{len(payload.get('rows') or [])} electrolyser Link(s), LHV basis")
     block.notes = f"{block.notes}; {block.lcoh_note}"
 
@@ -838,6 +840,10 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
              if rec.get("project_dir") else None)
     if moved:
         return {"state": "stale", "reason": "sidecars_changed"}
+    from services.adequacy.engine_revision import REASON, outdated
+
+    if outdated(rec, getattr(ctx, "network", None)):
+        return {"state": "stale", "reason": REASON}
     if moved is None:
         return {"state": "unknown", "reason": "no_sidecar_basis"}
     return {"state": "current", "reason": None}
@@ -880,10 +886,13 @@ def eh_reference_design_http_payload(
             report = None
     if report is None:
         return None, 204
+    from services.adequacy.engine_revision import corrected_fields
+
     body = serve_report(mark_legacy_report(export_reference_design(report)))
     if isinstance(record, dict):
         body["stale"] = stale
         body["edited_since_study"] = record.get("edited_since_study")
+        body.update(corrected_fields(record))
     if freshness is not None:
         # Only now, with a report in hand, is the network read (GK A (42)).
         body["inputs_freshness"] = freshness(report, record)

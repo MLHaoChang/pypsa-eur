@@ -447,6 +447,25 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     expect(screen.queryByTestId('hub-results-stale')).toBeNull()
   })
 
+  // E4-02, E4-03: an app update corrected the study's calculation. One banner; an edit since is named in it.
+  const CORRECTED = 'An app update corrected the reliability calculation after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh.'
+  it.each([
+    [false, CORRECTED],
+    [null, `${CORRECTED} The app can't tell whether the network changed since.`],
+    [true, 'An app update corrected the reliability calculation after this study ran, and the network has been edited since. Its verdict, expected shortfall, design cost and risks may be wrong. Run the study again to refresh.'],
+  ])('corrected (edited: %s) → one banner with every cause', async (edited, text) => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+      { ...study(), edited_since_study: edited, corrected_since_study: true })
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
+    mount()
+    expect((await screen.findByTestId('hub-results-edited')).textContent).toBe(text)
+    await screen.findByTestId('hub-results-verdict')
+    expect(screen.queryByTestId('hub-results-stale')).toBeNull()
+    expect(screen.queryByTestId('hub-results-freshness-unknown')).toBeNull()
+    expect(screen.queryByTestId('hub-results-earlier-solve')).toBeNull()
+    expect(screen.getByTestId('hub-results-reliability-chart').textContent).toContain('Out of date')
+  })
+
   it.each([false, null, undefined])('edited_since_study: %s → no edited banner', async (v) => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: v })
     mount()
