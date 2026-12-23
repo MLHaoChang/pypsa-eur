@@ -339,6 +339,12 @@ def islanding(network, args):
     }
 
 
+def lost_in(held):
+    """What is lost in each counted contingency of ``held``. A step frozen
+    before the cases were named holds its links instead."""
+    return list(held.get("cases") or held.get("links") or [])
+
+
 def card(frozen):
     """What a frozen EH step with counted contingencies shows on its card
     (G1): K, the links, what is lost in each, and the solves it reserves. None
@@ -350,7 +356,7 @@ def card(frozen):
         "tool": TOOL,
         "contingencies": held.get("count"),
         "links": list(held.get("links") or []),
-        "cases": list(held.get("cases") or held.get("links") or []),
+        "cases": lost_in(held),
         "budget_solves": (frozen.get("args") or {}).get("budget_solves"),
     }
 
@@ -536,7 +542,7 @@ def admit(path, task, step, args, ctx):
             not isinstance(held, dict)
             or held.get("links")
             != ((args.get("dtc_config") or {}).get("islanding_contingencies"))
-            or held.get("count") != len(held.get("cases") or held.get("links") or [])
+            or held.get("count") != len(lost_in(held))
         ):
             _stop(task, ARGS_KIND)
             return (
@@ -551,7 +557,7 @@ def admit(path, task, step, args, ctx):
             _stop(task, CONTINGENCY_KIND)
             return CONTINGENCY_KIND, (
                 f"The study's card showed {held['count']} islanding contingencies "
-                f"({', '.join(held.get('cases') or held['links'])}); the project now has "
+                f"({', '.join(lost_in(held))}); the project now has "
                 + (
                     f"{len(now)} ({', '.join(now)})"
                     if now is not None

@@ -719,8 +719,9 @@ def _rows(envelope):
         lines.append(f"- Edit {t['component']} `{t['name']}` {t['attr']} ({allowed}{unit}{source}) with {e['tool']}")
     shown = envelope.get("contingencies")
     if isinstance(shown, dict):  # study harness 12c (G1): K and the budget it sets
+        from harness.run_eh import lost_in
         k = shown.get("count")
-        lost = ", ".join(map(str, shown.get("cases") or shown.get("links") or []))
+        lost = ", ".join(map(str, lost_in(shown)))
         if k is None:
             lines.append("- The islanding contingencies cannot be counted now, so the run cannot be granted")
         elif shown.get("refused"):
@@ -734,9 +735,10 @@ def _rows(envelope):
                             "may stop for you" if shown["needed"] > shown["solves"] else ""))
     held = (envelope.get("eh_study") or {}).get("contingencies")
     if isinstance(held, dict):  # study harness 12c (G1): K, frozen at the grant
+        from harness.run_eh import lost_in
         k = held.get("count")
         lines.append(f"- The Energy Hub study stress-tests {k} islanding contingenc{'y' if k == 1 else 'ies'} "
-                     f"({', '.join(map(str, held.get('cases') or held.get('links') or []))}) on "
+                     f"({', '.join(map(str, lost_in(held)))}) on "
                      f"{(envelope['eh_study'].get('args') or {}).get('budget_solves')} solves")
     lines += [_gap_row(g) for g in envelope.get("gaps", [])]
     lines += [f"- Run {r['tool']}" + (f" ({r['kind']})" if r.get("kind") else "") for r in envelope["runs"]]

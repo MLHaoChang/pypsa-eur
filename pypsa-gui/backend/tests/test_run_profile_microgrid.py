@@ -1540,6 +1540,7 @@ def test_the_card_of_an_older_step_shows_its_links():
     assert run_eh.card({"contingencies": held})["cases"] == ["subsea_tie", "tie_2"]
     held["cases"] = [GRID_LOSS, "subsea_tie", "tie_2"]
     assert run_eh.card({"contingencies": held})["cases"] == held["cases"]
+    assert run_eh.lost_in({"count": None}) == []
 
 
 def test_a_superseded_eh_step_holds_no_k_for_the_stress(hub, monkeypatch):
