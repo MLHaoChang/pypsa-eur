@@ -964,8 +964,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   // IBA-02: the flags a data-centre case emits (finance_case.py, engine.py, tax.py, lcos.py).
   battery_fade_curve_over_zero: v => `${sentenceStart(assetLabel(v))} loses capacity by its wear curve: a stated 0 % does not switch that off. To state that it loses none, choose "No loss" under Degradation.`,
   battery_fade_bill_not_faded: v => `The bill that ${assetLabel(v)} saves is not reduced as it loses capacity, so later years are optimistic.`,
-  battery_fade_export_not_established: v => `The export revenue is not reduced as ${assetLabel(v)} loses capacity: its part of that revenue is not known.`,
-  battery_fade_fee_not_faded: v => `Fees and reserve payments for ${assetLabel(v)} are not reduced as it loses capacity.`,
+  battery_fade_export_not_established: v => `The export revenue is not reduced as ${assetLabel(v)} loses capacity, because its part of that revenue is not known, so later years are optimistic.`,
+  battery_fade_fee_not_faded: v => `Fees and reserve payments for ${assetLabel(v)} are not reduced as it loses capacity, so later years are optimistic.`,
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',
   island_critical_load_mw: v => `The island capability carries a mean critical load of ${v} MW.`,

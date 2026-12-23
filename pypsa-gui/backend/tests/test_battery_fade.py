@@ -153,10 +153,10 @@ def _split(sy: StorageYear, lines=None, **over):
     flags: list[str] = []
     kw = {
         "shared": False,
+        "own": True,
+        "bought": {"bill:energy"},
         "avoided": False,
         "fees": set(),
-        "k": "_",
-        "base_year": 2030,
         **over,
     }
     got = _battery_fade_lines(lines or _lines(), {"bess": sy}, flags=flags, **kw)
@@ -174,6 +174,47 @@ SY = StorageYear(
 )
 
 
+def test_an_owner_without_the_export_and_the_bill_has_nothing_split():
+    got, flags = _split(SY, own=False)
+    assert flags == [] and set(got) == {ln.key for ln in _lines()}
+    # Its variable cost does not fade either: the income is not there.
+    assert got["asset:opex:StorageUnit:bess"].fading_share == 0.0
+
+
+def test_two_batteries_share_the_bought_energy_and_a_wholesale_line_carries_its_part():
+    from services.results.finance_case import _battery_fade_lines
+
+    lines = [
+        *_lines(),
+        TemplateLine(
+            "import_price", "energy_wholesale", -100.0, "export", source="import_price"
+        ),
+    ]
+    small = dataclasses.replace(
+        SY, export_value=100.0, charge_import_cost=12.0, exported_share=1.0
+    )
+    got = {
+        ln.key: ln.amount
+        for ln in _battery_fade_lines(
+            lines,
+            {"bess": SY, "small": small},
+            shared=False,
+            own=True,
+            bought={"bill:energy", "import_price"},
+            avoided=False,
+            fees=set(),
+            flags=[],
+        )
+    }
+    # 30 and 12 of the 600 bought: 5 % and 2 % of each line.
+    assert got["bill:energy:battery:bess"] == pytest.approx(-25.0)
+    assert got["import_price:battery:bess"] == pytest.approx(-5.0)
+    assert got["import_price:battery:small"] == pytest.approx(-2.0)
+    assert got["import_price"] == pytest.approx(-93.0) and got[
+        "bill:energy"
+    ] == pytest.approx(-465.0)
+
+
 def test_the_storage_part_of_every_export_line_fades_and_year_one_is_unchanged():
     got, flags = _split(SY)
     # 200 of the 1,000 is the storage's: a fifth of each line.
@@ -189,10 +230,13 @@ def test_the_storage_part_of_every_export_line_fades_and_year_one_is_unchanged()
         "feed",
     )
     # Charging: half its discharge is exported, so half its import cost follows the capacity.
-    assert got["battery_charging:bess"].amount == pytest.approx(-30.0)
-    assert got["battery_charging:bess"].degrades_with == "bess"
-    assert got["battery_charging_base:bess"].amount == pytest.approx(30.0)
-    assert got["battery_charging_base:bess"].degrades_with is None
+    energy = got["bill:energy:battery:bess"]
+    assert (energy.amount, energy.degrades_with, energy.part_of) == (
+        pytest.approx(-30.0),
+        "bess",
+        "bill:energy",
+    )
+    assert got["bill:energy"].amount == pytest.approx(-470.0)
     # The variable cost: 40, of which the exported half follows the capacity. One cost, in one line:
     # at 60 % of the capacity, 40 x (0.5 x 0.6 + 0.5) = 32.
     om = got["asset:opex:StorageUnit:bess"]
@@ -258,7 +302,7 @@ def test_an_export_part_that_is_not_known_is_not_faded_and_says_so(sy, over):
     assert not any(":battery:" in key for key in got)
     assert flags == ["battery_fade_export_not_established:bess"]
     # A cost fades only as far as the income it earns: here not at all.
-    assert not any(key.startswith("battery_charging") for key in got)
+    assert "bill:energy:battery:bess" not in got
     assert got["asset:opex:StorageUnit:bess"].fading_share == 0.0
 
 
@@ -287,7 +331,7 @@ def test_only_what_the_split_can_know_is_split():
     assert got["contract:ppa"] == sale and got[other.key] == other
     # Nothing bought to charge: no line of 0.
     got, _ = _split(dataclasses.replace(SY, charge_import_cost=0.0))
-    assert not any(key.startswith("battery_charging") for key in got)
+    assert "bill:energy:battery:bess" not in got
 
 
 @pytest.mark.parametrize(
@@ -340,6 +384,106 @@ def _with_om(*lines) -> FinanceCase:
     return dataclasses.replace(
         case, inputs=case.inputs.model_copy(update={"degradation_by_asset": rates})
     )
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_grid_charging_that_fades_lowers_the_cost_in_the_lcoe(held):
+    """500 bought, 300 of it to charge a battery that exports all it gives."""
+    bill = TemplateLine(
+        "bill:energy", "energy_import", -500_000.0, "tariff", source="bill"
+    )
+    export = TemplateLine(
+        "sale", "energy_export", 1_000_000.0, "export", source="export_price"
+    )
+    sy = dataclasses.replace(
+        SY, charge_import_cost=300_000.0, exported_share=1.0, export_value=1_000.0
+    )
+    got, _ = _split(sy, [export, bill])
+    case = _with_om(*got.values())
+    if held:  # today's site buys too: a saving, not a cost
+        t = case.templates[0]
+        case = dataclasses.replace(
+            case, counterfactual=(dataclasses.replace(t, lines=(bill,)),)
+        )
+    from services.finance.engine import _asset_costs
+
+    left = np.array(_capacity(case))
+    r = run_case(case, layers=LAYER)
+    for i, year in enumerate((2031, 2032, 2033)):
+        cost = 0.0 if held else 200_000.0 + 300_000.0 * left[i]
+        assert _asset_costs(r.op, case)[r.tl.index(year)] - 1_000.0 == pytest.approx(
+            cost
+        )
+    assert left[2] < 0.99
+
+
+def test_a_fade_reaches_a_line_priced_by_the_year_and_one_with_two_legs():
+    years = tuple((y, 100.0 + y - 2030) for y in range(2030, 2060))
+    by_year = TemplateLine(
+        "by_year",
+        "energy_export",
+        100.0,
+        "export",
+        degrades_with="bess",
+        amount_by_year=years,
+    )
+    legs = TemplateLine(
+        "legs",
+        "ppa_settlement",
+        60.0,
+        "contract",
+        degrades_with="bess",
+        price=50.0,
+        price_qty_mwh=2.0,
+        indexation=0.0,
+    )
+    case = _with_om(by_year, legs)
+    left, op = np.array(_capacity(case)), run_case(case, layers=LAYER).op
+    first = op.tl.index(2031)
+    for i in (0, 2, 4):
+        assert op.lines["by_year"][first + i] == pytest.approx((101.0 + i) * left[i])
+        assert op.lines["legs"][first + i] == pytest.approx(60.0 * left[i])
+        assert op.legs["legs"][0][first + i] == pytest.approx(100.0 * left[i])
+
+
+@pytest.mark.live_solve
+def test_an_owner_who_gets_no_battery_export_keeps_its_own_revenue(reset_backend):
+    """The developer owns the plant, the site gets the battery's export and pays the bill."""
+    from tests import test_finance_case_storage_and_meters as M
+
+    n = M._site()
+    price = np.where(np.isin(np.arange(24), [18, 19, 20]), 400.0, 10.0)
+    n.links_t["ic_export_price"] = pd.DataFrame({"export": price}, index=n.snapshots)
+    vf = {
+        "template": "custom",
+        "participants": [
+            {"id": "site", "name": "Site", "role": "offtaker"},
+            {"id": "developer", "name": "Developer", "role": "developer"},
+        ],
+        "asset_owners": [
+            {"asset_id": "pv", "component": "Generator", "owner": "developer"},
+            {"asset_id": "bess", "component": "StorageUnit", "owner": "developer"},
+        ],
+        "export_revenue_to": "asset_owner",
+    }
+    n, cfg = M._solve(n, M._commercial(vf))
+
+    def revenue(loss):
+        from routers.results import _result_df
+        from services.results.finance_case import build_finance_case
+
+        fin = M._fin(degradation_by_asset={"pv": 0.0, "bess": loss})
+        case = build_finance_case(n, cfg, fin, result_df=_result_df, owner="developer")
+        assert not any(":battery:" in ln.key for ln in case.templates[0].lines)
+        op = run_case(case).op
+        return sum(
+            v
+            for key, v in op.lines.items()
+            if op.line_meta[key].stream == "energy_export"
+        )
+
+    whole = revenue([0.0])
+    assert max(whole) > 0 and list(revenue(0.0)) == pytest.approx(list(whole))
 
 
 def test_the_lcoe_counts_a_partly_fading_cost_once():

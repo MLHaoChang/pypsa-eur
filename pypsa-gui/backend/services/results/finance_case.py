@@ -2204,8 +2204,8 @@ def _export_without(n, parsed, ch: np.ndarray, di: np.ndarray, imp: np.ndarray
     return (None if np.isnan(export).any() or np.isnan(without).any() else (export, without))
 
 
-def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYear], *, shared: bool,
-                        avoided: bool, fees: set[str], k: str, base_year: int, flags: list[str]) -> list[TemplateLine]:
+def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYear], *, shared: bool, own: bool,
+                        bought: set[str], avoided: bool, fees: set[str], flags: list[str]) -> list[TemplateLine]:
     """The owner's lines of one period with what each storage earns and spends following its
     remaining capacity (E5-23; `degradation.capacity_by_year`). Year 1's sum is unchanged:
 
@@ -2213,23 +2213,28 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
       becomes a line of its own that fades with it; the rest is the site's export without it;
     * its costs fade only as far as the income they earn: by the share of its discharge that is
       exported, and not at all where that income does not fade. The avoided bill has its own ticket;
-    * charging from the grid: a pair like the bill effect's (`_c5_pair`);
+    * charging from the grid: that part of every line that pays for bought energy (`bought`: their
+      keys), split off in the same way;
     * its variable cost (`TemplateLine.fading_share`).
 
+    `own`: this owner is the site party, which the ledger gives a storage's export and lets pay for
+    its charging. Any other owner has neither in its lines, so nothing of them is split.
     `shared`: the export belongs to several owners, so which part of this owner's lines is the
     storage's is not known: not faded, flagged. `avoided`: the owner is compared with a bill
     without the plant, so what the storage saves on it is flagged as not faded; `fees`: the assets a lease
     or service contract pays a fee for, which that contract sets, not the capacity left."""
     out = list(lines)
-    exports = [ln for ln in out if ln.stream == "energy_export" and ln.source in ("export_price", "bill")]
-    total = math.fsum(ln.amount or 0.0 for ln in exports)
+    exports = [ln for ln in out if own and ln.stream == "energy_export" and ln.source in ("export_price", "bill")]
+    imports = [ln for ln in out if own and ln.key in bought]
     known = bool(exports) and all(ln.amount is not None for ln in exports)
-    faded: dict[str, float] = {}
+    parts: dict[str, dict[str, float]] = {"exports": {}, "imports": {}}
+    sums = {"exports": math.fsum(ln.amount or 0.0 for ln in exports),
+            "imports": math.fsum(ln.amount or 0.0 for ln in imports)}
     for a, sy in sorted(storage.items()):
         if exports and (sy.export_value is None or shared or not known):
             flags.append(f"battery_fade_export_not_established:{a}")
-        elif sy.export_value and total != 0.0:
-            faded[a] = sy.export_value / total
+        elif sy.export_value and sums["exports"] != 0.0:
+            parts["exports"][a] = sy.export_value / sums["exports"]
         if avoided and sy.discharge_mwh > 0 and sy.exported_share < 0.999:
             flags.append(f"battery_fade_bill_not_faded:{a}")
         if a in fees or any(ln.stream == "ancillary" for ln in out):
@@ -2237,24 +2242,15 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
         share = sy.exported_share if known and sy.export_value is not None and not shared else 0.0
         out = [dataclasses.replace(ln, degrades_with=a, fading_share=share)
                if ln.key in sy.om_keys and ln.stream == "vom" else ln for ln in out]
-        if sy.charge_import_cost and share:
-            v = sy.charge_import_cost * share
-            common = dict(stream="energy_import", esc_class="tariff", source=DEGRADATION_SOURCE,
-                          source_id=a, period=k, money_year=base_year)
-            out += [TemplateLine(key=f"battery_charging:{a}", amount=-v, degrades_with=a,
-                                 part_of=f"battery_charging_base:{a}", **common),
-                    TemplateLine(key=f"battery_charging_base:{a}", amount=v, **common)]
-    if not faded:
-        return out
-    rest = 1.0 - math.fsum(faded.values())
+        if sy.charge_import_cost and share and sums["imports"] != 0.0:
+            parts["imports"][a] = -sy.charge_import_cost * share / sums["imports"]
     split = []
     for ln in out:
-        if not any(ln is x for x in exports):
-            split.append(ln)
-            continue
-        split.append(ln.scaled(rest))
-        split += [dataclasses.replace(ln.scaled(share), key=f"{ln.key}:battery:{a}", degrades_with=a, part_of=ln.key)
-                  for a, share in faded.items()]
+        mine = parts["exports"] if any(ln is x for x in exports) else \
+            parts["imports"] if any(ln is x for x in imports) else {}
+        split.append(ln.scaled(1.0 - math.fsum(mine.values())) if mine else ln)
+        split += [dataclasses.replace(ln.scaled(part), key=f"{ln.key}:battery:{a}", degrades_with=a, part_of=ln.key)
+                  for a, part in mine.items()]
     return split
 
 
@@ -2889,7 +2885,11 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                 not same_party(o.owner, owner) for o in vf.asset_owners
                 if o.component in ("Generator", *_STORAGE_FRAMES)),
             avoided=k in avoided, fees={a for c in parsed.contracts if c.type in ("lease", "eaas")
-                                        for a in getattr(c, "asset_ids", None) or ()}, k=k, base_year=base_year, flags=flags)
+                                        for a in getattr(c, "asset_ids", None) or ()},
+            own=same_party(owner, inputs.site_party),
+            bought={ln.key for ln in lines if ln.source == "import_price"
+                    or ln.source == "bill" and ln.tariff_item in _s_items(parsed.import_tariff)}
+            | {key for key, a in accs[k].items() if _is_commodity(a)}, flags=flags)
         f = factors[k]
         monthly: dict[str, float | None] = {}
         months = _months_present(n, parsed, _mask(n, p)) if monthly_items else 12

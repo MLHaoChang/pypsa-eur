@@ -212,13 +212,17 @@ function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report
             </Row>
             {kind === 'rateOrList' && v === 0 && (
               <div className="text-muted">
-                A battery at 0 % still follows its wear curve.{' '}
+                If this is a battery, it still follows its wear curve at 0 %.{' '}
                 <button type="button" className={ACTION} aria-label={`No loss, ${asset}`}
                         onClick={() => put(asset, [0])}>No loss</button>
               </div>
             )}
             {kind === 'rateOrList' && Array.isArray(v) && v.length > 0 && v.every(x => x === 0) && (
-              <div className="text-muted">No capacity is lost.</div>
+              <div className="text-muted">
+                No capacity is lost.{' '}
+                <button type="button" className={ACTION} aria-label={`Use the wear curve, ${asset}`}
+                        onClick={() => put(asset, 0)}>Use the wear curve</button>
+              </div>
             )}
             {kind === 'text' && typeof v === 'string' && v.trim() !== '' && (
               <div className="text-muted" data-testid={`class-words-${asset}`}>
