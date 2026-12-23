@@ -264,3 +264,29 @@ Limits:
 3. **Weekly against monthly starts, hydrogen:** highest 1.769 against 1.772 %, own error 0.30. Monthly starts stay.
 4. **"Never helps":** 200 random states in the tests, no violation for the share delivered in time. In a larger search (400 states) one violation of 1.6 % in what is lost for good, for a product of the lowest rank; the full make-up period that the worst state owes is many times that.
 5. **Two faults in the dispatch engine, found by that search and corrected.** The slack of an hour already served was as small as the solver's own error, so some plans had no solution. And HiGHS can end in an error when it goes on from its last solution; it then starts afresh once. The hydrogen figures are the same to every printed digit.
+
+**GK A2, 23 December 2026, on @5e5d87217c: GO for the level at W, with an end that is proven.** For the sum S of the capped values in units of W: Clopper-Pearson for 0 at 1.25 % if S = 0, else for S rounded up at 0.625 %. The proof is in the docstring of `unfavourable_end`. That function takes any yearly values, W and the two errors, so `mc.py` can use it too; its own gap goes to the coordinator as a finding.
+
+**Builder: built.** All 14 cases again, 4,000 runs each; it held in at least 99.9 % of runs in every case. Median end over the true value:
+
+| Case | Years | Split at W/50 | Capped sum at W | With the proof |
+|---|---|---|---|---|
+| Small in 1 of 2 years, large in 1 of 1,000 | 400 | 17.1 | 6.8 | 7.6 |
+| Same, large in 1 of 300 | 100 | 20.5 | 16.8 | 19.8 |
+| Small every year, large in 1 of 2,000 | 2,000 | 12.9 | 2.0 | 2.1 |
+| Loss in 1 of 28 years | 100 | 24.4 | 23.3 | 27.8 |
+| Loss in 1 of 28 years | 400 | 13.9 | 7.3 | 8.1 |
+| Loss in 1 of 110 years, long | 400 | 7.4 | 8.2 | 9.6 |
+| Nothing or W, W in 1 of 50 | 400 | 2.3 | 2.7 | 2.9 |
+| Nothing or W, W in 1 of 3 | 100 | 1.4 | 1.5 | 1.5 |
+| Nothing or W, W in 1 of 2,000 | 400 | 25.7 | 47.0 | 47.0 |
+| Loss of W on average in 1 of 200 | 400 | 4.5 | 6.7 | 7.1 |
+| 0.7 % on average, every year | 60 | 3.6 | 1.9 | 2.0 |
+| 0.7 % on average, every year | 400 | 3.6 | 1.3 | 1.4 |
+| 0.7 % on average, every year | 2,000 | 3.5 | 1.2 | 1.2 |
+| Small every year, W in 1 of 30 | 60 | 10.7 | 4.4 | 4.8 |
+
+- **Hydrogen, 100 years, before the proof's change:** 99.195 % in time, range 98.522 to 99.380 %; with make-up 100.000 %, range 99.241 to 100.000 %. Method figures, as above.
+- **"Never helps", the one violation:** 1,658.5 MWh lost for good from the random state, 1,633.2 from the worst one, of 11,038 MWh. The worst state in the range also owes 15,769 MWh. W for what is lost for good is the largest over its own states. This state is a test.
+- **Both engine faults** have a test that fails on the old code.
+- **Repairs:** the app offers only exponential ones, so there is nothing to refuse; the docstring says what any other would need.

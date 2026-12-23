@@ -1012,7 +1012,7 @@ index 0000000000..5338666e09
 +    return math.floor(x * 10**_DECIMALS) / 10**_DECIMALS
 diff --git a/pypsa-gui/backend/services/adequacy/product_range.py b/pypsa-gui/backend/services/adequacy/product_range.py
 new file mode 100644
-index 0000000000..89b51580a6
+index 0000000000..56938100dd
 --- /dev/null
 +++ b/pypsa-gui/backend/services/adequacy/product_range.py
 @@ -0,0 +1,297 @@
@@ -1028,13 +1028,13 @@ index 0000000000..89b51580a6
 +
 +    expected missed share <= E[min(year's miss, W)] + P(year misses more than W) x W
 +
-+* **Second part:** the highest chance that fits the count of such years, times W. **First part:** the same formula on
-+  the sum of the capped values, in units of W. Of all values between 0 and W with one mean, "nothing or W" scatter
-+  most, so what holds for a count of those holds for any others. The usual range does not: it sees no loss that is
-+  missing from the draws, and ends too low in up to 6 of 10 cases with a small frequent and a large rare loss.
++* ``unfavourable_end`` holds for losses of any distribution; its proof is there. The usual range does not: it sees no
++  loss that is missing from the draws, and ends too low in up to 6 of 10 cases with a small frequent and a large rare
++  loss.
 +* **W** is simulated from ``STARTS`` hours spread over the year; the highest counts, with its own error.
 +* **Repairs have no memory** (``mc.py``'s chains): a machine found out has the same time to go as one that has just
-+  failed, so "out" is one state. With any other repair time the worst state would need the repair just begun.
++  failed, so "out" is one state. The app has no other repair times. With any other, the worst state would need the
++  repair just begun, and ``worst_end`` more runs.
 +* **Lost for good** (with make-up) shows at a deadline. The worst state then also owes a make-up period of contract,
 +  and loses all of it: what later production brings of it, it takes from newer amounts at most one for one.
 +* **An outage too rare to be drawn** (``rare_outages.MIN_DRAWN``) is not in W. It has a line of its own: the chance
@@ -1065,8 +1065,9 @@ index 0000000000..89b51580a6
 +    "worst_years",
 +]
 +
-+#: The chance the unfavourable end may be wrong by: that side of a 95 % range.
-+ERROR = 0.025
++#: The chance the unfavourable end may be wrong by, that side of a 95 % range: for the capped values, for the years
++#: above W, and for W itself.
++ERRORS = (0.0125, 0.00625, 0.00625)
 +#: Start hours of the worst state over a year, and runs from each.
 +STARTS, RUNS = 12, 20
 +#: Machines tried both ways; with more of them the worst state counts as a year without any delivery.
@@ -1087,24 +1088,14 @@ index 0000000000..89b51580a6
 +# ── the statistics ────────────────────────────────────────────────────────
 +
 +
-+def highest_chance(seen: float, years: int, error: float) -> float:
-+    """The highest chance a year that still shows ``seen`` or fewer in ``years`` with probability ``error``."""
++def highest_chance(seen: int, years: int, error: float) -> float:
++    """Clopper-Pearson: the highest chance a year that still shows ``seen`` or fewer in ``years`` with probability
++    ``error``."""
 +    from scipy.stats import beta
 +
-+    return (
-+        1.0 if seen >= years else float(beta.ppf(1.0 - error, seen + 1, years - seen))
-+    )
-+
-+
-+def _mean_end(values: np.ndarray, error: float) -> np.ndarray:
-+    """The upper end of the mean along the last axis."""
-+    from scipy.stats import t
-+
-+    n = values.shape[-1]
-+    if n < 2:
-+        return np.ones(values.shape[:-1])
-+    sem = values.std(axis=-1, ddof=1) / math.sqrt(n)
-+    return values.mean(axis=-1) + t.ppf(1.0 - error, n - 1) * sem
++    if seen >= years:
++        return 1.0
++    return float(beta.ppf(1.0 - error, seen + 1, years - seen))
 +
 +
 +def worst_end(shares: np.ndarray, error: float, owed: float = 0.0) -> float:
@@ -1113,25 +1104,37 @@ index 0000000000..89b51580a6
 +
 +    Few runs of long repairs are skewed, and the usual range then ends too low far more often than ``error``. So it is
 +    at least the end that is exact for repairs alone, whose lengths are exponential."""
-+    from scipy.stats import chi2
++    from scipy.stats import chi2, t
 +
 +    states, runs = shares.shape
 +    each = error / states
-+    repairs = shares.mean(axis=1) * 2 * runs / chi2.ppf(each, 2 * runs)
-+    return float(min(1.0, owed + np.maximum(_mean_end(shares, each), repairs).max()))
++    mean, sem = shares.mean(axis=1), shares.std(axis=1, ddof=1) / math.sqrt(runs)
++    usual = mean + t.ppf(1.0 - each, runs - 1) * sem
++    repairs = mean * 2 * runs / chi2.ppf(each, 2 * runs)
++    return float(min(1.0, owed + np.maximum(usual, repairs).max()))
 +
 +
-+def unfavourable_end(missed: np.ndarray, worst: float, error: float) -> float:
-+    """The upper end of the expected missed share. ``missed``: ``(years,)`` shares; ``worst``: W's own upper end."""
++def unfavourable_end(
++    values: np.ndarray, worst: float, error: float, error_above: float
++) -> float:
++    """The upper end of the mean of ``values``, one independent draw each and never below 0, when from any moment on a
++    draw gathers no more than ``worst`` on average. Too low with a chance of at most ``error`` + ``error_above``.
++
++    What a draw gathers is at most its value capped at ``worst``, plus ``worst`` if it passes that.
++
++    **The capped values**, in units of ``worst``, lie between 0 and 1; S is their sum over n draws. Mark each draw with
++    a chance equal to its capped value. The marks are independent, so their number B is binomial (n, m), m the mean
++    wanted. Given the values, B is a sum of independent marks with mean S, and its median is at most S rounded up
++    (Jogdeo and Samuels 1968). So P(S <= s) <= 2 P(B <= s rounded up): Clopper-Pearson for that whole number at half
++    the ``error``. S = 0 leaves no mark at all, so there the whole ``error`` counts. (GK A2)"""
 +    if worst <= 0.0:
-+        return 0.0
-+    # Half of the error here, a quarter for the years above W, a quarter for W itself (``product_lines``).
-+    capped = float(np.minimum(missed, worst).sum()) / worst
-+    above = int(np.sum(missed > worst))
-+    chances = highest_chance(capped, missed.size, error / 2.0) + highest_chance(
-+        above, missed.size, error / 4.0
-+    )
-+    return min(1.0, chances * worst)
++        return float(np.mean(values))
++    total = float(np.minimum(values, worst).sum()) / worst
++    # A sum of parts that make a whole number is not rounded up to the next one.
++    marks = math.ceil(total - 1e-9)
++    capped = highest_chance(marks, values.size, error / 2.0 if marks else error)
++    above = highest_chance(int(np.sum(values > worst)), values.size, error_above)
++    return worst * (capped + above)
 +
 +
 +# ── the worst state ───────────────────────────────────────────────────────
@@ -1249,10 +1252,8 @@ index 0000000000..89b51580a6
 +        contract = site.demand[bus][year]
 +        total = float(contract.sum())
 +        states = _states(site, bus)
-+        if states is None or total <= 0.0:
-+            whole = (
-+                np.ones((starts, runs)) if states is None else np.zeros((starts, runs))
-+            )
++        if states is None:
++            whole = np.ones((starts, runs))
 +            found[p] = {"in_time": (whole, 0.0), "with_make_up": (whole, 0.0)}
 +            continue
 +        # The most the contract asks for within one make-up period, round the turn of the year too.
@@ -1288,12 +1289,11 @@ index 0000000000..89b51580a6
 +    ``rare``: ``[{"name", "chance"}]``, what the runs hold too few outages of."""
 +    from services.adequacy.rare_outages import MIN_DRAWN, touch_probability
 +
-+    chains = [c for c in chains if c.chain.q > 0.0]
 +    chance = [touch_probability(c.chain.q, c.chain.mttr_hours, hours) for c in chains]
 +    rare = [x * draws < MIN_DRAWN for x in chance]
 +    usual = [c for c, r in zip(chains, rare) if not r]
-+    # With rare outages the two worst states share W's quarter.
-+    error = ERROR / 4.0 / (2.0 if any(rare) else 1.0)
++    # With rare outages the two worst states share W's part.
++    error = ERRORS[2] / (2.0 if any(rare) else 1.0)
 +    common = {"seed": seed, "stop_event": stop_event, **kw}
 +    worst = worst_years(site, usual, dispatch, **common)
 +    every = worst_years(site, chains, dispatch, **common) if any(rare) else None
@@ -1315,7 +1315,7 @@ index 0000000000..89b51580a6
 +    ]
 diff --git a/pypsa-gui/backend/services/adequacy/product_reliability.py b/pypsa-gui/backend/services/adequacy/product_reliability.py
 new file mode 100644
-index 0000000000..a5947863f8
+index 0000000000..d92581956a
 --- /dev/null
 +++ b/pypsa-gui/backend/services/adequacy/product_reliability.py
 @@ -0,0 +1,284 @@
@@ -1355,7 +1355,7 @@ index 0000000000..a5947863f8
 +    read_site,
 +)
 +from services.adequacy.product_range import (
-+    ERROR,
++    ERRORS,
 +    Chain,
 +    product_lines,
 +    unfavourable_end,
@@ -1523,7 +1523,7 @@ index 0000000000..a5947863f8
 +    lost, (low, high), _sem = _mean_ci(missed)
 +    if lines is not None:
 +        worst, rare = lines
-+        high = max(high, unfavourable_end(missed, worst, ERROR) + rare)
++        high = max(high, unfavourable_end(missed, worst, *ERRORS[:2]) + rare)
 +    return {
 +        "share": 1.0 - lost,
 +        "share_ci": [max(0.0, 1.0 - high), 1.0 - low],
@@ -1605,10 +1605,10 @@ index 0000000000..a5947863f8
 +    }
 diff --git a/pypsa-gui/backend/tests/test_product_dispatch.py b/pypsa-gui/backend/tests/test_product_dispatch.py
 new file mode 100644
-index 0000000000..2cbf8dc862
+index 0000000000..0407fd641d
 --- /dev/null
 +++ b/pypsa-gui/backend/tests/test_product_dispatch.py
-@@ -0,0 +1,909 @@
+@@ -0,0 +1,933 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""How a site delivers its products while machines are out (``product_dispatch``), against ``mc.py``, against
@@ -2239,6 +2239,30 @@ index 0000000000..2cbf8dc862
 +# ── reading the network ───────────────────────────────────────────────────
 +
 +
++def test_an_error_of_the_solver_itself_gets_a_fresh_start():
++    """HiGHS can end without any status when it goes on from its last solution."""
++    dispatch = P.Dispatch(P.read_site(_hub()))
++    dispatch.run({}, np.arange(24))
++    m = dispatch.models[P.WINDOW]
++
++    class Failing:
++        fresh, real = False, m.solver
++
++        def clearSolver(self):  # noqa: N802
++            self.fresh = True
++            self.real.clearSolver()
++
++        def getModelStatus(self):  # noqa: N802
++            return self.real.getModelStatus() if self.fresh else None
++
++        def __getattr__(self, name):
++            return getattr(self.real, name)
++
++    expected = m.solve()
++    m.solver = Failing()
++    np.testing.assert_allclose(m.solve(), expected, atol=1e-6)
++
++
 +def test_a_modelled_week_is_repeated_until_it_fills_the_year():
 +    site = P.read_site(_electric_site(0)[0])
 +    assert site.year.size == YEAR
@@ -2520,10 +2544,10 @@ index 0000000000..2cbf8dc862
 +    assert P.read_site(_hub(), terms=terms).products["h2"]
 diff --git a/pypsa-gui/backend/tests/test_product_range.py b/pypsa-gui/backend/tests/test_product_range.py
 new file mode 100644
-index 0000000000..c699a432a1
+index 0000000000..f3f4abb160
 --- /dev/null
 +++ b/pypsa-gui/backend/tests/test_product_range.py
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,366 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""The unfavourable end of a delivered share (``product_range``): how often it holds, and the worst state behind it."""
@@ -2546,7 +2570,9 @@ index 0000000000..c699a432a1
 +
 +def _held(years: np.ndarray, truth: float) -> float:
 +    """Share of the rows of ``years`` whose unfavourable end includes the true mean."""
-+    return np.mean([G.unfavourable_end(row, W, G.ERROR) >= truth for row in years])
++    return np.mean(
++        [G.unfavourable_end(row, W, *G.ERRORS[:2]) >= truth for row in years]
++    )
 +
 +
 +@pytest.mark.parametrize(
@@ -2574,24 +2600,40 @@ index 0000000000..c699a432a1
 +    """0.7 % missed on average, every year: the end stays within half of it, and holds."""
 +    years = np.random.default_rng(4).gamma(1.2, 0.007 / 1.2, (500, 400))
 +    assert _held(years, 0.007) >= 0.975
-+    ends = [G.unfavourable_end(row, W, G.ERROR) for row in years]
++    ends = [G.unfavourable_end(row, W, *G.ERRORS[:2]) for row in years]
 +    assert np.median(ends) < 1.5 * 0.007
++
++
++@pytest.mark.parametrize("large, years", [(1 / 50, 400), (1 / 3, 100), (1 / 2000, 400)])
++def test_nothing_or_w_scatters_most_and_holds_too(large, years):
++    lost = (np.random.default_rng(6).random((500, years)) < large) * W
++    assert _held(lost, large * W) >= 0.975
 +
 +
 +def test_the_end_by_hand():
 +    from scipy.stats import beta
 +
-+    none = np.zeros(400)
-+    first, second = 1 - 0.0125 ** (1 / 400), 1 - 0.00625 ** (1 / 400)
-+    assert G.unfavourable_end(none, W, 0.025) == pytest.approx(W * (first + second))
++    def end(values):
++        return G.unfavourable_end(values, W, 0.0125, 0.00625) / W
++
++    none, nothing_above = np.zeros(400), 1 - 0.00625 ** (1 / 400)
++    assert end(none) == pytest.approx(1 - 0.0125 ** (1 / 400) + nothing_above)
++    # 28 years of a tenth of W and two above it: 4.8, so 5 marks, at half the error.
 +    some = none.copy()
 +    some[:30], some[:2] = 0.1 * W, 0.3
-+    # 28 years of a tenth of W and two above it.
-+    first, second = beta.ppf(0.9875, 5.8, 395.2), beta.ppf(1 - 0.00625, 3, 398)
-+    assert G.unfavourable_end(some, W, 0.025) == pytest.approx(W * (first + second))
-+    assert G.unfavourable_end(np.ones(3), 1.0, 0.025) == 1.0
-+    assert G.unfavourable_end(none, 0.0, 0.025) == 0.0
++    above = beta.ppf(1 - 0.00625, 3, 398)
++    assert end(some) == pytest.approx(beta.ppf(1 - 0.00625, 6, 395) + above)
++    # Any loss at all counts as one mark, and three whole ones as three.
++    some[:30] = 0.0
++    some[0] = 1e-6 * W
++    one = beta.ppf(1 - 0.00625, 2, 399)
++    assert end(some) == pytest.approx(one + nothing_above)
++    some[:30] = 0.1 * W
++    assert end(some) == pytest.approx(beta.ppf(1 - 0.00625, 4, 397) + nothing_above)
++    assert end(np.ones(3)) == 2.0
++    assert G.unfavourable_end(none + 0.1, 0.0, 0.0125, 0.00625) == pytest.approx(0.1)
 +    assert G.highest_chance(3, 3, 0.01) == 1.0
++    assert sum(G.ERRORS) == pytest.approx(0.025)
 +
 +
 +def test_the_end_of_the_worst_state_by_hand():
@@ -2652,6 +2694,19 @@ index 0000000000..c699a432a1
 +    assert _acts(n, "h2")["cable"] == (True, True)
 +
 +
++def test_one_connection_counts_with_all_its_links():
++    """Two links of one cable: one brings what the product needs, the other serves another load."""
++    n = _hub()
++    n.add("Bus", ["far", "farther"], carrier="AC")
++    n.add("Load", "village", bus="farther", p_set=2.0)
++    n.add("Link", ["feeder", "idle"], bus0="hub", bus1=["farther", "far"], p_nom=5.0)
++    n.links["physical_connection"] = "cable"
++    # Without the cable the product has no way left that the village's power could take.
++    assert _acts(n, "h2")["electrolyser"] == (True, False)
++    n.add("Link", "spare", bus0="hub", bus1="h2", p_nom=5.0, efficiency=0.68)
++    assert _acts(n, "h2")["electrolyser"] == (True, True)
++
++
 +# ── the worst state ───────────────────────────────────────────────────────
 +
 +
@@ -2704,6 +2759,18 @@ index 0000000000..c699a432a1
 +    total = YEAR / 2 * (10.0 + CONTRACT)
 +    owed = _worst(n, starts=1, runs=2)["h2"]["with_make_up"][1]
 +    assert owed == pytest.approx(720 * CONTRACT / total, rel=1e-2)
++
++
++def test_every_start_has_its_own_hours():
++    """The same repairs from the first and from the second half of the year, with 10 and 25 an hour to deliver."""
++    n = _failing(q=1e-9)
++    half = np.where(np.arange(24) < 12, 10.0, CONTRACT)
++    n.loads_t.p_set["offtake"] = pd.Series(half, n.snapshots)
++    n.snapshot_weightings["generators"] = np.where(np.arange(24) < 12, 365.1, 364.9)
++    first, second = _worst(n, starts=2, runs=2)["h2"]["in_time"][0]
++    # The second start is the last hour of the first half, so one hour counts 10 instead of 25.
++    one_hour = 15.0 / (YEAR / 2 * (10.0 + CONTRACT))
++    np.testing.assert_allclose(second + one_hour, first * CONTRACT / 10.0, rtol=1e-3)
 +
 +
 +def test_a_machine_that_works_both_ways_is_tried_both_ways():
@@ -2791,6 +2858,62 @@ index 0000000000..c699a432a1
 +            found = missed(running, float(rng.random()))
 +            for p, x in found.items():
 +                assert x <= max(states[p]) + 1e-2
++
++
++def test_the_range_covers_the_one_state_that_lost_more_for_good():
++    """Of 400 random states one loses 1.6 % more for good than the worst state (h2, the lowest rank). The make-up
++    period that the worst state owes in the range is many times that."""
++    n = _network(24)
++    n.add("Bus", ["hub", "h2", "x"], carrier=["AC", "H2", "NH3"])
++    n.add("Generator", ["wind", "grid"], bus="hub", p_nom=[2.55, 63.08])
++    n.add("Link", ["e0", "e1"], bus0="hub", bus1="h2", p_nom=[24.64, 30.08])
++    n.links["efficiency"] = 0.68
++    n.add("Link", "syn", bus0="h2", bus1="x", bus2="hub", p_nom=13.75, efficiency=0.8)
++    n.links["efficiency2"] = [np.nan, np.nan, -0.1]
++    n.links["bus2"] = ["", "", "hub"]
++    n.add(
++        "Load", ["h2", "works", "x"], bus=["h2", "hub", "x"], p_set=[21.9, 13.96, 5.5]
++    )
++    n.add("Store", "tank", bus="h2", e_nom=331.4)
++    site, hours = P.read_site(n, priority=["hub", "x", "h2"]), 504
++    repairs = {"wind": 17, "grid": 7, "link:e0": 10, "link:e1": 9, "link:syn": 33}
++    repairs["store:tank"] = 4
++    later = {
++        "wind": [373, 388],
++        "grid": [81, 87, 177, 204],
++        "link:e0": [47, 85, 141, 159, 298, 364, 391, 407, 498, 504],
++        "link:e1": [250, 287, 431, 433, 462, 504],
++        "link:syn": [89, 147, 156, 163, 464, 494],
++        "store:tank": [354, 369],
++    }
++
++    def lost(running, full):
++        down = {}
++        for m, repair in repairs.items():
++            down[m] = np.zeros(hours, dtype=bool)
++            down[m][: 0 if m in running else repair] = True
++            for a, z in zip(later[m][::2], later[m][1::2]):
++                down[m][a:z] = True
++        account = P.Dispatch(site).run(down, np.resize(site.year, hours), full=full)
++        return float((account.short["h2"] - account.made_up["h2"]).sum())
++
++    (state,) = G._states(site, site.products["h2"][0])
++    worst, found = lost(state, 0.0), lost({"link:e0", "link:e1"}, 0.53)
++    assert worst < found < 1.05 * worst
++    assert found < worst + 720 * 21.9
++
++
++def test_the_hours_already_served_leave_room_for_the_solvers_error():
++    """Site 363 had hours without a plan while the slack of a served hour was as small as that error."""
++    rng, hours = np.random.default_rng(363), 216
++    site = _random_site(rng)
++    chain = SimpleNamespace(q=0.08, mttr_hours=20.0, name="any")
++    down = {
++        m.name: G._path(rng, chain, hours, bool(rng.random() < 0.5))
++        for m in site.machines
++    }
++    account = P.Dispatch(site).run(down, np.resize(site.year, hours), full=0.0)
++    assert np.isfinite(account.levels).all()
 diff --git a/pypsa-gui/backend/tests/test_product_reliability.py b/pypsa-gui/backend/tests/test_product_reliability.py
 new file mode 100644
 index 0000000000..7ec6bc137a

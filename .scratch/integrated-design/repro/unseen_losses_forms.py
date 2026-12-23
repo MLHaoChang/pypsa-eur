@@ -34,6 +34,16 @@ def total(S, W):
     )
 
 
+def proven(S, W):
+    N = S.shape[1]
+    k = np.ceil(np.minimum(S, W).sum(1) / W - 1e-9)
+    return np.minimum(
+        1,
+        W * np.where(k > 0, cp(k, N, 0.00625), cp(0, N, 0.0125))
+        + W * cp((S > W).sum(1), N, 0.00625),
+    )
+
+
 rng = np.random.default_rng(5)
 W = 0.025
 e = rng.exponential
@@ -109,10 +119,12 @@ C = [
         0.001 + W / 30,
     ),
 ]
-print("held, and median end / truth: usual | split W/50 | capped sum at W")
+print(
+    "held, and median end / truth: usual | split W/50 | capped sum at W | with the proof"
+)
 for name, N, f, t in C:
     S = f((4000, N))
-    R = [usual(S, 0.025), split(S, W), total(S, W)]
+    R = [usual(S, 0.025), split(S, W), total(S, W), proven(S, W)]
     print(
         f"{name:40s}{N:5d}",
         *(
