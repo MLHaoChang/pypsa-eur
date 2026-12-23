@@ -2,6 +2,7 @@
 """A contract's length counts from its own plant's first year (E5-20), by hand."""
 from __future__ import annotations
 
+import copy
 import dataclasses
 from datetime import date
 
@@ -156,3 +157,53 @@ def test_a_contract_that_starts_with_the_case_keeps_its_price(reset_backend):
     n, cfg, _, pv, _ = _site(terms)
     _, _, got = _lines(n, cfg)
     assert got("contract:ppa1:ppa_energy", 2031) == pytest.approx(51.0 * 0.6 * float(pv.sum()))
+
+
+@pytest.mark.live_solve
+def test_a_contract_that_has_not_started_takes_no_share_of_the_export(reset_backend):
+    """Two contracts on one plant share its export only from the second one's first year."""
+    from tests.test_contract_paid_once import MARKET, SOLD, _lines, _site
+
+    n, cfg, export, pv, price = _site({**SOLD, "share": 0.6},
+                                      {**SOLD, "id": "ppa2", "share": 0.4, "start_year": 2035})
+    _, _, got = _lines(n, cfg)
+    alone, both = (float((np.minimum(share * pv, export) * price).sum()) for share in (0.6, 1.0))
+    assert alone > 0.6 * both * 1.01
+    second = "contract:ppa2:ppa_energy:market"
+    assert [got(MARKET, 2030), got(second, 2030)] == pytest.approx([-alone, 0.0])
+    assert [got(MARKET, 2034), got(second, 2034)] == pytest.approx([-alone * 1.02**4, 0.0])
+    assert [got(MARKET, 2035), got(second, 2035)] == pytest.approx([-0.6 * both * 1.02**5, -0.4 * both * 1.02**5])
+
+
+@pytest.mark.live_solve
+def test_a_contract_on_standing_plant_runs_the_same_years_on_both_sides(reset_backend):
+    """The only new plant is a battery of 2040, the leased PV stands from 2030: the comparison builds no
+    battery, so it cannot find 2040 by itself. The fee cancels in every year."""
+    from services.finance.engine import run_case
+    from services.results.baseline import solve_baseline
+    from services.results.finance_case import baseline_plan
+    from tests.test_contract_on_new_plant import _lease
+    from tests.test_finance_case_adapter import OWNED, _case
+    from tests.test_finance_case_staged_adapter import _sfin
+    from tests.test_value_flow_reconciliation import _commercial, _network
+    from tests.test_value_flow_reconciliation import _solve as solve
+
+    def net(*contracts):
+        n = _network(multi=True)
+        n.generators.loc["pv", ["build_year", "lifetime"]] = [2030, 25.0]
+        n.storage_units.loc["bess", ["build_year", "lifetime"]] = [2040, 15.0]
+        vf = copy.deepcopy(OWNED)
+        for asset in vf["asset_owners"]:
+            if asset["asset_id"] == "pv":
+                asset["owner"] = "lessor"
+        n, cfg = solve(n, _commercial(vf, contracts=list(contracts)), multi=True)
+        n.storage_units.loc["bess", "overnight_cost"] = 1_000_000.0
+        fin = _sfin(financial_close=date(2039, 1, 1))
+        case = _case(n, cfg, fin, owner="site", baseline=solve_baseline(n, cfg, baseline_plan(n, cfg, "site")))
+        paid = [{(ln.start_year, ln.tenor_years) for t in side for ln in t.lines if ln.contract_id == "lease"}
+                for side in (case.templates, case.counterfactual)]
+        return paid, run_case(case).op_incremental["net"]
+
+    (ours, today), leased = net(_lease("pv"))
+    assert ours == today and len(ours) == 1
+    assert leased == pytest.approx(net()[1], abs=0.01)
