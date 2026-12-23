@@ -36,9 +36,11 @@ def _staged(
     size: float = 0.0,
     lifetime: float = float("inf"),
     available: float = 1.0,
+    load: float = 8.0,
 ):
     """2 MW may be built in 2030 and 3 MW in 2035, and both are; `size` MW stand from 2030."""
     n = _network(tuple(YEARS))
+    n.loads["p_set"] = load
     kw = {
         "carrier": "Gas",
         "p_nom": size,
@@ -111,6 +113,9 @@ def test_every_other_surface_agrees(case):
     )
     cap = _compute_capacity_summary(n, list(YEARS), True, True, cfg=cfg)
     assert cap.capex_meur_by_carrier["gas"].total * 1e6 == pytest.approx(total, abs=1.0)
+    if cls == "Link":
+        unit = next(r for r in econ.per_asset_lcoh if r.name == "x")
+        assert unit.capex_meur.total * 1e6 == pytest.approx(total, abs=1e-3)
     rows = compute_asset_economics(n, cfg, result_df=_live)
     x = next(r for r in rows[f"{cls.lower()}s"] if r["name"] == "x")
     assert x["fixed_cost_eur"] == pytest.approx(total, abs=1e-2)
@@ -130,22 +135,65 @@ def test_the_ledger_books_a_stage_on_its_asset(case):
 
 
 @pytest.mark.parametrize("available", [1.0, 0.6])
-def test_the_statistics_table_counts_what_stands(available):
+@pytest.mark.parametrize("ran", [None, 0.5])
+def test_the_statistics_table_counts_what_stands(available, ran):
     """Size, capital and what could have run move to the build year; the results stay."""
     n, cfg = _staged(size=1.0, available=available)
+    if ran is not None:  # x held back, g in its place
+        n.generators_t.p["x"], n.generators_t.p["g"] = ran, 8.0 - ran
     with periodized_cost_view(n, cfg) as view:
         plain = view.statistics()
-    with periodized_cost_view(n, cfg, stages=True) as view:
-        staged = view.statistics()
-    gas = ("Generator", "Gas")
-    assert staged.loc[gas, "Optimal Capacity"].to_dict() == {2030: 13.0, 2035: 16.0}
+    gas = next(r for r in compute_statistics(n, cfg) if r["level_1"] == "Gas")
+    assert [gas[f"Optimal Capacity | {p}"] for p in YEARS] == [13.0, 16.0]
     # g's 10 MW and x's 3 or 6 MW could run, and 8 MW did, for 4 hours of weight 7
-    left = {
-        p: (10.0 + mw * available - 8.0) * 28.0 for p, mw in ((2030, 3.0), (2035, 6.0))
-    }
-    assert staged.loc[gas, "Curtailment"].to_dict() == pytest.approx(left)
-    same = ["Supply", "Operational Expenditure", "Revenue", "Installed Capacity"]
-    pd.testing.assert_frame_equal(staged[same], plain[same])
+    left = [(10.0 + mw * available - 8.0) * 28.0 for mw in (3.0, 6.0)]
+    assert [gas[f"Curtailment | {p}"] for p in YEARS] == pytest.approx(left)
+    for same in ("Supply", "Operational Expenditure", "Revenue", "Installed Capacity"):
+        for p in YEARS:
+            assert gas[f"{same} | {p}"] == pytest.approx(
+                plain.loc[("Generator", "Gas"), (same, p)]
+            )
+
+
+@pytest.mark.parametrize("life", [20.0, 5.0])
+def test_the_breakdown_is_that_of_one_plant_per_stage(life):
+    """The same system written out: every figure of the breakdown is the same, the upfront capital
+    and the expansion too. A stage with a shorter life costs less per year, not less to buy."""
+    n, cfg = _staged(size=6.0, lifetime=20.0, load=14.0)
+    n.meta["vintage_results"]["Generator"]["x"]["periods"][0]["lifetime"] = life
+    n.generators.loc["g", "overnight_cost"] = (
+        0.0  # one unknown cost hides the whole class
+    )
+    n.model.solver_model = None  # a solved network can only be copied without it
+    twin = n.copy()
+    twin.meta.pop("vintage_results")
+    row = {"bus": "b", "carrier": "Gas", "capital_cost": RATE, "p_nom_extendable": True}
+    for year, mw, years in ((2030, 2.0, life), (2035, 3.0, 20.0)):
+        twin.add(
+            "Generator",
+            f"x{year}",
+            build_year=year,
+            lifetime=years,
+            p_nom_max=mw,
+            **row,
+        )
+        twin.generators.loc[f"x{year}", "p_nom_opt"] = mw
+    twin.generators.loc["x", "p_nom_opt"] = 6.0
+    ours, theirs = compute_cost_breakdown(n, cfg), compute_cost_breakdown(twin, cfg)
+    twin.generators.loc["x2030", "lifetime"] = 20.0
+    upfront = compute_cost_breakdown(twin, cfg)
+    theirs |= {k: upfront[k] for k in ("capex_lifetime", "capex_expansion_lifetime")}
+    money = [k for k, v in theirs.items() if isinstance(v, float)]
+    assert {
+        "capex",
+        "capex_expansion",
+        "capex_lifetime",
+        "capex_expansion_lifetime",
+    } <= set(money)
+    assert {k: ours[k] for k in money} == pytest.approx({k: theirs[k] for k in money})
+    with periodized_cost_view(n, cfg, stages=True) as view:  # and not a second time
+        years = period_utils.active_period_years(view, "Generator")
+    assert years.loc["x"].tolist() == list(YEARS.values())
 
 
 def test_the_solved_network_keeps_its_rows():
@@ -159,14 +207,14 @@ def test_the_solved_network_keeps_its_rows():
 def test_what_is_no_stage_is_not_read_as_one():
     n, _ = _staged()
     entry = n.meta["vintage_results"]["Generator"]["x"]
-    assert period_utils.stages_of(n, "Generator", "x")
+    entry["periods"].append({**entry["periods"][0], "p_nom_opt": 0.0})  # a period it built nothing
+    assert len(period_utils.stages_of(n, "Generator", "x")) == 2
     entry["source"] = "myopic"  # when a myopic run chose the size
     assert period_utils.stages_of(n, "Generator", "x") == []
     del entry["source"]
-    n.generators.loc["x", "p_nom_opt"] = (
-        4.0  # resized since: the stages are of another solve
-    )
+    n.generators.loc["x", "p_nom_opt"] = 4.0  # resized since the solve that built the stages
     assert period_utils.stages_of(n, "Generator", "x") == []
+    n.meta["vintage_results"]["Generator"]["gone"] = entry  # its asset was deleted since
     assert period_utils.stages_of(n, "Generator", "gone") == []
 
 

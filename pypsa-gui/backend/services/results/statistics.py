@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 
 from services.serialization import df_to_json
-from services.solver.periodized_costs import periodized_cost_view
+from services.solver.periodized_costs import STAGE_ROWS, periodized_cost_view
 
 # The SAME logger the router uses, not a child of it: `logger.exception(...)`
 # text inside the lifted bodies must produce byte-identical log records.
@@ -65,6 +65,40 @@ def _with_fixed_om(n, stats):
         return stats
 
 
+def _with_stage_curtailment(n, view, stats):
+    """`stats` with the curtailment of assets that limits per period built in stages. The hourly
+    dispatch is the asset's, so what could have run must be too: its whole size, available for
+    the share that stands in each period. Changes ``view``, whose rows are read by then."""
+    import pandas as pd
+
+    if stats is None or not view.meta[STAGE_ROWS]:
+        return stats
+    period = view.snapshots.get_level_values(0)
+    for cls, owner in view.meta[STAGE_ROWS].items():
+        if cls not in ("Generator", "StorageUnit"):
+            continue  # nothing else has a curtailment
+        static = view.c[cls].static
+        rows = pd.Series(static.index, index=static.index).replace(owner)
+        parents = sorted(set(owner.values()))
+        stands = {
+            p: static["p_nom_opt"].where(view.get_active_assets(cls, p), 0.0).groupby(rows).sum()
+            for p in view.investment_periods
+        }
+        whole = n.c[cls].static["p_nom_opt"]
+        available = view.get_switchable_as_dense(cls, "p_max_pu")[parents].copy()
+        for name in parents:
+            share = {p: mw[name] / whole[name] for p, mw in stands.items()}
+            available[name] *= period.map(share).to_numpy()
+        hourly = view.c[cls].dynamic.p_max_pu
+        view.c[cls].dynamic["p_max_pu"] = hourly.drop(columns=parents, errors="ignore").join(available)
+        static.loc[parents, "p_nom_opt"] = whole[parents]
+        static.loc[list(owner), "p_nom_opt"] = 0.0
+    curtailment = view.statistics.curtailment()
+    for p in curtailment.columns:
+        stats[("Curtailment", p)] = curtailment[p].reindex(stats.index)
+    return stats
+
+
 def compute_statistics(n, cfg):
     """
     PyPSA `n.statistics()` under the periodized cost fill.
@@ -76,6 +110,7 @@ def compute_statistics(n, cfg):
     try:
         with periodized_cost_view(n, cfg, stages=True) as view:
             stats = _with_fixed_om(view, view.statistics())
+            stats = _with_stage_curtailment(n, view, stats)
             # `df_to_json` runs `reset_index` internally + applies `_clean`
             # to coerce NaN/Inf → None. The previous code called
             # `stats.reset_index()` BEFORE handing off, producing a DOUBLE

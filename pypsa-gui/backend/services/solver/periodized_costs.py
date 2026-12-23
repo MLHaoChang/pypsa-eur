@@ -468,7 +468,6 @@ def _unfold_stages(view) -> None:
                 row.name = f"{name} (built {year})"
                 row["build_year"], row["lifetime"] = year, lifetime
                 row[field], row[f"{field}_opt"] = 0.0, size
-                row[f"{field}_extendable"] = True
                 added.append(row)
                 rows.setdefault(cls, {})[row.name] = name
             static.at[name, f"{field}_opt"] = parent[f"{field}_opt"] - sum(s for *_, s in stages)
@@ -477,12 +476,6 @@ def _unfold_stages(view) -> None:
             stage_rows = pd.DataFrame(added).astype(static.dtypes)
             stage_rows.index.name = static.index.name
             view.c[cls].static = pd.concat([static, stage_rows])
-            # A stage is available when its asset is. New frames: `n` shares the old ones.
-            for limit in (f"{field[0]}_max_pu", f"{field[0]}_min_pu"):
-                hourly = view.c[cls].dynamic[limit]
-                extra = {s: hourly[a] for s, a in rows[cls].items() if a in hourly.columns}
-                if extra:
-                    view.c[cls].dynamic[limit] = pd.concat([hourly, pd.DataFrame(extra)], axis=1)
     # The rows say it now: a reader that also applied the stages would count them twice.
     view.meta.pop("vintage_results", None)
 
