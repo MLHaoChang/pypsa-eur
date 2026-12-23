@@ -3,7 +3,7 @@
 
 # E4-46 A reliability study stops at 2,000 draws, even where that doesn't decide the goal
 
-Status: ready-for-agent
+Status: wontfix (same work as E4-32; build it there)
 Rank: A proposed (GK A2 confirms)
 Found by: the failure data builder, with the nine templates' table
 
@@ -14,3 +14,7 @@ A study draws at most 2,000 years. It checks only whether the average is precise
 **Reuse:** #3230 does this for the reliability loops. One rule and one implementation for loops and studies.
 
 **Done when:** the nine templates are shown with the draws each one took and the run time, also for sites with many batteries; a repeat with another random seed gives the same verdict.
+
+## Method set by GK A2
+
+The rule of #3230, plus at least 30 draws with a shortfall before "reached". Built under E4-32, after #3230 and E4-39.
