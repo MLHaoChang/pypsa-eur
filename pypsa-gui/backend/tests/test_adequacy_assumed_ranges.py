@@ -7,9 +7,11 @@ from __future__ import annotations
 import itertools
 import math
 
+import pypsa
 import pytest
 
 from services.adequacy import assumed_ranges as A
+from services.adequacy.occurrence import resolve_outage_params
 
 LOW, HIGH = A.End(1.0, 10.0), A.End(4.0, 100.0)
 
@@ -211,3 +213,80 @@ def test_unlike_stores_turn_every_unit_and_the_range_takes_all_runs():
     # Without all the turns there is no answer at all.
     out, _ = _bracket(model, units, 500.0, turn_all=True, time_left=lambda: False)
     assert (out.verdict, out.cause) == ("inconclusive", "not_looked")
+
+
+# ── what a component row asks for ─────────────────────────────────────────
+
+
+@pytest.fixture
+def mill(monkeypatch):
+    classes = {
+        "ball_mill": A.MachineClass("Ball mill", _rng(), "p. 1", "p. 2"),
+        "tank": A.MachineClass("Ammonia tank", _rng(bad=None), "p. 3"),
+    }
+    monkeypatch.setattr(A, "CLASSES", classes)
+
+
+def _resolved(carrier="wind", **columns):
+    n = pypsa.Network()
+    n.add("Bus", "site")
+    n.add("Generator", "u", bus="site", p_nom=10.0, carrier=carrier)
+    for col, value in columns.items():
+        n.generators[col] = [value]
+    return resolve_outage_params(n, "generators").loc["u"]
+
+
+OWN = {
+    "outage_range": "own",
+    "failures_per_year_good": 1.0,
+    "repair_hours_good": 10.0,
+    "failures_per_year_bad": 4.0,
+    "repair_hours_bad": 100.0,
+}
+
+
+@pytest.mark.parametrize("columns", [{"outage_range": " ball_mill "}, OWN])
+def test_a_unit_with_a_range_resolves_to_its_bad_end(mill, columns):
+    row = _resolved(**columns)
+    assert row["source"] == A.SOURCE and row["basis"] == "FOR"
+    assert (row["rate"], row["mttr_hours"]) == (HIGH.out, 100.0)
+    assert row["range"] == _rng()
+
+
+def test_a_typed_rate_wins_and_the_range_wins_over_the_library(mill):
+    row = _resolved(outage_range="ball_mill", outage_rate_value=0.02, mttr_hours=5.0)
+    assert (row["source"], row["rate"], row["range"]) == ("asset", 0.02, None)
+    assert _resolved("ocgt", outage_range="ball_mill")["source"] == A.SOURCE
+    assert _resolved("ocgt", outage_range="")["source"] == "carrier_default"
+    for blank in ("", None, float("nan"), "nan"):
+        assert _resolved(outage_range=blank)["source"] == "missing"
+
+
+def test_a_class_without_a_bad_end_resolves_to_its_good_end(mill):
+    row = _resolved(outage_range="tank")
+    assert row["rate"] == LOW.out and row["range"].bad is None
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"outage_range": "no such class"},
+        {**OWN, "failures_per_year_good": float("nan")},
+        {**OWN, "repair_hours_bad": float("nan")},
+        {**OWN, "failures_per_year_bad": 0.5},
+        {**OWN, "failures_per_year_bad": "many"},
+        {**OWN, "repair_hours_bad": 1e9},
+    ],
+)
+def test_a_range_that_cannot_be_read_is_never_taken_as_no_failures(mill, columns):
+    row = _resolved(**columns)
+    assert (
+        row["source"] == A.SOURCE and math.isnan(row["rate"]) and row["range"] is None
+    )
+    with pytest.raises(A.AssumedRangeError):
+        A.range_of(columns)
+
+
+def test_own_numbers_may_leave_the_bad_case_open():
+    own = {k: v for k, v in OWN.items() if not k.endswith("_bad")}
+    assert A.range_of(own) == A.Range(LOW, None)

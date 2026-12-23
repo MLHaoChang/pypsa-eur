@@ -28,6 +28,14 @@ from dataclasses import dataclass
 
 HOURS_PER_YEAR = 8760.0
 
+#: ``source`` of a resolved outage row that takes its values from a range (``occurrence.resolve_outage_params``).
+SOURCE = "assumed_range"
+
+#: The columns of a component frame: the class (a key of ``CLASSES``, or ``OWN``), and the user's own two ends.
+CLASS_COL, OWN = "outage_range", "own"
+GOOD_COLS = ("failures_per_year_good", "repair_hours_good")
+BAD_COLS = ("failures_per_year_bad", "repair_hours_bad")
+
 PASS, FAIL, INCONCLUSIVE = "pass", "fail", "inconclusive"
 
 
@@ -89,6 +97,54 @@ class Range:
                 f"the bad end ({b.failures_per_year:g} failures a year, {b.hours_to_repair:g} h) is "
                 f"better than the good end ({g.failures_per_year:g} a year, {g.hours_to_repair:g} h)"
             )
+
+
+@dataclass(frozen=True)
+class MachineClass:
+    """A kind of machine without failure data of its own. ``good_source`` / ``bad_source``: what the end rests on,
+    with document and page. ``published``: both ends come from surveys of this machine, not of a comparable one."""
+
+    label: str
+    range: Range
+    good_source: str
+    bad_source: str = ""
+    published: bool = False
+
+
+#: The ends GK A2 chose from ``.scratch/assumed-ranges/candidates.md``, fixed before any template ran with them.
+CLASSES: dict[str, MachineClass] = {}
+
+
+def range_of(row) -> Range | None:
+    """The range a component row asks for, or None when it asks for none. Raises ``AssumedRangeError`` for a class
+    that does not exist and for own numbers that make no range."""
+
+    def number(col):
+        v = row.get(col)
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return None
+        return None if math.isnan(f) else f
+
+    key = row.get(CLASS_COL)
+    key = key.strip() if isinstance(key, str) else ""
+    if not key:
+        return None
+    if key != OWN:
+        if key not in CLASSES:
+            raise AssumedRangeError(f"“{key}” is not a machine class the app knows")
+        return CLASSES[key].range
+    good, bad = ([number(c) for c in cols] for cols in (GOOD_COLS, BAD_COLS))
+    if None in good:
+        raise AssumedRangeError(
+            "the good case needs failures a year and hours to repair"
+        )
+    if None in bad and bad != [None, None]:
+        raise AssumedRangeError(
+            "the bad case needs both failures a year and hours to repair"
+        )
+    return Range(End(*good), None if None in bad else End(*bad))
 
 
 @dataclass(frozen=True)
