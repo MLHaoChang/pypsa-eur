@@ -87,6 +87,25 @@ def test_an_unchanged_child_shows_the_bases_numbers(client, studied):
     assert _listed(client)["Tool What If"]["study_finished"] is True
 
 
+def test_an_older_study_with_unserved_energy_withholds_its_cost(
+    client, studied, monkeypatch
+):
+    """Over several periods it took too much off for unserved energy (E1-28)."""
+    from routers import compare
+
+    record = {
+        "status": "done",
+        "report": REPORT | {"period_basis": "npv_multi_period"},
+    }
+    monkeypatch.setattr(
+        compare, "_saved_results_state", lambda _d: {"eh_study_record": record}
+    )
+    assert _study(client, "Tool Baseline")["cost_at_target_eur"] is None
+    record["report"]["tea"] = {"electricity_only": True}
+    study = _study(client, "Tool Baseline")
+    assert study["cost_at_target_eur"] == REPORT["cost_at_target_eur"]
+
+
 def test_a_child_edited_after_the_study_reads_out_of_date(client, studied):
     from services import project_registry
     from services import chat_tools
