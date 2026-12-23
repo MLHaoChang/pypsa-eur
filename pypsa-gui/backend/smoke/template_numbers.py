@@ -44,26 +44,25 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parents[1]
 COLLECT_ENV = "PYPSA_GUI_TEMPLATE_NUMBERS_OUT"
-SHORT_ENV = "PYPSAGUI_TEMPLATE_NUMBERS_SHORT"
 COLLECT_TEST = "tests/test_template_numbers.py"
 #: What the "before" side needs copied in, since an older commit has neither file.
 OWN_FILES = ("smoke/template_numbers.py", COLLECT_TEST)
 
-_CLOCK, _LENGTH = "the time of day it ran", "how long it took"
-_ID = "the id of one run, job or project"
+_CLOCK = "the time of day it ran"
 #: Keys that differ between two runs of ONE commit, each with the reason. A key joins this list only when that
-#: was seen and explained; a value that carries a result never does. ``compare`` prints how many it left out.
+#: was seen and explained; a value that carries a result never does. "duration_s", for one, is the length of a
+#: voltage dip, so it is compared. ``compare`` prints how many values
+#: it left out.
 VOLATILE_KEYS = {
-    **dict.fromkeys(("at", "created_at", "updated_at", "started_at", "finished_at", "completed_at", "run_at",
-                     "solved_at", "generated_at", "enqueued_at", "saved_at", "timestamp"), _CLOCK),
-    **dict.fromkeys(("elapsed_s", "duration_s", "solve_time", "solve_time_s", "wall_s", "wall_time_s", "runtime_s",
-                     "seconds", "solver_seconds"), _LENGTH),
-    **dict.fromkeys(("job_id", "run_id", "project_id", "project_uuid"), _ID),
-    "network_path": "the folder of one project", "project_dir": "the folder of one project",
+    **dict.fromkeys(("started_at", "finished_at", "run_at", "solved_at"), _CLOCK),
+    "wall_time_s": "how long it took",
+    "run_id": "the id of one run",
+    "network_path": "the folder of one project",
+    "project_dir": "the folder of one project",
     # The figures inside each of these are compared one by one.
-    "network_sha256": "the hash of a file that holds the time it was written",
-    "data_sha256": "the hash of a record that holds the project's id",
-    "control_strategy_sha256": "the hash of a record that holds the hash of the network file",
+    "network_sha256": "the hash of a file whose bytes differ each time it is written",
+    "data_sha256": "the hash of a record, which may hold one of the values above",
+    "control_strategy_sha256": "the hash of a record, which may hold one of the values above",
 }
 #: How a value starts that a side could not produce: a crash, a time-out, an answer in the 500s. It is not a
 #: result, so it never counts as the same, not even when both sides have it. A refusal (4xx) is a result.
@@ -215,9 +214,9 @@ def templates(backend: Path = BACKEND) -> list[str]:
     return sorted(p.parent.name for p in (backend / "project_templates").glob("eh_*/eh_template.json"))
 
 
-def _collect_one(backend: Path, out: Path, tid: str, short: bool = False) -> tuple[str, int, float, str]:
+def _collect_one(backend: Path, out: Path, tid: str) -> tuple[str, int, float, str]:
     env = {**os.environ, COLLECT_ENV: str(out), "PYTHONPATH": str(backend.parents[1]), "OMP_NUM_THREADS": "1",
-           "PYTHONHASHSEED": "0", SHORT_ENV: "1" if short else ""}
+           "PYTHONHASHSEED": "0"}
     t = time.time()
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-W", "ignore", "-p", "no:cacheprovider", COLLECT_TEST,
                            "-k", f"collect and {tid}-end"], cwd=backend, env=env, capture_output=True, text=True)
@@ -226,15 +225,15 @@ def _collect_one(backend: Path, out: Path, tid: str, short: bool = False) -> tup
     return tid, code, time.time() - t, log
 
 
-def collect(backend: Path, out: Path, tids: list[str], jobs: int, short: bool = False) -> bool:
+def collect(backend: Path, out: Path, tids: list[str], jobs: int) -> bool:
     """Collect ``tids`` from the checkout at ``backend``, ``jobs`` at a time, each in its own process.
     An earlier result of a template is removed first, so a failed run cannot pass for a new one; a run that
-    leaves none is written down as not compared. ``short`` leaves out what takes long, and says so."""
+    leaves none is written down as not compared."""
     ok = True
     for tid in tids:
         (out / f"{tid}.json.gz").unlink(missing_ok=True)
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-        for tid, code, seconds, log in pool.map(lambda t: _collect_one(backend, out, t, short), tids):
+        for tid, code, seconds, log in pool.map(lambda t: _collect_one(backend, out, t), tids):
             print(f"{tid}: {'ok' if code == 0 else 'FAILED'} in {seconds:.0f} s", flush=True)
             if code:
                 ok = False
@@ -244,7 +243,7 @@ def collect(backend: Path, out: Path, tids: list[str], jobs: int, short: bool = 
     return ok
 
 
-def against(ref: str, out: Path, tids: list[str] | None, jobs: int, short: bool = False) -> bool:
+def against(ref: str, out: Path, tids: list[str] | None, jobs: int) -> bool:
     """``ref`` (in a throwaway worktree, with this tool's own files copied in) against this checkout."""
     base = Path(tempfile.mkdtemp(prefix="template-numbers-"))
     tree = base / "tree"
@@ -255,7 +254,7 @@ def against(ref: str, out: Path, tids: list[str] | None, jobs: int, short: bool 
         for f in OWN_FILES:
             shutil.copy2(BACKEND / f, backend / f)
         wanted = {side: tids or templates(root) for side, root in (("before", backend), ("after", BACKEND))}
-        done = [collect(root, out / side, wanted[side], jobs, short)
+        done = [collect(root, out / side, wanted[side], jobs)
                 for side, root in (("before", backend), ("after", BACKEND))]
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=REPO, check=False,
@@ -276,8 +275,6 @@ def main(argv=None) -> int:
         s.add_argument("--out", type=Path, required=True)
         s.add_argument("--templates", nargs="+", metavar="ID")
         s.add_argument("--jobs", type=int, default=3)
-        s.add_argument("--short", action="store_true",
-                       help="the concentrator on its first period only, and no searches; the output names both")
     s = sub.add_parser("compare")
     s.add_argument("before", type=Path)
     s.add_argument("after", type=Path)
@@ -288,8 +285,8 @@ def main(argv=None) -> int:
         return 0 if same else 1
     out = a.out.resolve()
     if a.cmd == "collect":
-        return 0 if collect(BACKEND, out, a.templates or templates(), a.jobs, a.short) else 1
-    return 0 if against(a.ref, out, a.templates, a.jobs, a.short) else 1
+        return 0 if collect(BACKEND, out, a.templates or templates(), a.jobs) else 1
+    return 0 if against(a.ref, out, a.templates, a.jobs) else 1
 
 
 if __name__ == "__main__":

@@ -50,8 +50,8 @@ def test_the_same_result_reads_the_same(a, b):
 
 
 def test_a_key_that_says_when_it_ran_is_left_out_and_only_that_key():
-    assert TN.flatten({"run_at": "x", "eue": 1.5, "solve": {"elapsed_s": 3.0, "objective": 2.0}}) == {
-        "eue": "1.5", "solve.objective": "2.0"}
+    assert TN.flatten({"run_at": "x", "eue": 1.5, "solve": {"wall_time_s": 3.0, "duration_s": 2.0}}) == {
+        "eue": "1.5", "solve.duration_s": "2.0"}
 
 
 def test_a_csv_is_read_cell_by_cell_and_a_binary_by_its_hash():
@@ -109,7 +109,7 @@ def test_the_exit_code_says_whether_the_folders_are_the_same(tmp_path, value, co
 
 def test_a_failed_collection_never_leaves_an_earlier_result_behind(tmp_path, monkeypatch):
     _write(tmp_path, solve={"a": "1.0"})
-    monkeypatch.setattr(TN, "_collect_one", lambda backend, out, tid, short: (tid, 1, 0.0, "boom"))
+    monkeypatch.setattr(TN, "_collect_one", lambda backend, out, tid: (tid, 1, 0.0, "boom"))
     assert TN.collect(TN.BACKEND, tmp_path, ["eh_x"], 1) is False
     assert TN.read(tmp_path / "eh_x.json.gz")["stages"] == {"all": {"collection": "NOT COMPARED: exit code 1"}}
 
@@ -117,12 +117,12 @@ def test_a_failed_collection_never_leaves_an_earlier_result_behind(tmp_path, mon
 def test_what_both_sides_could_not_produce_is_not_the_same(tmp_path):
     failed = TN.flatten({"x": TN.NotCompared("HTTP 500"), "y": 1.0})
     for side in ("before", "after"):
-        TN.write(tmp_path / side, "eh_x", {"finance": failed}, {}, {"a[0].at[1]": "1"}, ["the searches"])
+        TN.write(tmp_path / side, "eh_x", {"finance": failed}, {}, {"a[0].run_at[1]": "1"}, ["the searches"])
     text, same = TN.compare(tmp_path / "before", tmp_path / "after")
     assert not same
     assert "| eh_x | finance | 1 | 0 | 1 |" in text and "| all | | 1 | 0 | 1 |" in text
     assert "eh_x: 1 not compared\n  finance  x: NOT COMPARED: HTTP 500 -> NOT COMPARED: HTTP 500" in text
-    assert "Left out: 1 values\n  at: 1, the time of day it ran" in text
+    assert "Left out: 1 values\n  run_at: 1, the time of day it ran" in text
     assert "Not covered:\n  the searches: eh_x" in text
 
 
@@ -145,8 +145,8 @@ def test_what_is_left_out_is_kept_aside():
     aside = {}
     assert TN.flatten({"a": [{"run_id": "r", "v": 1}]}, "", aside) == {"a[0].v": "1"}
     assert aside == {"a[0].run_id": '"r"'}
-    assert TN.file_values("t.json", b'{"at": 3, "v": 2}', aside) == {"t.json:v": "2"}
-    assert aside["t.json:at"] == "3" and all(TN.VOLATILE_KEYS.values())
+    assert TN.file_values("t.json", b'{"run_at": 3, "v": 2}', aside) == {"t.json:v": "2"}
+    assert aside["t.json:run_at"] == "3" and all(TN.VOLATILE_KEYS.values())
 
 
 def test_every_shipped_template_is_covered():
@@ -177,7 +177,6 @@ SEARCHES = {
     "frontier": ("eh_microgrid", {"targets_permyriad": [10.0, 100.0]}),
 }
 WAIT_S = 3600
-SHORT = bool(os.environ.get(TN.SHORT_ENV))
 
 
 def _answer(r) -> dict | TN.NotCompared:
@@ -235,12 +234,10 @@ def test_collect(tid, client, _auth_db, session_ctx, tmp_path, monkeypatch, tmp_
     from routers import projects as P
     from services import campus_electrical_service as ce
     from services import project_registry
-    from tests._year_base import YEAR_BASE, build_for_solve
 
     stages: dict[str, dict] = {}
     seconds: dict[str, float] = {}
     left_out: dict[str, str] = {}
-    not_covered = ["the Guided study"]
 
     def values(x) -> dict:
         return TN.flatten(x, "", left_out)
@@ -256,11 +253,7 @@ def test_collect(tid, client, _auth_db, session_ctx, tmp_path, monkeypatch, tmp_
 
     src = tmp_path / tid
     src.mkdir()
-    if SHORT and tid in YEAR_BASE:
-        network = build_for_solve(T, tid)
-        not_covered.append("every period after the first")
-    else:
-        network = T.BUILDERS[tid]()
+    network = T.BUILDERS[tid]()
     network.export_to_netcdf(str(src / "network.nc"))
     T.write_sidecars(src, tid)
     name = f"numbers_{tid}"
@@ -338,8 +331,6 @@ def test_collect(tid, client, _auth_db, session_ctx, tmp_path, monkeypatch, tmp_
                                      "report": _ask(client, "GET", "/api/results/investment_case/report")}))
     stage("results", results)
     for search, (where, body) in SEARCHES.items():   # last: a search may leave its answer in the settings
-        if tid == where and not SHORT:
+        if tid == where:
             stage(search, lambda s=search, b=body: values(posted(f"/api/results/{s}", b)))
-        elif tid == where:
-            not_covered.append(f"the search {search}")
-    TN.write(pathlib.Path(OUT), tid, stages, seconds, left_out, not_covered)
+    TN.write(pathlib.Path(OUT), tid, stages, seconds, left_out, ["the Guided study"])
