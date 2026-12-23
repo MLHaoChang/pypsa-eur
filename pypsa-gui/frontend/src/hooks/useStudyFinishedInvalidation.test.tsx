@@ -79,7 +79,6 @@ describe('useStudyFinishedInvalidation across a project switch (A5)', () => {
     act(() => { useUIStore.setState({ currentProject: 'B' }); hook.rerender({ s: 'done' }) })
     hook.rerender({ s: 'running' })
     hook.rerender({ s: 'done' })
-    expect(spy).toHaveBeenCalledTimes(1)
-    expect(spy).toHaveBeenCalledWith({ queryKey: nk('B', 'simulationStatus') })
+    expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual([nk('B', 'simulationStatus'), nk('B', 'results')])
   })
 })

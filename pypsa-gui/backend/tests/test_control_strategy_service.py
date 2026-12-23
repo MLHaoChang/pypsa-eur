@@ -153,6 +153,14 @@ def test_no_strength_table_is_not_run(hub):
     assert cst.proposal(hub)["state"] == "not_run"
 
 
+def _take_the_grid_out(n):
+    """No mark, no import link and no grid plant: what an off-grid site has."""
+    n.buses["eh_poc"] = False
+    n.remove("Link", "grid_import")
+    grid = [g for g in n.generators.index if "grid" in n.generators.at[g, "carrier"]]
+    n.remove("Generator", grid)
+
+
 @pytest.mark.parametrize(
     "cause", ["no_connection", "unmarked_connection", "open_connection"]
 )
@@ -166,13 +174,42 @@ def test_a_project_without_the_grid_is_not_asked_for_a_run(hub, cause):
     if cause != "open_connection":
         n.buses["eh_poc"] = False
         if cause == "no_connection":
-            n.remove("Link", "grid_import")
+            _take_the_grid_out(n)
     else:
         n.links.loc["grid_import", ["p_min_pu", "p_max_pu"]] = 0.0
     n.export_to_netcdf(str(path))
     prop = cst.proposal(hub)
     assert (prop["state"], prop["cause"]) == ("not_run", cause)
     assert prop["reason"] == cst.NO_STRENGTH[cause]
+
+
+@pytest.mark.parametrize(
+    ("what", "cause"),
+    [
+        ("plant", "unmarked_connection"),
+        ("link", "unmarked_connection"),
+        ("ac_link", None),
+    ],
+)
+def test_a_site_whose_connection_is_not_marked_is_never_called_off_grid(
+    hub, what, cause
+):
+    """Only the mark is missing: a grid plant or a link with a grid carrier says so. A plain AC link may be
+    an import or an inner tie, so the run is asked for, whose refusal names what is missing."""
+    import pypsa
+
+    path = project_registry.project_dir(hub) / "network.nc"
+    n = pypsa.Network(str(path))
+    _take_the_grid_out(n)
+    b0, b1 = n.buses.index[:2]
+    if what == "plant":
+        n.add("Generator", "utility", bus=b0, carrier="grid", p_nom=10.0)
+    else:
+        carrier = "grid_import" if what == "link" else "AC"
+        n.add("Link", "tie", bus0=b0, bus1=b1, carrier=carrier, p_nom=10.0)
+    n.export_to_netcdf(str(path))
+    prop = cst.proposal(hub)
+    assert (prop["state"], prop["cause"]) == ("not_run", cause)
 
 
 def test_a_network_that_cannot_be_read_still_asks_for_a_run(hub):

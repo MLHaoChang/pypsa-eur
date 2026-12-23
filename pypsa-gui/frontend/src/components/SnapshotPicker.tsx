@@ -56,7 +56,7 @@ export default function SnapshotPicker() {
   })
   // `study` is set only while the results shown are the Guided study's (the canvas reads the same query).
   const { data: vintage } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'), queryFn: () => networkApi.listVintageResults(),
+    queryKey: nk(currentProject, 'results', 'vintage_results'), queryFn: () => networkApi.listVintageResults(),
     enabled: hasSolvedDispatch(status),
   })
   // AC PF status — when available, decorate the timestamp with a ✓ / ✗

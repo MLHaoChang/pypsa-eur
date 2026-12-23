@@ -148,7 +148,7 @@ export default function CapacityExpansion() {
   // 2028 reports those three rows individually instead of collapsing to the
   // parent's single (pre-expansion) build_year.
   const { data: vintageResults } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: networkApi.listVintageResults,
   })
   const vintagesFor = (componentClass: string, name: string) => {

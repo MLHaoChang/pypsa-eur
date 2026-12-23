@@ -107,9 +107,9 @@ export function useSiteResults(input: SiteResultsInput): SiteResults {
     queryKey: nk(project, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
     enabled: active && classes.has('Load') && !!solverConfig?.multi_investment_periods,
   })
-  // The vintage breakdown changes with every solve and nothing invalidates
-  // it: it counts only when fetched after the latest solve (like a chunk).
-  const vintageKey = nk(project, 'vintage_results')
+  // The vintage breakdown changes with every solve: it counts only when
+  // fetched after the latest one (like a chunk).
+  const vintageKey = nk(project, 'results', 'vintage_results')
   const { data: vintage, dataUpdatedAt: vintageAt } = useQuery({
     queryKey: vintageKey, queryFn: () => networkApi.listVintageResults(), enabled: active,
   })

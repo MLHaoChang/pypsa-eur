@@ -163,8 +163,8 @@ def _no_strength(project, run) -> str:
 
 
 def _without_grid(project) -> str | None:
-    """Why no campus run can give a grid strength, before one ran: ``no_connection`` (no grid import
-    and no bus marked as the connection point), ``unmarked_connection`` (an import, but no marked bus) or
+    """Why no campus run can give a grid strength, before one ran: ``no_connection`` (nothing in
+    the network points to a grid), ``unmarked_connection`` (a grid, but no bus marked as the connection point) or
     ``open_connection`` (every link there is held open); None otherwise, and when the project's network cannot be read."""
     import pypsa
     from models.energy_hub import ImportOverlaySpec
@@ -175,8 +175,13 @@ def _without_grid(project) -> str | None:
         marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
         poc = [b for b, v in zip(n.buses.index, marked) if campus_draft._marked(v)]
         if not poc:
-            imports = select_import_links(n, ImportOverlaySpec())
-            return "unmarked_connection" if imports else "no_connection"
+            named = select_import_links(n, ImportOverlaySpec(import_carriers=[]))
+            carriers = [*n.links["carrier"], *n.generators["carrier"]]
+            if named or any("grid" in str(c).casefold() for c in carriers):
+                return "unmarked_connection"
+            # A plain AC or DC link may be an import too: the run then names what is missing.
+            plain = select_import_links(n, ImportOverlaySpec())
+            return None if plain else "no_connection"
         return (
             "open_connection"
             if len(poc) == 1 and campus_draft._open_tie_rating(n, poc[0])

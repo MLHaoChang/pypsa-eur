@@ -4,7 +4,7 @@ import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 
 /**
- * Re-read `/simulation/status` when a study the caller is polling leaves
+ * Re-read `/simulation/status` and the results when a study the caller is polling leaves
  * `running` (bug 2, guided-mode spec §2.2).
  *
  * A live-network study (FMEA sweep, frontier, coupling / margin loop) ends
@@ -14,7 +14,8 @@ import { nk } from '../utils/queryKeys'
  * invalidated it. Each panel that already polls its study calls this with the
  * polled status; only a transition out of `running` seen while mounted fires
  * (a mount on a finished study does not, and `undefined` — the query still
- * loading — is not treated as a status).
+ * loading — is not treated as a status). The canvas stays mounted behind the
+ * full-screen pages, so without the results it keeps the previous study's.
  */
 export function useStudyFinishedInvalidation(status: string | null | undefined): void {
   const qc = useQueryClient()
@@ -30,6 +31,7 @@ export function useStudyFinishedInvalidation(status: string | null | undefined):
     if (!before || before.project !== project) return
     if (before.status === 'running' && status !== 'running') {
       void qc.invalidateQueries({ queryKey: nk(project, 'simulationStatus') })
+      void qc.invalidateQueries({ queryKey: nk(project, 'results') })
     }
   }, [status, project, qc])
 }

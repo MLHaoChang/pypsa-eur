@@ -369,7 +369,7 @@ export function CanvasResultsProvider({ children }: { children: ReactNode }) {
   // this lookup the label always shows the horizon-end aggregated p_nom
   // (593 MW), which is misleading when scrubbing through 2026 hourlies.
   const { data: vintageResultsRaw } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: () => networkApi.listVintageResults(),
     enabled: enableQueries,
   })
