@@ -526,21 +526,18 @@ def test_a_step_that_judged_every_hour_says_nothing_about_chosen_ones(
     assert chosen_hours_only(n, hours_of_run) == words
 
 
-def test_the_island_load_flow_says_that_it_judged_the_chosen_hours_only(tmp_path):
+def test_the_island_load_flow_names_the_hours_it_could_not_judge(tmp_path):
+    from gridspine.static import every_hour
     from tests.gridspine.test_campus_freq_tie_open import empty_battery_run
 
     run = empty_battery_run(tmp_path / "run", None)
     hours = pd.read_csv(run / cs.PCC_CSV)
-    assert (
-        cs.island_static_campus(run)["hours_note"]
-        == "Judged at the chosen hours only, 2 of 3."
-    )
+    assert every_hour.judged_every_hour(cs.island_static_campus(run))
     more = [hours.iloc[[0]].assign(hour=h) for h in (3, 4)]
     pd.concat([hours, *more]).to_csv(run / cs.PCC_CSV, index=False)
-    assert (
-        cs.island_static_campus(run)["hours_note"]
-        == "Judged at the chosen hours only, 2 of 5."
-    )
+    said = cs.island_static_campus(run)
+    assert (said["hours_total"], said["hours_judged"]) == (5, 3)
+    assert [x[1:] for x in said["not_judged_hours"]] == [[h, cs.NO_CAMPUS_ROW] for h in (3, 4)]
 
 
 def _dies(context, at):

@@ -165,3 +165,125 @@ def test_the_summary_says_how_many_hours_were_due_and_judged(run):
     flow = pd.read_csv(run / "campus_island_flow.csv")
     assert flow["hour"].tolist() == list(range(HOURS))
     assert json.loads((run / cs.ISLAND_STATIC_SUMMARY_JSON).read_text()) == said
+
+
+def _by_case(run, name):
+    return pd.read_csv(run / cs.ISLAND_STATIC_CSV[name], dtype={"hours": str})
+
+
+def test_every_hour_is_in_exactly_one_block_of_each_case_and_an_unjudged_one_in_none(run):
+    hourly = pd.read_csv(run / cs.HOURLY_CSV)
+    hourly[hourly["hour"] != 21].to_csv(run / cs.HOURLY_CSV, index=False)
+    said = cs.island_static_campus(run)
+    assert said["not_judged_hours"] == [[2030, 21, cs.NO_CAMPUS_ROW]]
+    assert (said["hours_total"], said["hours_judged"]) == (HOURS, HOURS - 1)
+    for name in ("sc", "relays", "relays_imax", "unbalanced", "earth"):
+        table = _by_case(run, name)
+        for case in IH.CASES:
+            blocks = table[table["case"] == case]["hours"].unique()
+            named = [h for text in blocks for h in IH.hours_of(text)]
+            assert sorted(named) == [h for h in range(HOURS) if h != 21], (name, case)
+
+
+def test_the_blocks_are_the_rows_of_every_hour_calculated_alone(run):
+    cs.island_static_campus(run)
+    campus = cs.load_run_campus(run)
+    unit = cs._island_tables(run)[0]
+    hourly, _ = cs.campus_tables(run)
+    whole = IH.island_static_study(campus, hourly, [(2030, h) for h in range(HOURS)], unit)
+    for h in range(HOURS):
+        alone = IH.island_static_study(campus, hourly, [(2030, h)], unit)
+        for name, cols in IH.TABLES:
+            table = getattr(whole, name)
+            if "hours" in cols:
+                table = table[table["hours"].map(lambda t: h in IH.hours_of(t)).astype(bool)].assign(hours=str(h))
+            else:
+                table = table[table["hour"] == h]
+            pd.testing.assert_frame_equal(table.reset_index(drop=True), getattr(alone, name), check_dtype=False)
+
+
+@pytest.mark.parametrize(
+    "table, unit, column, value",
+    [
+        ("hourly", "BESS", "p_mw", 3.0),
+        ("hourly", "GEN", "p_mw", 0.0),
+        ("hourly", "GEN", "status", 0),
+        ("unit", "GEN", "online", 1.0),
+    ],
+)
+def test_an_hour_that_differs_in_anything_the_check_reads_is_calculated_on_its_own(run, table, unit, column, value):
+    campus = cs.load_run_campus(run)
+    tables = {"hourly": cs.campus_tables(run)[0], "unit": cs._island_tables(run)[0]}
+    # hour 11 is hour 10 but for the one cell
+    if (table, column) == ("unit", "online"):
+        for frame, col in ((tables["hourly"], "p_mw"), (tables["unit"], "online")):
+            frame.loc[(frame["unit_id"] == "GEN") & frame["hour"].isin([10, 11]), col] = 0.0
+    frame = tables[table]
+    frame.loc[(frame["unit_id"] == unit) & (frame["hour"] == 11), column] = value
+    both = IH.island_static_study(campus, tables["hourly"], [(2030, 10), (2030, 11)], tables["unit"])
+    alone = IH.island_static_study(campus, tables["hourly"], [(2030, 11)], tables["unit"])
+    pd.testing.assert_frame_equal(both.flow[both.flow["hour"] == 11].reset_index(drop=True), alone.flow)
+    sc = both.sc[both.sc["hours"].map(lambda t: 11 in IH.hours_of(t))].assign(hours="11")
+    pd.testing.assert_frame_equal(sc.reset_index(drop=True), alone.sc)
+
+
+def test_a_stopped_check_leaves_the_earlier_results_as_they_were(run):
+    cs.island_static_campus(run)
+    before = {f.name: f.read_bytes() for f in run.iterdir()}
+    pcc = pd.read_csv(run / cs.PCC_CSV)
+    told = []
+    with pytest.raises(parallel.Stopped):
+        cs.island_static_campus(run, should_stop=lambda: len(told) >= 2, progress=lambda *x: told.append(x))
+    assert {f.name: f.read_bytes() for f in run.iterdir()} == before and len(pcc) == HOURS
+    assert 2 <= len(told) < HOURS
+
+
+def _flow(**over):
+    """Hand-made load flow tables: hour 0 holds, hour 1 has a low bus and a hot cable, hour 2 has no solution."""
+    empty = {name: pd.DataFrame(columns=list(cols)) for name, cols in IH.TABLES}
+    key = [{"period": 2030, "hour": h} for h in range(3)]
+    empty["flow"] = pd.DataFrame(
+        [{**k, "viable": v, "reason": r, "gate_ok": True} for k, v, r in zip(
+            key, (True, False, False), (None, "voltage out of band at MV", "the island load flow did not converge"))],
+        columns=list(IH.FLOW_COLUMNS))
+    empty["flow_bus"] = pd.DataFrame(
+        [{**key[0], "bus": "MV", "vm_pu": 0.95, "in_band": True}, {**key[1], "bus": "MV", "vm_pu": 0.88, "in_band": False}],
+        columns=list(IH.FLOW_BUS_COLUMNS))
+    empty["flow_branch"] = pd.DataFrame(
+        [{**key[0], "kind": "cable", "branch": "CB", "loading_pct": 100.0},
+         {**key[1], "kind": "cable", "branch": "CB", "loading_pct": 104.0}], columns=list(IH.FLOW_BRANCH_COLUMNS))
+    return IH.IslandStatic(**{**empty, **over})
+
+
+def test_voltage_and_loading_have_a_row_each_and_an_hour_without_a_solution_has_no_verdict_there():
+    said = IH.summary(_flow(), [(2030, h) for h in range(3)])
+    checks = {c["check"]: c for c in said["checks"]}
+    assert set(checks) == {"island_forms", "flow_gate", "voltage", "loading"}      # nothing to say of the relays
+    assert checks["island_forms"]["failing_hours"] == [[2030, "1-2"]]
+    for name, value, where in (("voltage", 0.02, ["MV", 0.88]), ("loading", 104.0, ["cable", "CB"])):
+        c = checks[name]
+        assert (c["hours_failed"], c["hours_without_verdict"], c["worst_hour"]) == (1, 1, [2030, 1]), name
+        assert c["worst_value"] == pytest.approx(value) and c["where"] == where
+    assert every_hour.judged_every_hour(said)          # hour 2 has its verdict: the island cannot form
+
+
+def test_a_blind_relay_is_not_hidden_by_another_relays_lower_figure_or_missing_verdict():
+    """RE1 cannot be determined at any hour; RE2 is blind at hour 1 only, by little."""
+    def row(relay, hours, ka, verdict):
+        return {"period": 2030, "hours": hours, "case": "islanding", "relay": relay, "relay_e_ka": ka,
+                "sensitivity": 1.5, "i_pickup_e_ka": 0.2, "verdict": verdict}
+
+    table = pd.DataFrame(
+        [row("RE1", "0-2", 0.0, IH.NOT_DETERMINABLE), row("RE2", "0, 2", 0.9, IH.SEQ.SEES_E),
+         row("RE2", "1", 0.27, IH.SEQ.BLIND_E)], columns=list(IH.EARTH_RELAY_COLUMNS))
+    said = IH.summary(_flow(earth_relays=table), [(2030, h) for h in range(3)])
+    found = next(c for c in said["checks"] if c["check"] == "earth_relays")
+    assert (found["hours_failed"], found["hours_without_verdict"]) == (1, 2)
+    assert found["worst_hour"] == [2030, 1] and found["where"] == ["islanding", "RE2"]
+    assert found["worst_value"] == pytest.approx(0.9)
+    assert said["not_determinable_hours"] == [[2030, "0-2", "islanding", "RE1"]]
+
+
+@pytest.mark.parametrize("hours", [[3], [0, 1, 2], [0, 2, 3, 9, 10]])
+def test_the_ranges_read_back_as_their_hours(hours):
+    assert IH.hours_of(IH.hour_ranges(hours)) == hours

@@ -1475,12 +1475,12 @@ def _stale(project, d: Path) -> bool:
 
 def _island_rule_pins(run: Path) -> list[Pin]:
     """The rules the island checks were made under, against those applied now:
-    which gensets count, and for the frequency check that every hour is judged.
+    which gensets count, and that every hour is judged.
     A pin for each summary the run wrote, stale when it was made under another
     rule, or names none, or cannot be read."""
     pins = []
     for name, rules in ((cs.FREQ_SUMMARY_JSON, {"running_rule": RUNNING_RULE, "hours_rule": HOURS_RULE}),
-                        (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE})):
+                        (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE, "hours_rule": HOURS_RULE})):
         if (run / name).is_file():
             try:
                 summary = json.loads((run / name).read_text())
@@ -2677,11 +2677,18 @@ def _run_island_hours(run_dir: Path, should_stop=None, progress=None) -> bool:
     island = cs.load_run_campus(run_dir).island
     if not island["units"]:
         return False
-    cs.island_static_campus(run_dir)
-    if island["requirements"] is None or not (run_dir / ISLAND_UNIT_HOURLY_CSV).is_file():
-        return False
+    before = [0]                # the hours of the first check, which the second counts on from
+
+    def first(i, n):
+        before[0] = n
+        progress(i, n)
+
     with _aborted_on_stop("island_checks"):
-        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop, progress=progress)
+        cs.island_static_campus(run_dir, workers=parallel.workers(), should_stop=should_stop, progress=progress and first)
+        if island["requirements"] is None or not (run_dir / ISLAND_UNIT_HOURLY_CSV).is_file():
+            return False
+        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop,
+                                   progress=progress and (lambda i, n: progress(before[0] + i, before[0] + n)))
     return True
 
 
@@ -3397,14 +3404,12 @@ FREQUENCY_LISTS = ("failing_hours", "bridge_failing_hours", "planned_infeasible_
 
 #: What does not cover the failing hours outside the critical ones, with ``{them}`` for those hours.
 FILES_LEFT_OUT = "There are no files for {them}, because files are made for the critical hours only."
-FLOW_LEFT_OUT = ("The load flow, fault levels and relay check do not cover {them}, because they look at the critical "
-                 "hours only.")
 
 
 def hours_left_out(run_dir: Path, why: str) -> str | None:
     """How many hours fail the frequency check, which judges every hour,
     outside the critical hours, and ``why`` this result does not cover them
-    (``FILES_LEFT_OUT``, ``FLOW_LEFT_OUT``). None when there is no such hour
+    (``FILES_LEFT_OUT``). None when there is no such hour
     or no such check."""
     try:
         summary = json.loads((run_dir / cs.FREQ_SUMMARY_JSON).read_text())

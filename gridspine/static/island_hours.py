@@ -304,26 +304,26 @@ def island_static_study(campus, hourly, hours, island_unit_hourly=None, *, worke
     alike = every_hour.alike_hours(hours, [read] if iu is None else [read, iu.reset_index(drop=True)])
     ran = every_hour.judge_hours(hours, _judge_hour, _hours_context, (campus, read, iu), alike=alike,
                                  n_workers=workers, should_stop=should_stop, progress=progress)
-    tables = {}
-    for name, cols in TABLES:
-        rows = [{**row, "period": p, "hour": h} for (p, h), found in ran.items() for row in found[name]]
-        tables[name] = pd.DataFrame(_blocks(rows) if "hours" in cols else rows, columns=list(cols))
-    return IslandStatic(**tables)
+    tables = {name: [{**row, "period": p, "hour": h} for (p, h), found in ran.items() for row in found[name]]
+              for name, cols in TABLES if "hour" in cols}
+    tables.update(_blocks(ran, [name for name, cols in TABLES if "hours" in cols]))
+    return IslandStatic(**{name: pd.DataFrame(tables[name], columns=list(cols)) for name, cols in TABLES})
 
 
-def _blocks(rows) -> list:
-    """The rows of a fault table with ``hours`` for ``hour``: hours of one
-    period and case whose rows are the same to the last digit share one block,
-    which names them all (``hour_ranges``)."""
-    by_hour, hours, content = {}, {}, {}
-    for row in rows:
-        by_hour.setdefault((row["period"], row["case"], row["hour"]), []).append(
-            {c: v for c, v in row.items() if c != "hour"})
-    for (period, case, hour), block in by_hour.items():
-        key = (period, case, repr(block))
-        hours.setdefault(key, []).append(hour)
-        content.setdefault(key, block)
-    return [{**row, "hours": hour_ranges(hours[key])} for key, block in content.items() for row in block]
+def _blocks(ran, names) -> dict:
+    """The fault, relay and earth tables ``names``, as ``{name: rows}``: hours
+    of one period and case whose rows are the same in all of them, to the last
+    digit, share one block, whose ``hours`` names them all (``hour_ranges``)."""
+    hours, blocks = {}, {}
+    for (period, hour), found in ran.items():
+        for case in CASES:
+            block = {name: [{**r, "period": period} for r in found[name] if r["case"] == case] for name in names}
+            key = (period, case, repr(block))
+            hours.setdefault(key, []).append(hour)
+            blocks.setdefault(key, block)
+    order = sorted(blocks, key=lambda key: (key[0], CASES.index(key[1]), hours[key][0]))
+    return {name: [{**r, "hours": hour_ranges(hours[key])} for key in order for r in blocks[key][name]]
+            for name in names}
 
 
 def hours_of(text) -> list:

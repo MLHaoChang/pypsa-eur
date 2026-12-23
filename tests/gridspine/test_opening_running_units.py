@@ -378,7 +378,8 @@ def test_two_hours_of_one_study_with_one_and_eight_units_running_keep_their_own_
         ]
     )
     both = IH.island_static_study(camp, hourly, hours)
-    seen = both.relays[both.relays["case"] == "islanding"].set_index("hour")
+    seen = both.relays[both.relays["case"] == "islanding"].set_index("hours")
+    assert list(seen.index) == ["0", "1"]
     assert list(seen["verdict"]) == [IH.BLIND, "sees the fault"]
     for _, h in hours:
         alone = IH.island_static_study(camp, hourly, [(HOUR[0], h)])
@@ -391,6 +392,8 @@ def test_two_hours_of_one_study_with_one_and_eight_units_running_keep_their_own_
             "earth_relays",
         ):
             table = getattr(both, name)
+            there = table["hours"].map(lambda t: h in IH.hours_of(t)).astype(bool)
             pd.testing.assert_frame_equal(
-                table[table["hour"] == h].reset_index(drop=True), getattr(alone, name)
+                table[there].assign(hours=str(h)).reset_index(drop=True),
+                getattr(alone, name),
             )

@@ -38,7 +38,7 @@ GROUPS = ("inputs", "study", "hours", "static", "frequency")
 STATIC_MISSING = "island steady state and short circuit at the island hours"
 FREQ_MISSING = "island frequency check"
 _STATIC_TITLES = {
-    "flow": "Island load flow at the island hours",
+    "flow": "Island load flow at every hour",
     "flow_units": "Units in the island load flow",
     "flow_bus": "Bus voltages in the island",
     "flow_branch": "Branch loading in the island",
@@ -223,7 +223,7 @@ def _not_viable_text(entries) -> str:
     said = []
     for period, hour, note in entries:
         how, why = flow_words(note)
-        said.append(f"hour {hour} of {period}: the island load flow {how} ({why})")
+        said.append(f"hour{'' if str(hour).isdigit() else 's'} {hour} of {period}: the island load flow {how} ({why})")
     return _entries(said)
 
 
@@ -283,8 +283,56 @@ KEEP_NOTE = "Only this check was run again with these units."
 _SUMMARY_TEXT = {
     "frequency": {"running_rule": _rule_text, "hours_rule": _hours_rule_text,
                   "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
-    "static": {"running_rule": _static_rule_text},
+    "static": {"running_rule": _static_rule_text, "hours_rule": _hours_rule_text,
+               "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text},
 }
+
+#: The checks of the island load flow, fault levels and relays, as the page names them.
+_CHECK_LABELS = {
+    "island_forms": "The island can carry the hour",
+    "flow_gate": "The load flow agrees with each unit's own control",
+    "voltage": "Bus voltages stay within their band",
+    "loading": "Transformers and cables stay within their rating",
+    "relays": "Relays see a fault in the island",
+    "earth_relays": "Earth-fault relays see an earth fault in the island",
+    "earth_reference": "The earth reference stays when the grid opens",
+}
+_CASE_WORDS = {"islanding": "as the island forms", "steady": "once the island is steady"}
+
+
+def _ranges_text(entries) -> str:
+    """``[[period, "3, 5-7"], ...]`` as ``3, 5-7 of 2030; 4 of 2035``."""
+    return "; ".join(f"{hours} of {period}" for period, hours in entries)
+
+
+def _check_text(check, due) -> str:
+    """One check over every hour: how many fail or have no verdict, and the worst of them."""
+    failed, open_ = check["hours_failed"], check["hours_without_verdict"]
+    said = (f"fails in {failed} of {due} hours ({_ranges_text(check['failing_hours'])})" if failed else
+            f"holds in {'all' if not open_ else f'{due - open_} of'} {due} hours")
+    if open_:
+        said += f"; {open_} not judged"
+    if check["worst_value"] is None:
+        return said
+    (period, hour), where, value = check["worst_hour"], check["where"], check["worst_value"]
+    if check["check"] == "voltage":
+        what = f"bus {where[0]} at {where[1]:.3f} pu"
+    elif check["check"] == "loading":
+        what = f"{'transformer' if where[0] == 'trafo' else 'cable'} {where[1]} at {value:.1f} %"
+    else:
+        what = f"relay {where[1]} gets {value:.2f} times the current it needs {_CASE_WORDS[where[0]]}"
+    return f"{said}. {'Worst' if failed else 'Closest'}: hour {hour} of {period}, {what}"
+
+
+def _check_rows(summary) -> list:
+    """``(check, what it found)`` rows; none for a run from before every hour was judged."""
+    rows = []
+    for check in summary.get("checks") or ():
+        try:
+            rows.append([_CHECK_LABELS[check["check"]], _check_text(check, summary["hours_total"])])
+        except (IndexError, KeyError, TypeError, ValueError):    # an imported project can hold any value
+            rows.append(["checks", UNREADABLE_TEXT])
+    return rows
 
 
 def _summary_table(tid, title, summary, keys, group) -> dict:
@@ -294,7 +342,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models", "hours_note") or key not in summary and key not in ("running_rule", "hours_rule"):
+        if key in ("label", "ledger", "models", "hours_note", "checks") or key not in summary and key not in ("running_rule", "hours_rule"):
             continue
         value = summary.get(key)
         try:
@@ -307,6 +355,8 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         except (AttributeError, IndexError, OverflowError, TypeError, ValueError):    # an imported project can hold any value
             value = UNREADABLE_TEXT
         rows.append([key, value])
+        if key == "not_judged_hours" and group == "static":
+            rows += _check_rows(summary)
     ledger = summary.get("ledger", [])
     rows += [["ledger", line] for line in (ledger if isinstance(ledger, list) else [UNREADABLE_TEXT])]
     table = _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
@@ -340,6 +390,9 @@ def _read(path, columns, missing, notes=None, note_column=None):
         text = list(dict.fromkeys(str(v) for v in df.pop(note_column) if pd.notna(v) and str(v).strip()))
         if text and notes is not None:
             notes[note_column] = text
+    if "hours" in columns:      # one block of rows per result; an older run has one per hour
+        df = df.rename(columns={"hour": "hours"} if "hours" not in df else {})
+        df["hours"] = df["hours"].astype(str)
     have, want = list(df.columns), list(columns)
     if have != want:
         if have != [c for c in want if c in have or c not in _LATER_COLUMNS]:
@@ -389,10 +442,6 @@ def _static_tables(run_dir, missing) -> list:
     models = summary.get("models") or {}
     tables = [_summary_table("static_summary", "Island steady state and short circuit: what fails",
                              summary, SUMMARY_KEYS, "static")]
-    from services.campus_electrical_service import FLOW_LEFT_OUT, hours_left_out
-
-    if note := hours_left_out(run_dir, FLOW_LEFT_OUT):
-        tables[0]["note"] = note
     for name, columns in TABLES:
         fname = ISLAND_STATIC_CSV[name]
         if not (run_dir / fname).is_file():
@@ -402,15 +451,37 @@ def _static_tables(run_dir, missing) -> list:
         df = _read(run_dir / fname, columns, missing, notes, BASIS_COLUMN if name.startswith("flow") else None)
         if df is None:
             continue
+        df, shown = _static_shown(df, name, fname)
         # an empty cell (no assumed input) reads as None
         assumed = [i for i, v in enumerate(df["assumed"]) if v] if "assumed" in columns else []
-        table = _table(f"static_{name}", _STATIC_TITLES[name], models.get(fname, MODELS[name]),
+        table = _table(f"static_{name}", _STATIC_TITLES[name] + shown, models.get(fname, MODELS[name]),
                        columns, df.values.tolist(), assumed, group="static")
         # only then, so a run without a library cable keeps its payload
         if line := _basis_line(notes.get(BASIS_COLUMN), display_note):
             table[BASIS_COLUMN] = line
         tables.append(table)
     return tables
+
+
+def _static_shown(df, name, fname) -> tuple:
+    """``(rows, words)`` of a load flow, fault or relay table: all of them up
+    to ``FREQ_ROWS_SHOWN``, else the failing or most loaded ones first."""
+    if len(df) <= FREQ_ROWS_SHOWN:
+        return df, ""
+    from gridspine.static import frequency as F
+    from gridspine.static import island_hours as IH
+
+    if name in ("flow_units", "flow_branch"):
+        order, first = -pd.to_numeric(df["loading_pct"], errors="coerce").fillna(0.0), "the most loaded first"
+    else:
+        fails = (df["viable"].map(F.failed) | df["gate_ok"].map(F.failed) if name == "flow" else
+                 df["in_band"].map(F.failed) if name == "flow_bus" else
+                 df["lost_on_islanding"].map(F.passed) if name == "earth" else
+                 df["verdict"].isin([IH.BLIND, IH.SEQ.BLIND_E]) if "verdict" in df else
+                 pd.Series(False, index=df.index))
+        order, first = ~fails, "failing rows first" if fails.any() else "in the order of the hours"
+    rows = df.loc[order.sort_values(kind="stable").index[:FREQ_ROWS_SHOWN]]
+    return rows, f" ({FREQ_ROWS_SHOWN} of {len(df)} rows shown, {first}; all of them are in the run's {fname})"
 
 
 #: An older run has no such table: never read as "the site holds it".

@@ -22,6 +22,7 @@ import yaml
 from gridspine.drivers import campus_study as D
 from gridspine.ingest.campus import Campus, build_campus
 from gridspine.schema.contracts import ContractError
+from gridspine.static import every_hour
 from gridspine.static import island_flow as IF
 from gridspine.static import island_hours as IH
 from gridspine.static import island_sc as SC
@@ -53,10 +54,11 @@ def hourly(hours=(0,), **kw):
 
 
 KEY = {"period": 2030, "hour": 0}
+BLOCK = {"period": 2030, "hours": "0"}
 
 
 def tagged(df, cols, **key):
-    return pd.DataFrame([{**KEY, **key, **{c: r.get(c) for c in cols if c not in ("period", "hour", "case")}}
+    return pd.DataFrame([{**KEY, **BLOCK, **key, **{c: r.get(c) for c in cols if c not in ("period", "hour", "hours", "case")}}
                          for r in df.to_dict("records")], columns=list(cols))
 
 
@@ -143,19 +145,19 @@ def frames(**over):
     base["flow"] = pd.DataFrame([{**KEY, "viable": True, "gate_ok": True},
                                  {"period": 2030, "hour": 5, "viable": False, "reason": "no reference",
                                   "gate_ok": False}], columns=list(IH.FLOW_COLUMNS))
-    base["relays"] = pd.DataFrame([{**KEY, "case": "islanding", "relay": "R1", "verdict": IH.BLIND},
-                                   {**KEY, "case": "steady", "relay": "R1", "verdict": "sees the fault"}],
+    base["relays"] = pd.DataFrame([{**BLOCK, "case": "islanding", "relay": "R1", "verdict": IH.BLIND},
+                                   {**BLOCK, "case": "steady", "relay": "R1", "verdict": "sees the fault"}],
                                   columns=list(IH.RELAY_COLUMNS))
-    base["earth_relays"] = pd.DataFrame([{**KEY, "case": "steady", "relay": "RE", "verdict": SEQ.BLIND_E},
-                                         {**KEY, "case": "steady", "relay": "RX", "verdict": IH.NOT_DETERMINABLE},
-                                         {**KEY, "case": "islanding", "relay": "RE", "verdict": SEQ.SEES_E}],
+    base["earth_relays"] = pd.DataFrame([{**BLOCK, "case": "steady", "relay": "RE", "verdict": SEQ.BLIND_E},
+                                         {**BLOCK, "case": "steady", "relay": "RX", "verdict": IH.NOT_DETERMINABLE},
+                                         {**BLOCK, "case": "islanding", "relay": "RE", "verdict": SEQ.SEES_E}],
                                         columns=list(IH.EARTH_RELAY_COLUMNS))
-    base["earth"] = pd.DataFrame([{**KEY, "case": "islanding", "bus": "PCC", "lost_on_islanding": True},
-                                  {**KEY, "case": "islanding", "bus": "MV1", "lost_on_islanding": False}],
+    base["earth"] = pd.DataFrame([{**BLOCK, "case": "islanding", "bus": "PCC", "lost_on_islanding": True},
+                                  {**BLOCK, "case": "islanding", "bus": "MV1", "lost_on_islanding": False}],
                                  columns=list(IH.EARTH_COLUMNS))
-    base["unbalanced"] = pd.DataFrame([{**KEY, "case": "islanding", "bus": "MV1", "note": SEQ.NO_NEG},
-                                       {**KEY, "case": "islanding", "bus": "MV2", "note": SEQ.NO_EARTH},
-                                       {**KEY, "case": "steady", "bus": "MV2", "note": math.nan}],
+    base["unbalanced"] = pd.DataFrame([{**BLOCK, "case": "islanding", "bus": "MV1", "note": SEQ.NO_NEG},
+                                       {**BLOCK, "case": "islanding", "bus": "MV2", "note": SEQ.NO_EARTH},
+                                       {**BLOCK, "case": "steady", "bus": "MV2", "note": math.nan}],
                                       columns=list(IH.UNBALANCED_COLUMNS))
     base.update(over)
     return IH.IslandStatic(**base)
@@ -164,19 +166,21 @@ def frames(**over):
 def test_the_summary_lands_each_failure_in_its_list():
     s = IH.summary(frames(), [(2030, 0), (2030, 5)])
     assert tuple(s) == IH.SUMMARY_KEYS
-    assert s["island_hours"] == [[2030, 0], [2030, 5]]
-    assert s["not_viable_hours"] == [[2030, 5, "no reference"]]
-    assert s["gate_failing_hours"] == [[2030, 5]]
-    assert s["blind_relay_hours"] == [[2030, 0, "islanding", "R1"]]
-    assert s["blind_earth_relay_hours"] == [[2030, 0, "steady", "RE"]]
-    assert s["earth_lost_hours"] == [[2030, 0, "islanding", "PCC"]]
-    assert s["not_determinable_hours"] == [[2030, 0, "islanding", "MV1"], [2030, 0, "steady", "RX"]]
+    assert (s["hours_total"], s["hours_judged"], s["not_judged_hours"]) == (2, 2, [])
+    assert s["not_viable_hours"] == [[2030, "5", "no reference"]]
+    assert s["gate_failing_hours"] == [[2030, "5"]]
+    assert s["blind_relay_hours"] == [[2030, "0", "islanding", "R1"]]
+    assert s["blind_earth_relay_hours"] == [[2030, "0", "steady", "RE"]]
+    assert s["earth_lost_hours"] == [[2030, "0", "islanding", "PCC"]]
+    assert s["not_determinable_hours"] == [[2030, "0", "islanding", "MV1"], [2030, "0", "steady", "RX"]]
     assert s["label"] == IH.LABEL and s["ledger"] == [*SC.LEDGER, *SEQ.LEDGER, IH.CASE_NOTE, IH.STEADY_NOTE]
 
 
 def test_an_empty_study_summarises_to_empty_lists():
     s = IH.summary(frames(**{name: pd.DataFrame(columns=list(cols)) for name, cols in IH.TABLES}), [])
-    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models", "running_rule", "hours_note"))
+    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models", "running_rule", "checks", "hours_rule",
+                                                                 "hours_total", "hours_judged"))
+    assert s["hours_total"] == 0 and not every_hour.judged_every_hour(s)
 
 
 # ── through the driver ───────────────────────────────────────────────────────
@@ -200,16 +204,16 @@ def write_run(run, s, selected=((0, "max_island_dp_up"), (1, "max_import")), isl
     return run
 
 
-def test_the_driver_writes_every_table_and_the_summary_at_the_island_hours(tmp_path):
+def test_the_driver_writes_every_table_and_the_summary_at_every_hour(tmp_path):
     run = write_run(tmp_path / "run", campus_spec())
     summary = D.island_static_campus(run)
     for name, cols in IH.TABLES:
         df = pd.read_csv(run / D.ISLAND_STATIC_CSV[name])
         assert tuple(df.columns) == cols, name
-    assert set(pd.read_csv(run / D.ISLAND_STATIC_CSV["flow"])["hour"]) == {0}     # hour 1: a base criterion only
+    assert set(pd.read_csv(run / D.ISLAND_STATIC_CSV["flow"])["hour"]) == {0, 1}  # hour 1: not a critical hour
     assert json.loads((run / D.ISLAND_STATIC_SUMMARY_JSON).read_text()) == summary
-    assert summary["island_hours"] == [[2030, 0]] and [2030, 0, "islanding", "R1"] in summary["blind_relay_hours"]
-    assert [2030, 0, "steady", "PCC"] in summary["earth_lost_hours"]
+    assert every_hour.judged_every_hour(summary) and [2030, "0-1", "islanding", "R1"] in summary["blind_relay_hours"]
+    assert [2030, "0-1", "steady", "PCC"] in summary["earth_lost_hours"]
 
 
 def test_the_driver_takes_the_running_gensets_from_i3a(tmp_path):
@@ -218,7 +222,7 @@ def test_the_driver_takes_the_running_gensets_from_i3a(tmp_path):
     sc_off = pd.read_csv(tmp_path / "off" / D.ISLAND_STATIC_CSV["sc"]).set_index(["case", "bus"])["ikss_max_ka"]
     sc_on = pd.read_csv(tmp_path / "on" / D.ISLAND_STATIC_CSV["sc"]).set_index(["case", "bus"])["ikss_max_ka"]
     assert sc_off.loc[("islanding", "MV2")] < sc_on.loc[("islanding", "MV2")] == sc_on.loc[("steady", "MV2")]
-    assert off["island_hours"] == on["island_hours"]
+    assert off["hours_judged"] == on["hours_judged"] == 2
 
 
 def test_without_i3a_tables_the_dispatch_says_which_gensets_run(tmp_path):
@@ -304,11 +308,11 @@ def test_the_gate_problems_are_joined_into_the_flow_row(monkeypatch):
     st = IH.island_static_study(build_campus(campus_spec()), hourly(), [(2030, 0)])
     f = st.flow.iloc[0]
     assert not f["gate_ok"] and f["gate_problems"] == "BESS1: off; GEN1: off"
-    assert IH.summary(st, [(2030, 0)])["gate_failing_hours"] == [[2030, 0]]
+    assert IH.summary(st, [(2030, 0)])["gate_failing_hours"] == [[2030, "0"]]
 
 
 def test_the_summary_names_each_tables_model_and_the_case_rule():
-    s = IH.summary(frames(), [])
+    s = IH.summary(frames(), [(2030, 0), (2030, 5)])
     assert set(s["models"]) == {name for name, _ in IH.TABLES} and s["models"] == IH.MODELS
     assert IH.CASE_NOTE in s["ledger"] and "ups_bridged" in IH.CASE_NOTE
 
@@ -344,6 +348,13 @@ def counted(monkeypatch, stub=False):
     return calls
 
 
+def by_hour(table):
+    """Each row's text with its hour, a block's rows once per hour it names, in the order of the hours."""
+    rows = [(int(r["period"]), h, r.get("case", ""), repr({**r, "hour": h, "hours": None})) for r in table.to_dict("records")
+            for h in (IH.hours_of(r["hours"]) if "hours" in r else [r["hour"]])]
+    return sorted(rows, key=lambda r: r[:3])
+
+
 def test_the_study_computes_each_fault_table_once_per_set_of_online_units(monkeypatch):
     camp, hours = build_campus(campus_spec()), (0, 1, 2)
     units = pd.concat([unit_table(gen_online=on, hours=(h,)) for h, on in zip(hours, (0.0, 1.0, 0.0))])
@@ -353,9 +364,8 @@ def test_the_study_computes_each_fault_table_once_per_set_of_online_units(monkey
     calls = counted(monkeypatch)
     study = IH.island_static_study(camp, table, pairs, units)
     assert set(calls.values()) == {2}                       # with and without GEN1, over 3 hours x 2 cases
-    for name, _ in IH.TABLES:                               # the rows an hour gets on its own, written alike
-        assert getattr(study, name).to_csv() == pd.concat([getattr(s, name) for s in alone],
-                                                          ignore_index=True).to_csv(), name
+    for name, cols in IH.TABLES:                            # the rows an hour gets on its own, written alike
+        assert by_hour(getattr(study, name)) == [x for s in alone for x in by_hour(getattr(s, name))], name
     IH.island_static_study(camp, table, pairs, units)
     assert set(calls.values()) == {4}                       # nothing outlives the study
 
@@ -412,10 +422,11 @@ def test_a_change_to_the_network_in_place_computes_again(monkeypatch, table, col
 
 def test_a_campus_that_cannot_be_pickled_is_computed_each_time(monkeypatch):
     camp, kept = build_campus(campus_spec()), {}
-    plain = IH.island_static_study(camp, hourly((0, 1)), [(2030, 0), (2030, 1)])
+    table = pd.concat([hourly((0,), gen=5.0), hourly((1,), gen=6.0)], ignore_index=True)     # two different hours
+    plain = IH.island_static_study(camp, table, [(2030, 0), (2030, 1)])
     camp.assumptions = Unpicklable(camp.assumptions)
     calls = counted(monkeypatch)
-    study = IH.island_static_study(camp, hourly((0, 1)), [(2030, 0), (2030, 1)])
+    study = IH.island_static_study(camp, table, [(2030, 0), (2030, 1)])
     assert set(calls.values()) == {4}                       # 2 hours x 2 cases, nothing kept
     IH._fault_tables(camp, {"GEN1"}, kept)
     assert kept == {}
@@ -433,6 +444,7 @@ def test_an_hour_on_its_own_needs_no_store():
     study = IH.island_static_study(camp, hourly(), [(2030, 0)], urows)
     alone = IH.island_static_hour(camp, rows(), urows, KEY)
     for name, cols in IH.TABLES:
+        alone[name] = [{**r, "hours": "0"} for r in alone[name]]
         pd.testing.assert_frame_equal(pd.DataFrame(alone[name], columns=list(cols)), getattr(study, name))
 
 
@@ -445,7 +457,9 @@ def test_a_study_leaves_the_shared_frames_as_they_were(monkeypatch):
         shared.append((tables, {name: df.copy(deep=True) for name, df in tables.items()}))
         return tables
     monkeypatch.setattr(IH, "_fault_tables", spy)
-    IH.island_static_study(build_campus(campus_spec()), hourly((0, 1, 2)), [(2030, h) for h in (0, 1, 2)],
+    table = pd.concat([hourly((h,)) for h in (0, 1, 2)], ignore_index=True)
+    table.loc[table["unit_id"] == "PV1", "p_mw"] += table["hour"] / 10        # no two hours alike
+    IH.island_static_study(build_campus(campus_spec()), table, [(2030, h) for h in (0, 1, 2)],
                            unit_table(gen_online=0.0, hours=(0, 1, 2)))
     assert len(shared) == 6 and shared[0][0] is shared[2][0] is shared[4][0]
     for tables, before in shared:
