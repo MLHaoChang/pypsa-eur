@@ -31,6 +31,7 @@ import pickle
 
 import pandas as pd
 
+from gridspine.schema.switches import refuse_built
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
@@ -133,6 +134,7 @@ def island_cases(campus, rows, unit_rows=None) -> dict:
     """``{case: the units in the island}`` at one hour: ``steady`` every
     unit built in the period, ``islanding`` less the gensets that are not
     running (``frequency.cold_gensets``)."""
+    refuse_built(campus)
     steady = built(rows)
     return {"islanding": steady - cold_gensets(campus, rows, unit_rows), "steady": steady}
 
@@ -150,6 +152,7 @@ def assumed_inputs(campus, online, model) -> list:
     ``unbalanced``, ``earth_relays``) rests on in an island of ``online``
     units, as ``ELEMENT.param`` (sorted). A relay's own pickup is added per
     row by the caller."""
+    refuse_built(campus)
     branches = (set(campus.net.line["name"].astype(str)) | set(campus.net.trafo["name"].astype(str))
                 | set(campus.series_capacitors.index.astype(str)))
     kinds = campus.units["kind"]
@@ -212,6 +215,7 @@ def island_static_hour(campus, rows, unit_rows=None, key=None, kept=None) -> dic
     """``{table: [rows]}`` for one hour (see the module docstring); ``key``
     (``period``, ``hour``) goes in front of every row. ``kept``: the run's
     ``_fault_tables`` so far."""
+    refuse_built(campus)
     key = dict(key or {})
     kept = {} if kept is None else kept
     cases = island_cases(campus, rows, unit_rows)
@@ -264,6 +268,7 @@ def _with_pickup(campus, df, base, pickup):
 def island_static_study(campus, hourly, hours, island_unit_hourly=None) -> IslandStatic:
     """I4, I5 and I5b at ``hours``, ``[(period, hour)]``, from the campus
     hourly table and, when given, I3a's per-unit table (validated)."""
+    refuse_built(campus)
     from gridspine.schema.island import validate_island_unit_hourly
 
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None

@@ -56,6 +56,7 @@ import math
 
 import numpy as np
 
+from gridspine.schema.switches import refuse_built
 from gridspine.static import parallel
 
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
@@ -606,6 +607,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
     ``cold`` gensets join at ``start_s`` + ``sync_s`` from P = 0. A UPS
     carries the hour's draw of its ``it_load``; its stored energy is
     ``soc[uid]`` (e(t−1), I3a) when given, else the campus ``e_mwh``."""
+    refuse_built(campus)
     from gridspine.static.island_flow import IslandSettings, _build
 
     _, plan, _ = _build(campus, rows, online, IslandSettings())
@@ -1002,6 +1004,7 @@ def emt_inputs(campus, rows):
     weakest converter bus over the converter MVA). The online sources are
     those built in the hour's period (``status`` 1), running or not: a
     genset with island data starts on islanding."""
+    refuse_built(campus)
     from gridspine.schema.island import CONVERTER_KINDS, GFM_CONTROLS
     from gridspine.static.island_sc import island_fault_levels
 
@@ -1154,6 +1157,7 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     ``tie_open`` (``(period, hour)`` pairs whose solved tie is open) there
     is no islanding: each step is written ``TIE_OPEN_NA`` with ``ok`` None,
     not run."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
@@ -1391,6 +1395,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     (``campus_pcc.csv``): there E1 is written ``TIE_OPEN_NA`` with ``ok``
     None and not run (nor its Q8 reruns), and no GFM bridge row is judged;
     E2, E3, E4, E5 and E6 run as at any hour."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_unit_hourly
@@ -1778,6 +1783,7 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     scenario, kind): the tightest feasible row, and an infeasible one where
     an event has no cut. The events run over ``workers`` processes and
     ``should_stop`` is asked between them, as in ``campus_frequency_study``."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly

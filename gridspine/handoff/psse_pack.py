@@ -98,6 +98,7 @@ from gridspine.ingest.pandapower_source import registry_from_net
 from gridspine.schema.chain import chain_record
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.model_set import manifest as model_set_manifest
+from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static.contingency_set import (
     branch_contingencies,
@@ -359,6 +360,7 @@ def check_system_request(
     are the pack's, whose .dyr the cases share; a machine channel has a record
     in that .dyr; and no id is a battery case's, no file name already the pack's.
     """
+    refuse_built(campus)
     chain_record("psse pack", chain_fingerprint, chain_stage)
     if (system_cases is None) != (dispatch_points is None):
         raise ContractError(
@@ -597,6 +599,7 @@ def write_psse_pack(
     (``test_battery.files_hash``); with scripts it holds ``battery.json``, the
     battery the scripts run, at the pack's contract version (GC-27).
     """
+    refuse_built(campus)
     if (model_set is None) != (variant is None):
         raise ContractError(
             "psse pack: give the GC-01 model_set and its variant together, or neither"

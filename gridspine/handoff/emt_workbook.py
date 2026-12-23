@@ -39,6 +39,7 @@ from gridspine.ingest.campus import _UNIT_FIELDS
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import _CONTROL_FIELDS
 from gridspine.schema.island import CONVERTER_KINDS as _ISLAND_CONVERTERS
+from gridspine.schema.switches import refuse_built
 
 #: The unit of each field, fixed by the campus schema's field name.
 PARAM_UNITS = {
@@ -376,6 +377,7 @@ def _schema(fields) -> dict:
 
 def workbook(campus) -> tuple:
     """``({sheet: frame}, to_be_supplied frame)`` for the campus."""
+    refuse_built(campus)
     held = _held(campus)
     net = campus.net
     blocks = campus.island["units"]
