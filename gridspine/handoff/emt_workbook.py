@@ -502,19 +502,22 @@ def workbook(campus) -> tuple:
     sheets["filters"] = (s, ["kind", "bus"])
 
     s = _Sheet("protection_relays", held)
+    # only with a relay on a transformer, so a pack without one stays byte-identical
+    sided = (campus.relays["kind"] == "trafo").any()
     for _, r in campus.relays.sort_values("relay").iterrows():
         need = {"curve": _CURVE_WHY} if r["timing"] == "time_delayed" else {}
         fixed = {
             "branch": r["branch"],
             "kind": r["kind"],
-            "side": r["side"] or ("not stated" if r["kind"] == "trafo" else ""),
             "fault_bus": r["fault_bus"],
             "timing": r["timing"],
         }
+        if sided:
+            fixed["side"] = r["side"] or ("not stated" if r["kind"] == "trafo" else "")
         s.add(str(r["relay"]), fixed, need)
     sheets["protection_relays"] = (
         s,
-        ["branch", "kind", "side", "fault_bus", "timing"],
+        ["branch", "kind", "fault_bus", "timing", *(["side"] if sided else [])],
     )
 
     s = _Sheet("insulation", held)

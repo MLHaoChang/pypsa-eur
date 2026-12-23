@@ -12,6 +12,7 @@ import math
 
 import pytest
 
+from gridspine.handoff.emt_workbook import workbook
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import island_hours as IH
@@ -28,9 +29,7 @@ KT = 0.95 * 1.1 / (1.0 + 0.6 * XK)
 ZT = KT * complex(0.01, XK) * 0.4**2 / 2.0
 KG = 1.1 / (1.0 + 0.15 * 0.6)
 Z1 = (
-    ZT
-    + KG * complex(0.07 * 0.15, 0.15) * 0.4**2 / 12.5
-    + complex(0.124, 0.1) * 0.02**2
+    ZT + KG * complex(0.07 * 0.15, 0.15) * 0.4**2 / 12.5 + complex(0.124, 0.1) * 0.02**2
 )
 
 
@@ -106,18 +105,14 @@ def test_nothing_bypasses_the_relay_and_both_sides_give_one_grid_to_island_ratio
 def test_a_blind_relay_at_low_voltage_names_the_current_at_its_own_side():
     r = phase(spec("lv", phase=1000.0))
     assert r.verdict == BLIND
-    assert (
-        f"drives only {r.fault_total_ka:.3f} kA into the fault, against" in r.detail
-    )
+    assert f"drives only {r.fault_total_ka:.3f} kA into the fault, against" in r.detail
 
 
 def test_the_lines_of_a_delta_carry_no_earth_current():
     lv, hv = earth(spec("lv")), earth(spec("hv"))
     whole = SQ3 * 0.95 * 0.4 / abs(2 * Z1 + ZT)
     assert lv.fault_e_ka == pytest.approx(whole, rel=1e-9)
-    assert (
-        lv.relay_e_ka == pytest.approx(whole, rel=1e-9) and lv.verdict == SEQ.SEES_E
-    )
+    assert lv.relay_e_ka == pytest.approx(whole, rel=1e-9) and lv.verdict == SEQ.SEES_E
     assert hv.relay_e_ka == 0.0 and hv.grid_e_ka == 0.0
     assert hv.verdict == SEQ.BLIND_E
 
@@ -154,6 +149,30 @@ def test_without_a_side_the_relay_has_no_current_and_no_verdict():
         assert all(math.isnan(r[c]) for c in cols)
 
 
+def test_without_a_side_no_column_and_no_word_gives_a_current_away():
+    s = spec()
+    twin = dict(s["campus"]["transformers"]["T"])
+    s["campus"]["transformers"]["T2"] = (
+        twin  # a loop: the direction is not judged either
+    )
+    r = ISC.relay_check(build_campus(s), sensitivity=[1.0]).iloc[0]
+    assert math.isnan(r["relay_ka_at_1"])
+    assert r.detail == ISC.NO_SIDE
+
+
+def test_the_tables_and_the_emt_workbook_name_the_side():
+    assert "side" in IH.RELAY_COLUMNS and "side" in IH.EARTH_RELAY_COLUMNS
+    s = spec("lv")
+    s["campus"]["relays"] += [
+        {**spec()["campus"]["relays"][0], "name": "R2"},
+        {**spec(branch="F1", fault_bus="B")["campus"]["relays"][0], "name": "R3"},
+    ]
+    sheet = workbook(build_campus(s))[0]["protection_relays"].set_index("element")
+    assert sheet["side"].to_dict() == {"R": "lv", "R2": "not stated", "R3": ""}
+    s["campus"]["relays"] = s["campus"]["relays"][2:]
+    assert "side" not in workbook(build_campus(s))[0]["protection_relays"]
+
+
 def test_a_relay_without_a_side_is_listed_and_not_called_blind():
     camp = build_campus(spec())
     key = {"period": 0, "hour": 3, "case": "steady"}
@@ -177,7 +196,9 @@ def test_the_side_is_kept_and_a_wrong_one_is_refused():
     assert build_campus(spec("lv")).relays.at[0, "side"] == "lv"
     with pytest.raises(ContractError, match=r"relays\.R\.side is 'LV'"):
         build_campus(spec("LV"))
-    with pytest.raises(ContractError, match="for a relay on a transformer; F1 is a cable"):
+    with pytest.raises(
+        ContractError, match="for a relay on a transformer; F1 is a cable"
+    ):
         build_campus(spec("lv", branch="F1", fault_bus="B"))
 
 
