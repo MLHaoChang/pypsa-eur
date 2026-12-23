@@ -929,6 +929,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   counterfactual_commodity_omitted: v => `The comparison omits the commodity line: ${v.replace(/_/g, ' ')}.`,
   counterfactual_keeps_contract_fee: v => `The fixed fee of contract “${v}” does not count towards the investment: not all of its plant is new with the project, so the comparison keeps the contract too.`,
   bought_energy_not_aged: v => `The case buys energy under contract “${v}” from a plant it does not own, and does not count that plant's ageing. The payment, the bill the energy saves and any export revenue stay at the level of the modelled year.`,
+  market_sales_less_contract: v => `Market sales leave out the energy sold under contract “${v}”: it earns the contract's price only.`,
   counterfactual_keeps_contract: v => `The comparison keeps contract ${v}, which exists without the owner's assets.`,
   baseline_removed: v => `The site-today baseline removes ${assetLabel(v)}.`,
   counterfactual_baseline_unserved: v => `The site-today baseline cannot serve ${assetLabel(v)}.`,
@@ -969,25 +970,25 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   island_critical_load_mw: v => `The island capability carries a mean critical load of ${v} MW.`,
   contract_starts: v => {
     const at = v.lastIndexOf(':')
-    return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} counts its years from ${v.slice(at + 1)}, not from the start of the case.`
+    return `Contract “${v.slice(0, at)}” counts its years from ${v.slice(at + 1)}, not from the start of the case.`
   },
   contract_paid: v => {
     const [last, first, ...id] = v.split(':').reverse()
-    const name = sentenceStart(`contract ${assetLabel(id.reverse().join(':'))}`)
+    const name = `Contract “${id.reverse().join(':')}”`
     return first === last ? `${name} is paid in ${first} only.` : `${name} is paid from ${first} to ${last}.`
   },
-  contract_never_paid: v => `${sentenceStart(`contract ${assetLabel(v)}`)} is never paid in this case: its years are over before its plant starts, or begin after the last year. Check its length and start year.`,
+  contract_never_paid: v => `Contract “${v}” is never paid in this case: its years are over before its plant starts, or begin after the last year. Check its length and start year.`,
   contract_cut_by_horizon: v => {
     const at = v.lastIndexOf(':')
-    return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} runs on after ${v.slice(at + 1)}, the last year of the case: the later years are not counted.`
+    return `Contract “${v.slice(0, at)}” runs on after ${v.slice(at + 1)}, the last year of the case: the later years are not counted.`
   },
   contract_years_before_plant: v => {
     const at = v.lastIndexOf(':'), years = Number(v.slice(at + 1))
-    return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} starts ${years} ${years === 1 ? 'year' : 'years'} before its plant: ${years === 1 ? 'that year is' : 'those years are'} used up.`
+    return `Contract “${v.slice(0, at)}” starts ${years} ${years === 1 ? 'year' : 'years'} before its plant: ${years === 1 ? 'that year is' : 'those years are'} used up.`
   },
   contract_ends: v => {
     const at = v.lastIndexOf(':')
-    return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} pays until ${v.slice(at + 1)}, inside the case's horizon: `
+    return `Contract “${v.slice(0, at)}” pays until ${v.slice(at + 1)}, inside the case's horizon: `
       + 'its revenue stops after that year.'
   },
   solve_ppa_irr_multiple_sign_changes: () => 'The cash flow behind the solved PPA price changes sign more than once, '

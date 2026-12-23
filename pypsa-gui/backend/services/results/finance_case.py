@@ -652,9 +652,12 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, first_years: dict[str, int
     for p in {p for _i, p in gaps}:
         if sum(v for (_i, q), v in gaps.items() if q == p) > UNMATCHED_MWH:
             named = {i: v for (i, q), v in gaps.items() if q == p and v > 0}
+            listed = [f"Contract “{i}” sells {v:,.0f} MWh a year" for i, v in sorted(named.items())[:5]]
+            if len(named) > 5:
+                listed.append(f"{len(named) - 5} more contracts sell energy")
             raise FinanceRefused(
                 f"ppa_not_matched:{','.join(sorted(named))}",
-                " and ".join(f"Contract {i} sells {v:,.0f} MWh a year" for i, v in sorted(named.items()))
+                " and ".join(listed)
                 + " that did not leave the site in the same hour, so the case cannot say what that "
                   "energy earned. Settle the contract as financial, or lower the share of the "
                   "output it covers")
@@ -745,6 +748,8 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
             # owns it, so what it earns is the site's. A buyer outside sells it outside the case.
             sign = 0.0 if earned is None else -1.0 if same_party(c.seller, owner) \
                 else 1.0 if same_party(c.buyer, owner) and same_party(owner, inputs.site_party) else 0.0
+            if sign < 0:
+                flags.append(f"market_sales_less_contract:{c.id}")
             if sign:
                 # E5-09: the same MWh earn the export price in the case. One price counts, the
                 # contract's: the market's comes off here, as long as the contract runs, from

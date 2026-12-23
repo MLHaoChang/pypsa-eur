@@ -68,6 +68,7 @@
     "ledger_conservation_not_established",
     "ledger_party_unknown",
     "load_shed_excluded",
+    "market_sales_less_contract",
     "meter_link_not_investment",
     "monthly_item_months_missing",
     "not_built",
