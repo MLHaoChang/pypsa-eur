@@ -397,6 +397,20 @@ def test_unserved_load_is_no_equipment(tmp_path):
     for carrier in sorted(VIRTUAL):
         n.add("Generator", f"g_{carrier}", bus="mv", carrier=carrier, p_nom=5.0)
     assert _two(tmp_path, n) == before
+    # one that states a source counts all the same
+    n.generators["harmonic_source"] = n.generators.get("harmonic_source", "")
+    n.generators.loc["g_demand_response", "harmonic_source"] = "6-pulse"
+    assert _two(tmp_path, n) != before
+
+
+def test_a_number_too_large_to_read_is_refused_like_any_other():
+    from services.adequacy.eh_columns import coerce_eh_value, dc_ac_ratio, sk_number
+
+    assert sk_number(10**400) is None
+    with pytest.raises(ValueError, match="expected a number"):
+        dc_ac_ratio(10**400)
+    with pytest.raises(ValueError, match="rated_mva: expected a number"):
+        coerce_eh_value("Link", "rated_mva", 10**400)
 
 
 def test_the_count_is_of_all_missing_sources_and_follows_the_network(tmp_path):

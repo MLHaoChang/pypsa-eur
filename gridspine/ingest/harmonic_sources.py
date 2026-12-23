@@ -165,6 +165,7 @@ def _virtual(component: str, df, name) -> bool:
         component == "Generator"
         and "carrier" in df.columns
         and _text(df.at[name, "carrier"]).lower() in VIRTUAL
+        and not _stated(df, name)  # a source the user states counts all the same
     )
 
 

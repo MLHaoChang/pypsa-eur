@@ -344,3 +344,38 @@ def test_a_staging_directory_takes_the_tables_and_the_run_keeps_none(tmp_path):
         HARMONIC_FILTER_ENVELOPE_CSV,
     ):
         assert (staged / name).is_file() and not (run / name).exists()
+
+
+def test_a_genset_sets_the_strictest_row_of_the_campus_and_a_ups_does_not(tmp_path):
+    from gridspine.drivers.campus_study import tdd_campus
+
+    def rows(name, genset):
+        n = _hub()
+        n.remove("Generator", "pv")
+        if genset:
+            n.add("Generator", "genset", bus="mv", carrier="diesel", p_nom=5.0)
+            n.generators_t.p["genset"] = 0.0
+
+        def assumed(value):
+            return {"value": value, "source": "assumed"}
+
+        def as_ups(spec):
+            units = spec["campus"]["units"]
+            load = next(k for k, u in units.items() if u["pypsa_name"] == "dc_load")
+            unit = next(u for u in units.values() if u["pypsa_name"] == "bess")
+            unit["kind"] = "ups"
+            del unit["k_sc"], unit["rx_sc"]  # a UPS feeds no fault
+            unit["island"] = {"it_load": [load], "walk_in_s": assumed(15.0), "f_window_hz": assumed(2.0)}
+
+        run, _ = _run(tmp_path / name, n, as_ups)
+        return tdd_campus(run).iloc[0], harmonic_filter_campus(run).rows.iloc[0]
+
+    tdd, filt = rows("ups", False)
+    assert list(tdd["generation_units"]) == [] and tdd["band"] == tdd["own_row_band"]
+    strict_tdd, strict_filt = rows("genset", True)
+    assert list(strict_tdd["generation_units"]) == ["Generator genset"]
+    assert strict_tdd["band"] != strict_tdd["own_row_band"] == tdd["band"]
+    # the filter is judged on the same row as the screen
+    assert filt["tdd_limit_pct"] == tdd["tdd_limit_pct"]
+    assert strict_filt["tdd_limit_pct"] == strict_tdd["tdd_limit_pct"]
+    assert strict_filt["tdd_limit_pct"] < filt["tdd_limit_pct"]

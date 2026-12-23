@@ -74,7 +74,7 @@ def coerce_eh_value(component_class: str, col: str, value):
             raise ValueError(f"{col}: expected a number, got {value}")
         try:
             v = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{col}: expected a number, got {value!r}") from None
         if not math.isfinite(v) or v < 0:
             raise ValueError(f"{col}: must be a finite number >= 0, got {v!r}")
@@ -86,7 +86,7 @@ def coerce_eh_value(component_class: str, col: str, value):
             return float("nan")
         try:
             v = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{col}: expected a number, got {value}") from None
         if not math.isfinite(v):
             raise ValueError(f"{col}: must be a finite number, got {v}") from None
@@ -98,7 +98,7 @@ def coerce_eh_value(component_class: str, col: str, value):
             return float("nan")
         try:
             v = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{col}: expected a number, got {value!r}") from None
         if not math.isfinite(v) or not 0 <= v <= 1:
             raise ValueError(f"{col}: must be within 0..1, got {v!r}")
@@ -156,7 +156,7 @@ def sk_number(value) -> float | None:
         return None
     try:
         v = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return None if math.isnan(v) else v
 
@@ -194,7 +194,7 @@ def dc_ac_ratio(value, label: str | None = "DC/AC ratio") -> float:
         return float("nan")
     try:
         v = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"{pre}expected a number such as 1.25, got “{value}”") from None
     if math.isnan(v):
         return v
