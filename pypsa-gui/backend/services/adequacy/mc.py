@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -184,9 +184,12 @@ class MCInputs:
     planned_states: tuple = ()
     # E4-35: each copy's place in ``planned_states``, in the order of the year.
     planned_year: tuple = ()
-    # E4-35: the steps at each period's start that are its run-up, simulated
-    # and not counted. Set by ``run_up.extend`` alone.
+    # E4-35: ``(first, end)`` of the steps that are a run-up, simulated and
+    # not counted. Set by ``run_up.extend`` alone.
     run_up: tuple = ()
+    # E4-35: the steps inside a period that do not follow the one before them:
+    # there another sampled day or week begins (``run_up.stretch_starts``).
+    stretches: tuple = ()
 
     def __post_init__(self):
         _check_step_h(self.step_h, np.asarray(self.residual).size)
@@ -779,8 +782,11 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     stores_w = n.snapshot_weightings["stores"].reindex(snapshots).to_numpy(
         dtype=np.float64)
     step_h, clock = step_clock(snapshots, stores_w, blocks)
+    from services.adequacy.run_up import stretch_starts
+
     return MCInputs(
         step_h=step_h,
+        stretches=stretch_starts(snapshots, w, step_h, blocks),
         clock=clock,
         units=tuple(units),
         residual=res,
@@ -894,14 +900,12 @@ def _with(run_up) -> dict:
     return {"run_up": run_up} if any(run_up) else {}
 
 
-def _run_up_chain(stream, u, first: int, start: int, out, step_h) -> None:
+def _run_up_chain(rng, u, first: int, start: int, out, step_h) -> None:
     """E4-35: fill ``out[first:start]`` backwards from ``out[start]``. A
     two-state chain with a stationary start has the same chances in both
     directions, so a step back takes the hazards of the step it crosses."""
     q = float(u.q)
     draws = out.shape[1]
-    rng = np.random.default_rng(np.random.SeedSequence(
-        entropy=stream.entropy, spawn_key=(*stream.spawn_key, _RUN_UP_KEY)))
     state = out[start]
     fixed = transition_probs(q, u.mttr_hours, name=u.name) if step_h is None else None
     steps = {} if fixed is not None else {
@@ -934,28 +938,37 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
         by_step = {float(d): transition_probs(q, u.mttr_hours, name=u.name,
                                               step_h=float(d))
                    for d in np.unique(step_h)}
-    before = tuple(run_up) or (0,) * len(blocks)
-    u01 = stream.random((H - sum(before), draws))
-    skipped = 0  # the counted steps keep their uniforms whatever the run-up
-    for (_label, start, end), n in zip(blocks, before):
-        first, start = start, start + n
-        skipped += n
+    # The counted steps keep their uniforms, and the step before each stays the
+    # counted one, whatever the run-up.
+    counted = np.ones(H, dtype=bool)
+    for first, start in run_up:
+        counted[first:start] = False
+    u01 = stream.random((int(counted.sum()), draws))
+    row = 0
+    for _label, start, end in blocks:
+        steps = (start + np.flatnonzero(counted[start:end])).tolist()
         # Stationary start: up with probability 1−q. No burn-in, and hour 0
         # of every block is a usable hour (spec §2.3, T6).
-        state = u01[start - skipped] >= q
-        out[start] = state
-        for h in range(start + 1, end):
-            col = u01[h - skipped]
+        state = u01[row] >= q
+        out[steps[0]] = state
+        for was, h in zip(steps, steps[1:]):
+            row += 1
+            col = u01[row]
             if by_step is not None:
-                t = by_step[float(step_h[h - 1])]
+                t = by_step[float(step_h[was])]
                 p_fail, p_repair = t.p_fail, t.p_repair
             # Geometric sojourns: survive up w.p. 1−p_fail, repair w.p.
             # p_repair. One uniform per (draw, hour) — the hazard applied
             # depends on the state, so the draw is reused, not re-drawn.
             state = (state & (col >= p_fail)) | (~state & (col < p_repair))
             out[h] = state
-        if n:
-            _run_up_chain(stream.bit_generator.seed_seq, u, first, start, out, step_h)
+        row += 1
+    if run_up:
+        seed = stream.bit_generator.seed_seq
+        rng = np.random.default_rng(np.random.SeedSequence(
+            entropy=seed.entropy, spawn_key=(*seed.spawn_key, _RUN_UP_KEY)))
+        for first, start in run_up:
+            _run_up_chain(rng, u, first, start, out, step_h)
 
 
 def with_certain_outage(chain):
@@ -1971,10 +1984,10 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                 start: dict | None = None, end: dict | None = None,
                 sizes: dict | None = None) -> dict:
     """``_simulate_blocks`` on the steps as they are, a run-up among them
-    included. ``start``: per period the MWh in the stores to begin with, else
+    included. ``start``: per stretch the MWh in the stores to begin with, else
     ``initial_soc_frac`` of their size; ``end`` and ``sizes``: sinks for what
     is in them at the end and for their size."""
-    from services.adequacy.run_up import counted
+    from services.adequacy.run_up import counted, stretches_in
 
     residual = inputs.residual
     weights = inputs.weights
@@ -2030,14 +2043,22 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
         # charge across a ten-year investment-period gap, and the outage states
         # restart from stationary too (inside sample_capacity). NOTHING carries
         # across a boundary.
-        level = e_nom * float(initial_soc_frac) if start is None else start[label][0]
-        soc = np.repeat(level[:, None], draws,
-                        axis=1) if n_store else np.zeros((0, draws))
+        # Nor from one sampled day or week to the next (E4-35).
+        places = stretches_in(inputs, label, first, last)
+        place = soc = None
         if run is not None:
             run.start_block(all_stores, first, last, any_series=any_series)
 
         for h in range(first, last):
             _check_stop(stop_event)
+            if h in places:
+                if place is not None and end is not None:
+                    end[place] = [soc[:, 0].copy() if draws == 1 else soc.copy()]
+                place = places[h]
+                level = (e_nom * float(initial_soc_frac) if start is None
+                         else start[place][0])
+                soc = np.repeat(level[:, None], draws,
+                                axis=1) if n_store else np.zeros((0, draws))
             deficit = residual[h] - cap_t[h] - firm
             if run is not None:
                 deficit = run.split(h, deficit)
@@ -2081,9 +2102,9 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
         if end is not None:
-            end[label] = [soc[:, 0].copy() if draws == 1 else soc.copy()]
+            end[place] = [soc[:, 0].copy() if draws == 1 else soc.copy()]
         if sizes is not None:
-            sizes[label] = [e_nom.copy()]
+            sizes.update({x: [e_nom.copy()] for x in places.values()})
     return out
 
 

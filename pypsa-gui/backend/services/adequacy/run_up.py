@@ -28,6 +28,10 @@ before left them.
   time and a refill from empty without outages: an outage too rare for the
   draws of ``_met`` has that long to show.
 
+Where a period is made of several sampled days or weeks, each of these
+stretches has a run-up and a starting level of its own: the hour before a week
+in July is not the last one of a week in January.
+
 Nothing changes, bit for bit, without a store, or where a period's hours are a
 year or stand for themselves alone.
 """
@@ -36,8 +40,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 
 from services.adequacy.metrics import HOURS_PER_YEAR
 
@@ -59,10 +65,18 @@ NOT_REFILLED = (
 )
 
 
+EACH_ALONE = (
+    "The modelled time is {n} separate stretches, and each is repeated on its own. "
+    "Storage that carries energy from one season to the next counts for less than it "
+    "does, so there can be fewer hours without supply than the simulation says."
+)
+
+
 @dataclass(frozen=True)
 class Plan:
-    """``repeats`` before the counted hours; ``start``: per period label the
-    MWh in each store of the hub, then of each grid area, at their start."""
+    """``repeats`` before the counted hours; ``start``: per stretch
+    (``stretches_in``) the MWh in each store of the hub, then of each grid area,
+    at their start."""
 
     repeats: int
     start: dict
@@ -70,6 +84,8 @@ class Plan:
     longest_repair_h: float
     #: Per period label the hours and MWh short that start can still change.
     left: dict = field(default_factory=dict)
+    #: The most stretches a period that is repeated has.
+    stretches: int = 1
 
 
 def _hours(inputs, start: int, end: int) -> float:
@@ -86,6 +102,44 @@ def repeated(inputs) -> tuple[bool, ...]:
         and float(w[a:b].sum()) > h * (1 + 1e-6)
         for _, a, b in inputs.periods
     )
+
+
+def stretch_starts(snapshots, weights, step_h, periods) -> tuple[int, ...]:
+    """``MCInputs.stretches``: in the periods that are repeated the steps that
+    do not begin where the one before them ends. Without dates there are none."""
+    raw = snapshots
+    if isinstance(raw, pd.MultiIndex):
+        raw = raw.get_level_values(-1)
+    if not isinstance(raw, pd.DatetimeIndex):
+        return ()
+    gap = np.diff(raw.to_numpy()) / np.timedelta64(1, "h")
+    step = np.ones(len(raw)) if step_h is None else np.asarray(step_h, dtype=float)
+    jumps = 1 + np.flatnonzero(~np.isclose(gap, step[:-1]))
+    axis = SimpleNamespace(weights=weights, step_h=step_h, periods=periods)
+    return tuple(
+        int(h)
+        for (_, a, b), x in zip(periods, repeated(axis))
+        if x
+        for h in jumps[(jumps > a) & (jumps < b)]
+    )
+
+
+def stretches_in(inputs, label, start: int, end: int) -> dict:
+    """``{first step: name}`` of the stretches of the period ``label``: the first
+    has the period's own label, the others are ``(label, 1)``, ..."""
+    later = [h for h in inputs.stretches if start < h < end]
+    return {start: label, **{h: (label, k) for k, h in enumerate(later, 1)}}
+
+
+def _repeated_stretches(inputs) -> list:
+    """``(label of the period, name, first step, end)`` of what is repeated."""
+    out = []
+    for (label, a, b), x in zip(inputs.periods, repeated(inputs)):
+        if x:
+            places = stretches_in(inputs, label, a, b)
+            ends = [*list(places)[1:], b]
+            out += [(label, k, h, e) for (h, k), e in zip(places.items(), ends)]
+    return out
 
 
 def _longest_repair(inputs, areas) -> float:
@@ -152,6 +206,7 @@ def _trial(inputs, run, areas, full: dict, repeats: int) -> tuple:
     them with stores not equally full, in the copy of the hours where it is
     largest; {period: (hours, MWh) more short from empty, over all copies})``."""
     empty = {lab: [np.zeros_like(x) for x in v] for lab, v in full.items()}
+    places = _repeated_stretches(inputs)
     which = [p[0] for p, x in zip(inputs.periods, repeated(inputs)) if x]
     there = tuple(extend_area(a, inputs, repeats) if repeats else a for a in areas)
     apart, more = 0.0, {lab: np.zeros(2) for lab in which}
@@ -162,11 +217,12 @@ def _trial(inputs, run, areas, full: dict, repeats: int) -> tuple:
             for start, end in zip((full, empty), ends)
         )
         differs = np.zeros(TRIAL_DRAWS, dtype=bool)
-        for lab in which:
-            for a, b, size in zip(ends[0][lab], ends[1][lab], full[lab]):
+        for _, k, _, _ in places:
+            for a, b, size in zip(ends[0][k], ends[1][k], full[k]):
                 differs |= np.any(
                     np.abs(a - b) > TRIAL_TOL * size[:, None] + 1e-9, axis=0
                 )
+        for lab in which:
             more[lab] += [share * (b - a).mean() for a, b in zip(first[lab], then[lab])]
         apart = max(apart, float(differs.mean()))
     return apart, {lab: np.clip(x, 0.0, None) for lab, x in more.items()}
@@ -195,9 +251,9 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     which = repeated(inputs)
     if not any(which):
         return None
-    shortest = min(
-        _hours(inputs, a, b) for (_, a, b), x in zip(inputs.periods, which) if x
-    )
+    places = _repeated_stretches(inputs)
+    shortest = min(_hours(inputs, a, b) for _, _, a, b in places)
+    most_in_one = max(sum(p[0] == lab for p in places) for lab, *_ in places)
     # A store that has not found its level after a year of them is given up.
     most = math.ceil(HOURS_PER_YEAR / shortest)
     quiet, calm = _quiet(inputs), _quiet_areas(areas)
@@ -246,12 +302,10 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
                 for lab in now
             }
         # A period that stands for itself starts full, as it always did.
-        level = {
-            lab: (full if not x else level if refills else nothing)[lab]
-            for (lab, _, _), x in zip(inputs.periods, which)
-        }
-        return Plan(repeats, level, refills, repair, left)
-    return Plan(repeats, level, refills, repair)
+        settled = level if refills else nothing
+        level = {**full, **{k: settled[k] for _, k, _, _ in places}}
+        return Plan(repeats, level, refills, repair, left, most_in_one)
+    return Plan(repeats, level, refills, repair, stretches=most_in_one)
 
 
 def kept(owner, key, make):
@@ -277,15 +331,21 @@ def plan_of(inputs, areas=(), *, stop_event=None) -> Plan | None:
 
 
 def _steps(inputs, repeats: int) -> tuple:
-    """``(the step of ``inputs`` behind each step with the run-up, the new
-    periods, the run-up's steps per period)``."""
+    """``(the step of ``inputs`` behind each step with the run-ups, the new
+    periods, ``MCInputs.run_up``)``."""
     index, periods, before, at = [], [], [], 0
-    for (label, a, b), x in zip(inputs.periods, repeated(inputs)):
-        n = (b - a) * repeats if x else 0
-        index += [np.arange(a, b)] * (repeats if x else 0) + [np.arange(a, b)]
-        periods.append((label, at, at + n + b - a))
-        before.append(n)
-        at += n + b - a
+    ends = {a: b for _, _, a, b in _repeated_stretches(inputs)}
+    for label, a, b in inputs.periods:
+        begin = at
+        while a < b:
+            end = ends.get(a, b)
+            n = (end - a) * repeats if a in ends else 0
+            index += [np.arange(a, end)] * (repeats if n else 0) + [np.arange(a, end)]
+            if n:
+                before.append((at, at + n))
+            at += n + end - a
+            a = end
+        periods.append((label, begin, at))
     return np.concatenate(index), tuple(periods), tuple(before)
 
 
@@ -294,7 +354,7 @@ def _series(x, index):
 
 
 def extend(inputs, repeats: int, *, earlier=None):
-    """``inputs`` with ``repeats`` repeats before each period that is repeated;
+    """``inputs`` with ``repeats`` repeats before each stretch that is repeated;
     their weight is 0. ``earlier``: ``planned_out`` of each repeat, the first
     first; without it nothing is out for maintenance there."""
     index, periods, before = _steps(inputs, repeats)
@@ -326,8 +386,8 @@ def extend(inputs, repeats: int, *, earlier=None):
 
     out(inputs.planned_out, counted)
     if earlier:
-        for (_, start, _), n in zip(periods, before):
-            size = n // repeats
+        for start, end in before:
+            size = (end - start) // repeats
             for k, planned in enumerate(earlier):
                 out(planned, slice(start + k * size, start + (k + 1) * size))
     return replace(
@@ -357,6 +417,9 @@ def extend(inputs, repeats: int, *, earlier=None):
         planned_out=tuple(sorted(masks.items())),
         planned_states=(),
         run_up=before,
+        stretches=tuple(
+            a for a, _ in before if a not in {start for _, start, _ in periods}
+        ),
     )
 
 
@@ -365,7 +428,9 @@ def extend_area(area, inputs, repeats: int):
     index, _, _ = _steps(inputs, repeats)
     return replace(
         area,
-        grid=None if area.grid is None else extend(area.grid, repeats),
+        grid=None
+        if area.grid is None
+        else extend(replace(area.grid, stretches=inputs.stretches), repeats),
         firm_import_mw=_series(area.firm_import_mw, index),
         delivery_ratio=_series(area.delivery_ratio, index),
     )
@@ -373,14 +438,14 @@ def extend_area(area, inputs, repeats: int):
 
 def _counted(periods, run_up) -> np.ndarray:
     out = np.ones(max((b for _, _, b in periods), default=0), dtype=bool)
-    for (_, a, _), n in zip(periods, run_up):
-        out[a : a + n] = False
+    for first, end in run_up:
+        out[first:end] = False
     return out
 
 
 def counted(inputs) -> np.ndarray:
     """Per step whether it is counted: not part of the run-up."""
-    return _counted(inputs.periods, inputs.run_up or (0,) * len(inputs.periods))
+    return _counted(inputs.periods, inputs.run_up)
 
 
 def histories(planned_states, planned_year, repeats: int) -> list:
@@ -439,7 +504,11 @@ def disclosure(plan: Plan | None, fields: dict) -> dict:
     }
     if hours := sum(h for h, _ in plan.left.values()):
         out["run_up"]["start_can_add_h"] = hours
-    if not plan.refills:
+    notes = [] if plan.refills else [NOT_REFILLED]
+    if plan.stretches > 1:
+        out["run_up"]["stretches"] = plan.stretches
+        notes.append(EACH_ALONE.format(n=plan.stretches))
+    if notes:
         clock = fields.get("clock") or {}
-        out["clock"] = {**clock, "notes": [*clock.get("notes", ()), NOT_REFILLED]}
+        out["clock"] = {**clock, "notes": [*clock.get("notes", ()), *notes]}
     return out
