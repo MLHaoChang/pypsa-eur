@@ -291,7 +291,7 @@ def flow_words(note) -> tuple[str, str]:
 
 
 def reason_words(why) -> str:
-    """gridspine's reason why an hour was not judged, a load flow's note in the words of ``flow_words``."""
+    """Gridspine's reason why an hour was not judged, a load flow's note in the words of ``flow_words``."""
     note = why.removeprefix(f"{F.NOT_VIABLE_CLOSED}: ")
     if note == why:
         return why
@@ -310,7 +310,11 @@ def not_checked_words(reasons) -> str:
         for r in reasons[:MAX_REASONS]:
             why = r["why"]
             event, dash, rest = why.partition(f" {F.NOT_CHECKED}: ")
-            why = f"{EVENT_WORDS.get(event, event)} could not be judged ({rest})" if dash else reason_words(why)
+            why = (
+                f"{EVENT_WORDS.get(event, event)} could not be judged ({rest})"
+                if dash
+                else reason_words(why)
+            )
             said.append(
                 f"{_count(r['hours'])} {'was' if r['hours'] == 1 else 'were'} not checked because {why}, "
                 f"{'at' if r['hours'] == 1 else 'first at'} hour {r['first'][1]} of {r['first'][0]}."
@@ -321,7 +325,9 @@ def not_checked_words(reasons) -> str:
     if not said:
         return "Why the other hours were not checked is not recorded."
     if more:
-        said.append(f"{_count(more)} {'was' if more == 1 else 'were'} not checked for other reasons.")
+        said.append(
+            f"{_count(more)} {'was' if more == 1 else 'were'} not checked for other reasons."
+        )
     return " ".join(said)
 
 
