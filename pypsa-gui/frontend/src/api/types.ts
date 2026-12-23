@@ -232,10 +232,11 @@ export interface SolverConfig {
   // restores originals after. Safe defaults reproduce pre-feature behaviour.
   discount_rate: number              // 0..1 (7% = 0.07)
   // Expected inflation rate (decimal). Combined with discount_rate via the
-  // Fisher relation real = (1+nom)/(1+infl) − 1 to derive the real discount
-  // used in the cross-period PV factor when auto_discount_periods is on.
-  // Default 0.0 preserves prior behaviour (real ≡ nominal).
+  // Fisher relation real = (1+nom)/(1+infl) − 1 to derive the real rate of
+  // the annuity and of the cross-period PV factor. Default 0.0: real ≡ nominal.
   inflation_rate: number             // 0..1 (2% = 0.02)
+  /** 'nominal': a project from before REAL-RATE-1 whose annuities leave the inflation out. */
+  annuity_rate_basis?: 'real' | 'nominal'
   default_lifetime: number           // years; fallback when asset.lifetime is empty
   co2_price: number                  // €/tCO2 — added to fossil marginal_cost
   // Per-investment-period override of the scalar co2_price. Keyed by period
@@ -743,6 +744,9 @@ export interface SimulationStatus {
   /** When the solve behind the dispatch was recorded (ISO-8601 UTC), saved with the project; null when the
    *  dispatch is gone or the project predates the stamp (control-strategy 06). */
   solved_at?: string | null
+  /** False when the dispatch came with an import or an undone import, so no record says which standards
+   *  its solve had. */
+  solve_settings_kept?: boolean
   /** What `objective` is, from the solve's own record (template-e2e 18): the LP objective, or under myopic
    *  foresight and rolling horizon the horizon system cost (undiscounted, as the Summary's total); "unknown"
    *  for a result solved before the record. Null without an objective. */
@@ -1515,7 +1519,12 @@ export interface GraphVerdict {
  *  neither a run nor a report exists. Read defensively: the progress is a
  *  fraction / record (`progress`) or the runner's stages; the staleness is
  *  the stored report's block (`report`), whose `verdict` is the one source (PG-05). */
+/** A battery the sizing gave a longer cell life than the finance step (`finance_case.short_lived_cells`). */
+export interface ShortLivedCells { asset: string; part: string; sizing_years: number; finance_years: number }
+
 export interface InvestmentCaseStudy {
+  /** Only with a report that is up to date. */
+  short_lived_cells?: ShortLivedCells[]
   status: 'idle' | 'running' | 'done' | 'aborted' | 'error' | 'refused' | 'failed' | (string & {})
   study?: string
   /** A fraction in [0, 1], or a stage record. */
