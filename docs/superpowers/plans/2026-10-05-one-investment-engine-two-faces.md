@@ -293,6 +293,10 @@ degradation is ON by default; `degradation=None` builds the case without it (the
 issue 58). `FinanceCase` gains the trailing field `degradation: tuple = ()` (after `product_shortfall`): each cycling
 storage asset's fade by year and the life it set. Cases without cycling storage keep their hash.
 
+**Additions (2026-12-22, REAL-RATE-1):** `commercial.lp_bindings.materialise_poc_prices` gains the trailing
+optional keyword `inflation: float = 0.0`: with one, a dispatch contract's nominal price enters the solve in the
+money of the first modelled year, like every other cost there. Left out, nothing changes.
+
 **Changes (2026-12-09, study harness 53, `.scratch/study-harness/issues/53-ic-report-stores-network-fingerprint.md`):**
 `finance.report.assemble_finance_sections` gains the trailing keyword `network_fingerprint: str | None = None`, and
 `InvestmentCaseReport` the field `network_fingerprint: str | None = None`: the input fingerprint
