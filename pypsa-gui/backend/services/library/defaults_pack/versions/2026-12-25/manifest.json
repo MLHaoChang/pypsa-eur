@@ -4,7 +4,7 @@
   "title": "Generic defaults pack (technology costs, finance defaults, illustrative tariffs, synthetic load profiles)",
   "seeded_from": {
     "from": "2026-12-24",
-    "why": "E5-31: the gas genset takes the values of a gas engine plant (sheet 51), not of the gas turbine (sheet 52); every other 2026-12-24 row is unchanged",
+    "why": "E5-31: the gas genset takes the values of a gas engine plant (sheet 51), not of the gas turbine (sheet 52), and gets its variable O&M; every other 2026-12-24 row is unchanged",
     "campus_equipment": {
       "path": "gridspine/templates/data/campus_assets.yaml",
       "sha256": "8cb1e0c8f213361cb4989c31cb539568819fb02b6742e0d0ffc31eb136bfabb6",
@@ -252,7 +252,8 @@
       "gas-genset.investment.overnight",
       "gas-genset.investment.fom_share",
       "gas-genset.investment.lifetime",
-      "gas-genset.investment.efficiency"
+      "gas-genset.investment.efficiency",
+      "gas-genset.investment.vom"
     ],
     "source": "https://ens.dk/media/6571/download"
   }

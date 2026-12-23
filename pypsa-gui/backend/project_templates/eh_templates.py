@@ -253,8 +253,15 @@ GAS_PRICE_EUR_PER_MWH = 67.65
 
 def genset_marginal_cost(load_spec=None) -> float:
     """The gas gensets' marginal cost, EUR/MWh_el: the gas price over the efficiency their CO2 is counted with
-    (``_genset_efficiency``: the load spec's heat rate, else the pack's). Fuel only."""
-    return round(GAS_PRICE_EUR_PER_MWH / _genset_efficiency(load_spec), 4)
+    (``_genset_efficiency``: the load spec's heat rate, else the pack's), plus the pack's variable O&M."""
+    return round(GAS_PRICE_EUR_PER_MWH / _genset_efficiency(load_spec) + _genset_vom(), 4)
+
+
+def _genset_vom() -> float:
+    """The gas engine's variable O&M, EUR/MWh_el."""
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value("gas-genset.investment.vom").value)
 
 
 def gas_price_row(load_spec=None, *, standing: bool = True) -> dict:
@@ -270,11 +277,12 @@ def gas_price_row(load_spec=None, *, standing: bool = True) -> dict:
                  f"{genset_marginal_cost(load_spec):.4g} EUR/MWh of electricity",
         "source": "assumed",
         "note": "not a published price: it follows from the 165 EUR/MWh of electricity these templates gave their "
-                "gensets before, at a gas turbine's 41 %. Enter your own contract price: divide it by the efficiency "
-                "and set that as each genset's marginal cost, which then counts instead of this one. The running "
+                "gensets before, at a gas turbine's 41 %. Enter your own contract price: divide it by the efficiency, "
+                "add the upkeep and set that as each genset's marginal cost, which then counts instead of this one. "
+                "Gas bills are often per MWh on the higher heating value: convert the price first. The running "
                 f"cost is this price at {of}"
                 + (", assumed for the gensets that already stand too" if standing and not typed else "")
-                + ". Fuel only: the engines' variable upkeep is left out, as for the gas turbine"}
+                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep"}
 
 
 def _ccgt_row(param: str) -> float:
@@ -384,7 +392,7 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
             "started. The pack's 15 %/min reaches full load within one 1 h snapshot (follow-up: issue 53)"),
         row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
             "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
-            "(about 5 % of it) is left out of the dispatch cost"),
+            "(about 5 % of it) is left out of the dispatch cost; the gas gensets' cost includes theirs"),
         row("ccgt_co2_goal", "CCGT under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, the CCGT's fuel from its fuel curve, so "
             "the goal with the CCGT on is refused before the solve (follow-up issue 54: the cap counts fuel-curve CO2)"),
@@ -512,7 +520,8 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
             "no output while starting, full output after. Every start is a warm start: PyPSA has no "
             f"state-dependent start (the cold start, {_scgt_row('start_time_cold') * 60:g} min, is pack data only)"),
         row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", None,
-            "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT"),
+            "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT; the gas "
+            "gensets' cost includes theirs"),
         row("scgt_co2_goal", "Gas turbine (simple cycle) under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, this unit's fuel from its fuel curve, so the "
             "goal with it on is refused before the solve"),

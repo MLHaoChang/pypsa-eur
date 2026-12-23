@@ -5,7 +5,7 @@
 Give the gas genset the values of a gas engine and build defaults pack 2026-12-25 (E5-31).
 
 Until 2026-12-24 ``gas-genset`` carried the open-cycle gas turbine's values, which ``scgt`` carries too. Pack
-2026-12-25 = 2026-12-24 byte-equal except the four ``gas-genset`` rows. Run once from the repository root:
+2026-12-25 = 2026-12-24 byte-equal except the four ``gas-genset`` rows and a fifth one, the variable O&M. Run once from the repository root:
 
     python .scratch/engine-prices/make_pack_2026-12-25.py
 """
@@ -27,6 +27,8 @@ SHEET = (
 FACTOR = 1469.3834 / 1100
 #: The sheet's 2030 column: EUR/kW and EUR/MW a year, both 2015 EUR; note L's observed range of the investment.
 OVERNIGHT, LOW, HIGH, FOM = 474, 443, 616, 6250
+#: EUR/MWh of electricity, 2015 EUR.
+VOM = 6
 SCOPE = (
     "a plant of 20 engines of 10 MW; with buildings, installation and the connections inside the plant, without "
     "strengthening of the grid, contingency and the owner's own costs"
@@ -67,6 +69,18 @@ ROWS = {
         "note": "range: the annual average of 2020 and the name plate of 2030 on the same sheet",
     },
 }
+VARIABLE = {
+    "parameter": "vom",
+    "label": "Gas genset (gas engine plant) variable O&M",
+    "original_value": round(VOM * FACTOR, 4),
+    "original_unit": "EUR/MWh",
+    "unit": "EUR/MWh",
+    "range_low": round(0.7 * VOM * FACTOR, 4),
+    "range_high": round(1.3 * VOM * FACTOR, 4),
+    "range_source": "assumed",
+    "source": f"{SHEET}, row 'Variable O&M', 2030",
+    "note": f"{VOM} EUR/MWh of electricity in the sheet's 2015 EUR x {FACTOR:.6f} (technology-data v0.14.0) -> 2025 EUR",
+}
 
 
 def write(row, header):
@@ -89,6 +103,11 @@ def values(body):
             "source_url": URL,
         } | {k: str(v) for k, v in new.items()}
         lines[i] = write(row, header)
+        if parameter == "overnight":
+            money = row
+    # After the last of the four: the variable O&M, money like the overnight cost.
+    variable = money | {k: str(v) for k, v in VARIABLE.items()}
+    lines.insert(i + 1, write(variable | {"key": "gas-genset.investment.vom"}, header))
     return "\n".join(lines)
 
 
@@ -101,12 +120,14 @@ def main():
     why = "E5-31: the gas genset takes the values of a gas engine plant (sheet 51), not of the gas turbine (sheet 52)"
     man["version"] = NEW
     man["seeded_from"]["from"] = PREV
-    man["seeded_from"]["why"] = f"{why}; every other {PREV} row is unchanged"
+    man["seeded_from"]["why"] = (
+        f"{why}, and gets its variable O&M; every other {PREV} row is unchanged"
+    )
     man["gas_engine"] = {
         "from": PREV,
         "why": f"{why}; the turbine keeps its own rows (scgt); every other {PREV} row, the finance defaults, tariffs "
         "and load profiles are unchanged",
-        "rows": [f"gas-genset.investment.{p}" for p in ROWS],
+        "rows": [f"gas-genset.investment.{p}" for p in (*ROWS, "vom")],
         "source": URL,
     }
     (VERSIONS / NEW / "manifest.json").write_text(

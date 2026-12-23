@@ -15,7 +15,9 @@ from services.library.defaults_pack import loader
 from services.library.defaults_pack.loader import load_defaults_pack
 
 NEW, PREV = "2026-12-25", "2026-12-24"
-HASHES = pathlib.Path(__file__).parent / "fixtures" / "defaults_pack" / "pack_hashes.json"
+HASHES = (
+    pathlib.Path(__file__).parent / "fixtures" / "defaults_pack" / "pack_hashes.json"
+)
 PARAMETERS = ("overnight", "fom_share", "lifetime", "efficiency")
 #: 2015 EUR to 2025 EUR, technology-data v0.14.0.
 FACTOR = 1469.3834 / 1100
@@ -23,9 +25,20 @@ FACTOR = 1469.3834 / 1100
 RANGE = (443, 616)
 
 
+def before_the_engine(monkeypatch):
+    """The templates with the gas genset they had until E5-31: the turbine's row and 165 EUR/MWh typed. A digest
+    pinned before returns to its old value under it, so E5-31 moved nothing else."""
+    monkeypatch.setattr(eh_templates, "TEMPLATE_PACK_VERSION", "2026-12-07")
+    monkeypatch.setattr(eh_templates, "genset_marginal_cost", lambda load_spec=None: 165.0)
+
+
 def _files(version):
     root = loader.version_dir(version)
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in root.rglob("*")
+        if p.is_file()
+    }
 
 
 def _values(version, technology):
@@ -41,26 +54,36 @@ def test_the_new_version_is_pinned_and_follows_the_previous_one():
     assert load_defaults_pack(PREV).hash == pins[PREV]
 
 
-def test_only_the_four_gas_genset_rows_changed():
+def test_only_the_gas_genset_rows_changed():
     old, new = _files(PREV), _files(NEW)
     assert old.keys() == new.keys()
     assert {k for k in old if old[k] != new[k]} == {"manifest.json", "values.csv"}
     a, b = (f["values.csv"].decode().split("\n") for f in (old, new))
-    assert len(a) == len(b)
-    changed = [y.split(",")[0] for x, y in zip(a, b) if x != y]
-    assert changed == [f"gas-genset.investment.{p}" for p in PARAMETERS]
+    keys = [f"gas-genset.investment.{p}" for p in (*PARAMETERS, "vom")]
+    assert [line.split(",")[0] for line in b if line not in a] == keys
+    assert [line for line in b if line.split(",")[0] not in keys] == [
+        line for line in a if line.split(",")[0] not in keys
+    ]
 
 
 def test_the_values_are_the_engine_sheets():
     # Sheet 51, 2030: 0.474 M EUR/MW, 6,250 EUR/MW a year, 25 years, 48 % annual average, in 2015 EUR.
     overnight, fom, life, efficiency = _values(NEW, "gas-genset")
-    assert overnight == pytest.approx(474e3 * FACTOR) == pytest.approx(633_170.7, abs=0.1)
+    assert (
+        overnight == pytest.approx(474e3 * FACTOR) == pytest.approx(633_170.7, abs=0.1)
+    )
     assert overnight * fom == pytest.approx(6250 * FACTOR, rel=1e-4)
     assert (life, efficiency) == (25.0, 0.48)
+    # 6 EUR/MWh of electricity.
+    assert load_defaults_pack(NEW).value(
+        "gas-genset.investment.vom"
+    ).value == pytest.approx(6 * FACTOR, abs=1e-4)
     rows = {r.key: r for r in load_defaults_pack(NEW).cost_values}
     rows = [rows[f"gas-genset.investment.{p}"] for p in PARAMETERS]
     # Note L: 0.443 to 0.616 M EUR/MW observed.
-    assert (rows[0].range.low, rows[0].range.high) == pytest.approx((RANGE[0] * 1e3 * FACTOR, RANGE[1] * 1e3 * FACTOR), rel=1e-6)
+    assert (rows[0].range.low, rows[0].range.high) == pytest.approx(
+        (RANGE[0] * 1e3 * FACTOR, RANGE[1] * 1e3 * FACTOR), rel=1e-6
+    )
     assert all("51 Natural Gas Engine Plant" in r.source for r in rows)
 
 
@@ -72,20 +95,27 @@ def test_every_gas_unit_burns_gas_at_the_price_from_before():
     # The gensets were typed at 165 EUR/MWh_el and priced as a turbine of 41 %.
     gas = 165 * 0.41
     assert eh_templates.ccgt_fuel_price() == pytest.approx(gas) == pytest.approx(67.65)
-    assert eh_templates.genset_marginal_cost() == pytest.approx(gas / 0.48) == pytest.approx(140.9375)
+    assert eh_templates.genset_marginal_cost() == pytest.approx(
+        gas / 0.48 + 6 * FACTOR, abs=1e-4
+    )
+    assert eh_templates.genset_marginal_cost() == pytest.approx(148.95, abs=0.01)
 
 
 @pytest.mark.parametrize("name", ["eh_datacenter", "eh_datacenter_staged"])
 def test_the_data_centres_gensets_run_at_the_gas_price(name):
     g = eh_templates.BUILDERS[name]().generators
     gas = g[g.carrier == "gas"]
-    assert len(gas) and (gas.marginal_cost * gas.efficiency).tolist() == pytest.approx([67.65] * len(gas))
+    assert len(gas) and (
+        (gas.marginal_cost - 8.0148) * gas.efficiency
+    ).tolist() == pytest.approx([67.65] * len(gas), abs=1e-3)
 
 
 def test_a_sites_gas_gensets_cost_the_same_as_the_data_centres():
     n = eh_site.build_eh_site({"site_type": "industrial"})
     gas = n.generators[n.generators.carrier == "gas"]
-    assert len(gas) and gas.marginal_cost.tolist() == pytest.approx([140.9375] * len(gas))
+    assert len(gas) and gas.marginal_cost.tolist() == pytest.approx(
+        [148.9523] * len(gas)
+    )
 
 
 def _typed(heat_rate):
@@ -97,22 +127,36 @@ def test_a_typed_heat_rate_moves_the_running_cost_with_the_co2():
     n = eh_templates.build_eh_datacenter(load_spec=_typed(2.5))
     gas = n.generators[n.generators.carrier == "gas"]
     assert gas.efficiency.tolist() == pytest.approx([0.4] * 5)
-    assert gas.marginal_cost.tolist() == pytest.approx([67.65 * 2.5] * 5)
+    assert gas.marginal_cost.tolist() == pytest.approx([67.65 * 2.5 + 8.0148] * 5)
 
 
 @pytest.mark.parametrize("name", ["eh_datacenter", "eh_datacenter_staged"])
 def test_the_gas_price_is_shown_as_assumed(name):
     def row(load_spec=None):
-        (r,) = [r for r in eh_templates.template_meta(name, load_spec=load_spec)["ledger"] if r["item"] == "gas price"]
+        (r,) = [
+            r
+            for r in eh_templates.template_meta(name, load_spec=load_spec)["ledger"]
+            if r["item"] == "gas price"
+        ]
         return r
 
     r = row()
-    assert r["source"] == "assumed" and r["value"].startswith("67.65 EUR/MWh of gas") and "140.9" in r["value"]
-    for said in ("not a published price", "Enter your own contract price", "48% efficiency of a new gas engine",
-                 "already stand", "variable upkeep is left out"):
+    assert (
+        r["source"] == "assumed"
+        and r["value"].startswith("67.65 EUR/MWh of gas")
+        and "149 EUR/MWh of electricity" in r["value"]
+    )
+    for said in (
+        "not a published price",
+        "Enter your own contract price",
+        "48% efficiency of a new gas engine",
+        "already stand",
+        "8.01 EUR/MWh of variable upkeep",
+        "higher heating value",
+    ):
         assert said in r["note"]
     typed = row(_typed(2.5))
-    assert "169.1" in typed["value"] and "the heat rate you entered" in typed["note"]
+    assert "177.1" in typed["value"] and "the heat rate you entered" in typed["note"]
     assert "already stand" not in typed["note"]
 
 
@@ -130,18 +174,38 @@ def test_no_regional_pack_rests_on_an_engine_while_its_gas_genset_is_a_turbine()
     from the European base. A base with the engine's 48 % would put it on a turbine's price."""
     turbines = set()
     for root in loader.version_dir(NEW).parent.glob("*+*"):
-        if any(r.startswith("gas-genset.") for r in (root / "values.csv").read_text().split("\n")):
+        if any(
+            r.startswith("gas-genset.")
+            for r in (root / "values.csv").read_text().split("\n")
+        ):
             turbines.add(root.name.split("+")[1])
             base = json.loads((root / "manifest.json").read_text())["base_version"]
-            assert base < NEW, f"{root.name}: give its gas-genset an engine's values first (E5-32)"
+            assert base < NEW, (
+                f"{root.name}: give its gas-genset an engine's values first (E5-32)"
+            )
     assert turbines == {"ca_federal", "uk", "us_federal"}
 
 
 def test_the_templates_other_technologies_cost_what_they_did():
     """The templates' pin moved from 2026-12-07. Turbine, combined cycle, fuel cells, batteries and the rest keep every
     value; only the gas genset and the campus transformers' prices differ."""
-    old, new = ({r.key: r.value for r in load_defaults_pack(v).cost_values} for v in ("2026-12-07", NEW))
-    assert {"scgt.investment.efficiency", "ccgt.investment.efficiency", "sofc.stack.overnight"} <= old.keys() <= new.keys()
-    assert {k for k in old if old[k] != new[k] and not k.startswith("transformer.")} == {
-        f"gas-genset.investment.{p}" for p in PARAMETERS if p != "lifetime"  # 25 years for both
+    old, new = (
+        {r.key: r.value for r in load_defaults_pack(v).cost_values}
+        for v in ("2026-12-07", NEW)
+    )
+    assert (
+        {
+            "scgt.investment.efficiency",
+            "ccgt.investment.efficiency",
+            "sofc.stack.overnight",
+        }
+        <= old.keys()
+        <= new.keys()
+    )
+    assert {
+        k for k in old if old[k] != new[k] and not k.startswith("transformer.")
+    } == {
+        f"gas-genset.investment.{p}"
+        for p in PARAMETERS
+        if p != "lifetime"  # 25 years for both
     }
