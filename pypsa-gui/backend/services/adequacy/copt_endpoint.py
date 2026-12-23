@@ -13,7 +13,7 @@ from services.adequacy.run_assumptions import (
     common_cause_row,
     maintenance_row,
     voll_is_set,
-    supply_reach_row,
+    supply_reach_rows,
     voll_missing_row,
 )
 from services.adequacy.worksheet import mark_legacy_delta_eue
@@ -126,7 +126,7 @@ def build_copt_payload(
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
         "assumptions": ([] if priced else [voll_missing_row()]) + _cc_rows(project_dir)
-        + [supply_reach_row(kind, note) for kind, note in reach],
+        + supply_reach_rows(reach),
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,

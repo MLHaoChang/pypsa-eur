@@ -37,7 +37,6 @@ __all__ = [
     "import_hours",
     "larger_notes",
     "reach_lines",
-    "reach_notes",
     "reach_of",
     "supply_notes",
 ]
@@ -398,11 +397,6 @@ def reach_lines(
     if seen.separated is not None:
         out.append(("apart", seen.separated.note))
     return out
-
-
-def reach_notes(n, seen: Connected | None, units, storage=(), store_buses=()):
-    """The sentences of ``reach_lines``."""
-    return [text for _kind, text in reach_lines(n, seen, units, storage, store_buses)]
 
 
 def _outlets(n, seen: Connected) -> dict[str, np.ndarray]:

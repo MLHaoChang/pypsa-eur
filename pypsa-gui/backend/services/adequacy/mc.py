@@ -186,6 +186,9 @@ class MCInputs:
     # E4-38: MW per hour of all loads, before wind and PV are netted off. A
     # part without them can be short of all of it.
     demand: np.ndarray | None = field(default=None, compare=False)
+    # The part of ``fleet_notes`` on supply that does not count and loads that
+    # lie apart, as ``connected.reach_lines`` gives it, for the assumptions.
+    reach: tuple = field(default=(), compare=False)
 
     def __post_init__(self):
         _check_step_h(self.step_h, np.asarray(self.residual).size)
@@ -538,7 +541,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     # Phase 12c-0: the LP's demand basis, threaded to the one place demand
     # is built (the fifteenth finding).
     # E4-38: which supply reaches a load, and when. ``ports`` is ``connected``'s.
-    from services.adequacy.connected import connected, reach_notes
+    from services.adequacy.connected import connected, reach_lines
 
     seen = connected(n, cfg, demand_scaled_in_place=demand_scaled_in_place, ports=ports)
     units, residual, weights = fleet_and_residual(
@@ -726,6 +729,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     stores_w = n.snapshot_weightings["stores"].reindex(snapshots).to_numpy(
         dtype=np.float64)
     step_h, clock = step_clock(snapshots, stores_w, blocks)
+    reach = tuple(reach_lines(n, seen, units, storage, store_buses))
     return MCInputs(
         step_h=step_h,
         clock=clock,
@@ -737,7 +741,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         nyears=float(horizon_years(n)),
         vre_profiles=profiles,
         storage_notes=tuple(notes),
-        fleet_notes=tuple(reach_notes(n, seen, units, storage, store_buses)),
+        fleet_notes=tuple(text for _kind, text in reach),
+        reach=reach,
         separated=None if seen is None else seen.separated,
         demand=None if seen is None else seen.demand,
     )

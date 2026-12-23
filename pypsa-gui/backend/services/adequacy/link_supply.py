@@ -245,6 +245,7 @@ def assemble_fleet(
     from services.adequacy.mc import snapshot_inputs
 
     notes: list[str] = []
+    imports_out: list[str] = []
     if getattr(scope, "loop_note", None):
         notes.append(scope.loop_note)
     candidates: list[str] = []
@@ -260,14 +261,19 @@ def assemble_fleet(
             if m.model == "firm_block":
                 notes.append(_never_failing(m))
             elif m.model == "islanded":
-                notes.append(
-                    f"import Link {m.name}: no capacity in any hour; not counted"
-                    if not m.reason
-                    else f"Import link “{m.name}” is not counted in any time step: {m.reason}."
-                )
+                if m.reason:
+                    imports_out.append(
+                        f"Import link “{m.name}” is not counted in any time step: {m.reason}."
+                    )
+                    notes.append(imports_out[-1])
+                else:
+                    notes.append(
+                        f"import Link {m.name}: no capacity in any hour; not counted"
+                    )
             elif m.model == "excluded":
                 notes.append(f"import Link {m.name}: not counted — {m.reason}")
         notes += scope.reach_notes
+        imports_out += scope.reach_notes
     elif scope.import_links:
         # AL-6: a trusted Link that does not separate the sides is a
         # branch inside the copper plate, not supply.
@@ -294,6 +300,7 @@ def assemble_fleet(
         units=tuple(inputs.units) + tuple(import_units) + tuple(firm_units),
         residual=residual,
         fleet_notes=tuple(notes + firm_notes) + tuple(inputs.fleet_notes),
+        reach=tuple(("left_out", x) for x in imports_out) + tuple(inputs.reach),
         supply_links=tuple(candidates + firm_cands),
     )
 
