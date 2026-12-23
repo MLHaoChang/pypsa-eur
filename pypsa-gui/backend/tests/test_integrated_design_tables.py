@@ -236,6 +236,16 @@ def test_the_site_without_upgrades_can_have_no_lifetime_cost():
     assert (said["before"], said["after"]) == ("not calculated", "€ 5 m")
 
 
+def test_an_income_keeps_its_minus():
+    t = X.W._Told(M.result())
+    earns = dict(annual_cost_eur=-2e6, annual_parts={C.SALES: -2e6})
+    life = dict(lifetime_cost_eur=-3e7, lifetime_cost_low=-4e7, lifetime_cost_high=1e6)
+    t.answer = R(t.answer, outage_cost=C.OUTAGES_COUNTED, **earns, **life)
+    said = {x["name"]: x["after"] for x in B._costs(t)}
+    assert said["Yearly cost of the site"] == "−€ 2 m"
+    assert said["Lifetime cost"] == "−€ 30 m, range −€ 40 m to € 1 m"
+
+
 def test_the_first_dimensioning_cancels_out_in_a_difference():
     first = (C.Dimensioned("Switchboard", 1.0, "pc", None, M.CALC),)
     kw = dict(sizes=C.sizes_id(first), annual_of=C.OF_DIFFERENCE)
