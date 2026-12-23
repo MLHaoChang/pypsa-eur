@@ -970,6 +970,8 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
             {"item": "existing site", "value": ", ".join(existing_assets(p))
                                                + f": COD {years[0]}-01-01, overnight cost 0",
              "source": "assumed", "note": "in service at the first period and sunk"},
+            *([_T.gas_price_row(standing=p["existing"]["gensets"]["count"] > 0)]
+              if p["existing"]["gensets"]["fuel"] == "gas" else []),
             {"item": "money year", "value": "pack prices (2025 EUR) are read as real base-year EUR",
                "source": "assumed",
                "note": "held flat to the base year, then escalated from it at the case's rates; "

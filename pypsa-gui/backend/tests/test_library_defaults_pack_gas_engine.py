@@ -86,3 +86,62 @@ def test_a_sites_gas_gensets_cost_the_same_as_the_data_centres():
     n = eh_site.build_eh_site({"site_type": "industrial"})
     gas = n.generators[n.generators.carrier == "gas"]
     assert len(gas) and gas.marginal_cost.tolist() == pytest.approx([140.9375] * len(gas))
+
+
+def _typed(heat_rate):
+    raw = {"gensets": [{"heat_rate_mwh_fuel_per_mwh_el": heat_rate}]}
+    return eh_templates.dc_load_spec("eh_datacenter", raw)
+
+
+def test_a_typed_heat_rate_moves_the_running_cost_with_the_co2():
+    n = eh_templates.build_eh_datacenter(load_spec=_typed(2.5))
+    gas = n.generators[n.generators.carrier == "gas"]
+    assert gas.efficiency.tolist() == pytest.approx([0.4] * 5)
+    assert gas.marginal_cost.tolist() == pytest.approx([67.65 * 2.5] * 5)
+
+
+@pytest.mark.parametrize("name", ["eh_datacenter", "eh_datacenter_staged"])
+def test_the_gas_price_is_shown_as_assumed(name):
+    def row(load_spec=None):
+        (r,) = [r for r in eh_templates.template_meta(name, load_spec=load_spec)["ledger"] if r["item"] == "gas price"]
+        return r
+
+    r = row()
+    assert r["source"] == "assumed" and r["value"].startswith("67.65 EUR/MWh of gas") and "140.9" in r["value"]
+    for said in ("not a published price", "Enter your own contract price", "48% efficiency of a new gas engine",
+                 "already stand", "variable upkeep is left out"):
+        assert said in r["note"]
+    typed = row(_typed(2.5))
+    assert "169.1" in typed["value"] and "the heat rate you entered" in typed["note"]
+    assert "already stand" not in typed["note"]
+
+
+def test_only_a_site_with_gas_gensets_shows_the_gas_price():
+    def items(params):
+        p = eh_site.site_params(params)
+        return [r["item"] for r in eh_site.template_meta(p)["ledger"]]
+
+    assert "gas price" in items({"site_type": "industrial"})
+    assert "gas price" not in items({"site_type": "hospital"})
+
+
+def test_no_regional_pack_rests_on_an_engine_while_its_gas_genset_is_a_turbine():
+    """E5-32: the British, Canadian and American ``gas-genset`` rows are simple-cycle turbines and take their efficiency
+    from the European base. A base with the engine's 48 % would put it on a turbine's price."""
+    turbines = set()
+    for root in loader.version_dir(NEW).parent.glob("*+*"):
+        if any(r.startswith("gas-genset.") for r in (root / "values.csv").read_text().split("\n")):
+            turbines.add(root.name.split("+")[1])
+            base = json.loads((root / "manifest.json").read_text())["base_version"]
+            assert base < NEW, f"{root.name}: give its gas-genset an engine's values first (E5-32)"
+    assert turbines == {"ca_federal", "uk", "us_federal"}
+
+
+def test_the_templates_other_technologies_cost_what_they_did():
+    """The templates' pin moved from 2026-12-07. Turbine, combined cycle, fuel cells, batteries and the rest keep every
+    value; only the gas genset's four and rows added since differ."""
+    old, new = ({r.key: r.value for r in load_defaults_pack(v).cost_values} for v in ("2026-12-07", NEW))
+    assert {"scgt.investment.efficiency", "ccgt.investment.efficiency", "sofc.stack.overnight"} <= old.keys() <= new.keys()
+    assert {k for k in old if old[k] != new[k] and not k.startswith("transformer.")} == {
+        f"gas-genset.investment.{p}" for p in PARAMETERS
+    }

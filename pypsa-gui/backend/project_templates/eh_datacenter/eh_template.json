@@ -101,6 +101,12 @@
       "value": "no hourly discharge credited"
     },
     {
+      "item": "gas price",
+      "note": "not a published price: it follows from the 165 EUR/MWh of electricity these templates gave their gensets before, at a gas turbine's 41 %. Enter your own contract price: divide it by the efficiency and set that as each genset's marginal cost, which then counts instead of this one. The running cost is this price at the 48% efficiency of a new gas engine (defaults pack 2026-12-25), assumed for the gensets that already stand too. Fuel only: the engines' variable upkeep is left out, as for the gas turbine",
+      "source": "assumed",
+      "value": "67.65 EUR/MWh of gas (lower heating value); the gensets run at 140.9 EUR/MWh of electricity"
+    },
+    {
       "item": "import tariff",
       "note": "as the staged campus: an illustrative network-use charge on the metered import, on top of the wholesale price the grid supply carries; no demand charge (the template models one week); clock UTC; replace with the site's tariff; synthetic, illustrative",
       "source": "synthetic",
