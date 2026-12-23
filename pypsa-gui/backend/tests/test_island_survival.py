@@ -28,13 +28,11 @@ def _island(tid):
     return IC.validate(T.ISLAND_CONFIG[tid])
 
 
-def _own_solve(n, tid):
-    """The template's own solve: the island rows only where its config has them on."""
-    rows = (
-        I.island_extra_functionality(_island(tid))
-        if T.solver_config(tid).get("island_constraints")
-        else None
-    )
+def _own_solve(n, tid, limits=None):
+    """The template's own solve: the island rows only where its config has them on (``limits`` says otherwise)."""
+    if limits is None:
+        limits = T.solver_config(tid).get("island_constraints")
+    rows = I.island_extra_functionality(_island(tid)) if limits else None
     kw = (
         {"multi_investment_periods": True}
         if isinstance(n.snapshots, pd.MultiIndex)
@@ -244,11 +242,12 @@ def test_the_check_commits_only_the_gensets_the_own_solve_committed(solved):
 
 
 def _undersized():
-    """The single-year island with its battery cut to 0.2 MW and no new one to buy."""
+    """The single-year island with its battery cut to 0.2 MW and no new one to buy, planned without the
+    island limits: with them there is no such plan."""
     n = T.BUILDERS["eh_microgrid"]()
     n.storage_units.at["island_battery", "p_nom"] = 0.2
     n.storage_units.at["bess_new", "p_nom_max"] = 0.0
-    return _own_solve(n, "eh_microgrid")
+    return _own_solve(n, "eh_microgrid", limits=False)
 
 
 def test_a_seeded_undersized_battery_fails_survival_with_the_row_named():
@@ -257,9 +256,10 @@ def test_a_seeded_undersized_battery_fails_survival_with_the_row_named():
     # The 0.2 MW battery cannot form the island at the instant the tie is lost: a fixed check, named.
     assert out["reason"].startswith(
         "seamless islanding needs grid-forming MVA online at the instant (GFM storage and spinning gensets) "
-        "of (1 + gfm_margin) × the critical load: the plan as built is short by "
+        "of (1 + gfm_margin) × the critical load and the site's losses: the plan as built is short by "
     )
-    assert float(out["reason"].rsplit(" ", 1)[1]) > 0 and out["binding"] == []
+    missing = out["reason"].split("short by ")[1]
+    assert float(missing.split(" MVA. ")[0]) > 0 and out["binding"] == []
 
 
 @pytest.mark.parametrize("ending", [("warning", "infeasible"), ("ok", "optimal")])

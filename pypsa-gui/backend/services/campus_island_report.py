@@ -211,6 +211,15 @@ def _hours_rule_text(rule) -> str:
     return OLD_RULE_TEXT if rule != HOURS_RULE else "The check goes through every hour of the plan."
 
 
+def _event_rule_text(rule) -> str:
+    from services.campus_electrical_service import EVENT_RULE
+
+    return ("The rate of change is the steepest one over the window anywhere in the event. Each event runs until it has "
+            "settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
+            "takes only what it has stored at the start or the end of the hour, whichever is less." if rule == EVENT_RULE else
+            "This run used an earlier rule for how an event is judged. Run the campus study again.")
+
+
 def _static_rule_text(rule) -> str:
     return OLD_RULE_TEXT if _old_rule(rule) else (
         "The moment the grid opens counts only the genset units that run in that hour. The steady state counts every built "
@@ -258,6 +267,31 @@ def _not_judged_text(entries) -> str:
     return _entries(said)
 
 
+def _plan_reserve_text(held) -> str:
+    """What the plan held (E3-10), or that it held nothing."""
+    if held is None:
+        return ("The plan reserves nothing for the island's losses and no energy in its batteries for an outage. "
+                "Solve again with the island limits on to reserve them.")
+    if held.get("needed") is False:
+        return ("No reserve is needed: the backup requirements of this site do not ask it to carry its load through an "
+                "outage of the grid without a break.")
+    losses = ", ".join(f"{mw:.3g} MW" + ("" if period == "None" else f" in {period}")
+                       for period, mw in held["loss_mw"].items())
+    assumed = " (assumed: 1 % of the largest load)" if held["loss_assumed"] else ""
+    reserves = f"The plan reserves {losses}{assumed} for the island's losses."
+    if held["seconds"] is None:
+        return f"{reserves} It has no grid-forming battery to hold energy in."
+    said = (f"Each grid-forming battery can last {held['seconds']:g} s after an outage. It needs {held['needed_s']:g} s, "
+            f"until {held['for']}. {reserves}")
+    if held["seconds"] < held["needed_s"]:
+        said += " The time set is shorter than the time needed."
+    return said
+
+
+def _reserve_short_text(short) -> str:
+    return _entries([str(s["text"]) for s in short])
+
+
 def _keep_text(entries) -> str:
     """``[period, hour, genset, units, MW, note]``: what would help at each failing hour with the tie open."""
     from services.campus_island_verdict import F
@@ -281,8 +315,9 @@ KEEP_NOTE = "Only this check was run again with these units."
 
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
-    "frequency": {"running_rule": _rule_text, "hours_rule": _hours_rule_text,
-                  "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
+    "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "hours_rule": _hours_rule_text,
+                  "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text,
+                  "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text, "after_the_battery": _entries},
     "static": {"running_rule": _static_rule_text},
 }
 
@@ -294,7 +329,8 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models", "hours_note") or key not in summary and key not in ("running_rule", "hours_rule"):
+        if key in ("label", "ledger", "models", "hours_note") or (
+                key not in summary and key not in ("running_rule", "event_rule", "hours_rule")):
             continue
         value = summary.get(key)
         try:
@@ -304,7 +340,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
                 value = _hours_text(value)
             elif isinstance(value, list):
                 value = ", ".join(str(v) for v in value)
-        except (AttributeError, IndexError, OverflowError, TypeError, ValueError):    # an imported project can hold any value
+        except (AttributeError, LookupError, OverflowError, TypeError, ValueError):    # an imported project can hold any value
             value = UNREADABLE_TEXT
         rows.append([key, value])
     ledger = summary.get("ledger", [])
@@ -320,6 +356,11 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 _LATER_COLUMNS = {
     "trip_s": "trip times",
     "trips": "how much of a genset the unit trip takes out",
+    "note": "what the simulated time does not show",
+    "rating_mw": "the ratings of the UPSs",
+    "it_mw": "the loads of the UPSs",
+    "must_last_s": "how long a battery must last",
+    "lasts_min": "how long the batteries last",
     "pickup_complete": "whether the start from a dead bus settled after its last block",
 }
 

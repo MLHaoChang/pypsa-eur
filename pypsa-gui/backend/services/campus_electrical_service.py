@@ -124,7 +124,7 @@ try:
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
     from gridspine.static.every_hour import HOURS_RULE, judged_every_hour
-    from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
     from gridspine.static.frequency import out_of_date as frequency_out_of_date
     from gridspine.static.parallel import Stopped
 
@@ -134,7 +134,8 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = HOURS_RULE = frequency_out_of_date = judged_every_hour = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    RUNNING_RULE = EVENT_RULE = HOURS_RULE = frequency_out_of_date = judged_every_hour = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1475,11 +1476,12 @@ def _stale(project, d: Path) -> bool:
 
 def _island_rule_pins(run: Path) -> list[Pin]:
     """The rules the island checks were made under, against those applied now:
-    which gensets count, and for the frequency check that every hour is judged.
-    A pin for each summary the run wrote, stale when it was made under another
-    rule, or names none, or cannot be read."""
+    which gensets count, and for the frequency check how an event is judged
+    and that every hour is. A pin for each summary the run wrote, stale when
+    it was made under another rule, or names none, or cannot be read."""
     pins = []
-    for name, rules in ((cs.FREQ_SUMMARY_JSON, {"running_rule": RUNNING_RULE, "hours_rule": HOURS_RULE}),
+    for name, rules in ((cs.FREQ_SUMMARY_JSON,
+                         {"running_rule": RUNNING_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}),
                         (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE})):
         if (run / name).is_file():
             try:
@@ -2522,6 +2524,10 @@ def _switch_control(where: str, unit: dict, change: dict, project_preset: str | 
     return change
 
 
+#: The requirements that have a rule of their own when they are not set (E3-10), so a PATCH can clear them.
+CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s")
+
+
 def merge_island_patch(config: dict, patch: dict) -> None:
     """Apply a partial island change to ``config`` in place, with
     ``patch_island``'s merge rules and refusals (the edit card previews the
@@ -2544,6 +2550,8 @@ def merge_island_patch(config: dict, patch: dict) -> None:
                     value = _switch_control(where, unit, value, config.get("preset"))
                 for f, v in value.items():
                     unit[f] = _merge_value(f"{where}.{f}", unit.get(f), v)
+            elif value is None and name in CLEARABLE_REQUIREMENTS:
+                current.pop(name, None)
             else:
                 current[name] = _merge_value(where, current.get(name), value)
 
@@ -2559,7 +2567,7 @@ def patch_island(project, patch: dict, base: str | None = None) -> dict:
     Merge rules: only ``units`` and ``requirements``; ``units[name]`` merges
     one level deep and an unknown unit is refused, not created;
     ``requirements`` merges one level deep; lists are replaced whole; None is
-    refused."""
+    refused, except that it clears a ``CLEARABLE_REQUIREMENTS``."""
     require_capacity_expansion(project)
     sidecar, _ = _island_paths(project)
     with _lock(sidecar):
@@ -2627,13 +2635,14 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
     tables are removed, so nothing stale is read as this run's."""
     from services.adequacy.island_config import (
         ISLAND_HOURLY_CSV,
+        ISLAND_RESERVE_JSON,
         ISLAND_UNIT_HOURLY_CSV,
         SIDECAR_NAME,
         load_island_config,
     )
-    from services.solver.island import IslandRefusal, campus_f_hz, island_hourly
+    from services.solver.island import RESERVE_META, IslandRefusal, campus_f_hz, island_hourly
 
-    paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV)
+    paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV, run_dir / ISLAND_RESERVE_JSON)
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     if island is None:
         for path in paths:
@@ -2642,11 +2651,17 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
     ids = cs.units_by_pypsa_name((spec.get("campus") or {}).get("units", {}))
     try:
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
-        tables = island_hourly(cs.load_solved_network(nc), island, unit_ids=ids)
+        n = cs.load_solved_network(nc)
+        tables = island_hourly(n, island, unit_ids=ids)
     except IslandRefusal as exc:
         raise ContractError(str(exc)) from exc
     for path, df in zip(paths, tables):
         path.write_text(df.to_csv(index=False))
+    held = n.meta.get(RESERVE_META)
+    if held is None:
+        paths[2].unlink(missing_ok=True)
+    else:
+        paths[2].write_text(json.dumps(held))
 
 
 def _island_hours_files() -> tuple:

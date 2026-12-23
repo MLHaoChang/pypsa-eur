@@ -87,7 +87,7 @@ _LOAD_OPTIONAL = ("f_trip_hz",)
 
 _REQ_REQUIRED = ("bridge_s", "sustained_h", "rocof_window_ms", "gfm_margin")
 _REQ_OPTIONAL = ("fuel_autonomy_h", "genset_redundancy_n", "pickup_blocks", "i_max_sensitivity_pu",
-                 "relay_sensitivity", "gfm_tuning_margin")
+                 "relay_sensitivity", "gfm_tuning_margin", "island_loss_mw", "battery_reserve_s")
 _REQ_STRUCTURAL = ("scenarios", "frequency_limits", "ride_through_storage", "linearised_uc", "gfl_min_case")
 _LIMIT_FIELDS = ("rocof_hz_per_s", "f_min_hz", "f_max_hz", "qss_band_hz")
 REQ_DEFAULTS = {"genset_redundancy_n": 1, "i_max_sensitivity_pu": [1.2, 1.5, 2.0], "relay_sensitivity": 1.5}
@@ -150,6 +150,8 @@ _SCALAR = {
     "fuel_autonomy_h": (_pos, "positive"),
     "rocof_window_ms": (_pos, "positive"),
     "gfm_margin": (_nonneg, "non-negative"),
+    "island_loss_mw": (_nonneg, "non-negative"),
+    "battery_reserve_s": (_pos, "positive"),
     "gfm_tuning_margin": (lambda v: 0 <= v < 1, "in [0, 1)"),
     "genset_redundancy_n": (lambda v: v >= 0 and float(v).is_integer(), "a whole number of at least 0"),
     "rocof_hz_per_s": (_pos, "positive"),
@@ -228,6 +230,8 @@ FIELD_USERS = {
     "qss_band_hz": ("I2b", "I6"),
     "rocof_window_ms": ("I6",),
     "gfm_margin": ("I2b",),
+    "island_loss_mw": ("I2b",),                 # the site's losses the event rows hold power for
+    "battery_reserve_s": ("I2b",),              # how long each grid-forming battery can give its rating
     "gfm_tuning_margin": ("GFM-a",),            # recommended GFM settings (gfm_tuning), not I2b's margin
     "gfl_min_case": ("I5",),
     "i_max_sensitivity_pu": ("I5", "I6"),
@@ -806,15 +810,24 @@ def select_preset(raw, preset, ratings=None) -> tuple[dict, list[str]]:
 #: t (storage only). ``online`` is u_g(t) under linearised UC, else the
 #: ``spinning`` flag (gensets), 1 for a bess, empty on a UPS.
 #: ``p_ups_it_mw`` is the IT load a UPS protects, empty on other units; a
-#: UPS row has no headroom.
+#: UPS row has no headroom. ``energy_out_mwh`` and ``energy_in_mwh`` are what a
+#: battery can still deliver to its bus above its floor and take from it until
+#: full, at its own efficiencies and the less of the hour's start and end
+#: (E3-02), and what a UPS can give its load from e(t−1), after its discharge
+#: loss (``energy_out_mwh`` alone); empty on other units, and
+#: on every unit of a table written before them (``ISLAND_ENERGY_COLUMNS``).
+ISLAND_ENERGY_COLUMNS = ("energy_out_mwh", "energy_in_mwh")
 ISLAND_UNIT_HOURLY_COLUMNS = ("period", "hour", "unit_id", "soc_start_mwh", "online",
-                              "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw")
+                              "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", *ISLAND_ENERGY_COLUMNS)
 #: One row per (period, hour, scenario): the steps ΔP⁺ and ΔP⁻ (MW, positive
 #: when there is a step that way), M (MW·s), ΣK (MW/Hz) and the critical load.
 ISLAND_HOURLY_COLUMNS = ("period", "hour", "scenario", "dp_up_mw", "dp_down_mw",
                          "inertia_mws", "k_mw_per_hz", "critical_load_mw")
 ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"
 ISLAND_HOURLY_CSV = "island_hourly.csv"
+#: What the plan held for the losses and in each battery, beside the hourly tables:
+#: ``{seconds, needed_s, for, loss_mw: {period: MW}, loss_assumed}``; no file where it held nothing.
+ISLAND_RESERVE_JSON = "island_reserve.json"
 
 
 def _empty(v) -> bool:
@@ -870,8 +883,11 @@ def _numbers(out, col, where, *, required):
 def validate_island_unit_hourly(df):
     """``island_unit_hourly.csv``, checked: exactly its columns, unique
     (period, hour, unit_id), finite numbers, ``online`` in [0, 1], and
-    headroom on every row but a UPS's (the rows that carry ``p_ups_it_mw``)."""
+    headroom on every row but a UPS's (the rows that carry ``p_ups_it_mw``).
+    A table written before ``ISLAND_ENERGY_COLUMNS`` gets them empty."""
     where = "island unit hourly table"
+    if not set(ISLAND_ENERGY_COLUMNS) & {str(c) for c in df.columns}:
+        df = df.assign(**dict.fromkeys(ISLAND_ENERGY_COLUMNS, math.nan))
     out = _fixed_columns(df, ISLAND_UNIT_HOURLY_COLUMNS, where)
     if any(_empty(v) for v in out["unit_id"].tolist()):
         raise ContractError(f"{where}: null unit_id")
@@ -879,7 +895,8 @@ def validate_island_unit_hourly(df):
     _keys(out, ("period", "hour", "unit_id"), where)
     ups = [not _empty(v) for v in out["p_ups_it_mw"].tolist()]
     _numbers(out, "p_ups_it_mw", where, required=lambda i: False)
-    _numbers(out, "soc_start_mwh", where, required=lambda i: False)
+    for col in ("soc_start_mwh", *ISLAND_ENERGY_COLUMNS):
+        _numbers(out, col, where, required=lambda i: False)
     for col in ("headroom_up_mw", "headroom_down_mw"):
         _numbers(out, col, where, required=lambda i: not ups[i])
     for i, v in enumerate(_numbers(out, "online", where, required=lambda i: False)):

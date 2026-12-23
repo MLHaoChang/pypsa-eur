@@ -86,7 +86,8 @@ class Judgement:
     ``no_result``: the island load flows with the tie open that gave no
     result, which count as failing without the site being at fault;
     ``beyond_running``: whether something fails that a genset kept running
-    does not mend, a start from a dead bus, say."""
+    does not mend, a start from a dead bus, say; ``beside``: what the user
+    should know of a result that passes, which leaves nothing open."""
 
     fails: set
     no_cut: list
@@ -96,6 +97,7 @@ class Judgement:
     results: int
     no_result: list
     beyond_running: bool = False
+    beside: list = dataclasses.field(default_factory=list)
 
     @property
     def passes(self) -> bool:
@@ -111,12 +113,13 @@ class Judgement:
                 *self.gaps,
                 *self.unjudged,
                 *self.limited,
+                *self.beside,
             ]
             return _sentences(f"fails in {_count(len(self.fails))}", *rest)
         if self.gaps:
             return _sentences("not judged", *self.gaps)
         head = "pass" if self.passes else ALL_JUDGED
-        return _sentences(head, *self.unjudged, *self.limited)
+        return _sentences(head, *self.unjudged, *self.limited, *self.beside)
 
     @property
     def stopped(self) -> str:
@@ -143,7 +146,7 @@ class Judgement:
             parts = _sentences("It was not judged", *self.gaps)
             return f". {parts}. Run the campus study again."
         if self.passes:
-            return _sentences(", and nothing fails", *self.limited) + "."
+            return _sentences(", and nothing fails", *self.limited, *self.beside) + "."
         return f". {self.verdict[0].upper()}{self.verdict[1:]}."
 
     @property
@@ -355,9 +358,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
             raise ValueError(scenarios)
         judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
         whole = judged_every_hour(summary)
+        short = [str(s["text"]) for s in summary["reserve_short"]]
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         gaps.append("the summary of the frequency check is missing or cannot be read")
         scenarios, judged, total, whole = set(SCENARIOS), 0, 0, True  # the gap says it
+        short = []
     seamless = "seamless" in scenarios
 
     def table(name, title, columns, expected=True):
@@ -412,14 +417,28 @@ def judge(run, proposed=(), new=()) -> Judgement:
         read(hour, False, words)
     # What fails here explains its own UPS and bridge rows.
     failed_events = {
-        (*_hour(r), r["scenario"], r["event"])
+        (*_hour(r), r["scenario"], r["event"]): str(r["binding"])
         for r in events
         if F.failed(r["ok"]) and r["i_max_pu"] != r["i_max_pu"]
     }
+    # An event not judged to its end says why itself (gridspine's ``NOT_CHECKED``).
+    open_events = {
+        (*_hour(r), r["scenario"], r["event"])
+        for r in events
+        if str(r["binding"]).startswith(F.NOT_CHECKED)
+        and r["i_max_pu"] != r["i_max_pu"]
+    }
 
+    beyond, beside = {}, {}
     for row in events:
         hour, event = _hour(row), row["event"]
         words = EVENT_WORDS.get(event, event)
+        if isinstance(row["note"], str) and row["note"] and F.passed(row["ok"]):
+            _add(
+                beyond if F.leaves_open(row["note"]) else beside,
+                (words, row["note"]),
+                hour,
+            )
         limit = row.get("i_max_pu")
         if limit is not None and limit == limit:  # a Q8 rerun
             if F.failed(row["ok"]):
@@ -432,6 +451,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 )
         elif row["binding"] == F.TIE_OPEN_NA and not F.failed(row["ok"]):
             tie_open.add(hour)
+        elif str(row["binding"]).startswith(F.NOT_CHECKED):
+            why = str(row["binding"]).removeprefix(f"{F.NOT_CHECKED}: ")
+            _add(unjudged, (words, why), hour)
         else:
             key = (*hour, row["scenario"])
             if event == "E4" and F.failed(row["ok"]):
@@ -442,13 +464,24 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 words,
                 cut=key in can_fix and (*key, event) not in infeasible,
             )
+
+    def too_small(row):
+        """Why the UPS of ``row`` cannot carry its load, or None."""
+        if not F.overloaded(row["it_mw"], row["rating_mw"]):
+            return None
+        return f"is rated {row['rating_mw']:.4g} MW, below its IT load of {row['it_mw']:.4g} MW"
+
     for row in bridge:
         hour, words = _hour(row), f"stored energy of “{row['unit']}”"
+        if small := too_small(row):
+            read(hour, False, f"UPS “{row['unit']}” {small}")
+            if not row["autonomy_s"] < row["needed_s"]:
+                continue
         if F.failed(row["pickup_complete"]):
             # the time to bridge is then endless, so ``ok`` says nothing of the energy
             read(hour, False, stopped.get(hour, EVENT_WORDS["E4"]))
         elif not F.passed(row["ok"]) and row["e_mwh"] != row["e_mwh"]:
-            # gridspine compares an unknown energy too, and writes ``ok`` False
+            # gridspine leaves ``ok`` empty; a study from before E3-02 says False for a UPS
             _add(unjudged, (words, "the energy stored in it is not known"), hour)
         elif F.passed(row["ok"]) and row["until_s"] < row["join_s"] - 1e-6:
             if (*hour, row["scenario"], "E1") not in failed_events:
@@ -458,10 +491,15 @@ def judge(run, proposed=(), new=()) -> Judgement:
             read(hour, row["ok"], words)
     for row in ups:
         hour, event = _hour(row), row["event"]
-        if (*hour, row["scenario"], event) in failed_events:
-            continue
+        key = (*hour, row["scenario"], event)
         name, during = f"UPS “{row['ups']}”", f"during {EVENT_WORDS.get(event, event)}"
         energy, stored = row["energy_mwh"], row["e_mwh"]
+        if key in open_events or f"UPS {row['ups']}:" not in failed_events.get(
+            key, f"UPS {row['ups']}:"
+        ):
+            continue  # the event says why itself, or failed for another reason that the UPS follows from
+        if energy > 0 and (small := too_small(row)):
+            read(hour, False, f"{name} {small}, {during}")
         if F.passed(row["autonomy_ok"]):
             results += 1
         elif energy != energy or stored != stored:
@@ -514,6 +552,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
         )
         if not results:
             gaps = [NO_EVENT]
+        # the check counted losses, or a time a battery must last, the plan never held
+        gaps += [f"the plan reserves too little: {text}" for text in short]
 
     notes = (
         [
@@ -529,6 +569,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
         notes.append(
             f"{what} not judged {_at(hours)}" + (f" because {why}" if why else "")
         )
+    notes += [f"{words} {_at(hours)}: {why}" for (words, why), hours in beyond.items()]
     notes += [
         f"operation as an island was not judged {_at(hours)}, because {why}"
         for why, hours in as_island.items()
@@ -544,5 +585,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
         ],
         results=results,
         no_result=[f"{words} {_at(hours)}" for words, hours in no_result.items()],
+        beside=[
+            f"{words} {_at(hours)}: {why}" for (words, why), hours in beside.items()
+        ],
         beyond_running=not no_cut.keys() <= {EVENT_WORDS[e] for e in FLOW_EVENTS},
     )

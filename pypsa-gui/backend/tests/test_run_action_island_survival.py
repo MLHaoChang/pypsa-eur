@@ -1198,15 +1198,17 @@ def _campus_step(hub, monkeypatch, summary, revision=7, files_match=True):
 
 def _summary(**over):
     from gridspine.static.every_hour import HOURS_RULE
-    from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
 
     base = {k: [] for k in ce.FREQUENCY_LISTS}
     return {
         **base,
         "running_rule": RUNNING_RULE,
+        "event_rule": EVENT_RULE,
         "hours_rule": HOURS_RULE,
         "hours_judged": 24,
         "hours_total": 24,
+        "reserve_short": [],
         **over,
     }
 
@@ -1227,6 +1229,16 @@ def test_frequency_judged_under_an_earlier_rule_is_no_evidence(
         "how the island is checked after this run. Run the campus study again"
         in g["reason"]
     )
+
+
+def test_frequency_judged_over_the_first_window_only_is_no_evidence(hub, monkeypatch):
+    """E3-01: a clean summary that read the rate of change over the first window passes nothing."""
+    summary = _summary()
+    del summary["event_rule"]
+    task = _campus_step(hub, monkeypatch, summary)
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "old_rule"
+    assert "an app update changed how the island is checked" in g["reason"]
 
 
 def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):
@@ -1607,6 +1619,36 @@ def test_frequency_with_hours_left_out_is_no_pass_and_a_failure_stays_one(
     assert "4 of 24 hours were not judged. The campus report names them" in json.dumps(
         g
     )
+
+
+SHORT = {
+    "what": "battery_reserve_s",
+    "text": "a battery must last 40 s, the plan held 20 s",
+}
+
+
+def test_frequency_of_a_plan_that_held_too_little_is_no_pass(hub, monkeypatch):
+    """E3-10: the hours pass, but on losses or a time the plan never held."""
+    task = _campus_step(hub, monkeypatch, _summary(reserve_short=[SHORT]))
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "not_judged"
+    said = "The plan reserves too little: a battery must last 40 s, the plan held 20 s"
+    assert said in json.dumps(g)
+    task = _campus_step(
+        hub,
+        monkeypatch,
+        _summary(reserve_short=[SHORT], hours_judged=20, failing_hours=[[2030, 5]]),
+    )
+    out = run_actions.mg_frequency(hub, task, 7)
+    assert out["hours"] == [(2030, 5)]
+    assert out["not_judged"].startswith("4 of 24 hours were not judged.")
+    assert out["not_judged"].endswith(said)
+
+
+@pytest.mark.parametrize("odd", [None, [5], [{"what": "x"}], {"a": 1}])
+def test_frequency_with_an_odd_reserve_is_no_pass(hub, monkeypatch, odd):
+    task = _campus_step(hub, monkeypatch, _summary(reserve_short=odd))
+    assert run_actions.mg_frequency(hub, task, 7)["state"] == "unreadable"
 
 
 def test_a_failing_hour_with_an_odd_count_says_that_it_cannot_be_read(hub, monkeypatch):

@@ -318,7 +318,8 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_rule", "hours_total",
                      "hours_judged", "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
-                     "tie_open_hours", "e1_bridge_note", "running_rule",
+                     "tie_open_hours", "e1_bridge_note", "running_rule", "event_rule", "energy_assumed",
+                     "plan_reserve", "reserve_short", "after_the_battery",
                      "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
@@ -402,8 +403,8 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     _write_text_atomic(run_dir / CAMPUS_MANIFEST, json.dumps(manifest, indent=2))
     # The island tables (plan I3a) belong to the solve the run was prepared
     # from; whoever writes them does so after this, so an earlier run's go.
-    from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
-    for name in (ISLAND_UNIT_HOURLY_CSV, ISLAND_HOURLY_CSV):
+    from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_RESERVE_JSON, ISLAND_UNIT_HOURLY_CSV
+    for name in (ISLAND_UNIT_HOURLY_CSV, ISLAND_HOURLY_CSV, ISLAND_RESERVE_JSON):
         (run_dir / name).unlink(missing_ok=True)
     return {"periods": periods, "units": manifest["units"], "hours_per_period": manifest["hours_per_period"]}
 
@@ -431,6 +432,36 @@ def _run_campus_spec(run_dir):
 def load_run_campus(run_dir) -> Campus:
     """The campus of a prepared run, built from its stored ``campus.yaml``."""
     return build_campus(_run_campus_spec(run_dir))
+
+
+def _plan_reserve(run_dir: Path, periods) -> dict | None:
+    """The run's ``ISLAND_RESERVE_JSON``, checked, else None. A file that
+    cannot be read is refused: "nothing held" would hide what is short. It
+    comes with the network, which can be an imported one: only the losses of
+    the run's own ``periods`` are read ("None" for a plan without any), and a
+    text of ``RESERVE_FOR_CHARS`` that every answer can carry."""
+    from gridspine.schema.island import ISLAND_RESERVE_JSON
+
+    path = run_dir / ISLAND_RESERVE_JSON
+    if not path.is_file():
+        return None
+    try:
+        held = json.loads(path.read_text())
+        losses = {p: float(held["loss_mw"][p]) for p in ("None", *(str(int(p)) for p in periods)) if p in held["loss_mw"]}
+        # no time at all: a plan without a grid-forming battery
+        times = [] if held["seconds"] is None is held["needed_s"] else [float(held["seconds"]), float(held["needed_s"])]
+        seconds, needed_s = times or (None, None)
+        if not all(math.isfinite(x) and x >= 0.0 for x in (*times, *losses.values())):
+            raise ValueError("a number below 0 or without a limit")
+        return {"seconds": seconds, "needed_s": needed_s, "loss_mw": losses, "loss_assumed": held["loss_assumed"] is True,
+                "for": str(held["for"])[:RESERVE_FOR_CHARS].encode("utf-8", "replace").decode("utf-8")}
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError) as exc:
+        raise ContractError(f"{ISLAND_RESERVE_JSON} of the run cannot be read; solve the plan again, then prepare "
+                            "the run again") from exc
+
+
+#: The longest reason for the reserve's time that a run keeps ("genset <name>").
+RESERVE_FOR_CHARS = 200
 
 
 def _island_tables(run_dir: Path):
@@ -622,6 +653,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
                      (FREQ_WHOLE_GENSET_CSV, study.whole_genset)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
 
+    reserve = _plan_reserve(run_dir, sorted({p for p, _ in plan}))
     fails, not_judged = F.hour_verdicts(study, plan, scenarios, tie_open)
     not_judged = {**not_judged, **no_row}
     open_hours = [h for h in hours if h in tie_open]
@@ -643,6 +675,14 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
         "running_rule": F.RUNNING_RULE,
+        "event_rule": F.EVENT_RULE,
+        # batteries whose efficiency and floor the solve did not record
+        "energy_assumed": F.energy_assumed(campus, unit),
+        # what the plan held for the losses and in each battery (null: nothing), and what the check needs beyond it
+        # (a site without "seamless" needs none, which it says)
+        "plan_reserve": reserve if "seamless" in scenarios else {"needed": False},
+        "reserve_short": F.reserve_short(reserve, study),
+        "after_the_battery": F.after_the_battery(campus, hourly, reserve),
         # open-tie hours whose running units cannot form the island: failing, with the reason
         "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
             study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
@@ -737,8 +777,9 @@ def _settings_hold(c, item):
     units, run, (_, t_end) = built_
     if chosen is not None:
         units = T.apply(units, chosen["d"], chosen["h"], c["bounds"], chosen["i_max_pu"])
-    v = F.judge(F.metrics(run(units, t_end), c["window"]), c["limits"], c["f0"], c["eq"])
-    return v.ok, v.worst
+    trace = run(units, t_end)
+    ok, _, worst = F._judged(trace, F.metrics(trace, c["window"]), c["limits"], c["f0"], c["eq"])
+    return ok is True, worst                    # an event not judged to its end holds with no setting
 
 
 #: How many events the settings' check on every hour may run in all, apart

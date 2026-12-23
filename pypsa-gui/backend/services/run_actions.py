@@ -2151,6 +2151,7 @@ def mg_frequency(project, task, revision) -> dict:
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
         judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
+        short = [str(s["text"]) for s in summary["reserve_short"]]
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return {
             "state": "unreadable",
@@ -2173,4 +2174,9 @@ def mg_frequency(project, task, revision) -> dict:
             if 0 < n <= total
             else left["not_judged"],
         }
+    if short:  # the check counted losses, or a time, the plan never held
+        said = f"The plan reserves too little: {'; '.join(short)}"
+        if not hours:
+            return {"state": "not_judged", "reason": said}
+        left["not_judged"] = ". ".join(filter(None, [left.get("not_judged"), said]))
     return {"hours": hours, "tie_open_hours": tie_open, "note": note, **left}
