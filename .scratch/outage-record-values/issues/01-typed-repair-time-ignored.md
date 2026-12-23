@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 01 A repair time typed without an outage rate is ignored
+# E4-30: a repair time typed without an outage rate is ignored
 
 Status: needs-triage
 Rank: A proposed (makes a result too good, and no result names it)
