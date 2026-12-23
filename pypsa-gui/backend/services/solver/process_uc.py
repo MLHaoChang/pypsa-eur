@@ -53,6 +53,7 @@ import pandas as pd
 
 from models.process_unit import product_role_generators
 from services.solver import committable_ramp
+from services.solver.candidate_start import not_running
 
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
@@ -598,6 +599,7 @@ def window_copy(n, period, first: int):
     m = _copy(n)
     if isinstance(n.snapshots, pd.MultiIndex):
         m.snapshots.name = "snapshot"   # PyPSA's copy() drops the MultiIndex name
+    not_running(m)   # E1-38: what the plan built started from standstill, also with its size fixed here
     _fix_capacities(m)
     _start_from_plan(m, n, period, first)
     return m
