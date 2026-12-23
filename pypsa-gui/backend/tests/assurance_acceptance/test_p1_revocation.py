@@ -271,11 +271,14 @@ def test_tool_called_after_revocation_returns_no_values(
     before = answer_records(owner)
     response = harness.request(RevokingProvider(turns, revoke[kind]))
     frames = parse_sse(response.text)
-    late = [d for _, d in frames if d.get("tool_use_id") == "again"]
-    assert late and not any("result" in d for d in late)
-    refused = [d for event, d in frames if event == "tool_error"]
-    assert [d["tool_use_id"] for d in refused] == ["again"]
-    assert "p_set" not in json.dumps(late) and "5.0" not in json.dumps(late)
+    # The call is never requested or run: the turn ends with the refusal.
+    assert [e for e, d in frames if d.get("tool_use_id") == "again"] == [
+        "tool_preparing"
+    ]
+    ending = frames[-3:]
+    assert [event for event, _ in ending] == ["tool_preparing", "error", "session_done"]
+    assert ending[1][1]["error_kind"] == "chat_access_ended"
+    assert "p_set" not in json.dumps(ending) and "5.0" not in json.dumps(ending)
     assert_nothing_published(frames, owner, before)
 
 
