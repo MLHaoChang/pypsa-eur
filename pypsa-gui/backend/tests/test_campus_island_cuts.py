@@ -1567,12 +1567,12 @@ def test_the_cuts_say_at_which_hours_one_may_be_missing(saved, summary, said):
 
 
 @pytest.mark.parametrize("text", [None, "{", "[]", "{}", '{"hours_complete": 4, "hours_total": 3}',
-                                  '{"hours_complete": true, "hours_total": 1}', '{"hours_complete": 0, "hours_total": 0}'])
+                                  '{"hours_complete": true, "hours_total": 1}', '{"hours_complete": 1, "hours_total": true}', '{"hours_complete": 0, "hours_total": 0}'])
 def test_cuts_without_a_readable_summary_say_that_the_hours_are_not_recorded(saved, text):
     _propose(saved, [])
     if text is not None:
         (ce.campus_dir(saved) / "run" / cic.FREQ_CUTS_SUMMARY_JSON).write_text(text)
-    assert "is not recorded" in cic.get_cuts(saved)["hours_note"]
+    assert cic.get_cuts(saved)["hours_note"].startswith("At how many hours every event was judged is not recorded")
 
 
 def test_no_campus_run_has_no_note_on_the_hours(saved):
