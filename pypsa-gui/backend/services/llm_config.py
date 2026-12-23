@@ -511,7 +511,7 @@ def endpoint_problem(profile: LLMProfile) -> str | None:
     """
     if profile.base_url is None:
         if profile.wire == "anthropic" and profile.auth == "none":
-            return "a profile that needs no key must state its base_url"
+            return "a model that needs no key must have a base_url"
         return None
     try:
         parts = urlsplit(profile.base_url)
@@ -520,9 +520,9 @@ def endpoint_problem(profile: LLMProfile) -> str | None:
     except ValueError:
         usable = False
     if not usable:
-        return "base_url must name a host, such as https://models.example.com"
+        return "its base_url must name a host, such as https://models.example.com"
     if profile.wire == "anthropic" and (parts.query or parts.fragment):
-        return "base_url must not contain a query or a fragment"
+        return "its base_url must not contain a query or a fragment"
     return None
 
 

@@ -539,7 +539,7 @@ def put_llm_profile(
     )
     problem = llm_config.endpoint_problem(profile)
     if problem is not None:
-        raise HTTPException(status_code=422, detail=f"profile {profile_id!r}: {problem}")
+        raise HTTPException(status_code=422, detail=f"The model was not saved: {problem}.")
     profiles, active_id = llm_config.load_profiles()
     if profile.key_env == llm_config.namespaced_key_env(profile_id):
         # The key stays in its slot, so what is noted about it stays too.
