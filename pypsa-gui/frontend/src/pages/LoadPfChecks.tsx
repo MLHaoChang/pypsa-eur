@@ -9,7 +9,7 @@ import { kindOption, samePf } from './loadKinds'
 const pf = (v: number) => String(Number(v.toFixed(3)))
 
 const BASIS: Record<LoadPfLoadRow['basis'], string> = {
-  assumed: 'Assumed', simulated: 'One simulated design', stated: 'The load’s own demand',
+  assumed: 'Assumed', simulated: 'Simulation of one design', stated: 'The load’s own demand',
 }
 
 /** "load power factor 0.9", or "load power factors 0.82 to 0.95" when the case gives its loads different ones. */
@@ -25,7 +25,7 @@ const at = (period: number | null, hour: number | null, kase?: string | null): s
 function sentence(row: LoadPfCaseRow, base: CheckStatus, pfs: string): { text: string; tone: string } {
   const first = at(row.unsolved_period, row.unsolved_hour, row.unsolved_case)
   const gap = row.unsolved > 0
-    ? `the load flow has no solution in ${row.unsolved === 1 ? `1 case (${first})` : `${row.unsolved} cases, first ${first}`}`
+    ? ` no solution in ${row.unsolved === 1 ? `1 case (${first})` : `${row.unsolved} cases, first ${first}`}`
     : null
   if (row.status === 'pass' || row.status === 'fail') {
     const value = row.value == null ? null : `${Number(row.value.toPrecision(3))}${row.unit ? ` ${row.unit}` : ''}`
@@ -33,10 +33,10 @@ function sentence(row: LoadPfCaseRow, base: CheckStatus, pfs: string): { text: s
     const verdict = row.status === 'pass' ? 'Also passes' : base === 'pass' ? 'Pass, but fails' : 'Fails'
     const own = row.status === 'pass' && row.own_mvar
       ? ` Passes only with ${row.own_mvar} Mvar from the site's ${row.own_units} (${row.own_rating}).` : ''
-    const also = gap ? ` ${gap[0].toUpperCase()}${gap.slice(1)}.` : ''
+    const also = gap ? ` The load flow also has${gap}.` : ''
     return { text: `${verdict} at ${pfs}${facts && `: ${facts}`}.${own}${also}`, tone: row.status === 'pass' ? 'text-muted' : 'text-warn' }
   }
-  return { text: `Not judged at ${pfs}${gap ? `: ${gap}` : ''}.`, tone: 'text-warn' }
+  return { text: `Not judged at ${pfs}${gap ? `: the load flow has${gap}` : ''}.`, tone: 'text-warn' }
 }
 
 /** The lines under one check. A check that fails as it is needs none: the other power
@@ -126,6 +126,7 @@ export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
         <p key={l.unit} data-testid={`load-pf-kind-${l.unit}`} className="text-warn mt-1">
           “{l.unit}”: the campus file says {l.load_kind ? kindOption(l.load_kind) : 'no load kind'}, but the project says {kindOption(l.project_kind!)}.
           The study used power factor {pf(l.pf)} from the file; the lower value is the one for {kindOption(l.project_kind!)}.
+          Set the same kind in both and run the study again.
         </p>
       ))}
       {moved.map(d => (

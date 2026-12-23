@@ -42,7 +42,7 @@ describe('the line under a check', () => {
   })
   it('keeps a fail and names the unsolved cases after it', () => {
     expect(line(results([row({ status: 'fail', ...lost })])))
-      .toBe('Pass, but fails at load power factor 0.9: 0.951 pu, 2030 · h12. The load flow has no solution in 1 case (2030 · h1 · intact).')
+      .toBe('Pass, but fails at load power factor 0.9: 0.951 pu, 2030 · h12. The load flow also has no solution in 1 case (2030 · h1 · intact).')
   })
   it('says that a pass depends on the inverters', () => {
     const r = results([row({ case: 'unity', own_mvar: 18.3, own_units: 'inverters', own_rating: 'rated power factor 0.95, assumed' })])
@@ -84,9 +84,9 @@ describe('the line under the table', () => {
   it('names both kinds of a contradicted load, and the source of an electrolyser\'s lower value', () => {
     const el = text(results([row({})], { loads: [
       load({ unit: 'X', load_kind: 'it', project_kind: 'cooling', pf: 0.98 }), load({ unit: 'ELY', load_kind: 'electrolysis', pf_case: 0.82, basis: 'simulated' })] }))
-    expect(screen.getByTestId('load-pf-kind-X').textContent).toBe('“X”: the campus file says IT, but the project says Cooling. The study used power factor 0.98 from the file; the lower value is the one for Cooling.')
+    expect(screen.getByTestId('load-pf-kind-X').textContent).toBe('“X”: the campus file says IT, but the project says Cooling. The study used power factor 0.98 from the file; the lower value is the one for Cooling. Set the same kind in both and run the study again.')
     expect(screen.queryByTestId('load-pf-kind-ELY')).toBeNull()
-    expect(el.textContent).toContain('0.82One simulated design')
+    expect(el.textContent).toContain('0.82Simulation of one design')
     expect(el.textContent).toContain('A thyristor rectifier without filters draws more reactive power than this')
   })
   it('says when no load is on a default, and names a load whose demand changed with both values', () => {
