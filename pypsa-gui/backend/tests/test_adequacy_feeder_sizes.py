@@ -532,7 +532,7 @@ def out_hours(monkeypatch):
     """Fix each feeder's outage hours, the same in every draw."""
 
     def fix(**hours):
-        def chain(stream, u, H, draws, blocks, out):  # noqa: N803
+        def chain(stream, u, H, draws, blocks, out, step_h=None):  # noqa: N803
             out[:] = True
             out[list(hours.get(u.name, ()))] = False
 
