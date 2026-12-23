@@ -700,7 +700,9 @@ def test_the_cable_rating_csv_names_the_basis_only_when_a_chosen_cable_has_one(
         else:
             # Only the wording of the design basis changed since: "selected" hours are "critical" now.
             assert data.count(b"The study's critical hours") == 1
-            data = data.replace(b"The study's critical hours", b"The study's selected hours")
+            data = data.replace(
+                b"The study's critical hours", b"The study's selected hours"
+            )
             assert hashlib.sha256(data).hexdigest() == MASTER_CABLE_RATING_SHA
             assert "vd_r_basis" not in out["cables"] and "cable_r_basis" not in names
 
