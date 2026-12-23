@@ -1244,6 +1244,30 @@ def _scaler_at(scalers: dict, field: str):
     return ((scalers or {}).get(carrier) or {}).get(period)
 
 
+_DESIGN_GOAL = "design_goal"
+
+
+def _goal_rows(old: dict | None, new: dict | None) -> list[dict]:
+    """One row for each value of the integrated design's goal that a change moves. No text is cut: the list of targets
+    is long, and the user must see a change at its end too."""
+    from services.integrated_design import goal_card
+
+    before, after = goal_card.cells(old), goal_card.cells(new)
+    rows = []
+    for key in dict.fromkeys([*before, *after]):
+        was, now = before.get(key), after.get(key)
+        if was and now and was.value == now.value:
+            continue
+        cell = now or was
+        row = _solver_row(f"{_DESIGN_GOAL}.{key}", was and was.value, now and now.value)
+        row.update(old=was and was.value, new=now and now.value, unit=cell.unit,
+                   label=f"Integrated design goal \u00b7 {cell.label}")
+        if cell.shown != cell.value:
+            row["display"] = {"old": was and was.shown, "new": now and now.shown, "unit": cell.unit}
+        rows.append(row)
+    return rows
+
+
 def _solver_preview(args: dict) -> list[dict]:
     from pydantic import ValidationError
 
@@ -1283,6 +1307,9 @@ def _solver_preview(args: dict) -> list[dict]:
         if key == _SCALERS:
             rows += _scaler_rows(old or {}, new or {})
             continue
+        if key == _DESIGN_GOAL:
+            rows += _goal_rows(old, new)
+            continue
         if isinstance(old, dict) or isinstance(new, dict):
             old, new = old or {}, new or {}
             subs = [k for k in dict.fromkeys([*old, *new])
@@ -1311,6 +1338,12 @@ def _solver_readback(args: dict, rows: list[dict]) -> list[Any]:
         value = current.get(key)
         if key == _SCALERS:
             out.append(_setting(_scaler_at(value, row["field"])))
+            continue
+        if key == _DESIGN_GOAL:
+            from services.integrated_design import goal_card
+
+            cell = goal_card.cells(value).get(sub)
+            out.append(cell and cell.value)
             continue
         out.append(_setting((value or {}).get(sub) if sub else value))
     return out

@@ -343,6 +343,11 @@ def test_a_stored_goal_survives_a_save_and_a_load_and_a_damaged_one_is_named():
     # What JSON cannot carry is sent as text, or the project could not be opened.
     raw[G.FIELD] = goal({**HOSPITAL, "limit": float("nan")})
     assert _dropped_goal(raw) == [{"field": G.FIELD, "value": str(raw[G.FIELD])}]
+    # Half a character: no answer could carry it, so the project could not be opened.
+    raw = {G.FIELD: {"minimise": "\ud800"}}
+    assert _dropped_goal(raw) == [
+        {"field": G.FIELD, "value": "{'minimise': '\\ud800'}"}
+    ]
 
 
 def test_the_goal_moves_no_solve_and_puts_a_stored_design_out_of_date():
