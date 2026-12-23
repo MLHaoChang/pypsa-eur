@@ -304,7 +304,9 @@ def test_a_ready_lcoe_card_carries_the_checked_figure(project, client, monkeypat
     assert order[0] == "lcoe" and lcoe["state"] == "ready" and lcoe["reason"] is None
     # tests/test_investment_assurance.py::test_the_lcoe_from_the_retained_series.
     assert lcoe["value"] == pytest.approx(
-        169.42148760330576 / (10 / 1.0784313725490196 + 10 / 1.0784313725490196**2)
+        169.42148760330576
+        / (10 / 1.0784313725490196 + 10 / 1.0784313725490196**2)
+        * 1.02  # in the money of the base year, one year after financial close
     )
     assert lcoe["unit"] == "USD/MWh"
     assert lcoe["formula_id"] == "investment-lcoe-real/1"

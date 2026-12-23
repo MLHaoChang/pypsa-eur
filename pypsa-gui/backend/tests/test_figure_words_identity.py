@@ -49,13 +49,13 @@ def test_the_investment_digest_and_the_network_fingerprint_do_not_read_a_name(
 def test_the_report_lcoe_is_the_checked_nominal_fact(project, monkeypatch):
     """The chapter row reads `lcoe_finance_consistent_eur_per_mwh`, which finance/report.py's
     own builder (`assemble_finance_sections`) fills. The engine here returns the lcoe_hand
-    metrics (inflation 0.02, so real and nominal differ); the row then equals the checked
+    metrics (inflation 0.05, so real and nominal differ); the row then equals the checked
     nominal fact and not the real one, so a builder that read the real metric fails."""
     from services.finance import engine
     from tests.test_investment_assurance import LCOE, lcoe_hand, published, store
 
     hand_metrics = {"cash": {}, "years": [0, 1, 2]}
-    lcoe_hand(hand_metrics, inflation=0.02)
+    lcoe_hand(hand_metrics, inflation=0.05)
     nominal, real = (
         hand_metrics["lcoe_nominal_per_mwh"],
         hand_metrics["lcoe_real_per_mwh"],
@@ -69,7 +69,8 @@ def test_the_report_lcoe_is_the_checked_nominal_fact(project, monkeypatch):
         return result
 
     monkeypatch.setattr(engine, "run_case", engine_with_the_hand_lcoe)
-    store(project, lcoe_hand)  # the report is built by finance/report.py, then stored
+    # The report is built by finance/report.py, then stored.
+    store(project, lambda p: lcoe_hand(p, inflation=0.05))
     rep = project.solver_state["investment_case_report"]
     facts = published(project, {"lcoe_nominal": nominal, "lcoe_real": real}, LCOE)
     rows = dict(

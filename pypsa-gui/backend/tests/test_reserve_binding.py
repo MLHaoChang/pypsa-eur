@@ -280,7 +280,7 @@ def _ic_digest(stored):
 
 
 def test_without_products_the_ic_digest_is_masters():
-    """Pinned on master 33028f86 with the same bound config (no products). E5-02's
+    """Pinned on master 33028f86 with the same bound config (no products). The app's own
     `case_rules` is the only part added since: it makes the stored case read out of date."""
     from services.finance.investment_case_runner import json_digest
 
@@ -289,7 +289,7 @@ def test_without_products_the_ic_digest_is_masters():
     )
     h, parts = _ic_digest(stored)
     assert parts["commercial"] == "11496092cfbcd746ded5a5b5355aa5fb"
-    assert parts.pop("case_rules") == {"lcoe": 2}
+    assert parts.pop("case_rules") == {"lcoe": 3}
     assert json_digest(parts) == "a1ec2cfba17637325f25f239fb0dd178" != h
 
 
