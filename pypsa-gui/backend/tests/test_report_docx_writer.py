@@ -81,7 +81,7 @@ def _populated() -> dict:
     s["certification"] = {"status": "ok", "note": "certified at 200 draws",
                           "payload": {
         "metric": "mc_lole", "target_lole_h": 4.0, "mc_lole_h": 3.21,
-        "lole_ci": [2.9, 3.5], "eue_mwh": 41.2, "eue_ci": [36.0, 46.0],
+        "horizon_years": 1.0, "lole_ci": [2.9, 3.5], "eue_mwh": 41.2, "eue_ci": [36.0, 46.0],
         "n_samples": 200, "draws_requested": 200, "converged": True,
         "verdict": "certified", "engine": "mc", "fidelity": "sequential_mc",
         "warning": "MC LOLE is SAMPLED: the interval travels with the mean",
