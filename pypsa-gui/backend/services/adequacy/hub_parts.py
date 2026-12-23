@@ -297,19 +297,24 @@ class _Part:
         return short & held
 
 
-def _slow_to_charge(hub: _Hub, part: _Part) -> bool:
-    """Whether the Links into a part, all in service, charge its stores slower
-    than the simulation does from what the whole hub has to spare."""
+def _slow_to_charge(hub: _Hub, part: _Part) -> tuple[float, float] | None:
+    """``(MW the simulation charges a part's stores with from what the whole hub
+    has to spare, MW that is left for them with its Links all in service)`` in
+    the snapshot they are furthest apart; None where the Links do."""
     from services.adequacy.mc import SHORTFALL_TOL as tol
 
     charges = hub.total(hub.charges, part.mask)
     if not charges.any():
-        return False
+        return None
     spare = np.clip(hub.unstored - hub.residual, 0.0, None)
     room = (
         sum((*part.into.values(), *part.own.values()), np.zeros(hub.hours)) - part.need
     )
-    return bool((np.minimum(charges, spare) > np.clip(room, 0.0, None) + tol).any())
+    wanted, room = np.minimum(charges, spare), np.clip(room, 0.0, None)
+    worst = int(np.argmax(wanted - room))
+    if wanted[worst] <= room[worst] + tol:
+        return None
+    return float(wanted[worst]), float(room[worst])
 
 
 def _working(needs: dict, names: list, on: np.ndarray, sl):
@@ -415,11 +420,17 @@ def short_parts(
         if set(hub.pieces(everything & ~mask)) <= set(counted):
             continue  # only what must-stay-on buses send back: ``PocketSpec``
         part = _Part(hub, mask)
-        if _slow_to_charge(hub, part):
+        if slow := _slow_to_charge(hub, part):
+            wanted, room = slow
+            links = [x for _, x in part.into]
+            by = (
+                f"over {_quoted(links)}" if links else "without a Link that leads there"
+            )
             return [], (
-                f"the Links to {_quoted(hub.buses(mask))} do not charge the "
-                "batteries there as fast as the simulation does, so they can be "
-                "emptier than it takes them to be. Larger Links would settle it"
+                f"the batteries at {_quoted(hub.buses(mask))} can be emptier than the "
+                f"simulation takes them to be. It charges them with up to {wanted:.3g} "
+                f"MW from the rest of the hub, but {by} only {room:.3g} MW reach them. "
+                "Larger Links would settle it"
             )
         fails = sorted(
             x

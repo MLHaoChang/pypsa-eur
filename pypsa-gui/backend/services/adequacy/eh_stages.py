@@ -187,7 +187,7 @@ class FleetScope:
     critical_back_mw: dict = field(default_factory=dict)
     critical_net: object | None = None
     #: E4-29 (``_hub_parts``): ``{"short": [{buses, links, lole_h}],
-    #: "not_checked": why, or None}``; empty with neither.
+    #: "not_checked": why, or None, "never_out": [Links]}``; empty with none.
     critical_parts: dict = field(default_factory=dict)
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
@@ -1328,12 +1328,14 @@ def _hub_parts(network, scope: FleetScope, pockets: list, inputs, *, cfg,
                                  zonal=areas)
     years = float(getattr(inputs, "nyears", 0.0) or 0.0) or 1.0
     w = np.asarray(inputs.weights, dtype=float)
-    if not found and not why_not:
+    never_out = scope.critical_net.never_out
+    if not found and not why_not and not never_out:
         return []
     scope.critical_parts = {
         "short": [{"buses": p.buses, "links": p.feeders, "no_data": p.no_data,
                    "lole_h": cf.pocket_terms([p], w)[0] / years} for p in found],
         "not_checked": why_not,
+        "never_out": never_out,
     }
     return found
 

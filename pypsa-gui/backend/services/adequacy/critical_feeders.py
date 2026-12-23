@@ -150,8 +150,10 @@ class HubNet:
     lost: Callable[[str], np.ndarray]
     #: The Links with a shared outage rate.
     together: list[str]
-    #: The Links taken as always out for want of outage data.
+    #: The Links without outage data: those taken as always out, and those
+    #: that lead only to a load, taken as never failing.
     unread: set[str]
+    never_out: list[str] = field(default_factory=list)
 
 
 def _cap(df, name: str, col: str) -> float:
@@ -600,6 +602,7 @@ def critical_feeders(
         lost=lambda lk: 1.0 / _share(n, lk) - 1.0,
         together=sorted(x for x in cut if _cap(ldf, x, "common_mode_rate") > 0),
         unread=relevant - set(usable),
+        never_out=sorted(set(no_data) - relevant),
     )
     return sorted(rows, key=lambda r: r["name"]), feeder_mw, back, net
 
@@ -1356,9 +1359,11 @@ def bounded_verdict(
 
 
 def certification_note(rows: list[dict], short: dict | None = None) -> str | None:
-    """One sentence per kind of row, naming the Links, and one per part of the
-    hub that can be short (``short``); None with neither."""
-    if not rows and not _said_parts(short):
+    """One sentence per kind of row, naming the Links, one per part of the hub
+    that can be short and one on the Links taken as never failing (``short``:
+    ``FleetScope.critical_parts``); None with none."""
+    never_out = (short or {}).get("never_out") or []
+    if not rows and not _said_parts(short) and not never_out:
         return None
     by: dict[str, list[str]] = {}
     bounds: dict[str, list[str]] = {}
@@ -1483,6 +1488,13 @@ def certification_note(rows: list[dict], short: dict | None = None) -> str | Non
             _part_short(x["buses"], x["links"], x["lole_h"], x["no_data"])
             + ". Those hours are not part of the expected value. A pass needs the "
             "goal to hold with them added"
+        )
+    if never_out:
+        one = len(never_out) == 1
+        said.append(
+            f"No outage data for {_quoted(never_out)}, taken as never failing: "
+            f"{'it leads' if one else 'they lead'} to no must-stay-on bus. "
+            f"{'Its size is' if one else 'Their sizes are'} checked"
         )
     for names in sorted({tuple(r["fails_with"]) for r in rows if r.get("fails_with")}):
         said.append(

@@ -155,7 +155,11 @@ def test_a_battery_its_links_charge_too_slowly_gives_no_pass():
     # 1 MW charges 16 of the 80 MWh a night needs.
     ways, payload, note = _held(_night_shift(1.0))
     assert ways == {} and payload["verdict"] == "inconclusive"
-    assert "the Links to “side” do not charge the batteries there as fast" in note
+    assert (
+        "the batteries at “side” can be emptier than the simulation takes them to be. "
+        "It charges them with up to 10 MW from the rest of the hub, but over "
+        "“side_link” only 1 MW reach them"
+    ) in note
     assert _held(_night_shift(20.0))[1]["verdict"] == "pass"
 
 
@@ -169,7 +173,9 @@ def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
     n.add("StorageUnit", "bat", bus="yard", p_nom=5.0, max_hours=4.0)
     _second(n, "yard_link", bus0="yard", bus1="island", p_nom=20.0, rate=1e-9)
     n.links.at["yard_link", "p_min_pu"] = back
-    assert _held(n)[1]["verdict"] == verdict
+    _, payload, note = _held(n)
+    assert payload["verdict"] == verdict
+    assert ("without a Link that leads there only 0 MW reach" in note) is (back == 0.0)
 
 
 @pytest.mark.parametrize("name", ["local", "before"])
@@ -193,7 +199,10 @@ def test_a_link_to_a_load_alone_has_its_size_without_outage_data_too(data):
     assert ways[("annex",)] == pytest.approx(8760.0, rel=1e-5)
     assert payload["verdict"] == "inconclusive"
     n.links.at["to_annex", "p_nom"] = 6.0
-    assert _held(n)[1]["verdict"] == "pass"
+    _, payload, _ = _held(n)
+    assert payload["verdict"] == "pass"
+    said = "No outage data for “to_annex”, taken as never failing: it leads to no"
+    assert (said in payload["critical_feeder_note"]) is not data
 
 
 def test_hours_too_few_to_name_still_count_towards_the_goal():
@@ -348,7 +357,7 @@ def test_a_battery_that_lives_on_a_link_too_small_gives_no_pass():
     # As above with 13 MW: the main battery is charged 2 MW slower.
     ways, payload, note = _held(_yard(link=13.0, rate=1e-9))
     assert ways == {} and payload["verdict"] == "inconclusive"
-    assert "do not charge the batteries there" in note
+    assert "can be emptier than the simulation takes them to be" in note
 
 
 @pytest.mark.parametrize("back, hours", [(0.0, 8760.0), (-1.0, 0.0)])
