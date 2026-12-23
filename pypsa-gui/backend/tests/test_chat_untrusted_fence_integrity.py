@@ -248,28 +248,29 @@ def test_neutralising_a_megabyte_of_nesting_is_fast():
 
 def test_cost_grows_about_linearly_not_quadratically():
     """
-    Scaling, not absolute time, is the property. Doubling the input roughly
-    doubles the work for a linear implementation and roughly QUADRUPLES it for
-    the quadratic one, so a ratio near 4 is the signature of a regression.
+    Scaling, not absolute time, is the property. Four times the input costs a
+    linear implementation about 4x and the quadratic one about 16x; the limit is
+    the middle of the two (8 = 4 ** 1.5).
+
+    Measured in this thread's CPU time, so waiting for a busy machine does not
+    count, and alternating, so a slow spell hits both sizes.
     """
     import time
 
-    def _timed(k: int) -> float:
-        payload = _pathological(k)
-        best = float("inf")
-        for _ in range(3):  # take the best of three; CI machines are noisy
-            started = time.perf_counter()
+    payloads = {k: _pathological(k) for k in (8000, 32000)}
+    best = dict.fromkeys(payloads, float("inf"))
+    for _ in range(5):
+        for k, payload in payloads.items():
+            started = time.thread_time()
             chat_service._neutralise_untrusted_delimiters(payload)
-            best = min(best, time.perf_counter() - started)
-        return best
+            best[k] = min(best[k], time.thread_time() - started)
 
-    small = _timed(8000)
-    large = _timed(16000)
+    small, large = best.values()
     # Guard against a divide-by-zero on a very fast machine.
     ratio = large / small if small > 1e-6 else 1.0
-    assert ratio < 3.0, (
-        f"doubling the input multiplied the work by {ratio:.1f}x (small={small:.4f}s, "
-        f"large={large:.4f}s) — ~4x means the quadratic fixpoint loop is back"
+    assert ratio < 8.0, (
+        f"four times the input multiplied the work by {ratio:.1f}x (small={small:.4f}s, "
+        f"large={large:.4f}s) — ~16x means the quadratic fixpoint loop is back"
     )
 
 
