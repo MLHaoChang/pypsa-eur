@@ -44,6 +44,8 @@ of one loop share their draws.
   another solve may still reach the goal.
 - The panel's figures stand still while an outage too rare to draw is simulated on its own (2,000 draws each).
 - The hub study and the Reliability tab still stop by their old rule. That is E4-32.
+- The line for feeders too rare to draw covers the hours in which their bus has load. It leaves out the hours in which
+  the hub loses what a plant at that bus sends it. `critical_feeders` has the same gap; E4-37 fixes both in one place.
 - The largest site measured (8,760 hours, 60 units, 100 batteries) takes about 8 h for one plan at the limit. A loop
   prices up to 8 plans, so the worst case for a loop is above 24 h; the panel shows the expected and the longest time
   of the plan in work, and Abort works while outages are drawn.
