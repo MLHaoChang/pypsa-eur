@@ -79,14 +79,42 @@ def test_a_record_from_before_any_rule_was_kept_is_judged_too(made, monkeypatch)
     """What the released app wrote: a planning record without the rules."""
     _run(made, slots=(1,))
     records = study_chain.stored_records(made.dirs[0])
-    assert records["planning"]["inputs"].pop("solve_rules") == solve_rules.known()
-    assert "solve_rules" not in R.validate(records["planning"])["inputs"]
+    # No rule reaches this project: the record is the one the released app writes.
+    assert "solve_rules" not in records["planning"]["inputs"]
     rows = R.evaluate(
         {"planning": records["planning"]}, [], solve_rules={"later_rule": 1}
     )
     assert "solve_rules" in _planning({"stages": rows})["stale_because"]
     rows = R.evaluate({"planning": records["planning"]}, [], solve_rules={})
     assert "solve_rules" not in _planning({"stages": rows})["stale_because"]
+
+
+def test_a_mix_without_the_asset_a_rule_is_about_is_settled_by_a_new_run(
+    made, monkeypatch
+):
+    """The rule reaches the project but not the solved copy; a new run still settles it."""
+    real = BC.B.apply_overrides
+
+    def leaves_it_out(n, overrides, **kw):
+        n.meta["left_out"] = True
+        return real(n, overrides, **kw)
+
+    monkeypatch.setattr(BC.B, "apply_overrides", leaves_it_out)
+    _run(made, slots=(1,))
+    _new_rule(monkeypatch, lambda n, _cfg: "left_out" not in n.meta)
+    assert _planning(_state(made, 1))["stale_because"] == ["solve_rules"]
+    _run(made, slots=(1,), run_id="r2")
+    assert _planning(_state(made, 1))["freshness"] == "fresh"
+
+
+def test_a_rule_that_needs_a_project_without_a_margin_is_settled_by_a_new_run(
+    made, monkeypatch
+):
+    _run(made, slots=(1,))
+    _new_rule(monkeypatch, lambda _n, cfg: not (cfg and cfg.reserve_margin))
+    assert _planning(_state(made, 1))["stale_because"] == ["solve_rules"]
+    _run(made, slots=(1,), run_id="r2")
+    assert _planning(_state(made, 1))["freshness"] == "fresh"
 
 
 def test_an_open_scenario_is_judged_by_the_rules_too(made, monkeypatch):

@@ -692,6 +692,7 @@ def record_stage(
     reason: str | None = None,
     criteria: Iterable[str] = (),
     judged: Mapping[str, Mapping] | None = None,
+    solve_rules: Mapping[str, int] | None = None,
     guard=None,
     also=None,
 ) -> dict:
@@ -711,12 +712,11 @@ def record_stage(
     its keys are the criteria pinned (a key outside ``STAGE_CRITERIA[stage]``,
     or a ``criteria`` that names others, is refused), and a criterion whose fingerprint changed since the read is
     refused, so a pin is never taken from a basis the runner did not see
-    (DC 40c). ``guard(stored)``, under the same lock, refuses the write by
+    (DC 40c). ``solve_rules`` are the rules that reached the solve of a stage
+    that solves (``evaluate``). ``guard(stored)``, under the same lock, refuses the write by
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
     record land together or not at all)."""
-    from services.solver import solve_rules
-
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = _ledger(project_dir)
     if ledger is None and ledger_keys:
@@ -763,7 +763,7 @@ def record_stage(
             reason=reason,
             basis=basis,
             criteria=criteria,
-            solve_rules=solve_rules.known() if stage in R.SOLVES else None,
+            solve_rules=solve_rules,
         )
         attempts.pop(stage, None)
 

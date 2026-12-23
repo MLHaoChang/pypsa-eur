@@ -12,7 +12,7 @@ it is cheap and reads inputs only, never results. A rule that is changed again g
 
 from __future__ import annotations
 
-import dataclasses
+import copy
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -48,12 +48,6 @@ def touching(n, cfg) -> dict[str, int]:
         if reached:
             out[name] = version
     return out
-
-
-def known() -> dict[str, int]:
-    """Every rule the app solves by today. A record of a changed copy of the project (`study_chain.record`) keeps
-    these, because the copy may be reached by other rules than the project it is later compared with."""
-    return {name: version for name, (version, _touches) in RULES.items()}
 
 
 def record(n, cfg) -> None:
@@ -95,9 +89,13 @@ def touching_with_a_margin(ctx) -> dict[str, int]:
     from services.solver_service import SolverConfig
 
     state = getattr(ctx, "solver_state", None) or {}
-    cfg = state.get("solver_config") or SolverConfig()
-    margin = getattr(cfg, "reserve_margin", None) or 0.1  # any margin: a rule asks whether there is one
-    return touching(ctx.network, dataclasses.replace(cfg, reserve_margin=margin))
+    cfg = copy.copy(state.get("solver_config") or SolverConfig())
+    # Any margin does: a rule asks whether there is one.
+    if isinstance(cfg, dict):
+        cfg["reserve_margin"] = cfg.get("reserve_margin") or 0.1
+    else:
+        cfg.reserve_margin = getattr(cfg, "reserve_margin", None) or 0.1
+    return touching(ctx.network, cfg)
 
 
 def outdated_in(ctx) -> tuple[str, ...]:

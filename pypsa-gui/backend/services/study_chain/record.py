@@ -415,8 +415,8 @@ def build_record(
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
     records (each valid one in ``records``) and the study-basis ``criteria``
-    it judged, as they are in ``basis``. ``solve_rules`` are the rules the app
-    solved by (``solve_rules.known``), for a stage that solves."""
+    it judged, as they are in ``basis``. ``solve_rules`` are the rules that
+    reached a stage that solves; a record that none reached has no such key."""
     _need(stage in STAGES, f"stage must be one of {', '.join(STAGES)}, not {stage}")
     criteria, judged = list(criteria), {}
     if criteria:

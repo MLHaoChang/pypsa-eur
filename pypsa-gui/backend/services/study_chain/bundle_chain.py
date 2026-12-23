@@ -384,6 +384,7 @@ def _run_planning(r: StageRun) -> None:
     from services.adequacy.frontier import prm_peaks
     from services.solver.adequacy import ReserveMarginError
     from services.adequacy.coupling import with_ram_floor
+    from services.solver import solve_rules
 
     judged = _limits(r, "planning")
     if B.AVAILABILITY_TARGET in r.overrides:
@@ -461,6 +462,12 @@ def _run_planning(r: StageRun) -> None:
             else []
         ),
         judged=judged,
+        # The rules `comparison_state` will ask about: those of the project, with and without the floor's
+        # margin. The solved copy alone will not do: a mix can leave out the asset a rule is about.
+        solve_rules={
+            **solve_rules.touching_in(r.ctx),
+            **solve_rules.touching_with_a_margin(r.ctx),
+        },
     )
 
 
