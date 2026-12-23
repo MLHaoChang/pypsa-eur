@@ -462,8 +462,10 @@ def test_b3_without_an_attestation_the_floors_digest_and_fingerprints_are_master
     from models.commercial import CommercialConfig
     from services.solver_service import SolverConfig
     from services.workflow_tools import _network_input_fingerprint
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
-    n = _dc_project(tmp_path, {"mode": "hybrid"})
+    # As before REAL-RATE-1: at the nominal rate the fingerprints are master's.
+    n = at_the_nominal_rate(_dc_project(tmp_path, {"mode": "hybrid"}))
     n.add(
         "StorageUnit", BESS, bus=n.storage_units.bus.iloc[0], p_nom=1.0, max_hours=1.0
     )
