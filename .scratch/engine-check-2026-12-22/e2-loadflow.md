@@ -16,7 +16,7 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-05](issues/e2-05-ac-power-flow-serves-load-the-optimisation-did-not.md) | The AC power flow serves load that the optimisation left unserved | B | #3152 (open) |
 | [E2-06](issues/e2-06-fault-levels-leave-out-motors.md) | Fault levels leave out motors and do not say so | A | #3238 (open), MOTOR-RANGE-1 and 2 |
 | [E2-07](issues/e2-07-minimum-fault-current-at-80-degrees.md) | The minimum fault current takes cables at 80 °C, the cable check at 250 °C | B | #3204 (open), CABLE-TEMP-1 |
-| [E2-08](issues/e2-08-low-voltage-factor-edition-and-1-kv.md) | The low-voltage factor names no edition, and two parts disagree at 1 kV | D | #3204 (open) |
+| [E2-08](issues/e2-08-low-voltage-factor-edition-and-1-kv.md) | The low-voltage factor names no edition, and two parts disagree at 1 kV | B | 1 kV in #3204; the factor 0.90 has no PR |
 | [E2-09](issues/e2-09-outage-screens-judge-one-end-of-a-branch.md) | The outage screens look at one end of each branch, and pass an overloaded transformer | A | #3140 (merged) |
 | [E2-10](issues/e2-10-purchased-cable-fails-the-equipment-schedule.md) | The investment buys cables that the equipment schedule rejects | B | #3239 (open), CABLE-80-1 |
 | [E2-11](issues/e2-11-connection-check-skips-outages-without-a-solution.md) | The connection check passes without naming outages that have no solution | A | #3140 (merged) |
@@ -173,7 +173,7 @@ Survival of typed values through a new solve, copy, export and import was not ch
 
 ## 9. Not checked
 
-- Texts of IEC 60909-0 and IEC 62271-1: none is available here, so c, mu, the peak factors and the edition rest on memory and on pandapower.
+- IEC 60909-0 and IEC 62271-1: checked since against published texts, see `e2-iec-factors.md`. The text for m and n is still missing.
 - Generator reactive limits and slack sharing: the flow has neither (see section 1 and GridSpine coherence 11).
 - The remedial walk with redispatch, the angle limit, lambda and the earth-fault relays: read, not recomputed.
 - Harmonics, flicker, voltage stability, ride-through and frequency: not in this area's brief.
