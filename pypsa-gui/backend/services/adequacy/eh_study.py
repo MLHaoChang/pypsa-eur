@@ -770,7 +770,8 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy.range_text import not_counted, without_data
     no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
                            storage=inputs.storage)
-    left_out = not_counted(st.network, buses=boundary["hub_buses"])
+    left_out = not_counted(st.network, storage=inputs.storage, cfg=st.cfg,
+                           buses=boundary["hub_buses"])
     payload = {
         "metric": "mc_lole",
         "certification_metric": pack.availability.certification_metric,

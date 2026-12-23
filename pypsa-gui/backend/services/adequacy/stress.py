@@ -393,9 +393,9 @@ def save_scenarios(project_dir: pathlib.Path, scenarios: list[dict]) -> list[dic
 def profile_borne_generators(n, elec: set) -> list[str]:
     """The generators the availability multiplier scales: profile-borne
     (must-take, no resolvable occurrence data, the COPT's rule; or wind and
-    solar with failure data of their own, except where the profile already
-    includes the outages) and on an electrical bus (``elec``). The stress
-    bundle's renewable series uses the same set."""
+    solar with failure data of their own, or with a profile that already
+    includes the outages: a weak year lowers either) and on an electrical bus
+    (``elec``). The stress bundle's renewable series uses the same set."""
     from services.adequacy.occurrence import resolve_outage_params
     from services.profile_gen.families import is_weather_carrier
 
@@ -406,8 +406,7 @@ def profile_borne_generators(n, elec: set) -> list[str]:
     return [g for g in gens.index
             if str(gens.at[g, "bus"]) in elec
             and (params.at[g, "source"] == "missing"
-                 or (is_weather_carrier(gens.at[g, "carrier"])
-                     and not params.at[g, "outages_in_availability"]))]
+                 or is_weather_carrier(gens.at[g, "carrier"]))]
 
 
 def _parametric_mutate(scenario: dict):

@@ -60,9 +60,18 @@ describe('the choice "Without failure data, assume"', () => {
     expect(screen.getByText(/^Hours until the transformer is replaced/)).toBeTruthy()
     expect(screen.queryByTestId('assumed-range-good')).toBeNull()
     expect(screen.queryByTestId('assumed-range-bad')).toBeNull()
-    cleanup()
+  })
+
+  it('shows both cases for the hours entered, with where they come from', async () => {
+    vi.mocked(assumedRangesApi.classes).mockImplementation(async hours => [
+      { key: 'grid_connection_with_spare_transformer', label: 'Grid connection with spare transformer', note: null, asks_replacement_hours: true,
+        good: hours ? { failures_per_year: 0.04, repair_hours: hours, source: 'Survey A' } : null,
+        bad: hours ? { failures_per_year: 0.07, repair_hours: hours + 1, source: 'Survey B' } : null }])
     card({ outage_range: 'grid_connection_with_spare_transformer', replacement_hours: '48' })
-    await screen.findByTestId('assumed-range-note')
+    expect((await screen.findByTestId('assumed-range-good')).textContent)
+      .toBe('Good case: 0.04 failures a year, 48 h to repair each AssumedSurvey A')
+    expect(screen.getByTestId('assumed-range-bad').textContent)
+      .toBe('Bad case: 0.07 failures a year, 49 h to repair each AssumedSurvey B')
     expect(screen.queryByTestId('assumed-range-hours-missing')).toBeNull()
   })
 

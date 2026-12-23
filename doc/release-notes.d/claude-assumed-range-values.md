@@ -4,4 +4,8 @@
 
 * Change(pypsa-gui): The reliability check of a data centre uses a sourced value for the gas supply line (0.09 h/yr, before 0.1 h/yr). It says that extreme cold, a gas shortage and contracts that let the supplier cut the gas are not counted. The reliability study's simulation still leaves the gas line out.
 
-* Fix(pypsa-gui): A stress with weak sun or wind now also dims a solar park or wind farm that has failure data. Until now such a unit kept its full output in that stress. A unit marked as "outages already in the profile" is still left out.
+* Fix(pypsa-gui): A stress with weak sun or wind now also dims a solar park or wind farm that has failure data. Until now such a unit kept its full output in that stress. That holds for a unit marked as "outages already in the profile" too.
+
+* Feat(pypsa-gui): Reliability results say more about what they leave out: that a battery's failures are counted on average only, and which demand the hours without electricity cover. The "To check" list has one row for each kind of machine with assumed failure data, with the names of the machines.
+
+* Feat(pypsa-gui): Where one machine's assumed failure data decide a goal, the result says whether that machine's own data can settle it, or which other machines matter too.

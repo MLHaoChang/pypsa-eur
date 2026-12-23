@@ -12,6 +12,7 @@ import pytest
 from services.adequacy import assumed_ranges as R
 from services.adequacy import mc
 from services.adequacy import range_certificate as C
+from services.adequacy.common_cause import CommonCauseGroup, mc_inputs
 from services.adequacy.common_cause import SharedEvent as CommonCauseEvent
 from services.adequacy.copt import CoptUnit, fleet_and_residual
 from services.adequacy.link_supply import sampled_fleet
@@ -125,6 +126,30 @@ def test_a_common_cause_and_a_maintenance_window_take_every_machine():
     alone = mc.sample_capacity((unit,), H, 50, 3)
     assert set(np.unique(alone - got)) <= {0.0, 4.0, 8.0, 12.0}
     assert (got == 0.0).mean() > 0.25
+
+
+@pytest.mark.parametrize("p_nom, machines", [(46.8, 9), (52.0, 10)])
+def test_a_shared_failure_reaches_parks_on_both_sides_of_ten_machines(p_nom, machines):
+    """A group's rate is that of its members' machines, however many there are."""
+    n = _net(p_nom)
+    n.add("Generator", "park2", bus="b", carrier="y", p_nom=p_nom)
+    n.generators.loc["park2", "outage_range"] = "wind_farm"
+    inputs = sampled_fleet(n)
+    parks = [u for u in inputs.units if u.name.startswith("park")]
+    assert [u.machines for u in parks] == [machines] * 2
+    group = CommonCauseGroup("board", "shared_switchgear", ("park", "park2"), 0.5)
+    shared = mc_inputs(inputs, [group])
+    [event] = shared.common_cause
+    # Half the rate of one machine, with its repair time: q/(1-q) is rate x repair.
+    odds = parks[0].q / (1 - parks[0].q)
+    assert event.q == pytest.approx(0.5 * odds / (1 + 0.5 * odds))
+    out = mc.sample_capacity(
+        shared.units, H, 20000, 3, common_cause=shared.common_cause
+    )
+    others = [u for u in shared.units if not u.name.startswith("park")]
+    # Every machine of both parks down at once: the event, or 2 x 9 machines each on its own, which is as good as never.
+    both_out = (out <= sum(u.capacity_mw for u in others)).mean()
+    assert both_out == pytest.approx(event.q, rel=0.15)
 
 
 def _one_by_one(k, q, mttr, steps, draws, seed):

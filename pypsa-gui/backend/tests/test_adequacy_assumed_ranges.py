@@ -114,6 +114,39 @@ def test_a_goal_between_the_ends_names_the_unit_that_decides():
     assert (out.verdict, out.cause) == ("inconclusive", "units")
     assert out.deciding == (("mill",),)
     assert len(seen) == 6  # two ends, and each unit turned both ways
+    assert out.settles and out.matter_too == ()
+
+
+def _hub(ends):
+    """A feeder of 2 or 6 h; two diesels that are short only when both are at their bad end; a mill of 0 or 0.5 h."""
+    diesels = 7.0 if ends["diesel 1"] == ends["diesel 2"] == HIGH else 0.0
+    feeder = 6.0 if ends["feeder"] == HIGH else 2.0
+    return feeder + diesels + (0.5 if ends["mill"] == HIGH else 0.0)
+
+
+def test_a_unit_whose_own_data_cannot_settle_it_names_the_others_that_matter():
+    units = {x: _rng() for x in ("feeder", "diesel 1", "diesel 2", "mill")}
+    out, seen = _bracket(_hub, units, 3.0, alike=lambda name: name.split()[0])
+    # The feeder alone misses 3 h in its bad case; with the feeder good and the rest bad it is 2 + 7 + 0.5.
+    assert out.deciding == (("feeder",),)
+    assert not out.settles
+    # Feeder and diesels good: 2 + 0.5, reached. Feeder and mill good: 2 + 7, missed.
+    assert out.matter_too == ("diesel 1", "diesel 2")
+
+
+def test_where_no_single_other_unit_completes_it_all_others_are_named():
+    units = {x: _rng() for x in ("feeder", "a", "b")}
+
+    def model(ends):
+        hours = {"feeder": (2.0, 6.0), "a": (0.0, 5.0), "b": (0.0, 5.0)}
+        bad = [u for u in ends if ends[u] == HIGH]
+        short = sum(hours[u][u in bad] for u in ends)
+        # Either of the two alone at its bad end still fits.
+        return short - 5.0 if bad in (["a"], ["b"]) else short
+
+    out, _ = _bracket(model, units, 3.0)
+    assert out.deciding == (("feeder",),) and not out.settles
+    assert out.matter_too == ("a", "b")
 
 
 def test_two_units_that_only_change_it_together_are_several():
@@ -130,7 +163,8 @@ def test_two_units_that_only_change_it_together_are_several():
 def test_alike_units_are_turned_once_and_named_together():
     units = {"mill 1": _rng(), "mill 2": _rng(), "pump": _rng(bad=A.End(1.0, 11.0))}
     out, seen = _bracket(_series, units, 500.0, alike=lambda name: name.split()[0])
-    assert len(seen) == 2 + 2 * 2
+    # Two ends, each kind turned both ways, and both mills good together.
+    assert len(seen) == 2 + 2 * 2 + 1
     assert out.deciding == (("mill 1", "mill 2"),)
 
 
@@ -205,7 +239,8 @@ def test_unlike_stores_turn_every_unit_and_the_range_takes_all_runs():
         return 300.0 if ends["a"] == LOW and ends["b"] == HIGH else 100.0
 
     out, seen = _bracket(model, units, 200.0, turn_all=True)
-    assert len(seen) == 6
+    # Two ends, each unit turned both ways, and both of them good together: both decide.
+    assert len(seen) == 7
     assert out.result["lole_ci"] == [100.0, 300.0]
     assert (out.verdict, out.cause) == ("inconclusive", "units")
     out, _ = _bracket(model, units, 500.0, turn_all=True)
@@ -390,6 +425,16 @@ def test_a_connection_without_a_stated_spare_says_what_a_new_one_takes():
     # No hours of the app's own: the example is words, not a case.
     assert rows[SPARE]["good"] is None and rows[SPARE]["bad"] is None
     assert rows[SPARE]["asks_replacement_hours"] and "192 h" in rows[SPARE]["note"]
+    # With the user's hours: 1/65 x 48 and 1/48 x 15; 0.0283 x 48 and 1/24 x 95 h a year.
+    row = {r["key"]: r for r in A.class_rows(48.0)}[SPARE]
+    good, bad = (
+        row[k]["failures_per_year"] * row[k]["repair_hours"] for k in ("good", "bad")
+    )
+    assert good == pytest.approx(48 / 65 + 15 / 48, rel=1e-3)
+    assert bad == pytest.approx(0.0283 * 48 + 95 / 24, rel=1e-3)
+    assert "table 3, p. 7" in row["good"]["source"] and "FNN" in row["bad"]["source"]
+    # Hours that make no case show none.
+    assert {r["key"]: r for r in A.class_rows(-1.0)}[SPARE]["good"] is None
 
 
 def test_long_repairs_do_not_make_a_bad_end_look_better():

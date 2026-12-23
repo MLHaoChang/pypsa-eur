@@ -183,7 +183,10 @@ _ENGINE_NOTE = (
 _SWITCH = End(1 / 48, 15.0), End(1 / 24, 95.0)
 TRANSFORMER = End(1 / 65, 1178.5), End(0.0283, 3311.0)
 _CONNECTION = Replaced(TRANSFORMER[0], TRANSFORMER[1].failures_per_year, _SWITCH)
-_SWITCH_GOOD = "Breaker of 110 kV: one failure in 48 years, 15 h (IEEE survey, in EUT report 93-E-276, table 3, p. 7)"
+_SWITCH_GOOD = (
+    "Breaker of 110 kV, open: one failure in 48 years, 15 h (recommended values of Kloeppel et al. 1990, from industry "
+    "and public supply in East Germany, in EUT report 93-E-276, p. 21)"
+)
 _SWITCH_BAD = (
     "Breaker of 100 to 200 kV: one failure in 24 years, the rate of minor failures, with the 95 h of major ones (CIGRE 1974 "
     "to 1977, in EUT report 93-E-276, tables 15 and 16, pp. 24 and 25)"
@@ -313,8 +316,8 @@ CLASSES: dict[str, MachineClass] = {
         Range(
             together(TRANSFORMER[0], _SWITCH[0]), together(TRANSFORMER[1], _SWITCH[1])
         ),
-        "One transformer without a spare: one failure in 65 years, 1,178.5 h (IEEE survey, the same table). "
-        + _SWITCH_GOOD,
+        "One transformer without a spare: one failure in 65 years, 1,178.5 h (IEEE survey, in EUT report "
+        "93-E-276, table 3, p. 7). " + _SWITCH_GOOD,
         "One transformer without a spare: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, "
         "pp. 36 to 39), out 1.07 % of the hours (North America, 200 kV and above, 2012, planned work left out; NERC, State of "
         "Reliability 2016, figure 4.23, p. 48). " + _SWITCH_BAD,
@@ -325,7 +328,7 @@ CLASSES: dict[str, MachineClass] = {
     "grid_connection_with_spare_transformer": MachineClass(
         "Grid connection with spare transformer",
         _CONNECTION.range_at(192.0),
-        "One transformer: one failure in 65 years (IEEE survey, the same table). "
+        "One transformer: one failure in 65 years (IEEE survey, in EUT report 93-E-276, table 3, p. 7). "
         + _SWITCH_GOOD,
         "One transformer: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, pp. 36 to 39). "
         + _SWITCH_BAD,
@@ -386,14 +389,25 @@ def end_row(end: End | None, source: str) -> dict | None:
     }
 
 
-def class_rows() -> list[dict]:
+def class_rows(replacement_hours: float | None = None) -> list[dict]:
+    """The classes on the wire. ``replacement_hours``: the user's hours for a class that asks for them."""
+
+    def cases(key: str, c: MachineClass) -> Range | None:
+        """None without the user's hours: there is then no case to show, only what it would rest on."""
+        if c.replaced is None:
+            return c.range
+        try:
+            return range_of({CLASS_COL: key, REPLACEMENT_COL: replacement_hours})
+        except AssumedRangeError:
+            return None
+
+    found = {key: cases(key, c) for key, c in CLASSES.items()}
     return [
         {
             "key": key,
             "label": c.label,
-            # Without the user's hours there is no case to show, only what it would rest on.
-            "good": None if c.replaced else end_row(c.range.good, c.good_source),
-            "bad": None if c.replaced else end_row(c.range.bad, c.bad_source),
+            "good": end_row(r.good, c.good_source) if (r := found[key]) else None,
+            "bad": end_row(r.bad, c.bad_source) if r else None,
             "note": c.note or None,
             "asks_replacement_hours": c.replaced is not None,
         }
@@ -446,7 +460,9 @@ class Bracket:
     """``result``: the run at the bad ends, its ranges widened over all runs. ``cause`` of an
     "inconclusive": ``units`` (``deciding`` names them, alike units together), ``several``,
     ``draws`` (a run is not decided by itself), ``not_looked`` (turns missing or not
-    decided) or ``no_bad_end`` (``deciding`` names the units)."""
+    decided) or ``no_bad_end`` (``deciding`` names the units). For ``units``, ``settles``: the goal is
+    reached with those at their good end and every other at its bad one, so their own data can
+    settle it; if not, ``matter_too`` names the others whose data it also takes (none: time ran out)."""
 
     result: dict
     good: dict
@@ -455,6 +471,8 @@ class Bracket:
     deciding: tuple[tuple[str, ...], ...] = ()
     proven: bool = True
     bad_ci: list | None = None  # the bad ends' own range of the first of ``ranges``
+    settles: bool = False
+    matter_too: tuple[str, ...] = ()
 
 
 def bracket(
@@ -500,6 +518,8 @@ def bracket(
         groups.setdefault(alike(u) if alike else u, []).append(u)
     swing = not agree and INCONCLUSIVE not in (at_bad, at_good)
     deciding, turns, looked = [], [], True
+    # Whether the goal is reached with this unit alone at its good end.
+    alone: dict[str, bool] = {}
     if swing or turn_all:
         for members in groups.values():
             one = members[0]
@@ -513,6 +533,7 @@ def bracket(
                 looked = False
                 break
             said = [judge(r) for r in pair]
+            alone[one] = said[0] == PASS
             turns += said
             if (
                 said[0] != at_bad
@@ -522,6 +543,25 @@ def bracket(
             ):
                 deciding.append(tuple(members))
 
+    settles, matter_too = False, ()
+    if deciding:
+
+        def reached(at_good) -> bool:
+            if not time_left():
+                return False
+            runs.append(run(ends(lambda u: u not in at_good)))
+            return judge(runs[-1]) == PASS
+
+        named = {u for g in deciding for u in g}
+        rest = [g for g in groups.values() if not named.intersection(g)]
+        # One unit alone at its good end is a turn already made.
+        settles = alone[next(iter(named))] if len(named) == 1 else reached(named)
+        if not settles:
+            matter_too = [u for g in rest if reached(named.union(g)) for u in g]
+            matter_too = tuple(matter_too or (u for g in rest for u in g))
+        if not time_left():
+            matter_too = ()  # not looked at to the end
+
     result = dict(bad)
     for key in ranges:
         found = [r[key] for r in runs if r.get(key)]
@@ -530,7 +570,15 @@ def bracket(
 
     def done(verdict, cause=None, named=()):
         return Bracket(
-            result, good, verdict, cause, tuple(named), not turn_all, bad.get(ranges[0])
+            result,
+            good,
+            verdict,
+            cause,
+            tuple(named),
+            not turn_all,
+            bad.get(ranges[0]),
+            settles,
+            matter_too,
         )
 
     said = [at_bad, at_good, *turns]

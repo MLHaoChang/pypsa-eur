@@ -357,9 +357,9 @@ def test_a_weather_stress_reaches_a_solar_park_with_failure_data():
     assert n.generators_t.p_max_pu["pv"].iloc[0] == 0.1
     assert n.generators.at["ocgt", "p_max_pu"] == 0.9
     undo()
-    # Declared to include its outages, the profile is a fleet statistic, not a weather year.
+    # A weak year lowers a profile that includes the outages too.
     n.generators["p_max_pu_includes_outages"] = n.generators.index == "pv"
-    assert ST.profile_borne_generators(n, {"el"}) == []
+    assert ST.profile_borne_generators(n, {"el"}) == ["pv"]
 
 
 def test_time_base_follows_the_years_real_days_and_steps():

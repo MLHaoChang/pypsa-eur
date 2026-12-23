@@ -236,8 +236,9 @@ def start_mc(
 
         ranged, alike = range_certificate.fleet_ranges(n, inputs)
         no_data = without_data(side, storage=inputs.storage)
-        left_out = not_counted(side, gas_counted=_on_a_gas_group(
-            project_dir, common_cause_block))
+        left_out = not_counted(
+            side, storage=inputs.storage, cfg=solver_state.get("solver_config"),
+            gas_counted=_on_a_gas_group(project_dir, common_cause_block))
         fleet_with = _ram_steps(n, project_dir) if ranged else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
