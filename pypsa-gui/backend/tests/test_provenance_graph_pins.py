@@ -355,7 +355,8 @@ def test_the_milp_is_stale_when_its_basis_settings_or_copied_inputs_differ(
     summary.write_text(json.dumps({"summary": {"hours_rule": HOURS_RULE}}))
     (d / ce.SETTINGS_FILE).write_text(json.dumps({"a": 1}))
     assert ce._milp_stale("p", d) is False
-    summary.write_text(json.dumps({"summary": {}}))  # checked at the critical hours only
+    # an older result, checked at the critical hours only
+    summary.write_text(json.dumps({"summary": {}}))
     assert ce._milp_stale("p", d) is True
     summary.write_text(json.dumps({"summary": {"hours_rule": HOURS_RULE}}))
     (d / ce.SETTINGS_FILE).write_text(json.dumps({"a": 2}))
