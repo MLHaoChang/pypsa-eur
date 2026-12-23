@@ -12,3 +12,5 @@ The modules of one plant are planned as a number of running modules and one tota
 **Do:** plan each module as a unit of its own where the ramp limit can bind within one time step, with an order between equal modules so that the solve stays fast; elsewhere keep today's form.
 
 **Done when:** all 105 random plants match the same modules as separate units; templates unchanged; solve time shown before and after.
+
+**Update 2026-12-23 (GK A):** in small random cases a plant of modules comes out up to 61 % too cheap, not 27 %. Lands directly after #3259 (which waits for E1-39 PR 1). Also solves E1-44.
