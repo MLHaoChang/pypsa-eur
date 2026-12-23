@@ -248,15 +248,16 @@ def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
     # placeholder this pin held ("not sized yet: filter sizing is not part of this study").
     # LG-05 PR2 (GK A R3): the one further change is the assumption row naming the cable resistance
     # the voltage drop used (cable_r_basis); every other byte is master 8c8610df's.
+    # E2-06: plus the two assumption rows naming the motors in the fault current (motor_fault_current).
     assert hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest() == (
-        "daf433695dd74c30efc6de9c2f9d90a0ebb62fe296a66f6a24ce728f58f7f183"
+        "3c5a74b08882f4b4b8eaf239d279cb75fe3fec1c294703e89eef2775f9dee9a9"
     )
     # openpyxl stamps the file's creation time, so the bytes differ run to run:
     # the pin is on every cell of both sheets (LG-05 PR2: plus the cable_r_basis assumption row).
     sheets = pd.read_excel(io.BytesIO(es.to_xlsx(out)), sheet_name=None)
     cells = "".join(k + v.to_csv(index=False) for k, v in sheets.items())
     assert hashlib.sha256(cells.encode()).hexdigest() == (
-        "4c40d43b9c945456697ff545ab6e9f06c360bc79a4ed393f3df524229a83601d"
+        "d3f10204f8102403768667c6f8a3b8022aaa73d51ae5adc83d3098d9b6e66e1b"
     )
 
 
