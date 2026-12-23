@@ -316,6 +316,7 @@ ALLOWED = {
         "export_network_to_netcdf",
         "export_to_netcdf",
     ): HELPER,
+    ("services/pypsa_service.py", "export_network_to_netcdf", "to_netcdf"): HELPER,
     (
         "services/pypsa_service.py",
         "import_network_from_netcdf",
