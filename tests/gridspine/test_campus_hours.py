@@ -97,7 +97,7 @@ def test_every_hour_at_once_is_the_studys_own_correction_hour_by_hour(cable, com
     )
 
 
-@pytest.mark.parametrize("pv, q", [(0.0, 10.0), (15.0, 3.0)])
+@pytest.mark.parametrize("pv, q", [(0.0, 9.0), (15.0, 3.0), (15.0, 6.0), (15.0, 1.0)])
 def test_a_reactor_absorbs_what_a_long_cable_feeds_and_the_converters_leave(pv, q):
     camp = _campus((_comp("SR1", "shunt_reactor", q),), True)
     req = ReactiveRequirement(1.0, "c", "code")
@@ -114,11 +114,13 @@ def test_a_reactor_absorbs_what_a_long_cable_feeds_and_the_converters_leave(pv, 
     want = [reactive_need(camp, h, req, residual=False) for h in hours]
     # more than the converters alone: the reactor is in
     assert all(
-        abs(w.q0_mvar - w.q_final_mvar) > abs(w.q_inverters_mvar) + 2 for w in want
+        abs(w.q0_mvar - w.q_final_mvar) > abs(w.q_inverters_mvar) + 0.5 for w in want
     )
     np.testing.assert_allclose(
         got.q_own_mvar, [w.q_final_mvar for w in want], atol=1e-4
     )
+    bought = [reactive_need(camp, h, req).q_comp_mvar for h in hours]
+    np.testing.assert_allclose(got.q_comp_mvar, bought, atol=0.02)
 
 
 def test_every_hour_at_once_is_the_studys_own_load_flow_in_every_case():
