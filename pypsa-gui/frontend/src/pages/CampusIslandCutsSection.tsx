@@ -219,7 +219,7 @@ function More({ of, what }: { of: number; what: string }) {
 
 function ProposedTable({ rows, partial }: { rows: ProposedCut[]; partial: boolean }) {
   if (rows.length === 0) {
-    return <p className="text-[12px] text-muted">The last campus run proposes no cut{partial ? ' at the hours it judged.' : ': nothing it can fix fails.'}</p>
+    return <p className="text-[12px] text-muted">The last campus run proposes no cut{partial ? '.' : ': nothing it can fix fails.'}</p>
   }
   return (
     <>

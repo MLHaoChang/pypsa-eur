@@ -290,6 +290,41 @@ def flow_words(note) -> tuple[str, str]:
     return "does not hold", FLOW_REASONS.get(note, note) if named else "no reason given"
 
 
+def reason_words(why) -> str:
+    """gridspine's reason why an hour was not judged, a load flow's note in the words of ``flow_words``."""
+    note = why.removeprefix(f"{F.NOT_VIABLE_CLOSED}: ")
+    if note == why:
+        return why
+    how, reason = flow_words(note)
+    return f"the island load flow {how} ({reason})"
+
+
+#: How many reasons ``not_checked_words`` spells out.
+MAX_REASONS = 3
+
+
+def not_checked_words(reasons) -> str:
+    """Why hours were not checked, as sentences, from gridspine's ``[{why, hours, first}]``."""
+    try:
+        said = []
+        for r in reasons[:MAX_REASONS]:
+            why = r["why"]
+            event, dash, rest = why.partition(f" {F.NOT_CHECKED}: ")
+            why = f"{EVENT_WORDS.get(event, event)} could not be judged ({rest})" if dash else reason_words(why)
+            said.append(
+                f"{_count(r['hours'])} {'was' if r['hours'] == 1 else 'were'} not checked because {why}, "
+                f"{'at' if r['hours'] == 1 else 'first at'} hour {r['first'][1]} of {r['first'][0]}."
+            )
+        more = sum(r["hours"] for r in reasons[MAX_REASONS:])
+    except (TypeError, KeyError, IndexError, AttributeError):
+        said, more = [], 0
+    if not said:
+        return "Why the other hours were not checked is not recorded."
+    if more:
+        said.append(f"{_count(more)} {'was' if more == 1 else 'were'} not checked for other reasons.")
+    return " ".join(said)
+
+
 def idle_growth_notes(idle) -> list[str]:
     """What a trial bought in vain, per genset, from ``campus_island_cuts._idle_growth``."""
     hours: dict = {}
@@ -400,7 +435,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
     no_result: dict = {}
     as_island: dict = {}
 
-    def read(hour, ok, words, cut=False, under=no_cut):
+    def read(hour, ok, words, cut=False, under=no_cut, note=None):
         """One result: a failure (kept in ``under`` unless a cut can fix it), a pass or not judged."""
         nonlocal results
         if F.failed(ok):
@@ -408,7 +443,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
             if not cut:
                 _add(under, words, hour)
         elif not F.passed(ok):
-            _add(unjudged, (words, ""), hour)
+            said = isinstance(note, str) and note.startswith(F.NOT_CHECKED)
+            why = reason_words(note.removeprefix(f"{F.NOT_CHECKED}: ")) if said else ""
+            _add(unjudged, (words, why), hour)
             return
         results += 1
 
@@ -453,7 +490,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
             tie_open.add(hour)
         elif str(row["binding"]).startswith(F.NOT_CHECKED):
             why = str(row["binding"]).removeprefix(f"{F.NOT_CHECKED}: ")
-            _add(unjudged, (words, why), hour)
+            _add(unjudged, (words, reason_words(why)), hour)
         else:
             key = (*hour, row["scenario"])
             if event == "E4" and F.failed(row["ok"]):
@@ -488,7 +525,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 why = "the simulated time ends before the gensets have joined"
                 _add(unjudged, (words, why), hour)
         else:
-            read(hour, row["ok"], words)
+            read(hour, row["ok"], words, note=row["note"])
     for row in ups:
         hour, event = _hour(row), row["event"]
         key = (*hour, row["scenario"], event)
@@ -516,7 +553,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 hour,
             )
     for row in planned:
-        read(_hour(row), row["feasible"], EVENT_WORDS["E6"])
+        read(_hour(row), row["feasible"], EVENT_WORDS["E6"], note=row["note"])
 
     # An island load flow that does not hold leaves E2, E3 and E5 out with the
     # tie closed. With it open the site is that island, so the hour fails in

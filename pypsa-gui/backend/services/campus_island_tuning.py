@@ -113,7 +113,7 @@ def _state(project) -> dict:
     if isinstance(rec, dict):
         if rec.get("status") == "unchanged" and not rec.get("cases"):
             rec = {**rec, "status": NOTHING_CHECKED, "achievable": None}      # written before E8-20
-        said = {"hours_limit": hours_limit(rec), "left_out": left_out(rec)}
+        said = {"hours_limit": hours_limit(rec), "hours_why": hours_why(rec), "left_out": left_out(rec)}
         rec = {**rec, **{key: words for key, words in said.items() if words}}
     if isinstance(rec, dict) and isinstance(rec.get("ledger"), list):
         rec = {**rec, "ledger": [*rec["ledger"], *_limit_lines(run)]}
@@ -165,38 +165,24 @@ def left_out(rec: dict) -> str:
 
 def hours_limit(rec: dict) -> str:
     """Where a passing ``rec`` holds when the campus run could not check every
-    hour, and why not, as words that follow "pass with margin"; "" when it
-    covers them all, or when it is no pass."""
+    hour, as words that follow "pass with margin"; "" when it covers them all,
+    or when it is no pass. ``hours_why`` says why not."""
     if rec.get("status") not in ("recommended", "unchanged"):
         return ""
     checked, total = rec.get("hours_checked"), rec.get("hours_total")
     if type(checked) is not int or type(total) is not int or not 0 <= checked <= total or not total:
         return "at the hours that could be checked; how many that is was not recorded, so recommend them again"
-    if checked == total:
-        return ""
-    return f"at the {checked} of {total} hours that could be checked ({not_checked_words(rec.get('not_checked'))})"
+    return "" if checked == total else f"at the {checked} of {total} hours that could be checked"
 
 
-#: How many reasons ``hours_limit`` spells out.
-MAX_REASONS = 3
+def hours_why(rec: dict) -> str:
+    """Why the hours that ``hours_limit`` leaves out were not checked, as
+    sentences; also for a search with nothing to check at any hour."""
+    from services.campus_island_verdict import not_checked_words
 
-
-def not_checked_words(reasons) -> str:
-    """Why hours were not checked, from gridspine's ``[{why, hours, first}]``
-    (a recommendation's ``not_checked``, the cuts' ``not_used``)."""
-    try:
-        said = [f"{_hours(r['hours'])}, first hour {r['first'][1]} of {r['first'][0]}, because {r['why']}"
-                for r in reasons[:MAX_REASONS]]
-        more = sum(r["hours"] for r in reasons[MAX_REASONS:])
-    except (TypeError, KeyError, IndexError):
-        said, more = [], 0
-    if not said:
-        return "why the others were not is not recorded"
-    return "not checked: " + "; ".join([*said, *([f"{_hours(more)} for other reasons"] if more else [])])
-
-
-def _hours(n) -> str:
-    return f"{n} hour{'' if n == 1 else 's'}"
+    if rec.get("status") == NOTHING_CHECKED:
+        return not_checked_words(rec["not_checked"]) if rec.get("not_checked") else ""
+    return not_checked_words(rec.get("not_checked")) if hours_limit(rec) else ""
 
 
 def _finite(value):
@@ -442,7 +428,7 @@ def _plan_apply(project) -> dict:
     status = rec.get("status")
     if status == "unchanged" and rec.get("hours_limit"):
         raise HTTPException(status_code=422, detail=f"the current settings pass with margin {rec['hours_limit']}: "
-                                                    "nothing to apply")
+                                                    f"nothing to apply. {rec['hours_why']}")
     if status != "recommended":
         raise HTTPException(status_code=422, detail=_REFUSE.get(status, f"status {status!r}: nothing to apply"))
     campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
@@ -675,6 +661,8 @@ def card_rows(project) -> list[dict]:
              "The island study made with the current settings is discarded."]
     notes.append("The hub must be re-solved: these settings change its island rows." if _island_rows_on(project)
                  else "Island constraints are off, so the hub solve does not read these settings.")
+    if plan["rec"].get("hours_limit"):
+        notes.append(f"These settings pass {plan['rec']['hours_limit']}. {plan['rec']['hours_why']}")
     rows += [{"component_class": "Settings", "name": "Island study", "field": f"note_{i}", "label": "Note",
               "old": None, "new": None, "unit": "", "role": "note", "note": text}
              for i, text in enumerate(notes)]

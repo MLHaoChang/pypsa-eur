@@ -1546,25 +1546,27 @@ def test_a_trial_records_what_it_refreshed(saved):
     assert out["trials"][0]["refreshed"] == [{"unit": "BESS", "field": "p_mw", "from": 10.0, "to": 20.0}]
 
 
-NOT_USED = [{"why": "the island load flow does not hold: did not settle", "hours": 2, "first": [2030, 1]}]
+NO_FLOW_HOURS = [{"why": "the island load flow does not hold: did not settle", "hours": 2, "first": [2030, 1]}]
+NO_FLOW_SAID = "2 hours were not checked because the island load flow does not hold (did not settle), first at hour 1 of 2030."
 
 
 @pytest.mark.parametrize("summary, said", [
-    ({"hours_used": 3, "hours_total": 3, "not_used": []}, ""),
-    ({"hours_used": 1, "hours_total": 3, "not_used": NOT_USED},
-     "The cuts come from 1 of 3 hours; the others may need more. Not checked: 2 hours, first hour 1 of 2030, "
-     "because the island load flow does not hold: did not settle."),
-    ({"hours_used": 0, "hours_total": 2, "not_used": NOT_USED},
-     "No hour could be judged, so whether cuts are needed is not known. Not checked: 2 hours, first hour 1 of 2030, "
-     "because the island load flow does not hold: did not settle.")])
-def test_the_cuts_say_which_hours_they_do_not_come_from(saved, summary, said):
+    ({"hours_complete": 3, "hours_total": 3, "not_checked": []}, ""),
+    ({"hours_complete": 1, "hours_total": 3, "not_checked": NO_FLOW_HOURS},
+     f"Every event was judged at 1 of 3 hours, so more cuts may be needed. {NO_FLOW_SAID}"),
+    ({"hours_complete": 1, "hours_total": 3},
+     "Every event was judged at 1 of 3 hours, so more cuts may be needed. "
+     "Why the other hours were not checked is not recorded."),
+    ({"hours_complete": 0, "hours_total": 2, "not_checked": NO_FLOW_HOURS},
+     f"At no hour was every event judged, so whether the cuts are enough is not known. {NO_FLOW_SAID}")])
+def test_the_cuts_say_at_which_hours_one_may_be_missing(saved, summary, said):
     _propose(saved, [])
     (ce.campus_dir(saved) / "run" / cic.FREQ_CUTS_SUMMARY_JSON).write_text(json.dumps(summary))
     assert cic.get_cuts(saved)["hours_note"] == said
 
 
-@pytest.mark.parametrize("text", [None, "{", "[]", "{}", '{"hours_used": 4, "hours_total": 3}',
-                                  '{"hours_used": true, "hours_total": 1}', '{"hours_used": 0, "hours_total": 0}'])
+@pytest.mark.parametrize("text", [None, "{", "[]", "{}", '{"hours_complete": 4, "hours_total": 3}',
+                                  '{"hours_complete": true, "hours_total": 1}', '{"hours_complete": 0, "hours_total": 0}'])
 def test_cuts_without_a_readable_summary_say_that_the_hours_are_not_recorded(saved, text):
     _propose(saved, [])
     if text is not None:
@@ -1572,11 +1574,14 @@ def test_cuts_without_a_readable_summary_say_that_the_hours_are_not_recorded(sav
     assert "is not recorded" in cic.get_cuts(saved)["hours_note"]
 
 
-def test_a_summary_without_the_reasons_says_so(saved):
-    _propose(saved, [])
-    (ce.campus_dir(saved) / "run" / cic.FREQ_CUTS_SUMMARY_JSON).write_text('{"hours_used": 1, "hours_total": 3}')
-    assert cic.get_cuts(saved)["hours_note"].endswith("may need more. Why the others were not is not recorded.")
-
-
 def test_no_campus_run_has_no_note_on_the_hours(saved):
     assert cic.get_cuts(saved)["hours_note"] == ""
+
+
+def test_what_ran_without_a_flow_is_not_judged_with_its_reason(saved):
+    note = f"{F.NOT_CHECKED}: {F.NOT_VIABLE_CLOSED}: did not settle"
+    verdict, _ = _after(saved, planned=[{"hour": 5, "feasible": None, "note": note}],
+                        bridge=[{"hour": 5, "ok": None, "e_mwh": 1.0, "note": note}])
+    assert not verdict.startswith("pass")
+    assert "Planned islanding (E6) not judged" in verdict
+    assert verdict.count("because the island load flow does not hold (did not settle)") >= 2

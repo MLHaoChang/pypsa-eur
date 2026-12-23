@@ -407,6 +407,10 @@ def _grid_forming(run, project) -> ViewData | None:
                         "when no setting passes, capacity is needed.", NO_PERIODS])
     if got.get("state") == "stale":
         d.notes.append(f"{run.name}: {got.get('reason')}")
+    if rec.get("hours_limit"):
+        d.notes.append(f"{run.name}: these settings pass {rec['hours_limit']}.")
+    if rec.get("hours_why"):
+        d.notes.append(f"{run.name}: {rec['hours_why']}")
     cases = rec.get("cases") or []
     d.keys.append(Key("Cases passing before", "count", {HORIZON: _count(cases, "ok_before", True)}))
     d.keys.append(Key("Cases passing after", "count", {HORIZON: _count(cases, "ok_after", True)}))

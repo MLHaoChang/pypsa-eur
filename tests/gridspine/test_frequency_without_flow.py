@@ -53,7 +53,9 @@ def test_a_pass_on_the_lossless_import_is_not_a_pass(tmp_path, monkeypatch):
     e1 = studied(run).loc[1]
     assert e1["event"] == "E1" and pd.isna(e1["ok"]) and e1["binding"] == SAID
     assert pd.notna(e1["nadir_hz"])  # its figures stay to be read
-    stored = studied(run, D.FREQ_BRIDGE_CSV)["ok"]
+    stored = studied(run, D.FREQ_BRIDGE_CSV)
+    assert stored.loc[1, "note"] == SAID and pd.isna(stored.loc[0, "note"])
+    stored = stored["ok"]
     assert F.passed(stored.loc[0]) and pd.isna(stored.loc[1])
     assert s["failing_hours"] == [] and s["bridge_failing_hours"] == []
     assert s["not_judged_hours"] == [[2030, 1, f"{F.NOT_VIABLE_CLOSED}: {REASON}"]]
@@ -89,6 +91,9 @@ def test_a_planned_islanding_without_a_flow_is_not_a_pass(tmp_path, monkeypatch)
     assert set(events["event"]) == {"E6"}
     assert F.passed(events.loc[0, "ok"]) and pd.isna(events.loc[1, "ok"])
     assert events.loc[1, "binding"] == SAID
+    planned = studied(run, D.FREQ_PLANNED_CSV)
+    assert F.passed(planned.loc[0, "feasible"]) and pd.isna(planned.loc[1, "feasible"])
+    assert planned.loc[1, "note"] == SAID
     assert s["failing_hours"] == s["planned_infeasible_hours"] == []
     assert s["not_judged_hours"] == [[2030, 1, f"{F.NOT_VIABLE_CLOSED}: {REASON}"]]
 
@@ -139,23 +144,35 @@ def test_the_settings_search_gives_the_reason_of_an_hour_it_did_not_check(
     assert not any(D.NO_START_EVENTS in x for x in out["excluded"])
 
 
-def test_the_reasons_of_the_hours_not_checked_most_hours_first():
-    hours = {(2030, h) for h in range(6)}
-    summary = {
-        "not_judged_hours": [
-            [2030, 1, "a"],
-            [2030, 2, "b"],
-            [2030, 3, "b"],
-            [2030, 9, "c"],
-        ]
-    }
-    assert D._not_checked(hours, [(2030, 0)], summary) == [
+def test_the_hours_by_reason_most_hours_first():
+    hours = {(2030, h) for h in range(5)}
+    why = {(2030, 1): "a", (2030, 2): "b", (2030, 3): "b", (2030, 9): "c"}
+    assert D._by_reason(hours, why) == [
+        {"why": D.NO_START_EVENTS, "hours": 2, "first": [2030, 0]},
         {"why": "b", "hours": 2, "first": [2030, 2]},
-        {"why": D.NO_START_EVENTS, "hours": 2, "first": [2030, 4]},
-        {"why": D.NO_ISLAND_FORMS, "hours": 1, "first": [2030, 0]},
         {"why": "a", "hours": 1, "first": [2030, 1]},
     ]
-    assert D._not_checked(set(), [], {}) == []
+    assert D._by_reason((), why) == []
+
+
+def test_a_failing_hour_without_a_flow_is_named_too(tmp_path):
+    """It counts as judged, as it fails; its load step, unit trip and PV loss never ran."""
+    beyond = rows_(load=60.0, pv=0.0, gen=0.0, bess=0.0)
+    run = closed_run(tmp_path / "run", [GOOD, beyond, GOOD])
+    s = D.island_frequency_campus(run)
+    assert s["failing_hours"] == [[2030, 1]] and s["not_judged_hours"] == []
+    reason = pd.read_csv(run / D.FREQ_LOSSES_CSV)["i4_reason"][1]
+    named = [
+        {
+            "why": f"{F.NOT_VIABLE_CLOSED}: {reason}",
+            "hours": 1,
+            "first": [2030, 1],
+        }
+    ]
+    D.cuts_campus(run)
+    summary = json.loads((run / D.FREQ_CUTS_SUMMARY_JSON).read_text())
+    assert summary == {"hours_total": 3, "hours_complete": 2, "not_checked": named}
+    assert D.gfm_settings_campus(run)["not_checked"] == named
 
 
 def test_the_cuts_name_the_hours_they_do_not_come_from(tmp_path, monkeypatch):
@@ -165,8 +182,8 @@ def test_the_cuts_name_the_hours_they_do_not_come_from(tmp_path, monkeypatch):
     path = run / D.FREQ_CUTS_SUMMARY_JSON
     assert json.loads(path.read_text()) == {
         "hours_total": 3,
-        "hours_used": 3,
-        "not_used": [],
+        "hours_complete": 3,
+        "not_checked": [],
     }
 
     without_flow(monkeypatch)
@@ -175,8 +192,8 @@ def test_the_cuts_name_the_hours_they_do_not_come_from(tmp_path, monkeypatch):
     ((period, hour, why),) = s["not_judged_hours"]
     assert json.loads(path.read_text()) == {
         "hours_total": 3,
-        "hours_used": 2,
-        "not_used": [{"why": why, "hours": 1, "first": [period, hour]}],
+        "hours_complete": 2,
+        "not_checked": [{"why": why, "hours": 1, "first": [period, hour]}],
     }
 
 
@@ -197,9 +214,12 @@ def test_equal_hours_share_the_answer_and_another_hour_keeps_its_own(
     assert [h for _, h, _ in s["not_judged_hours"]] == [1, 2]
 
 
-def test_a_stored_energy_failure_has_no_note_to_write():
-    row = {"ok": False, "energy_mwh": 2.0}
-    assert F._without_flow(dict(row), REASON) == row
+def test_the_stored_energy_and_the_planned_islanding_say_why_in_their_note():
+    said = f"on the import without losses, as {F.NOT_VIABLE_CLOSED}: {REASON}"
+    assert F._without_flow({"ok": True}, REASON) == {"ok": None, "note": SAID}
+    assert F._without_flow({"ok": False}, REASON) == {"ok": False, "note": said}
+    row = {"feasible": False, "shortfall_mw": 2.0}
+    assert F._without_flow(dict(row), REASON, "feasible") == {**row, "note": said}
 
 
 def test_a_planned_islanding_with_the_tie_open_is_left_as_it_was(tmp_path, monkeypatch):

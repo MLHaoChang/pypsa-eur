@@ -69,6 +69,13 @@ describe('CampusIslandGfmSection', () => {
     expect(limited).not.toBe(full.querySelector('span')!.className)
   })
 
+  it.each(['unchanged', 'recommended', 'nothing_checked'] as const)('says why hours were not checked (%s)', async status => {
+    const why = '72 hours were not checked because the island load flow does not hold (overload: T1), first at hour 3 of 2030.'
+    api.gfmSettings.mockResolvedValue(ready(rec({ status, hours_why: why })))
+    renderSection()
+    expect((await screen.findByTestId('gfm-hours-why')).textContent).toBe(why)
+  })
+
   it('not run says why and offers Recommend', async () => {
     api.gfmSettings.mockResolvedValue({ state: 'not_run', recommendation: null,
                                         reason: 'Run the campus study with island requirements first, then Recommend GFM settings' })

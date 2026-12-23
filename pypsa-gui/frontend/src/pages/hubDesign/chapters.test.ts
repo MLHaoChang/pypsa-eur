@@ -235,6 +235,8 @@ describe('chapterTiles', () => {
       expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
         simulations: 12 }) })).toMatchObject({ state: 'ready', text: expect.stringMatching(/pass with margin/) })
       const part = 'at the 96 of 168 hours that could be checked'
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ hours_limit: part, hours_why: '72 hours were not checked.',
+        left_out: 'E6 fails.' }) })!.text).toMatch(/could be checked\. 72 hours were not checked\. E6 fails\.$/)
       expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
         simulations: 12, hours_limit: part }) })!.text).toContain(`pass with margin ${part}`)
       expect(ctl({ state: 'ready', reason: '', recommendation: rec({ hours_limit: part }) })!.text).toContain(`they pass ${part}`)

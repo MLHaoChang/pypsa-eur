@@ -264,7 +264,7 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
   if (gfm.state === 'stale') {
     return { state: 'stale', text: 'Grid-forming settings: the grid checks changed; recommend them again.' }
   }
-  const leftOut = rec.left_out ? ` ${rec.left_out}` : ''
+  const leftOut = [rec.hours_why, rec.left_out].map(words => (words ? ` ${words}` : '')).join('')
   if (rec.status === 'nothing_checked') {
     return { state: 'not_applicable', text: `Grid-forming settings: ${GFM_NOTHING_CHECKED.charAt(0).toLowerCase()}${GFM_NOTHING_CHECKED.slice(1)}${leftOut}` }
   }

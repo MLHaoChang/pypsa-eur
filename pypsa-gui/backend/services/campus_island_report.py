@@ -244,15 +244,12 @@ def _not_judged_text(entries) -> str:
     Hours with one reason share a line: a hub can have hundreds of them, and
     the hours that fail stand below."""
     from services.adequacy.grid_readiness import SCENARIO_WORDS
-    from services.campus_island_verdict import EVENT_WORDS, F, flow_words
+    from services.campus_island_verdict import EVENT_WORDS, reason_words
 
     hours = {}
     for period, hour, why in entries:
-        note = why.removeprefix(f"{F.NOT_VIABLE_CLOSED}: ")
-        if note != why:
-            how, reason = flow_words(note)
-            why = f"the island load flow {how} ({reason})"
-        elif why.endswith(NO_RESULT):
+        why = reason_words(why)
+        if why.endswith(NO_RESULT):
             what = why.removesuffix(NO_RESULT)
             scenario = what.removeprefix("the scenario ")
             what = EVENT_WORDS.get(what, what) if scenario == what else (

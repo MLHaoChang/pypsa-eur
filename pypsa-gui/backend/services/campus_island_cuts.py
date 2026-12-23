@@ -130,29 +130,27 @@ def _merge(applied, new) -> list[dict]:
 
 
 def hours_note(project) -> str:
-    """The hours the proposed cuts do not come from, and why, as sentences;
-    "" when the cuts come from every hour, or when no campus run gave any."""
+    """The hours at which a cut may be missing, and why, as sentences; "" when
+    every event was judged at every hour, or when no campus run gave cuts."""
     from services.campus_electrical_service import campus_dir
-    from services.campus_island_tuning import not_checked_words
+    from services.campus_island_verdict import not_checked_words
 
     run = campus_dir(project) / "run"
     if not (run / FREQ_CUTS_CSV).is_file():
         return ""
     try:
         said = json.loads((run / FREQ_CUTS_SUMMARY_JSON).read_text())
-        used, total = said["hours_used"], said["hours_total"]
-        if type(used) is not int or type(total) is not int or not 0 <= used <= total or not total:
-            raise ValueError(used, total)
+        complete, total = said["hours_complete"], said["hours_total"]
+        if type(complete) is not int or type(total) is not int or not 0 <= complete <= total or not total:
+            raise ValueError(complete, total)
     except (OSError, ValueError, KeyError, TypeError):
-        return ("From how many hours these cuts come is not recorded, so more cuts may be needed. "
+        return ("At how many hours every event was judged is not recorded, so more cuts may be needed. "
                 "Run the campus study again.")
-    if used == total:
+    if complete == total:
         return ""
-    why = not_checked_words(said.get("not_used"))
-    why = f"{why[0].upper()}{why[1:]}."
-    if not used:
-        return f"No hour could be judged, so whether cuts are needed is not known. {why}"
-    return f"The cuts come from {used} of {total} hours; the others may need more. {why}"
+    what = ("At no hour was every event judged, so whether the cuts are enough is not known." if not complete else
+            f"Every event was judged at {complete} of {total} hours, so more cuts may be needed.")
+    return f"{what} {not_checked_words(said.get('not_checked'))}"
 
 
 def get_cuts(project) -> dict:

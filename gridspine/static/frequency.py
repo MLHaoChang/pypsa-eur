@@ -1598,7 +1598,7 @@ LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "impor
 #: (``energy_mwh``, ``join_s``, ``until_s``). ``ok`` is empty where there is
 #: no e(t−1) to judge.
 BRIDGE_COLUMNS = ("period", "hour", "scenario", "unit", "kind", "e_mwh", "ok", "it_mw", "autonomy_s", "needed_s",
-                  "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s", "rating_mw")
+                  "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s", "rating_mw", "note")
 #: What would help at an open-tie hour that fails: ``units`` of the genset
 #: ``unit`` running, ``p_mw`` in all (``units`` empty where its unit size is
 #: not stated: the whole genset), or empty with the reason in ``note``
@@ -1610,7 +1610,7 @@ KEEP_NO_MINIMUM = "; no minimum load is stated, so it was tried at 0 MW"
 KEEP_NONE = "no single genset kept running is enough, whatever the number of its units"
 KEEP_NO_IDLE = "every unit of every genset already runs in this hour"
 KEEP_NO_GENSET = "there is no genset to keep running"
-PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw")
+PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw", "note")
 UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_drop_s", "energy_mwh", "e_mwh",
                "t_online_s", "autonomy_ok", "it_mw", "rating_mw")
 
@@ -1692,19 +1692,25 @@ def hour_verdicts(study, plan, scenarios, tie_open):
     for r in study.planned.to_dict("records"):
         hour = int(r["period"]), int(r["hour"])
         ran.setdefault("planned", set()).add(hour)
-        if not passed(r["feasible"]):
+        if failed(r["feasible"]):
             fails["planned"].add(hour)
-    for r in study.losses.to_dict("records"):
-        hour = int(r["period"]), int(r["hour"])
-        if not passed(r["i4_viable"]):
-            if hour in tie_open:                                # the site is that island
-                fails["events"].add(hour)
-            else:
-                open_[hour] = f"{NOT_VIABLE_CLOSED}: {r['i4_reason']}"
+        elif not passed(r["feasible"]):
+            open_.setdefault(hour, "planned islanding has no result")
+    no_flow = no_flow_hours(study.losses)
+    fails["events"] |= no_flow.keys() & set(tie_open)            # the site is that island
+    open_.update({hour: why for hour, why in no_flow.items() if hour not in tie_open})
     for scenario in scenarios:
         for hour in set(plan) - ran.get(scenario, set()):
             open_.setdefault(hour, f"the scenario {scenario} has no result")
     return fails, open_
+
+
+def no_flow_hours(losses) -> dict:
+    """``{hour: why}``: the hours of ``losses`` (a study's, or its table read
+    back) whose island load flow does not hold, in the words of a check that
+    is not judged there."""
+    return {(int(r["period"]), int(r["hour"])): f"{NOT_VIABLE_CLOSED}: {r['i4_reason']}"
+            for r in losses.to_dict("records") if not passed(r["i4_viable"])}
 
 
 def _number(x) -> float:
@@ -1717,20 +1723,18 @@ def _not_applicable(key, event, columns, **extra):
     return {**dict.fromkeys(columns), **key, "event": event, **extra, "ok": None, "binding": TIE_OPEN_NA}
 
 
-def _without_flow(row, reason):
+def _without_flow(row, reason, verdict="ok"):
     """``row`` of an event run on the lossless import, because the island load
     flow does not hold with the tie closed (``reason``): the losses and the
-    dispatch it starts from are not known, so a pass is not judged (``ok``
-    None, ``binding`` says why). A failure keeps its limit and its figures,
-    and ``note`` says what they rest on. The stored-energy check has no
-    column for either text."""
+    dispatch it starts from are not known, so a pass (``row[verdict]``) is not
+    judged: None, and ``binding``, else ``note``, says why. A failure keeps
+    its limit and its figures, and ``note`` says what they rest on."""
     why = f"{NOT_VIABLE_CLOSED}: {reason}"
-    if passed(row["ok"]):
-        row["ok"] = None
-        if "binding" in row:
-            row["binding"] = f"{NOT_CHECKED}: {why}"
-    elif failed(row["ok"]) and "note" in row:
-        row["note"] = "; ".join(filter(None, [row["note"], f"on the import without losses, as {why}"]))
+    if passed(row[verdict]):
+        row[verdict] = None
+        row["binding" if "binding" in row else "note"] = f"{NOT_CHECKED}: {why}"
+    elif failed(row[verdict]):
+        row["note"] = "; ".join(filter(None, [row.get("note"), f"on the import without losses, as {why}"]))
     return row
 
 
@@ -2269,8 +2273,8 @@ def _study_hour(c, hour_key):
     emt = emt_opening if tie_open else emt_inputs(campus, rows)
     dp_e1 = dp_ac if i4.viable else lossless
 
-    def on_flow(row):
-        return row if i4.viable or tie_open else _without_flow(row, i4.reason)
+    def on_flow(row, *verdict):
+        return row if i4.viable or tie_open else _without_flow(row, i4.reason, *verdict)
 
     for scenario in req["scenarios"]:
         sk = {**key, "scenario": scenario}
@@ -2332,8 +2336,8 @@ def _study_hour(c, hour_key):
                                "ready_s": res.ready_s, "dropped": ", ".join(res.dropped)})
         elif scenario == "planned":
             res = e6_planned([u for u in opening if u.model != "ups"], dp_e1, **kw)
-            planned.append({**sk, "import_mw": dp_e1, "feasible": res.feasible, "ramp_s": res.ramp_s,
-                            "shortfall_mw": res.shortfall_mw})
+            planned.append(on_flow({**sk, "import_mw": dp_e1, "feasible": res.feasible, "ramp_s": res.ramp_s,
+                                    "shortfall_mw": res.shortfall_mw}, "feasible"))
             if res.trace is not None:
                 ev.append(on_flow(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
                                              emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt)))

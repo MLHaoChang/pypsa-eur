@@ -180,6 +180,7 @@ function RecommendationView({ rec, islandRowsOff }: { rec: GfmRecommendation; is
         margin {num(100 * rec.margin)} %)
       </p>
       )}
+      {rec.hours_why && <p className="text-[12px] mt-1 text-warn" data-testid="gfm-hours-why">{rec.hours_why}</p>}
       {rec.left_out && <p className="text-[12px] mt-1 text-warn" data-testid="gfm-left-out">{rec.left_out}</p>}
       {rec.status === 'not_achievable' && islandRowsOff && (
         <p className="text-[12px] mt-1 text-warn" data-testid="gfm-island-rows-off">{ISLAND_ROWS_OFF_NOTE}</p>

@@ -295,7 +295,7 @@ FREQ_UPS_CSV = "campus_freq_ups.csv"
 FREQ_WHOLE_GENSET_CSV = "campus_freq_whole_genset.csv"
 FREQ_SUMMARY_JSON = "campus_freq_summary.json"
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
-#: From how many hours the cuts come, and why the others gave none.
+#: At how many hours every event was judged for the cuts, and why not at the others.
 FREQ_CUTS_SUMMARY_JSON = "campus_freq_cuts_summary.json"
 GFM_SETTINGS_JSON = "campus_gfm_settings.json"
 #: How many processes the island checks ran on, by stage (``_record_workers``).
@@ -735,9 +735,9 @@ def cuts_campus(run_dir, workers=1, should_stop=None, progress=None) -> pd.DataF
     The events run over ``workers`` processes and ``should_stop`` is asked
     between them, as in ``island_frequency_campus``, and ``progress`` told. Writes
     ``campus_freq_cuts.csv`` (``frequency.CUT_COLUMNS``) and returns it, and
-    beside it ``campus_freq_cuts_summary.json``: ``hours_used`` of
-    ``hours_total``, and why the frequency check judged the others not
-    (``not_used``, as ``_not_checked``). No cut from no hour is no pass."""
+    beside it ``campus_freq_cuts_summary.json``: at ``hours_complete`` of
+    ``hours_total`` every event was judged, and why not at the others
+    (``not_checked``, as ``_by_reason``): there a cut may be missing."""
     from gridspine.static import frequency as F
     from gridspine.static import parallel
 
@@ -758,9 +758,10 @@ def cuts_campus(run_dir, workers=1, should_stop=None, progress=None) -> pd.DataF
     _record_workers(run_dir, "cuts", parallel.used(workers, len(F.cut_events(events))))
     _write_text_atomic(run_dir / FREQ_CUTS_CSV, cuts.to_csv(index=False))
     summary = json.loads((run_dir / FREQ_SUMMARY_JSON).read_text())
-    left = {(int(p), int(h)) for p, h, _ in summary["not_judged_hours"]}
+    # an hour that fails counts as judged, also where its load flow does not hold and most events did not run
+    why = _why_not_checked(run_dir, summary, _tie_open_hours(pcc))
     _write_text_atomic(run_dir / FREQ_CUTS_SUMMARY_JSON, json.dumps({
-        "hours_total": len(pcc), "hours_used": len(pcc) - len(left), "not_used": _not_checked(left, (), summary)}, indent=2))
+        "hours_total": len(pcc), "hours_complete": len(pcc) - len(why), "not_checked": _by_reason(why, why)}, indent=2))
     return cuts
 
 
@@ -849,17 +850,24 @@ NO_ISLAND_FORMS = "the running units cannot form the island, which no setting ch
 NO_START_EVENTS = "the campus run has no load step, unit trip or PV loss there"
 
 
-def _not_checked(hours, not_viable, summary) -> list:
-    """Why the search did not check ``hours``, as ``[{why, hours, first}]``,
-    the most hours first: the frequency check's own words
-    (``not_judged_hours``) where it did not judge the hour."""
-    said = {(int(p), int(h)): why for p, h, why in summary.get("not_judged_hours") or ()}
-    said.update(dict.fromkeys(not_viable, NO_ISLAND_FORMS))
+def _why_not_checked(run_dir, summary, tie_open) -> dict:
+    """``{hour: why}`` in the frequency check's own words: the hours it did
+    not judge (``not_judged_hours``), and those with the tie closed whose
+    island load flow does not hold, also where another event fails."""
+    from gridspine.static import frequency as F
+
+    flow = F.no_flow_hours(pd.read_csv(run_dir / FREQ_LOSSES_CSV))
+    return {**{h: why for h, why in flow.items() if h not in tie_open},
+            **{(int(p), int(h)): why for p, h, why in summary.get("not_judged_hours") or ()}}
+
+
+def _by_reason(hours, why) -> list:
+    """``hours`` by their reason in ``why``, as ``[{why, hours, first}]``, the most hours first."""
     at = {}
     for hour in sorted(hours):
-        at.setdefault(said.get(hour, NO_START_EVENTS), []).append(hour)
-    return [{"why": why, "hours": len(them), "first": list(them[0])}
-            for why, them in sorted(at.items(), key=lambda kv: (-len(kv[1]), kv[1]))]
+        at.setdefault(why.get(hour, NO_START_EVENTS), []).append(hour)
+    return [{"why": reason, "hours": len(them), "first": list(them[0])}
+            for reason, them in sorted(at.items(), key=lambda kv: (-len(kv[1]), kv[1]))]
 
 
 def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 400, margin=None,
@@ -970,7 +978,8 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     unseen = plan - ran if "seamless" in req["scenarios"] else set()
     # an hour counts when it has an event here and none of them lacks an island
     seen = (with_event & plan) - unseen - set(not_viable)
-    not_checked = _not_checked(plan - seen, not_viable, summary)
+    not_checked = _by_reason(plan - seen, {**_why_not_checked(run_dir, summary, tie_open),
+                                           **dict.fromkeys(not_viable, NO_ISLAND_FORMS)})
     out = {"label": rec.label, "ledger": T.ledger(rec.bounds), "status": rec.status, "achievable": rec.achievable, "changed": rec.changed,
            "settings": rec.settings,
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
