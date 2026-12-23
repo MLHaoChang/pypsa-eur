@@ -155,6 +155,26 @@ def test_the_hours_by_reason_most_hours_first():
     assert D._by_reason((), why) == []
 
 
+def test_the_checks_own_reason_stands_beside_the_flows(tmp_path):
+    losses = pd.DataFrame(
+        {
+            "period": 2030,
+            "hour": [0, 1, 2],
+            "i4_viable": [True, False, False],
+            "i4_reason": REASON,
+        }
+    )
+    losses.to_csv(tmp_path / D.FREQ_LOSSES_CSV, index=False)
+    flow = {(2030, 1): f"{F.NOT_VIABLE_CLOSED}: {REASON}"}
+    tie_open = {(2030, 2)}
+    assert D._why_not_checked(tmp_path, {}, tie_open) == flow
+    other = {"not_judged_hours": [[2030, 0, "GEN1 has no result"]]}
+    assert D._why_not_checked(tmp_path, other, tie_open) == {
+        **flow,
+        (2030, 0): "GEN1 has no result",
+    }
+
+
 def test_a_failing_hour_without_a_flow_is_named_too(tmp_path):
     """It counts as judged, as it fails; its load step, unit trip and PV loss never ran."""
     beyond = rows_(load=60.0, pv=0.0, gen=0.0, bess=0.0)
