@@ -694,3 +694,49 @@ def test_a_second_open_set_is_named_and_the_rest_are_counted():
     a = answer(made(MISS, *[UNSURE] * 2, *[HIT] * 3, outcome=C.UNDECIDED, chosen=3))
     (line,) = [x for x in texts(a["beside"]) if x.startswith("Not settled")]
     assert " more" not in line
+
+
+def test_an_incomplete_load_flow_says_which_share_it_judged():
+    judged = [M.row(u, M.index(*r, covered=1)) for u, r in zip(M.SETS, (MISS, MISS, *[HIT] * 4))]  # fmt: skip
+    rest = (C.Unjudged("no solution of the load flow", 0.5),)
+    fresh = M.index(1.0, 0.4, 2.0, covered=0.9996, unjudged=rest, draws=M.FRESH)
+    up = R(M.upgrade(judged, C.PROVEN, 2), confirmed=M.row(M.G, fresh))
+    lines = texts(answer(M.valid(up=up, verdict=C.Verdict(C.NOT_VALIDATED, ("x",))))["missing"])  # fmt: skip
+    # Never "100 %" for what is not all.
+    assert "Expected shortfall of the critical load: 99.9 % of the outage states were judged." in lines  # fmt: skip
+
+
+def test_the_period_stands_at_a_figure_of_a_staged_site_only():
+    limit = (M.LOLE3, R(M.LOLE3, subject=C.ALL_LOAD))
+    periods = (C.Period("2030", 5.0), C.Period("2035", 5.0))
+    sized, unsure = (SWITCHGEAR,), (2.0, 1.0, 6.0)
+
+    def of(targets, periods):
+        site = R(M.SITE, periods=periods)
+        goal = C.Goal(C.CAPEX, targets)
+        figures = [M.index(*unsure, subject=t.subject, period=p.name, sized=sized) for t in targets for p in periods]  # fmt: skip
+        sets = tuple(M.row(u, *figures, goal=goal, site=site) for u in M.SETS)
+        up = M.upgrade(sets, C.UNDECIDED, 0, goal)
+        checks = tuple(C.Check("v", "Voltage", C.PASS, "why", "study", M.CALC, period=p.name) for p in periods)  # fmt: skip
+        passed = M.compliance(sets[0].design, checks=checks)
+        return answer(M.result(up=up, goal=goal, site=site, compliance=passed))
+
+    one = M.SITE.periods
+    assert of(limit[:1], one)["added"]["rows"][0]["goal"] is None
+    assert of(limit[:1], periods)["added"]["rows"][0]["goal"].endswith(" in 2030")
+    assert [x["goal"] for x in of(limit, one)["added"]["rows"]] == [
+        "Expected shortfall of the critical load",
+        "Expected shortfall",
+    ]
+    assert of(limit, one)["switchgear"]["rows"][1]["text"].startswith("Expected shortfall: of the 6.0")  # fmt: skip
+
+
+def test_an_automatic_control_is_among_the_assumed_inputs():
+    control = C.Control("battery", "the cable", 0.5, 0.02, LIBRARY)
+    t = W._Told(M.result())
+    t.answer = R(t.answer, controls=())
+    object.__setattr__(t.answer, "controls", (control,))
+    rows = {x["name"]: x["value"] for x in W._assumed(t)["rows"]}
+    assert rows["Control of battery: response time"] == "0.5 s"
+    assert rows["Control of battery: chance that it fails"] == "2 %"
+    assert rows["Generator: size"] == "10 MW"
