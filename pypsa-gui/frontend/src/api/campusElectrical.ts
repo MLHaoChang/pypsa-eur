@@ -610,6 +610,10 @@ export interface HarmonicEmissionRow {
   component?: string | null
   unit?: string | null
   label?: string | null
+  /** The sources without inputs at a connection point, as the run's table holds them: "[]" for none. */
+  no_input_units?: string | string[] | null
+  /** Where a source's spectrum comes from: "declared linear" for one that emits nothing. */
+  spectrum_source?: string | null
   u_h_pct?: Record<string, number> | string | null
   thd_pct?: number | null
   thd_limit_pct?: number | null

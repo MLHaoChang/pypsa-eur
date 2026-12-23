@@ -121,9 +121,8 @@ TABLES = (
 
 STRICTER = ("band from S_sc,min, while IEEE 519 uses the maximum short-circuit current, so the screen is "
             "stricter than the standard")
-READING = ("this screen's strict reading applies the generation row to the whole connection point, while the note "
-           "limits the generation equipment's own current; its wording is from published reproductions, to be "
-           "confirmed in the standard")
+READING = ("IEEE 519 (note c of its limit tables) limits only the generation equipment's own current. This screen is "
+           "stricter: it holds the whole connection point to that row. The standard's wording is still to be confirmed")
 #: What an order, a row or a purchase says that rests on ``READING`` alone.
 READING_ONLY = "only through the strict reading for sites with generation"
 I_L_NOTE = "I_L: rated campus load, not IEEE 519's average of monthly maximum demands"
