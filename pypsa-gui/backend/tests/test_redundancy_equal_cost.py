@@ -80,6 +80,17 @@ def test_equal_is_measured_against_the_cheapest_not_the_neighbour():
     )
 
 
+def test_an_option_without_a_cost_or_a_verdict_is_named_not_compared():
+    base = {**_option("base", None), "status": "warning", "meets_target": None}
+    nan = _option("n1_conversion", float("nan"))
+    unknown = _option("parallel_storage@1", COST, meets=None)
+    sel = _select(nan, base, unknown, _option("n1_generation", COST, added=5.0))
+    assert sel["selected_id"] == "n1_generation"
+    assert sel["note"] == (
+        "Not compared: Spare conversion, Base design, Parallel storage (1)."
+    )
+
+
 def test_a_negative_cost_ties_by_its_size():
     sel = _select(_option("n1_generation", -COST), _option("base", -COST + 1.0))
     assert sel["selected_id"] == "base"
@@ -107,17 +118,44 @@ def test_the_note_says_what_the_selection_hides():
 def test_the_tolerance_is_the_accuracy_the_solves_ran_with():
     n = _short_site()
 
-    def tolerance(**kw):
-        cfg = SimpleNamespace(solver_name="highs", mip_gap=0.01, **kw)
-        return R._cost_tolerance(cfg, n)
+    def tolerance(*, whole=False, solver="highs", **options):
+        cfg = SimpleNamespace(solver_name=solver, mip_gap=0.01, solver_options=options)
+        return R._cost_tolerance(cfg, n, whole_units=whole)
 
     # No whole units: the MIP gap plays no part.
     assert tolerance() == 1e-6
-    loose = {"dual_feasibility_tolerance": 1e-4}
-    assert tolerance(solver_options=loose) == pytest.approx(1e-3)
+    assert tolerance(mip_rel_gap=0.05, mip_feasibility_tolerance=1e-3) == 1e-6
+    assert tolerance(solver="gurobi", IntFeasTol=1e-3, MIPGap=0.1) == 1e-6
+    # The LP tolerances of any solver count, as text too.
+    assert tolerance(dual_feasibility_tolerance="1e-4") == pytest.approx(1e-3)
+    assert tolerance(ipm_optimality_tolerance=1e-4) == pytest.approx(1e-3)
+    assert tolerance(solver="gurobi", OptimalityTol=1e-4) == pytest.approx(1e-3)
+    # Whole units without a commitment: the solver's own gap, unless the user set one.
+    assert tolerance(whole=True) == 1e-4
+    assert tolerance(whole=True, mip_rel_gap=0.05) == 0.05
     n.generators["committable"] = True
-    assert tolerance() == 0.01
-    assert tolerance(solver_options={"mip_rel_gap": 0.002}) == 0.002
+    assert tolerance(whole=True) == 0.01
+    assert tolerance(whole=True, mip_rel_gap=0.002) == 0.002
+    # A commitment relaxed to an LP has the LP's accuracy.
+    assert tolerance(whole=False) == 1e-6
+
+
+@pytest.mark.live_solve
+def test_units_built_in_whole_modules_have_the_accuracy_of_whole_numbers():
+    n = _short_site()
+    n.add(
+        "Generator",
+        "modular",
+        bus="b",
+        carrier="gas",
+        p_nom_extendable=True,
+        p_nom_mod=5.0,
+        p_nom_max=100.0,
+        capital_cost=1e4,
+        marginal_cost=20.0,
+    )
+    table, _ = _compare(n, "base", "n1_generation")
+    assert table["cost_tolerance"] == 1e-4
 
 
 @pytest.mark.live_solve

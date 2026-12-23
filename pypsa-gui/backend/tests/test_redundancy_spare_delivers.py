@@ -271,3 +271,74 @@ def test_the_option_and_its_section_say_the_supply_is_not_paid_for():
     table["selection"] = {"selected_id": "n1_generation"}
     assert R.redundancy_section_status(table) == ("ok", None)
     assert said() == []
+
+
+# ── cases the review found ────────────────────────────────────────────────
+
+
+def _hydrogen_site(plant=90.0, **link):
+    n = _short_site(plant)
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Generator", "h2", bus="h2", carrier="H2", p_nom=200.0, marginal_cost=60.0)
+    return _with_link(n, bus0="h2", bus1="b", **link)
+
+
+def _raised(n):
+    _, record = R.apply_redundancy_scenario(n, "n1_conversion")
+    return record["applied"][-1]["name"]
+
+
+def test_a_fixed_unit_keeps_its_installed_size_not_an_older_result():
+    n = _hydrogen_site(p_nom=10.0)
+    n.links.at["fc", "p_nom_opt"] = 4.0
+    _, record = R.apply_redundancy_scenario(n, "n1_conversion")
+    assert record["applied"][0]["base_mw"] == 10.0
+    assert n.links.at["fc", "p_nom_min"] == 10.0
+    assert n.links.at["fc", "p_nom_max"] == 60.0
+
+
+def test_a_unit_that_is_switched_off_reads_as_removed():
+    n = _hydrogen_site()
+    assert _raised(n.copy()) == "fc"
+    n.links.at["fc", "active"] = False
+    assert _raised(n) == "eh_spare_conversion"
+
+
+def test_of_two_units_the_one_with_a_cost_is_compared():
+    n = _hydrogen_site(capital_cost=0.0)
+    assert _reason(n.copy()) == UNPRICED.format("fc")
+    n.add(
+        "Link",
+        "second",
+        bus0="h2",
+        bus1="b",
+        carrier="H2",
+        p_nom=4.0,
+        efficiency=0.5,
+        capital_cost=1e5,
+    )
+    n.links["eh_role"] = "eh_conversion"
+    assert _raised(n) == "second"
+
+
+@pytest.mark.parametrize("series", [False, True])
+def test_a_unit_that_runs_both_ways_can_deliver_from_its_far_end(series):
+    n = _short_site()
+    n.add("Bus", "h2", carrier="H2")
+    _with_link(n, bus0="b", bus1="h2")
+    assert "delivers power" in _reason(n.copy())
+    if series:
+        n.links_t.p_min_pu["fc"] = [0.0] * 23 + [-1.0]
+    else:
+        n.links.at["fc", "p_min_pu"] = -1.0
+    assert _raised(n) == "fc"
+
+
+@pytest.mark.live_solve
+def test_what_the_base_design_builds_anyway_is_not_added():
+    n = _hydrogen_site(p_nom=0.0, p_nom_extendable=True, p_nom_max=30.0)
+    table, by_id = _compare(n, "n1_conversion", "base")
+    assert by_id["n1_conversion"]["added_mw"] == pytest.approx(0.0, abs=1e-6)
+    assert "built_mw" not in by_id["n1_conversion"]
+    assert table["selection"]["selected_id"] == "base"
+    assert table["selection"]["note"].startswith("No option adds any equipment")

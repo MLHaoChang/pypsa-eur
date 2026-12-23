@@ -72,3 +72,18 @@ def test_the_largest_load_counts_by_its_highest_hour():
     n.loads["bus"] = "ore"
     n.buses.loc["ore", "carrier"] = "H2"
     assert R._site_load_bus(n) is None
+
+
+def test_a_load_that_is_switched_off_does_not_place_the_spares():
+    n = pypsa.Network()
+    for bus, mw in (("b", 130.0), ("c", 900.0)):
+        n.add("Bus", bus, carrier="AC")
+        n.add("Load", f"l_{bus}", bus=bus, p_set=mw)
+    assert R._site_load_bus(n) == "c"
+    n.loads.at["l_c", "active"] = False
+    assert R._site_load_bus(n) == "b"
+    n.loads.at["l_b", "active"] = False
+    _, record = R.apply_redundancy_scenario(n, "n1_generation")
+    assert record["not_applicable_reason"] == (
+        "the site has no electrical load for a spare to back up"
+    )

@@ -44,6 +44,8 @@ MAX_TRAINS_BY_CLASS: dict[str, int] = {
 }
 
 _PLACEHOLDER_HEADROOM_MW = 50.0
+#: The mark of an invented supply that the cost does not pay for (``_cost_note``).
+UNPAID_SUPPLY = "firm_nameplate_zero_capex"
 REDUNDANCY_PACK_VERSION = "2026-10-26"
 REDUNDANCY_COST_BASIS = f"defaults_pack:{REDUNDANCY_PACK_VERSION}"
 _PLACEHOLDER_STORAGE_MW = 40.0
@@ -121,8 +123,12 @@ def expand_redundancy_domain(
 #: Costs of two LP solves closer than this share are equal: ten times HiGHS's
 #: default tolerance (1e-7), as ``dc_curtailment.CARRY_IN_FLOOR_MWH`` (assumed).
 COST_TOLERANCE = 1e-6
-#: Below this an option adds nothing: the solve's noise on a size.
+#: Below this many MW an option adds nothing: the solve's noise on a size
+#: (assumed: 1 kW).
 _ADDED_MW_FLOOR = 1e-3
+#: The gap a solver stops at when none is passed: the documented default of
+#: HiGHS (`mip_rel_gap`), Gurobi (`MIPGap`) and COPT (`RelGap`).
+_SOLVER_MIP_GAP = 1e-4
 _OPTION_WORDS = {
     "base": "Base design",
     "n1_generation": "Spare generation",
@@ -140,24 +146,39 @@ def option_words(scenario_id: str) -> str:
     return f"{words} ({count})" if count else words
 
 
-def _cost_tolerance(cfg, network) -> float:
-    """The relative accuracy of the compared costs: the MIP gap where the
-    solve has whole units, else the LP's."""
-    from services.solver.assumptions import _MIP_KEYS_BY_SOLVER
+def _cost_tolerance(cfg, network, *, whole_units: bool) -> float:
+    """The relative accuracy of the compared costs: ten times the largest LP
+    tolerance, or the MIP gap where a solve had whole units."""
+    from services.solver.assumptions import _resolve_mip_kwargs
     from services.solver.process_uc import committable_counts
 
     options = dict(getattr(cfg, "solver_options", None) or {})
+    # The solve's own rule: a gap the user set, else `mip_gap`.
+    solver, gap = str(getattr(cfg, "solver_name", "highs")), getattr(cfg, "mip_gap", 0.01)
+    gap_key = next(iter(_resolve_mip_kwargs(solver, gap, 0.0, None)), None)
+    gaps = _resolve_mip_kwargs(solver, gap, 0.0, options)
     found = [COST_TOLERANCE]
-    for key in ("primal_feasibility_tolerance", "dual_feasibility_tolerance"):
-        found.append(10.0 * _finite(options.get(key)))
-    if any(committable_counts(network)):
-        gap_key = _MIP_KEYS_BY_SOLVER.get(
-            str(getattr(cfg, "solver_name", "highs")).lower(), ("",))[0]
-        found.append(_finite(options.get(gap_key, getattr(cfg, "mip_gap", 0.01))))
+    # Every solver names its LP tolerances "...tol..."; those on whole numbers
+    # and the MIP gap say nothing about the cost of an LP.
+    found += [10.0 * _finite_or_zero(v) for k, v in options.items()
+              if "tol" in k.lower() and k != gap_key
+              and not k.lower().startswith(("mip", "int"))]
+    if whole_units:
+        # `plan_uc` passes `mip_gap` on only with a committable unit.
+        given = gap_key in options or any(committable_counts(network))
+        found.append(_finite_or_zero(gaps.get(gap_key)) if given and gap_key
+                     else _SOLVER_MIP_GAP)
     return max(found)
 
 
-def _finite(value) -> float:
+def _has_whole_units(network) -> bool:
+    """Whether the finished solve had whole-number variables. Commitments that
+    the solve relaxed to an LP have none."""
+    kind = getattr(getattr(network, "model", None), "type", "")
+    return str(kind).startswith(("MI", "I"))
+
+
+def _finite_or_zero(value) -> float:
     try:
         out = float(value)
     except (TypeError, ValueError):
@@ -165,19 +186,35 @@ def _finite(value) -> float:
     return out if math.isfinite(out) else 0.0
 
 
-def _added_mw(network, applied: list[dict[str, Any]]) -> float:
-    """What the solve built of the option: the size of its spares, or the
-    growth of the unit it may enlarge."""
+def _built_mw(network, applied: list[dict[str, Any]]) -> dict[str, float]:
+    """The solved size of every unit the option may build, by name."""
     frames = {"Generator": network.generators, "Link": network.links,
               "StorageUnit": network.storage_units}
-    total = 0.0
-    for a in applied:
-        df = frames.get(a["component"])
-        if df is None or not bool(df.at[a["name"], "p_nom_extendable"]):
+    return {a["name"]: _finite_or_zero(frames[a["component"]].at[a["name"], "p_nom_opt"])
+            for a in applied if a["component"] in frames
+            and bool(frames[a["component"]].at[a["name"], "p_nom_extendable"])}
+
+
+def _set_added_mw(options: list[dict[str, Any]], base_links: dict[str, float]) -> None:
+    """``added_mw`` of each solved option: what it builds beyond the base
+    design, or beyond the installed size when the base has no result."""
+    for o in options:
+        built = o.pop("built_mw", None)
+        if built is None:
             continue
-        total += max(_finite(df.at[a["name"], "p_nom_opt"])
-                     - _finite(a.get("base_mw")), 0.0)
-    return total
+        standing = {a["name"]: a.get("base_mw", 0.0) for a in o["applied"]}
+        o["added_mw"] = sum(
+            max(mw - max(base_links.get(name, 0.0), _finite_or_zero(standing[name])), 0.0)
+            for name, mw in built.items())
+
+
+def _is_compared(option: dict[str, Any]) -> bool:
+    """Whether the option has a cost and a verdict on the target."""
+    cost = option.get("cost_at_target_eur")
+    return (option.get("status") in ("ok", "optimal")
+            and not option.get("not_applicable")
+            and option.get("meets_target") is not None
+            and cost is not None and math.isfinite(float(cost)))
 
 
 def _selection_note(options, selected, equal) -> str | None:
@@ -185,9 +222,8 @@ def _selection_note(options, selected, equal) -> str | None:
     not compared."""
     said = []
     others = [o for o in options if o.get("scenario_id") != "base"]
-    solved = [o for o in others if o.get("status") in ("ok", "optimal")
-              and not o.get("not_applicable")]
-    built = [_finite(o.get("added_mw")) for o in solved if "added_mw" in o]
+    solved = [o for o in others if _is_compared(o)]
+    built = [_finite_or_zero(o.get("added_mw")) for o in solved if "added_mw" in o]
     if (selected.get("scenario_id") == "base" and solved and len(built) == len(solved)
             and max(built) < _ADDED_MW_FLOOR):
         said.append("No option adds any equipment: the site meets the target "
@@ -198,7 +234,7 @@ def _selection_note(options, selected, equal) -> str | None:
         said.append("No extra equipment is recommended."
                     if selected.get("scenario_id") == "base"
                     else "The one that adds the least is selected.")
-    left_out = [option_words(o["scenario_id"]) for o in others if o not in solved]
+    left_out = [option_words(o["scenario_id"]) for o in options if not _is_compared(o)]
     if left_out:
         said.append(f"Not compared: {', '.join(left_out)}.")
     return " ".join(said) or None
@@ -220,10 +256,7 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
     options = list(table.get("options") or [])
     feasible = [
         o for o in options
-        if o.get("status") in ("ok", "optimal")
-        and not o.get("not_applicable")
-        and o.get("meets_target") is True
-        and o.get("cost_at_target_eur") is not None
+        if _is_compared(o) and o.get("meets_target") is True
     ]
     if not feasible:
         raise RedundancyScenarioError(
@@ -339,7 +372,7 @@ def _conversion_links(n) -> list[str]:
     link's carrier would also match the import-carrier fallback. Import-role
     or PoC-touching links are never selected (assessor B3). Bare AC /
     electricity without a conversion role is not conversion identity: such a
-    link is not listed.
+    link is not listed. Nor is a link that is switched off.
 
     Carrier-only import matches (``select_import_links`` AC/DC fallback)
     must not veto a positive conversion role — that would ban every AC
@@ -352,7 +385,8 @@ def _conversion_links(n) -> list[str]:
     poc_touch = _poc_touching_link_ids(n)
     roles = {str(i): str(links.at[i, "eh_role"]) if "eh_role" in links.columns
              else "" for i in links.index}
-    free = [i for i, role in roles.items() if role not in _IMPORT_ROLES]
+    free = [i for i, role in roles.items() if role not in _IMPORT_ROLES
+            and bool(links.at[i, "active"])]
 
     # 1) Positive role match (overrides import-carrier false positives).
     #    B3: refuse import-ROLE tags and PoC-touching endpoints only.
@@ -365,18 +399,12 @@ def _conversion_links(n) -> list[str]:
     return out
 
 
-def _select_conversion_link(n) -> str | None:
-    """The best match of ``_conversion_links``, or None: then the option
-    invents a spare path."""
-    return next(iter(_conversion_links(n)), None)
-
-
 def _site_load_bus(n) -> str | None:
-    """The bus of the site's largest electrical load by its highest hour,
-    where a spare stands; None when the site has none."""
+    """The bus of the site's largest electrical load in service by its highest
+    hour, where a spare stands; None when the site has none."""
     from services.adequacy.site_peak import electric_loads
 
-    names = electric_loads(n)
+    names = [x for x in electric_loads(n) if bool(n.loads.at[x, "active"])]
     if not names:
         return None
     peaks = n.get_switchable_as_dense("Load", "p_set")[names].max()
@@ -404,7 +432,7 @@ def _buses_that_reach(n, target: str) -> set[str]:
         a, b = str(row["bus0"]), str(row["bus1"])
         if electric_bus(n, a) and electric_bus(n, b):
             into.setdefault(b, set()).add(a)
-            if float(row["p_min_pu"]) < 0.0:
+            if _reversible(n, name):
                 into.setdefault(a, set()).add(b)
     seen, todo = {target}, [target]
     while todo:
@@ -414,13 +442,28 @@ def _buses_that_reach(n, target: str) -> set[str]:
     return seen
 
 
+def _reversible(n, link: str) -> bool:
+    """Whether the Link may run backwards in some hour."""
+    series = n.links_t.p_min_pu
+    low = series[link].min() if link in series.columns else n.links.at[link, "p_min_pu"]
+    return float(low) < 0.0
+
+
 def _delivers_to(n, link: str, buses: set[str]) -> bool:
     """Whether an output of ``link`` brings power to one of ``buses``."""
     row = n.links.loc[link]
     outputs = [(row["bus1"], row["efficiency"])] + [
         (row[c], row.get(f"efficiency{c[3:]}", 0.0)) for c in n.links.columns
         if c.startswith("bus") and c[3:].isdigit() and int(c[3:]) >= 2]
+    if _reversible(n, link):
+        outputs.append((row["bus0"], 1.0))
     return any(str(bus) in buses and float(eff) > 0.0 for bus, eff in outputs)
+
+
+def _has_investment_cost(n, link: str) -> bool:
+    row = n.links.loc[link]
+    return any(_finite_or_zero(row.get(c)) > 0.0
+               for c in ("capital_cost", "overnight_cost"))
 
 
 def _na_mutation(scenario_id: str, reason: str) -> dict[str, Any]:
@@ -500,7 +543,10 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
     elif kind == "n1_conversion":
         conversions = _conversion_links(n)
         reach = _buses_that_reach(n, bus)
-        link_name = next((x for x in conversions if _delivers_to(n, x, reach)), None)
+        delivering = [x for x in conversions if _delivers_to(n, x, reach)]
+        # One that can be compared goes first.
+        link_name = next((x for x in delivering if _has_investment_cost(n, x)),
+                         next(iter(delivering), None))
         if conversions and link_name is None:
             return lambda: None, _na_mutation(
                 scenario_id,
@@ -508,14 +554,16 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                 f"({', '.join(conversions)}), so a larger one cannot back it up")
         if link_name is not None:
             row = n.links.loc[link_name]
-            base_mw = _finite_base_mw(row)
+            fixed = not bool(row["p_nom_extendable"])
+            # A fixed unit has its installed size, whatever an older solve built.
+            base_mw = (_finite_or_zero(row["p_nom"]) if fixed
+                       else _finite_base_mw(row))
             target_max = base_mw + _PLACEHOLDER_HEADROOM_MW
             old_max_f: float | None
             try:
                 old_max_f = float(row["p_nom_max"]) if "p_nom_max" in n.links.columns else None
             except (TypeError, ValueError):
                 old_max_f = None
-            fixed = not bool(row["p_nom_extendable"])
             if old_max_f is not None and math.isfinite(old_max_f):
                 # The limit of a unit that cannot grow says nothing.
                 if old_max_f >= target_max and not fixed:
@@ -531,8 +579,7 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
             else:
                 # Missing / inf: force finite enlargement from nameplate.
                 new_max = target_max
-            if not any(float(row.get(c, 0.0) or 0.0) > 0.0
-                       for c in ("capital_cost", "overnight_cost")):
+            if not _has_investment_cost(n, link_name):
                 # The solve refuses a unit it could enlarge for nothing.
                 return lambda: None, _na_mutation(
                     scenario_id,
@@ -599,7 +646,7 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                     "capital_cost": 0.0,
                     "marginal_cost": 180.0,
                     "carrier": "gas",
-                    "note": "firm_nameplate_zero_capex",
+                    "note": UNPAID_SUPPLY,
                 },
                 {
                     "component": "Link",
@@ -673,7 +720,7 @@ def _cost_note(applied: list[dict[str, Any]]) -> str | None:
     """What an option's cost leaves out: the supply behind an invented spare
     conversion."""
     for a in applied:
-        if a.get("note") == "firm_nameplate_zero_capex":
+        if a.get("note") == UNPAID_SUPPLY:
             return (f"the cost leaves out the {a['p_nom']:g} MW supply behind it. "
                     "Only that supply's running cost is counted.")
     return None
@@ -738,6 +785,8 @@ def compare_redundancy_scenarios(
     budget_exhausted = False
     effective_voll_used: float | None = None
     voll_was_defaulted = False
+    base_links: dict[str, float] = {}
+    whole_units = False
     for sid in scenarios:
         if stop_event.is_set():
             aborted = True
@@ -816,12 +865,17 @@ def compare_redundancy_scenarios(
                 "excludes_shed_cost": True,
                 "cost_basis": mutation["cost_basis"],
                 "applied": mutation["applied"],
-                "added_mw": _added_mw(nn, mutation["applied"]),
+                "built_mw": _built_mw(nn, mutation["applied"]),
                 "cost_note": _cost_note(mutation["applied"]),
                 "not_applicable": False,
                 "effective_voll": effective_voll,
                 "voll_defaulted": voll_defaulted,
             })
+            whole_units = whole_units or _has_whole_units(nn)
+            if sid == "base" and status in ("ok", "optimal"):
+                grow = nn.links[nn.links["p_nom_extendable"].astype(bool)]
+                base_links = {str(k): _finite_or_zero(v)
+                              for k, v in grow["p_nom_opt"].items()}
         finally:
             try:
                 undo()
@@ -829,6 +883,7 @@ def compare_redundancy_scenarios(
                 logger.exception("redundancy scenario undo failed for %s", sid)
             _detach_solver_model(nn)
 
+    _set_added_mw(options, base_links)
     solved = [
         o for o in options
         if o.get("status") in ("ok", "optimal") and not o.get("not_applicable")
@@ -836,7 +891,7 @@ def compare_redundancy_scenarios(
     out = {
         "certify_method": "ens",
         "ens_cap_permyriad": float(ens_cap),
-        "cost_tolerance": _cost_tolerance(cfg, network),
+        "cost_tolerance": _cost_tolerance(cfg, network, whole_units=whole_units),
         "pack_hash": pack_hash,
         "assumptions_hash": assumptions_hash,
         "options": options,

@@ -136,7 +136,7 @@ def test_select_conversion_excludes_grid_import_and_does_not_guess_ac():
           efficiency=1.0, carrier="AC")
     n.links["eh_role"] = ""
     n.links.at["import_poc", "eh_role"] = "grid_import"
-    assert R._select_conversion_link(n) is None
+    assert R._conversion_links(n) == []
     # Applying invents a spare conversion path — does NOT touch import_poc.
     undo, mut = R.apply_redundancy_scenario(n, "n1_conversion")
     assert float(n.links.at["import_poc", "p_nom_max"]) == 50.0
@@ -155,7 +155,7 @@ def test_select_conversion_prefers_role_over_insertion_order():
     n.links.at["order_first", "eh_role"] = ""
     n.links.at["conv", "eh_role"] = "eh_conversion"
     # Insertion order may put order_first last; force selection by role.
-    assert R._select_conversion_link(n) == "conv"
+    assert R._conversion_links(n)[0] == "conv"
 
 
 def test_unknown_scenario_raises():
@@ -301,7 +301,7 @@ def test_n1_conversion_live_changes_optimum_vs_base():
     n.links["eh_role"] = ""
     n.links.at["conv", "eh_role"] = "eh_conversion"
     # Sanity: selector must pick conversion, not invent a spare.
-    assert R._select_conversion_link(n) == "conv"
+    assert R._conversion_links(n)[0] == "conv"
 
     PyPSAService.set_network(n)
     table = R.compare_redundancy_scenarios(
@@ -386,7 +386,7 @@ def test_conversion_role_on_poc_bus_is_banned():
     n.links["eh_role"] = ""
     n.links.at["elyzer", "eh_role"] = "eh_conversion"
     assert "elyzer" in R._import_link_ids(n)
-    assert R._select_conversion_link(n) is None
+    assert R._conversion_links(n) == []
 
 
 @pytest.mark.live_solve
