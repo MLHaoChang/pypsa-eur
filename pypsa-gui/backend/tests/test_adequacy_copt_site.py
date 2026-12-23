@@ -521,7 +521,9 @@ def test_a_grid_without_outage_data_gives_no_more_than_it_has_left(town, hours, 
     """The second pass's case. By hand: 24 MW of load, an engine of 8 MW out 2 % of the time, 44 MW behind the link.
     18 MW are left beside 26 MW: 6 MW short while the engine is out. 1 MW is left beside 43 MW: 15 MW short always,
     23 while it is out."""
-    n = _site([(8.0, 0.02)], link=(28.0, 1.0, None), supply=[(44.0, None)], grid_load=town)
+    n = _site(
+        [(8.0, 0.02)], link=(28.0, 1.0, None), supply=[(44.0, None)], grid_load=town
+    )
     n.loads_t.p_set["site"] = 24.0
     n.snapshot_weightings.loc[:, :] = 8760.0 / len(LOAD)
     out = _copt(n)
@@ -548,7 +550,9 @@ def test_a_grid_without_a_unit_to_count_gives_the_links_size(supply):
         n.generators.loc["grid_0", "carrier"] = "load_shedding"
     out = _copt(n)
     assert out["scope"]["import_model"] == "sampled_unit"
-    assert out["metrics"]["lole_hours"] == pytest.approx(_counted(DIESELS, link, BIG)[0])
+    assert out["metrics"]["lole_hours"] == pytest.approx(
+        _counted(DIESELS, link, BIG)[0]
+    )
 
 
 def test_left_out_feeders_are_named_with_their_hours():
