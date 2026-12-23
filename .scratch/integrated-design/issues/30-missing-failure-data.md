@@ -35,6 +35,8 @@ Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)
      - Whenever the two ends disagree, on every site, run the flips to find the deciding machine. Name it only if its flip alone changes the answer, else "several together".
 6. On-site fuel store with its transfer pumps: the library's 0.05 a year and 24 h are judgement; on the microgrid they take 0.46 of the 3 h/yr.
 
+7. **Bad ends for the other assumed lines** (GK A2, 23 December: "certify only if proven"). They have one value each today: breaker that alone feeds a load 0.30 h/yr, cooling 0.20, protection that trips without a fault 0.10, breaker that fails to open. For each a published bad end with page, chosen before any result; until then "reached" names them as assumed. Also look up in IEEE 493 whether the breaker row counts breakers that open without a fault, and write it at the row in `bop.py`: such an opening is never added once more per load breaker.
+
 ## What each template lacks (22 December 2026)
 
 Read by building all nine on `claude/sourced-outage-data` @b91c5a4e; the grid connection's value is on `claude/grid-connection-outage-data` @ba7aa942 (OUTAGE-DATA-4). "Lacks" means no value at all; a library value marked assumed counts. "Read" means a published value is in `published-values.md` on that branch, but not in the template yet.

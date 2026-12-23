@@ -33,6 +33,8 @@ Blocked by: 05, 06; 07 for the final figure
     - Data centre as shipped (asset-investment 09): the loop read "met" at 1.25 h/yr beside 44.4 h/yr in the study. Search, baseline and certificate give one figure for one design, feeders and transformer included.
     - Outage hours: the plan's figure and the study's agree (E7-02: 0.0 against 138.55 h/yr).
 
+11. **A single transformer is judged like any other number (E6-15).** The investment step asks two or more units to carry the load when one fails, but not a single one, so with 63 MVA on offer both data centres would get one unit and no warning. In the search the outage of the only unit is simulated and a spare competes on cost. Before that, in today's investment step: one unit stays allowed and the result says "no spare: if this transformer fails, its load is out until it is repaired". 63 and 80 MVA enter the library only when the search does this.
+
 ## Tests, each with a mutant that fails it
 
 - Brute force on every template with a goal, for four goal values.

@@ -3,7 +3,7 @@
 
 # 16 P11: goals of a product or export
 
-Status: part 1 ready for its plan now (GK A2), code after its PRs below; part 2 waits for 03 and 05
+Status: part 1: plan has GK A2's GO (`p11-part1-plan.md` on `claude/product-reliability`), builder session_01G7qCuiZHbmcoUdyc56RkWJ, code after its PRs below; part 2 waits for 03 and 05
 Size: L, plan is `site-types.md`
 Review: GK A2
 Blocked by: part 1: #3111, #3136, #3211 on master, #3120 for the hybrid plant. Part 2: 03, 05
@@ -35,9 +35,9 @@ The certificate simulates only the electricity supply today: crusher, mills, flo
 7. Outages come from `mc.py`'s own chains and streams, one per unit, common causes included. Never rounded outwards.
 8. The load or product is served as early as possible; a loss is never placed while a store could still serve it. Fixed before any hours or events are shown.
 9. Plans again at every outage change and every 24 h; window and interval are chosen by a measured test (24, 48, 96, 168 h). The figure must not depend on the window. The result says that weather and demand inside it are taken as known.
-10. Each product has the time over which a shortfall may be made up with its source. LATE-DELIVERY-1 (owner): a missed delivery counts as delivered if real spare production makes it up in time; input, default 30 days from the missed delivery.
+10. Each product has the time over which a shortfall may be made up with its source. LATE-DELIVERY-1 (owner): a missed delivery counts as delivered if real spare production makes it up in time; input, default 30 days from the missed delivery. The capacity of the delivery connection is an input per product; while it is empty, both shares are given and the goal is reached only if it is reached without make-up, else "not decided: enter the capacity of the delivery connection" (GK A2, 23 December).
 11. The goal is judged on the mean delivered share with its range; the worst years stand beside it.
-12. Which load goes first when not all can be served is an input with a source.
+12. Which load goes first when not all can be served is an input with a source. Not set: electricity first, products last, and the result names that order (GK A2, 23 December).
 10b. The contract may grow with the periods (hydrogen 10, 18, 25 MW). One goal and one product for all periods; `Product` gets an optional contract per period, added with its first reader (generic engine, PR 1b), not in #3098. Agreed with P0 (6): `Product.contract_by_period`, period name to amount in `contract_unit`; `contract` is that of the first period; `Result` checks both and that every period is named. A contract of 0 is refused with the reason: "not judged" would leave the whole goal "not decided". A product that starts later is a change of its own.
 13. "Not decided" while a unit has no failure data. With a low and a high value (issue 30, point 5): "reached" or "not reached" only if all-bad and all-good agree, with the line "rests on assumed failure data for ..."; else "not decided", naming the deciding machine or "several together".
 14. Every figure per year and per period, weights as in `mc.py`.

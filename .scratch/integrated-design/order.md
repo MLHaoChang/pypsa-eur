@@ -1,0 +1,44 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Order of the packages
+
+23 December 2026, 11:50Z, master 4b07bcfc, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
+
+**The one thing most work waits for is P0's PR 2** (the run itself, issue 01). It needs #3059 and #3126 on master.
+
+## 1. On the way to master
+
+| PRs | What | Waits for |
+|---|---|---|
+| #3098, #3119 | P0: records, store | batch 8 (#3242), after batches #3171 and #3235 |
+| #3111, then #3136, then #3211 | simulation: step lengths, rare outages, assumed ranges | each for the one before |
+| #3120, then #3126 | one connection drawn as two; battery help needs a control (issue 31) | #3126 also for #3111 |
+| #3155, then #3200, then #3217 | repeated weeks; sources, switchgear line; assumed machines | #3111, #3119 |
+| #3059 | the feedback loop as a job | its own merge |
+| #3228, then #3245 | pages: words, answer | #3119, #3200 |
+| #3101, #3127, #3144 | sourced failure data; 110/33 kV; site facts | #3144: #3121 |
+
+## 2. Packages
+
+| Order | Package | State | Waits for |
+|---|---|---|---|
+| 1 | **01, P0's PR 2:** the run on the data centre | next | #3059, #3126, section 1's records |
+| 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan can start now, P0 (6) | code: 01's PR 2 |
+| beside | 16 part 1, lost product | plan has its GO, code drafted | #3111, #3136, #3211; hybrid plant also #3120 |
+| beside | 34, rare outages as groups | ready | #3136, the grid connection's PR |
+| beside | 04, number of outages | can be planned now, no builder | code: #3111, #3136 |
+| beside | 30 point 7, bad ends of the other assumed lines | new, data only, can start now | - |
+| beside | 03, goal: stored, then page | pages (5), PRs 5a and 5b | #3119 |
+| beside | 02, G3 and G4 | G1 is #3144 | G3: #3059 |
+| beside | 32, full year | reader is #3155 | GK A2 for the next slices |
+| 3 | 17 part 2, microgrid on P0's run | | 01's PR 2, 37 |
+| 4 | 05, one function for the reliability of a design | | 01, 02 (G4), 04 |
+| 4 | 06, units on offer | small price PR after #3127 | 01, 02 (G4), 30 |
+| 5 | 08, the search | | 05, 06, E6-15 |
+| 5 | 07, load flow in the outage states | | 05, network issue 02 |
+| 5 | 09, grid checks on the chosen design | | 01, the joint choice of electrical assets |
+| 6 | 10 chain everywhere, 11 long run, 14 report | | 10: 01, G3. 11: 01, #3059. 14: 08, 09 |
+| 7 | 15 staged, 16 part 2, then 18 to 21 | | 05, 06; 03; 10 |
+
+**What moved back for the board:** 17 part 2 and with it the first full run on the microgrid. Its result would read "not decided" without the board.

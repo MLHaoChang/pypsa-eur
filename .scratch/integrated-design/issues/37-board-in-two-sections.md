@@ -6,7 +6,7 @@
 Status: ready-for-agent; the owner wants it next (BOARD-SPLIT-1, 23 December); plan first
 Size: M
 Review: GK A2, GK GridSpine, finance gatekeeper
-Blocked by: 01 (P0's PR 2), 06
+Blocked by: plan: -. Code: 01 (P0's PR 2). Offered from P0's own list first; 06 takes it over later
 
 **Goal:** The search can choose and price a board in two sections with a coupler, at any site and for any board.
 

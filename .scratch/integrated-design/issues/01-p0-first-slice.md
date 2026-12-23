@@ -28,6 +28,7 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
 9. **Switchgear faults stand on the upper end as a line of their own** (GK A2, 22 December; replaces "named as not counted"), until issue 07 has the real breakers; never both. Upper end only, never the mean.
    - **Boards:** every connection (breaker) of every board in series, existing units included, x 0.103 h/yr: bus fault one in 890 years, 87 h around the clock (0.098), plus a short circuit in a breaker, one in 1,000 years x 5.2 h with a spare (0.005). Sources: issue 07.
    - **Breakers that alone feed a load:** each 0.30 h/yr (library): one per load, and both breakers of a single feeder.
+   - **Bad end (GK A2, 23 December):** the upper end takes 0.139 per connection, one bus fault in 650 years, the source's own bad end; 0.103 (890 years) stands beside it. The sums in the table below are at 0.103.
    - Counted from the network, not by name; follows the set. For a goal on critical load alone, only the boards and breakers in its path. Energy: each part x the load it takes out. Frequency: the failure rates added.
    - The line is shown as a sum, marked assumed, with "holds for repair around the clock; in normal working hours (430 h) no set would reach the goal" and, beside the result, how much of it is this line: "of 2.8 h/yr, 2.5 are assumed switchgear faults".
    - If the user entered a common cause "shared switchgear" that holds these units, the line is left out and the result says so.
@@ -52,7 +53,15 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
     - breaker that fails to open: sum of the branches' failure rates x 0.01 x 4 h (data centre about 0.015, microgrid 0.006 in the page's prototype; calculate it, do not copy it);
     - cooling, two of three units needed: 0.2 h/yr, only where the site has cooling behind which load stops.
 
-    None of them is in condition 9: that one holds faults of the bus, a short circuit in a breaker and the breaker that alone feeds a load. Result: data centre with 2 generators 3.2, with 3 generators 3.03; microgrid with 1 diesel and a second feeder 3.06. All "not decided". The page names the switchgear line and the remedy, a board in two sections with a coupler, not more units.
+    None of them is in condition 9: that one holds faults of the bus, a short circuit in a breaker and the breaker that alone feeds a load. Result: data centre with 2 generators 3.2, with 3 generators 3.03; microgrid with 1 diesel and a second feeder 3.06, with 2 diesels and a second feeder 2.75. **At the bad end, which decides** (0.139 per connection):
+
+    | Set | Upper end |
+    |---|---|
+    | Data centre, second transformer, 1 / 2 / 3 / 4 generators | 6.0 / 3.74 / 3.64 / 3.77 |
+    | Microgrid, one feeder, 1 / 2 diesels | 5.8 / 5.6 |
+    | Microgrid, second feeder, 1 / 2 diesels | 3.56 / 3.29 |
+
+    All "not decided". The page names the switchgear line and the remedy, a board in two sections with a coupler, not more units.
 
 ## Tests, each with a mutant that fails it
 
