@@ -724,6 +724,11 @@ def test_the_stretches_come_from_the_dates():
     assert starts(days, w, steps, one) == ()
     stages = pd.MultiIndex.from_arrays([[2030] * 48 + [2040] * 24, days])
     assert starts(stages, w, None, ((2030, 0, 48), (2040, 48, 72))) == ()
+    # Three days in one stage, two of them apart, after a stage of two days.
+    last = days[:48].append(days)
+    stages = pd.MultiIndex.from_arrays([[2030] * 48 + [2040] * 72, last])
+    blocks = ((2030, 0, 48), (2040, 48, 120))
+    assert starts(stages, np.full(120, 8760 / 72), None, blocks) == (96,)
 
 
 def test_a_network_with_two_sampled_weeks_says_that_each_is_repeated():
