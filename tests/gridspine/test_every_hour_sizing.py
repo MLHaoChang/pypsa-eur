@@ -256,6 +256,10 @@ def test_the_tables_leave_rows_out_and_say_how_many(tmp_path, monkeypatch):
         == len(set(range(12, 20)) - site)
         > 0
     )
+    study = pd.read_csv(run / cs.STUDY_HOURS_CSV)
+    kept = pd.read_csv(run / cs.LF_TRAFO_CSV)[["period", "hour"]].drop_duplicates()
+    assert (said["ranked"], said["studied_further"]) == (study["ranked"].sum(), len(study))  # fmt: skip
+    assert said["rows_kept_of_hours"] == len(kept)
     assert said["hours_per_period"] == {"2030": 20} and said["rows"][cs.LF_BUS_CSV] == {"written": len(bus), "left_out": 2 * (20 - len(site))}  # fmt: skip
     # the connection point's voltage is there at every hour, for the voltage-stability screen
     assert bus.loc[bus["bus"] == "PCC", "hour"].tolist() == list(range(20))
@@ -404,6 +408,7 @@ def test_a_study_without_any_solution_names_five_hours(n, more):
         require_solved(pcc)
     assert "hour 4" in str(said.value) and "hour 5" not in str(said.value)
     assert ("and 1 more" in str(said.value)) is more
+    assert ("more" in str(said.value)) is more
 
 
 def test_the_power_factor_row_leaves_hours_out_by_its_own_rule():
