@@ -1543,6 +1543,9 @@ NOTE_CALLERS = {
     ("services/study_chain/bundle_chain.py", "maintenance_note"),
     ("services/study_chain/bundle_chain.py", "mw_note_field"),
     ("services/results_workbook/views_adequacy.py", "maintenance_note"),
+    # E4-13: whether a kept loop's "met" left the windows out
+    # (test_reliability_engine_revision.py, test_not_counted.py).
+    ("services/adequacy/engine_revision.py", "maintenance_note"),
 }
 
 
