@@ -29,7 +29,7 @@ def _constant_load_growth(n, cfg) -> bool:
 
 
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
-    "constant-load-growth": (1, _constant_load_growth),
+    "constant_load_growth": (1, _constant_load_growth),
 }
 
 

@@ -499,7 +499,7 @@ def test_a_solve_from_before_reads_out_of_date_only_with_a_scaled_constant_load(
     from services.solver import solve_rules
 
     def marked(n, cfg):
-        return "constant-load-growth" in solve_rules.outdated(n, cfg)
+        return "constant_load_growth" in solve_rules.outdated(n, cfg)
 
     cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.25})
     n = two_period_network(static_load=True)
