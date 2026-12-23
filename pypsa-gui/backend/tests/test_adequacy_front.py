@@ -1949,3 +1949,28 @@ def test_the_front_names_supply_without_failure_data_that_only_one_design_builds
 def test_the_front_says_nothing_of_missing_data_where_none_is_missing():
     res = _run(_hand(), lever="ens_cap", levels=[100.0])
     assert "never failing" not in res.get("range_note", "")
+
+
+def test_the_front_names_no_machine_of_the_grid_side(monkeypatch):
+    """Only the hub's own supply decides the hub's hours: the grid's plants are not the user's to fill in."""
+    import types
+
+    from services.adequacy import archetypes, eh_stages, mc
+
+    frozen = types.SimpleNamespace(
+        mc_inputs=_mc_inputs(), zonal_inputs=None, mc_error=None
+    )
+    monkeypatch.setattr(eh_stages, "freeze_fixed_plan", lambda *a, **k: frozen)
+    monkeypatch.setattr(mc, "mc_adequacy", lambda *a, **k: _mc_result(0.5))
+    monkeypatch.setattr(
+        archetypes, "hub_boundary_copy", lambda *a: (None, {"hub_buses": {"b"}})
+    )
+    n = _hand()
+    n.add("Bus", "grid", carrier="AC")
+    for name, bus in (("Solar 1", "b"), ("Far plant", "grid")):
+        n.add("Generator", name, bus=bus, carrier="my source", p_nom=1.0)
+    pack = types.SimpleNamespace(import_overlay=None)
+    rec, err = fr._mc_point(n, _cfg(), None, pack, 40, 3)
+    assert err is None and rec["no_failure_data"] == ["Solar 1"]
+    rec, _err = fr._mc_point(n, _cfg(), None, None, 40, 3)
+    assert rec["no_failure_data"] == ["Solar 1", "Far plant"]
