@@ -6,6 +6,7 @@
 # ruff: noqa: F811 -- imported shared fixtures.
 from __future__ import annotations
 
+import copy
 import dataclasses
 from datetime import date
 
@@ -32,6 +33,19 @@ def _fresh_cache():
     B.clear_cache()
 
 
+def _us_fin(*assets, **over):
+    return _fin(
+        annualise=True,
+        currency="USD",
+        construction_start=date(2026, 7, 1),
+        acquisition_date=date(2026, 7, 1),
+        depreciation_class_by_asset=dict.fromkeys(assets, "macrs_5"),
+        state_rate=0.0,
+        incentives=[Incentive(kind="ptc", rate=30.0, feoc_flag=False)],
+        **over,
+    )
+
+
 def _result(upkeep, start=0.0, final=4.0, battery=True):
     """PV forced to `final` MW with an `upkeep` per MW and year; `battery`: an existing one stays on the site."""
     if battery:
@@ -52,15 +66,7 @@ def _result(upkeep, start=0.0, final=4.0, battery=True):
     pv["pv", "carrier"] = "solar"
     pv["pv", "fom_cost"] = upkeep
     n, cfg = _solve(n, com)
-    fin = _fin(
-        annualise=True,
-        currency="USD",
-        construction_start=date(2026, 7, 1),
-        acquisition_date=date(2026, 7, 1),
-        depreciation_class_by_asset={"pv": "macrs_5", "bess": "macrs_5"},
-        state_rate=0.0,
-        incentives=[Incentive(kind="ptc", rate=30.0, feoc_flag=False)],
-    )
+    fin = _us_fin("pv", "bess")
     case = _baseline_case(n, cfg, fin)[0] if battery else _case(n, cfg, fin)
     return run_case(case, US)
 
@@ -201,6 +207,64 @@ def test_the_case_says_when_the_lcoe_leaves_out_a_running_cost():
         _hand({"set_1": (30.0, 10.0)}, bought=["set_1"]).metrics["lcoe_nominal_per_mwh"]
         > _hand({"set_1": (30.0, 10.0)}).metrics["lcoe_nominal_per_mwh"]
     )
+
+
+SHARED = "lcoe_leaves_out_shared_running_cost"
+
+
+@pytest.mark.parametrize(
+    "sets, bought, said",
+    [
+        ({"set_1": (30.0, 10.0)}, [], True),
+        ({"set_1": (30.0, 10.0), "set_2": (10.0, 30.0)}, [], False),  # swap hours
+        ({"set_1": (30.0, 10.0), "set_2": (20.0, 30.0)}, [], True),
+        ({"set_1": (30.0, 10.0)}, ["set_1"], False),  # it counts
+        ({"set_1": (10.0, 30.0)}, [], False),
+    ],
+)
+def test_the_case_says_when_what_it_did_not_buy_costs_more_to_run(sets, bought, said):
+    assert (SHARED in _hand(sets, bought=bought).flags) is said
+    assert SHARED not in _hand(sets, bought=bought, stream="fom").flags
+    # An asset that grows at a price of 0 has a note of its own.
+    grows = [f"baseline_free_capacity:{s}" for s in sets]
+    assert SHARED not in _hand(sets, bought=bought, flags=grows).flags
+
+
+@pytest.mark.live_solve
+def test_a_bought_gas_set_that_shares_its_fuel_with_an_old_one_says_what_is_left_out(
+    reset_backend,
+):
+    n, com = _site()
+    n.add("Carrier", "gas")
+    n.add("Bus", "gas_bus", carrier="gas")
+    site = n.generators.at["pv", "bus"]
+    n.add("Generator", "gas", bus="gas_bus", carrier="gas", p_nom=100, marginal_cost=10)
+    for name, mw, price in (("old_set", 0.5, 0.0), ("new_set", 2.0, 8e5)):
+        n.add("Link", name, bus0="gas_bus", bus1=site, p_nom=mw, efficiency=0.4)
+        n.links.loc[name, ["overnight_cost", "lifetime"]] = [price, 25.0]
+        n.links.loc[name, "discount_rate"] = 0.07
+    n.generators.loc["gas", ["overnight_cost", "discount_rate", "build_year"]] = [
+        0.0,
+        0.07,
+        2030,
+    ]
+    n.links.loc[["old_set", "new_set"], "build_year"] = 2030
+    com = copy.deepcopy(com)
+    com["value_flows"]["asset_owners"] += [
+        {"asset_id": a, "component": c, "owner": "site"}
+        for a, c in (("gas", "Generator"), ("old_set", "Link"), ("new_set", "Link"))
+    ]
+    n, cfg = _solve(n, com)
+    fin = _us_fin(
+        *("pv", "bess", "gas", "old_set", "new_set"),
+        degradation_by_asset={"pv": 0.005, "gas": 0.0},
+    )
+    r = run_case(_baseline_case(n, cfg, fin)[0], US)
+    fuel = "asset:opex:Generator:gas"
+    # 0.5 MW of gas before and 2.5 MW now, 8,760 hours, 10 per MWh. The grid supply falls by more: it is the bill.
+    assert r.op_counterfactual.lines[fuel][1] == pytest.approx(-43_800.0, rel=1e-6)
+    assert r.op.lines[fuel][1] == pytest.approx(-219_000.0, rel=1e-6)
+    assert SHARED in r.flags
 
 
 def test_an_entered_overnight_cost_takes_the_note_away():

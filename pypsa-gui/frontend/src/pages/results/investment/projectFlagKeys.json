@@ -48,6 +48,7 @@
     "generation_not_established",
     "island_critical_load_mw",
     "lcoe_leaves_out_running_cost",
+    "lcoe_leaves_out_shared_running_cost",
     "lcoe_on_incremental_value",
     "lcos_charge_from_surplus_at_export_price",
     "lcos_charge_from_surplus_unpriced",
