@@ -510,3 +510,33 @@ def test_the_gap_scales_only_what_the_solve_scaled():
     )
     assert demand(None, winter) == (pytest.approx(ONE_MONTH), [])
     assert demand(1.0, _item()) == (pytest.approx(ONE_MONTH), [])
+
+
+def test_twelve_labels_with_a_month_twice_leave_one_out():
+    """December is missing and January comes twice: no year of twelve peaks."""
+    days = [
+        pd.date_range(f"2030-{m:02d}-08", periods=24, freq="h") for m in range(1, 12)
+    ]
+    days.append(pd.date_range("2031-01-08", periods=24, freq="h"))
+    spec = _spec(_flat(days[0].append(days[1:])), _item())
+    of = {k["month"]: k["months_factor"] for k in spec["keys"]}
+    assert len(of) == 12 and sum(of.values()) == pytest.approx(12.0)
+    assert of["2030-02"] / of["2030-01"] == pytest.approx(31 / 28)
+    assert L.demand_year_note(spec["info"]).endswith("as the modelled ones.")
+
+
+def test_an_old_seasonal_item_keeps_its_figure_where_every_month_is_modelled():
+    winter = _item("winter", periods=[{"name": "w", "rate": 12.0, "months": [1, 2]}])
+    n = _flat(pd.date_range("2030-01-01", periods=8760, freq="h"))
+    cfg = L._parse({**_commercial(_tariff(winter)), "timezone": "Europe/Berlin"})
+    assert L.demand_month_factors(n, cfg)
+    assert L.seasonal_items(n, {"items": ["winter"]}, cfg) == []
+
+
+def test_a_sliver_of_a_month_is_said_as_less_than_a_hundredth():
+    info = {
+        "items": ["a"],
+        "month_factors": {"_": {"2030-01": 11.997, "2030-02": 0.003}},
+    }
+    note = L.demand_year_note(info)
+    assert "January counts 12 times, February counts less than 0.01 times" in note
