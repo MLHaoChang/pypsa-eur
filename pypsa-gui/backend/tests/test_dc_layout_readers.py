@@ -248,15 +248,17 @@ def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
     # placeholder this pin held ("not sized yet: filter sizing is not part of this study").
     # LG-05 PR2 (GK A R3): the one further change is the assumption row naming the cable resistance
     # the voltage drop used (cable_r_basis); every other byte is master 8c8610df's.
+    # E3-09: the study judges every hour, so the loading row says "Every hour of the study", no longer
+    # "The study's selected hours". That sentence is the only change.
     assert hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest() == (
-        "daf433695dd74c30efc6de9c2f9d90a0ebb62fe296a66f6a24ce728f58f7f183"
+        "2f8a3fc8ef3cc3bc077c24cd02d73fb6b725b7141f52deec862b78da81588db1"
     )
     # openpyxl stamps the file's creation time, so the bytes differ run to run:
     # the pin is on every cell of both sheets (LG-05 PR2: plus the cable_r_basis assumption row).
     sheets = pd.read_excel(io.BytesIO(es.to_xlsx(out)), sheet_name=None)
     cells = "".join(k + v.to_csv(index=False) for k, v in sheets.items())
     assert hashlib.sha256(cells.encode()).hexdigest() == (
-        "4c40d43b9c945456697ff545ab6e9f06c360bc79a4ed393f3df524229a83601d"
+        "24473b22ad968574faec97d4c1187b798f36e749931eaae800b4ff7ed50fe04a"
     )
 
 

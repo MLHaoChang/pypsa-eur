@@ -929,11 +929,9 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         held = facts["reserve"]
         n.meta[RESERVE_META] = held
         if held["seconds"] is not None and held["seconds"] < held["needed_s"]:
-            from gridspine.static.frequency import reserve_fix
-
             emit(f"the grid-forming batteries hold energy for {held['seconds']:g} s; the frequency check needs "
                  f"{held['needed_s']:g} s, until {held['for']}, so it will not pass on this plan: "
-                 f"{reserve_fix('battery_reserve_s', held['needed_s'])}, or leave that field empty")
+                 f"{_frequency().reserve_fix('battery_reserve_s', held['needed_s'])}, or leave that field empty")
     emit(f"N+{k} ride-through over {vals['sustained_h']:g} h from every hour; "
          f"storage {rt or 'none'}; fuel {facts['fuel']['status']}; islanding "
          f"{'/'.join(sorted(scenarios))}: {len(facts['instant']['rows'])} instant rows"
@@ -1296,14 +1294,23 @@ def _loss_mw(n, sns_p, req) -> float:
     return LOSS_SHARE * max(float(loads.max()), 0.0) if len(loads) else 0.0
 
 
+def _frequency():
+    """gridspine's frequency check. A build without gridspine refuses by name
+    (tests/test_packaging_requirements.py)."""
+    try:
+        from gridspine.static import frequency
+    except ImportError as exc:
+        raise IslandRefusal("the battery reserve is sized by the frequency check's rule, but gridspine is not "
+                            "available in this build") from exc
+    return frequency
+
+
 def _reserve_time(units, gensets, vals) -> dict:
     """How long each grid-forming battery holds its rating (RESERVE-TIME-1):
     ``needed_s`` is the frequency check's own time (gridspine
     ``battery_must_last``), ``seconds`` the project's ``battery_reserve_s``
     or, without one, that time."""
-    from gridspine.static import frequency
-
-    needed, what = frequency.battery_must_last(
+    needed, what = _frequency().battery_must_last(
         {g: (units[g]["values"].get("start_s"), units[g]["values"].get("sync_s")) for g in gensets})
     if needed != needed:
         raise IslandRefusal(f"the battery reserve has no time to cover: {what}. Enter the start and synchronising "
@@ -1332,12 +1339,10 @@ def _battery_reserve_rows(n, m, sns, sns_p, coord, tag, gfm, seconds):
         floor, give, take = _e_min_pu(n, s), hours / eta_out, hours * float(su.at[s, "efficiency_store"])
         least, most = floor * size + give, size - take
         if least > most:
-            from gridspine.static.frequency import _enter
-
             # the floor grows with the size, so the hours it needs do too
             raise IslandRefusal(f"battery {s} stores {size:g} h of its rating, too little to hold it for "
                                 f"{seconds:g} s both ways above its floor; it needs "
-                                f"{_enter((give + take) / (1.0 - floor)):g} h")
+                                f"{_frequency()._enter((give + take) / (1.0 - floor)):g} h")
         for sign, per_mw, name in ((1.0, least, "energy"), (-1.0, most, "room")):
             lhs = _Lin(sns_p).var(soc.sel(snapshot=sns_p, name=s), sign)
             _add_nominal(lhs, n, "StorageUnit", s, -sign * per_mw)
