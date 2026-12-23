@@ -138,7 +138,7 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *, investme
     `changes_dispatch` PPA for a part of the output.
     `first_investment_money` 1 (E5-24): the first investment is moved from the case's money to the
     years it is paid in. Every case with a capex growth rate other than 0, or without one.
-    `investment_year` 1 (E5-12): an investment is paid at least a year before its first year of
+    `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of
     operation. `investment_moved` (`finance_case.investment_year_moved`)."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
     ppas = [c for c in contracts if contract_type(c) == "ppa"]

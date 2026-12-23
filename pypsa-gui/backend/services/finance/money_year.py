@@ -18,13 +18,24 @@ def in_money_of(
     return v * (1.0 + rate) ** (to_year - money_year)
 
 
+def typed_close_kept(fin, tl) -> bool:
+    """Whether the first investment keeps the money of the year typed as financial close although the
+    axis pays it a year earlier (engine check E5-12): the costs are stated in that year's money and no
+    `capex` growth rate moves them. That rate was never needed, so its absence refuses nothing."""
+    return (
+        fin.financial_close.year > tl.y0
+        and fin.financial_close.year == tl.base_year
+        and fin.escalation.get("capex") is None
+    )
+
+
 def first_instalments(fin, tl) -> tuple[tuple[int, float | None], ...]:
     """(year, money paid per unit of the case's first investment) per construction year: the phasing
     share moved from the case's money (`Timeline.base_year`, in which every overnight cost is stated)
     to the year it is paid, at the `capex` growth rate, as a later stage and a replacement are (engine
     check E5-24). None without that rate, unless the two years agree. The assets keep their cost in the
     case's money, so nothing is moved twice."""
-    rate = fin.escalation.get("capex")
+    rate = 0.0 if typed_close_kept(fin, tl) else fin.escalation.get("capex")
     return tuple(
         (y, in_money_of(share, tl.base_year, y, rate))
         for y, share in zip(tl.construction_years or [tl.y0], fin.capex_phasing)

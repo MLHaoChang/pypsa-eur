@@ -64,6 +64,17 @@ def test_one_day_does_not_move_a_figure(over):
         assert list(after.op.capex) == pytest.approx(list(before.op.capex))
 
 
+def test_the_price_moves_with_the_payment_and_stays_without_a_growth_rate():
+    """1000 in 2031 money, paid at the end of 2030."""
+    assert _closing(FIRST).op.capex[0] == pytest.approx(1000.0 / 1.02)
+    kept = _closing(FIRST, escalation={})
+    assert kept.op.capex[0] == 1000.0 and kept.op.reasons["capex"] == []
+    # A close typed in the year before needs the rate: the user stated that year (E5-24).
+    assert _closing(BEFORE, escalation={}).op.reasons["capex"] == [
+        "escalation_missing:capex"
+    ]
+
+
 def test_a_loan_is_drawn_a_year_before_its_first_payment():
     r = _closing(FIRST, debt=[DebtTranche(**LOAN)])
     assert (
@@ -75,11 +86,20 @@ def test_a_loan_is_drawn_a_year_before_its_first_payment():
 def test_the_case_says_where_the_investment_is_and_that_a_late_start_counts_a_full_year():
     def notes(r):
         return [
-            f for f in r.flags if f.startswith(("close_in_start_year", "cod_mid_year"))
+            f
+            for f in r.flags
+            if f.startswith(("close_in_start_year", "cod_mid_year", "investment_"))
         ]
 
     assert notes(_closing(BEFORE)) == []
-    assert notes(_closing(FIRST)) == ["close_in_start_year:2030"]
+    assert notes(_closing(FIRST)) == [
+        "close_in_start_year:2030",
+        "investment_in_money_of:2030",
+    ]
+    assert notes(_closing(FIRST, escalation={})) == [
+        "close_in_start_year:2030",
+        "investment_money_not_moved:2031",
+    ]
     assert notes(_closing(BEFORE, JUNE)) == ["cod_mid_year_counts_full:2031-06-30"]
 
 
@@ -105,13 +125,11 @@ def _staged(lead, close=BEFORE):
     return dataclasses.replace(case, asset_cod=dates)
 
 
-def test_a_later_stage_without_lead_time_is_paid_the_year_before_it_starts():
-    zero, one, two = (run_case(_staged(lead), layers=LAYER) for lead in (0, 1, 2))
-    assert [r.op.stage_items[0][2] for r in (zero, one, two)] == [2034, 2034, 2033]
-    assert _figures(zero) == pytest.approx(_figures(one))
-    assert _figures(two)["project_pre_tax_npv"] != pytest.approx(
-        _figures(one)["project_pre_tax_npv"]
-    )
+def test_a_later_stage_stays_where_its_lead_time_puts_it():
+    paid = [
+        run_case(_staged(lead), layers=LAYER).op.stage_items[0][2] for lead in (0, 1, 2)
+    ]
+    assert paid == [2035, 2034, 2033]
 
 
 def test_a_later_stage_may_not_be_paid_before_the_first_point():
@@ -151,7 +169,7 @@ def test_only_a_moved_case_reads_out_of_date():
             None,
             False,
         ),  # no later stage: the lead time is not read
-        (2030, 0, (2031, 2035), None, True),
+        (2030, 0, (2031, 2035), None, False),
         (2030, 1, (2031, 2035), None, False),
     ],
 )

@@ -14,9 +14,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from services.finance.case import (
-    FinanceCase, FinanceRefused, cod_year_of, stage_capex_year, staged_assets,
-)
+from services.finance.case import FinanceCase, FinanceRefused, cod_year_of, staged_assets
+from services.finance.money_year import typed_close_kept
 from services.finance.replacements import counts_as_replaced, schedule
 
 
@@ -126,9 +125,9 @@ def build_timeline(case: FinanceCase) -> Timeline:
             raise FinanceRefused(f"staged_cod_outside_axis:{asset}",
                                  f"{asset}: COD {year} is after the last operating year "
                                  f"{tl.cod_year + tl.analysis_years - 1}")
-        if stage_capex_year(fin, year) < tl.y0:
+        if year - fin.stage_capex_lead_years < tl.y0:
             raise FinanceRefused(f"staged_capex_before_close:{asset}",
-                                 f"{asset}: its capex year {stage_capex_year(fin, year)} "
+                                 f"{asset}: its capex year {year - fin.stage_capex_lead_years} "
                                  f"(COD {year} − {fin.stage_capex_lead_years} lead years) is before "
                                  f"financial close {tl.y0}")
         for r_year, r_asset, _amount in fin.replacement_capex:
@@ -154,11 +153,15 @@ def build_timeline(case: FinanceCase) -> Timeline:
 
 
 def axis_notes(case: FinanceCase, tl: Timeline) -> list[str]:
-    """What whole years do to the typed dates (E5-12): the point the investment is at when the
-    close falls in the start year, and a start after 1 January, which counts a full first year."""
+    """What whole years do to the typed dates (E5-12): the point the investment is at, and the money
+    it is paid in, when the close falls in the start year; and a start after 1 January, which counts a full first year."""
     out = []
     if case.inputs.financial_close.year == tl.cod_year:
         out.append(f"close_in_start_year:{tl.y0}")
+        if typed_close_kept(case.inputs, tl):
+            out.append(f"investment_money_not_moved:{tl.cod_year}")
+        else:
+            out.append(f"investment_in_money_of:{tl.y0}")
     if (case.cod.month, case.cod.day) != (1, 1):
         out.append(f"cod_mid_year_counts_full:{case.cod}")
     return out

@@ -679,13 +679,6 @@ def cod_year_of(case: FinanceCase, name: str, cod_year: int) -> int:
     return cod_year if d is None else d.year
 
 
-def stage_capex_year(fin, first_service_year: int) -> int:
-    """The year a later stage, or a purchase for it, is paid: `stage_capex_lead_years` before it
-    starts, and at least one, as the first investment is (E5-12): in its own start year its cost
-    and its first income would fall on one point."""
-    return first_service_year - max(1, fin.stage_capex_lead_years)
-
-
 def staged_assets(case: FinanceCase, cod_year: int) -> tuple[str, ...]:
     """The owner assets whose COD year is after `cod_year` (the case's), in
     `case.assets` order: the later stages (P5)."""

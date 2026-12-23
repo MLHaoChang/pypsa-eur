@@ -2004,9 +2004,8 @@ def _raw_value(v):
 
 
 def investment_year_moved(n, commercial, fin) -> bool:
-    """Whether a case stored before E5-12 had an investment on the point of its first income: the
-    close in the year operation starts, or later stages without lead time. The start years are the
-    typed ones, else the network's. False where no case can be built; the caller holds the lock."""
+    """Whether a case stored before E5-12 had its first investment on the point of its first income:
+    the close in the year operation starts. The start years are the typed ones, else the network's. False where no case can be built; the caller holds the lock."""
     vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
     entries = vf.get("asset_owners") if isinstance(vf, dict) else None
     if fin is None or not isinstance(entries, list):
@@ -2017,8 +2016,7 @@ def investment_year_moved(n, commercial, fin) -> bool:
         if isinstance(comp, str) and isinstance(name, str) and name not in fin.cod_by_asset:
             years.add(_build_year(n, comp, name))
     years.discard(None)
-    return bool(years) and (min(years) == fin.financial_close.year
-                            or fin.stage_capex_lead_years == 0 and len(years) > 1)
+    return bool(years) and min(years) == fin.financial_close.year
 
 
 def owner_assets_digest(n, commercial) -> str:

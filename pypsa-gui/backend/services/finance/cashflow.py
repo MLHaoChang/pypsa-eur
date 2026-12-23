@@ -20,7 +20,7 @@ from models.finance import ESCALATION_CLASSES
 from services.finance.money_year import first_instalments
 from services.finance.case import (
     CONTRACT_CLASS, UPFRONT_FROM_CAPITAL_COST, FinanceCase, Template, TemplateLine, cod_year_of,
-    stage_capex_year, staged_assets,
+    staged_assets,
 )
 from services.finance.replacements import (
     Replacement, TerminalTerm, on_axis, remaining_life_terms, schedule,
@@ -320,7 +320,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
             if a.name not in stages:
                 continue
             cod = cod_year_of(case, a.name, tl.cod_year)
-            year = stage_capex_year(fin, cod)
+            year = cod - fin.stage_capex_lead_years
             v = a.overnight_cost * (1.0 + fin.contingency_share) * \
                 (1.0 + r_capex) ** (year - tl.base_year)
             stage_capex[tl.index(year)] += v
