@@ -648,7 +648,16 @@ def _mc_point(
         logger.exception("front: MC failed")
         return None, f"MC failed: {exc}"
     try:
-        return _mc_record(res, cov_target), None
+        rec = _mc_record(res, cov_target)
+        from services.adequacy.rare_outages import left_out
+
+        zonal = frozen.zonal_inputs
+        hub, areas = (
+            (frozen.mc_inputs, ()) if zonal is None else (zonal.hub, tuple(zonal.areas))
+        )
+        if left_out(hub, rec["n_samples"], areas=areas):
+            rec["rare_outages_left_out"] = True
+        return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
         return None, f"MC result unreadable: {exc}"
@@ -1249,6 +1258,15 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         else "Sampled-outage reliability was not available for every point, so the "
         "whole front is ranked on the dispatch model's ENS instead."
     )
+    rare = [
+        f"#{p['index'] + 1}"
+        for p in ok
+        if (p.get("mc") or {}).get("rare_outages_left_out")
+    ]
+    if rare:
+        result["range_note"] = (
+            f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
+        )
     mark_dominance(points, basis)
     _flag_indistinct(points, basis)
     result["degenerate"] = degenerate_findings(

@@ -269,6 +269,7 @@ describe('SiteCard rows', () => {
     await screen.findByTestId('hub-site-grid')
     await waitFor(() => expect(text('hub-site-grid')).toContain('island'))
     expect(text('hub-site-grid')).not.toContain('20 MW')
+    expect(screen.getByTestId('gc-card-fault').textContent).toContain('not needed, off-grid')
     expect(text('hub-site-outage')).toContain('7 units')
     expect(text('hub-site-outage')).not.toMatch(/without/)
     expect(screen.queryByTestId('hub-site-fix-grid')).toBeNull()
