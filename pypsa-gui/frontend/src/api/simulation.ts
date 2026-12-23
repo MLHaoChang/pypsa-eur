@@ -853,8 +853,8 @@ export interface EhCriticalFeeder {
    *  its rate is not known and is taken as 1 (GK R2), so its pocket is
    *  bounded (`upper_bound`) unless chained; sampled: its outages are drawn in
    *  the certification's MC, the bus on its own units and storage while cut
-   *  off (DC COH 28). */
-  model: 'composed' | 'unsampled' | 'no_outage_data' | 'sampled'
+   *  off (DC COH 28); no_capacity: 0 MW, it feeds nothing (E4-06). */
+  model: 'composed' | 'unsampled' | 'no_outage_data' | 'sampled' | 'no_capacity'
   buses: string[]
   pocket_buses?: string[]
   feeders?: string[]
@@ -885,6 +885,8 @@ export interface EhFeederBound {
     /** Feeders whose outage rate is not known, taken as always out (GK R2). */
     no_data?: string[]; own_units?: boolean }[]
   chained: string[]
+  /** Why the feeders in `chained` have no bound, when it is not a chain (E4-06). */
+  unbounded?: string[]
   target_h_per_year?: number
 }
 
@@ -921,6 +923,9 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
+  /** A repair longer than the hours modelled at a time is cut off; `repair_low` when the shortfall can come out too low. */
+  repair_note?: string
+  repair_low?: boolean
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */

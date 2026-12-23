@@ -305,10 +305,13 @@ export const CERTIFICATION_NEXT = {
   // GK R2: a feeder without outage data is taken as always out; its data
   // comes first.
   feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
+  // E4-06: the bus has several feeders already; the note says what each needs.
+  feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more simulation draws would not settle this verdict.",
 } as const
 
 function feederNext(fb: unknown): string {
-  const pockets = (fb as { pockets?: { no_data?: string[] }[] } | null)?.pockets ?? []
+  const { pockets = [], unbounded = [] } = (fb ?? {}) as { pockets?: { no_data?: string[] }[]; unbounded?: string[] }
+  if (!pockets.length && unbounded.length) return CERTIFICATION_NEXT.feederUnbounded
   return pockets.some((p) => (p.no_data ?? []).length > 0)
     ? CERTIFICATION_NEXT.feederNoData : CERTIFICATION_NEXT.feederBound
 }
@@ -1873,6 +1876,11 @@ export function EhReferenceDesignPanel() {
                       {certification.critical_feeder_note && (
                         <span data-testid="eh-certification-feeders" className="text-muted">
                           {plainIds(certification.critical_feeder_note)}
+                        </span>
+                      )}
+                      {certification.repair_note && (
+                        <span data-testid="eh-certification-repair" className={certification.repair_low ? 'text-warn' : 'text-muted'}>
+                          {certification.repair_note}
                         </span>
                       )}
                       {importModelLabel(certification) && (
