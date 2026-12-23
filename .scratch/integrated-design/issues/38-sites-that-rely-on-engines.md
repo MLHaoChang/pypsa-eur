@@ -141,7 +141,7 @@ Final values of GK A2, 23 December (`grid-connection.md` and `110kv-lines.md`, `
   | 7 gas engines | 1.90 + 0.78 = **2.7** | 11.2, not decided |
   | 4 + 2, half way | 2.67 + 0.02 = **2.7** | 2.67 + 0.18 = **2.9** |
 
-  Neither has room for much more. Until the engine draws the gas supply (E4-42), one type on the gas line reads "not decided: the gas supply line isn't in this figure".
+  Checked by GK A2. Neither has room for much more. One engine of the second type and the grid carry 49.8 MW, exactly the site's highest need; with more load both would be needed in the peak hours. Until the engine draws the gas supply (E4-42), one type on the gas line reads "not decided: the gas supply line isn't in this figure".
 - **With a contract that lets the supplier cut the gas, the gas engines are no backup** (GK A2): a yes-or-no question to the user. Extreme cold and a gas shortage are not counted; the result names them.
 - Not in the table either: the engines' own feeder cables, the UPS battery.
 - 3 + 3 (GK A2: 1.1 to 1.2) would replace a standing engine here; on the microgrid it is the design offered first.
