@@ -582,6 +582,11 @@ describe('custom endpoint form', () => {
   it('saves the protocol that is shown', async () => {
     const user = await openForm()
     await user.selectOptions(screen.getByLabelText('Protocol'), 'anthropic')
+    const address = screen.getByTestId('assistant-model-add-base-url') as HTMLInputElement
+    expect(address.placeholder).toBe('Base URL (leave blank for the default endpoint)')
+    await user.click(screen.getByTestId('assistant-model-add-auth'))
+    expect(address.placeholder).toBe('Base URL (needed for a model without a key)')
+    await user.click(screen.getByTestId('assistant-model-add-auth'))
     await user.type(screen.getByTestId('assistant-model-add-label'), 'My server')
     await user.type(screen.getByTestId('assistant-model-add-base-url'), 'https://models.example.com')
     await user.type(screen.getByTestId('assistant-model-add-model'), 'm')

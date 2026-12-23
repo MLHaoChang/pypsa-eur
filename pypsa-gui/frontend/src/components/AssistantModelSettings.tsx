@@ -392,7 +392,9 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
       )}
       <input
         className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
-        placeholder="Base URL (leave blank for the wire's default endpoint)"
+        placeholder={wire === 'anthropic' && auth === 'none'
+          ? 'Base URL (needed for a model without a key)'
+          : 'Base URL (leave blank for the default endpoint)'}
         value={baseUrl}
         onChange={e => setBaseUrl(e.target.value)}
         data-testid="assistant-model-add-base-url"

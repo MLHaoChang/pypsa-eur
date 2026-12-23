@@ -216,7 +216,8 @@ def map_sdk_exception(exc: Exception) -> tuple[str, str]:
             return "rate_limited", redaction.redact_for_log(exc)
         if isinstance(status, int) and 300 <= status < 400:
             return "invalid_request", (
-                "The model endpoint answered with a redirect, which is not followed."
+                "The model endpoint answered with a redirect, which is not followed. "
+                "Check its Base URL."
             )
         if isinstance(status, int) and 400 <= status < 500:
             # Whole-range on purpose, which does sweep in 408 Request Timeout

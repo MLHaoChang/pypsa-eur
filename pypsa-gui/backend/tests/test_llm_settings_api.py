@@ -1070,20 +1070,26 @@ def test_only_a_super_admin_sets_a_profile_role(client):
 # ─────────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("overrides", [
-    {"wire": "anthropic", "auth": "none", "base_url": None},
-    {"wire": "anthropic", "base_url": "https://"},
-    {"wire": "openai", "base_url": "https:///v1"},
+_NEEDS_A_SERVER = "the Base URL needs a server name, such as https://models.example.com"
+
+
+@pytest.mark.parametrize("overrides, reason", [
+    ({"wire": "anthropic", "auth": "none", "base_url": None},
+     "enter a Base URL. A model without a key has no default endpoint"),
+    ({"wire": "anthropic", "base_url": "https://"}, _NEEDS_A_SERVER),
+    ({"wire": "openai", "base_url": "https:///v1"}, _NEEDS_A_SERVER),
+    ({"wire": "anthropic", "base_url": "https://models.example.com/?a=b"},
+     "remove the part of the Base URL from “?” or “#” on"),
 ])
 def test_an_unusable_endpoint_is_refused_on_save_with_the_reason(
-    super_admin_client, overrides
+    super_admin_client, overrides, reason
 ):
     resp = super_admin_client.put(
         "/api/chat/settings/llm/profiles/my-server",
         json=_custom_profile_body(**overrides),
     )
     assert resp.status_code == 422
-    assert "base_url" in resp.json()["detail"]
+    assert resp.json()["detail"] == f"The model was not saved: {reason}."
     ids = [p["id"] for p in super_admin_client.get("/api/chat/settings/llm").json()["profiles"]]
     assert "my-server" not in ids
 
