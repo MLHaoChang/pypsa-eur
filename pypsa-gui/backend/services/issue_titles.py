@@ -132,6 +132,7 @@ ISSUE_TITLES: dict[str, str] = {
     "reserve_margin_unreadable": "Reserve margin cannot read which units are active",
     "reserve_margin_myopic_report_is_partial": "Reserve margin report covers only part of a myopic run",
     "reserve_margin_unpriceable_assets": "Reserve margin cannot price some assets",
+    "reserve_margin_supply_not_counted": "Reserve margin leaves out supply that cannot reach the site",
     "reserve_margin_import_group_extendable": "Reserve margin cannot credit candidates behind the grid import",
     "reserve_margin_import_link_extendable": "Reserve margin cannot credit supply behind an extendable grid import",
     "reserve_margin_unreachable": "Reserve margin cannot be reached",

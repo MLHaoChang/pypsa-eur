@@ -1,0 +1,228 @@
+"""The reserve margin does not ask for outage data of a supply that no ``grid_import`` Link lets in.
+
+A supply whose import has no capacity in any hour earns no firm credit whatever its outage rate, so a
+missing rate is no reason to refuse the margin. It is named as not counted instead. One hour in which the
+import can carry power, or a second way to the site, brings the question back.
+"""
+
+from __future__ import annotations
+
+import math
+import queue
+
+import pytest
+
+from services.solver_service import _wrap_with_reserve_margin, reserve_margin_facts
+from services.validation_service import _check_reserve_margin
+from tests.test_margin_import_cap import (
+    _asset,
+    _cfg,
+    _loop_setup,
+    _net,
+    _per,
+    _series,
+    _two_periods,
+)
+
+UNPRICEABLE = "reserve_margin_unpriceable_assets"
+NOT_COUNTED = "reserve_margin_supply_not_counted"
+
+
+def _no_data(n, name="up", comp="generators"):
+    df = getattr(n, comp)
+    df.at[name, "outage_rate_value"] = math.nan
+    df.at[name, "outage_rate_basis"] = ""
+    df.at[name, "mttr_hours"] = math.nan
+    # A carrier with no class average either: nothing at all is known.
+    n.add("Carrier", "import supply")
+    df.at[name, "carrier"] = "import supply"
+    return n
+
+
+def _open(n, link="poc"):
+    n.links.at[link, "p_max_pu"] = 0.0
+    return n
+
+
+def _codes(n):
+    return {i.code: i for i in _check_reserve_margin(n, _cfg())}
+
+
+def test_a_supply_behind_an_open_import_needs_no_outage_data():
+    f = reserve_margin_facts(_open(_no_data(_net())), _cfg())
+    assert f["unpriceable"] == []
+    assert f["not_counted"] == {"up": ["poc"]}
+    row = _asset(f, "up")
+    assert row["derate"] == 0.0 and row["source"] == "missing"
+    assert "no import capacity" in row["cap"]["reason"]
+    assert _per(f)["firm_fixed_mw"] == 0.0
+
+
+def test_it_is_named_as_not_counted_in_the_checks_and_in_the_solve_log():
+    n = _open(_no_data(_net()))
+    issue = _codes(n)[NOT_COUNTED]
+    assert UNPRICEABLE not in _codes(n)
+    assert issue.severity == "warning"
+    assert "up" in issue.message and "poc" in issue.message
+    n.generators["marginal_cost"] = 1.0
+    n.optimize.create_model()
+    log = queue.SimpleQueue()
+    _wrap_with_reserve_margin(n, None, _cfg(), log_queue=log)(n, n.snapshots)
+    lines = []
+    while not log.empty():
+        lines.append(str(log.get()))
+    assert any("not counted" in x and "up" in x for x in lines), lines
+
+
+def test_the_other_supply_is_credited_as_if_the_open_one_were_not_there():
+    n = _open(_no_data(_net()))
+    n.add("Generator", "local", bus="site", carrier="gas", p_nom=50.0)
+    n.generators.loc["local", ["outage_rate_value", "mttr_hours"]] = [0.05, 10.0]
+    n.generators.at["local", "outage_rate_basis"] = "FOR"
+    with_it = _per(reserve_margin_facts(n, _cfg()))
+    n.remove("Generator", "up")
+    alone = _per(reserve_margin_facts(n, _cfg()))
+    for key in ("firm_fixed_mw", "max_achievable_mw", "required_mw"):
+        assert with_it[key] == pytest.approx(alone[key])
+
+
+@pytest.mark.parametrize(
+    "shut",
+    [
+        lambda n: n.links.__setitem__("p_nom", 0.0),
+        lambda n: n.links.__setitem__("efficiency", 0.0),
+        lambda n: n.links.__setitem__("active", False),
+    ],
+)
+def test_every_way_an_import_carries_nothing_counts(shut):
+    n = _no_data(_net())
+    shut(n)
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
+
+
+# ── where the data is still needed ────────────────────────────────────────
+
+
+def test_an_import_open_in_all_but_one_hour_still_needs_the_data():
+    n = _no_data(_net())
+    n.links_t.p_max_pu["poc"] = [0.0, 0.0, 0.5, 0.0]
+    f = reserve_margin_facts(n, _cfg())
+    assert f["unpriceable"] == ["up"] and f["not_counted"] == {}
+
+
+def test_a_second_import_that_carries_power_still_needs_the_data():
+    n = _open(_no_data(_net(links=(("poc", 40.0, 0.002), ("poc_b", 5.0, 0.002)))))
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_a_bypass_that_carries_power_in_one_hour_still_needs_the_data():
+    n = _open(_no_data(_net()))
+    n.add("Link", "bypass", bus0="grid", bus1="site", p_nom=5.0, carrier="AC")
+    n.links_t.p_max_pu["bypass"] = [0.0, 1.0, 0.0, 0.0]
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_an_import_shut_in_the_first_period_only_still_needs_the_data():
+    n, _ = _two_periods(_no_data(_net()))
+    n.links.at["poc", "build_year"] = 2035
+    n.links.at["poc", "lifetime"] = 100
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_a_supply_with_a_site_side_connection_still_needs_the_data():
+    n = _open(_no_data(_net()))
+    n.generators.at["up", "bus"] = "site"
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_an_import_whose_schedule_opens_it_later_still_needs_the_data(monkeypatch):
+    import numpy as np
+
+    from services.adequacy import energization
+
+    n = _no_data(_net())
+    monkeypatch.setattr(
+        energization, "energization_mw", lambda n, lk: np.array([0.0, 0.0, 0.0, 10.0])
+    )
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+    monkeypatch.setattr(energization, "energization_mw", lambda n, lk: np.zeros(4))
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
+
+
+def test_an_extendable_supply_is_still_refused():
+    n = _open(_no_data(_net()))
+    n.generators.at["up", "p_nom_extendable"] = True
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_a_wrong_rate_that_was_entered_is_still_refused():
+    n = _open(_net())
+    n.generators.at["up", "outage_rate_value"] = 1.5
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_only_the_hours_being_solved_are_read():
+    n, _ = _two_periods(_no_data(_net()))
+    n.links_t.p_max_pu["poc"] = [0.0] * 4 + [1.0] * 4
+    first, second = n.snapshots[:4], n.snapshots[4:]
+    assert reserve_margin_facts(n, _cfg(), first)["unpriceable"] == []
+    assert reserve_margin_facts(n, _cfg(), second)["unpriceable"] == ["up"]
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_a_battery_that_shares_the_supplys_name_is_judged_on_its_own():
+    n = _open(_no_data(_net()))
+    n.add("StorageUnit", "up", bus="site", carrier="AC", p_nom=5.0, max_hours=4.0)
+    f = reserve_margin_facts(n, _cfg())
+    assert f["unpriceable"] == ["up"] and f["not_counted"] == {"up": ["poc"]}
+
+
+# ── chains, storage ───────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("open_link", ["l1", "l2"])
+def test_one_open_link_of_a_chain_is_enough(open_link):
+    n = _open(_no_data(_series()), open_link)
+    f = reserve_margin_facts(n, _cfg())
+    assert f["unpriceable"] == []
+    assert f["not_counted"] == {"up": [open_link]}
+
+
+def test_a_battery_behind_an_open_import_needs_no_outage_data():
+    n = _open(_net())
+    n.add("StorageUnit", "far", bus="grid", carrier="AC", p_nom=5.0, max_hours=4.0)
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
+    n.links.at["poc", "p_max_pu"] = 1.0
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["far"]
+
+
+# ── the shipped microgrids, and the loop ──────────────────────────────────
+
+
+@pytest.mark.parametrize("template", ["eh_microgrid", "eh_microgrid_staged"])
+def test_the_shipped_microgrid_has_no_unpriceable_asset(template):
+    from project_templates import eh_templates as T
+
+    f = reserve_margin_facts(T.BUILDERS[template](), _cfg())
+    assert f["unpriceable"] == []
+    assert f["not_counted"] == {"mainland_supply": ["subsea_tie"]}
+
+
+def test_the_margin_loop_starts_on_the_shipped_microgrid(client, install_network):
+    from project_templates import eh_templates as T
+
+    _loop_setup(client, install_network, T.BUILDERS["eh_microgrid"]())
+    r = client.post(
+        "/api/results/margin_loop",
+        json={"target_lole_h": 3.0, "draws": 50, "seed": 1, "max_solves": 2},
+    )
+    assert r.status_code in (200, 202), r.text
+
+
+def test_the_report_lists_the_supply_at_zero_firm_mw():
+    from services.adequacy.report import reserve_margin_payload
+
+    n = _open(_no_data(_net()))
+    out = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
+    row = next(a for a in out["assets"] if a["name"] == "up")
+    assert row["firm_mw"] == 0.0 and row["derate"] == 0.0

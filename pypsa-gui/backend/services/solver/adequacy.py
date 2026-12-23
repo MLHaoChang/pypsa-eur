@@ -623,7 +623,7 @@ def _sccs(nodes: set[str], fwd: dict[str, set[str]]) -> dict[str, int]:
 
 
 def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
-                     active) -> dict:
+                     active, *, best_hour: bool = False) -> dict:
     """Which buses reach the site only through ``grid_import`` Links in ONE
     period, and by which hops (E3, G2; GK A on #1998 (1)-(3), (7)).
 
@@ -655,6 +655,9 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
     The imports are structural: one not active in the period is a hop rated
     0 MW, not a missing hop.
 
+    ``best_hour`` reads each branch at its highest rating of the period
+    instead: a path open in any hour is then a path (``_let_in_by_no_import``).
+
     Returns ``{"stage_of": {bus: stage}, "next": {stage: (target, links,
     fanout)}}`` for the behind stages, where ``target`` is a stage,
     ``"SITE"`` or None, and ``links`` is empty for a free hop."""
@@ -662,6 +665,7 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
 
     links = n.links
     imp = set(imports)
+    low, high = (max, min) if best_hour else (min, max)
     fwd: dict[str, set[str]] = {b: set() for b in elec_buses}
 
     def _edge(a: str, b: str) -> None:
@@ -679,7 +683,7 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
             # A path only when rated: s_nom (or s_nom_max, extendable) and
             # the lowest s_max_pu in the period both above 0.
             if not (_branch_rated(n, comp, name, "s_nom")
-                    and _link_value(n, str(name), "s_max_pu", snaps, min, 0.0,
+                    and _link_value(n, str(name), "s_max_pu", snaps, low, 0.0,
                                     comp=comp)[0] > 0):
                 continue
             b0, b1 = str(df.at[name, "bus0"]), str(df.at[name, "bus1"])
@@ -694,8 +698,8 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
         if lk in imp or not bool(link_act.get(name, False)) \
                 or not _branch_rated(n, "links", name, "p_nom"):
             continue
-        forward = _link_value(n, lk, "p_max_pu", snaps, min, 0.0)[0] > 0
-        backward = _link_value(n, lk, "p_min_pu", snaps, max, 0.0)[0] < 0
+        forward = _link_value(n, lk, "p_max_pu", snaps, low, 0.0)[0] > 0
+        backward = _link_value(n, lk, "p_min_pu", snaps, high, 0.0)[0] < 0
         b0 = str(links.at[name, "bus0"])
         for c in ports:
             other = str(links.at[name, c])
@@ -791,6 +795,68 @@ def _import_trees(topo: dict) -> tuple[dict[int, int], dict[int, set[str]]]:
     for s in nxt:
         tree_links.setdefault(root_of[s], set()).update(nxt[s][1])
     return root_of, tree_links
+
+
+def _link_shut(n, lk: str, snaps, links_active) -> bool:
+    """Whether a ``grid_import`` Link delivers 0 MW in EVERY hour of ``snaps``,
+    whatever its size when it is extendable: not active, unrated, or its
+    p_max_pu, its energization schedule or its efficiency at 0 throughout."""
+    from services.adequacy.energization import capped_mw
+    from services.adequacy.eh_stages import link_attr_series
+
+    if not bool(links_active.get(lk, False)) or not _branch_rated(n, "links", lk, "p_nom"):
+        return True
+    ext = "p_nom_extendable" in n.links.columns and bool(n.links.at[lk, "p_nom_extendable"])
+    size = 1.0 if ext else float(n.links.at[lk, "p_nom"])
+    sending = capped_mw(n, lk, size * link_attr_series(n, lk, "p_max_pu", 1.0)[0])
+    delivered = sending * link_attr_series(n, lk, "efficiency", 1.0)[0]
+    return not bool((pd.Series(delivered, index=n.snapshots).reindex(snaps) > 0).any())
+
+
+def _let_in_by_no_import(n, elec_buses: set[str], imports: list[str], members: list[dict],
+                         snapshots, period_of, periods, active) -> dict[tuple[str, str], list[str]]:
+    """``{(kind, name): [its shut Links]}`` for the members no ``grid_import`` Link
+    lets in (E7-06): in every period a member is active, its only way to the
+    site runs through a hop whose Links are all shut in every hour
+    (``_link_shut``). Such a member delivers nothing whatever its outage rate.
+    Every path is read at its best hour, so one open hour of an import or of a
+    way round it is enough to leave the member out of the answer."""
+    shut: dict[tuple[str, str], set[str]] = {}
+    let_in: set[tuple[str, str]] = set()
+    for P in periods:
+        snaps = snapshots[(period_of == P).to_numpy()]
+        topo = _import_topology(n, elec_buses, imports, snaps,
+                                lambda comp, P=P: active(comp, P), best_hour=True)
+        paths = _import_paths(topo)
+        links_active = active("links", P)
+        for mem in members:
+            key = (mem["kind"], mem["name"])
+            if key in let_in or not bool(active(mem["comp"], P).get(mem["name"], False)):
+                continue
+            closed: tuple = ()
+            for _target, links, fanout in paths.get(topo["stage_of"].get(mem["bus"]), ()):
+                if fanout:
+                    break
+                if links and all(_link_shut(n, lk, snaps, links_active) for lk in links):
+                    closed = links
+                    break
+            if closed:
+                shut.setdefault(key, set()).update(closed)
+            else:
+                let_in.add(key)
+    return {key: sorted(links) for key, links in shut.items() if key not in let_in}
+
+
+def not_counted_message(not_counted: dict[str, list[str]]) -> str:
+    """The ONE sentence for the supplies no import lets in, shared by the
+    preflight and the solve log."""
+    parts = "; ".join(f"{name} (behind {', '.join(links)})"
+                      for name, links in sorted(not_counted.items()))
+    return (
+        f"The reserve margin leaves out supply that cannot reach the site: {parts}. "
+        "The grid import has no capacity in any hour, so this supply is not counted "
+        "and needs no outage data."
+    )
 
 
 def _import_link_caps(n, P, topo: dict, snaps, links_active, link_q: dict,
@@ -1252,6 +1318,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         {"stash":   <the §2.6 stash, exactly the four contract keys>,
          "terms":   {period: [(member, derate), …]},   # active extendables
          "unpriceable":     [names excluded for lack of evidence],
+         "not_counted":     {name: [Links]},  # no outage data, no way in
          "carrier_default": [names credited off a carrier class average],
          "import_group_extendable": [{"members": [...], "links": [...]}],
          "import_link_extendable":  [grid_import Links that are extendable]}
@@ -1269,6 +1336,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     something behind it is listed in ``import_link_extendable``. The
     preflight and the LP wrapper refuse both. A network with no
     ``grid_import`` Link is untouched.
+
+    A fixed member without outage data that no import lets in
+    (``_let_in_by_no_import``) is not unpriceable: it keeps an ``assets`` row
+    at derate 0 and is named in ``not_counted``.
 
     This is deliberately ONE function rather than two, because §3's preflight
     must answer "can any plan built from this candidate set reach the margin?"
@@ -1326,6 +1397,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     unpriceable: list[str] = []
     # LG-13b: assets whose outage-rate basis is refused -> "basis 'X'".
     refused_basis: dict[str, str] = {}
+    # No outage data at all: unpriceable unless no import lets it in (below).
+    no_data: set[tuple[str, str]] = set()
 
     p_max_pu_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
     profile_cols = set(map(str, list(getattr(p_max_pu_t, "columns", []))))
@@ -1336,9 +1409,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             if raw["source"] == "missing":
                 # Split by EVIDENCE, not by absence (§2.2).
                 if raw["profile"] is None:
-                    unpriceable.append(name)
-                    continue
-                q = 0.0          # no outage data — the profile is all we know
+                    no_data.add((raw["kind"], name))
+                    q = float("nan")
+                else:
+                    q = 0.0      # no outage data — the profile is all we know
             elif (why := basis_refusal(raw)) is not None:
                 unpriceable.append(name)
                 refused_basis[name] = why
@@ -1363,16 +1437,17 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 # Same rule as a generator with no evidence: a storage
                 # unit has no availability profile to fall back on, so
                 # crediting it would mean defaulting its derate to 1.0.
-                unpriceable.append(name)
-                continue
-            if (why := basis_refusal(raw)) is not None:
+                no_data.add((raw["kind"], name))
+                q = float("nan")
+            elif (why := basis_refusal(raw)) is not None:
                 unpriceable.append(name)
                 refused_basis[name] = why
                 continue
-            q = raw["rate"]
-            if math.isnan(q) or not (0.0 <= q < 1.0):
-                unpriceable.append(name)
-                continue
+            else:
+                q = raw["rate"]
+                if math.isnan(q) or not (0.0 <= q < 1.0):
+                    unpriceable.append(name)
+                    continue
             max_hours = raw["max_hours"]
             avail_static = min(1.0, max_hours / duration_ref) if max_hours > 0 else 0.0
         members.append({
@@ -1407,6 +1482,15 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     import_group_extendable: list[dict] = []
     import_link_extendable: list[str] = []
     imports = _grid_imports(n, elec_buses)
+    not_counted: dict[str, list[str]] = {}
+    if no_data:
+        kept = {} if imports is None else _let_in_by_no_import(
+            n, elec_buses, imports,
+            [m for m in members if (m["kind"], m["name"]) in no_data and not m["extendable"]],
+            snapshots, period_of, periods, _active)
+        not_counted = {name: links for (_kind, name), links in kept.items()}
+        unpriceable.extend(sorted(name for kind, name in no_data - set(kept)))
+        members = [m for m in members if (m["kind"], m["name"]) not in no_data - set(kept)]
     if imports is not None:
         used: set[str] = set()
         ext_groups: dict[tuple, set[str]] = {}
@@ -1466,6 +1550,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             f"{unpriceable_names(unpriceable, refused_basis)}. They are "
             "EXCLUDED from the firm-capacity total (never credited at 1.0)."
         )
+    if not_counted and emit is not None:
+        emit(not_counted_message(not_counted))
 
     stash: dict = {
         "margin": margin,
@@ -1627,6 +1713,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "stash": stash,
         "terms": terms,
         "unpriceable": unpriceable,
+        "not_counted": not_counted,
         "refused_basis": refused_basis,
         "carrier_default": carrier_default,
         "import_group_extendable": import_group_extendable,
