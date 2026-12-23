@@ -179,7 +179,8 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   not_established: () => 'an input',
   not_finite: a => `the ${rowLabel(a[0] ?? '')} figure in range`,
   operating_not_established: () => 'the operating section',
-  year_not_priced: a => `the ${a[a.length - 1] ?? ''} amount of the line “${a.slice(0, -1).join(':')}”`,
+  year_not_priced: a => `the ${a[a.length - 1] ?? ''} amount of ${a[0] === 'contract' && a.length > 3
+    ? `contract “${a.slice(1, -2).join(':')}”` : `the line “${a.slice(0, -1).join(':')}”`}`,
   overnight_cost_missing: a => `an overnight cost${forThe(a)}`,
   pack_rule: () => 'a pack rule',
   part_lifetime_missing: a => `a part lifetime${forThe(a)}`,

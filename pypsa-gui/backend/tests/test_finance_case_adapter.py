@@ -1167,7 +1167,7 @@ def test_a_solve_that_charged_the_whole_output_gives_no_case(reset_backend):
         _case(n, cfg, f, owner=owner)
     n.meta[L.META_LINKS]["lp_recipe"] = 6
     for owner, f in fin.items():
-        with pytest.raises(FinanceRefused, match="ppa_recipe_changed.*new solve.*ppa1"):
+        with pytest.raises(FinanceRefused, match="ppa_recipe_changed.*new solve.*contract “ppa1” on"):
             _case(n, cfg, f, owner=owner)
 
 

@@ -2638,7 +2638,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     parsed = _lp._parse(cfg.commercial)
     if _lp.ppa_priced_without_share(parsed, n.meta.get(_lp.META_LINKS)):
         # The whole site ran on a wrong price, so no owner's figures stand on it (E5-10).
-        partly = ", ".join(c.id for c in _lp.dispatch_ppas(parsed) if c.share != 1.0)
+        partly = ", ".join(f"“{c.id}”" for c in _lp.dispatch_ppas(parsed) if c.share != 1.0)
         raise FinanceRefused("ppa_recipe_changed",
                              f"A new solve. The last one charged contract {partly} on the plant's "
                              "whole output, though it covers only a part")

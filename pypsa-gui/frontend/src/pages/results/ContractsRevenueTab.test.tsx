@@ -24,7 +24,7 @@ describe('ContractsTable', () => {
   it('says to solve again for a contract the last solve charged on the whole output', () => {
     render(<ContractsTable currency="EUR" cfe={null}
       payload={payload([line({ amount: null, flags: ['ppa_recipe_changed'] }), line({ contract_id: 'ppa2' })])} />)
-    expect(screen.getByTestId('contracts-old-solve').textContent).toMatch(/^No price or amount for Ppa1: .*Run the solve again/)
+    expect(screen.getByTestId('contracts-old-solve').textContent).toMatch(/^No price or amount for “ppa1”: .*Run the solve again/)
     expect(screen.queryByTestId('contracts-no-price')).toBeNull()
   })
 

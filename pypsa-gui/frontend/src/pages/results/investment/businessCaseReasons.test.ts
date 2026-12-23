@@ -70,6 +70,9 @@ describe('a not-established KPI names the first blocker (walk 03)', () => {
     expect(firstFix(kpis, pnl({ project_post_tax: [item('operating', 'line_not_established:GoO')] })))
       .toEqual({ action: 'Fix the line “GoO”', place: 'lines' })
     expect(firstFix({ project_npv: { value: 1, status: 'ok', reason: null } }, DC)).toBeNull()
+    // A contract by its own name, never the key of its line (E5-08).
+    expect(firstFix(kpis, pnl({ project_post_tax: [item('operating', 'year_not_priced:contract:c1:ppa_energy:2032')] }))?.action)
+      .toBe('Set the 2032 amount of contract “c1”')
     // A linked output read from another solve says what to do, never `not own solve`.
     expect(firstFix(kpis, pnl({ project_post_tax: [item('operating',
       'linked_output_not_evaluated:capacity.StorageUnit.bess:not_own_solve')] }))?.action)
