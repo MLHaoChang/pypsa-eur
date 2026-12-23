@@ -299,6 +299,11 @@ storage asset's fade by year and the life it set. Cases without cycling storage 
 (`provenance_graph.runs.input_fingerprint`) of the network the case was built on. A caller that does not pass it
 builds the same report as before; the key is left out of the dump while None, so stored reports keep their bytes.
 
+**Additions (2026-12-22, E6-13, #3208):** `ExtraOwnerAsset` gains the trailing
+keyword `stands_for: tuple[str, ...] = ()`: the names of the network elements the equipment was drawn from. When one of
+them has a cost of its own, the case says that the same equipment is counted twice; no cash line changes. With the
+default an extra asset behaves as before, and the case keeps its hash.
+
 ## 7. Coordination protocol
 
 - Each session reads this file from `origin/claude/determined-tesla-np09ww` (later from master) and
