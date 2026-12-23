@@ -60,9 +60,9 @@ export function itemText(job: CampusRunJob): string {
   return name && job.items_total ? `${job.items_done ?? 0} of ${job.items_total} ${name}` : ''
 }
 
-/** "step 3 of 5, 120 of 504 different hours judged", as far as the job reports them. */
+/** "step 3 of 5 · 120 of 504 different hours judged", as far as the job reports them. */
 export function stepText(job: CampusRunJob): string {
-  return [stageText(job), itemText(job)].filter(Boolean).join(', ')
+  return [stageText(job), itemText(job)].filter(Boolean).join(' · ')
 }
 
 function stageText(job: CampusRunJob): string {

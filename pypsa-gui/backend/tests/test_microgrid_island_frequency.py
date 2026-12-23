@@ -185,5 +185,6 @@ def test_the_template_fails_the_island_frequency_check_only_where_issue_04_says(
     # SH40-BRIDGE-2: the subsea tie is open (p_max_pu 0), so there is no
     # islanding step: E1 and the bridge are not judged, never failing.
     assert summary["bridge_failing_hours"] == []
-    assert summary["tie_open_hours"] == summary["island_hours"]
+    assert summary["hours_judged"] == summary["hours_total"] == len(n.snapshots)
+    assert len(summary["tie_open_hours"]) == summary["hours_total"]
     assert summary["e1_bridge_note"] == "not evaluated (tie open in every hour)"

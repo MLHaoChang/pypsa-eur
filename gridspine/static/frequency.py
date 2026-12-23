@@ -49,7 +49,7 @@ unit plan so both share one P0 and one K = P_n/R (plan N1).
 check), E6 (``e6_planned``: the ramp time), the Q8 rerun
 (``i_max_sensitivity``), the EMT/RMS flags (``emt_flags``), and the sweeps:
 ``e1_every_hour`` on I3a's lossless steps and ``campus_frequency_study`` at
-the island critical hours (I4's ΔP_AC, pandapower through I4 and I5).
+every hour given (I4's ΔP_AC, pandapower through I4 and I5).
 """
 import dataclasses
 import math
@@ -1254,6 +1254,70 @@ def failed(ok) -> bool:
 def passed(ok) -> bool:
     """A judged row's ``ok`` read as a pass: True only for a real True."""
     return str(ok).strip().lower() in ("true", "1", "1.0")
+
+
+def hour_verdicts(study, plan, scenarios, tie_open):
+    """What ``study`` says of the hours of ``plan``: ``({"events": hours,
+    "energy": hours, "planned": hours}, {hour: why it is not judged})``. The
+    first are the failing hours, by an event, by a battery or UPS that runs
+    empty and by a planned islanding; the second those with a result that is
+    neither a pass nor a failure, or without one. An hour can be in both. A
+    Q8 rerun (``i_max_pu``) is a sensitivity and counts in neither. The rules
+    are those of pypsa-gui's ``campus_island_verdict.judge``."""
+    fails, open_ = {"events": set(), "energy": set(), "planned": set()}, {}
+    ran, failed_events = {s: set() for s in scenarios}, set()
+    for r in study.events.to_dict("records"):
+        hour = int(r["period"]), int(r["hour"])
+        if r["i_max_pu"] is not None and not math.isnan(r["i_max_pu"]):
+            continue
+        ran.setdefault(r["scenario"], set()).add(hour)
+        if failed(r["ok"]) or failed(r["pickup_complete"]):     # a pickup that never settles fails its hour
+            fails["events"].add(hour)
+            failed_events.add((hour, r["scenario"], r["event"]))
+        elif not passed(r["ok"]) and r["binding"] != TIE_OPEN_NA:
+            open_.setdefault(hour, f"{r['event']} has no result")
+    for r in study.bridge.to_dict("records"):
+        hour = int(r["period"]), int(r["hour"])
+        if failed(r["pickup_complete"]):
+            fails["events"].add(hour)
+        elif not passed(r["ok"]) and math.isnan(_number(r["e_mwh"])):
+            open_.setdefault(hour, f"the energy stored in {r['unit']} is not known")
+        elif failed(r["ok"]):
+            fails["energy"].add(hour)
+        elif not passed(r["ok"]):
+            open_.setdefault(hour, f"the stored energy of {r['unit']} has no result")
+        elif _number(r["until_s"]) < _number(r["join_s"]) - 1e-6 and (hour, r["scenario"], "E1") not in failed_events:
+            open_.setdefault(hour, "the simulated time ends before the gensets have joined")
+    for r in study.ups.to_dict("records"):
+        hour = int(r["period"]), int(r["hour"])
+        if (hour, r["scenario"], r["event"]) in failed_events or passed(r["autonomy_ok"]):
+            continue                                            # the failed event says why
+        energy, stored = _number(r["energy_mwh"]), _number(r["e_mwh"])
+        if energy > stored + 1e-12:
+            fails["energy"].add(hour)
+        else:
+            open_.setdefault(hour, f"the energy stored in {r['ups']} is not known" if math.isnan(energy + stored) else
+                             f"{r['ups']} is still on battery at the end of the simulated time")
+    for r in study.planned.to_dict("records"):
+        hour = int(r["period"]), int(r["hour"])
+        ran.setdefault("planned", set()).add(hour)
+        if not passed(r["feasible"]):
+            fails["planned"].add(hour)
+    for r in study.losses.to_dict("records"):
+        hour = int(r["period"]), int(r["hour"])
+        if not passed(r["i4_viable"]):
+            if hour in tie_open:                                # the site is that island
+                fails["events"].add(hour)
+            else:
+                open_[hour] = f"{NOT_VIABLE_CLOSED}: {r['i4_reason']}"
+    for scenario in scenarios:
+        for hour in set(plan) - ran.get(scenario, set()):
+            open_.setdefault(hour, f"the scenario {scenario} has no result")
+    return fails, open_
+
+
+def _number(x) -> float:
+    return math.nan if x is None else float(x)
 
 
 def _not_applicable(key, event, columns, **extra):

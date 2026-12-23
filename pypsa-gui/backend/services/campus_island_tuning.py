@@ -3,8 +3,8 @@ Recommended grid-forming settings of a hub project (E2E demo plan
 2026-10-14 §7.2, slice 5, GFM-b; owner Q7(b)).
 
 gridspine's ``gfm_settings_campus`` searches one droop and one equivalent
-inertia per GFM converter that make the last campus run's island-hour events
-pass with margin, or, when none within the bounds does, the capacity I7 would
+inertia per GFM converter that make the last campus run's events pass at
+every hour with margin, or, when none within the bounds does, the capacity I7 would
 buy. Here it is:
 
 - run on demand, never inside the campus Run, as a ``campus`` job of the

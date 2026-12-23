@@ -484,7 +484,7 @@ def _tie_open_hours(pcc) -> set:
     return {(int(p), int(h)) for p, h, o in zip(pcc["period"], pcc["hour"], pcc["tie_open"]) if o}
 
 
-def _check_running_rule(run_dir):
+def _check_rules(run_dir):
     """Refuse to build on a frequency check made under another rule
     (``frequency.out_of_date``): its events are not the ones a
     rebuild would run."""
@@ -576,12 +576,19 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
         return F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
                                         should_stop=should_stop, tie_open=tie_open, rerun_hours=reruns, progress=progress)
 
-    study = check(hours, critical, progress)
+    counted = [0, 0]
+
+    def count(i, n):
+        counted[:] = i, n
+        progress(i, n)
+
+    study = check(hours, critical, progress and count)
     worst = F.worst_events(study.events)
     worst = worst[worst["event"].isin(["E1", "E2"])]         # the events that are rerun
     more = sorted({(int(p), int(h)) for p, h in zip(worst["period"], worst["hour"])} - set(critical))
     if more:
-        again = check(more, more).events
+        # counted on past the first pass, whose total is what it reported last
+        again = check(more, more, progress and (lambda i, n: progress(counted[1] + i, counted[1] + n))).events
         study.events = pd.concat([study.events, again[again["i_max_pu"].notna()]], ignore_index=True)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
     for name, df in ((FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
@@ -589,25 +596,11 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
                      (FREQ_WHOLE_GENSET_CSV, study.whole_genset)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
 
-    def failing(df):
-        # ``ok`` None (no e(t−1) to judge, or the tie open): never failing
-        return sorted({(int(r["period"]), int(r["hour"])) for _, r in df.iterrows() if F.failed(r["ok"])})
-
-    bridge_fail = failing(study.bridge)
-    e4 = study.events[study.events["event"] == "E4"]
-    incomplete = {(int(p), int(h)) for p, h, done in zip(e4["period"], e4["hour"], e4["pickup_complete"]) if F.failed(done)}
+    fails, not_judged = F.hour_verdicts(study, plan, scenarios, tie_open)
+    not_judged = {**not_judged, **no_row}
     open_hours = [h for h in hours if h in tie_open]
-    infeasible = (sorted({(int(r["period"]), int(r["hour"])) for _, r in study.planned.iterrows() if not r["feasible"]})
-                  if not study.planned.empty else [])
-    # with the tie closed, an island flow that does not hold leaves E2, E3 and E5 out
-    not_judged = no_row | {(int(p), int(h)): f"{F.NOT_VIABLE_CLOSED}: {why}" for p, h, ok, why in zip(
-        study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
-        if not ok and (p, h) not in tie_open and "seamless" in scenarios}
-    # a pickup that never settles fails its hour, also where every block it reached holds the limits
-    events_fail = {*failing(study.events), *incomplete}
-    # an hour that fails is judged, also where some of its events have no result
-    fails = {*events_fail, *bridge_fail, *infeasible}
-    found = every_hour.summarise({h: True if h in fails else None if h in not_judged else False for h in plan},
+    failing = set().union(*fails.values())       # an hour that fails is judged, also where some events have no result
+    found = every_hour.summarise({h: True if h in failing else None if h in not_judged else False for h in plan},
                                  due=sorted(plan), value=float, failed=bool)
     summary = {
         "label": F.LABEL,
@@ -617,9 +610,9 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
         # every hour of the plan is judged, whatever the ranking picked (E3-09)
         **every_hour.mark(found),
         "not_judged_hours": [[p, h, not_judged[(p, h)]] for p, h in found.not_judged],
-        "failing_hours": [list(h) for h in sorted(events_fail)],
-        "bridge_failing_hours": [list(h) for h in bridge_fail],
-        "planned_infeasible_hours": [list(h) for h in infeasible],
+        "failing_hours": [list(h) for h in sorted(fails["events"])],
+        "bridge_failing_hours": [list(h) for h in sorted(fails["energy"])],
+        "planned_infeasible_hours": [list(h) for h in sorted(fails["planned"])],
         # E1 and the GFM bridge are not judged at these hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
@@ -680,7 +673,7 @@ def cuts_campus(run_dir, workers=1, should_stop=None, progress=None) -> pd.DataF
     events_path = run_dir / FREQ_EVENTS_CSV
     if not events_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
-    _check_running_rule(run_dir)
+    _check_rules(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
     hourly, pcc = campus_tables(run_dir)
@@ -755,7 +748,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     events_path = run_dir / FREQ_EVENTS_CSV
     if not events_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
-    _check_running_rule(run_dir)
+    _check_rules(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
     hourly, pcc = campus_tables(run_dir)
@@ -767,8 +760,8 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     window, eq = values["rocof_window_ms"], F.equipment(campus, f0)
     if margin is None:
         margin = float(values.get("gfm_tuning_margin", 0.1))
-    events = pd.read_csv(events_path)
-    events = events[events["event"].isin(["E1", "E2", "E3", "E5"])]
+    stored = pd.read_csv(events_path)
+    events = stored[stored["event"].isin(["E1", "E2", "E3", "E5"])]
     events = events[events["binding"] != F.TIE_OPEN_NA]          # not run (the tie open): no case
     if "i_max_pu" in events:
         events = events[events["i_max_pu"].isna()]              # Q8's reruns are sensitivities, not cases
@@ -822,6 +815,10 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
             rec.achievable, rec.status = None, "incomplete"
             break
     said = [f"{p} h{h}" for p, h in not_viable]
+    # the hours without a load step, unit trip and PV loss have no row to check
+    ran = {(int(p), int(h)) for p, h, e in stored[["period", "hour", "event"]].itertuples(index=False) if e == "E2"}
+    unseen = ({(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])} - ran
+              if "seamless" in req["scenarios"] else set())
     out = {"label": rec.label, "ledger": T.ledger(rec.bounds), "status": rec.status, "achievable": rec.achievable, "changed": rec.changed,
            "settings": rec.settings,
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
@@ -830,7 +827,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",
                         *([f"{', '.join(said[:20])}{f' and {len(said) - 20} more' if len(said) > 20 else ''}: the running units cannot form the island, "
-                           "which no setting changes"] if not_viable else [])]}
+                           "which no setting changes"] if not_viable else []),
+                        *([f"{len(unseen)} of {len(pcc)} hours: not checked, the campus run has no load step, unit trip or PV loss there"]
+                          if unseen else [])]}
     out = _json_ready(out)
     _write_text_atomic(run_dir / GFM_SETTINGS_JSON, json.dumps(out, indent=2, allow_nan=False))
     return out

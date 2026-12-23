@@ -121,7 +121,7 @@ def test_the_driver_writes_the_same_bytes_at_any_worker_count(tmp_path):
         out[n] = {name: (run / name).read_bytes() for name in names if (run / name).exists()}
         # the count used, never more than the items, beside the manifest (hashed elsewhere), not in it
         assert json.loads((run / D.WORKERS_JSON).read_text()) == {
-            "island_frequency": P.used(n, len(D.island_hours(run))),
+            "island_frequency": P.used(n, len(pd.read_csv(run / D.PCC_CSV))),
             "cuts": P.used(n, len(F.cut_events(pd.read_csv(run / D.FREQ_EVENTS_CSV))))}
         assert n == 1 or json.loads((run / D.WORKERS_JSON).read_text())["island_frequency"] == 2   # three hours, two workers
     assert len(out[1][D.FREQ_CUTS_CSV]) > 100 and out[1] == out[2]

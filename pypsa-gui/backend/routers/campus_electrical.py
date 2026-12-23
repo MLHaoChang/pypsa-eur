@@ -991,7 +991,7 @@ def recommend_gfm_settings(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Recommend GFM settings from the last campus run's island hours, as a
+    """Recommend GFM settings for every hour of the last campus run, as a
     campus job of the solve queue; follow it on the campus state's run job."""
     from services import campus_island_tuning as cit
     _check_lock(proj, db, user)

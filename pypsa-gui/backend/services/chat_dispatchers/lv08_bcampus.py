@@ -154,7 +154,14 @@ def campus_island_report(project_id: str, table: str | None = None) -> dict:
     tables = tables if isinstance(tables, list) else []
     available = [t["id"] for t in tables]
     if table is None:
-        return {**_b2b_fit(payload), "table_ids": available}
+        # cut to two here: the fit works from the mean table, which the long ones raise
+        out = _b2b_fit({**payload, "tables": tables[:2]})
+        if len(tables) > 2:
+            out["truncated"] = {
+                **out.get("truncated", {}),
+                "tables": {"total": len(tables), "shown": len(out["tables"])},
+            }
+        return {**out, "table_ids": available}
     if not isinstance(table, str) or table not in TABLE_IDS:
         raise HTTPException(
             status_code=422,

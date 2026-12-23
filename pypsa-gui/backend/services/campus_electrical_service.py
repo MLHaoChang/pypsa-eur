@@ -1436,11 +1436,11 @@ def _stale(project, d: Path) -> bool:
         *_background_pins(project, d),
         *_contingency_pins(project, d),
         _layout_pin(project, d),
-        *_running_rule_pins(d / "run"),
+        *_island_rule_pins(d / "run"),
     ])
 
 
-def _running_rule_pins(run: Path) -> list[Pin]:
+def _island_rule_pins(run: Path) -> list[Pin]:
     """The rules the island checks were made under, against those applied now:
     which gensets count, and for the frequency check that every hour is judged.
     A pin for each summary the run wrote, stale when it was made under another
@@ -3353,16 +3353,19 @@ def _model_assignment(bundle: Path, root: Path) -> list | None:
     return df[ASSIGNMENT_COLUMNS].to_dict("records")
 
 
+#: The lists of failing hours in the frequency check's summary.
+FREQUENCY_LISTS = ("failing_hours", "bridge_failing_hours", "planned_infeasible_hours")
+
+
 def hours_left_out(run_dir: Path, what: str) -> str | None:
     """The sentence for a result that exists only at the critical hours: how
     many hours that fail the frequency check, which judges every hour, have
     no ``what``. None when none is left out or there is no such check."""
     try:
         summary = json.loads((run_dir / cs.FREQ_SUMMARY_JSON).read_text())
-        lists = ("failing_hours", "bridge_failing_hours", "planned_infeasible_hours")
-        failing = {(int(p), int(h)) for key in lists for p, h in summary[key]}
+        failing = {(int(p), int(h)) for key in FREQUENCY_LISTS for p, h in summary[key]}
         n = len(failing - {(int(p), int(h)) for p, h in summary["island_hours"]})
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return None
     if not n:
         return None

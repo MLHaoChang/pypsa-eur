@@ -24,3 +24,19 @@ Basis, from the units' own data instead of a flat share:
 
 - Losses: the island load flow's losses in the worst hour (0.025 MW here), added in MW to the rows of the island's events in both directions, up and down; repeat the solve until the figure settles. Both directions, because the plan and the load flow differ either way: up to 0.025 MW more to supply in `eh_microgrid_staged`, up to 0.010 MW more to absorb in `eh_microgrid`. Held upwards only, the 15 trips of a charging battery still fail.
 - Energy: at the end of every hour, each grid-forming battery holds its rated power for the time the gensets need to take over (`start_s` + `sync_s` + 1 / `ramp_pu_per_s`: 20 s here), above its own minimum, and has room for the same below its maximum.
+
+## Which reserve time (measured 2026-12-23)
+
+Trial build of both rows, judged at every hour by the frequency check that follows an event until it settles and counts the battery's energy (branch `claude/island-dead-bus-start`, 0152ecd187):
+
+| Reserve time | `eh_microgrid`: failing hours of 168 | Cost | `eh_microgrid_staged`: failing hours of 504 | Cost |
+|---|---|---|---|---|
+| 20 s | 1 | +5.43 % | 15 | +0.19 % |
+| 60 s | 0 | +5.43 % | 0 | +0.54 % |
+| 120 s | 0 | +5.43 % | 0 | +1.06 % |
+| 300 s | 0 | +5.43 % | 0 | +2.72 % |
+| 600 s | 0 | +5.43 % | 0 | +5.57 % |
+
+So the gensets' start alone (20 s) is too short. The reserve time is one input with a default. Proposed default, the owner decides: the longer of the time the check follows an event and the gensets' start plus synchronising, from one function that the solve and the check share.
+
+The reserve time is also how long the first battery lasts in the worst hour. The screen states that time and what must have started by then.

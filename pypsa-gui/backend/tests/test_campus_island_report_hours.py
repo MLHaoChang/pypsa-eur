@@ -24,6 +24,7 @@ from gridspine.drivers import campus_study as cs
 from gridspine.static import frequency as F
 from gridspine.static import island_hours as IH
 from services import campus_electrical_service as ce
+from services import campus_island_report
 from services.campus_island_report import CAVEAT, island_report
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
@@ -212,7 +213,7 @@ def test_a_long_table_is_cut_and_says_how_many_rows_there_are(saved, monkeypatch
     t = _tables(island_report(saved))["freq_events"]
     assert _hours(t) == [8, 0, 1]
     assert t["title"].endswith(
-        "(1 of 9 rows fail; 3 shown, failing rows first; all of them are in the run's campus_freq_events.csv)")
+        "(1 of 9 rows fail; 3 shown, failing rows first, and all of them are in the run's campus_freq_events.csv)")
 
 
 @pytest.mark.parametrize("fname, columns, column", [
@@ -241,7 +242,7 @@ def test_the_frequency_summary_names_what_fails(saved):
     rows = {r[0]: r[1] for r in t["rows"] if r[0] != "ledger"}
     assert rows["failing_hours"] == "p0 h3; p0 h7"
     assert (rows["hours_judged"], rows["hours_total"]) == (11, 12)
-    assert rows["not_judged_hours"] == "p0 h9 the island load flow does not hold"
+    assert rows["not_judged_hours"] == "hour 9 of 0: the island load flow does not hold"
     assert rows["scenarios"] == "seamless"
     assert [r[1] for r in t["rows"] if r[0] == "ledger"] == ["frequency: a ledger line"]
 
@@ -515,3 +516,35 @@ def test_a_run_before_the_unit_trip_names_what_it_lacks(saved):
     assert (f"{cs.FREQ_EVENTS_CSV} was written by an earlier version: re-run for how much of a genset the unit trip takes "
             "out, whether the start from a dead bus settled after its last block") in report["missing"]
     assert len(_tables(report)["freq_events"]["rows"]) == 1
+
+
+@pytest.mark.parametrize("odd", [
+    {"keep_running": [[1]]}, {"keep_running": 5}, {"not_viable_hours": [[1]]}, {"not_judged_hours": [[]]},
+    {"failing_hours": [[]]}, {"ledger": 5}])
+def test_an_odd_value_in_the_summary_does_not_stop_the_report(saved, odd):
+    """An imported project can hold any value there."""
+    run = _run_dir(saved)
+    _freq(run)
+    path = run / cs.FREQ_SUMMARY_JSON
+    path.write_text(json.dumps({**json.loads(path.read_text()), **odd}))
+    rows = _tables(island_report(saved))["freq_summary"]["rows"]
+    assert [next(iter(odd)), campus_island_report.UNREADABLE_TEXT] in rows
+
+
+@pytest.mark.parametrize("text", ["[]", "{"])
+def test_a_summary_that_cannot_be_read_is_listed_missing(saved, text):
+    run = _run_dir(saved)
+    _freq(run)
+    (run / cs.FREQ_SUMMARY_JSON).write_text(text)
+    assert any(cs.FREQ_SUMMARY_JSON in m for m in island_report(saved)["missing"])
+
+
+def test_rows_not_judged_come_before_the_passing_ones_and_are_counted(saved, monkeypatch):
+    monkeypatch.setattr(campus_island_report, "FREQ_ROWS_SHOWN", 2)
+    run = _run_dir(saved)
+    _freq(run)
+    _write(run, cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS,
+           [_row(F.BRIDGE_COLUMNS, period=2030, hour=h, ok=ok) for h, ok in enumerate((True, None, True, False))])
+    table = _tables(island_report(saved))["freq_bridge"]
+    assert _hours(table) == [3, 1]
+    assert "1 of 4 rows fail" in table["title"] and "1 not judged" in table["title"]

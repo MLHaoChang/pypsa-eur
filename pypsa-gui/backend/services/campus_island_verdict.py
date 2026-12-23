@@ -29,8 +29,9 @@ try:
     from gridspine.drivers import campus_study as cs
     from gridspine.schema.island import SCENARIOS
     from gridspine.static import frequency as F
+    from gridspine.static.every_hour import judged_every_hour
 except ImportError:  # a build without gridspine: ``judge`` answers 503
-    cs = F = None
+    cs = F = judged_every_hour = None
     SCENARIOS = ()
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
@@ -270,6 +271,13 @@ def _not_covered(
             gaps.append(
                 f"the {SCENARIO_WORDS[scenario]} scenario has no result {_at(left)}"
             )
+    # gridspine writes E1 at every hour of the ride-through, also with the tie open
+    seamless = [r for r in events if r["scenario"] == "seamless"]
+    left = {_hour(r) for r in seamless} - {
+        _hour(r) for r in seamless if r["event"] == "E1"
+    }
+    if left:
+        gaps.append(f"{EVENT_WORDS['E1']} has no result {_at(left)}")
     return gaps
 
 
@@ -343,10 +351,13 @@ def judge(run, proposed=(), new=()) -> Judgement:
     try:
         summary = json.loads((run / cs.FREQ_SUMMARY_JSON).read_text())
         scenarios = set(summary["scenarios"])
+        if not scenarios or not scenarios <= set(SCENARIOS):    # an imported project can hold any value
+            raise ValueError(scenarios)
         judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
-    except (OSError, ValueError, KeyError, TypeError):
+        whole = judged_every_hour(summary)
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
         gaps.append("the summary of the frequency check is missing or cannot be read")
-        scenarios, judged, total = set(SCENARIOS), 0, 0
+        scenarios, judged, total, whole = set(SCENARIOS), 0, 0, True   # the gap says it
     seamless = "seamless" in scenarios
 
     def table(name, title, columns, expected=True):
@@ -512,7 +523,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
         if tie_open
         else []
     )
-    if judged != total:
+    if not whole:
         notes.append(f"{judged} of {_count(total)} judged")
     for (what, why), hours in unjudged.items():
         notes.append(

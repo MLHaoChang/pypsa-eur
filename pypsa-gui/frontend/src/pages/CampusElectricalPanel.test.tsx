@@ -838,7 +838,7 @@ describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
     renderPanel()
     const status = await screen.findByTestId('campus-run-status')
     expect(status.textContent).toMatch(/island checks: the frequency check at every hour/)
-    expect(status.textContent).toMatch(/step 3 of 5, 120 of 504 different hours judged/)
+    expect(status.textContent).toMatch(/step 3 of 5 · 120 of 504 different hours judged/)
     expect(status.textContent).toMatch(/please wait/i)
     expect(status.textContent).toMatch(/1:1[45]/)
     const runBtn = screen.getByRole('button', { name: /Running…/ }) as HTMLButtonElement

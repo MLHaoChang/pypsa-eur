@@ -2146,7 +2146,7 @@ in additive functions, on a ranked run.
 - **`island_hours(run_dir)`** gives the island critical hours: the
   selected hours that an `ISLAND_CRITERIA` reason picked. Hours that only a
   base criterion picked are not island hours.
-- **`island_frequency_campus(run_dir, every_hour=True)`**
+- **`island_frequency_campus(run_dir)`**
   - **Refuses** a campus without island requirements, and a run without
     the island tables.
   - **Runs:**
@@ -2154,13 +2154,13 @@ in additive functions, on a ranked run.
       I3a's per-unit table (since 2026-12-22, E3-09; before, at the island
       hours only, with `e1_every_hour` beside it).
   - **Writes:**
-    - `campus_freq_e1_hourly.csv`, `campus_freq_events.csv`,
+    - `campus_freq_events.csv`,
       `campus_freq_losses.csv`, `campus_freq_bridge.csv`,
       `campus_freq_planned.csv` and `campus_freq_ups.csv`;
     - `campus_freq_summary.json`.
   - **Fixed columns.** Each table carries its fixed columns whatever
     events ran, header only where it has nothing, so I9b reads one shape.
-    The columns are `frequency.E1_HOURLY_COLUMNS`, `EVENT_COLUMNS`,
+    The columns are `frequency.EVENT_COLUMNS`,
     `LOSSES_COLUMNS`, `BRIDGE_COLUMNS`, `PLANNED_COLUMNS` and
     `UPS_COLUMNS`; the summary's keys are
     `campus_study.FREQ_SUMMARY_KEYS`.
@@ -3189,15 +3189,14 @@ track: `island_frequency_campus` writes `campus_freq_*.csv` and
 2026-10-14). Column tuples are in `gridspine.static.frequency`; summary keys
 are `campus_study.FREQ_SUMMARY_KEYS`. Columns are fixed, and a table with
 nothing to report is written header-only.
-- `campus_freq_e1_hourly.csv`: E1 at every hour.
-- `campus_freq_events.csv`: E1–E6 at the island hours, with the E3 unit,
+- `campus_freq_events.csv`: E1–E6 at every hour, with the E3 unit,
   the Q8 `i_max_pu` rerun and the E4 block.
 - `campus_freq_losses.csv`: the I4 viability and ΔP_AC.
 - `campus_freq_bridge.csv`: the UPS and GFM bridge energy and autonomy.
 - `campus_freq_planned.csv`: planned feasibility and ramp.
 - `campus_freq_ups.csv`: UPS drop-outs.
-- `campus_freq_summary.json`: the failing-hour lists, including
-  `e1_failing_not_selected`.
+- `campus_freq_summary.json`: the failing-hour lists, and how many hours were
+  due and judged.
 
 **The I4/I5/I5b island-hours contract, which I9b reads** (grid-forming
 session, frozen 2026-10-14). Column tuples are in

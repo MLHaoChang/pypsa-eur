@@ -3,7 +3,7 @@ The frequency cuts of a hub project (campus island plan I7; owner Q6:
 manual, with a preview).
 
 The campus Run proposes the cuts: gridspine's ``cuts_campus`` turns each
-I6 failure at an island hour into the 0⁺ quantity that passes
+I6 failure, at any hour, into the 0⁺ quantity that passes
 (``campus_freq_cuts.csv``, ``CUT_COLUMNS``): inertia M (MW·s), headroom
 either way (MW) or the droop gain ΣK (MW/Hz). Here they are:
 

@@ -2052,11 +2052,6 @@ def mg_outcome(task, revision, settings) -> dict:
 
 #: The campus run's frequency summary lists the hours each judge fails
 #: (gridspine `drivers.campus_study.island_frequency_campus`).
-MG_FREQUENCY_LISTS = (
-    "failing_hours",
-    "bridge_failing_hours",
-    "planned_infeasible_hours",
-)
 #: The hours E1 and the GFM bridge were not judged in, the tie being
 #: open (SH 40): never failing, never passing, never in a count.
 MG_FREQUENCY_TIE_OPEN = "tie_open_hours"
@@ -2144,7 +2139,7 @@ def mg_frequency(project, task, revision) -> dict:
         }
     try:
         hours = sorted(
-            {(int(p), int(h)) for key in MG_FREQUENCY_LISTS for p, h in summary[key]}
+            {(int(p), int(h)) for key in ce.FREQUENCY_LISTS for p, h in summary[key]}
         )
         # SH 40: hours whose solved tie is open, where E1 and the
         # bridge were not judged; a summary written before them has none.
@@ -2155,7 +2150,7 @@ def mg_frequency(project, task, revision) -> dict:
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
         judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",

@@ -68,7 +68,7 @@ TABLE_IDS = (
     "static_summary", "static_flow", "static_flow_units", "static_flow_bus",
     "static_flow_branch", "static_sc", "static_relays", "static_relays_imax",
     "static_unbalanced", "static_earth", "static_earth_relays",
-    "freq_summary", "freq_e1_hourly", "freq_events", "freq_losses",
+    "freq_summary", "freq_events", "freq_losses",
     "freq_bridge", "freq_planned", "freq_ups", "freq_whole_genset",
 )
 
@@ -194,6 +194,7 @@ def _old_rule(rule) -> bool:
     return rule != RUNNING_RULE
 
 
+UNREADABLE_TEXT = "This value cannot be read. Run the campus study again."
 OLD_RULE_TEXT = "This run used an earlier rule. Run the campus study again."
 
 
@@ -225,6 +226,20 @@ def _not_viable_text(entries) -> str:
     return _entries(said)
 
 
+def _not_judged_text(entries) -> str:
+    """``[period, hour, why]``, a flow's note in the words of ``flow_words``."""
+    from services.campus_island_verdict import F, flow_words
+
+    said = []
+    for period, hour, why in entries:
+        note = why.removeprefix(f"{F.NOT_VIABLE_CLOSED}: ")
+        if note != why:
+            how, reason = flow_words(note)
+            why = f"the island load flow {how} ({reason})"
+        said.append(f"hour {hour} of {period}: {why}")
+    return _entries(said)
+
+
 def _keep_text(entries) -> str:
     """``[period, hour, genset, units, MW, note]``: what would help at each failing hour with the tie open."""
     from services.campus_island_verdict import F
@@ -248,7 +263,8 @@ KEEP_NOTE = "Only this check was run again with these units."
 
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
-    "frequency": {"running_rule": _rule_text, "hours_rule": _hours_rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
+    "frequency": {"running_rule": _rule_text, "hours_rule": _hours_rule_text,
+                  "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
     "static": {"running_rule": _static_rule_text},
 }
 
@@ -262,14 +278,18 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         if key in ("label", "ledger", "models") or key not in summary and key not in ("running_rule", "hours_rule"):
             continue
         value = summary.get(key)
-        if key in _SUMMARY_TEXT.get(group, ()):
-            value = _SUMMARY_TEXT[group][key](value)
-        elif isinstance(value, list) and all(isinstance(e, list) for e in value):
-            value = _hours_text(value)
-        elif isinstance(value, list):
-            value = ", ".join(str(v) for v in value)
+        try:
+            if key in _SUMMARY_TEXT.get(group, ()):
+                value = _SUMMARY_TEXT[group][key](value)
+            elif isinstance(value, list) and all(isinstance(e, list) for e in value):
+                value = _hours_text(value)
+            elif isinstance(value, list):
+                value = ", ".join(str(v) for v in value)
+        except (AttributeError, IndexError, TypeError, ValueError):    # an imported project can hold any value
+            value = UNREADABLE_TEXT
         rows.append([key, value])
-    rows += [["ledger", line] for line in summary.get("ledger", [])]
+    ledger = summary.get("ledger", [])
+    rows += [["ledger", line] for line in (ledger if isinstance(ledger, list) else [UNREADABLE_TEXT])]
     return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
 
 
@@ -391,11 +411,18 @@ def _freq_tables(run_dir, missing) -> list:
     if not summary_path.is_file():
         missing.append(FREQ_MISSING)
         return []
-    summary = json.loads(summary_path.read_text())
+    try:
+        summary = json.loads(summary_path.read_text())
+    except ValueError:
+        summary = None
+    if not isinstance(summary, dict):
+        missing.append(f"{cs.FREQ_SUMMARY_JSON} (cannot be read)")
+        summary = {}
     model = summary.get("label") or F.LABEL
     tables = [_summary_table("freq_summary", "Island frequency: what fails", summary, cs.FREQ_SUMMARY_KEYS,
                              "frequency")]
-    if any(entry[2] is not None for entry in summary.get("keep_running") or ()):
+    keep = summary.get("keep_running")
+    if any(isinstance(e, list) and len(e) > 2 and e[2] is not None for e in (keep if isinstance(keep, list) else ())):
         tables[0]["note"] = KEEP_NOTE
     for fname, columns in ((cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
                            (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
@@ -437,18 +464,23 @@ def _worst_first(df, fname, F) -> tuple:
     the title, count what fails and what was not run (the tie open), and name
     the file that holds every row."""
     key = fname.removeprefix("campus_freq_").removesuffix(".csv")
-    fails = df[_VERDICT_COLUMNS.get(key, "ok")].map(F.failed)
+    verdict = df[_VERDICT_COLUMNS.get(key, "ok")]
+    fails = verdict.map(F.failed)
     if "pickup_complete" in df:
         fails |= df["pickup_complete"].map(F.failed)
-    order = pd.DataFrame({"passes": ~fails, "worst": 0.0}, index=df.index)
+    not_run = _tie_open_rows(df, F)
+    unjudged = ~fails & ~verdict.map(F.passed) & ~not_run
+    order = pd.DataFrame({"passes": 2 - 2 * fails - unjudged, "worst": 0.0}, index=df.index)
     if "worst" in df:
         order["worst"] = -pd.to_numeric(df["worst"], errors="coerce").fillna(0.0).where(fails, 0.0)
-    left, n_na = len(df) - FREQ_ROWS_SHOWN, int(_tie_open_rows(df, F).sum())
+    left, n_na = len(df) - FREQ_ROWS_SHOWN, int(not_run.sum())
     said = [f"{int(fails.sum())} of {len(df)} rows fail"] if fails.any() or left > 0 else []
+    if unjudged.any():
+        said.append(f"{int(unjudged.sum())} not judged")
     if n_na:
         said.append(f"{n_na} {F.TIE_OPEN_NA}, not judged")
     if left > 0:
-        said.append(f"{FREQ_ROWS_SHOWN} shown, failing rows first; all of them are in the run's {fname}")
+        said.append(f"{FREQ_ROWS_SHOWN} shown, failing rows first, and all of them are in the run's {fname}")
     rows = df.loc[order.sort_values(["passes", "worst"], kind="stable").index[:FREQ_ROWS_SHOWN]]
     return rows, f" ({'; '.join(said)})" if said else ""
 

@@ -24,7 +24,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services import assistant_tasks, run_actions, run_envelope, run_gates, run_profiles
+from services import assistant_tasks, campus_electrical_service as ce, run_actions, run_envelope, run_gates, run_profiles
 from services.adequacy import island_config as IC
 from services.adequacy import island_survival as S
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
@@ -1163,7 +1163,6 @@ def test_critical_served_reads_energy_weighted_by_the_snapshot_weightings(
 
 
 def _campus_step(hub, monkeypatch, summary, revision=7, files_match=True):
-    from services import campus_electrical_service as ce
 
     run = _project_dir(hub) / ce.SUBDIR / "run"
     run.mkdir(parents=True, exist_ok=True)
@@ -1194,7 +1193,7 @@ def _summary(**over):
     from gridspine.static.every_hour import HOURS_RULE
     from gridspine.static.frequency import RUNNING_RULE
 
-    base = {k: [] for k in run_actions.MG_FREQUENCY_LISTS}
+    base = {k: [] for k in ce.FREQUENCY_LISTS}
     return {**base, "running_rule": RUNNING_RULE, "hours_rule": HOURS_RULE, "hours_judged": 24, "hours_total": 24, **over}
 
 
@@ -1220,7 +1219,6 @@ def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):
         monkeypatch,
         _summary(
             failing_hours=[[2030, 5], [2030, 7]],
-            e1_failing_hours=[[2030, 5]],
             bridge_failing_hours=[[2030, 7], [2040, 1]],
         ),
     )
@@ -1583,7 +1581,8 @@ def test_frequency_with_hours_left_out_is_no_pass_and_a_failure_stays_one(hub, m
     assert run_actions.mg_frequency(hub, task, 7)["hours"] == [(2030, 5)]
 
 
-@pytest.mark.parametrize("odd", [{"hours_judged": 25}, {"hours_judged": 0, "hours_total": 0}, {"hours_judged": "24"}])
+@pytest.mark.parametrize("odd", [{"hours_judged": 25}, {"hours_judged": 0, "hours_total": 0}, {"hours_judged": "24"},
+                                 {"hours_total": float("inf")}, {"failing_hours": [[2030, float("inf")]]}])
 def test_frequency_with_odd_counts_of_hours_is_no_pass(hub, monkeypatch, odd):
     """An imported project can hold any value there."""
     task = _campus_step(hub, monkeypatch, _summary(**odd))

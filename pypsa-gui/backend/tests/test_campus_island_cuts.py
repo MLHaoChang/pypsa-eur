@@ -72,8 +72,9 @@ def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_o
     hours = sorted({(r["period"], r["hour"]) for r in (*judged, *losses)})
     for period, hour in hours if fill else ():
         for scenario in sorted(scenarios - {"planned"}):
-            if not any((r["period"], r["hour"], r["scenario"]) == (period, hour, scenario) for r in events):
-                events.append(_event("E4" if scenario == "ups_bridged" else "E1", hour, period, scenario, ok=True))
+            event = "E4" if scenario == "ups_bridged" else "E1"
+            if not any((r["period"], r["hour"], r["scenario"], r["event"]) == (period, hour, scenario, event) for r in events):
+                events.append(_event(event, hour, period, scenario, ok=True))
         if "planned" in scenarios and (period, hour) not in {(r["period"], r["hour"]) for r in planned}:
             planned.append({"period": period, "hour": hour, "scenario": "planned", "feasible": True})
         if (period, hour) not in {(r["period"], r["hour"]) for r in losses}:
@@ -768,9 +769,30 @@ def test_a_scenario_without_a_result_at_an_hour_does_not_pass(saved):
                        "no result at hour 0 of 2030")
 
 
+def test_an_hour_where_the_opening_of_the_grid_was_not_run_does_not_pass(saved):
+    """The load step alone does not cover the hour."""
+    _propose(saved, [], events=[_event("E2", hour=h, ok=True) for h in (5, 6)])
+    path = ce.campus_dir(saved) / "run" / D.FREQ_EVENTS_CSV
+    events = pd.read_csv(path)
+    events[(events["event"] != "E1") | (events["hour"] != 6)].to_csv(path, index=False)
+    assert cic._judge(saved, [], []).verdict == "not judged. Grid opens (E1) has no result at hour 6 of 2030"
+
+
 def test_a_run_that_could_not_judge_every_hour_does_not_pass(saved):
     verdict, stopped = _after(saved, events=[_event("E2", hour=h, ok=True) for h in range(3)], left_out=1)
     assert verdict == "everything judged passes. 2 of 3 hours judged" and stopped != "all pass"
+
+
+@pytest.mark.parametrize("odd", [
+    {"scenarios": []}, {"scenarios": ["other"]}, {"scenarios": "seamless"}, {"scenarios": [["seamless"]]},
+    {"hours_total": float("inf")}, {"hours_judged": 0, "hours_total": 0}, {"hours_judged": 2.5}])
+def test_an_odd_value_in_the_summary_does_not_pass(saved, odd):
+    """An imported project can hold any value there."""
+    _propose(saved, [], events=[_event("E2", hour=5, ok=True)])
+    path = ce.campus_dir(saved) / "run" / D.FREQ_SUMMARY_JSON
+    assert cic._judge(saved, [], []).passes
+    path.write_text(json.dumps({**json.loads(path.read_text()), **odd}))
+    assert not cic._judge(saved, [], []).passes
 
 
 def test_an_hour_of_the_plan_that_no_table_has_does_not_pass(saved):
@@ -968,7 +990,7 @@ def test_the_refusal_with_nothing_to_apply_names_what_no_cut_fixes(saved):
     ({"events": [_event("E1", ok=True), _event("E2", ok=None)]},
      ". Everything judged passes. Load step (E2) not judged at hour 0 of 2030."),
     ({"events": [_event("E2", ok=True)], "fill": False}, ". It was not judged. The island load flow has no result at "
-     "hour 0 of 2030. Run the campus study again.")])
+     "hour 0 of 2030. Grid opens (E1) has no result at hour 0 of 2030. Run the campus study again.")])
 def test_the_refusal_says_why_and_what_to_do_next(saved, tables, why):
     _propose(saved, [], **tables)
     with pytest.raises(HTTPException) as exc:
