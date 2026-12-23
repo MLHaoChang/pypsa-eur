@@ -254,7 +254,7 @@ def test_an_outage_without_a_solution_before_the_site_is_not_a_pass():
     assert np.isnan(row["value"])
     assert row["detail"] == (
         "The load flow found no solution in 2 of 4 outages, even without the site "
-        "(A-B-1, A-B-2). The grid itself has no solution there: check its data for these outages, or choose another "
+        "(A-B-1, A-B-2). The grid itself has no solution there: check its data and the machines' reactive power limits for these outages, or choose another "
         "hour. No new or worsened violation in the others."
     )
 
@@ -300,7 +300,7 @@ def test_the_capacity_search_offers_nothing_it_could_not_judge():
     assert math.isnan(r["capacity_mw"])
     assert r["not_evaluated"] == (
         "the load flow found no solution in 2 of 4 outages, even before anything connects "
-        "(A-B-1, A-B-2). The grid itself has no solution there: check its data for these outages, or choose another "
+        "(A-B-1, A-B-2). The grid itself has no solution there: check its data and the machines' reactive power limits for these outages, or choose another "
         "hour"
     )
     ok = capacity_ac(_weak(load=20.0), "C", "load", _branch_set(net))

@@ -32,8 +32,7 @@ slack sits.
   no losses, branch outages only. The N-2 prune measured that DC
   underestimates loading on case39's critical branch.
 * ``capacity_ac``: bisection on P. Each trial is a full AC load flow plus the
-  lightsim2grid N-1 batch the screen runs (``contingency._branch_outcomes`` /
-  ``_unit_outcomes``), compared element by element with P = 0.
+  lightsim2grid N-1 batch the screen runs (``contingency.limited_outcomes``), compared element by element with P = 0.
 
 The caller's net is never mutated. The net must already carry the hour being
 studied (``loadflow.apply_snapshot``); this module does not apply dispatch.
@@ -49,14 +48,13 @@ import pandas as pd
 from gridspine.schema.capacity import BINDING_KINDS, KINDS, validate_capacity  # noqa: F401 (re-export)
 from gridspine.schema.contingency import validate_contingency_set
 from gridspine.schema.contracts import ContractError
+from gridspine.static import q_limits as QL
 from gridspine.static.contingency import (
     LOADING_MAX_PCT,
     V_BAND_PU,
     V_MAX_PU,
     V_MIN_PU,
-    _branch_outcomes,
-    _unit_outcomes,
-    gridmodel_for,
+    limited_outcomes,
     solved_loading_pct,
 )
 from gridspine.static.loadflow import branch_keys
@@ -176,17 +174,12 @@ def _evaluate(work, cset):
     unjudged = sorted(set(cset["kind"]) - {"branch", "unit"})
     if unjudged:
         raise ContractError(f"AC capacity judges branch and unit outages only; kind not judged here: {unjudged}")
-    try:
-        pp.runpp(work)
-    except pp.LoadflowNotConverged:
+    solved = QL.solve(work)
+    if solved is None:
         return None
     loading = solved_loading_pct(work)
     vm = work.res_bus["vm_pu"].to_numpy(dtype=float)
-    gm = gridmodel_for(work)
-    v0 = work._ppc["internal"]["V"]
-    n1 = {}
-    n1.update(_branch_outcomes(work, gm, v0, cset[cset["kind"] == "branch"]))
-    n1.update(_unit_outcomes(work, gm, v0, cset[cset["kind"] == "unit"]))
+    n1 = limited_outcomes(work, solved, cset)
     return _State(loading=np.asarray(loading, dtype=float), vm=vm, n1=n1)
 
 
@@ -249,7 +242,7 @@ def _left_out(base: _State, before: str) -> tuple:
     cut = [cid for cid, (_conv, isl, _ld, _vm) in base.n1.items() if isl]
     return (
         f"the load flow {NO_SOLUTION} in {len(none)} of {len(base.n1)} outages, even {before} "
-        f"({_named(none)}). The grid itself has no solution there: check its data for "
+        f"({_named(none)}). The grid itself has no solution there: check its data and the machines' reactive power limits for "
         f"{'this outage' if len(none) == 1 else 'these outages'}, or choose another hour" if none else None,
         f"Not compared, since {'it cuts' if len(cut) == 1 else 'they cut'} the grid in two: {_named(cut)}"
         if cut else None,
@@ -277,8 +270,9 @@ def capacity_ac(net, bus, kind, contingencies, criteria=DEFAULT_CRITERIA, start_
         raise ContractError("capacity_ac takes an N-1 set; got rows with order != 1")
     base = _evaluate(copy.deepcopy(net), cset)
     if base is None:
-        raise ContractError("the base case does not converge; there is no capacity to measure against it")
-    unsolved, cut = _left_out(base, "before anything connects")
+        unsolved, cut = f"the load flow {QL.NO_SOLUTION} in this hour, even before anything connects", None
+    else:
+        unsolved, cut = _left_out(base, "before anything connects")
     if unsolved:
         return {"capacity_mw": math.nan, "binding_kind": "not_judged", "binding_element": None,
                 "binding_contingency": None, "binding_preexisting": False, "evaluations": 0,

@@ -3,10 +3,10 @@ validated table; results leave as plain frames keyed by canonical names."""
 import math
 from dataclasses import dataclass, field
 
-import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static import q_limits as QL
 from gridspine.static import series_caps as SC
 
 #: Column contract of ``LFResult.branch_flow``. The first three are the join
@@ -37,6 +37,8 @@ class LFResult:
     #: branch export taken off the .raw joins onto this without a translation
     #: table. Appended last so existing positional construction is unaffected.
     branch_flow: pd.DataFrame = field(default_factory=_empty_branch_flow)
+    #: What the machines' reactive limits leave open in this hour (``q_limits.limits_note``), or why it is not solved.
+    reactive_note: str = ""
 
 
 def apply_dispatch(net, table, hour, registry) -> None:
@@ -393,7 +395,8 @@ def _branch_flow(net) -> pd.DataFrame:
 
 
 def run_lf(net) -> LFResult:
-    """Solve the snapshot and package the results.
+    """Solve the snapshot, every machine within its reactive limits
+    (``q_limits.solve``), and package the results.
 
     Non-convergence is a RESULT, not an error: it comes back as
     ``LFResult(converged=False)`` with empty frames. The one case that does
@@ -402,10 +405,8 @@ def run_lf(net) -> LFResult:
     (from_bus, to_bus, ckt) — see ``_branch_flow`` for why that is ambiguous
     rather than merely unusual.
     """
-    try:
-        pp.runpp(net)
-    except pp.LoadflowNotConverged:
-        return LFResult(converged=False)
+    if QL.solve(net) is None:
+        return LFResult(converged=False, reactive_note=f"The load flow {QL.NO_SOLUTION}")
     bus = pd.DataFrame(
         {"vm_pu": net.res_bus["vm_pu"].values, "va_degree": net.res_bus["va_degree"].values},
         index=pd.Index(net.bus["name"].values, name="bus"),
@@ -424,4 +425,5 @@ def run_lf(net) -> LFResult:
         branch_loading=_with_series_caps(net, pd.concat([line_loading, trafo_loading])),
         slack_p_mw=float(net.res_ext_grid["p_mw"].sum()),
         branch_flow=_branch_flow(net),
+        reactive_note=QL.limits_note(net),
     )

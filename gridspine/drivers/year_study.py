@@ -72,6 +72,7 @@ from gridspine.static.contingency import (
     n1_severity_ac,
     screen_n1,
     screen_n2,
+    unsolved_rows,
 )
 from gridspine.static.contingency_set import (
     EXT_GRID_EXCLUSION_LEDGER,
@@ -575,14 +576,18 @@ def study_dispatch(
 
             if screen:
                 stage = "screening"
-                n1 = screen_n1(net, n1_set, dispatch, loads, hour, registry)
-                n2, _log = screen_n2(
-                    net, n2_set, dispatch, loads, hour, registry,
-                    prune_threshold_pct=n2_prune_threshold_pct,
-                )
-                thresholds[hour], _report = measure_prune_threshold(
-                    net, n2_set, dispatch, loads, hour, registry
-                )
+                if lf.converged:
+                    n1 = screen_n1(net, n1_set, dispatch, loads, hour, registry)
+                    n2, _log = screen_n2(
+                        net, n2_set, dispatch, loads, hour, registry,
+                        prune_threshold_pct=n2_prune_threshold_pct,
+                    )
+                    thresholds[hour], _report = measure_prune_threshold(
+                        net, n2_set, dispatch, loads, hour, registry
+                    )
+                else:
+                    n1, n2 = unsolved_rows(n1_set, hour), unsolved_rows(n2_set, hour)
+                    thresholds[hour] = None  # nothing solved to measure it on
                 screening[hour] = pd.concat([n1, n2], ignore_index=True)
                 # Written to the STUDY directory as soon as the hour is screened,
                 # not only into the bundle at the end: it is the on-disk signal
@@ -621,7 +626,9 @@ def study_dispatch(
                 progress.tick("handoff", i, n_selected)
 
         stage = "ranking"
-        selection = selection.assign(converged=converged)
+        selection = selection.assign(
+            converged=converged, reactive_note=[lf_results[int(h)].reactive_note for h in selection["hour"]]
+        )
         art["selected"] = outdir / "selected.csv"
         selection.assign(
             reasons=[REASON_SEP.join(r) for r in selection["reasons"]]
@@ -645,12 +652,13 @@ def study_dispatch(
                           "spearman_rho": rho, "worst_rank_gap": gap,
                           "year_spearman_rho": ac_pass["spearman_rho_dc_vs_ac"],
                           "year_worst_rank_gap": ac_pass["worst_rank_gap_dc_vs_ac"]}
-            thr_vals = [thresholds[h] for h in hours_selected]
+            thr_vals = [thresholds[h] for h in hours_selected if thresholds[h] is not None]
             measurements = {
                 "n2_prune_threshold": (
                     f"measured per selected hour as the largest DC new-loading threshold "
                     f"that loses no pair with a new AC violation: "
-                    f"{min(thr_vals):.1f}-{max(thr_vals):.1f} % over {len(thr_vals)} hours; "
+                    f"{f'{min(thr_vals):.1f}-{max(thr_vals):.1f} %' if thr_vals else 'n/a'} "
+                    f"over {len(thr_vals)} hours; "
                     f"N-2 was verified at {n2_prune_threshold_pct:g} % (every connected pair)"
                 ),
                 "dc_severity_blind_spot": (
@@ -693,11 +701,11 @@ def study_dispatch(
                     "n2_islanded": int(n2["islanded"].sum()),
                     "n2_diverged": int((~n2["converged"] & ~n2["islanded"]).sum()),
                     "violations_total": int(rows.loc[rows["converged"], "n_violations"].sum()),
-                    "n2_prune_threshold_measured": float(thresholds[hour]),
+                    "n2_prune_threshold_measured": thresholds[hour],
                 }
             extra = {
                 "screening": per_hour,
-                "n2_prune_threshold_measured": {str(h): float(thresholds[h]) for h in hours_selected},
+                "n2_prune_threshold_measured": {str(h): thresholds[h] for h in hours_selected},
                 "dc_severity_blind_spot": blind_spot,
                 "bundles": {str(h): bundles[h].name for h in hours_selected},
             }

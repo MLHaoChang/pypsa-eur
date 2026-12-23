@@ -511,7 +511,7 @@ def _malformed():
                                         ({"title": "no name"}, "profile")])
 def test_a_bad_profile_is_refused_before_the_base_solve(bad, match, monkeypatch):
     net = _net()
-    monkeypatch.setattr(planning_criteria.pp, "runpp", lambda *a, **k: pytest.fail("solved"))
+    monkeypatch.setattr(pp, "runpp", lambda *a, **k: pytest.fail("solved"))
     with pytest.raises(ContractError, match=match):
         _screen(net, _set(net), profile=bad)
 
@@ -658,7 +658,7 @@ def test_redispatch_leaves_the_inputs_alone():
 ])
 def test_a_bad_redispatch_control_is_refused_before_the_base_solve(controls, match, monkeypatch):
     net = _net16()
-    monkeypatch.setattr(planning_criteria.pp, "runpp", lambda *a, **k: pytest.fail("solved"))
+    monkeypatch.setattr(pp, "runpp", lambda *a, **k: pytest.fail("solved"))
     with pytest.raises(ContractError, match=match):
         _screen(net, _set(net), controls=controls)
 
@@ -1154,7 +1154,13 @@ def test_case39_every_kind_is_judged_counted_and_timed(case39_hour):
     # the same islanding outages screen_n1 finds
     branch = res[res["kind"] == "branch"]
     assert set(branch.loc[branch["islanded"], "contingency_id"]) == ISLANDING
-    # the one non-islanded collapse is screen_n1's too (G_BUS_39, ruling 16)
-    assert list(res.loc[~res["islanded"] & ~res["converged"], "contingency_id"]) == ["G_BUS_39"]
+    # the outages without a solution are screen_n1's too: G_BUS_39 (ruling 16) and those that need more
+    # reactive power than the machines have
+    own = screen_n1(net, cset[cset["kind"].isin(["branch", "unit"])], dispatch, loads, HOUR, reg)
+    stuck = set(own.loc[~own["islanded"] & ~own["converged"], "contingency_id"])
+    assert "G_BUS_39" in stuck
+    screened_by_both = res[res["kind"].isin(["branch", "unit"])]
+    assert set(screened_by_both.loc[~screened_by_both["islanded"] & ~screened_by_both["converged"],
+                                    "contingency_id"]) == stuck
     assert res["note"].str.contains(NO_CONTROLS).sum() == (res["stage2_verdict"] != "not_solved").sum()
     assert pp.nets_equal(net, before, check_only_results=False)

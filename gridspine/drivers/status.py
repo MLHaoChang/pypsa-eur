@@ -308,6 +308,8 @@ def ranked_snapshots(outdir) -> pd.DataFrame:
     sel["reasons"] = [
         [] if not isinstance(r, str) or not r else r.split(REASON_SEP) for r in sel["reasons"]
     ]
+    if "reactive_note" in sel.columns:
+        sel["reactive_note"] = sel["reactive_note"].fillna("")
     met = pd.read_csv(metrics)
     met["hour"] = met["hour"].astype(int)
     return sel.merge(met, on="hour", how="left", validate="one_to_one")

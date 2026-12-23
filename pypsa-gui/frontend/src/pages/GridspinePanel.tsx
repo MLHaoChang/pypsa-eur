@@ -831,7 +831,10 @@ export function SnapshotTable({ rows, name, bundles }: { rows: RankedSnapshot[];
               <td className="py-1 pr-3 text-right font-mono">{fmt(r.inertia_excl_equiv_mws, 0)}</td>
               <td className="py-1 pr-3 text-right font-mono">{fmt(r.ibr_share * 100, 1)} %</td>
               <td className="py-1 pr-3 text-right font-mono">{fmt(r.n1_severity_ac, 2)}</td>
-              <td className="py-1 pr-3">{r.converged ? <Tag tone="ok">ok</Tag> : <Tag tone="err">diverged</Tag>}</td>
+              <td className="py-1 pr-3">
+                {r.converged ? <Tag tone="ok">ok</Tag> : <Tag tone="err">no solution</Tag>}
+                {r.reactive_note && <span className="block max-w-[28ch] text-[10.5px] text-muted">{r.reactive_note}</span>}
+              </td>
               <td className="py-1">
                 {bundles[String(r.hour)] ? (
                   <Btn onClick={() => download(r.hour)} disabled={downloading === r.hour} title="Download the handoff bundle (.raw, .dyr, contingencies, ledger)">

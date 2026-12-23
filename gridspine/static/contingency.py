@@ -46,6 +46,7 @@ from lightsim2grid.gridmodel import init_from_pandapower
 from pandapower.pypower.idx_brch import F_BUS, T_BUS
 from pandapower.pypower.idx_bus import BASE_KV
 from pandapower.pypower.makeYbus import branch_vectors
+from pandapower.topology import unsupplied_buses
 
 from gridspine.schema.contingency import (
     NON_CONVERGED_SEVERITY,
@@ -54,6 +55,7 @@ from gridspine.schema.contingency import (
 )
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.dispatch import validate_dispatch, validate_loads
+from gridspine.static import q_limits as QL
 from gridspine.static import series_caps as SC
 from gridspine.static.contingency_set import take_out
 from gridspine.static.loadflow import apply_snapshot, branch_keys, check_net_carries_hour
@@ -76,6 +78,7 @@ _LS2G_TOL = 1e-8
 _END_REL, _END_KA = 1e-3, 1e-5
 
 N1_LEDGER = (
+    *QL.LEDGER,
     "N-1 branch outages solved by lightsim2grid ContingencyAnalysisCPP on a "
     "GridModel from the pandapower net, initialised at the base-case voltages; "
     "unit outages solved on the same GridModel (deactivate, ac_pf from the "
@@ -377,20 +380,26 @@ def _bypass_outcome(work, eidx):
     its bypass breaker. A bypass joins two buses, so it never islands."""
     net = copy.deepcopy(work)
     take_out(net, "series_cap", eidx)
-    try:
-        pp.runpp(net)
-    except pp.LoadflowNotConverged:
+    return _solved_here(net)
+
+
+def _solved_here(net, near=None):
+    """An outage already applied to ``net``, solved by pandapower with every
+    machine within its limits (``q_limits.solve``), as ``_branch_outcomes``
+    returns it."""
+    if QL.solve(net, near) is None:
         return (False, False, None, None)
     return (True, False, solved_loading_pct(net), net.res_bus["vm_pu"].to_numpy(dtype=float))
 
 
-def _branch_outcomes(work, gm, v0, branch_rows) -> dict:
+def _branch_outcomes(work, gm, v0, branch_rows, volts=None) -> dict:
     """One batched lightsim2grid solve on the shared GridModel. Returns, per
     contingency_id, ``(converged, islanded, loading_pct, vm_pu)`` — the raw
     per-branch loading and per-bus voltage, before any summary. The screen
     reduces these to a severity; the connection-capacity search compares them
     element by element against the base case (``static/capacity.py``).
-    A series capacitor's row is its bypass, solved by ``_bypass_outcome``."""
+    A series capacitor's row is its bypass, solved by ``_bypass_outcome``.
+    ``volts``, when given, takes the complex bus voltages of each row solved here."""
     keys = branch_keys(work)
     order = ls2g_order(work)
     by_key = {
@@ -417,7 +426,7 @@ def _branch_outcomes(work, gm, v0, branch_rows) -> dict:
     ca.compute(v0, _LS2G_MAX_ITER, _LS2G_TOL)
     ca.compute_flows()
     amps = np.asarray(ca.get_flows())
-    volts = np.asarray(ca.get_voltages())
+    v = np.asarray(ca.get_voltages())
     connected = np.asarray(ca.is_grid_connected_after_contingency()).astype(bool)
 
     for cid, k in wanted.items():
@@ -429,13 +438,143 @@ def _branch_outcomes(work, gm, v0, branch_rows) -> dict:
                 f"lightsim2grid N-1 row {k} carries current on branch {k}: result rows "
                 "are not in branch-id order"
             )
-        vm = np.abs(volts[k])
+        vm = np.abs(v[k])
         if vm.size == 0 or np.nanmin(vm) <= 0.0:
             out[cid] = (False, False, None, None)
             continue
         gone = np.flatnonzero(order == k)
-        out[cid] = (True, False, _keyed_loading(work, amps[k, order], volts[k], gone), vm)
+        out[cid] = (True, False, _keyed_loading(work, amps[k, order], v[k], gone), vm)
+        if volts is not None:
+            volts[cid] = v[k]
     return out
+
+
+#: How often the machines at a limit may change for one outage in the batch before pandapower solves it.
+_BATCH_ROUNDS = 8
+
+
+def _within_limits(work, solved, jobs, batch) -> dict:
+    """``{key: (converged, islanded, loading, vm)}`` of the outages ``jobs``, every
+    machine within its reactive limits. ``solved`` is ``q_limits.solve`` of ``work``.
+
+    ``jobs``: ``{key: (branches out, unit out or None)}``, each ``(table, index)``.
+    ``batch(model, v0, keys)`` solves some of them with lightsim2grid on a model
+    that holds a given set of machines at a limit, and returns their outcomes and
+    complex voltages. ``v0`` is the base case's voltages with each machine that is
+    not at a limit at its set voltage: lightsim2grid holds the start's magnitude.
+    The first set is the base case's. An outage whose voltages obey both rules of
+    ``q_limits`` is done; for the others the set changes as the
+    rules ask, and those with the same set go through the batch together again.
+    What does not converge there or does not settle is solved by
+    ``q_limits.solve``. An outage that cuts the grid in two keeps its row."""
+    check = QL.OutageCheck(solved)
+    if not check.plain:
+        gridmodel_for(solved.net)          # refuses what the screen does not judge, whoever solves it
+    out, left, without, seen = {}, [], {}, {}
+    machine_buses = {b for n in solved.nodes.values() for b in n.buses}
+    todo: dict = {}
+    for key, (gone, lost) in jobs.items():
+        node = None
+        if lost is not None and lost[0] == "gen":
+            node = next((k for k, n in solved.nodes.items() if lost[1] in n.gens), None)
+        shared = node is not None and len(solved.nodes[node].gens) > 1
+        if lost is not None and lost[0] == "sgen":
+            shared = int(work.sgen.at[lost[1], "bus"]) in machine_buses
+        if not check.plain or shared:
+            left.append(key)               # what the machines left on that bus must give has changed
+            continue
+        without[key], seen[key] = node, set()
+        start = frozenset((k, s) for k, s in solved.fixed.items() if k != node)
+        todo.setdefault(start, []).append(key)
+    for _ in range(_BATCH_ROUNDS):
+        again: dict = {}
+        for fixed, keys in todo.items():
+            model = QL.model(work, solved.nodes, dict(fixed))
+            got, volts = batch(model, check.start(dict(fixed)), keys)
+            for key in keys:
+                if got[key][1]:
+                    out[key] = got[key]
+                    continue
+                if key not in volts:
+                    left.append(key)
+                    continue
+                seen[key].add(fixed)
+                wrong = check.wrong(volts[key], dict(fixed), jobs[key][0], without[key])
+                if not wrong:
+                    out[key] = got[key]
+                    continue
+                then = frozenset(QL.changed(dict(fixed), wrong).items())
+                if then in seen[key]:
+                    left.append(key)
+                else:
+                    again.setdefault(then, []).append(key)
+        todo = again
+    left += [key for keys in todo.values() for key in keys]
+    for key in left:
+        gone, lost = jobs[key]
+        net = copy.deepcopy(work)
+        if lost is not None:
+            net[lost[0]].at[lost[1], "in_service"] = False
+        for etype, eidx in gone:
+            take_out(net, etype, eidx)
+        if unsupplied_buses(net) - unsupplied_buses(work):
+            out[key] = (False, True, None, None)
+        else:
+            out[key] = _solved_here(net, solved)
+    return out
+
+
+def limited_outcomes(work, solved, rows) -> dict:
+    """The branch and unit outages ``rows`` of ``work``, which ``q_limits.solve``
+    has solved as ``solved``, as ``_branch_outcomes`` returns them, with every
+    machine within its reactive limits (``_within_limits``)."""
+    branch, unit = _branch_index(work), _unit_index(work)
+    out, jobs = {}, {}
+    for r in rows.itertuples(index=False):
+        if r.kind == "unit":
+            uid = r.element_ids[0]
+            if uid not in unit:
+                raise ContractError(f"contingency {r.contingency_id} names a unit not on the net: {uid}")
+            jobs[r.contingency_id] = ([], unit[uid])
+            continue
+        at = (r.from_bus, r.to_bus, str(r.ckt))
+        if at not in branch:
+            raise ContractError(f"contingency {r.contingency_id} names a branch not on the net: {at}")
+        gone = branch[at]
+        if gone[0] == "series_cap":
+            out[r.contingency_id] = _bypass_outcome(work, gone[1])
+        else:
+            jobs[r.contingency_id] = ([gone], None)
+
+    def batch(model, v0, keys):
+        gm = gridmodel_for(model)
+        some = rows[rows["contingency_id"].isin(keys)]
+        is_unit = some["kind"] == "unit"
+        volts: dict = {}
+        got = _branch_outcomes(model, gm, v0, some[~is_unit], volts)
+        got.update(_unit_outcomes(model, gm, v0, some[is_unit], volts))
+        return got, volts
+
+    out.update(_within_limits(work, solved, jobs, batch))
+    return out
+
+
+def _branch_index(work) -> dict:
+    """``{(from_bus, to_bus, ckt): (table, index)}`` of every branch."""
+    return {(k.from_bus, k.to_bus, k.ckt): (k.element_type, k.element_index)
+            for k in branch_keys(work).itertuples(index=False)}
+
+
+def _unit_index(work) -> dict:
+    """``{unit name: (table, index)}`` of every machine and static generator."""
+    return {work[t].at[i, "name"]: (t, i) for t in ("sgen", "gen") for i in work[t].index}
+
+
+def unsolved_rows(contingencies, hour) -> pd.DataFrame:
+    """The rows of an hour whose own load flow has no solution: no outage of it has one either."""
+    cset = validate_contingency_set(contingencies)
+    return validate_contingency_results(pd.DataFrame(
+        [_row(cid, int(hour), converged=False, islanded=False) for cid in cset["contingency_id"]]))
 
 
 def _as_rows(outcomes: dict, hour) -> dict:
@@ -445,13 +584,16 @@ def _as_rows(outcomes: dict, hour) -> dict:
     }
 
 
-def _screen_branches(work, gm, v0, branch_rows, hour) -> dict:
-    """One batched lightsim2grid solve on the shared GridModel; rows keyed by contingency_id."""
-    return _as_rows(_branch_outcomes(work, gm, v0, branch_rows), hour)
-
-
-def _unit_outcomes(work, gm, v0, unit_rows) -> dict:
-    """Unit outages, as ``_branch_outcomes`` returns them; see ``_screen_units``."""
+def _unit_outcomes(work, gm, v0, unit_rows, volts=None) -> dict:
+    """Unit outages, as ``_branch_outcomes`` returns them, on the shared
+    GridModel: deactivate, solve from the base-case voltages, read the currents,
+    reactivate. lightsim2grid ids are the pandapower table positions (gens in
+    table order, then the slack it adds from ext_grid; sgens in table order), so
+    the mapping is positional and ``gridmodel_for`` has already checked the
+    status vectors against the net. A unit that is off in the hour is
+    deactivated again (a no-op) and left off. An empty solve is a recorded
+    collapse: converged=False, islanded=False (G_BUS_39, ruling 16).
+    pandapower remains the oracle in the tests."""
     gen_pos = {work.gen.at[i, "name"]: pos for pos, i in enumerate(work.gen.index)}
     sgen = getattr(work, "sgen", None)
     sgen_pos = {sgen.at[i, "name"]: pos for pos, i in enumerate(sgen.index)} if sgen is not None else {}
@@ -481,22 +623,9 @@ def _unit_outcomes(work, gm, v0, unit_rows) -> dict:
                 on(pos)
         loading = _keyed_loading(work, np.concatenate([i_line, i_trafo]), v)
         out[r.contingency_id] = (True, False, loading, np.abs(v))
+        if volts is not None:
+            volts[r.contingency_id] = v
     return out
-
-
-def _screen_units(work, gm, v0, unit_rows, hour) -> dict:
-    """Unit outages on the shared GridModel: deactivate, solve from the base-case
-    voltages, read the currents, reactivate. lightsim2grid ids are
-    the pandapower table positions (gens in table order, then the slack it adds
-    from ext_grid; sgens in table order), so the mapping is positional and
-    `gridmodel_for` has already checked the status vectors against the net. A
-    unit that is off in the hour is deactivated again (a no-op) and left off.
-
-    pandapower used to solve these on a deep copy per unit (~0.4 s of the 0.5 s
-    the screen cost); it remains the oracle in the tests. An empty solve is a
-    recorded collapse: converged=False, islanded=False (G_BUS_39, ruling 16).
-    """
-    return _as_rows(_unit_outcomes(work, gm, v0, unit_rows), hour)
 
 
 def n1_severity_ac(net, contingencies, dispatch, loads, registry, hours=None, on_hour=None) -> pd.Series:
@@ -559,16 +688,11 @@ def screen_n1(net, contingencies, dispatch, loads, hour, registry) -> pd.DataFra
     check_net_carries_hour(net, dispatch, loads, hour, registry)
 
     work = copy.deepcopy(net)
-    try:
-        pp.runpp(work)
-    except pp.LoadflowNotConverged as exc:
-        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge; nothing to screen") from exc
-    gm = gridmodel_for(work)
-    v0 = work._ppc["internal"]["V"]
-
-    rows = {}
-    rows.update(_screen_branches(work, gm, v0, cset[cset["kind"] == "branch"], hour))
-    rows.update(_screen_units(work, gm, v0, cset[cset["kind"] == "unit"], hour))
+    solved = QL.solve(work)
+    if solved is None:
+        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge with every machine within its "
+                                   "reactive power limits; nothing to screen")
+    rows = _as_rows(limited_outcomes(work, solved, cset), hour)
     ordered = [rows[cid] for cid in cset["contingency_id"]]
     return validate_contingency_results(pd.DataFrame(ordered))
 
@@ -585,7 +709,27 @@ def _branch_positions(state):
     }
 
 
-def _ac_pairs(work, pairs):
+def _limited_pairs(work, solved, pairs):
+    """``_ac_pairs`` with every machine within its reactive limits: ``[(converged,
+    islanded, loading, vm)]`` in the order of ``pairs`` (``_within_limits``)."""
+    at = [(k.element_type, k.element_index) for k in branch_keys(work).itertuples(index=False)]
+    jobs = {i: ([at[int(p)] for p in pair], None) for i, pair in enumerate(pairs)}
+
+    def batch(model, v0, keys):
+        amps, v, connected = _ac_pairs(model, [pairs[i] for i in keys], v0)
+        got, volts = {}, {}
+        for n, i in enumerate(keys):
+            got[i] = (False, not connected[n], None, None)
+            if connected[n] and v[n].size and np.nanmin(np.abs(v[n])) > 0.0:
+                got[i] = (True, False, _keyed_loading(model, amps[n], v[n], pairs[i]), np.abs(v[n]))
+                volts[i] = v[n]
+        return got, volts
+
+    got = _within_limits(work, solved, jobs, batch)
+    return [got[i] for i in range(len(pairs))]
+
+
+def _ac_pairs(work, pairs, v0=None):
     """AC solve of the given (a, b) pairs, one analysis per pair on one GridModel.
 
     NOT batched on purpose. lightsim2grid deduplicates and reorders the
@@ -615,7 +759,7 @@ def _ac_pairs(work, pairs):
     if not pairs:
         return amps, volts, connected
     gm = gridmodel_for(work)
-    v0 = work._ppc["internal"]["V"]
+    v0 = work._ppc["internal"]["V"] if v0 is None else v0
     for i, (a, b) in enumerate(pairs):
         ca = ContingencyAnalysisCPP(gm)
         la, lb = int(order[a]), int(order[b])
@@ -657,10 +801,10 @@ def _n2_prepare(net, candidates, dispatch, loads, hour, registry):
         raise ContractError("screen_n2 takes an N-2 branch set; got rows with order != 2 or kind != branch")
     check_net_carries_hour(net, dispatch, loads, hour, registry)
     work = copy.deepcopy(net)
-    try:
-        pp.runpp(work)
-    except pp.LoadflowNotConverged as exc:
-        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge; nothing to screen") from exc
+    solved = QL.solve(work)
+    if solved is None:
+        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge with every machine within its "
+                                   "reactive power limits; nothing to screen")
     state = dc_base(work)
     pos = _branch_positions(state)
     pairs = []
@@ -673,13 +817,13 @@ def _n2_prepare(net, candidates, dispatch, loads, hour, registry):
             )
         pairs.append((pos[a], pos[b]))
     base_over = dc_loading_pct(state, state.flows_mw) > LOADING_MAX_PCT
-    return cset, work, state, pairs, base_over, hour
+    return cset, work, solved, state, pairs, base_over, hour
 
 
 def screen_n2(net, candidates, dispatch, loads, hour, registry, prune_threshold_pct):
     """(results, prune_log). Results hold AC-verified and islanded pairs only;
     pruned pairs appear in the log with their DC estimate and nowhere else."""
-    cset, work, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
+    cset, work, solved, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
 
     log_rows, to_verify = [], []
     for cid, (a, b) in zip(cset["contingency_id"], pairs):
@@ -697,18 +841,8 @@ def screen_n2(net, candidates, dispatch, loads, hour, registry, prune_threshold_
         })
     log = pd.DataFrame(log_rows)
 
-    amps, volts, connected = _ac_pairs(work, [(a, b) for _c, a, b in to_verify])
-    rows = {}
-    for i, (cid, a, b) in enumerate(to_verify):
-        if not connected[i]:
-            rows[cid] = _row(cid, hour, converged=False, islanded=True)
-            continue
-        vm = np.abs(volts[i])
-        if vm.size == 0 or np.nanmin(vm) <= 0.0:
-            rows[cid] = _row(cid, hour, converged=False, islanded=False)
-            continue
-        loading = _keyed_loading(work, amps[i], volts[i], (a, b))
-        rows[cid] = _row(cid, hour, converged=True, islanded=False, loading=loading, vm=vm)
+    verified = _limited_pairs(work, solved, [(a, b) for _c, a, b in to_verify])
+    rows = _as_rows({cid: got for (cid, _a, _b), got in zip(to_verify, verified)}, hour)
     for cid, decision in zip(log["contingency_id"], log["decision"]):
         if decision == "islanded":
             rows[cid] = _row(cid, hour, converged=False, islanded=True)
@@ -722,7 +856,7 @@ def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
     """The plan's Step 5 as code: full AC N-2 as ground truth, threshold = the
     largest value that keeps every pair creating a violation the base case did
     not already have. Returns (threshold, report)."""
-    cset, work, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
+    cset, work, solved, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
     base_ld = solved_loading_pct(work)
     base_vm = work.res_bus["vm_pu"].values
     base_branch_viol = base_ld > LOADING_MAX_PCT
@@ -730,17 +864,13 @@ def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
 
     estimates = {cid: _dc_estimate(state, base_over, a, b) for cid, (a, b) in zip(cset["contingency_id"], pairs)}
     live = [(cid, a, b) for cid, (a, b) in zip(cset["contingency_id"], pairs) if not estimates[cid][0]]
-    amps, volts, connected = _ac_pairs(work, [(a, b) for _c, a, b in live])
+    verified = _limited_pairs(work, solved, [(a, b) for _c, a, b in live])
 
     flagged, by_voltage_only, n_connected = [], [], 0
-    for i, (cid, a, b) in enumerate(live):
-        if not connected[i]:
-            continue
-        vm = np.abs(volts[i])
-        if vm.size == 0 or np.nanmin(vm) <= 0.0:
+    for (cid, _a, _b), (converged, _islanded, ld, vm) in zip(live, verified):
+        if not converged:
             continue
         n_connected += 1
-        ld = _keyed_loading(work, amps[i], volts[i], (a, b))
         new_branch = ((ld > LOADING_MAX_PCT) & ~base_branch_viol).any()
         new_bus = (((vm < V_MIN_PU) | (vm > V_MAX_PU)) & ~base_bus_viol).any()
         if new_branch or new_bus:

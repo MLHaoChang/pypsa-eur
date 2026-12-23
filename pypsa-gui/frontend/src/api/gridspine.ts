@@ -126,6 +126,8 @@ export interface RankedSnapshot {
   hour: number
   reasons: string[]
   converged: boolean
+  /** What the machines' reactive limits leave open in this hour, or why it has no solution; absent on older runs. */
+  reactive_note?: string
   load_mw: number
   import_mw: number
   inertia_mws: number
