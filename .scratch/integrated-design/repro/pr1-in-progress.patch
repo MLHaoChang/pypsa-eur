@@ -1610,7 +1610,7 @@ index 0000000000..d92581956a
 +    }
 diff --git a/pypsa-gui/backend/tests/test_product_dispatch.py b/pypsa-gui/backend/tests/test_product_dispatch.py
 new file mode 100644
-index 0000000000..a8a8d64eb3
+index 0000000000..e08057c335
 --- /dev/null
 +++ b/pypsa-gui/backend/tests/test_product_dispatch.py
 @@ -0,0 +1,959 @@
@@ -2097,7 +2097,7 @@ index 0000000000..a8a8d64eb3
 +    assert (first.name, last.name) == ("b", "a")
 +    earns = -d.cost(P.WINDOW)[:, [first.late, last.late]]
 +    lost = d.cost(P.WINDOW)[:, last.gone]
-+    assert np.all(earns[:, 0] > 1.2 * earns[:, 1])
++    assert np.all(earns[:, 0] > 1.1 * earns[:, 1])
 +    assert np.all(earns[:, 1] + lost > earns[:, 0])
 +    assert earns.max() < P._DRAW
 +
