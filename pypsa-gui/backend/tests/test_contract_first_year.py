@@ -171,6 +171,19 @@ def test_a_typed_start_year_counts_and_says_how_many_years_it_loses():
     assert _first(n, own, "s35", start_year=2037) == (2037, [])
 
 
+def test_plant_that_stood_before_the_contract_uses_up_none_of_its_years():
+    """Case from 2027, plant of 2020 or with no build year: it ran in the contract's years before the case."""
+    n = _network(old=(0, 5.0), s20=(2020, 5.0), s25=(2025, 5.0), s35=(2035, 0.0))
+    for assets in (["s20"], ["old"], ["s20", "s25"], ["s35"]):
+        assert _first(n, {}, *assets, start_year=2022) == (2022, [])
+    assert _first(n, {}, "s25", start_year=2022) == (
+        2022,
+        ["contract_years_before_plant:c:3"],
+    )
+    # No typed year: from the case, not from the build year.
+    assert _first(n, {}, "s20") == (2027, [])
+
+
 def _indexed(**terms):
     ppa = {
         "type": "ppa",
@@ -249,6 +262,37 @@ def test_a_contract_that_starts_with_the_case_keeps_its_price(reset_backend):
     assert got("contract:ppa1:ppa_energy", 2031) == pytest.approx(
         51.0 * 0.6 * float(pv.sum())
     )
+
+
+@pytest.mark.live_solve
+def test_an_indexed_price_grows_over_every_modelled_year_when_the_contract_starts_with_the_case(
+    reset_backend,
+):
+    """50 a MWh, 2 % a year, modelled in 2030 and 2040: 50 x 1.02^10 in 2040, not 50 again."""
+    from tests.test_contract_paid_once import SOLD
+    from tests.test_finance_case_adapter import OWNED, _case
+    from tests.test_finance_case_staged_adapter import _sfin
+    from tests.test_value_flow_reconciliation import _commercial, _network, _solve
+
+    terms = {**SOLD, "seller": "site", "price": 50.0, "tenor_years": 15}
+    n = _network(multi=True)
+    n.generators.loc["pv", ["build_year", "lifetime"]] = [2030, 25.0]
+    n.storage_units.loc["bess", ["build_year", "lifetime"]] = [2030, 25.0]
+    n, cfg = _solve(
+        n,
+        _commercial(
+            copy.deepcopy(OWNED), contracts=[{**terms, "indexation_pct_per_year": 2.0}]
+        ),
+        multi=True,
+    )
+    case = _case(n, cfg, _sfin(), owner="site")
+    paid = {
+        t.first_year: ln.amount / t.energy_mwh["pv"]
+        for t in case.templates
+        for ln in t.lines
+        if ln.key == "contract:ppa1:ppa_energy"
+    }
+    assert paid == pytest.approx({2030: 50.0, 2040: 50.0 * 1.02**10})
 
 
 @pytest.mark.live_solve
