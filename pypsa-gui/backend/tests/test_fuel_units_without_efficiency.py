@@ -205,11 +205,27 @@ def test_an_efficiency_per_hour_answers_only_when_every_hour_has_one(
     assert fuel_units_without_efficiency(n) == (["unit"] if named else [])
 
 
-def test_a_fuel_supply_is_right_at_one_and_not_named():
+@pytest.mark.parametrize(("bus_carrier", "co2"), [("gas", 0.0), ("site fuel", 0.2)])
+def test_a_fuel_supply_is_right_at_one_and_not_named(bus_carrier, co2):
+    """Known by the bus's name or by its CO2: either is enough."""
     n = _net()
-    n.add("Bus", "gas grid", carrier="gas")
-    n.generators["bus"] = "gas grid"
+    if bus_carrier not in n.carriers.index:
+        n.add("Carrier", bus_carrier)
+    n.carriers.loc[bus_carrier, "co2_emissions"] = co2
+    n.add("Carrier", "natural gas", co2_emissions=0.2)
+    n.add("Bus", "fuel bus", carrier=bus_carrier)
+    n.generators["carrier"], n.generators["bus"] = "natural gas", "fuel bus"
     assert fuel_units_without_efficiency(n) == []
+
+
+def test_a_fuel_without_co2_is_not_named():
+    n = _net()
+    n.carriers["co2_emissions"] = 0.0
+    assert fuel_units_without_efficiency(n) == []
+
+
+def test_five_names_are_said_whole():
+    assert "g0, g1, g2, g3, g4. Their" in efficiency_note([f"g{i}" for i in range(5)])
 
 
 def test_a_unit_that_did_not_run_leaves_the_total_right():

@@ -47,7 +47,8 @@ def _site_network() -> pypsa.Network:
     n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=50.0, carrier="grid")
     n.links.loc["grid_import", "eh_role"] = "grid_import"
     n.add("Load", "it", bus="site", p_set=20.0)
-    n.add("Generator", "gas", bus="site", carrier="gas", p_nom=30.0, marginal_cost=80.0)
+    n.add("Generator", "gas", bus="site", carrier="gas", p_nom=30.0, marginal_cost=80.0,
+          efficiency=0.4)
     return n
 
 

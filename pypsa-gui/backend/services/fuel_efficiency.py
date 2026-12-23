@@ -27,8 +27,8 @@ def _burns_fossil_fuel(carrier: str) -> bool:
 def _states_efficiency(n, name: str) -> bool:
     """A usable figure other than 1 in every hour: an efficiency per snapshot, with the unit's own where it has none."""
     own = pd.to_numeric(n.generators.at[name, "efficiency"], errors="coerce")
-    per_hour = n.generators_t.get("efficiency")
-    if per_hour is None or name not in per_hour.columns:
+    per_hour = n.generators_t.efficiency
+    if name not in per_hour.columns:
         values = pd.Series([own])
     else:
         values = pd.to_numeric(per_hour[name], errors="coerce").fillna(own)
