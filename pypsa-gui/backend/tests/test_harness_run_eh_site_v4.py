@@ -1795,8 +1795,23 @@ def _pilot(goal_host, session, site, monkeypatch, left=None):
     return path, record, audit, clicks
 
 
-def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
+def test_pilot_on_v4_stops_where_the_loop_leaves_out_the_critical_feeders(
     goal_host, session, site, fake_report, monkeypatch
+):
+    """E4-13 part A: the run's loop doesn't count the feeders of loads that must
+    stay on, so the goal isn't called met; the run asks the user, and names them."""
+    _path, record, _audit, _clicks = _pilot(goal_host, session, site, monkeypatch)
+    run = record["run"]
+    assert (run["stage"], run["status"]) == ("result_gate", "needs_user")
+    rules = run["stages"]["result_gate"]["gate"]["rules"]
+    [lole] = [r for r in rules if r["rule"] == "eh.adequacy.lole"]
+    assert lole["verdict"] == "not_evaluated"
+    assert "“critical_feeder” and “critical_feeder_2”" in lole["reason"]
+    assert "energy hub study takes them into account" in lole["reason"]
+
+
+def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
+    goal_host, session, site, fake_report, monkeypatch, every_feed_counted
 ):
     """Acceptance 36-1/2 (envelope mode): the case runs after the solve, the
     result gate and its loop, its baseline's solves reserved on the run; its
@@ -1888,7 +1903,7 @@ def _refused(raw):
     ids=["refused", "foreign-error"],
 )
 def test_pilot_on_v4_with_a_failed_case_completes_with_the_chapter_gap(
-    goal_host, session, site, fake_report, monkeypatch, error, kind
+    goal_host, session, site, fake_report, monkeypatch, error, kind, every_feed_counted
 ):
     """O3, acceptance 36-3: a case that fails leaves the chapter a listed gap
     with its kind; the run completes, but never reads as a clean success: the
@@ -1934,7 +1949,7 @@ def test_pilot_on_v4_with_a_failed_case_completes_with_the_chapter_gap(
 
 
 def test_pilot_on_v4_with_one_solve_left_at_the_case_lists_the_budget_gap(
-    goal_host, session, site, fake_report, monkeypatch
+    goal_host, session, site, fake_report, monkeypatch, every_feed_counted
 ):
     """A2 at the case's report-stage position (M3): with exactly 1 solve left
     when the case is admitted (after the solve, the EH study and the loop),

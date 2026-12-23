@@ -51,6 +51,12 @@ The figures stay as they were. What changes is what is said of them:
 
 The run, both loops and the screening count these outages through one function, and the hold and its sentences go.
 
+## What part A costs until part B
+
+An automatic run whose loop holds "goal met" stops at the result gate with the cause and asks the user, instead of
+handing off. That is every run on the two microgrids as shipped, and every site run (`eh_site@4`) that builds feeders
+for loads that must stay on, even two in parallel. The run's own energy hub study does count them.
+
 ## Not covered by part A
 
 - Two grid links where one has no outage data: the figures take that one as never failing, so the other's outages cost nothing. The fleet notes name it; the verdict doesn't.

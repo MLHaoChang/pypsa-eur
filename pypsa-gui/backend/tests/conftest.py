@@ -1075,3 +1075,15 @@ def _site_located(request):
         yield
     finally:
         site_location.anchor_confirmed = original
+
+
+@pytest.fixture
+def every_feed_counted(monkeypatch):
+    """The sizing loops as they will be once they count the feeds that E4-13
+    part A only names: nothing left out, so a run on a site with such feeds
+    reaches its hand-off. Part B removes this fixture with the hold itself."""
+    from services.adequacy import coupling_loop_runner, margin_loop_runner
+    from services.adequacy.not_counted import LeftOut
+
+    for runner in (coupling_loop_runner, margin_loop_runner):
+        monkeypatch.setattr(runner, "loop_left_out", lambda *_: LeftOut())

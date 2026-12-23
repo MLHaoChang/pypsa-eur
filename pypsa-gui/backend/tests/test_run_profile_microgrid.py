@@ -44,6 +44,7 @@ from tests import test_run_action_island_survival as MG
 from tests.test_assistant_tasks_study_brief import helpers_state, session  # noqa: F401
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 from tests.test_harness_envelope import granted, profile  # noqa: F401
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION  # noqa: E402
 from tests.test_harness_run_loops import rated  # noqa: F401
 from tests.test_harness_run_report_handoff import fake_report  # noqa: F401
 from tests.test_harness_runner import detached, fake_report_provider  # noqa: F401
@@ -1399,7 +1400,9 @@ def test_a_met_loop_on_fewer_solves_than_the_rule_allows_still_passes(tmp_path):
     """Q4: only a loop that ran out (`budget_exhausted`) on a cut grant is
     read as capped; one that met its target on fewer solves is met."""
     lole = _rules("eh_microgrid@1")["eh.adequacy.lole"]
-    task = {"steps": [_looped(lole, 1, status="met")]}
+    step = _looped(lole, 1, status="met")
+    step["result"]["loop"][ENGINE_KEY] = ENGINE_REVISION
+    task = {"steps": [step]}
     assert 1 < lole["engine"]["max_solves"]
     [result] = run_gates.evaluate([lole], run_gates.Env(task, None, None, None))
     assert result["verdict"] == "pass", result
@@ -1762,8 +1765,28 @@ def goal_granted(session, site, detached):
 @pytest.mark.live_solve
 @pytest.mark.parametrize("seeded", [None], indirect=True)
 @pytest.mark.parametrize("template", list(REFS), indirect=True)
-def test_the_hand_off_run_on_each_template(
+def test_the_run_stops_where_its_loop_leaves_out_the_hospitals_feeder(
     goal_granted, rated, fake_report, template, seeded
+):
+    """E4-13 part A, on each template as shipped: the loop doesn't count the
+    hospital's only feeder, so the goal isn't called met and the run asks."""
+    from tests.test_harness_run_loops import go
+    from tests.test_harness_run_report_handoff import runner as run_runner
+    from tests.test_harness_runner import Clicks
+
+    task, path = goal_granted(REFS[template])
+    run = go(run_runner(Clicks(refs={"solve.2"})), path, task)["run"]
+    assert (run["stage"], run["status"]) == ("result_gate", "needs_user")
+    rules = run["stages"]["result_gate"]["gate"]["rules"]
+    [lole] = [r for r in rules if r["rule"] == "eh.adequacy.lole"]
+    assert lole["verdict"] == "not_evaluated" and "“hospital_feeder”" in lole["reason"]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("seeded", [None], indirect=True)
+@pytest.mark.parametrize("template", list(REFS), indirect=True)
+def test_the_hand_off_run_on_each_template(
+    goal_granted, rated, fake_report, template, seeded, every_feed_counted
 ):
     """The shipped profile on its shipped template (no seeded battery), the
     EH study with its off-grid stress, the island check and the LOLE coupling
