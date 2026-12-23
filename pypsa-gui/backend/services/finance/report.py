@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from models.finance import InvestmentCaseReport, export_investment_case
+from services.finance.irr_note import notes as irr_notes
 from services.finance.added_energy import not_established_words
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
@@ -336,6 +337,8 @@ def _project_payload(result, case) -> dict[str, Any]:
         # Equity returns at the cost of equity; SAM's "project" return is this one.
         "equity_pre_tax_irr": _num(m.get("equity_pre_tax_irr")),
         "equity_post_tax_irr": _num(m.get("equity_post_tax_irr")),
+        # Beside an IRR that hangs on its first year (IRR-NOTE-1); left out where there is none.
+        **({"irr_notes": notes} if (notes := irr_notes(result.flags, m)) else {}),
         "equity_pre_tax_npv": _num(m.get("equity_pre_tax_npv")),
         "equity_post_tax_npv": _num(m.get("equity_post_tax_npv")),
         # The owner's total cash with the investment (C13), always reported.
