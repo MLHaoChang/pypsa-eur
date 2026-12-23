@@ -52,43 +52,22 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
     pre-existing capacity). Falls back to capital_cost when overnight_cost
     is NaN/zero — preserves the constraint shape even on legacy datasets.
 
+    On a project with a single period, one budget covers every extendable
+    asset whatever its build_year (E1-10); several budgets that leave an asset
+    without a year stop the solve (``capex_budget.unclear``), and so does a
+    constraint that cannot be added: a budget is held or the solve says why not.
+
     Surfaces a `[BUDGET]` log line per period showing the configured cap and
     the assets contributing to that period's CAPEX. Returns ``user_fn``
     unchanged when no budget is set, so the LP stays untouched for runs
     that don't need this.
     """
+    from services.solver import capex_budget
     from services.solver.periodized_costs import rates_on
 
-    budgets = getattr(cfg, "capex_budget_per_period", None) or {}
-    if not budgets:
-        return user_fn
-
-    # Normalize keys to int periods, drop entries with non-finite or
-    # non-positive budgets (those are no-ops). Survive both
-    # `{"2026": 5e8}` (JSON) and `{2026: 5e8}` (Python).
-    normalized: dict[int, float] = {}
-    for k, v in budgets.items():
-        try:
-            ik = int(k)
-            fv = float(v)
-        except (TypeError, ValueError):
-            continue
-        if not (fv > 0 and math.isfinite(fv)):
-            continue
-        normalized[ik] = fv
+    normalized = capex_budget.budgets(cfg)
     if not normalized:
         return user_fn
-
-    # Component → (static-attr, p_nom-field) for every cost-bearing
-    # capacity decision. Same tuple shape vintage_service uses.
-    capacity_attrs = (
-        ("Generator",   "generators",    "p_nom"),
-        ("StorageUnit", "storage_units", "p_nom"),
-        ("Store",       "stores",        "e_nom"),
-        ("Link",        "links",         "p_nom"),
-        ("Line",        "lines",         "s_nom"),
-        ("Transformer", "transformers",  "s_nom"),
-    )
 
     def _emit(msg: str) -> None:
         _safe_log(log_queue, f"[BUDGET] {msg}")
@@ -110,6 +89,12 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
             if len(n.investment_periods) > 0
             else None
         )
+        if names := capex_budget.unclear(n, cfg):
+            msg = capex_budget.unclear_message(names, cfg)
+            _emit(msg)
+            raise ValueError(msg)
+        # Everything a single-period solve builds is built in that period.
+        covers_all = active is None and len(normalized) == 1
         for period, budget in normalized.items():
             if active is not None and period not in active:
                 _emit(
@@ -120,7 +105,7 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
             # Find every extendable asset whose build_year matches this
             # period AND whose capacity variable lives in the LP.
             terms: list = []  # list of (name, coef, p_nom_var, p_nom_existing)
-            for comp_class, attr, pnom in capacity_attrs:
+            for comp_class, attr, pnom in capex_budget.CAPACITY_ATTRS:
                 df = getattr(n, attr, None)
                 if df is None or df.empty:
                     continue
@@ -130,7 +115,9 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
                 by = df["build_year"]
                 # Some inputs leave build_year NaN — treat NaN as "not in
                 # any period" (skip rather than match arbitrarily).
-                mask = df[ext_col].astype(bool) & (by.fillna(-1).astype("Int64") == period)
+                mask = df[ext_col].astype(bool)
+                if not covers_all:
+                    mask &= by.fillna(-1).astype("Int64") == period
                 if not mask.any():
                     continue
                 # The LP variable for p_nom is `{ComponentClass}-{p_nom}` in
@@ -145,6 +132,8 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
                 # capital_cost back-calculated to upfront and logged. Never an
                 # annualised figure used as if it were upfront.
                 for name in df.index[mask]:
+                    if name not in p_nom_var.indexes["name"]:
+                        continue  # switched off: the solve cannot build it
                     coef, derived = budget_coefficient(n, comp_class, name, rates_on(n, cfg))
                     if coef is None or coef <= 0 or not math.isfinite(coef):
                         continue
@@ -155,9 +144,8 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
                     terms.append((name, coef, p_nom_var.sel(name=name), p_nom_existing))
             if not terms:
                 _emit(
-                    f"Period {period}: budget €{budget:,.0f} set but no "
-                    f"extendable assets with build_year={period} were found. "
-                    f"Constraint skipped."
+                    f"Period {period}: budget €{budget:,.0f} set but nothing "
+                    f"with a cost can be built in it. No constraint needed."
                 )
                 continue
             # Build the linopy expression: Σ coef × (p_nom_var − p_nom_existing) ≤ budget
@@ -175,10 +163,9 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
                     f"Σ overnight_cost × Δp_nom ≤ €{budget:,.0f}."
                 )
             except Exception as exc:
-                _emit(
-                    f"Period {period}: failed to add LP constraint: {exc}. "
-                    f"Skipping this period's budget."
-                )
+                msg = f"The investment budget of {period} could not be added to the solve: {exc}"
+                _emit(msg)
+                raise ValueError(msg) from exc
 
     def wrapper(n, snapshots):
         if user_fn is not None:

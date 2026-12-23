@@ -20,7 +20,17 @@ logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
-RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {}
+
+def _budget_single_period(n, cfg) -> bool:
+    """E1-10: a single-period project with a budget and an asset whose build year has none was solved without it."""
+    from services.solver.capex_budget import without_a_year
+
+    return bool(without_a_year(n, cfg))
+
+
+RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    "budget_single_period": (1, _budget_single_period),
+}
 
 
 def touching(n, cfg) -> dict[str, int]:

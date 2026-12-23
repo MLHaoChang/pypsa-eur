@@ -1,0 +1,227 @@
+"""An investment budget is held, or the solve says why not (E1-10).
+
+A project with a single period builds everything in it, so its one budget covers every asset whatever its
+build year. Several budgets are clear only when each asset's year has one.
+"""
+
+from __future__ import annotations
+
+import queue
+import threading
+
+import pandas as pd
+import pypsa
+import pytest
+
+from services.solver import capex_budget, solve_rules
+from services.solver.objective import _wrap_with_capex_budget
+from services.solver_service import SolverConfig, run_simulation
+from services.validation_service import _check_capex_budget
+
+UNCLEAR, NOT_COVERED = "capex_budget_unclear", "capex_budget_asset_not_covered"
+
+
+def _net(*years, staged=False, existing=0.0, load=10.0):
+    """One candidate at 1 MEUR/MW per build year (None: no year), beside dear plant that is there already."""
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=4, freq="h")
+    if staged:
+        n.set_snapshots(
+            pd.MultiIndex.from_product(
+                [(2030, 2035), hours], names=["period", "timestep"]
+            )
+        )
+        n.investment_periods = [2030, 2035]
+        n.investment_period_weightings[["years", "objective"]] = 5.0
+    else:
+        n.set_snapshots(hours)
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760.0 / 4
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=load)
+    n.add("Generator", "there", bus="b", p_nom=500.0, marginal_cost=100.0)
+    for i, year in enumerate(years):
+        n.add(
+            "Generator",
+            f"new{i}",
+            bus="b",
+            p_nom=existing,
+            p_nom_extendable=True,
+            p_nom_max=100.0,
+            overnight_cost=1e6,
+            lifetime=20.0,
+            **({} if year is None else {"build_year": year}),
+        )
+    return n
+
+
+def _cfg(budget, n=None):
+    staged = n is not None and len(n.investment_periods) > 0
+    return SolverConfig(
+        capex_budget_per_period=budget,
+        discount_rate=0.07,
+        multi_investment_periods=staged,
+    )
+
+
+def _solve(n, budget):
+    log = queue.SimpleQueue()
+    status, why = run_simulation(
+        _cfg(budget, n), n, threading.RLock(), threading.Event(), log
+    )
+    return status, str(why)
+
+
+def _built(n):
+    g = n.generators[n.generators.p_nom_extendable]
+    return float((g.p_nom_opt - g.p_nom).sum())
+
+
+def _codes(n, budget):
+    return {i.code: i for i in _check_capex_budget(n, _cfg(budget, n))}
+
+
+@pytest.mark.parametrize("year", [None, 2028, 2030, 2040])
+def test_one_budget_covers_everything_a_single_period_builds(year):
+    n = _net(year)
+    assert _solve(n, {"2030": 4e6})[0] == "ok"
+    assert _built(n) == pytest.approx(4.0, abs=1e-4)
+
+
+def test_assets_of_any_year_share_the_one_budget():
+    n = _net(None, 2030, 2035)
+    assert _solve(n, {"2030": 4e6})[0] == "ok"
+    assert _built(n) == pytest.approx(4.0, abs=1e-4)
+
+
+def test_a_size_that_is_there_already_spends_nothing():
+    n = _net(None, existing=3.0)
+    assert _solve(n, {"2030": 4e6})[0] == "ok"
+    assert _built(n) == pytest.approx(4.0, abs=1e-4)
+
+
+def test_a_candidate_that_is_switched_off_does_not_stop_the_solve():
+    n = _net(None, None)
+    n.generators.loc["new1", "active"] = False
+    assert _solve(n, {"2030": 4e6})[0] == "ok"
+    assert float(n.generators.p_nom_opt["new0"]) == pytest.approx(4.0, abs=1e-4)
+
+
+# ── several budgets ───────────────────────────────────────────────────────
+
+
+def test_several_budgets_hold_when_every_year_has_one():
+    n = _net(2030, 2035)
+    budget = {"2030": 4e6, "2035": 2e6}
+    assert _codes(n, budget) == {}
+    assert _solve(n, budget)[0] == "ok"
+    assert _built(n) == pytest.approx(6.0, abs=1e-4)
+
+
+def test_several_budgets_that_leave_an_asset_out_are_refused_by_name():
+    n, budget = _net(2030, 2040, None), {"2030": 4e6, "2035": 2e6}
+    issue = _codes(n, budget)[UNCLEAR]
+    assert issue.severity == "error"
+    assert "Generator new1" in issue.message and "Generator new2" in issue.message
+    assert "new0" not in issue.message and "2030, 2035" in issue.message
+    assert _solve(n, budget) == ("error", "validation_failed")
+    # A caller that skips the check gets the same sentence from the solve.
+    n.optimize.create_model()
+    with pytest.raises(ValueError, match="new1.*new2"):
+        _wrap_with_capex_budget(n, None, _cfg(budget))(n, n.snapshots)
+
+
+def test_an_asset_without_a_cost_needs_no_budget():
+    n = _net(2030, None)
+    n.generators.loc["new1", "overnight_cost"] = 0.0
+    assert _codes(n, {"2030": 4e6, "2035": 2e6}) == {}
+
+
+def test_a_budget_that_limits_nothing_is_none():
+    budget = {
+        "2030": 4e6,
+        "2035": 0.0,
+        "2040": float("nan"),
+        "later": 5.0,
+        "2045": None,
+    }
+    assert capex_budget.budgets(_cfg(budget)) == {2030: 4e6}
+    assert _codes(_net(None), budget) == {}
+
+
+def test_a_budget_that_cannot_be_added_stops_the_solve(monkeypatch):
+    import linopy
+
+    real = linopy.Model.add_constraints
+
+    def refuse(self, *a, name=None, **kw):
+        if name and name.startswith("capex_budget_"):
+            raise RuntimeError("no room")
+        return real(self, *a, name=name, **kw)
+
+    monkeypatch.setattr(linopy.Model, "add_constraints", refuse)
+    status, why = _solve(_net(2030), {"2030": 4e6})
+    assert status not in ("ok", "optimal") and "2030" in why and "no room" in why
+
+
+# ── staged projects ───────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("year, built", [(None, 4.0), (2030, 4.0), (2035, 10.0)])
+def test_a_staged_projects_budget_covers_its_year_only(year, built):
+    n = _net(year, staged=True)
+    assert _solve(n, {"2030": 4e6})[0] == "ok"
+    assert _built(n) == pytest.approx(built, abs=1e-4)
+    assert _codes(n, {"2030": 4e6}) == {}
+
+
+def test_a_staged_asset_from_before_the_horizon_is_named_as_not_covered():
+    n = _net(2028, 2030, 2032, staged=True)
+    issue = _codes(n, {"2030": 4e6})[NOT_COVERED]
+    assert issue.severity == "warning"
+    assert "new0 (2028)" in issue.message and "new2 (2032)" in issue.message
+    assert "new1" not in issue.message
+    assert _codes(n, {}) == {}
+
+
+def test_a_staged_asset_with_an_endless_life_and_no_year_is_named():
+    """Priced per year, it keeps its endless life and runs from year 0; with an upfront cost the solve gives it
+    a finite one and moves it to the first period."""
+    n = _net(None, None, staged=True)
+    n.generators.loc[["new0", "new1"], "lifetime"] = float("inf")
+    n.generators.loc["new0", ["overnight_cost", "capital_cost"]] = [float("nan"), 5e4]
+    issue = _codes(n, {"2030": 4e6})[NOT_COVERED]
+    assert "new0 (no build year)" in issue.message and "new1" not in issue.message
+
+
+def test_a_staged_asset_with_limits_per_period_is_covered():
+    n = _net(2028, staged=True)
+    n.meta["vintage_bounds"] = {"Generator": {"new0": {"2030": {"p_nom_max": 5.0}}}}
+    assert _codes(n, {"2030": 4e6}) == {}
+    n.meta["vintage_bounds"] = {"Generator": {"new0": {"2050": {"p_nom_max": 5.0}}}}
+    assert NOT_COVERED in _codes(n, {"2030": 4e6})
+
+
+# ── stored plans ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "years, staged, budget, reached",
+    [
+        ((None,), False, {"2030": 4e6}, True),
+        ((2028,), False, {"2030": 4e6}, True),
+        ((2030, 2040), False, {"2030": 4e6, "2035": 2e6}, True),
+        ((2030,), False, {"2030": 4e6}, False),
+        ((2030, 2035), False, {"2030": 4e6, "2035": 2e6}, False),
+        ((None,), False, {}, False),
+        ((), False, {"2030": 4e6}, False),
+        ((2028,), True, {"2030": 4e6}, False),
+    ],
+)
+def test_the_rule_reaches_only_a_plan_made_without_its_budget(
+    years, staged, budget, reached
+):
+    n = _net(*years, staged=staged)
+    cfg = _cfg(budget, n)
+    assert ("budget_single_period" in solve_rules.outdated(n, cfg)) is reached
+    solve_rules.record(n, cfg)
+    assert solve_rules.outdated(n, cfg) == ()
