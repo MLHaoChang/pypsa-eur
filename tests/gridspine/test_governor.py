@@ -130,6 +130,30 @@ def test_the_step_settles_on_the_droop_and_an_isochronous_one_returns_to_nominal
     )
 
 
+def test_twice_the_delay_must_hold_even_with_a_wide_margin():
+    slow = {**drafted(), "td": 0.1, "k": 141.0, "t1": 0.0174, "t2": 0.0063}
+    c = G.check(slow, 4.4, 0.8)
+    assert c.growth < 0.0 < c.growth_slow and c.margin_deg > G.MIN_MARGIN_DEG
+    assert not c.ok
+
+
+def test_the_fuel_gives_a_torque_and_the_load_takes_a_power():
+    """With the governor held, 2 H dv/dt = p0 - load / v, solved apart from the module."""
+    from scipy.integrate import solve_ivp
+
+    held = {**drafted(), "k": 0.0, "te": 0.0}
+    own = solve_ivp(lambda _t, v: (0.5 - 0.6 / v) / 2.0, (0.0, 1.0), [1.0], rtol=1e-9)
+    want = (own.y[0, -1] - 1.0) * 50.0
+    lowest, final = G.load_step(held, 1.0, 0.5, 0.1, 50.0, t_end=1.0)
+    assert lowest == pytest.approx(want, rel=2e-3) and math.isnan(final)
+
+
+def test_a_frequency_that_runs_away_stops_the_calculation():
+    held = {**drafted(), "k": 0.0}
+    lowest, final = G.load_step(held, 1.0, 0.5, 0.3, 50.0)
+    assert -25.5 < lowest <= -25.0 and math.isnan(final)
+
+
 def test_a_step_beyond_the_fuel_limit_does_not_settle():
     assert math.isnan(G.load_step(drafted(), 1.5, 0.0, 0.9, 50.0)[1])
 
