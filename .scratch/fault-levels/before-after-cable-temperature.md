@@ -14,7 +14,7 @@ No template has a relay, and only the two microgrids have a cable (10 m to the h
 | `eh_microgrid`, `eh_microgrid_staged` (on the grid) | HOSPITAL | 11.9377 | 11.9376 |
 | `eh_microgrid_staged` 2027 (island) | HOSPITAL | 4.5554 | 4.5553 |
 
-`eh_ipp_hybrid` could not be compared: its solve is refused in the test setup (`validation_failed`). It has no island data and no relays.
+`eh_ipp_hybrid` is compared on hand-set sizes (60 MW wind, 41.7 MW PV, 50 MW battery), because its solve is refused in the test setup (`validation_failed`). Its two buses are at 110 kV: minimum 15.7459 kA at the grid and 15.7436 kA at the site, the same before and after. It has no island data and no relays.
 
 ## One cable behind a 2,000 MVA grid, 20 kV
 
@@ -36,7 +36,7 @@ No template has a relay, and only the two microgrids have a cable (10 m to the h
 
 IEC 60909-0 has 0.90 at 10 % tolerance since its 2016 edition (sources: `e2-iec-factors.md` of the engine check). Compared on 23 December 2026 with this PR's head before the change.
 
-**The nine templates:** every fault figure of eight is the same, on the grid and in the island, because none has a bus of 1 kV or below. `eh_ipp_hybrid` could not be compared, as above.
+**The nine templates:** every fault figure is the same, on the grid and in the island, because none has a bus of 1 kV or below (`eh_ipp_hybrid` on hand-set sizes, as above).
 
 **A 20/0.4 kV transformer of 1 MVA (6 %) behind a 300 MVA grid, three-phase fault:**
 
