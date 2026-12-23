@@ -462,6 +462,75 @@ def test_every_price_is_above_all_that_comes_after_it():
     assert now.min() > loss.max()
 
 
+def test_an_hour_earlier_counts_more_as_far_as_it_was_asked():
+    d = P.Dispatch(read_system(_hub()), early=0.3)
+    loss = d.cost(WINDOW)[0][:, list(d.short.values())]
+    np.testing.assert_allclose(loss[0] / loss[WINDOW // 2], 1.3 / 1.15)
+
+
+def test_the_units_of_value_by_hand():
+    """Hydrogen counts by its own contract, and by the electricity it gives once there is a way back."""
+    n = _hub(p_nom=80.0)
+    n.add("Load", "site", bus="hub", p_set=10.0)
+    system = read_system(n, priority=["h2", "hub"])
+    at = system.buses.index
+    value = P._unit_values(system)
+    assert value[at("hub")] == pytest.approx(1 / 10)
+    assert value[at("h2")] == pytest.approx(1 / CONTRACT)
+    # By its yield the contract is 25 x 0.5 / 10 = 1.25 of the site's load, the smallest load.
+    n.add("Link", "back", bus0="h2", bus1="hub", p_nom=5.0, efficiency=0.5)
+    value = P._unit_values(read_system(n, priority=["h2", "hub"]))
+    assert (value[at("hub")], value[at("h2")]) == pytest.approx((1 / 10, 0.5 / 10))
+    # A first load far smaller than the last one becomes the unit, up to a ratio of 10,000.
+    for site, unit in ((0.025, 0.025), (2.5e-6, CONTRACT / 1e4 / 0.68)):
+        n.loads.loc["site", "p_set"] = site
+        value = P._unit_values(read_system(n, priority=["hub", "h2"]))
+        assert value[at("h2")] / value[at("hub")] == pytest.approx(1 / 0.68)
+        assert value[at("hub")] == pytest.approx(1 / unit)
+
+
+@pytest.mark.parametrize("fuel_cell", [0.0, 5.0])
+@pytest.mark.parametrize("order", [("hub", "h2", "b"), ("b", "h2", "hub")])
+def test_each_step_of_the_prices_outweighs_the_ones_below(fuel_cell, order):
+    """For the same product, and an hour earlier too. Stores at the site and at one product."""
+    n = _two_with_a_fuel_cell(fuel_cell)
+    n.add("Load", "site", bus="hub", p_set=0.7)
+    n.add("Store", "tank", bus="h2", e_nom=50.0)
+    n.add("StorageUnit", "battery", bus="hub", p_nom=5.0, max_hours=2.0)
+    system = read_system(n, priority=order)
+    x, hub, h2, b = (
+        P._prices(system),
+        *(system.buses.index(k) for k in ("hub", "h2", "b")),
+    )
+    clear = 1.5
+    for p in (h2, b):
+        top = x.late[p] * (1 + P._EARLY_MAKE_UP)
+        assert x.gone[p] > clear * top
+        assert x.loss[p] > clear * (top + x.gone[p])
+        assert x.loss[p] * P._EARLY > clear * x.late[p] * P._EARLY_MAKE_UP
+        assert x.now[p] > clear * x.loss[p] * (1 + P._EARLY)
+    assert x.late[h2] * P._EARLY_MAKE_UP > clear * P._KEEP * x.value[h2]
+    # What feeds the battery could be hydrogen or b instead, at half the yield.
+    for p in (h2, b):
+        assert x.late[p] * P._EARLY_MAKE_UP * 0.5 > 0.7 * P._KEEP * x.value[hub]
+    assert x.loss[hub] * P._EARLY > clear * P._KEEP * x.value[hub]
+    # Product from the tank: dearer than any make-up it could give, cheaper than any loss it could save.
+    assert x.draw[h2] > clear * (x.late[h2] * (1 + P._EARLY_MAKE_UP) + x.gone[h2])
+    assert x.loss[h2] > clear * x.draw[h2]
+    if fuel_cell:
+        through = 0.5 * 0.5 * (x.late[b] * (1 + P._EARLY_MAKE_UP) + x.gone[b])
+        assert x.draw[h2] > clear * through
+        assert x.loss[hub] * 0.5 > clear * x.draw[h2]
+
+
+def test_a_make_up_earns_one_unit_of_value_at_least():
+    """Without a store nothing comes after it."""
+    system = read_system(_hub())
+    x, h2 = P._prices(system), system.products["h2"][0]
+    assert x.value[h2] == pytest.approx(1 / CONTRACT)
+    assert x.late[h2] == pytest.approx(x.value[h2])
+
+
 def test_a_store_never_pays_for_a_late_delivery_not_even_at_its_deadline():
     """No spare production: what was missed stays missed, and the tank stays full."""
     n = _hub(500.0, p_nom=CONTRACT / 0.68)
@@ -562,6 +631,59 @@ def test_a_store_may_stand_above_a_size_that_falls(down, power):
         np.testing.assert_allclose(held, held[0], atol=1e-3)
 
 
+@pytest.mark.parametrize("floor", [0.0, 0.85])
+def test_a_store_above_its_size_empties_as_fast_as_it_can(floor):
+    """200 MWh that lose 1 % an hour and give 2 MW at most, a tenth of the size from noon on. The size counts before
+    the floor, which holds until noon and again on the next day."""
+    n = _hub(200.0)
+    n.stores["standing_loss"] = 0.01
+    n.stores_t.e_max_pu = pd.DataFrame({"tank": np.repeat([1.0, 0.1], 12)}, n.snapshots)
+    n.stores_t.e_min_pu = pd.DataFrame(
+        {"tank": np.repeat([floor, 0.0], 12)}, n.snapshots
+    )
+    system = read_system(n)
+    tank = replace(system.stores[0], power_in=2.0, power_out=2.0)
+    found = P.Dispatch(replace(system, stores=[tank])).run({}, np.arange(24))
+    level = 200.0
+    for t in range(24):
+        level = level * 0.99 - 2.0
+        if t >= 12:
+            assert found.levels[t, 0] == pytest.approx(level, abs=1e-3)
+
+
+def test_the_limits_of_a_store_always_leave_it_a_way():
+    """Random sizes and floors: the content that stays as high as it may, with nothing in, is within the limits."""
+    rng = np.random.default_rng(8)
+    met = 0
+    for _ in range(400):
+        hours = int(rng.integers(1, 30))
+        high = np.repeat(rng.uniform(0, 100, 30), rng.integers(1, 9))[:hours]
+        low = high * rng.uniform(0, 1, hours) * (rng.random() < 0.7)
+        out = np.full(hours, rng.choice([0.0, 3.0, 30.0]))
+        keeps, level = rng.choice([1.0, 0.95, 0.0]), rng.uniform(0, 100)
+        floor, top = P._reachable(level, keeps, out, low, high)
+        assert (
+            np.all(floor <= low) and np.all(top >= high) and np.all(floor <= top + 1e-9)
+        )
+        # Every level from which the rest can be met, from the last hour back.
+        least, most = floor.copy(), top.copy()
+        for t in range(hours - 2, -1, -1):
+            if keeps > 0.0:
+                most[t] = min(most[t], (most[t + 1] + out[t + 1]) / keeps)
+                least[t] = max(least[t], least[t + 1] / keeps)
+        assert np.all(least <= most + 1e-9)
+        assert least[0] - 1e-9 <= level * keeps
+        assert level * keeps - out[0] <= most[0] + 1e-9
+        met += np.array_equal(floor, low) and np.array_equal(top, high)
+    assert met > 20  # limits that can be met stay as they are
+
+
+def test_what_the_first_hour_misses_can_come_in_later():
+    down = {"link:electrolyser": _out(48, (0, 1))}
+    found = _run(_hub(0.0, p_nom=80.0), down, 48)
+    assert found.made_up["h2"][0] == pytest.approx(CONTRACT)
+
+
 def test_what_was_open_before_the_start_comes_in_first():
     """Spare production of 5 an hour. What is too old does not count, and the oldest amount is due after 8 hours."""
     n = _hub(0.0, p_nom=(CONTRACT + 5.0) / 0.68)
@@ -572,6 +694,9 @@ def test_what_was_open_before_the_start_comes_in_first():
     late = found.late["h2"]
     # Up to and with hour 8 the 50 come in as far as they can: 45. Then the 10.
     np.testing.assert_allclose(late[:12], [5.0] * 11 + [0.0], atol=1e-3)
+    owed[9] = 30.0
+    late = P.Dispatch(system).run({}, np.arange(60) % 24, owed={"h2": owed}).late["h2"]
+    np.testing.assert_allclose(late[:9], [5.0] * 8 + [0.0], atol=1e-3)
     assert found.made_up["h2"].sum() == 0.0
     assert found.short["h2"].sum() == pytest.approx(0.0, abs=1e-3)
 

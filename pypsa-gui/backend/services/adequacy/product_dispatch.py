@@ -425,17 +425,14 @@ class Dispatch:
         high, low = self.upper[:, idx].T.copy(), self.lower[:, idx].T.copy()
         for name in down:
             high[:, self.cut[name]] = low[:, self.cut[name]] = 0.0
-        # A failed store keeps its content. One below its floor after a refill rule changed may climb back, and one
-        # above its size as that falls may empty as fast as it can.
         for s, level in zip(self.stores, levels):
-            low[:, s.level] = np.minimum(
-                low[:, s.level], level * s.of.keeps ** np.arange(1, idx.size + 1)
+            low[:, s.level], high[:, s.level] = _reachable(
+                level,
+                s.of.keeps,
+                high[:, s.draw] / s.of.eff_out,
+                low[:, s.level],
+                high[:, s.level],
             )
-            least = level
-            for t in range(idx.size):
-                least = least * s.of.keeps - high[t, s.draw] / s.of.eff_out
-                least = max(least, low[t, s.level])
-                high[t, s.level] = max(high[t, s.level], least)
         m.solver.changeColsBounds(
             m.all_columns.size, m.all_columns, low.ravel(), high.ravel()
         )
@@ -597,6 +594,30 @@ class Dispatch:
             while queue and queue[0][0] + p.terms.make_up_hours <= t + k:
                 queue.popleft()
         return came
+
+
+def _reachable(level: float, keeps: float, out, low, high) -> tuple:
+    """``(low, high)``, the hourly limits of a store's content, widened as far as needed for a store at ``level`` that
+    gets nothing in and gives at most ``out``. One above its size as that falls, failed or slow, empties as fast as it
+    can. One below its floor may climb back. Where not both can be met, the size counts before the floor."""
+    stays = level * keeps ** np.arange(1, low.size + 1)
+    if np.all(stays <= high):
+        return np.minimum(low, stays), high
+    high = high.copy()
+    at = level
+    for t in range(high.size):
+        at = max(0.0, at * keeps - out[t])
+        high[t] = max(high[t], at)
+    # From the last hour back: how much may be in the store if it is to meet every later size.
+    most = high.copy()
+    for t in range(high.size - 2, -1, -1):
+        if keeps > 0.0:
+            most[t] = min(most[t], (most[t + 1] + out[t + 1]) / keeps)
+    at, floor = level, low.copy()
+    for t in range(high.size):
+        at = min(at * keeps, most[t])
+        floor[t] = min(floor[t], at)
+    return floor, high
 
 
 def _down(x: float) -> float:
