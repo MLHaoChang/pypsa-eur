@@ -784,6 +784,19 @@ def matching_input_fingerprint(ctx, recorded, *, exact=False):
     return recorded if recorded is not None and recorded in digests else current
 
 
+def solve_is_current(ctx, *, exact=False) -> bool | None:
+    """Whether the last solve's figures are those of today's inputs AND of the solve rules the app has today
+    (`solve_rules`); None when no solve recorded its inputs. A reader that judges a stored solve asks this one
+    function, so it cannot forget one half. `exact`: against the exact fingerprint."""
+    from services.solver import solve_rules
+
+    key = "assistant_solve_exact_input_fingerprint" if exact else "assistant_solve_input_fingerprint"
+    recorded = (getattr(ctx.network, "meta", None) or {}).get(key)
+    if not recorded:
+        return None
+    return recorded == matching_input_fingerprint(ctx, recorded, exact=exact) and not solve_rules.outdated_in(ctx)
+
+
 def _digest_sets(ctx, forms):
     """`{exact: (newest digest, frozenset of every vouching recipe's digest)}` for each form, from one walk."""
     vouching = vouching_recipes()
@@ -995,11 +1008,6 @@ def _walk_digests(ctx, forms, recipes=None):
     if part is not None:
         both("contingency-dispatch/1")
         both(part)
-    # E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before did not. Appended only
-    # for a network with such an emitter and a price.
-    from services.co2_override import priced_by_hourly_efficiency
-    if priced_by_hourly_efficiency(n, ctx.solver_state["solver_config"]):
-        both("co2-hourly-efficiency/1")
     newest_only = recipes is None
     recipes = INPUT_RECIPES[:1] if newest_only else recipes
     cfg = ctx.solver_state["solver_config"]
@@ -1318,3 +1326,6 @@ def _record_solve_inputs(network, config):
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
     network.meta["assistant_solve_input_fingerprint"] = plain_digest
     network.meta["assistant_solve_exact_input_fingerprint"] = exact_digest
+    from services.solver import solve_rules
+
+    solve_rules.record(network, config)

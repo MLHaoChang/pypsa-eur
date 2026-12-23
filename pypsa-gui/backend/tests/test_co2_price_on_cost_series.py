@@ -160,25 +160,21 @@ def test_a_carrier_without_co2_is_not_priced_whatever_its_hourly_efficiency():
 
 
 def test_a_solve_from_before_reads_out_of_date_only_where_the_price_changed():
-    """The input fingerprint carries the rule's mark for a priced emitter with an hourly efficiency."""
-    from types import SimpleNamespace
-
-    from services import workflow_tools as W
+    """The solve rule reaches a priced emitter with an hourly efficiency, and no other project."""
     from services.co2_override import priced_by_hourly_efficiency
+    from services.solver import solve_rules
 
     def marked(n, cfg):
-        ctx = SimpleNamespace(network=n, solver_state={"solver_config": cfg}, storage_dir=None, user_ts={},
-                              network_revision=0)
-        now = W._network_input_fingerprint(ctx)
-        with pytest.MonkeyPatch.context() as m:
-            m.setattr("services.co2_override.priced_by_hourly_efficiency", lambda *a: [])
-            return W._network_input_fingerprint(ctx) != now
+        return "co2-hourly-efficiency" in solve_rules.outdated(n, cfg)
 
     n = _single()
     priced = _cfg(co2_price=50.0)
     assert not marked(n, priced)
     n.generators_t.efficiency["G_scalar"] = [0.4, 0.5, 0.6]
     assert marked(n, priced) and not marked(n, _cfg())
+    solved = n.copy()
+    solve_rules.record(solved, priced)
+    assert not marked(solved, priced)
     # A price per period counts on a multi-period network only, as in the solve.
     per_period = _cfg(co2_price_per_period={"2030": 5.0})
     assert priced_by_hourly_efficiency(n, per_period) == []
