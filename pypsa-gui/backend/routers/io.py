@@ -272,13 +272,33 @@ def _matpower_text(n) -> str:
     bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
     control_map = {"Slack": 3, "PV": 2, "PQ": 1}
 
+    # A case file holds one moment: the hour with the highest load, at the sizes the solve chose.
+    load = n.get_switchable_as_dense("Load", "p_set")
+    peak = load.sum(axis=1).idxmax() if len(load.columns) and len(load) else None
+    p_load = n.loads.p_set if peak is None else load.loc[peak]
+    q_load = n.loads.q_set if peak is None else n.get_switchable_as_dense("Load", "q_set").loc[peak]
+    size = n.generators.p_nom
+    if n.is_solved:
+        size = size.where(~n.generators.p_nom_extendable.astype(bool), n.generators.p_nom_opt)
+    notes = [f"Load: hour {peak}, the highest of the network." if peak is not None else "Load: the entered values.",
+             "Generator sizes: as solved." if n.is_solved else "Generator sizes: as entered."]
+    left_out = [f"{len(getattr(n, table))} {words}" for table, words in (
+        ("links", "links"), ("transformers", "transformers"), ("storage_units", "storage units"), ("stores", "stores"))
+        if len(getattr(n, table))]
+    if left_out:
+        notes.append(f"WARNING: not in this file: {', '.join(left_out)}.")
+    if not len(n.lines):
+        notes.append("WARNING: the network has no lines, so the case has no branches.")
+    if n.has_investment_periods:
+        notes.append("WARNING: the plant of every investment period stands here together.")
+
     buses = []
     for name, row in n.buses.iterrows():
         Pd, Qd = 0.0, 0.0
         if not n.loads.empty:
             bus_loads = n.loads[n.loads.bus == name]
-            Pd = float(bus_loads["p_set"].sum()) if not bus_loads.empty else 0.0
-            Qd = float(bus_loads["q_set"].sum()) if not bus_loads.empty else 0.0
+            Pd = float(p_load[bus_loads.index].sum()) if not bus_loads.empty else 0.0
+            Qd = float(q_load[bus_loads.index].sum()) if not bus_loads.empty else 0.0
         buses.append({
             "bus_i": bus_idx[name],
             "type": control_map.get(getattr(row, "control", "PQ"), 1),
@@ -290,9 +310,9 @@ def _matpower_text(n) -> str:
     for name, row in n.generators.iterrows():
         gens.append({
             "bus_i": bus_idx.get(row.bus, 1),
-            "Pg": round(float(row.get("p_nom", 0)) * 0.5, 4),
-            "Pmax": round(float(row.get("p_nom", 0)), 4),
-            "Pmin": round(float(row.get("p_min_pu", 0)) * float(row.get("p_nom", 0)), 4),
+            "Pg": round(float(size[name]) * 0.5, 4),
+            "Pmax": round(float(size[name]), 4),
+            "Pmin": round(float(row.get("p_min_pu", 0)) * float(size[name]), 4),
             "marginal_cost": round(float(row.get("marginal_cost", 0)), 4),
         })
 
@@ -312,6 +332,7 @@ def _matpower_text(n) -> str:
     tmpl = env.get_template("matpower.jinja2")
     content = tmpl.render(
         name=n.name,
+        notes=notes,
         baseMVA=100,
         buses=buses,
         gens=gens,

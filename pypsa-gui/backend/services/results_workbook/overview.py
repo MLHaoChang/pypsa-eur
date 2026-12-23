@@ -128,6 +128,18 @@ def _energy_served(n, lost_load: dict | None, result_df,
     return float(weighted.sum()), _per_period_groupby(weighted, sns, is_multi)
 
 
+#: (key, label, `cost_breakdown` component) of the costs that are part of the total beside Capex and Opex.
+APART = (("contract_terms", "Tariff and contract terms (not in Capex or Opex above)", "Commercial"),
+         ("converter_terms", "Converter oversize and STATCOM (not in Capex above)", "PCS/STATCOM"))
+
+
+def _component_meur(block: dict, name: str) -> float | None:
+    """Capex and opex of one component of a cost breakdown (or of one of its periods), M EUR."""
+    rows = [r for r in block.get("by_component") or [] if r.get("component") == name]
+    return sum((_finite(r.get("capex")) or 0.0) + (_finite(r.get("opex")) or 0.0) for r in rows) / 1e6 if rows \
+        else (0.0 if block.get("by_component") is not None else None)
+
+
 def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
                      price_limit: str | None = None,
                      settings_known: bool = True) -> OverviewFigures:
@@ -213,6 +225,13 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         Line("system_lcoe", "System LCOE", "EUR/MWh", None, {p: None for p in periods},
              "total system cost / energy served (live formula)"),
     ]
+    # Costs the solve charged that belong to no component of the network, so no carrier's Opex or Capex holds them.
+    apart = [Line(key, label, "M EUR", _component_meur(cb, name),
+                  {p: _component_meur(cb_pp.get(p) or {}, name) for p in periods}, f"cost_breakdown, {name}")
+             for key, label, name in APART
+             if _component_meur(cb, name)]
+    at = next(i for i, ln in enumerate(lines) if ln.key == "fuel")
+    lines[at:at] = apart
     lcoe: dict[str, tuple[float | None, dict[str, float | None]]] = {}
     for carrier in sorted(by_carrier):
         cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}
@@ -343,13 +362,15 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
     rec = r
     rows["reconciliation"] = rec
     cap, op = rows["capex_annualised"], rows["opex"]
-    put(ws, rec, 1, "Reconciliation: total system cost − (annualised capex + opex)")
+    parts = [cap, op, *(rows[key] for key, _, _ in APART if key in rows)]
+    put(ws, rec, 1, "Reconciliation: total system cost − (annualised capex + opex"
+                    f"{' + the terms not in them' if len(parts) > 2 else ''})")
     put(ws, rec, unit_col, "M EUR")
     put(ws, rec, src_col, "residual between cost_breakdown.total (n.statistics, the LP's "
                           "costs) and economics_by_carrier's capex + opex: opex there also "
                           "counts storage charging at bus prices, the curtailment penalty and "
                           "lost load at VOLL; a non-zero residual is these, not a lost cost")
-    live(rec, lambda c: f"={c}{cost}-({c}{cap}+{c}{op})", (cost, cap, op),
+    live(rec, lambda c: f"={c}{cost}-({'+'.join(f'{c}{i}' for i in parts)})", (cost, *parts),
          "an input row is not established")
     r += 1
     for note in figs.notes:
