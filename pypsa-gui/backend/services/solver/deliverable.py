@@ -98,6 +98,7 @@ def _add_group(out: Program, g: int, group: Group) -> None:
     leaving: dict[str, list[Arc]] = {}
     for arc in group.arcs:
         leaving.setdefault(arc.a, []).append(arc)
+    reached = _reached(group, leaving)
     balance: dict[tuple[str, float], dict[int, float]] = {}
     todo: list[tuple[str, float]] = []
 
@@ -123,9 +124,12 @@ def _add_group(out: Program, g: int, group: Group) -> None:
         for arc in leaving.get(bus, ()):
             if arc.share <= 0 or arc.eff <= 0 or group.sizes.get(arc.branch) == 0:
                 continue
+            then = _weight(w * arc.availability)
+            if (arc.b, then) not in reached:
+                continue
             c = column(("flow", arc.branch, arc.a, arc.b, w))
             balance[bus, w][c] = 1.0
-            there = node(arc.b, _weight(w * arc.availability))
+            there = node(arc.b, then)
             there[c] = there.get(c, 0.0) - arc.eff
             used.setdefault(arc.branch, {})[c] = 1.0 / arc.share
     out.balance.extend(balance.values())
@@ -138,6 +142,32 @@ def _add_group(out: Program, g: int, group: Group) -> None:
     for bus, mw in group.loads.items():
         if mw > 0:
             out.loads[bus] = out.loads.get(bus, 0.0) + mw * group.hours
+
+
+def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, float]]:
+    """The buses and weights that power reaches while it takes each grid import once at most. A second time
+    never delivers more, and in a loop the weights would have no end."""
+    taken: dict[tuple[str, float], list[frozenset]] = {}
+    todo = [
+        (s.bus, _weight(s.weight), frozenset())
+        for s in group.supplies
+        if s.weight > 0 and (s.mw is None or s.mw > 0)
+    ]
+    while todo:
+        bus, w, imports = todo.pop()
+        before = taken.setdefault((bus, w), [])
+        if any(b <= imports for b in before):
+            continue
+        before.append(imports)
+        for arc in leaving.get(bus, ()):
+            if arc.share <= 0 or arc.eff <= 0 or group.sizes.get(arc.branch) == 0:
+                continue
+            if arc.availability >= 1.0:
+                todo.append((arc.b, w, imports))
+            elif arc.branch not in imports:
+                then = _weight(w * arc.availability)
+                todo.append((arc.b, then, imports | {arc.branch}))
+    return set(taken)
 
 
 def firm_capacity(groups: list[Group]) -> dict:

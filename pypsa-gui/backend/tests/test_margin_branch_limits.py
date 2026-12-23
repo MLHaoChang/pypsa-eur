@@ -77,3 +77,19 @@ def test_a_supply_over_hydrogen_counts_with_the_losses_on_its_way():
     f = reserve_margin_facts(n, _cfg())
     assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE + 70 * 0.35 * 0.99)
     assert _asset(f, "unit")["credit_mw"] == pytest.approx(70 * 0.35 * 0.99)
+
+
+def test_a_way_back_out_of_the_site_makes_no_endless_loop():
+    """Power could leave over the way back and come in again over the import, each time with a lower
+    availability. That made thousands of flows of three branches, and the check took 20 seconds."""
+    from services.solver.deliverable import Arc, Group, Supply, firm_capacity, program
+
+    group = Group(
+        1.0,
+        (Supply("up", "grid", 100.0, 0.99),),
+        (Arc("poc", "grid", "site", 1.0, 1.0, 0.998), Arc("back", "site", "grid", 1.0)),
+        {"site": 30.0},
+        {"poc": 40.0, "back": 5.0},
+    )
+    assert len(program([group]).columns) < 10
+    assert firm_capacity([group])["firm_mw"] == pytest.approx(40 * 0.99 * 0.998)
