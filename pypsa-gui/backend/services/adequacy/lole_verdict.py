@@ -76,7 +76,13 @@ def _settle(lole: float, hi: float, target: float, n: int, max_draws: int):
 
 
 def lole_verdict(
-    lole_h, lole_ci, target_h, event_h, n_samples, max_draws, withheld: str | None = None
+    lole_h,
+    lole_ci,
+    target_h,
+    event_h,
+    n_samples,
+    max_draws,
+    withheld: str | None = None,
 ) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
     estimate against one goal (module docstring). All hours per horizon.

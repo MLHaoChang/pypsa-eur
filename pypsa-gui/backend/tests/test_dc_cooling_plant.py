@@ -670,7 +670,9 @@ def test_curtailment_with_the_plant_off_is_unchanged():
     assert P.META_KEY not in n.meta
     facility = n.loads_t.p_set["it_load"] + n.loads_t.p_set["cooling"]
     plain = _build(_spec())
-    np.testing.assert_allclose(n.loads_t.p_set["it_load"], plain.loads_t.p_set["it_load"])
+    np.testing.assert_allclose(
+        n.loads_t.p_set["it_load"], plain.loads_t.p_set["it_load"]
+    )
     typed = _build(_spec(curtailable_share=0.1, critical_share=0.85))
     np.testing.assert_allclose(typed.loads_t.p_set["it_load"], 0.85 * facility)
 

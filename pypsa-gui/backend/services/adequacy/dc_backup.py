@@ -1398,7 +1398,9 @@ def assess(
     short = critical_shortfall(spec)
     if short:  # E6-04: what a too small critical load survives proves nothing
         proofs = {
-            leg: {**p, "verdict": "not_shown", "reason": short} if p["verdict"] == "pass" else p
+            leg: {**p, "verdict": "not_shown", "reason": short}
+            if p["verdict"] == "pass"
+            else p
             for leg, p in proofs.items()
         }
     gspec = spec.gensets[0] if spec.gensets else GensetSpec()

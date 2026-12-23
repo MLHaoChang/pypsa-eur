@@ -135,7 +135,9 @@ def test_the_cooling_plant_reads_neither():
 def test_the_curtailable_share_is_checked_against_the_it_loads_share():
     top = 1 - 1.03 / 1.3
     assert _create(curtailable_share=round(top, 4) - 1e-4)
-    with pytest.raises(DcLoadError, match=r"takes 79\.2% .* at most 20\.8%, got 20\.8%"):
+    with pytest.raises(
+        DcLoadError, match=r"takes 79\.2% .* at most 20\.8%, got 20\.8%"
+    ):
         _create(curtailable_share=round(top, 4) + 1e-4)
 
 
@@ -296,7 +298,9 @@ def test_a_typed_share_too_low_is_refused_at_the_stored_value_too(client, projec
 
 
 @pytest.mark.parametrize("typed", [False, True])
-def test_a_spec_edit_that_leaves_the_load_as_it_is_leaves_the_share(client, project, typed):
+def test_a_spec_edit_that_leaves_the_load_as_it_is_leaves_the_share(
+    client, project, typed
+):
     name, ctx = project(typed=typed)
     before = _loads(ctx)
     r = _put(client, name, site_latitude=51.0)  # the same climate zone
@@ -306,11 +310,13 @@ def test_a_spec_edit_that_leaves_the_load_as_it_is_leaves_the_share(client, proj
     assert _marker(client, name)["spec"]["critical_share"] == 0.75
 
 
-def test_no_room_beside_the_curtailable_share_keeps_the_share_and_says_so(client, project):
+def test_no_room_beside_the_curtailable_share_keeps_the_share_and_says_so(
+    client, project
+):
     name, ctx = project(curtailable=0.25)
     row = _share_row(client, name)
     assert row["notice_fix"] is False
-    assert "25 % leaves at most 75 %" in row["notice"]
+    assert "curtailable share of 25 % leaves at most 75 %" in row["notice"]
     assert "a PUE at design of 1.38 or more" in row["notice"]
     r = _put(client, name, pue_at_design=1.35)
     assert r.status_code == 200, r.text
@@ -327,14 +333,19 @@ def test_no_room_beside_the_curtailable_share_keeps_the_share_and_says_so(client
 def _confirm_site(client, name, lat):
     r = client.put(
         f"/api/projects/{name}/site-anchor",
-        json={"anchor": {"lat": lat, "lng": 8.5, "source": "manual", "confirmed": True}, "expected_revision": 0},
+        json={
+            "anchor": {"lat": lat, "lng": 8.5, "source": "manual", "confirmed": True},
+            "expected_revision": 0,
+        },
     )
     assert r.status_code == 200, r.text
     return r.json()["site_location"]
 
 
 @pytest.mark.parametrize("typed", [False, True])
-def test_confirming_the_site_names_the_bus_it_moved_or_why_it_could_not(client, project, typed):
+def test_confirming_the_site_names_the_bus_it_moved_or_why_it_could_not(
+    client, project, typed
+):
     name, _ctx = project(typed=typed)
     out = _confirm_site(client, name, 24.7)
     if typed:
@@ -345,7 +356,9 @@ def test_confirming_the_site_names_the_bus_it_moved_or_why_it_could_not(client, 
         assert set(out["critical_bus"]) == {"before_mw", "after_mw", "short_mw"}
 
 
-def test_turning_the_plant_off_reports_no_move_when_the_bus_is_the_same(client, project):
+def test_turning_the_plant_off_reports_no_move_when_the_bus_is_the_same(
+    client, project
+):
     name, _ctx = project()
     r = _put(client, name, cooling={"type": "dry"})
     assert r.status_code == 200, r.text
@@ -394,7 +407,10 @@ def test_the_architecture_screen_splits_the_load_as_the_network_does(monkeypatch
 
 # ── no reliability pass on a critical load below the IT load ──────────────
 
-_STORED = {"critical_share": 0.75, "curtailable_share": 0.25}  # at the preset PUE of 1.3
+_STORED = {
+    "critical_share": 0.75,
+    "curtailable_share": 0.25,
+}  # at the preset PUE of 1.3
 
 
 def _old_project(directory, **fields):
@@ -412,24 +428,63 @@ def test_the_note_is_there_only_while_the_bus_is_too_small(tmp_path):
     assert short_note(None) is None and short_note(tmp_path) is None
     assert "35.1 MW against 37.1 MW" in short_note(_old_project(tmp_path, **_STORED))
     plant = {**_STORED, "cooling": {"type": "dry"}}  # the plant carries its own bus
-    for fits in ({}, {"critical_share": 0.8}, {**_STORED, "pue_at_design": 1.38}, plant):
+    for fits in (
+        {},
+        {"critical_share": 0.8},
+        {**_STORED, "pue_at_design": 1.38},
+        plant,
+    ):
         assert short_note(_old_project(tmp_path, **fits)) is None
     (tmp_path / "eh_template.json").write_text("{")
     assert short_note(tmp_path) is None
 
 
+def test_the_set_up_row_shows_the_share_that_holds():
+    from services.dc_load_inputs import TEMPLATE, _critical
+
+    def row(**fields):
+        spec = DataCentreLoadSpec.model_validate({**T.dc_load_preset(SINGLE), **fields})
+        return _critical(spec, "user", False)
+
+    follows, typed = row(), row(critical_share=0.8)
+    assert (follows["value"], follows["source"]) == (None, TEMPLATE)
+    assert follows["display_value"] == pytest.approx(103 / 1.3, abs=1e-4)
+    assert (typed["value"], typed["display_value"], typed["source"]) == (
+        0.8,
+        80.0,
+        "user",
+    )
+
+
+def test_a_project_without_its_two_load_series_never_counts_as_unchanged():
+    from services.dc_load_update import _series_stay
+
+    assert _series_stay(None, T, SINGLE, None, None) is False
+    n = T.build_eh_datacenter()
+    n.loads_t.p_set = n.loads_t.p_set.iloc[:, :0]
+    assert _series_stay(n, T, SINGLE, None, None) is False
+
+
 def test_the_refusal_names_the_typed_share_in_percent():
     from services.dc_load_profile import check_critical_load
 
-    spec = DataCentreLoadSpec.model_validate({**T.dc_load_preset(SINGLE), "critical_share": 0.75})
-    with pytest.raises(DcLoadError, match=r"critical_share: 75 % of .* \(at least 79\.3 %\)"):
+    spec = DataCentreLoadSpec.model_validate(
+        {**T.dc_load_preset(SINGLE), "critical_share": 0.75}
+    )
+    with pytest.raises(
+        DcLoadError, match=r"critical_share: 75 % of .* \(at least 79\.3 %\)"
+    ):
         check_critical_load(spec)
 
 
 @pytest.mark.parametrize(
     "verdict, note, want",
-    [("pass", "short", "inconclusive"), ("pass", None, "pass"), ("fail", "short", "fail"),
-     ("inconclusive", "short", "inconclusive")],
+    [
+        ("pass", "short", "inconclusive"),
+        ("pass", None, "pass"),
+        ("fail", "short", "fail"),
+        ("inconclusive", "short", "inconclusive"),
+    ],
 )
 def test_a_stored_pass_is_withheld_and_a_miss_stays(verdict, note, want):
     from services.adequacy.critical_load import withheld_report
@@ -437,9 +492,20 @@ def test_a_stored_pass_is_withheld_and_a_miss_stays(verdict, note, want):
 
     body = {
         "certified": verdict == "pass",
-        "sections": {"certification": {"status": "ok", "note": None, "payload": {
-            "verdict": verdict, "confident": verdict == "pass", "mc_lole_h": 0.0,
-            "target_lole_h": 1.0, "lole_ci": [0.0, 0.1], "horizon_years": 1.0}}},
+        "sections": {
+            "certification": {
+                "status": "ok",
+                "note": None,
+                "payload": {
+                    "verdict": verdict,
+                    "confident": verdict == "pass",
+                    "mc_lole_h": 0.0,
+                    "target_lole_h": 1.0,
+                    "lole_ci": [0.0, 0.1],
+                    "horizon_years": 1.0,
+                },
+            }
+        },
     }
     kept = json.dumps(body)
     out = withheld_report(body, note)
@@ -461,7 +527,11 @@ def test_a_stored_pass_is_withheld_and_a_miss_stays(verdict, note, want):
 def test_a_report_without_a_certification_is_left_alone():
     from services.adequacy.critical_load import withheld_report
 
-    for body in ({}, {"sections": {}}, {"sections": {"certification": {"payload": None}}}):
+    for body in (
+        {},
+        {"sections": {}},
+        {"sections": {"certification": {"payload": None}}},
+    ):
         assert withheld_report(body, "short") is body
 
 
@@ -472,18 +542,34 @@ def test_the_monte_carlo_goal_and_the_loops_read_not_confident():
     held = lole_verdict(0.5, [0.2, 0.8], 1.0, 0.1, 500, 10000, "Too small.")
     assert met["verdict"] == "pass" and "withheld" not in met
     assert (held["verdict"], held["confident"], held["withheld"]) == (
-        "not_confident", False, "Too small.")
-    assert lole_verdict(1.5, [1.2, 1.8], 1.0, 0.1, 500, 10000, "Too small.")["verdict"] == "miss"
+        "not_confident",
+        False,
+        "Too small.",
+    )
+    assert (
+        lole_verdict(1.5, [1.2, 1.8], 1.0, 0.1, 500, 10000, "Too small.")["verdict"]
+        == "miss"
+    )
     words = not_confident_copy(
-        {"goal": held, "lole_hours": 0.5, "lole_ci": [0.2, 0.8]}, 1.0, "ε = 1")
+        {"goal": held, "lole_hours": 0.5, "lole_ci": [0.2, 0.8]}, 1.0, "ε = 1"
+    )
     assert "it is not a pass. Too small. The study ran on a copy" in words
 
 
 def test_a_loop_on_a_withheld_project_never_reports_met():
     from tests.test_adequacy_coupling import Fake, _run
 
-    script = [{"hash": h, "lole": 1.0, "cost_eur": c, "ens_mwh": 400.0, "cap_mwh": 1000.0,
-               "binding": "voll"} for h, c in (("A", 1000.0), ("B", 1100.0), ("C", 1200.0))]
+    script = [
+        {
+            "hash": h,
+            "lole": 1.0,
+            "cost_eur": c,
+            "ens_mwh": 400.0,
+            "cap_mwh": 1000.0,
+            "binding": "voll",
+        }
+        for h, c in (("A", 1000.0), ("B", 1100.0), ("C", 1200.0))
+    ]
     assert _run(Fake(script), target=3.0, max_solves=1)["status"] == "met"
     res = _run(Fake(script), target=3.0, max_solves=1, withheld="Too small.")
     assert res["status"] == "not_confident" and res["final"] is None
@@ -496,7 +582,9 @@ def test_both_loop_runners_pass_the_note_of_the_project(kind):
     import importlib
     import inspect
 
-    src = inspect.getsource(importlib.import_module(f"services.adequacy.{kind}_loop_runner"))
+    src = inspect.getsource(
+        importlib.import_module(f"services.adequacy.{kind}_loop_runner")
+    )
     assert "load_note[0] = private.critical_load_note" in src
     assert "withheld=load_note[0]" in src
 
@@ -540,9 +628,14 @@ def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(pro
             {**(meta.get("pack_overrides") or {}), "target_lole_h": goal},
         )
         report = eh_study.run_eh_study(
-            ctx.network, pack, SolverConfig(voll=T.SOLVER_CONFIG["voll"]),
-            lock=PyPSAService.get_lock(), stop_event=threading.Event(),
-            log_queue=queue.SimpleQueue(), source_ctx=ctx, mc_seed=1,
+            ctx.network,
+            pack,
+            SolverConfig(voll=T.SOLVER_CONFIG["voll"]),
+            lock=PyPSAService.get_lock(),
+            stop_event=threading.Event(),
+            log_queue=queue.SimpleQueue(),
+            source_ctx=ctx,
+            mc_seed=1,
             stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
         )
         return report, report.sections["certification"]
@@ -552,7 +645,9 @@ def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(pro
     assert "35.1 MW against 37.1 MW" in cert.payload["critical_load_note"]
     assert cert.note == cert.payload["critical_load_note"]
     report, cert = run(1.0)  # a miss stays a miss
-    assert cert.payload["verdict"] == "fail" and "critical_load_note" not in cert.payload
+    assert (
+        cert.payload["verdict"] == "fail" and "critical_load_note" not in cert.payload
+    )
     # and with a set-up whose bus carries the IT load, it passes
     path = pathlib.Path(ctx.storage_dir) / "eh_template.json"
     meta = json.loads(path.read_text())
@@ -563,3 +658,14 @@ def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(pro
     )
     report, cert = run(5000.0)
     assert cert.payload["verdict"] == "pass" and report.certified is True
+
+
+def test_a_typed_share_and_the_curtailable_share_hold_the_load_once():
+    from pydantic import ValidationError
+
+    preset = {**T.dc_load_preset(SINGLE), "critical_share": 0.8}
+    DataCentreLoadSpec.model_validate({**preset, "curtailable_share": 0.2})
+    with pytest.raises(
+        ValidationError, match=r"critical_share \+ curtailable_share must be"
+    ):
+        DataCentreLoadSpec.model_validate({**preset, "curtailable_share": 0.25})

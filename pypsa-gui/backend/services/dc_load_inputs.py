@@ -145,7 +145,9 @@ def _critical(spec, source: str, studied: bool) -> dict:
     short = critical_shortfall(spec)
     if short is not None:
         row["notice"] = short + (
-            " The Energy Hub study was worked out with this shortfall." if studied else ""
+            " The Energy Hub study was worked out with this shortfall."
+            if studied
+            else ""
         )
         room = 1.0 - spec.curtailable_share
         row["notice_fix"] = least <= room + 1e-9

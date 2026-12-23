@@ -232,7 +232,9 @@ def update_dc_load(
             share_now_follows_it = least + checked.curtailable_share <= 1.0 + 1e-9
             kept = not share_now_follows_it and least <= 1.0
         try:
-            if share_now_follows_it:  # again, for what reads the critical load (a layout's counts)
+            if (
+                share_now_follows_it
+            ):  # again, for what reads the critical load (a layout's counts)
                 raw["critical_share"] = None
                 checked = tpl.dc_load_spec(tid, raw, planning).model_copy(
                     update=provenance
@@ -275,7 +277,11 @@ def update_dc_load(
             )
         if share_now_follows_it and spec.cooling is None:
             needed = _series_of(
-                network, tpl, tid, spec.model_copy(update={"critical_share": None}), planning
+                network,
+                tpl,
+                tid,
+                spec.model_copy(update={"critical_share": None}),
+                planning,
             )["it_load"]
             short_mw = max(0.0, float((needed - saved["it_load"]).max()))
         plant = dc_cooling_plant.capture(network)
