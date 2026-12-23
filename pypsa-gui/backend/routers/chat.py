@@ -39,7 +39,7 @@ from db.models import User
 from db.session import get_db
 from deps import optional_user, require_user, resolve_request_session
 from harness import loop as chat_service
-from harness import mcp_client, turn_pool
+from harness import mcp_client, run_model, turn_pool
 from harness.session import refuse_if_lost_on_restart
 from services import app_secrets, llm_config
 from services import shutdown as shutdown_service
@@ -1070,7 +1070,8 @@ def get_chat_profiles(
     on the profile a turn will actually run on — the user's pick, else the
     session's bound profile (`/history.bound_profile_id`), else the active
     one — rather than on the active profile alone. A boolean per profile;
-    `/health` itself stays byte-stable.
+    `/health` itself stays byte-stable. `run_ready`: a background run could
+    use it too, which also needs a price.
     """
     if user is None:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -1079,7 +1080,8 @@ def get_chat_profiles(
     return {
         "profiles": [
             {"id": p.id, "label": p.label, "wire": p.wire,
-             "chat_ready": _profile_chat_ready(p)}
+             "chat_ready": _profile_chat_ready(p),
+             "run_ready": _profile_chat_ready(p) and run_model.price_known(p)}
             for p in profiles
         ],
         "active_profile_id": active_id if problem is None else None,
@@ -2342,6 +2344,8 @@ async def _start_turn(
 class RunResumeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     session_id: str | None = Field(default=None, min_length=1, max_length=200)
+    # The model the run card names: a run that stopped for its model goes on with it.
+    profile_id: str | None = Field(default=None, min_length=1, max_length=48)
 
 
 def _run_call(actor: User, call):
@@ -2369,11 +2373,8 @@ def _run_act(actor: User, task_id: str, act):
 
 def _run_view(task_id):
     from services import run_monitor
-    try:
-        ready = _profile_chat_ready(llm_config.resolve_active())
-    except llm_config.ActiveProfileUnusableError:
-        ready = False
-    return run_monitor.view(task_id, provider_ready=ready)
+    model = run_monitor.model_of(task_id)
+    return run_monitor.view(task_id, provider_ready=model is not None and _profile_chat_ready(model))
 
 
 @router.post("/runs/{task_id}/present")
@@ -2395,7 +2396,8 @@ def run_resume(task_id: str, body: RunResumeRequest | None = None,
                actor: User = Depends(require_user)) -> dict[str, Any]:
     from services import run_monitor
     session = _resolve_owned_session(body.session_id, actor) if body and body.session_id else None
-    return _run_act(actor, task_id, lambda: run_monitor.resume(task_id, session))
+    return _run_act(actor, task_id, lambda: run_monitor.resume(
+        task_id, session, body.profile_id if body else None))
 
 
 class ResearchVerdictRequest(BaseModel):
