@@ -93,9 +93,7 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
 
 
 def test_a_battery_sized_with_its_wear_is_not_named(client, session_ctx):
-    r = client.post(
-        "/api/projects/from_template/eh_microgrid", params={"name": "worn"}
-    )
+    r = client.post("/api/projects/from_template/eh_microgrid", params={"name": "worn"})
     assert r.status_code in (200, 201), r.text
     assert client.post("/api/simulation/run").status_code == 200
     assert _wait(client, "/api/simulation/status")["status"] == "completed"
