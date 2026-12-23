@@ -625,6 +625,24 @@ def test_a_broken_campus_file_does_not_block_the_island_save(project, text):
     assert _notes(project)[0]["reason"].endswith(why)
 
 
+@pytest.mark.parametrize("writer", ["draft", "refresh_ratings"])
+def test_every_writer_of_the_campus_file_waits_for_the_lock(project, writer):
+    import threading
+
+    from services import campus_island_cuts
+
+    work = {
+        "draft": lambda: ce.draft(project, True),
+        "refresh_ratings": lambda: campus_island_cuts.refresh_ratings(project),
+    }[writer]
+    done = threading.Event()
+    other = threading.Thread(target=lambda: (work(), done.set()))
+    with ce.campus_file_lock(project):
+        other.start()
+        assert not done.wait(3.0)
+    assert done.wait(60)
+
+
 @pytest.mark.parametrize("odd", [3, "x", {"value": None}])
 @pytest.mark.parametrize("where", ["campus", "unit"])
 def test_an_island_that_is_no_block_does_not_block_the_save(project, where, odd):
