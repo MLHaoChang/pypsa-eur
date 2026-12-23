@@ -224,6 +224,16 @@ describe('headline (§5.5)', () => {
     expect(headline(rv, report())).toMatch(/^Not decided: about 1\.0 h\/yr of shortfall expected, under the 3 h\/yr goal\. The Crit feeder reaches .* cannot bound\. A feeder straight from a supplied bus would settle it\.$/)
   })
 
+  it('inconclusive held by feeders that can fail together says so, not a chain', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
+      feeder_bound: { pockets: [], chained: ['fa', 'fb'], unbounded: ['fa and fb can fail together'] } })
+    expect(headline(rv, report())).toBe(
+      'Not decided: about 1.0 h/yr of shortfall expected, under the 3 h/yr goal. fa and fb can fail together.')
+    const both = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['f'], bound_h_per_year: 9, no_data: [] }], chained: [], unbounded: ['fa and fb can fail together'] } })
+    expect(headline(both, report())).toMatch(/would settle it\. fa and fb can fail together\.$/)
+  })
+
   it('pass: one decimal, under the goal', () => {
     expect(headline(review({ verdict: 'pass', mc_lole_h_per_year: 0.44, target_lole_h: 3 }), report()))
       .toBe('Certified: about 0.4 h/yr of shortfall, under the 3 h/yr goal.')

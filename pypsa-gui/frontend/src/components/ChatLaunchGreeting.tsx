@@ -38,6 +38,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { networkApi } from '../api/network'
+import { hasSolvedDispatch } from '../utils/solvedDispatch'
 import { resultsApi, simulationApi, type EhReview, type EhStudyPayload } from '../api/simulation'
 import { studyFromEarlierSolve } from '../pages/hubDesign/flow'
 import { getApiKeySettings, type ApiKeySettings } from '../api/chat'
@@ -91,7 +92,7 @@ function solveLine(status: SimulationStatus | undefined, guided = false,
       // a study's closing re-solve (FMEA sweep) leaves fresh dispatch on the
       // network but records no foreground solve, so "Solved" there would
       // contradict "Run a simulation to enable" next to it.
-      if (status.condition != null && status.solve_time != null) {
+      if (hasSolvedDispatch(status)) {
         return 'Solved — the results match the network as it stands.'
       }
       // Guided hides the header Run (P24-FE gate). With no hub study this is

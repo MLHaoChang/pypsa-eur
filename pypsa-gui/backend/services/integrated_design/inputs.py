@@ -105,6 +105,7 @@ RULE_HELPERS = {
     ),
     "services.adequacy.eh_study": ("critical_buses",),
     "services.adequacy.eh_readiness": ("_NOT_EQUIPMENT_KW",),
+    "services.adequacy.scr_gate": ("_solved",),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
     "services.solver.process_uc": ("_fallback_truthy", "process_mask"),

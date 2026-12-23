@@ -95,7 +95,24 @@ describe('the session check on start', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await wait(0)
     expect(screen.getByText('the projects page')).toBeTruthy()
+    const calls = me.mock.calls.length
+    await wait(60000)
+    expect(me.mock.calls.length).toBe(calls) // the automatic try that was waiting is gone too
   })
+
+  it.each([['/api/health', health], ['/api/auth/me', me]])(
+    'the automatic try stays quiet while "Try again" waits for %s, and goes on after it failed', async (_what, question) => {
+      question.mockRejectedValue(new AxiosError('Network Error', AxiosError.ERR_NETWORK))
+      await start()
+      let fail = (_e: Error) => {}
+      question.mockReset().mockImplementation(() => new Promise((_, reject) => { fail = reject }))
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await wait(25000)
+      expect(question).toHaveBeenCalledTimes(1)
+      await act(async () => { fail(new AxiosError('Network Error', AxiosError.ERR_NETWORK)) })
+      await wait(5000)
+      expect(question).toHaveBeenCalledTimes(2)
+    })
 
   it.each([
     ['an error', () => health.mockResolvedValue(answer(500))],
@@ -139,6 +156,19 @@ describe('the session check on start', () => {
 })
 
 describe('the answers spa.html already has', () => {
+  it('reach the app: main.tsx hands them over', async () => {
+    const rendered = vi.fn()
+    vi.resetModules()
+    vi.doMock('react-dom/client', () => ({ createRoot: () => ({ render: rendered }) }))
+    vi.doMock('../routes', () => ({ default: () => null }))
+    vi.stubGlobal('__PYPSA_AUTH_BOOT__', Promise.resolve({ state: 'ok', health: { auth_enabled: true }, me: USER }))
+    await import('../main')
+    await vi.waitFor(() => expect(rendered).toHaveBeenCalledOnce())
+    const { takeBootAnswer } = await import('./bootAnswers')
+    expect(takeBootAnswer('health')).toEqual({ auth_enabled: true })
+    expect(takeBootAnswer('me')).toEqual(USER)
+  })
+
   it('are not asked for again on start, and are used only once', async () => {
     keepBootAnswers({ state: 'ok', health: { auth_enabled: true }, me: USER })
     await start()
@@ -167,7 +197,7 @@ describe('the answers spa.html already has', () => {
     expect(replace).not.toHaveBeenCalled()
   })
   it('the gate hands over no user when the session check fails, and only a 401 leaves for sign-in', async () => {
-    for (const bad of [answer(500), answer(503), new TypeError('Failed to fetch')]) {
+    for (const bad of [answer(403), answer(500), answer(503), new TypeError('Failed to fetch')]) {
       const { boot, replace } = gate(answer(200, { auth_enabled: true }), bad)
       expect(((await boot) as { me?: unknown }).me).toBeUndefined()
       expect(replace).not.toHaveBeenCalled()
