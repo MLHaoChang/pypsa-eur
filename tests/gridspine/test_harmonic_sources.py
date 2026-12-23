@@ -647,3 +647,15 @@ def test_the_units_row_shows_its_element_and_a_rating_only_when_there_is_one(
     )
     assert row["rated_mva"] == shown if shown else pd.isna(row["rated_mva"])
     assert ("rated_mva" in row["note"]) is (shown is None)
+
+
+def test_a_set_whose_duty_fails_for_the_known_sources_is_rejected_though_another_is_missing(
+    monkeypatch,
+):
+    # a missing source only adds current, so a duty over its limit stays a fail while IEEE 519 passes
+    monkeypatch.setitem(hf.DUTY_LIMITS, "v_rms_ratio", 0.5)
+    rows = hf.design(_with_missing(_site("", "5: 0.5", bank_mvar=21.0, i_l=60.0))).rows
+    assert set(rows["verdict"]) == {"reject"} and set(rows["tdd_verdict"]) == {
+        "unknown"
+    }
+    assert rows["blocking"].str.contains("capacitor duty over").all()
