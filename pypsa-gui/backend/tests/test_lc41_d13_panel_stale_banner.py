@@ -2,7 +2,7 @@
 
 The behaviour is a component test per panel (vitest, run by the GUI frontend CI job). This
 guard keeps the manifest row honest from the backend side: each panel reads the route's
-`edited_since_study` through the shared banner, and its vitest file asserts the banner.
+`edited_since_study` and `out_of_date_note` through the shared banner, and its vitest file asserts the banner.
 """
 from pathlib import Path
 
@@ -21,7 +21,8 @@ PANELS = {
 def test_the_panel_renders_the_shared_banner_from_its_route_flag(panel):
     source = (RESULTS / f'{panel}.tsx').read_text(encoding='utf-8')
     assert 'EditedSinceStudyBanner' in source
-    assert f'edited={{payload?.edited_since_study}} testId="{PANELS[panel]}"' in source
+    assert ('edited={payload?.edited_since_study} note={payload?.out_of_date_note} '
+            f'testId="{PANELS[panel]}"') in source
 
 
 @pytest.mark.parametrize('panel', PANELS)
