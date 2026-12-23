@@ -184,6 +184,11 @@ class FleetScope:
     critical_feeders: list = field(default_factory=list)
     # E4-06: what each carries per snapshot, for ``pocket_series``; not payload.
     critical_feeder_mw: dict = field(default_factory=dict)
+    critical_back_mw: dict = field(default_factory=dict)
+    critical_net: object | None = None
+    #: E4-29 (``_hub_parts``): ``{"short": [{buses, links, lole_h}],
+    #: "not_checked": why, or None, "never_out": [Links]}``; empty with none.
+    critical_parts: dict = field(default_factory=dict)
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
 
@@ -297,6 +302,8 @@ class FleetScope:
             "grid_areas": list(self.grid_areas),
             "copt_import_model": self.copt_import_model(),
             "copt_import_note": self.copt_import_note(),
+            **({"critical_parts": dict(self.critical_parts)}
+               if self.critical_parts else {}),
             "critical_feeders": [dict(r) for r in self.critical_feeders],
             "note": self.note,
         }
@@ -376,7 +383,8 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                              boundary=boundary,
                              keep_zero_capacity=keep_zero_capacity)
     ex = set(scope.excluded_buses)
-    scope.critical_feeders, scope.critical_feeder_mw = critical_feeders(
+    (scope.critical_feeders, scope.critical_feeder_mw,
+     scope.critical_back_mw, scope.critical_net) = critical_feeders(
         n, hub_buses=[str(b) for b in n.buses.index if str(b) not in ex],
         import_links=list(scope.import_links))
     return scope
@@ -1222,6 +1230,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             from services.adequacy import critical_feeders as cf
             snap.mc_pockets = cf.mc_pocket_specs(
                 network, scope.critical_feeders, snap.critical_pockets, inputs)
+            snap.critical_pockets += _hub_parts(
+                network, scope, snap.critical_pockets, inputs, cfg=cfg,
+                zonal=snap.zonal_inputs)
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
@@ -1280,7 +1291,8 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
     from services.adequacy import critical_feeders as cf
 
     pockets = cf.pocket_series(network, scope.critical_feeders, cfg=cfg,
-                               feeder_mw=scope.critical_feeder_mw)
+                               feeder_mw=scope.critical_feeder_mw,
+                               back=scope.critical_back_mw)
     cf.name_partial_feeders(scope.critical_feeders, pockets)
     years = float(getattr(inputs, "nyears", 0.0) or 0.0)
     w = np.asarray(getattr(inputs, "weights", ()), dtype=float)
@@ -1291,6 +1303,41 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
                 r["lole_h"] = hours / years if years > 0 else None
                 r["eue_mwh"] = energy / years if years > 0 else None
     return pockets
+
+
+def _hub_parts(network, scope: FleetScope, pockets: list, inputs, *, cfg,
+               zonal=None) -> list:
+    """E4-29: the parts of the hub that the Links inside it can leave short,
+    each a bound on top (``hub_parts``); ``scope.critical_parts`` says them.
+    Not looked for where a must-stay-on bus has no bound anyway: its row
+    withholds the pass."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.demand import load_by_bus
+    from services.adequacy.hub_parts import short_parts
+
+    rows = scope.critical_feeders
+    if scope.critical_net is None or any(
+            r.get("chained") or r.get("too_many") for r in rows):
+        return []
+    firm = {m.name: scope.link_grid[m.name]["delivered"]
+            for m in scope.link_models if m.model == "firm_block"}
+    areas = [(a, e["links"], sum(scope.link_grid[x]["delivered"] for x in e["links"]))
+             for a, e in zip(zonal.areas, scope.grid_areas)] if zonal else []
+    found, why_not = short_parts(network, scope.critical_net, pockets, inputs,
+                                 load_by_bus(network, cfg), firm=firm,
+                                 zonal=areas)
+    years = float(getattr(inputs, "nyears", 0.0) or 0.0) or 1.0
+    w = np.asarray(inputs.weights, dtype=float)
+    never_out = scope.critical_net.never_out
+    if not found and not why_not and not never_out:
+        return []
+    scope.critical_parts = {
+        "short": [{"buses": p.buses, "links": p.feeders, "no_data": p.no_data,
+                   "lole_h": cf.pocket_terms([p], w)[0] / years} for p in found],
+        "not_checked": why_not,
+        "never_out": never_out,
+    }
+    return found
 
 
 def _flatten_mode(row: dict, *, rank: int) -> dict:

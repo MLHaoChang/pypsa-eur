@@ -391,7 +391,7 @@ def _stage_rows(monkeypatch, nyears):
         {"name": "fc", "model": NO_OUTAGE_DATA, "lole_h": None, "eue_mwh": None},
         {"name": "fd", "model": NO_OUTAGE_DATA, "lole_h": None, "eue_mwh": None},
     ]
-    scope = SimpleNamespace(critical_feeders=rows, critical_feeder_mw={})
+    scope = SimpleNamespace(critical_feeders=rows, critical_feeder_mw={}, critical_back_mw={}, critical_net=None)
     inputs = SimpleNamespace(nyears=nyears, weights=np.ones(10))
     assert eh_stages._critical_pockets(None, scope, inputs, cfg=None) == pockets
     return _by_name(rows)
