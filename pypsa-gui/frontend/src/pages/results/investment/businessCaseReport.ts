@@ -491,7 +491,12 @@ export function staleText(s: BusinessCaseStudy | null): string | null {
   if (!s?.report || !st) return null
   if (st.stale === null) return `Unconfirmed: ${reasonWords(st.reason ?? null)}.`
   if (!st.stale) return null
-  const parts = (st.changed ?? []).map(c => STALE_PART[c] ?? words(c).toLowerCase())
+  const changed = (st.changed ?? []).filter(c => c !== 'app_update')
+  if (!changed.length && st.changed?.length) {
+    return 'Out of date: an app update now counts links built in stages from their own build year, and a line'
+      + ' here reads the size of such a link. Run the business case again for current figures.'
+  }
+  const parts = changed.map(c => STALE_PART[c] ?? words(c).toLowerCase())
   return `Out of date: ${parts.length ? `${parts.join(' and ')} changed` : reasonWords(st.reason ?? null)}`
     + ' since this report was computed. Run the business case again for current figures.'
 }

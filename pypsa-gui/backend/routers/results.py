@@ -3751,9 +3751,10 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
     if not _state.get("investment_case_report"):
         return staleness(stored, inputs_raw=_bc_raw(),
                          ic_current=(None, "investment_case_missing"))
+    network = PyPSAService.get_active_context().network
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
     return staleness(stored, inputs_raw=_bc_raw(),
-                     ic_current=(current[0] if current else None, why))
+                     ic_current=(current[0] if current else None, why), network=network)
 
 
 @results_router.post("/business_case/abort")

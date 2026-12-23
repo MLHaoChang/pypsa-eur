@@ -23,22 +23,29 @@ class Rule(NamedTuple):
     note: str
 
 
-def staged_links_or_stores(_record: dict, network) -> bool:
-    """Whether the network holds sizes per period for a Link or a Store: set as
-    limits, or solved."""
+def staged(network, cls: str) -> set[str]:
+    """The assets of ``cls`` with sizes per period: set as limits, or solved."""
     meta = getattr(network, "meta", None)
     if not isinstance(meta, dict):
-        return False
-    return any(
-        isinstance(meta.get(key), dict) and bool(meta[key].get(cls))
+        return set()
+    return {
+        str(name)
         for key in ("vintage_bounds", "vintage_results")
-        for cls in ("Link", "Store")
-    )
+        if isinstance(meta.get(key), dict)
+        for name in meta[key].get(cls) or {}
+    }
 
+
+def staged_links_or_stores(_record: dict, network) -> bool:
+    """Whether the network holds sizes per period for a Link or a Store."""
+    return bool(staged(network, "Link") or staged(network, "Store"))
+
+
+STAGED = "staged_links_and_stores"
 
 RULES: tuple[Rule, ...] = (
     Rule(
-        "staged_links_and_stores",
+        STAGED,
         staged_links_or_stores,
         "An app update now counts links and stores built in stages from their own build year. "
         "This study ran before it, so its early periods can show too few hours of unserved load. "

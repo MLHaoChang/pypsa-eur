@@ -263,6 +263,7 @@ def report_body(
     """The stored report: P&L by year by stream, the KPIs (gross and net of
     pass-through), break-even, the locked rows, each linked output's state and every
     assumed default the run used."""
+    from services.adequacy import study_rules
     from services.finance.business_case import (
         KPI_ROW,
         row_reasons,
@@ -274,6 +275,7 @@ def report_body(
         "inputs_digest": config_digest(raw),
         "ic_assumptions_hash": ic_hash,
         "ic_case_hash": ic_case_hash,
+        **study_rules.mark(),
         "currency": result.case.inputs.currency,
         "basis": dict(BASIS),
         "pnl": {
@@ -309,15 +311,33 @@ def report_body(
     }
 
 
+def _reads_a_staged_link(inputs_raw: dict | None, network) -> bool:
+    """Whether a line takes its quantity from the capacity of a Link built in stages."""
+    from services.adequacy.study_rules import staged
+
+    links = staged(network, "Link")
+    lines = ((inputs_raw or {}).get("inputs") or {}).get("lines") or []
+    sources = [str(ln.get("quantity_source") or "") for ln in lines]
+    return any(
+        s.startswith(f"output:capacity.Link.{x}@") for s in sources for x in links
+    )
+
+
 def staleness(
     stored: dict | None,
     *,
     inputs_raw: dict | None,
     ic_current: tuple[str | None, str | None],
+    network=None,
 ) -> dict:
     """Whether the stored report still describes the current inputs and investment case.
     `ic_current` is (the current IC key, why it is None): None when no current IC report
-    exists or its key is not readable now. Either is stale, never silently current."""
+    exists or its key is not readable now. Either is stale, never silently current.
+    A report from before links built in stages counted from their own build year
+    (`study_rules`, E4-26) is stale where a line reads the capacity of such a link of
+    `network`: `changed` then holds `app_update`."""
+    from services.adequacy import study_rules
+
     if not stored:
         return {"present": False, "stale": None, "changed": [], "reason": None}
     changed = []
@@ -333,11 +353,19 @@ def staleness(
         }
     if stored.get("ic_assumptions_hash") != cur:
         changed.append("investment_case")
+    if study_rules.STAGED not in (
+        stored.get(study_rules.KEY) or ()
+    ) and _reads_a_staged_link(inputs_raw, network):
+        changed.append("app_update")
     return {
         "present": True,
         "stale": bool(changed),
         "changed": changed,
-        "reason": "inputs_changed" if changed else None,
+        "reason": None
+        if not changed
+        else "app_update"
+        if changed == ["app_update"]
+        else "inputs_changed",
     }
 
 

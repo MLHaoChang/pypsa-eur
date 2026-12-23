@@ -161,3 +161,131 @@ def test_the_chat_s_words_for_a_front_start_with_out_of_date():
     assert describe_front(record, "front", 1)["out_of_date"] == OUT_OF_DATE_TEXT
     words = describe_front({**record, "out_of_date_note": NOTE}, "front", 1)
     assert words["out_of_date"] == f"Out of date: {NOTE}"
+
+
+def _case(link="tie", unit="kW_year"):
+    source = f"output:capacity.Link.{link}@v1"
+    return {
+        "inputs": {"lines": [{"name": "fee", "quantity_source": source, "unit": unit}]}
+    }
+
+
+def _case_state(stored, raw, network):
+    from services.business_case.runner import config_digest, staleness
+
+    stored = {
+        "inputs_digest": config_digest(raw),
+        "ic_assumptions_hash": "ic",
+        **stored,
+    }
+    return staleness(stored, inputs_raw=raw, ic_current=("ic", None), network=network)
+
+
+def test_a_business_case_priced_on_a_staged_link_from_before_reads_out_of_date(project):  # noqa: F811
+    n, _live, _d = project
+    assert _case_state({}, _case(), n)["stale"] is False  # no such link
+    n.meta["vintage_results"] = {"Link": {"tie": STAGED}}
+    assert _case_state({}, _case(), n) == {
+        "present": True,
+        "stale": True,
+        "changed": ["app_update"],
+        "reason": "app_update",
+    }
+    assert _case_state(study_rules.mark(), _case(), n)["stale"] is False
+    # A case that does not read that link's size keeps its figures.
+    assert _case_state({}, _case(link="tie2"), n)["stale"] is False
+    typed = {"inputs": {"lines": [{"name": "fee", "quantity_source": "typed"}]}}
+    assert _case_state({}, typed, n)["stale"] is False
+
+
+def test_a_refused_apply_of_a_front_row_gives_the_reason(project, monkeypatch):  # noqa: F811
+    from fastapi import HTTPException
+
+    from services.pypsa_service import PyPSAService
+
+    n, live, d = project
+    _hold(n, "vintage_results", "Link")
+    monkeypatch.setattr(PyPSAService, "get_active_context", lambda: live)
+    record = {**_done(d, live, before_the_rule=True), "result": {"rows": []}}
+    with pytest.raises(HTTPException) as refused:
+        front_runner._apply_rows(record, 0, live.network_revision)
+    assert (refused.value.status_code, refused.value.detail) == (409, NOTE)
+
+
+def test_the_run_s_check_gives_the_reason(project, monkeypatch):  # noqa: F811
+    from types import SimpleNamespace
+
+    from harness import run_eh
+    from services import run_gates
+
+    n, live, d = project
+    _hold(n, "vintage_results", "Link")
+    record = _done(d, live, before_the_rule=True)
+    monkeypatch.setattr(run_eh, "own_record", lambda *_: record)
+    got = run_gates._eh_record(SimpleNamespace(task=None, ctx=live))
+    assert (got.value, got.reason) == ("inputs_changed", NOTE)
+
+
+def test_the_fmea_gives_the_reason_for_the_study_and_for_the_sweep(
+    client, install_network, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from services.adequacy import eh_report
+    from services.pypsa_service import PyPSAService
+    from tests.test_energy_hub_study import _ens_bind_network
+
+    n = install_network(_ens_bind_network())
+    ctx = PyPSAService.get_active_context()
+    done = {
+        "status": "done",
+        "network_revision": ctx.network_revision,
+        "freshness_basis": "study_basis",
+        "project_dir": None,
+        "sidecar_digests": None,
+    }
+    url = "/api/results/fmea_modes"
+    # The live rows, with a finished sweep.
+    ctx.solver_state["fmea_sweep"] = {**done, "per_mode": [], "finished_at": 1.0}
+    body = client.get(url).json()
+    assert body["source"] == "live"
+    assert "sweep_out_of_date_note" not in body
+    _hold(n, "vintage_results", "Link")
+    assert client.get(url).json()["sweep_out_of_date_note"] == NOTE
+    # The study's rows, newer than the sweep.
+    ctx.solver_state["eh_study"] = {**done, "report": {}, "finished_at": 2.0}
+    section = SimpleNamespace(payload={})
+    report = SimpleNamespace(sections={"fmea_top": section}, notes=[])
+    monkeypatch.setattr(eh_report, "load_eh_report", lambda _state: report)
+    monkeypatch.setattr(
+        "services.reports.evidence.fmea_top_modes", lambda _p: [{"mode": "m"}]
+    )
+    body = client.get(url).json()
+    assert body["source"] == "eh_study"
+    assert body["out_of_date_note"] == NOTE
+    assert body["sweep_out_of_date_note"] == NOTE
+    n.meta.pop("vintage_results")
+    body = client.get(url).json()
+    assert "out_of_date_note" not in body and "sweep_out_of_date_note" not in body
+
+
+def test_the_business_case_route_reads_the_project_s_own_links(
+    client, install_network, monkeypatch
+):
+    from routers import results
+    from services.business_case.runner import config_digest
+    from tests.test_energy_hub_study import _ens_bind_network
+
+    n = install_network(_ens_bind_network())
+    monkeypatch.setattr(results, "_bc_raw", lambda: _case())
+    monkeypatch.setattr(
+        results,
+        "_state",
+        {"investment_case_report": {"x": 1}},
+    )
+    stored = {"inputs_digest": config_digest(_case()), "ic_assumptions_hash": "ic"}
+    assert results._bc_staleness_now(stored, (("ic",), None))["stale"] is False
+    n.meta["vintage_results"] = {"Link": {"tie": STAGED}}
+    assert results._bc_staleness_now(stored, (("ic",), None))["changed"] == [
+        "app_update"
+    ]
