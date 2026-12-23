@@ -66,9 +66,12 @@ describe('Grid code & connection', () => {
 
   it('says that checks with purchases from before every hour was checked are out of date', async () => {
     const older = hubState(true)
-    api.campusState.mockResolvedValue({ ...older, results: { ...older.results!, investment_out_of_date: true } })
+    api.campusState.mockResolvedValue({ ...older, results: { ...older.results!, investment_out_of_date: true,
+      compliance_invested: [{ ...older.results!.compliance[0], status_with_measures: 'pass' }] } } as unknown as CampusState)
     mount(<GridCodeTab />)
-    expect((await screen.findByTestId('grid-code-out-of-date')).textContent).toMatch(/^Out of date: .*selected hours only/)
+    expect((await screen.findByTestId('grid-code-out-of-date')).textContent).toMatch(/^Out of date: .*critical hours only/)
+    const [, asIs, withAssets] = screen.getByTestId('compliance-pcc_voltage').querySelectorAll('td')
+    expect([asIs.textContent, withAssets.textContent]).toEqual(['pass', 'out of date'])
   })
 
   it('says not run yet, with one link to the Grid study, instead of an empty table', async () => {

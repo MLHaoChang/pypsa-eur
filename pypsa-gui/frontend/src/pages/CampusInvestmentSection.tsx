@@ -214,7 +214,7 @@ function IcSourceLine({ state }: { state: CampusState }) {
   const milp = state.milp?.results ? state.milp : null
   let why = ''
   if (method === 'least_cost' && milp) {
-    if (milp.stale) why = ' The joint optimisation is stale; run it again to use it.'
+    if (milp.stale) why = ' The joint optimisation is out of date; run it again to use it.'
     else if (milp.results!.fallback != null) why = ' The joint optimisation kept the least-cost choice.'
   }
   return (
@@ -262,16 +262,13 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         {r.investment_out_of_date && (
           <p data-testid="invest-out-of-date" role="status"
              className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-            Out of date: these purchases were checked at the selected hours only, so they can fail at another hour. Run
+            Out of date: these purchases were checked at the critical hours only, so they can fail at another hour. Run
             the study again before using them.
           </p>
         )}
         {!r.investment_out_of_date && r.scope?.hours_total != null && (
           <p data-testid="invest-hours" className="text-[12px] mb-2">
-            {(r.scope.hours_judged ?? r.scope.hours_total) < r.scope.hours_total
-              ? `Checked at ${r.scope.hours_judged} of the project's ${r.scope.hours_total} hours: the others have no load `
-                + 'flow solution, so nothing here counts as passed for them.'
-              : `Checked at every hour of the project (${r.scope.hours_total}).`}
+            Checked at {hoursChecked(r.scope.hours_total, r.scope.hours_judged)}
           </p>
         )}
         <p className="text-[11.5px] text-muted mb-2">
@@ -346,7 +343,7 @@ const STOP_TEXT: Record<MilpStop, string> = {
   cancelled: 'cancelled',
   limit: 'stopped at the search limit',
   not_held: 'stopped: no purchase held at every hour',
-  fallback: 'not started from the least-cost choice',
+  fallback: 'not started',
 }
 
 /** `1 iteration`, `3 iterations`. */
@@ -437,23 +434,31 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
   )
 }
 
+/** "every hour of the project (168)." or how many of them, and why not the rest. */
+function hoursChecked(total: number, judged: number = total): string {
+  const left = total - judged
+  if (left <= 0) return `every hour of the project (${total}).`
+  return `${judged} of the project's ${total} hours. ${left === 1
+    ? '1 hour has no load flow solution, so it does not count as passed.'
+    : `${left} hours have no load flow solution, so they do not count as passed.`}`
+}
+
 /** For how many hours the joint choice was made, and that its purchase was checked at every hour. */
 function MilpHours({ s }: { s: MilpSummary }) {
   if (s.hours_total == null || s.hours_in_set == null) {
     return (
       <p data-testid="milp-hours" className="text-[12px] text-warn mb-1">
-        Out of date: this result was checked at the selected hours only. Run the joint optimisation again.
+        Out of date: this result was checked at the critical hours only. Run the joint optimisation again.
       </p>
     )
   }
-  const rounds = s.rounds === 1 ? '1 round' : `${s.rounds} rounds`
+  const joint = s.plant_from === 'joint'
   return (
     <p data-testid="milp-hours" className="text-[12px] mb-1">
-      The purchase shown is from the {s.plant_from === 'joint' ? 'joint optimisation' : 'least-cost choice'} and was
-      checked at {(s.hours_judged ?? s.hours_total) < s.hours_total
-        ? `${s.hours_judged} of the project's ${s.hours_total} hours: the others have no load flow solution, so nothing here counts as passed for them`
-        : `every hour of the project (${s.hours_total})`}. The joint optimisation chose for {s.hours_in_set} of them
-      ({rounds} of at most {s.limit_rounds}){s.plant_from === 'joint' ? ', so its cost is optimal for those hours only' : ''}.
+      The purchase shown is from the {joint ? 'joint optimisation' : 'least-cost choice'}. It was checked
+      at {hoursChecked(s.hours_total, s.hours_judged)}
+      {s.rounds !== 0 && ` The joint optimisation chose for ${s.hours_in_set} of these hours, in ${s.rounds} of at most ${
+        s.limit_rounds} rounds${joint ? `, so its cost is optimal for those ${s.hours_in_set} hours only` : ''}.`}
     </p>
   )
 }

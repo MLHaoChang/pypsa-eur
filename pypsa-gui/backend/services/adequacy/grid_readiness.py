@@ -2766,8 +2766,8 @@ def _gc03_missing(run: pathlib.Path, what: str, campus_yaml: str) -> str:
 
 
 #: A planning record from before every hour was judged (E9-01).
-PLANNING_TWO_HOURS = ("Out of date: this run screened each outage at two hours per period, and an outage can overload "
-                      "the plant at another")
+PLANNING_TWO_HOURS = ("Out of date: this run screened each outage at two hours per period only. An outage can "
+                      "overload the plant at another hour")
 _PLANNING_HOURS = ("hours_due", "hours_judged", "hours_failed", "failing_hours")
 
 
@@ -2780,7 +2780,7 @@ def _planning_failing(frame) -> str:
         n, load, at = _num(r["hours_failed"]), _num(r.get("worst_loading_pct")), _num(r.get("worst_loading_hour"))
         worst = (f", {load:.1f} % loading at worst (hour {int(at)})"
                  if load is not None and at is not None and load > 100 else "")
-        words.append(f"{r['contingency_id']} in {r['period']} fails at {int(n or 0)} of "
+        words.append(f"“{r['contingency_id']}” in {r['period']} fails at {int(n or 0)} of "
                      f"{int(_num(r['hours_due']) or 0)} hours{worst}.")
     if len(bad) > 3:
         words.append(f"{len(bad) - 3} more fail{'s' if len(bad) == 4 else ''}.")
@@ -2883,7 +2883,8 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     verdict, note = _planning_counts(meta, frame)
     if verdict is None:
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
-                     note=f"{note}: rerun the campus study", **common)]
+                     note=f"{note}. Run the campus study again." if note == PLANNING_TWO_HOURS
+                     else f"{note}: rerun the campus study", **common)]
     source = meta.get("source") if isinstance(meta.get("source"), str) else "the campus N-1"
     # the violations: the failing outages; hours without a load flow solution fail each of them, and count
     # by themselves only where nothing was screened

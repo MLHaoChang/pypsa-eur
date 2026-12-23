@@ -358,7 +358,8 @@ def test_at_the_limit_the_least_cost_choice_stands_and_says_so(
     out = _joint(run, limit=limit)
     s = out["summary"]
     assert (s["stop"], s["rounds"], s["plant_from"]) == ("limit", rounds, "least_cost")
-    assert s["fallback"] and "limit" in out["fallback"]
+    words = {1: "1 round or 1 hour", 0: "5 rounds or 0 minutes"}[rounds]
+    assert s["fallback"] and f"the search limit ({words})" in out["fallback"]
     assert _bought(out) == _bought(cs.invest_campus(run))
 
 
@@ -401,7 +402,10 @@ def test_the_same_check_at_the_same_hour_twice_ends_the_search_and_another_check
     assert campus_joint._joins(cand, [a], before) == ([b], "")
     assert campus_joint._joins(cand, [a, b], before) == ([c], "")
     new, why = campus_joint._joins(cand, [a, b, c], before)
-    assert new == [] and why.startswith("campus voltage fails at period 2030, hour 3")
+    assert new == [] and why == (
+        "a voltage inside the campus fails at period 2030, hour 3, though the choice was made for that hour, "
+        "so another round would not help"
+    )
 
 
 def test_an_hour_of_the_set_that_fails_again_ends_the_search(run, monkeypatch):
@@ -417,7 +421,7 @@ def test_an_hour_of_the_set_that_fails_again_ends_the_search(run, monkeypatch):
     out = _joint(run)
     s = out["summary"]
     assert (s["stop"], s["plant_from"]) == ("not_held", "least_cost")
-    assert "pcc reactive fails at period 2030, hour" in out["fallback"]
+    assert "PCC reactive power fails at period 2030, hour" in out["fallback"]
     assert set(_checks(out)["status_with_measures"]) <= {"pass", "not_rated", "unknown"}
 
 

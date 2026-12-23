@@ -800,14 +800,14 @@ describe('CampusElectricalPanel', () => {
       expect(line.textContent).not.toContain('Iteration 0')
     })
 
-    it('says a finished result is stale once the least-cost run it came from has changed', async () => {
+    it('says a finished result is out of date once the least-cost run it came from has changed', async () => {
       const s = leastCost()
       for (const [state, stop] of [['done', 'converged'], ['cancelled', 'cancelled']] as const) {
         api.state.mockResolvedValue({ ...s, milp: { status: null, results: null, stale: true } })
         api.milpStatus.mockResolvedValue(record({ state, stop, finished_at: 2 }))
         const view = renderPanel()
         const line = await screen.findByTestId('milp-progress')
-        await waitFor(() => expect(line.textContent).toMatch(/stale/))
+        await waitFor(() => expect(line.textContent).toMatch(/out of date/))
         expect(line.textContent).not.toMatch(/shown under/)
         view.unmount()
       }
