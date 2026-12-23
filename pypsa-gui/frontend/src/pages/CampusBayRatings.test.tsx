@@ -14,7 +14,7 @@ vi.mock('../api/campusElectrical', async () => {
 })
 
 const level = (o: Partial<BayLevel> = {}): BayLevel => ({
-  vn_kv: 11, i_rated_a: 1250, source: 'assumed', differs: false, price_eur_per_bay: [40300, 52400], price_unchanged: false, ...o,
+  vn_kv: 11, i_rated_a: 1250, source: 'assumed', differs: false, price_eur_per_bay: [40300, 52400], price_unchanged: null, ...o,
 })
 const HV = level({ vn_kv: 132, i_rated_a: 3150, source: 'datasheet', price_eur_per_bay: [343600, 343600] })
 const onChanged = vi.fn()
@@ -48,7 +48,7 @@ describe('CampusBayRatings', () => {
   })
 
   it('saves only what changed, then says that the price is still the library one', async () => {
-    const saved = level({ i_rated_a: 2500, source: 'declared', price_unchanged: true })
+    const saved = level({ i_rated_a: 2500, source: 'declared', price_unchanged: 'higher' })
     api.saveSwitchgearBays.mockResolvedValue({ levels: [HV, saved], not_priced_kv: [] })
     mount()
     await type('2500')
@@ -57,9 +57,17 @@ describe('CampusBayRatings', () => {
     expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', [{ vn_kv: 11, i_rated_a: 2500 }])
     const text = screen.getByTestId('switchgear-bays').textContent!
     expect(text).toContain('Your value')
-    expect(text).toContain("At 11 kV the price per bay is still the library's. It was not made for this rated current")
+    expect(text).toContain("At 11 kV you changed the rated current, but the price per bay is still the library's. A bay with "
+      + 'a higher rated current usually costs more, so the investment can be too low. Check the price in the equipment library (Expert).')
     expect(text).not.toContain('Assumed:')
     expect(button().disabled).toBe(true)
+  })
+
+  it('names no risk of a too low investment when the rated current was lowered', async () => {
+    api.switchgearBays.mockResolvedValue({ levels: [level({ i_rated_a: 630, price_unchanged: 'lower' })], not_priced_kv: [] })
+    mount()
+    expect((await screen.findByTestId('switchgear-bays')).textContent).toContain("but the price per bay is still the library's. "
+      + 'Check the price in the equipment library (Expert).')
   })
 
   it.each([['', null], ['abc', null], ['0', 0], ['-5', -5]])('sends %j to be refused, and shows why', async (text, sent) => {

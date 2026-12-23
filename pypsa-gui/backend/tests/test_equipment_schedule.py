@@ -263,7 +263,7 @@ def test_every_kind_with_rating_source_and_criterion(tmp_path):
     # MV2: the cable, the genset and the load; 1500 A with the 20 % margin need two bays of 1250 A
     assert sg["MV2 switchgear"]["quantity"] == 4
     assert sg["MV2 switchgear"]["governing"].endswith(
-        " DC_LOAD has 2 bays: 1800 A with the 20 % margin, above the 1250 A of one. Bays side by side share the current only"
+        " “DC_LOAD” has 2 bays: 1,800 A with the 20 % margin, above the 1,250 A of one bay. Bays side by side share the current only"
         " when each has its own cable."
     )
     # PCC: TR1, TR2 and the grid connection

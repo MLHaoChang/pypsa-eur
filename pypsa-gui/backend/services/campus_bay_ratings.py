@@ -61,11 +61,15 @@ def _level(kv: float, entries: list, shipped: list) -> dict:
         "source": rated[0]["source"] if one is not None else None,
         "differs": bool(amps),  # one value alone was taken out above
         "price_eur_per_bay": [min(prices), max(prices)],
-        # the rating is not the shipped one and the prices still are
-        "price_unchanged": one is not None
-        and default != {one}
-        and {e["id"]: e["capex_eur"]["value"] for e in shipped}
-        == {e["id"]: e["capex_eur"]["value"] for e in entries},
+        # the prices are still the shipped ones, for a rating that is now "higher" or "lower"; else None
+        "price_unchanged": None
+        if one is None
+        or default in (set(), {one})
+        or {e["id"]: e["capex_eur"]["value"] for e in shipped}
+        != {e["id"]: e["capex_eur"]["value"] for e in entries}
+        else "higher"
+        if one > min(default)
+        else "lower",
     }
 
 
@@ -111,7 +115,9 @@ def _refuse(message: str):
 
 def _checked(kv: float, amps) -> float:
     if isinstance(amps, bool) or not isinstance(amps, (int, float)):
-        _refuse(f"Give the rated current per switchgear bay at {kv:g} kV in amperes.")
+        _refuse(
+            f"Give the rated current per switchgear bay at {kv:g} kV in amperes, as a number, for example 1250."
+        )
     if not MIN_A <= amps <= MAX_A:  # also not a number
         _refuse(
             f"The rated current per switchgear bay at {kv:g} kV must be between {MIN_A} and {MAX_A} A, "

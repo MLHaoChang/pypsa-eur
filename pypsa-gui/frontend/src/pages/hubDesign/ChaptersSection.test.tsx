@@ -101,7 +101,7 @@ describe('ChaptersSection', () => {
     vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
     vi.mocked(campusApi.gfmSettings).mockResolvedValue({ state: 'not_run', reason: 'x', recommendation: null } as never)
     vi.mocked(campusApi.switchgearBays).mockResolvedValue({ not_priced_kv: [], levels: [{ vn_kv: 11, i_rated_a: 1250,
-      source: 'assumed', differs: false, price_eur_per_bay: [40300, 40300], price_unchanged: false }] })
+      source: 'assumed', differs: false, price_eur_per_bay: [40300, 40300], price_unchanged: null }] })
     const user = mount()
     const fold = await screen.findByTestId('hub-switchgear-bays')
     await user.click(screen.getByText('Switchgear bays'))

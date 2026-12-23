@@ -69,9 +69,10 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
       </div>
       <div className="flex flex-col gap-1 mt-2 text-[11.5px] text-muted">
         <p>
-          A feeder with a higher design current gets more than one bay. Bays side by side share the current only when
-          each has its own cable. A change applies to the next run of the grid study, and earlier results then read out
-          of date.
+          Each transformer, cable, unit, compensation bank and the grid connection has one bay at its bus. If its
+          current, with the study's margins, is higher than the rated current here, it gets more bays. Bays side by side
+          share the current only when each has its own cable. A change applies to the next run of the grid study. Results
+          from before are then out of date.
         </p>
         {levels.some(l => l.source === 'assumed') && (
           <p>Assumed: the price list behind the prices gives no rated current.</p>
@@ -85,8 +86,9 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
         ))}
         {levels.filter(l => l.price_unchanged).map(l => (
           <p key={`price-${l.vn_kv}`} className="text-warn">
-            At {l.vn_kv} kV the price per bay is still the library's. It was not made for this rated current: check
-            it, and change it in the equipment library (Expert).
+            At {l.vn_kv} kV you changed the rated current, but the price per bay is still the library's.
+            {l.price_unchanged === 'higher' && ' A bay with a higher rated current usually costs more, so the investment can be too low.'}
+            {' '}Check the price in the equipment library (Expert).
           </p>
         ))}
         {bays.data.not_priced_kv.map(kv => (

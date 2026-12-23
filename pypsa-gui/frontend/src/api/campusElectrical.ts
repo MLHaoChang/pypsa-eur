@@ -793,8 +793,8 @@ export interface BayLevel {
   source: string | null
   differs: boolean
   price_eur_per_bay: [number, number]
-  /** The rated current is not the shipped one and the prices still are. */
-  price_unchanged: boolean
+  /** The prices are still the shipped ones, for a rated current that is now higher or lower; null otherwise. */
+  price_unchanged: 'higher' | 'lower' | null
 }
 export interface SwitchgearBays { levels: BayLevel[]; not_priced_kv: number[] }
 

@@ -138,7 +138,7 @@ def test_a_feeder_above_the_rated_current_has_more_bays(amps, bays):
     assert note == (
         ""
         if bays == 1
-        else f"CB1 has {bays} bays: 1200 A with the 20 % margin, above the {amps:.0f} A of one. {OWN_CABLE}"
+        else f"“CB1” has {bays} bays: 1,200 A with the 20 % margin, above the {amps:,.0f} A of one bay. {OWN_CABLE}"
     )
 
 
@@ -153,7 +153,7 @@ def test_without_a_rated_current_the_count_says_that_it_was_not_checked():
 def test_a_connection_without_a_load_flow_current_is_named_as_not_checked():
     campus = campus_spec()["campus"]
     note = BayRule(UNITS, 0.2).note(campus, "MV2", entry(4000.0), {})
-    assert note == f"{NOT_CHECKED}: no load flow gives the current of CB1"
+    assert note == f"{NOT_CHECKED}: no load flow gives the current of “CB1”"
 
 
 def test_a_unit_counts_with_its_rating_when_no_studied_hour_loads_it():
@@ -183,13 +183,13 @@ def test_a_unit_counts_with_its_rating_when_no_studied_hour_loads_it():
 @pytest.mark.parametrize(
     "solved_a, bays, why",
     [
-        (2600.0, 3, "its load-flow current is 2600 A"),  # a low voltage
+        (2600.0, 3, "its load-flow current is 2,600 A"),  # a low voltage
         (
             1500.0,
             2,
-            "its rated current is 1500 A",
+            "its rated current is 1,500 A",
         ),  # at its nameplate: no margin on top
-        (0.0, 2, "its rated current is 1500 A"),
+        (0.0, 2, "its rated current is 1,500 A"),
     ],
 )
 def test_a_unit_with_a_nameplate_gets_no_margin(solved_a, bays, why):
@@ -200,7 +200,10 @@ def test_a_unit_with_a_nameplate_gets_no_margin(solved_a, bays, why):
     currents = {("MV2", "GEN1"): solved_a / 1e3, ("MV2", "CB1"): 0.1}
     assert rule.per_feeder(campus, "MV2", entry(1250.0), currents)["GEN1"] == bays
     note = rule.note(campus, "MV2", entry(1250.0), currents)
-    assert note == f"GEN1 has {bays} bays: {why}, above the 1250 A of one. {OWN_CABLE}"
+    assert (
+        note
+        == f"“GEN1” has {bays} bays: {why}, above the 1,250 A of one bay. {OWN_CABLE}"
+    )
 
 
 def test_a_load_gets_the_margin_on_its_peak_and_on_its_load_flow_current():
@@ -212,7 +215,7 @@ def test_a_load_gets_the_margin_on_its_peak_and_on_its_load_flow_current():
         currents = {("MV2", "DC_LOAD"): solved_ka, ("MV2", "CB1"): 0.1}
         note = rule.note(campus, "MV2", entry(1150.0), currents)
         assert note.startswith(
-            f"DC_LOAD has 2 bays: {amps} A with the 20 % margin, above the 1150 A of one"
+            f"“DC_LOAD” has 2 bays: {amps:,} A with the 20 % margin, above the 1,150 A of one bay"
         )
 
 
@@ -222,12 +225,30 @@ def test_two_bays_that_are_too_few_at_the_lowest_voltage_are_named_as_two():
     campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0
     note = BayRule(UNITS, 0.2).note(campus, "MV2", entry(1250.0), {})
     assert (
-        "GEN1 can take 2667 A at the lowest allowed voltage (0.9 pu), above the 2500 A of its 2 bays"
+        "“GEN1” can take 2,667 A at the lowest allowed voltage (0.9 pu), above the 2,500 A of its 2 bays"
         in note
     )
     assert note.endswith(
-        ". Bay current not checked: no load flow gives the current of CB1"
+        ". Bay current not checked: no load flow gives the current of “CB1”"
     )
+
+
+@pytest.mark.parametrize(
+    "n, end", [(5, "“X4”, “X5”"), (6, "“X5” and 1 more"), (8, "“X5” and 3 more")]
+)
+def test_the_reason_lists_at_most_five_names(n, end):
+    campus = {
+        "pcc": {"bus": "PCC", "vn_kv": 110.0},
+        "buses": {"MV2": {"vn_kv": 20.0}},
+        "transformers": {},
+        "cables": {f"X{i + 1}": {"from_bus": "MV2", "to_bus": "PCC"} for i in range(n)},
+        "units": {},
+    }
+    note = BayRule(frozenset(), 0.2).note(campus, "MV2", entry(1250.0), {})
+    assert note.startswith(
+        f"{NOT_CHECKED}: no load flow gives the current of “X1”, “X2”"
+    )
+    assert note.endswith(end)
 
 
 def test_a_units_name_keeps_its_spelling_at_the_start_of_a_sentence():
@@ -237,7 +258,7 @@ def test_a_units_name_keeps_its_spelling_at_the_start_of_a_sentence():
     campus["units"] |= {"gen1": unit, "gen2": unit}
     rule = BayRule(frozenset({"gen1", "gen2"}), 0.2)
     note = rule.note(campus, "MV2", entry(1250.0), {("MV2", "CB1"): 0.1})
-    assert "gen1 has 2 bays" in note and ". gen2 has 2 bays" in note
+    assert "“gen1” has 2 bays" in note and ". “gen2” has 2 bays" in note
 
 
 def _with_bank(kind, amps):
@@ -268,10 +289,10 @@ def test_only_a_capacitor_bank_carries_more_than_its_rated_current(kind, amps, b
         assert note == ""
     elif kind == "capacitor_bank":
         assert note.startswith(
-            "CAP has 2 bays: a capacitor bank can carry 1251 A for good, above the 1250 A of one"
+            "“CAP” has 2 bays: its current can stay as high as 1,251 A, above the 1,250 A of one bay"
         )
     else:
-        assert note.startswith("CAP has 2 bays: its rated current is 1251 A")
+        assert note.startswith("“CAP” has 2 bays: its rated current is 1,251 A")
 
 
 def test_a_filters_calculated_current_counts_when_it_is_the_larger_one():
@@ -309,7 +330,7 @@ def test_exactly_the_rated_current_is_one_bay_and_the_lowest_voltage_is_a_note(
     currents = {("MV2", "CB1"): 0.1}
     assert rule.per_feeder(campus, "MV2", entry(1250.0), currents)["GEN1"] == 1
     assert rule.note(campus, "MV2", entry(1250.0), currents) == (
-        f"GEN1 can take {low_a} A at the lowest allowed voltage ({v_min} pu), above the 1250 A of its bay"
+        f"“GEN1” can take {low_a:,} A at the lowest allowed voltage ({v_min} pu), above the 1,250 A of its bay"
     )
     # exactly the bay's current at the lowest voltage is no remark
     at_limit = low_ka(rule, campus)
@@ -358,7 +379,7 @@ def test_cases_without_a_solution_are_not_a_checked_current(unsolved, cases):
     rule = BayRule(UNITS, 0.2)
     assert rule.note(campus, "PCC", entry(3150.0), currents) == ""
     said = rule.note(campus, "PCC", entry(3150.0), currents, unsolved)
-    assert said == f"{NOT_CHECKED} in the {cases} without a solution"
+    assert said == f"{NOT_CHECKED} in {cases} without a solution"
 
 
 def test_a_board_without_a_rating_is_not_checked():

@@ -83,7 +83,7 @@ KINDS = (
 BAYS_ASSUMPTION = {
     "applies_to": "switchgear",
     "name": "bays",
-    "value": "one per feeder, more where its current is above the bay's rated current",
+    "value": "one per connection, more where its current is above the bay's rated current",
     "unit": "",
     "source": "assumed",
 }

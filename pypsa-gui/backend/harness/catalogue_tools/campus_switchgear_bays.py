@@ -17,7 +17,7 @@ TOOLS = [
         "The rated current and price of one switchgear bay per voltage level of a capacity-expansion (hub) "
         "project's campus: {levels (vn_kv, i_rated_a in amperes, source assumed|datasheet|measured|declared, "
         "differs: the library's entries of this voltage do not agree, so i_rated_a is null; price_eur_per_bay "
-        "[lowest, highest]; price_unchanged: the rating was changed and the price is still the shipped one), "
+        "[lowest, highest]; price_unchanged: higher|lower when the rating was changed that way and the price is still the shipped one), "
         "not_priced_kv (campus voltages the library has no switchgear for, so their bays have no price)}. "
         "A feeder that carries more than one bay's rated current gets more bays. "
         "409 for a project of another kind. Safety: read.",

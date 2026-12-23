@@ -161,6 +161,17 @@ describe('investment: what was bought', () => {
       .toBe('Bay of the grid connection: paid by the grid operator, not costed')
   })
 
+  it('says where the reason for more bays than connections is, when it bought a board', async () => {
+    renderPanel()
+    expect((await screen.findByTestId('invest-bays')).textContent)
+      .toBe('Why a board has more bays than connections is in the equipment schedule.')
+    cleanup()
+    api.state.mockResolvedValue(stateWith(results({ investment: [row({})] })))
+    renderPanel()
+    await screen.findByTestId('campus-investment')
+    expect(screen.queryByTestId('invest-bays')).toBeNull()
+  })
+
   it('shows no scope line when the backend reports none', async () => {
     api.state.mockResolvedValue(stateWith(results({ scope: null })))
     renderPanel()

@@ -36,7 +36,7 @@ def test_the_default_is_the_librarys_and_marked_assumed(hub):  # noqa: F811
         "source": "assumed",
         "differs": False,
         "price_eur_per_bay": [40300, 52400],
-        "price_unchanged": False,
+        "price_unchanged": None,
     }
     assert (got[132.0]["i_rated_a"], got[132.0]["source"]) == (3150.0, "datasheet")
 
@@ -57,10 +57,12 @@ def test_only_the_campus_voltages_show_and_one_without_switchgear_is_named(hub):
 def test_a_typed_value_is_kept_in_the_projects_library_and_nothing_else_changes(hub):  # noqa: F811
     out = _levels(br.save_bay_ratings(hub, {11.0: 2500}))
     assert (out[11.0]["i_rated_a"], out[11.0]["source"]) == (2500.0, "declared")
-    assert (
-        out[11.0]["price_unchanged"] is True
-    )  # the page says that the price is still the library's
-    assert out[33.0]["source"] == "assumed" and out[33.0]["price_unchanged"] is False
+    # the page says that the price is still the library's
+    assert out[11.0]["price_unchanged"] == "higher"
+    assert out[33.0]["source"] == "assumed" and out[33.0]["price_unchanged"] is None
+    out = _levels(br.save_bay_ratings(hub, {11.0: 630}))
+    assert out[11.0]["price_unchanged"] == "lower"
+    br.save_bay_ratings(hub, {11.0: 2500})
     lib = ce.get_library(hub)
     assert lib["is_default"] is False
     old, new = default_library_text().splitlines(), lib["yaml"].splitlines()
@@ -77,7 +79,7 @@ def test_a_changed_price_ends_the_remark(hub):  # noqa: F811
         if e["vn_kv"]["value"] == 11.0:
             e["capex_eur"] = {"value": 60000, "source": "datasheet"}
     ce.save_library(hub, yaml.safe_dump(data))
-    assert _levels(br.get_bay_ratings(hub))[11.0]["price_unchanged"] is False
+    assert _levels(br.get_bay_ratings(hub))[11.0]["price_unchanged"] is None
 
 
 @pytest.mark.parametrize("flow", [False, True])
@@ -92,7 +94,7 @@ def test_an_older_library_without_the_field_gets_it(hub, flow):  # noqa: F811
     assert (out[20.0]["i_rated_a"], out[132.0]["i_rated_a"]) == (1600.0, 4000.0)
     assert out[11.0]["i_rated_a"] is None
     # no rated current is not a changed one
-    assert (out[11.0]["differs"], out[11.0]["price_unchanged"]) == (False, False)
+    assert (out[11.0]["differs"], out[11.0]["price_unchanged"]) == (False, None)
     kept = yaml.safe_load(ce.get_library(hub)["yaml"])
     for e in kept["switchgear"]:
         assert ("i_rated_ka" in e) is (e["vn_kv"]["value"] in (20.0, 132.0))
@@ -122,8 +124,14 @@ def test_both_ends_of_the_range_are_accepted(hub, amps):  # noqa: F811
         (1.25, "between 100 and 10000 A, got 1.25 A"),  # typed in kA
         (10001, "between 100 and 10000 A"),
         (float("nan"), "between 100 and 10000 A"),
-        (None, "Give the rated current per switchgear bay at 11 kV in amperes"),
-        (True, "Give the rated current per switchgear bay at 11 kV in amperes"),
+        (
+            None,
+            "Give the rated current per switchgear bay at 11 kV in amperes, as a number",
+        ),
+        (
+            True,
+            "Give the rated current per switchgear bay at 11 kV in amperes, as a number",
+        ),
     ],
 )
 def test_a_wrong_value_is_refused_in_words_and_nothing_is_kept(hub, amps, said):  # noqa: F811
