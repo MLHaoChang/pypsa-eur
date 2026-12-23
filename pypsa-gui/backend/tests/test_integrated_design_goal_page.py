@@ -42,7 +42,7 @@ ENERGY, SHARE, CO2 = "eens/all_load//any", "share_delivered/product/h2/any", "co
 def page(config=None, offer=EVERY, periods=(), minimise=None, make_up=None, **rows):
     """``rows`` by the names above in small letters, each a dict of ``RowEdit``."""
     edits = {globals()[k.upper()]: P.RowEdit(**v) for k, v in rows.items()}
-    return P.view(config or {}, None, offer, periods, P.Edits(minimise, edits, make_up or {}))  # fmt: skip
+    return P.view(config or {}, None, offer, periods, P.Edits(minimise, edits, {k: P.RowEdit(value=x) if isinstance(x, str) else x for k, x in (make_up or {}).items()}))  # fmt: skip
 
 
 def row(v, id_):
@@ -58,37 +58,33 @@ def after(config, v):
 
 
 def of_template(name, monkeypatch):
-    """The result of a shipped template's example, with the settings and the offer its goal comes from."""
+    """The result of a shipped template's example, with the offer its goal comes from."""
     r = X.example(name, monkeypatch)
-    hours = [t.limit for t in r.goal.targets if t.scope[:2] == ("lole", C.ALL_LOAD)]
     loads = {t.subject for t in r.goal.targets} - {C.EXPORT}
     subjects = {t.subject for t in r.goal.targets} | {C.WHOLE_SITE} | ({C.ALL_LOAD} if loads else set())  # fmt: skip
-    rest = tuple(t for t in r.goal.targets if t.scope[:2] != ("lole", C.ALL_LOAD))
-    offer = G.Offer(frozenset(subjects), r.goal.products, rest)
-    periods = tuple(p.name for p in r.site.periods)
-    return r, {"target_lole_h": hours[0]} if hours else {}, offer, periods
+    offer = G.Offer(frozenset(subjects), r.goal.products, r.goal.targets)
+    return r, offer, tuple(p.name for p in r.site.periods)
 
 
 @pytest.mark.parametrize("template", sorted(T.BUILDERS))
 def test_every_shipped_template_has_its_goal_proposed_in_the_words_of_the_result(
     template, monkeypatch
 ):
-    r, config, offer, periods = of_template(template, monkeypatch)
-    v = P.view(config, None, offer, periods)
+    r, offer, periods = of_template(template, monkeypatch)
+    v = P.view({}, None, offer, periods)
     assert v["sentence"] == W.goal_sentence(r)
     assert (v["changed"], v["patch"], v["problem"], v["notes"]) == (False, None, None, [])  # fmt: skip
     ticked = [x for g in v["groups"] for x in g["rows"] if x["on"]]
     assert len(ticked) == len(r.goal.targets)
-    proposed = [x for x in ticked if not x["source"]["typed"]]
-    assert proposed and all(x["can_confirm"] for x in proposed)
+    assert all(x["can_confirm"] for x in ticked)
 
     # Kept as they are, the proposals are stored and read back as the same goal, still assumed.
-    kept = P.Edits(rows={x["id"]: P.RowEdit(confirmed=True) for x in proposed})
-    w = P.view(config, None, offer, periods, kept)
+    kept = P.Edits(rows={x["id"]: P.RowEdit(confirmed=True) for x in ticked})
+    w = P.view({}, None, offer, periods, kept)
     assert w["changed"] and w["sentence"] == v["sentence"]
-    read = G.read(after(config, w), None, offer).goal
+    read = G.read(after({}, w), None, offer).goal
     assert {t.scope: t.limit for t in read.targets} == {t.scope: t.limit for t in r.goal.targets}  # fmt: skip
-    assert {t.source.kind for t in read.targets if t.scope[:2] != ("lole", C.ALL_LOAD)} == {C.ASSUMED}  # fmt: skip
+    assert {t.source.kind for t in read.targets} == {C.ASSUMED}
 
 
 def test_a_site_is_asked_only_for_what_it_can_be_judged_on():
@@ -134,7 +130,7 @@ def test_an_assumed_value_is_edited_confirmed_or_left():
 
 
 def test_the_same_value_typed_again_is_no_change():
-    for edit in (dict(value="3"), dict(value=" 3 "), dict(on=True), dict(confirmed=False)):  # fmt: skip
+    for edit in (dict(value="3"), dict(value=" 3 "), dict(value="3.0"), dict(on=True), dict(confirmed=False)):  # fmt: skip
         v = page(WEAK, LOAD, hours=edit)
         assert (v["changed"], v["patch"]) == (False, None), edit
     assert not page({"target_lole_h": 5.0}, LOAD, hours=dict(confirmed=True))["changed"]
@@ -164,7 +160,10 @@ def test_a_share_is_typed_in_percent():
 def test_a_wrong_value_is_named_and_nothing_can_be_stored(text, why):
     v = page(WEAK, share=dict(value=text))
     assert v["problem"] == {"id": SHARE, "text": f"“Hydrogen delivered” {why}."}
-    assert (row(v, SHARE)["problem"], row(v, SHARE)["value"]) == (why, text.strip())
+    assert (row(v, SHARE)["problem"], row(v, SHARE)["value"]) == (
+        f"This {why}.",
+        text.strip(),
+    )
     assert v["changed"] and v["patch"] is None
     # The sentence keeps the rest of the goal.
     assert "at most 3 h a year" in v["sentence"]
@@ -172,6 +171,18 @@ def test_a_wrong_value_is_named_and_nothing_can_be_stored(text, why):
     # Unticked it is in nobody's way, and the wrong number is not kept.
     off = page(WEAK, share=dict(value=text, on=False))
     assert off["problem"] is None and [x["index"] for x in off["patch"]["design_goal"]["targets"]] == ["lole"]  # fmt: skip
+
+
+def test_no_year_has_more_hours_than_a_year():
+    assert page(WEAK, LOAD, hours=dict(value="8760"))["problem"] is None
+    v = page(WEAK, LOAD, hours=dict(value="8761"))
+    assert v["problem"]["text"] == "“Expected shortfall” cannot be more than the 8,760 h of a year."  # fmt: skip
+    assert page({}, LOAD, energy=dict(on=True, value="9000"))["problem"] is None  # fmt: skip
+
+
+def test_a_limit_is_said_as_it_was_typed():
+    assert "at least 99.99999 % of" in page(share=dict(value="99.99999"))["sentence"]
+    assert "at most 1,234.56789 h" in page({}, LOAD, hours=dict(on=True, value="1234.56789"))["sentence"]  # fmt: skip
 
 
 def test_a_share_of_failure_free_export_can_be_above_100_percent():
@@ -192,6 +203,9 @@ def test_a_limit_with_a_setting_is_stored_there_and_cleared_there():
     gone = page(config, LOAD, co2=dict(on=False, value=""))
     assert gone["patch"]["co2_limit_t_per_yr"] is None
     assert gone["patch"]["design_goal"]["targets"] == []
+    assert gone["notes"] == ["Saving removes the CO₂ limit from the project."]
+    # The site type's own value was never in the project.
+    assert page(WEAK, LOAD, hours=dict(on=False, value=""))["notes"] == []
 
 
 def test_a_limit_that_is_unticked_keeps_its_value_and_is_named():
@@ -231,9 +245,70 @@ def test_the_days_to_make_up_a_delivery():
     m = next(g["make_up"] for g in page(after({}, v))["groups"] if g["make_up"])
     assert (m["value"], m["source"]["typed"]) == ("7", True)
     assert not page(make_up={"h2": "30"})["changed"]
+    m = next(g["make_up"] for g in page(make_up={"h2": "soon"})["groups"] if g["make_up"])  # fmt: skip
+    assert (m["value"], m["problem"]) == ("soon", "This needs a number of 0 or more.")
     bad = page(make_up={"h2": "soon"})
     assert bad["problem"] == {"id": "h2", "text": f"“{P.MAKE_UP}” needs a number of 0 or more."}  # fmt: skip
     assert bad["changed"] and bad["patch"] is None and "within 30 days" in bad["sentence"]  # fmt: skip
+
+
+def days_of(v):
+    return next((g["make_up"] for g in v["groups"] if g["make_up"]), None)
+
+
+BELOW = "hours_below_contract/product/h2/any"
+
+
+def test_the_days_shown_are_the_days_that_count():
+    """One field for a product, whichever of its targets is ticked."""
+    edits = {SHARE: P.RowEdit(on=False), BELOW: P.RowEdit(on=True, value="10")}
+    v = P.view({}, None, EVERY, (), P.Edits(None, edits, {"h2": P.RowEdit(value="7")}))
+    assert "within 7 days" in v["sentence"]
+    now = after({}, v)
+    assert days_of(page(now))["value"] == "7"
+    # A target that is ticked anew takes the days of the others.
+    both = page(now, share=dict(on=True))
+    assert "within 7 days" in both["sentence"] and days_of(both)["value"] == "7"
+    # Without a target that counts there is nothing to make up, and nothing wrong with it.
+    none = page(share=dict(on=False), make_up={"h2": "soon"})
+    assert days_of(none) is None and none["problem"] is None
+
+
+def test_the_days_of_a_proposal_are_not_those_of_a_stored_target():
+    weekly = dataclasses.replace(P99, make_up=C.MakeUp(7.0, ASSUMED))
+    offer = dataclasses.replace(EVERY, proposed=(weekly,))
+    v = page(offer=offer)
+    assert days_of(v)["value"] == "7" and "within 7 days" in v["sentence"]
+    kept = page(offer=offer, share=dict(value="98"))
+    assert "within 7 days" in kept["sentence"]
+    stored = {"design_goal": {"targets": [{"index": "share_delivered", "subject": "product", "product": "h2", "share_of": "contract", "limit": 0.99}]}}  # fmt: skip
+    v = page(stored, offer)
+    assert days_of(v)["value"] == "30" and "within 30 days" in v["sentence"]
+    assert "within 30 days" in page(stored, offer, energy=dict(on=True, value="5"))["sentence"]  # fmt: skip
+
+
+def test_the_assumed_days_are_confirmed_and_stay_assumed():
+    assert days_of(page())["can_confirm"]
+    v = page(make_up={"h2": P.RowEdit(confirmed=True)})
+    assert (days_of(v)["can_confirm"], days_of(v)["source"]["confirmed"]) == (False, True)  # fmt: skip
+    now = after({}, v)
+    assert not page(now)["changed"] and days_of(page(now))["source"]["confirmed"]
+    (target,) = G.read(now, None, EVERY).goal.targets
+    assert (target.make_up.days, target.make_up.source.kind) == (30.0, C.ASSUMED)
+    assert target.make_up.source.text.endswith(", confirmed")
+    typed = page(now, make_up={"h2": "7"})
+    assert not days_of(typed)["source"]["confirmed"] and days_of(typed)["source"]["typed"]  # fmt: skip
+    assert not page(after(now, typed), make_up={"h2": P.RowEdit(confirmed=True)})["changed"]  # fmt: skip
+
+
+def test_a_proposal_for_a_limit_with_a_setting_stays_a_proposal():
+    """It is not written to the settings as if the user had typed it, and it stops nothing else from being stored."""
+    hours = C.Target("lole", C.ALL_LOAD, C.AT_MOST, 3.0, "h/yr", ASSUMED)
+    offer = dataclasses.replace(LOAD, proposed=(hours,))
+    v = page({}, offer, co2=dict(on=True, value="4000"))
+    assert "target_lole_h" not in v["patch"] and "at most 3 h a year" in v["sentence"]
+    assert row(page(after({}, v), offer), HOURS)["can_confirm"]
+    assert row(page({"target_lole_h": 5.0}, offer), HOURS)["value"] == "5"
 
 
 def test_what_is_minimised_is_changed_and_what_no_run_can_is_said():
@@ -282,10 +357,10 @@ def test_limits_that_live_elsewhere_are_shown_with_their_place():
         "Carbon-free energy target": "not set", "Minimum renewable share": "not set", "CO₂ price": "not set",
         "Budget": "not set", "Grid connection": "",
     }  # fmt: skip
-    config = dict(min_cfe_share=0.9, min_renewable_fraction=0.5, co2_price=80.0, capex_budget_per_period={"2030": 5e6})  # fmt: skip
+    config = dict(min_cfe_share=0.9, min_renewable_fraction=0.5, co2_price=80.0, capex_budget_per_period={"2030": 5e6, "2035": 7e6})  # fmt: skip
     rows = page(config)["elsewhere"]
-    assert [x["value"] for x in rows] == ["at least 90 %", "at least 50 %", "€ 80 a tonne", "2030: € 5 m", ""]  # fmt: skip
-    assert [x["place"]["name"] for x in rows] == ["Solver settings"] * 4 + ["Connection & grid"]  # fmt: skip
+    assert [x["value"] for x in rows] == ["at least 90 %", "at least 50 %", "€ 80 a tonne", "2030: € 5 m · 2035: € 7 m", ""]  # fmt: skip
+    assert [x["place"]["name"] for x in rows] == ["Scenarios & optimisation"] + ["Solver settings"] * 3 + ["Connection & grid"]  # fmt: skip
     staged = page({"co2_price": 80.0, "co2_price_per_period": {"2030": 90.0}})
     assert staged["elsewhere"][2]["value"] == "set for each period"
 
@@ -297,7 +372,8 @@ def test_a_target_whose_product_is_gone_can_be_unticked():
     config = after({}, page(share=dict(confirmed=True)))
     v = page(config, LOAD)
     assert row(v, SHARE)["name"] == "h2 delivered"
-    assert v["problem"]["text"].startswith("“h2 delivered” cannot be in the goal: this site has no product")  # fmt: skip
+    assert v["problem"]["text"] == "“h2 delivered” does not fit this site."
+    assert row(v, SHARE)["problem"].startswith("This site has no product")
     assert v["patch"] is None
     fixed = page(config, LOAD, share=dict(on=False))
     assert fixed["problem"] is None
@@ -307,7 +383,7 @@ def test_a_target_whose_product_is_gone_can_be_unticked():
 def test_every_field_of_a_stored_target_survives_a_change_elsewhere():
     kept = {"index": "outage_hours", "subject": "critical_load", "duration": "long", "limit": 2.0, "source": {"kind": "library", "text": "a contract"}}  # fmt: skip
     share = {"index": "share_delivered", "subject": "product", "product": "h2", "share_of": "contract", "limit": 0.95,
-             "make_up_days": 7.0, "make_up_source": {"kind": "library", "text": "a contract"}, "confirmed": True}  # fmt: skip
+             "make_up_days": 7.0, "make_up_source": {"kind": "library", "text": "a contract"}, "make_up_confirmed": True, "confirmed": True}  # fmt: skip
     config = {"design_goal": {"minimise": "capex", "targets": [share, kept]}}
     v = page(config, minimise=C.LIFETIME_COST)
     assert v["patch"]["design_goal"] == {"minimise": C.LIFETIME_COST, "targets": [share, kept]}  # fmt: skip
@@ -341,7 +417,10 @@ def test_the_page_of_an_open_project_is_changed_stored_and_read_back(client, api
     _put(client, site_archetype="weak_flexible")
     got = client.get(_url(name)).json()
     assert (row(got, HOURS)["value"], got["changed"]) == ("3", False)
-    body = {"rows": {HOURS: {"value": "2"}, CO2: {"on": True, "value": "100"}}}
+    body = {
+        "rows": {HOURS: {"value": "2"}, CO2: {"on": True, "value": "100"}},
+        "make_up": {"h2": {"value": "7"}},
+    }
     checked = client.post(_url(name, "check"), json=body)
     assert checked.status_code == 200, checked.text
     assert client.get(_url(name)).json() == got  # nothing is stored by asking
@@ -359,7 +438,8 @@ def test_the_page_of_an_open_project_is_changed_stored_and_read_back(client, api
         {"rows": {HOURS: {"limit": 1}}},
         {"rows": {HOURS: {"value": "1" * 41}}},
         {"rows": {str(k): {} for k in range(201)}},
-        {"make_up": {str(k): "1" for k in range(C.MAX_PRODUCTS + 1)}},
+        {"make_up": {"h2": {"on": True}}},
+        {"make_up": {str(k): {} for k in range(C.MAX_PRODUCTS + 1)}},
     ],
 )
 def test_a_body_nobody_can_mean_is_refused(client, api_project, body):
@@ -389,8 +469,8 @@ def test_a_viewer_reads_the_page_and_everyone_else_gets_the_plain_404(world, as_
 def examples(monkeypatch) -> dict:
     def template(name):
         with monkeypatch.context() as m:
-            _, config, offer, periods = of_template(name, m)
-        return P.view(config, None, offer, periods)
+            _, offer, periods = of_template(name, m)
+        return P.view({}, None, offer, periods)
 
     out = {name: template(name) for name in sorted(T.BUILDERS)}
     kept = after({}, page(share=dict(confirmed=True)))

@@ -12,11 +12,11 @@ const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 vi.mock('../../api/client', () => ({ default: http }))
 const nav = vi.hoisted(() => ({
   withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()), openReliabilityGoalFrom: vi.fn(),
-  openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(), openFlowTargetInPlace: vi.fn(),
+  openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(), openCfeTarget: vi.fn(), openFlowTargetInPlace: vi.fn(),
 }))
 vi.mock('../../layout/flowNavigation', () => nav)
 
-import { GOAL_BACK, GOAL_CHECK_FAILED, GOAL_READ_FAILED, GOAL_SAVE_FAILED, IntegratedGoal, IntegratedGoalView } from './IntegratedGoal'
+import { GOAL_BACK, GOAL_CHECK_FAILED, GOAL_CHECKING, GOAL_READ_FAILED, GOAL_SAVE_FAILED, IntegratedGoal, IntegratedGoalView } from './IntegratedGoal'
 
 const all = examples as unknown as Record<string, GoalPage>
 const TEMPLATES = Object.keys(all).filter(k => k.startsWith('eh_'))
@@ -88,6 +88,7 @@ describe('IntegratedGoalView', () => {
       seen.push(...part())
     }
     expect(seen).toEqual(['minimise', 'reliability', 'sustainability', 'limits', 'missing'])
+    expect(document.activeElement?.textContent).toBe('Which values are still assumed?')
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(part()).toEqual(['limits'])
     fireEvent.click(screen.getByRole('button', { name: /Cost$/ }))
@@ -115,6 +116,10 @@ describe('IntegratedGoalView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Set in Connection & grid ›' }))
     expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), GOAL_BACK)
     expect(nav.openSectionInExpert).toHaveBeenLastCalledWith('connection')
+    fireEvent.click(screen.getByRole('button', { name: 'Set in Scenarios & optimisation ›' }))
+    expect(nav.openCfeTarget).toHaveBeenCalled()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Set in Solver settings ›' })[0])
+    expect(nav.openSectionInExpert).toHaveBeenLastCalledWith('scenarios')
   })
 
   it('knows no limit and no site type', () => {
@@ -135,6 +140,7 @@ describe('IntegratedGoal', () => {
     // What was typed shows at once; it can be saved only after the backend has seen it.
     expect((screen.getByRole('spinbutton', { name: NAME }) as HTMLInputElement).value).toBe('5')
     expect(save().disabled).toBe(true)
+    expect(status()).toBe(GOAL_CHECKING)
     await waitFor(() => expect(save().disabled).toBe(false))
     expect(http.post).toHaveBeenCalledTimes(1)
     expect(http.post.mock.calls[0].slice(0, 2)).toEqual([
@@ -171,6 +177,17 @@ describe('IntegratedGoal', () => {
     await screen.findByText(`Cannot be saved: ${all.too_much.problem!.text}`)
     expect(save().disabled).toBe(true)
     expect(save().getAttribute('aria-describedby')).toBe('integrated-goal-why')
+    // The reason is not kept while a corrected value is being checked.
+    await type('99')
+    expect(status()).toBe(GOAL_CHECKING)
+  })
+
+  it('a wrong field names its reason to a screen reader', () => {
+    view('too_much')
+    const bad = screen.getAllByRole('spinbutton').filter(x => x.getAttribute('aria-invalid'))
+    expect(bad).toHaveLength(1)
+    const why = all.too_much.groups.flatMap(g => g.rows).find(r => r.problem)!.problem
+    expect(document.getElementById(bad[0].getAttribute('aria-describedby')!)!.textContent).toBe(why)
   })
 
   it('confirms every proposal at once', async () => {
@@ -179,7 +196,10 @@ describe('IntegratedGoal', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm all proposed values' }))
     const open = all.every_row.groups.flatMap(g => g.rows).filter(r => r.can_confirm).map(r => r.id)
     expect(open.length).toBeGreaterThan(1)
-    await waitFor(() => expect(http.post.mock.calls[0]?.[1].rows).toEqual(Object.fromEntries(open.map(id => [id, { confirmed: true }]))))
+    await waitFor(() => expect(http.post.mock.calls[0]?.[1]).toEqual({
+      rows: Object.fromEntries(open.map(id => [id, { confirmed: true }])), make_up: { h2: { confirmed: true } } }))
+    // The button goes away, the focus does not.
+    expect(document.activeElement?.textContent).toBe('How reliable must the site be?')
   })
 
   it('ticks, picks and changes the days, and undoes all of it', async () => {
@@ -188,11 +208,14 @@ describe('IntegratedGoal', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Energy not supplied' }))
     fireEvent.change(screen.getByRole('spinbutton', { name: /made up within, days$/ }), { target: { value: '9' } })
     await waitFor(() => expect(http.post).toHaveBeenCalled())
-    expect(http.post.mock.lastCall![1]).toEqual({ rows: { 'eens/all_load//any': { on: true } }, make_up: { h2: '9' } })
+    expect(http.post.mock.lastCall![1]).toEqual({ rows: { 'eens/all_load//any': { on: true } }, make_up: { h2: { value: '9' } } })
     fireEvent.click(screen.getByRole('button', { name: 'Undo changes' }))
     expect((screen.getByRole('checkbox', { name: 'Energy not supplied' }) as HTMLInputElement).checked).toBe(false)
     expect((screen.getByRole('spinbutton', { name: /made up within, days$/ }) as HTMLInputElement).value).toBe('7')
     expect(screen.queryByRole('button', { name: 'Undo changes' })).toBeNull()
+    expect(document.activeElement?.textContent).toBe('Your goal in one sentence')
+    await act(async () => { await new Promise(r => setTimeout(r, 400)) })
+    expect(http.post).toHaveBeenCalledTimes(1)
   })
 
   it('says that saving makes a result out of date, only where there is one', async () => {

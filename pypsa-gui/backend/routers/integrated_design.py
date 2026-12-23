@@ -84,12 +84,17 @@ class GoalRowEdit(_Strict):
     confirmed: bool | None = None
 
 
+class MakeUpEdit(_Strict):
+    value: _Typed | None = None
+    confirmed: bool | None = None
+
+
 class GoalEdits(_Strict):
     """What the user changed on the goal page since it was read (``goal_page.Edits``)."""
 
     minimise: Literal[contracts.MINIMISE] | None = None
     rows: dict[str, GoalRowEdit] = Field(default_factory=dict, max_length=200)
-    make_up: dict[str, _Typed] = Field(
+    make_up: dict[str, MakeUpEdit] = Field(
         default_factory=dict, max_length=contracts.MAX_PRODUCTS
     )
 
@@ -129,4 +134,5 @@ def check_integrated_design_goal(
     body: GoalEdits, proj: AuthorizedProject = ProjectAccessDep
 ) -> dict:
     rows = {k: goal_page.RowEdit(**x.model_dump()) for k, x in body.rows.items()}
-    return _goal_page(proj, goal_page.Edits(body.minimise, rows, body.make_up))
+    days = {k: goal_page.RowEdit(**x.model_dump()) for k, x in body.make_up.items()}
+    return _goal_page(proj, goal_page.Edits(body.minimise, rows, days))

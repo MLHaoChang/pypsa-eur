@@ -213,9 +213,9 @@ def _number(value: float, digits: int) -> str:
     return f"{value:,.{digits}f}"
 
 
-def _plain(value: float) -> str:
-    """A number as it was typed, without an exponent."""
-    text = f"{value:.{6 if abs(value) < 1e5 else 12}g}"
+def _plain(value: float, digits: int = 6) -> str:
+    """A number as it was typed, without an exponent. Twelve ``digits`` hold every typed one, six are for a figure."""
+    text = f"{value:.{digits if abs(value) < 1e5 else 12}g}"
     return f"{Decimal(text):,f}"
 
 
@@ -282,7 +282,7 @@ class _Of:
             self.short = self.long = _UNITS.get(t.unit, self.unit)
         if isinstance(t, C.Index):
             return
-        self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale)}"
+        self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale, 12)}"
         #: The target inside the sentence of the goal.
         self.sentence = (
             f"{self.limit} {self.long}{whose}"

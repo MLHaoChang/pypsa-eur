@@ -183,6 +183,7 @@ export interface GoalMakeUp {
   value: string
   unit: string
   source: GoalSource
+  can_confirm: boolean
   problem: string
 }
 export type GoalPart = 'reliability' | 'sustainability' | 'limits'
@@ -194,7 +195,7 @@ export interface GoalGroup {
   rows: GoalTarget[]
   make_up: GoalMakeUp | null
 }
-export type GoalPlaceId = 'solver' | 'connection'
+export type GoalPlaceId = 'solver' | 'cfe' | 'connection'
 export interface GoalPage {
   sentence: string
   changed: boolean
@@ -214,7 +215,7 @@ export interface GoalPage {
 export interface DesignGoalEdits {
   minimise?: string
   rows?: Record<string, { on?: boolean; value?: string; confirmed?: boolean }>
-  make_up?: Record<string, string>
+  make_up?: Record<string, { value?: string; confirmed?: boolean }>
 }
 
 export const integratedDesignApi = {

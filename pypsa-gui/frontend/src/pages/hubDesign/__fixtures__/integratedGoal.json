@@ -110,6 +110,8 @@
       "typed": false,
       "confirmed": false
      },
+     "can_confirm": true,
+     "why": "",
      "problem": ""
     }
    },
@@ -151,8 +153,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -336,6 +338,8 @@
       "typed": false,
       "confirmed": false
      },
+     "can_confirm": true,
+     "why": "",
      "problem": ""
     }
    },
@@ -377,8 +381,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -550,8 +554,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -723,8 +727,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -881,6 +885,8 @@
       "typed": false,
       "confirmed": false
      },
+     "can_confirm": true,
+     "why": "",
      "problem": ""
     }
    },
@@ -922,8 +928,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -1080,6 +1086,8 @@
       "typed": false,
       "confirmed": false
      },
+     "can_confirm": true,
+     "why": "",
      "problem": ""
     }
    },
@@ -1121,8 +1129,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -1201,7 +1209,7 @@
      {
       "id": "share_delivered/export//any",
       "name": "Export delivered",
-      "hint": "Energy that reaches the grid, on average per year.",
+      "hint": "Energy that reaches the grid, on average per year. Published guarantees of plants count the time they can run, not the energy.",
       "word": "at least",
       "value": "97",
       "unit": "% of the failure-free export",
@@ -1271,8 +1279,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -1357,11 +1365,11 @@
       "unit": "h a year",
       "on": true,
       "source": {
-       "text": "set in the project",
-       "typed": true,
+       "text": "template value",
+       "typed": false,
        "confirmed": false
       },
-      "can_confirm": false,
+      "can_confirm": true,
       "off_note": "",
       "within": "",
       "problem": ""
@@ -1448,8 +1456,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -1534,11 +1542,11 @@
       "unit": "h a year",
       "on": true,
       "source": {
-       "text": "set in the project",
-       "typed": true,
+       "text": "template value",
+       "typed": false,
        "confirmed": false
       },
-      "can_confirm": false,
+      "can_confirm": true,
       "off_note": "",
       "within": "",
       "problem": ""
@@ -1625,8 +1633,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -1833,6 +1841,8 @@
       "typed": false,
       "confirmed": false
      },
+     "can_confirm": true,
+     "why": "",
      "problem": ""
     }
    },
@@ -1845,7 +1855,7 @@
      {
       "id": "share_delivered/export//any",
       "name": "Export delivered",
-      "hint": "Energy that reaches the grid, on average per year.",
+      "hint": "Energy that reaches the grid, on average per year. Published guarantees of plants count the time they can run, not the energy.",
       "word": "at least",
       "value": "",
       "unit": "% of the failure-free export",
@@ -1911,8 +1921,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -2142,6 +2152,8 @@
       "typed": true,
       "confirmed": false
      },
+     "can_confirm": false,
+     "why": "",
      "problem": ""
     }
    },
@@ -2154,7 +2166,7 @@
      {
       "id": "share_delivered/export//any",
       "name": "Export delivered",
-      "hint": "Energy that reaches the grid, on average per year.",
+      "hint": "Energy that reaches the grid, on average per year. Published guarantees of plants count the time they can run, not the energy.",
       "word": "at least",
       "value": "",
       "unit": "% of the failure-free export",
@@ -2220,8 +2232,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -2381,8 +2393,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -2491,7 +2503,7 @@
       "can_confirm": false,
       "off_note": "",
       "within": "",
-      "problem": "has no value yet"
+      "problem": "This has no value yet."
      }
     ],
     "make_up": null
@@ -2592,6 +2604,8 @@
       "typed": false,
       "confirmed": false
      },
+     "can_confirm": true,
+     "why": "",
      "problem": ""
     }
    },
@@ -2604,7 +2618,7 @@
      {
       "id": "share_delivered/export//any",
       "name": "Export delivered",
-      "hint": "Energy that reaches the grid, on average per year.",
+      "hint": "Energy that reaches the grid, on average per year. Published guarantees of plants count the time they can run, not the energy.",
       "word": "at least",
       "value": "",
       "unit": "% of the failure-free export",
@@ -2670,8 +2684,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -2853,7 +2867,7 @@
       "can_confirm": false,
       "off_note": "",
       "within": "",
-      "problem": "cannot be more than 100 %"
+      "problem": "This cannot be more than 100 %."
      },
      {
       "id": "hours_below_contract/product/h2/any",
@@ -2881,6 +2895,8 @@
       "typed": false,
       "confirmed": false
      },
+     "can_confirm": true,
+     "why": "",
      "problem": ""
     }
    },
@@ -2893,7 +2909,7 @@
      {
       "id": "share_delivered/export//any",
       "name": "Export delivered",
-      "hint": "Energy that reaches the grid, on average per year.",
+      "hint": "Energy that reaches the grid, on average per year. Published guarantees of plants count the time they can run, not the energy.",
       "word": "at least",
       "value": "",
       "unit": "% of the failure-free export",
@@ -2959,8 +2975,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -3120,8 +3136,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -3358,6 +3374,8 @@
       "typed": false,
       "confirmed": false
      },
+     "can_confirm": true,
+     "why": "",
      "problem": ""
     }
    },
@@ -3370,7 +3388,7 @@
      {
       "id": "share_delivered/export//any",
       "name": "Export delivered",
-      "hint": "Energy that reaches the grid, on average per year.",
+      "hint": "Energy that reaches the grid, on average per year. Published guarantees of plants count the time they can run, not the energy.",
       "word": "at least",
       "value": "",
       "unit": "% of the failure-free export",
@@ -3436,8 +3454,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -3488,7 +3506,7 @@
   "changed": true,
   "problem": {
    "id": "share_delivered/product/h2/any",
-   "text": "“h2 delivered” cannot be in the goal: this site has no product, so it cannot have a target on it."
+   "text": "“h2 delivered” does not fit this site."
   },
   "patch": null,
   "minimise": {
@@ -3592,7 +3610,7 @@
       "can_confirm": false,
       "off_note": "",
       "within": "",
-      "problem": "cannot be in the goal: this site has no product, so it cannot have a target on it"
+      "problem": "This site has no product, so it cannot have a target on it."
      }
     ],
     "make_up": {
@@ -3606,6 +3624,8 @@
       "typed": false,
       "confirmed": false
      },
+     "can_confirm": true,
+     "why": "",
      "problem": ""
     }
    }
@@ -3624,8 +3644,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {
@@ -3793,8 +3813,8 @@
     "value": "not set",
     "hint": "Supply and use must match in the same hour.",
     "place": {
-     "id": "solver",
-     "name": "Solver settings"
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
     }
    },
    {

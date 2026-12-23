@@ -87,6 +87,8 @@ def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
         (goal({**SHARE, "share_of": "budget"}), "a share of"),
         (goal({**SHARE, "make_up_days": -1}), "make-up period"),
         (goal({**HOSPITAL, "make_up_days": 1}), "only a product"),
+        (goal({**HOSPITAL, "make_up_confirmed": True}), "only a product"),
+        (goal({**SHARE, "make_up_confirmed": "yes"}), "make_up_confirmed"),
         (goal({**SHARE, "make_up_source": {"kind": "user", "text": "x"}}), "needs the days"),
         (goal({**SHARE, "make_up_days": 1, "make_up_source": "me"}), "a target's source"),
         (goal({**HOSPITAL, "off": 1}), "off is true or false"),
@@ -109,14 +111,20 @@ def test_a_wrong_goal_is_refused_with_the_reason(raw, why):
 
 def test_the_largest_goal_is_accepted():
     said = {"kind": "user", "text": "x" * 200}
-    every = {**SHARE, "duration": "long", "source": said, "make_up_days": 7.0, "make_up_source": said, "confirmed": True, "off": True}  # fmt: skip
+    every = {**SHARE, "duration": "long", "source": said, "make_up_days": 7.0, "make_up_source": said, "make_up_confirmed": True, "confirmed": True, "off": True}  # fmt: skip
     assert set(every) == G._KEYS
     many = [{**SHARE, "product": f"p{i}"} for i in range(49)]
     assert G.validate(goal(every, *many))["targets"] == [every, *many]
 
 
 def test_what_says_nothing_is_not_stored():
-    more = {**HOSPITAL, "off": False, "confirmed": False, "duration": "any"}
+    more = {
+        **HOSPITAL,
+        "off": False,
+        "confirmed": False,
+        "make_up_confirmed": False,
+        "duration": "any",
+    }
     assert G.validate(goal(more)) == G.validate(goal(HOSPITAL))
 
 
@@ -135,7 +143,7 @@ def test_several_targets_become_one_goal_each_with_its_own_source():
     assert got.minimise == C.CAPEX and got.products == (H2,)
     product = got.targets[2]
     assert (product.make_up.days, product.rule, product.share_of) == (7.0, ">=", "contract")  # fmt: skip
-    assert {t.source for t in got.targets} == {G._BY_USER} == {product.make_up.source}
+    assert {t.source for t in got.targets} == {G.BY_USER} == {product.make_up.source}
 
 
 def test_the_default_make_up_period_is_marked_assumed():
@@ -198,9 +206,9 @@ def test_a_limit_that_counts_but_has_no_value_is_refused():
 def test_the_make_up_days_have_a_source_of_their_own():
     said = {"kind": "assumed", "text": "template value"}
     t = read(goal({**SHARE, "source": said, "make_up_days": 7.0})).targets[0]
-    assert (t.source, t.make_up.source) == (ASSUMED, G._BY_USER)
+    assert (t.source, t.make_up.source) == (ASSUMED, G.BY_USER)
     t = read(goal({**SHARE, "make_up_days": 7.0, "make_up_source": said})).targets[0]
-    assert (t.source, t.make_up.source) == (G._BY_USER, ASSUMED)
+    assert (t.source, t.make_up.source) == (G.BY_USER, ASSUMED)
 
 
 def test_a_confirmed_value_stays_assumed_and_says_so():
@@ -212,7 +220,7 @@ def test_a_confirmed_value_stays_assumed_and_says_so():
         C.Source("assumed", "template value, confirmed"),
     ]
     own = read(goal({**HOURS, "confirmed": True}), target_lole_h=2.0)
-    assert own.targets[0].source == G._BY_USER
+    assert own.targets[0].source == G.BY_USER
 
 
 @pytest.mark.parametrize(("field", "name"), [("co2_limit_t_per_yr", "CO2 limit"), ("target_lole_h", "allowed shortfall")])  # fmt: skip

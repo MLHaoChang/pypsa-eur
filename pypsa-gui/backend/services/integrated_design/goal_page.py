@@ -4,8 +4,8 @@
 The page where the user sets the goal of an integrated design, as plain JSON: every row with its value, its source and
 what is wrong with it, the goal in one sentence, and the change of the solver settings that stores it.
 
-``view`` is the whole page for Guided and Expert alike, so neither has words or rules of its own. It takes what the user
-changed since the page was read (``Edits``) and stores nothing: ``patch`` in its answer is the body for
+``view`` has the rows and the rules of the page for Guided and Expert alike; the frontend adds only the headings of its
+five parts and what happens to a save. It takes what the user changed since the page was read (``Edits``) and stores nothing: ``patch`` in its answer is the body for
 ``PUT /simulation/solver_config``, and None when there is nothing to store or something is wrong.
 
 The goal itself is only ever read by ``goal.read``, with the settings as they would be after the change. The rows a
@@ -19,7 +19,6 @@ import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Any
 
 from services.integrated_design import contracts as C
@@ -52,7 +51,7 @@ HINTS = {
     ("lole", C.HEAT): "Hours in which some of the heat is not served, on average per year.",
     ("eens", C.ALL_LOAD): "How much energy is missing, not only for how long.",
     ("share_delivered", C.PRODUCT): "From the site’s own production, on average per year.",
-    ("share_delivered", C.EXPORT): "Energy that reaches the grid, on average per year.",
+    ("share_delivered", C.EXPORT): "Energy that reaches the grid, on average per year. Published guarantees of plants count the time they can run, not the energy.",
     ("hours_below_contract", C.PRODUCT): "Hours in which less is delivered than promised, however little is missing.",
     ("hours_below_contract", C.EXPORT): "Hours in which less is exported than promised, however little is missing.",
     ("co2", C.WHOLE_SITE): "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
@@ -75,7 +74,11 @@ NO_RELIABILITY = (
 NO_PROPOSAL = "No proposal: type your own value."
 NOT_SET = "not set"
 #: Where a limit is edited that the goal does not hold.
-PLACES = {**W.PLACES, "connection": "Connection & grid"}
+PLACES = {
+    "solver": W.PLACES["solver"],
+    "cfe": "Scenarios & optimisation",
+    "connection": "Connection & grid",
+}
 DAMAGED = "The stored goal cannot be read, so the page starts from the project’s limits. Saving replaces it."
 
 
@@ -90,11 +93,12 @@ class RowEdit:
 
 @dataclass(frozen=True)
 class Edits:
-    """What the user changed since the page was read. ``rows`` by the id of a row, ``make_up`` by that of a product."""
+    """What the user changed since the page was read. ``rows`` by the id of a row, ``make_up`` by that of a product
+    (without ``on``: the days hold as long as a target of the product counts)."""
 
     minimise: str | None = None
     rows: Mapping[str, RowEdit] = field(default_factory=dict)
-    make_up: Mapping[str, str] = field(default_factory=dict)
+    make_up: Mapping[str, RowEdit] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -109,6 +113,7 @@ class _Row:
     on: bool = False
     confirmed: bool = False
     make_up: C.MakeUp | None = None
+    make_up_confirmed: bool = False
     #: The stored goal has it; a row that is only offered is not kept while it is off.
     kept: bool = False
 
@@ -132,8 +137,10 @@ def _scale(share_of: str | None) -> float:
     return 1.0 if share_of is None else 100.0
 
 
-def _parsed(text: str, share_of: str | None) -> tuple[float | None, str]:
-    """The limit a typed text stands for, or None with what is wrong."""
+def _parsed(
+    text: str, share_of: str | None = None, hours: bool = False
+) -> tuple[float | None, str]:
+    """The limit a typed text stands for, or None with what is wrong. ``hours``: hours of a year."""
     if not text.strip():
         return None, "has no value yet"
     try:
@@ -146,6 +153,8 @@ def _parsed(text: str, share_of: str | None) -> tuple[float | None, str]:
         return None, "is too large"
     if share_of == C.OF_CONTRACT and value > 100:
         return None, "cannot be more than 100 %"
+    if hours and value > C.HOURS_A_YEAR:
+        return None, f"cannot be more than the {C.HOURS_A_YEAR:,} h of a year"
     return round(value / _scale(share_of), 12), ""
 
 
@@ -165,29 +174,30 @@ def _scopes(offer: G.Offer, stored: Iterable[Scope], proposed: Iterable[Scope]) 
 
 def _read_rows(config: Mapping, template: Mapping | None, offer: G.Offer, stored: Mapping) -> list[_Row]:  # fmt: skip
     """The rows as they are stored now."""
-    settings = G._from_settings(config, template)
+    settings = G.settings_of(config, template, offer)
     entries = {_scope(x): x for x in stored.get("targets", ())}
     proposed = {t.scope: t for t in offer.proposed}
     listed = "targets" in stored
-    out = []
+    out: list[_Row] = []
     for s in _scopes(offer, entries, proposed):
         x, p = entries.get(s), proposed.get(s)
         row = _Row(s, kept=x is not None)
         if row.held is not None:
             found = settings.get(s[:2]) or (p and (p.limit, p.source))
         elif x is not None:
-            found = x["limit"], G._source(x.get("source"))
+            found = x["limit"], G.source_of(x.get("source"))
         else:
             found = p and (p.limit, p.source)
         x = x or {}
         share = x.get("share_of") or (p and p.share_of)
         if share is None and C.INDICES[s[0]].unit == C.SHARE:
             share = SHARE_OF[s[1]]
-        days = x.get("make_up_days")
-        if days is not None:
-            make_up = C.MakeUp(days, G._source(x.get("make_up_source")))
-        else:
-            make_up = (p and p.make_up) or (C.MakeUp() if s[1] == C.PRODUCT else None)
+        make_up = None
+        if s[1] == C.PRODUCT:
+            days = x.get("make_up_days")
+            make_up = C.MakeUp() if days is None else C.MakeUp(days, G.source_of(x.get("make_up_source")))  # fmt: skip
+            if not row.kept and p:
+                make_up = p.make_up
         limit, source = found or (None, None)
         on = not x.get("off", False) if row.kept else found is not None and not listed
         out.append(
@@ -200,37 +210,66 @@ def _read_rows(config: Mapping, template: Mapping | None, offer: G.Offer, stored
                 on=on,
                 confirmed=x.get("confirmed", False),
                 make_up=make_up,
+                make_up_confirmed=x.get("make_up_confirmed", False),
             )
         )
+    # The page has the days once for a product, so a target that is ticked anew takes those of the others.
+    own = _days(out)
+    return [r if r.kept or r.make_up is None or (r.on and not listed) else _with_days(r, own[r.scope[2]]) for r in out]  # fmt: skip
+
+
+def _days(rows: Iterable[_Row]) -> dict[str | None, _Row]:
+    """The row that speaks for the make-up days of each product: one that counts, else one that is stored."""
+    out: dict[str | None, _Row] = {}
+    for r in sorted(rows, key=lambda r: (not r.on, not r.kept)):
+        if r.make_up is not None:
+            out.setdefault(r.scope[2], r)
     return out
+
+
+def _with_days(row: _Row, of: _Row) -> _Row:
+    return dataclasses.replace(row, make_up=of.make_up, make_up_confirmed=of.make_up_confirmed)  # fmt: skip
 
 
 def _scope(x: Mapping) -> Scope:
     return x["index"], x["subject"], x.get("product"), x.get("duration", C.ANY_LENGTH)
 
 
-def _edited(row: _Row, edits: Edits) -> _Row:
-    e = edits.rows.get(row.id, RowEdit())
-    if e.value is not None and e.value.strip() != row.text:
-        text = e.value.strip()
+def _value(row: _Row, text: str) -> tuple[float | None, str]:
+    return _parsed(text, row.share_of, C.INDICES[row.scope[0]].unit == "h/yr")
+
+
+def _edited(row: _Row, e: RowEdit) -> _Row:
+    text = row.text if e.value is None else e.value.strip()
+    limit = _value(row, text)[0]
+    # “3.0” is no other value than “3”: an assumed one stays assumed.
+    if text != row.text and (limit is None or limit != row.limit):
         row = dataclasses.replace(
             row,
             text=text,
-            limit=_parsed(text, row.share_of)[0],
-            source=G._BY_USER if text else None,
+            limit=limit,
+            source=G.BY_USER if text else None,
             confirmed=False,
         )
     elif e.confirmed is not None and _assumed(row):
         row = dataclasses.replace(row, confirmed=e.confirmed)
     if e.on is not None:
         row = dataclasses.replace(row, on=e.on)
-    days = edits.make_up.get(row.scope[2] or "")
-    if days is not None and row.make_up is not None and days.strip() != _typed(row.make_up.days):  # fmt: skip
-        value = _parsed(days, None)[0]
-        # A wrong number is named by the make-up row; until then the target keeps the days it had.
-        if value is not None:
-            row = dataclasses.replace(row, make_up=C.MakeUp(value, G._BY_USER))
     return row
+
+
+def _edited_days(rows: list[_Row], edits: Mapping[str, RowEdit]) -> list[_Row]:
+    """The rows with the days typed for their product. A wrong number is named by the make-up row (``_make_up_rows``);
+    until it is put right the targets keep the days they had."""
+    new = {}
+    for product, r in _days(rows).items():
+        e = edits.get(product or "", RowEdit())
+        days = None if e.value is None else _parsed(e.value)[0]
+        if days is not None and days != r.make_up.days:
+            new[product] = dataclasses.replace(r, make_up=C.MakeUp(days, G.BY_USER), make_up_confirmed=False)  # fmt: skip
+        elif e.confirmed is not None and r.make_up.source.kind == C.ASSUMED:
+            new[product] = dataclasses.replace(r, make_up_confirmed=e.confirmed)
+    return [_with_days(r, new[r.scope[2]]) if r.make_up and r.scope[2] in new else r for r in rows]  # fmt: skip
 
 
 def _assumed(row: _Row) -> bool:
@@ -246,12 +285,14 @@ def _stored_form(row: _Row) -> dict:
     if row.held is not None:
         return out
     out |= {"product": product, "duration": duration, "share_of": row.share_of, "limit": row.limit}  # fmt: skip
-    if row.source != G._BY_USER:
+    if row.source != G.BY_USER:
         out["source"] = {"kind": row.source.kind, "text": row.source.text}
     if row.make_up is not None and row.make_up != C.MakeUp():
         out["make_up_days"] = row.make_up.days
-        if row.make_up.source != G._BY_USER:
+        if row.make_up.source != G.BY_USER:
             out["make_up_source"] = {"kind": row.make_up.source.kind, "text": row.make_up.source.text}  # fmt: skip
+    if row.make_up is not None:
+        out["make_up_confirmed"] = row.make_up_confirmed
     return out
 
 
@@ -262,7 +303,7 @@ def _patch(minimise: str, rows: list[_Row], before: list[_Row]) -> dict:
         r
         for r in rows
         if r.limit is not None
-        and (r.on or r.kept or r.held is not None or r.source == G._BY_USER)
+        and (r.on or r.kept or r.held is not None or r.source == G.BY_USER)
     ]
     out: dict[str, Any] = {
         G.FIELD: {"minimise": minimise, "targets": [_stored_form(r) for r in keep]}
@@ -271,6 +312,18 @@ def _patch(minimise: str, rows: list[_Row], before: list[_Row]) -> dict:
         if r.held is not None and r.limit != was[r.id].limit:
             out[r.held] = r.limit
     return out
+
+
+def _removed(rows: list[_Row], before: list[_Row]) -> list[str]:
+    """A limit whose field was emptied and unticked goes from the project, not only from the goal."""
+    was = {r.id: r for r in before}
+    gone = [r for r in rows if r.held and not r.on and not r.text and was[r.id].source == G.BY_USER]  # fmt: skip
+    names = (_setting_name(G.SETTINGS[r.scope[:2]][1]) for r in gone)
+    return [f"Saving removes the {x} from the project." for x in names]
+
+
+def _setting_name(name: str) -> str:
+    return name.replace("CO2", "CO₂")
 
 
 # ── the page ─────────────────────────────────────────────────────────────────
@@ -286,15 +339,15 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
         config = {**config, G.FIELD: None}
         notes.append(DAMAGED)
     before = _read_rows(config, template, offer, stored)
-    rows = [_edited(r, edits) for r in before]
+    rows = _edited_days([_edited(r, edits.rows.get(r.id, RowEdit())) for r in before], edits.make_up)  # fmt: skip
     minimise = edits.minimise or stored["minimise"]
 
-    of = SimpleNamespace(goal=C.Goal(C.CAPEX, (), _products(rows, offer)), short_interruption=None)  # fmt: skip
-    told = {r.id: W._Of(_shape(r, of.goal.products), of) for r in rows}
+    draft = W.Draft(C.Goal(C.CAPEX, (), _products(rows, offer)))
+    told = {r.id: W._Of(_shape(r, draft.goal.products), draft) for r in rows}
     wrong = {r.id: why for r in rows if r.on and (why := _wrong(r, offer))}
     days = _make_up_rows(rows, edits)
-    problems = [(x, f"“{told[x].name}” {why}.") for x, why in wrong.items()]
-    problems += [(x["id"], f"“{MAKE_UP}” {x['problem']}.") for x in days.values() if x["problem"]]  # fmt: skip
+    problems = [(x, f"“{told[x].name}” {why}.") for x, (why, _) in wrong.items()]
+    problems += [(x["id"], f"“{MAKE_UP}” {x['why']}.") for x in days.values() if x["why"]]  # fmt: skip
     changed = damaged or bool(problems) or rows != before or minimise != stored["minimise"]  # fmt: skip
 
     patch, sentence, now = None, "", config
@@ -307,11 +360,12 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
         sentence = W.goal_sentence(W.Draft(found.goal, periods))
         if wrong:
             sentence += f" Not counted yet: {W._and(told[x].inside for x in wrong)}."
-        notes += [f"The {name.replace('CO2', 'CO₂')} set in the project is not part of the goal: {why}." for name, why in found.left_out]  # fmt: skip
+        notes += [f"The {_setting_name(name)} set in the project is not part of the goal: {why}." for name, why in found.left_out]  # fmt: skip
         if patch is not None:
             patch[G.FIELD] = G.validate(patch[G.FIELD])
     except G.GoalError as e:
         problems.append((None, W._sentence(W._capital(str(e)))))
+    notes += _removed(rows, before)
     counted = any(r.on for r in rows if r.scope[1] != C.WHOLE_SITE)
     return {
         "sentence": sentence,
@@ -347,38 +401,42 @@ def _shape(row: _Row, products: tuple[C.Product, ...]) -> C.Target:
     index, subject, product, duration = row.scope
     units = {p.id: p.contract_unit for p in products}
     unit = C.INDICES[index].unit or units.get(product, "MWh/yr")
-    return C.Target(index, subject, C.INDICES[index].rule, 0.0, unit, G._BY_USER, product, duration, row.share_of)  # fmt: skip
+    return C.Target(index, subject, C.INDICES[index].rule, 0.0, unit, G.BY_USER, product, duration, row.share_of)  # fmt: skip
 
 
-def _wrong(row: _Row, offer: G.Offer) -> str:
-    """Why the value of a ticked row cannot stand; empty when it can."""
-    limit, why = _parsed(row.text, row.share_of)
+def _wrong(row: _Row, offer: G.Offer) -> tuple[str, str] | None:
+    """Why a ticked row cannot stand: after its name, and as the sentence beside it. None when it can."""
+    limit, why = _value(row, row.text)
     if limit is None:
-        return why
+        return why, f"This {why}."
     settings = {row.scope[:2]: (row.limit, row.source)} if row.held else {}
     try:
-        G._counted(_stored_form(row), settings, offer)
+        G.counted(_stored_form(row), settings, offer)
     except G.GoalError as e:
-        return f"cannot be in the goal: {e}"
-    return ""
+        return "does not fit this site", W._sentence(W._capital(str(e)))
+    return None
 
 
 def _make_up_rows(rows: list[_Row], edits: Edits) -> dict[str, dict]:
-    """The days to make up a missed delivery, one row per product whose rows have them."""
+    """The days to make up a missed delivery, for every product with a target that counts."""
     out: dict[str, dict] = {}
-    for r in rows:
-        product = r.scope[2]
-        if r.make_up is None or product is None or product in out:
+    for product, r in _days(rows).items():
+        if not r.on:
             continue
-        text = edits.make_up.get(product, _typed(r.make_up.days)).strip()
+        typed = edits.make_up.get(product, RowEdit()).value
+        text = _typed(r.make_up.days) if typed is None else typed.strip()
+        why = _parsed(text)[1]
         out[product] = {
             "id": product,
             "name": MAKE_UP,
             "hint": MAKE_UP_HINT,
             "value": text,
             "unit": "days",
-            "source": _source(r.make_up.source, False),
-            "problem": _parsed(text, None)[1],
+            "source": _source(r.make_up.source, r.make_up_confirmed),
+            "can_confirm": r.make_up.source.kind == C.ASSUMED
+            and not r.make_up_confirmed,
+            "why": why,
+            "problem": why and f"This {why}.",
         }
     return out
 
@@ -426,7 +484,7 @@ def _row(r: _Row, rows: list[_Row], told: Mapping, wrong: Mapping) -> dict:
     name = of.name
     if duration != C.ANY_LENGTH:
         name += f" ({duration} interruptions only)"
-    amount = "" if r.limit is None else f"{W._plain(r.limit * of.scale)} {of.long}"
+    amount = "" if r.limit is None else f"{W._plain(r.limit * of.scale, 12)} {of.long}"
     return {
         "id": r.id,
         "name": name,
@@ -439,14 +497,14 @@ def _row(r: _Row, rows: list[_Row], told: Mapping, wrong: Mapping) -> dict:
         "can_confirm": r.on and _assumed(r) and not r.confirmed,
         "off_note": "" if r.on else _off_note(r, amount),
         "within": _within(r, rows, told, wrong),
-        "problem": wrong.get(r.id, ""),
+        "problem": wrong[r.id][1] if r.id in wrong else "",
     }
 
 
 def _off_note(r: _Row, amount: str) -> str:
     if not amount:
         return NO_PROPOSAL
-    if r.source == G._BY_USER:
+    if r.source == G.BY_USER:
         return f"Your value: {amount}."
     return f"Proposed: {amount}. {W._sentence(W._capital(W._clean(r.source.text)))}"
 
@@ -460,7 +518,7 @@ def _within(r: _Row, rows: list[_Row], told: Mapping, wrong: Mapping) -> str:
     if r.id in wrong or whole.id in wrong or r.limit < whole.limit:
         return ""
     of = told[whole.id]
-    return f"Asks for nothing more: the critical load is part of “{of.name}”, which already has to stay within {W._plain(whole.limit)} {of.long}."  # fmt: skip
+    return f"Asks for nothing more: the critical load is part of “{of.name}”, which already has to stay within {W._plain(whole.limit, 12)} {of.long}."  # fmt: skip
 
 
 def _elsewhere(config: Mapping) -> list[dict]:
@@ -473,10 +531,10 @@ def _elsewhere(config: Mapping) -> list[dict]:
     prices = config.get("co2_price_per_period") or {}
     price = config.get("co2_price") or 0.0
     rows = (
-        ("sustainability", "Carbon-free energy target", percent("min_cfe_share"), "Supply and use must match in the same hour.", "solver"),
+        ("sustainability", "Carbon-free energy target", percent("min_cfe_share"), "Supply and use must match in the same hour.", "cfe"),
         ("sustainability", "Minimum renewable share", percent("min_renewable_fraction"), "Counted over the whole year.", "solver"),
         ("sustainability", "CO₂ price", "set for each period" if prices else f"€ {W._plain(price)} a tonne" if price else NOT_SET, "Emissions cost money, but there is no fixed limit.", "solver"),
-        ("limits", "Budget", "; ".join(f"{W._clean(k)}: {W._money(v, 'EUR')}" for k, v in budgets.items()) or NOT_SET, "The most that may be invested in each period.", "solver"),
+        ("limits", "Budget", " · ".join(f"{W._clean(k)}: {W._money(v, 'EUR')}" for k, v in budgets.items()) or NOT_SET, "The most that may be invested in each period.", "solver"),
         ("limits", "Grid connection", "", "The design keeps to the connection the project has.", "connection"),
     )  # fmt: skip
     keys = ("part", "name", "value", "hint")
