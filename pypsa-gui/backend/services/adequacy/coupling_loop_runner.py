@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
+from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -25,6 +26,12 @@ from services.adequacy.lole_verdict import (
     LOOP_JUDGES_THE_AVERAGE,
     goal_fields,
     not_confident_copy,
+)
+from services.adequacy.range_text import (
+    met_condition,
+    missing_note,
+    sizing_note,
+    without_data,
 )
 from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
@@ -315,6 +322,8 @@ def start_coupling_loop(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
+        sized_on = sizing_note(n, inputs)
+        no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -383,6 +392,15 @@ def start_coupling_loop(
 
     _margin_bound_flag = [False]
 
+    # What the plan of each solve has without failure data, by the controller's
+    # coordinate: the loop itself can build such a machine.
+    plan_no_data: dict[float, dict | None] = {}
+
+    def _note_missing(x: float) -> None:
+        storage = _snapshot().storage
+        with lock:
+            plan_no_data[float(x)] = without_data(n, storage=storage)
+
     def solve_at(eps: float) -> dict:
         """One capped capacity-expansion solve into a PRIVATE sink, read out
         exactly as ``run_frontier_sweep`` reads its points. Solve failures
@@ -439,6 +457,7 @@ def start_coupling_loop(
             cap_mwh=float(sysblk["cap_mwh"]),
             binding=rep["target"]["binding"],
         )
+        _note_missing(eps)
         return out
 
     # The floor the payload reports, refreshed by every evaluation so the
@@ -485,6 +504,7 @@ def start_coupling_loop(
         "status": "running",
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         "target_lole_h": target,
@@ -505,7 +525,10 @@ def start_coupling_loop(
         "final": None,
         "nearest": None,
         "verdict": None,
-        "warning": MC_WARNING_V1 + " " + LOOP_WARNING_V1,
+        "warning": with_loads_off(
+            MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(no_data),
+            inputs.loads_off,
+        ),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -756,7 +779,19 @@ def start_coupling_loop(
             iterations = (res or {}).get("iterations")
             if iterations is None:
                 iterations = record["iterations"]
-            warning = MC_WARNING_V1 + " " + LOOP_WARNING_V1
+            # The plan the study reports, not the one it started from.
+            told = (res or {}).get("final") or (res or {}).get("nearest")
+            missing = (
+                plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
+            )
+            warning = with_loads_off(
+                MC_WARNING_V1
+                + " "
+                + LOOP_WARNING_V1
+                + sized_on
+                + missing_note(missing),
+                inputs.loads_off,
+            )
             staged = any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
             )
@@ -794,7 +829,9 @@ def start_coupling_loop(
                     (res or {}).get("nearest"),
                     base_restored=bool(base_restored),
                 )
+                + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram")),
+                no_failure_data=missing,
                 warning=warning,
                 judges_the_average=staged,
                 error=err,

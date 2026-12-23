@@ -66,6 +66,13 @@ function renderWith(a: CompareStudy | null, b: CompareStudy | null) {
 describe('Compare: Guided study headline', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it('calls a goal that is not decided neither pass nor fail', async () => {
+    renderWith(study({ verdict: 'pass' }), study({ certified: false, verdict: 'inconclusive' }))
+    expect(await screen.findByText('Not decided')).toBeTruthy()
+    expect(screen.getByText('Pass')).toBeTruthy()
+    expect(screen.queryByText('Fail')).toBeNull()
+  })
+
   it('shows both studies side by side with plain labels, equal numbers and no delta', async () => {
     renderWith(study(), study())
     expect(await screen.findByText('Guided study')).toBeTruthy()

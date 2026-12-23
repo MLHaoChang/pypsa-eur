@@ -204,6 +204,61 @@ def stage_verdicts(by_period, goal_h_per_year: float | None, judge) -> dict | No
     return {"verdict": worst["verdict"], "stages": stages, "worst": worst}
 
 
+def stages_at_both_ends(
+    bad: dict,
+    good: dict,
+    verdict: str | None,
+    *,
+    undecided: str,
+    ends_settle: bool,
+    named: str | None = None,
+) -> dict:
+    """``{stages, worst_stage}`` of a staged plan judged at the bad and at the
+    good end of assumed failure data; ``{}`` for a plan with one stage.
+
+    ``bad`` and ``good`` hold the stages each end was judged on, ``verdict`` is
+    the plan's over all runs. A stage reaches the goal when it does so at the
+    bad end, misses it when it does so at the good end, and is ``undecided`` in
+    between. ``ends_settle`` False: another mix can be worse than the bad end,
+    or there is none, so under an undecided plan no stage is decided. The hours
+    are the bad end's, the range holds both ends'. ``named`` is the period the
+    plan's note is about, kept as the worst where it is no better than it."""
+    if not bad.get("stages") or not good.get("stages"):
+        return {}
+    at_good = {s["period"]: s for s in good["stages"]}
+    stages = []
+    for s in bad["stages"]:
+        g, word = at_good[s["period"]], s["verdict"]
+        if word is not None and (
+            word != g["verdict"] or (verdict == undecided and not ends_settle)
+        ):
+            word = undecided
+        cis = s["lole_ci_h_per_year"], g["lole_ci_h_per_year"]
+        ci = [min(c[0] for c in cis), max(c[1] for c in cis)]
+        stages.append({**s, "verdict": word, "lole_ci_h_per_year": ci})
+
+    def rank(s):
+        return _RANK[s["verdict"]], s["period"] == named, s["lole_h_per_year"]
+
+    worst = max(stages, key=rank)
+    if _RANK[worst["verdict"]] != _RANK[verdict]:
+        # The ends miss it in different periods: the bad end's own words stand.
+        return {"stages": bad["stages"], "worst_stage": bad["worst_stage"]}
+    return {"stages": stages, "worst_stage": worst}
+
+
+def undecided_stages(judged: dict, undecided: str) -> dict:
+    """The stages of a reached goal that something else holds back, each ``undecided``."""
+    if not judged.get("stages"):
+        return {}
+    stages = [{**s, "verdict": undecided} for s in judged["stages"]]
+    worst = judged["worst_stage"]["period"]
+    return {
+        "stages": stages,
+        "worst_stage": next(s for s in stages if s["period"] == worst),
+    }
+
+
 #: What a reader says when ``read_stages`` finds a period it cannot read.
 STAGES_UNREADABLE = (
     "The study's periods cannot be read. Run the reliability study again."

@@ -62,7 +62,7 @@ import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../h
 import { verdictWord } from '../hubDesign/verdictWords'
 import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
-import { correctedReason, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { CORRECTED_REASON, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
 /** The Results tabs a card links to. */
@@ -250,7 +250,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const earlierSolve = studyFromEarlierSolve(review, study)
   const studyWorst = review?.status === 'ok' ? review.summary?.worst_stage : null
   const studyLole = review?.status === 'ok' ? judgedLole(studyWorst, review.summary?.mc_lole_h_per_year) : null
+  const studyAssumed = review?.status === 'ok' ? review.summary?.assumed_ranges : null
   const studyFigure = studyLole == null ? null
+    : studyAssumed ? `${figureName('expected_shortfall')}: ${studyAssumed.figure}, on assumed failure data`
     : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr${inPeriod(studyWorst)}`
   const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
     + (review?.stale === true || studyOutOfDate(study) ? ' (out of date)' : '')
@@ -289,7 +291,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
             outOfDate={(review.stale === true && !earlierSolve) || studyOutOfDate(study)}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
           {studyCorrected(study) && (
-            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{correctedReason(study)}</p>
+            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{forStudy(study, CORRECTED_REASON)}</p>
           )}
           {noLocation.message && solveBusy == null && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
@@ -360,7 +362,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       <CardRows
         status={status} onOpenTab={onOpenTab} onOpenGroup={onOpenGroup}
         isIn={card => !scopeRead || inScope(flowScope, card)}
-        corrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null)) ? correctedReason(study) : null}
+        corrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null))
+          ? forStudy(study, CORRECTED_REASON) : null}
         headline={{
           // The strip above already carries the total cost and the unserved energy.
           capacity: !c ? null
@@ -525,7 +528,7 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, corrected, o
   onOpenGroup?: (g: CardGroupId) => void
   isIn: (card: ScopeCardId) => boolean
   headline: Partial<Record<CardGroupId, string | null>>
-  /** Why the reliability row's study figure is out of date, when an app update corrected it since. */
+  /** The reliability row shows a figure of a study that an app update corrected since. */
   corrected: string | null
   openReports: () => void
   openScorecard: () => void

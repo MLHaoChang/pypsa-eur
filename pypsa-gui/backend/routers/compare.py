@@ -373,9 +373,11 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     at = report
     for key in ("sections", "certification", "payload"):
         at = at.get(key) if isinstance(at, dict) else None
-    read = read_stages(at if isinstance(at, dict) else {})
+    at = at if isinstance(at, dict) else {}
+    verdict = at.get("verdict")
+    read = read_stages(at)
     if read is None:
-        certified = hours = worst = None
+        certified = verdict = hours = worst = None
     elif worst := read[1]:
         hours = worst["lole_h_per_year"]
     period = report.get("period_basis")
@@ -389,6 +391,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
         certified=certified if isinstance(certified, bool) else None,
         worst_period=worst["period"] if worst else None,
         periods_unreadable=read is None,
+        verdict=verdict if isinstance(verdict, str) else None,
     )
 
 

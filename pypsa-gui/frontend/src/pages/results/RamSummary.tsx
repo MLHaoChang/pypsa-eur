@@ -5,7 +5,8 @@ import ResultState from '../../components/ResultState'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
 import { averageLole, judgedLole } from '../../utils/stageGoal'
 import { StageGoalList } from '../../components/StageGoalList'
-import { correctedReason, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { CORRECTED_REASON, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { assumedCases } from './assumedData'
 import { ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
 import { loleCi } from '../hubDesign/cards/ResultsCard'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
@@ -27,7 +28,9 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
   return (
     <div data-testid="ram-summary" className="mb-2 flex flex-col gap-1">
       {lole != null ? (
-        <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale} period={review?.summary?.worst_stage?.period} />
+        <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale}
+          noFailureData={review?.summary?.no_failure_data_holds === true}
+          assumed={assumedCases(review?.summary?.assumed_ranges, review?.summary?.verdict)} period={review?.summary?.worst_stage?.period} />
       ) : running ? (
         <ResultState state="running" reason="The reliability study is running." />
       ) : (
@@ -36,7 +39,7 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
       <StageGoalList stages={report?.sections?.certification?.payload?.stages}
         worst={report?.sections?.certification?.payload?.worst_stage} goal={target != null} />
       {lole != null && corrected && (
-        <p data-testid="ram-summary-corrected" className="text-[11px] text-warn">{correctedReason(study)}</p>
+        <p data-testid="ram-summary-corrected" className="text-[11px] text-warn">{forStudy(study, CORRECTED_REASON)}</p>
       )}
       {lole != null && earlierSolve && (
         <p data-testid="ram-summary-earlier-solve" className="text-[11px] text-muted">

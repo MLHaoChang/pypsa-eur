@@ -324,6 +324,8 @@ export interface McResult {
   metrics: McMetrics
   /** Walkthrough asset-investment 01. Absent on older payloads. */
   goal?: McGoalVerdict | null
+  assumed_ranges?: EhAssumedRanges | null
+  no_failure_data?: NoFailureData | null
   /** Walkthrough 08: the first batch, the cap and the stopping CoV. */
   draws?: { first_batch: number; max: number; cov_target: number }
   elcc: ElccRow[]
@@ -550,6 +552,8 @@ export interface CouplingLoopPayload {
   nearest?: CouplingIteration | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -680,6 +684,8 @@ export interface MarginLoopPayload {
   nearest?: MarginIteration | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -892,6 +898,23 @@ export interface EhCriticalFeeder {
   /** h/yr the pocket is cut off (an upper bound when `upper_bound`). */
   lole_h?: number | null
   eue_mwh?: number | null
+}
+
+/** What a verdict says of assumed failure data (`services/adequacy/range_text.py`): the sentences are the server's. */
+export interface EhAssumedRanges {
+  /** The verdict and what it rests on; null without a goal and when more runs settle it. */
+  text: string | null
+  figure: string
+  notes: string[]
+  /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
+  good_h_per_year?: number | null
+  bad_h_per_year?: number | null
+}
+/** Supply without failure data, counted as never failing. */
+export interface NoFailureData {
+  names: string[]; text: string
+  /** It alone holds back a reached goal: `text` is then the verdict. */
+  holds?: boolean
 }
 
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
@@ -1223,6 +1246,10 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
+        assumed_ranges?: EhAssumedRanges | null
+        no_failure_data?: string | null
+        /** The sentence above is the verdict: only this supply holds back a reached goal. */
+        no_failure_data_holds?: boolean
         /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
         mc_lole_h_per_year?: number | null
         worst_stage?: EhStage | null

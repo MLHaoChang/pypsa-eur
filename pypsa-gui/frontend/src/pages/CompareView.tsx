@@ -3026,6 +3026,7 @@ function fmtHours(v: number): string { return `${v.toFixed(1)} h per year` }
 
 function reliabilityWord(s: CompareStudy): string {
   if (s.periods_unreadable) return STAGES_UNREADABLE
+  if (s.verdict === 'inconclusive') return 'Not decided'
   if (s.certified === true) return 'Pass'
   if (s.certified === false) return 'Fail'
   return 'No goal set'

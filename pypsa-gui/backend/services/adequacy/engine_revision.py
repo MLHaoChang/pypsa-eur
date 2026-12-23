@@ -22,6 +22,12 @@ Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
 MW. The hours themselves change, so an older study with such feeders is marked
 whatever it says.
 
+Revision 5: a "pass" that rests on supply without failure data is not decided.
+Like revision 3 it can only take a "pass" away.
+
+Beside the revisions: a study made with an assumed range (``assumed_ranges``)
+is marked when an update changed one of the ends it used, and only then.
+
 Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
 average year. An older "pass" is marked when its study has more than one stage,
 or does not say how many.
@@ -30,6 +36,8 @@ or does not say how many.
 from __future__ import annotations
 
 import numpy as np
+
+from services.adequacy.assumed_ranges import ends_changed
 
 ENGINE_REVISION = 6
 ENGINE_KEY = "reliability_engine"
@@ -43,6 +51,8 @@ REASON = "reliability_engine"
 CORRECTED_TEXT = (
     "An app update corrected the reliability calculation after the study ran."
 )
+#: The same for a study that only a changed end of an assumed range marks.
+RANGE_TEXT = "An app update changed the assumed failure data that this study used."
 
 #: Added to it where the average of several periods may have passed.
 STAGES_TEXT = "The goal now has to be met in every period."
@@ -57,22 +67,16 @@ def outdated(record, n=None) -> bool:
     not at hand, which proves nothing."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
-    made_with = record.get(ENGINE_KEY)
-    if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
-        return False
     if not _has_mc_figures(record.get("report")):
         return False
-    made = made_with if isinstance(made_with, int) else 0
-    passed = _may_have_passed(record["report"])
-    if made < 4 and (passed or _has_critical_feeders(record["report"])):
-        return True
-    if passed and _stage_count(record["report"]) != 1:
-        return True
-    return made < 2 and not _unaffected(n)
+    return ends_changed(record) or _calculation_corrected(record, n)
 
 
-def corrected_text(record) -> str:
-    """The cause in words for a study ``outdated`` marks."""
+def cause_text(record, n=None) -> str:
+    """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed.
+    ``n`` as in ``outdated``."""
+    if ends_changed(record) and not _calculation_corrected(record, n):
+        return RANGE_TEXT
     report = record.get("report") if isinstance(record, dict) else None
     if (
         isinstance(report, dict)
@@ -81,6 +85,21 @@ def corrected_text(record) -> str:
     ):
         return f"{CORRECTED_TEXT} {STAGES_TEXT}"
     return CORRECTED_TEXT
+
+
+def _calculation_corrected(record: dict, n) -> bool:
+    made_with = record.get(ENGINE_KEY)
+    if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
+        return False
+    made = made_with if isinstance(made_with, int) else 0
+    # A single period's "pass" stands since revision 5, that of several since 6.
+    if _may_have_passed(record["report"]) and (
+        made < 5 or _stage_count(record["report"]) != 1
+    ):
+        return True
+    if made < 4 and _has_critical_feeders(record["report"]):
+        return True
+    return made < 2 and not _unaffected(n)
 
 
 def corrected_fields(payload) -> dict:

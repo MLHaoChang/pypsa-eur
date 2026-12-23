@@ -3,7 +3,8 @@
  *  `edited_since_study`, which stays about edits; where both hold, this one is shown, and the Results
  *  card names both (`correctedBannerText`). The cause is the
  *  backend's `engine_revision.CORRECTED_TEXT` (parity test in test_reliability_engine_revision.py). */
-type StudyMarks = { edited_since_study?: boolean | null; corrected_since_study?: boolean; corrected_since_text?: string } | null | undefined
+type StudyMarks = { edited_since_study?: boolean | null; corrected_since_study?: boolean; corrected_since_text?: string }
+  | null | undefined
 
 export const studyCorrected = (s: StudyMarks): boolean => s?.corrected_since_study === true
 
@@ -16,12 +17,19 @@ const added = (text: string | null | undefined): string =>
   text?.startsWith(`${CAUSE} `) ? text.slice(CAUSE.length) : ''
 const withAdded = (sentence: string, text: string | null | undefined): string =>
   sentence.replace(' Run the study again', `${added(text)} Run the study again`)
-/** `CORRECTED_REASON` with this study's own cause. */
-export const correctedReason = (s: StudyMarks): string => withAdded(CORRECTED_REASON, s?.corrected_since_text)
 export const CORRECTED_REASON = `${CAUSE} Run the study again to refresh.`
 export const CORRECTED_EXPORT_TEXT =
   `Out of date: ${CAUSE.replace(/^A/, 'a')} Run the study again for a current export. The JSON file notes this too.`
 export const CORRECTED_TEXT = `Out of date: ${CORRECTED_REASON.replace(/^A/, 'a')}`
+
+/** The server's cause when an update changed only the assumed failure data (`engine_revision.RANGE_TEXT`). */
+const RANGE_CAUSE = 'An app update changed the assumed failure data that this study used.'
+/** `text`, one of the sentences here, with the cause that holds for study `s`. */
+export const forStudy = (s: StudyMarks, text: string): string =>
+  s?.corrected_since_text !== RANGE_CAUSE ? withAdded(text, s?.corrected_since_text)
+    : text.replace(/corrected the reliability calculation after (the last|the|this) study ran/,
+      (_, which: string) => `changed the assumed failure data that ${which === 'the last' ? which : 'this'} study used`)
+
 /** On the Results card, which names the figures it covers. */
 export const CORRECTED_BANNER_TEXT =
   'An app update corrected the reliability calculation after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh.'
@@ -29,9 +37,9 @@ export const CORRECTED_BANNER_TEXT =
 export const CORRECTED_AND_EDITED_BANNER_TEXT =
   'An app update corrected the reliability calculation after this study ran, and the network has been edited since. Its verdict, expected shortfall, design cost and risks may be wrong. Run the study again to refresh.'
 /** The card's one banner for a corrected study; null or missing means the server could not compare. */
-export const correctedBannerText = (edited: boolean | null | undefined, cause?: string | null): string =>
-  edited === true ? withAdded(CORRECTED_AND_EDITED_BANNER_TEXT, cause)
-    : edited === false ? withAdded(CORRECTED_BANNER_TEXT, cause)
-      : `${withAdded(CORRECTED_BANNER_TEXT, cause)} The app can't tell whether the network changed since.`
+export const correctedBannerText = (edited: boolean | null | undefined): string =>
+  edited === true ? CORRECTED_AND_EDITED_BANNER_TEXT
+    : edited === false ? CORRECTED_BANNER_TEXT
+      : `${CORRECTED_BANNER_TEXT} The app can't tell whether the network changed since.`
 export const CORRECTED_GREETING =
   'An app update corrected the reliability calculation after the last study ran. Run the study again in Hub design.'

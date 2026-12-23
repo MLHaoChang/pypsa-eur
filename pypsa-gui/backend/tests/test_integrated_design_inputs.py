@@ -38,6 +38,11 @@ OUTAGE_COLUMNS = (
     "outage_rate_basis",
     "mttr_hours",
     "p_max_pu_includes_outages",
+    "outage_range",
+    "failures_per_year_good",
+    "repair_hours_good",
+    "failures_per_year_bad",
+    "repair_hours_bad",
     "common_mode_rate",
     "common_mode_mttr_hours",
     "common_mode_basis",
@@ -52,6 +57,9 @@ RULE_MODULES = {
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",
+    "services.adequacy.assumed_ranges",
+    "services.adequacy.range_certificate",
+    "services.adequacy.range_text",
     "services.adequacy.common_cause",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
@@ -315,9 +323,14 @@ def test_the_rules_change_with_what_the_code_does_and_not_with_comments():
 
 
 def test_the_rules_are_those_of_the_reliability_engine(monkeypatch):
-    from services.adequacy import occurrence
+    from services.adequacy import assumed_ranges, occurrence
 
     assert occurrence.FLAG_COL in OUTAGE_COLUMNS
+    assert {
+        assumed_ranges.CLASS_COL,
+        *assumed_ranges.GOOD_COLS,
+        *assumed_ranges.BAD_COLS,
+    } <= set(OUTAGE_COLUMNS)
     assert set(inputs.RULE_MODULES) == RULE_MODULES
     whole = inputs.rules()
     with monkeypatch.context() as m:
