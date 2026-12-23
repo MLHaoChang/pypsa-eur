@@ -127,6 +127,8 @@ NO_LOAD_FLOW = C.LeftOut("outage_load_flow", "No load flow.", C.WORSE)
 UNCOVERED = C.LeftOut(C.COVERAGE, "The share judged is not worked out.", C.EITHER)
 NO_DATA = C.LeftOut("g", "The generator has no outage data.", C.WORSE)
 OLD = R(NO_DATA, id="old")
+GAS, OIL = C.Machine("gas_1", "Generator"), C.Machine("oil_1", "Generator")
+MORE_GAS = C.Machine("gas_2", "Generator")
 NO_MODEL = C.Absent("electrical_model", "the project has none")
 SHARE_OF_CONTRACT = dict(
     name="share_delivered", subject=C.EXPORT, unit="share", share_of=C.OF_CONTRACT
@@ -134,7 +136,7 @@ SHARE_OF_CONTRACT = dict(
 
 
 def compliance(where, status=C.PASS, **kw):
-    check = C.Check("v", "Voltage", status, "why", "campus study", CALC)
+    check = C.Check("v", "Voltage", status, "why", "campus study", CALC, assumed=())
     base = dict(checks=(check,), grid_code=CODE, strategy=STRATEGY)
     return C.Compliance(where, status, **{**base, **kw})
 
@@ -2761,6 +2763,7 @@ def test_a_site_names_only_known_parts_and_periods_once():
 
 
 def check(status=C.PASS, **kw):
+    kw.setdefault("assumed", ())
     return C.Check(
         "v", "Voltage", status, kw.pop("detail", "why"), "campus study", CALC, **kw
     )
@@ -3025,6 +3028,7 @@ def rich():
         beside=(HELP,),
         battery_matters=True,
         sized=(BREAKER,),
+        assumed_range=C.AssumedRange((OIL, GAS), C.ONE_ALONE, ((OIL, GAS),)),
     )
     product = C.Target(
         "not_delivered", C.PRODUCT, "<=", 90.0, "t/yr", ASSUMED, product="h2"
@@ -3055,6 +3059,7 @@ def rich():
     ]
     cc = dict(common_cause_group="gas", common_cause_share=0.1, sources=ALL)
     seen = check(value=1.0, low_limit=0.9, high_limit=1.1, unit="pu", remedy="tap")
+    seen = R(seen, assumed=("y",))
     return result(
         sets,
         C.UNDECIDED,
@@ -3371,3 +3376,87 @@ def test_the_ids_that_the_pages_read_stay_as_they_are():
     )
     # Each stands alone: one can go when the engine changes.
     assert not any("such" in C.NOT_MODELLED[k] for k in SOME_STUDIES)
+
+
+def test_a_check_names_its_assumed_inputs_or_says_that_they_are_not_known():
+    with pytest.raises(TypeError, match="assumed"):
+        C.Check("v", "Voltage", C.PASS, "why", "campus study", CALC)
+    for wrong in (("",), ("a", "a")):
+        with refused("each assumed input behind a check"):
+            check(assumed=wrong)
+    said = (("Cable length", "Fault level"), (), None)
+    checks = tuple(R(check(assumed=x), id=str(k)) for k, x in enumerate(said))
+    kept = result(compliance=compliance(design(G), checks=checks))
+    back = C.Result.from_dict(json.loads(json.dumps(kept.to_dict())))
+    assert tuple(x.assumed for x in back.compliance.checks) == said
+
+
+def test_the_causes_are_those_of_the_reliability_engine():
+    assert C.RANGE_CAUSES == ("units", "several", "no_bad_end", "draws", "not_looked")
+
+
+def test_an_assumed_range_names_deciding_machines_exactly_when_they_are_the_cause():
+    three = (GAS, MORE_GAS, OIL)
+    for cause in (C.ONE_ALONE, C.NO_BAD_CASE):
+        C.AssumedRange(three, cause, ((GAS, MORE_GAS), (OIL,)))
+        with refused("exactly when they are the cause"):
+            C.AssumedRange(three, cause)
+    for cause in (None, C.SEVERAL_TOGETHER, C.CASE_NOT_DECIDED, C.NOT_ALL_TRIED):
+        C.AssumedRange(three, cause)
+        with refused("exactly when they are the cause"):
+            C.AssumedRange(three, cause, ((GAS,),))
+    with refused("why an assumed range"):
+        C.AssumedRange(three, "something else")
+
+
+def test_an_assumed_range_names_each_machine_once():
+    with refused("names its machines"):
+        C.AssumedRange(())
+    with refused("each machine with"):
+        C.AssumedRange((GAS, GAS))
+    for deciding, words in (
+        (((),), "not empty"),
+        (((GAS,), (GAS,)), "each deciding machine"),
+        (((MORE_GAS,),), "one with an assumed range"),
+        # The same name on another component is another machine.
+        (((C.Machine("gas_1", "Link"),),), "one with an assumed range"),
+    ):
+        with refused(words):
+            C.AssumedRange((GAS, OIL), C.ONE_ALONE, deciding)
+    for wrong in (("",), ("gas_1", "")):
+        with refused("a machine's"):
+            C.Machine(*wrong)
+
+
+def test_a_range_that_leaves_the_answer_open_decides_no_goal():
+    target = GOAL.targets[0]
+    for figure, decided in ((index(*HIT), C.REACHED), (index(*MISS), C.NOT_REACHED)):
+        assert C.target_state(target, figure) == decided
+        agree = R(figure, assumed_range=C.AssumedRange((GAS,)))
+        assert C.target_state(target, agree) == decided
+        for cause in C.RANGE_CAUSES:
+            named = ((GAS,),) if cause in (C.ONE_ALONE, C.NO_BAD_CASE) else ()
+            open_ = R(figure, assumed_range=C.AssumedRange((GAS,), cause, named))
+            assert C.target_state(target, open_) == C.NOT_DECIDED
+
+
+def test_a_figure_that_was_not_judged_has_no_assumed_range():
+    with refused("has no value"):
+        not_judged(assumed_range=C.AssumedRange((GAS,)))
+
+
+def test_an_assumed_range_names_only_units_that_the_set_has():
+    offered = SETS[2]
+    own = C.Machine(next(iter(offered.counts)))
+    absent = C.Machine("not in this set")
+
+    def of(machine):
+        sets = list(rows(MISS, MISS, HIT, HIT, HIT, HIT))
+        both = C.AssumedRange((GAS, machine))
+        sets[2] = row(offered, index(*HIT, assumed_range=both))
+        return result(sets)
+
+    kept = of(own)
+    assert C.Result.from_dict(json.loads(json.dumps(kept.to_dict()))) == kept
+    with refused("a unit on offer that the set does not have"):
+        of(absent)
