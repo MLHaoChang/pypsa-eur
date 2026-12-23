@@ -72,3 +72,19 @@ it('gives the reason when this build has no rule for such loads', () => {
   show([], {}, { error: 'this build has no rule for loads without reactive power, so they count as power factor 1' })
   expect(text()).toBe('This build has no rule for loads without reactive power, so they count as power factor 1.')
 })
+
+it('names the links that count at power factor 1, also when no load is assumed or there is none', () => {
+  show([row('Mill', 'project', 0.82)], {}, { links: ['Electrolyser'] })
+  expect(text()).toContain('“Electrolyser” counts at power factor 1 here, so the real voltage can be lower and the line loading higher; the campus study assumes 0.95.')
+  cleanup()
+  show([], {}, { links: ['A', 'B'] })
+  expect(text()).toContain('“A” and “B” count at power factor 1 here')
+})
+
+it('tells the way to power factor 1 only where there is one', () => {
+  show([row('A', 'assumed', 0.95)])
+  expect(text()).toContain('For a load at power factor 1, enter the power factor in the campus file.')
+  cleanup()
+  show([row('A', 'assumed', 0.95)], {}, { campus_file: false })
+  expect(text()).toContain("A power factor of exactly 1 can't be entered in this project yet.")
+})

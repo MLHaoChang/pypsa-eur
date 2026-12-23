@@ -1596,13 +1596,15 @@ export interface LoadPfRow {
 }
 export interface LoadPfStatus {
   /** null = a run from before the loads' power factors were recorded. */
-  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean } | null
+  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, links?: string[] } | null
   /** Loads whose power factor in the campus file changed since the run. */
   load_pf_changed?: string[]
   /** Loads an older run counted at power factor 1, because nothing gave one. */
   loads_at_pf_one?: string[]
   /** "Assumes a power factor for 3 of 5 loads.", for the places that show a figure of the flow elsewhere. */
   load_pf_assumed?: string | null
+  /** The run took power factors that no longer hold (an older run, or a changed campus file). */
+  load_pf_outdated?: boolean
   load_pf_defaults?: { it?: number, other?: number }
 }
 

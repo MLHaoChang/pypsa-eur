@@ -36,7 +36,7 @@ const differs = (r: LoadPfRow) => r.pf != null && r.pf_campus_file != null && pf
 export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
   const { load_mvar: run, load_pf_defaults: defaults } = status
   const changed = status.load_pf_changed ?? [], atOne = status.loads_at_pf_one ?? []
-  const rows = run?.rows ?? []
+  const rows = run?.rows ?? [], links = run?.links ?? []
   const apart = rows.filter(differs)
   const assumed = run ? assumedText(rows, run.campus_file, defaults) : null
 
@@ -48,6 +48,8 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
     run?.error && (rows.length
       ? 'The campus file could not be read, so this run did not use the power factors in it. Correct the file in Grid study, then run again.'
       : `${run.error[0].toUpperCase()}${run.error.slice(1)}.`),
+    links.length > 0
+      && `${quoted(links)} ${links.length === 1 ? 'counts' : 'count'} at power factor 1 here, so the real voltage can be lower and the line loading higher; the campus study assumes ${defaults?.other}.`,
     apart.length === 1
       && `The project and the campus file give different power factors for ${quoted([apart[0].load])}: ${pfText(apart[0].pf)} and ${pfText(apart[0].pf_campus_file)}. This run used the project's. Correct the one that is wrong, then run again.`,
     apart.length > 1
@@ -88,7 +90,8 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
           {rows.some(r => r.source === 'assumed') && (
             <p className="mt-1 text-muted">
               A reactive demand of 0 counts as not entered, except in an imported grid.
-              {run?.campus_file && ' For a load at power factor 1, enter the power factor in the campus file.'}
+              {run?.campus_file ? ' For a load at power factor 1, enter the power factor in the campus file.'
+                : ' A power factor of exactly 1 can\'t be entered in this project yet.'}
             </p>
           )}
         </details>

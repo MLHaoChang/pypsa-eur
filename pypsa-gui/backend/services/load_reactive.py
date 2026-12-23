@@ -97,12 +97,18 @@ def counted_at_one(ctx, state: dict) -> list[str]:
 
 def assumed_line(state: dict) -> str | None:
     """The line that goes with any figure of the load flow in ``state``: how many loads rest on an assumed power
-    factor. None when none does."""
+    factor, and how many Links count at 1. None when neither."""
     rows = (state.get(RESULT_KEY) or {}).get("rows") or []
     assumed = sum(1 for r in rows if gl is not None and r["source"] == gl.DEFAULT)
-    if not assumed:
-        return None
-    return f"Assumes a power factor for {assumed} of {len(rows)} load{'' if len(rows) == 1 else 's'}."
+    links = len((state.get(RESULT_KEY) or {}).get("links") or [])
+    said = []
+    if assumed:
+        loads = f"{len(rows)} load{'' if len(rows) == 1 else 's'}"
+        said.append(f"Assumes a power factor for {assumed} of {loads}.")
+    if links:
+        draw = "link that draws" if links == 1 else "links that draw"
+        said.append(f"Counts {links} {draw} power at power factor 1.")
+    return " ".join(said) or None
 
 
 def outdated(ctx, state: dict) -> str | None:
@@ -143,7 +149,12 @@ def applied(n, ctx, phase):
     if gl is None:
         phase(f"Stage 2: {NO_RULE}.")
         yield {
-            RESULT_KEY: {"rows": [], "error": NO_RULE, "campus_file": False},
+            RESULT_KEY: {
+                "rows": [],
+                "error": NO_RULE,
+                "campus_file": False,
+                "links": [],
+            },
             CAMPUS_KEY: None,
         }
         return
@@ -179,6 +190,7 @@ def applied(n, ctx, phase):
                 "rows": rows,
                 "error": error,
                 "campus_file": campus is not None,
+                "links": gl.links_at_pf_one(n),
             },
             CAMPUS_KEY: {"readable": error is None, "without": without},
         }

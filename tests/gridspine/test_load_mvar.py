@@ -13,6 +13,7 @@ from gridspine.ingest.load_pf import (
     DEFAULT,
     STATED,
     campus_load_pf,
+    links_at_pf_one,
     load_mvar,
     stated_loads,
 )
@@ -187,3 +188,19 @@ def test_the_projects_kind_applies_where_the_campus_file_names_none():
 def test_a_split_load_of_0_mw_keeps_the_power_factor_of_its_first_unit():
     file = campus_load_pf(spec(unit("a", 0, 0.9, "user"), unit("a", 0, 0.8, "user")))
     assert file.loc["a", "pf"] == 0.9
+
+
+def test_a_link_that_draws_power_into_another_carrier_is_named():
+    n = net(a={"p_set": 1.0})
+    bus = n.loads.at["a", "bus"]
+    n.add("Bus", ["h2", "cells"], carrier=["H2", "battery"])
+    n.add("Bus", "lv", carrier="AC")
+    n.add("Link", ["electrolyser", "idle", "tie", "charger", "fuel cell"], bus0=[bus, bus, bus, bus, "h2"],
+          bus1=["h2", "h2", "lv", "cells", bus])
+    n.add("Store", "pack", bus="cells")
+    assert links_at_pf_one(n) == []                                       # not solved: nothing drawn
+    for name, mw in (("electrolyser", 5.0), ("idle", 1e-6), ("tie", 5.0), ("charger", 5.0), ("fuel cell", 5.0)):
+        n.links_t.p0[name] = [0.0, mw, 0.0]
+    assert links_at_pf_one(n) == ["electrolyser", "charger"]
+    n.stores["charger"] = "charger"                                       # a marked storage: a converter, not a load
+    assert links_at_pf_one(n) == ["electrolyser"]

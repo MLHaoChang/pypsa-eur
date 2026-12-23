@@ -19,6 +19,7 @@ from harness import catalogue, toolsets
 from services import chat_tools
 from services import loadflow_summary as lf
 from services import run_evidence as re_
+from services import load_reactive
 from services.pypsa_service import PyPSAService
 
 PROJECT = '33333333-3333-3333-3333-333333333333'
@@ -281,6 +282,26 @@ def test_ac_pf_says_how_many_loads_rest_on_an_assumed_power_factor(solved):
     rows = [{'load': str(i), 'source': source} for i, source in enumerate(['assumed', 'project', 'assumed', 'campus file'])]
     PyPSAService.get_solver_state()['ac_pf_load_mvar'] = {'rows': rows, 'error': None}
     assert lf.get_loadflow_summary(source='ac_pf')['ac_pf']['load_power_factor'] == 'Assumes a power factor for 2 of 4 loads.'
+
+
+def test_an_ac_pf_on_outdated_power_factors_is_not_called_fresh_and_says_why(solved, monkeypatch):
+    """GK app on #3303: the figures stay (the Load Flow page reads the same function), with the reason."""
+    _install_ac(solved['network'])                                       # an older result: no record of its loads
+    monkeypatch.setattr(load_reactive, 'counted_at_one', lambda ctx, state: [] if state.get('ac_pf_load_mvar') else ['town'])
+    old = lf.get_loadflow_summary(source='ac_pf')
+    assert old['freshness'] == 'stale' and 'at power factor 1' in old['out_of_date'] and old['top']
+    view = lf.get_loadflow_view('ac_pf')
+    assert view['status'] == 'ok' and view['rows'] and view['out_of_date'] == old['out_of_date']
+    PyPSAService.get_solver_state()['lopf_results'] = {
+        k: v.copy() for k, v in PyPSAService.get_solver_state()['ac_pf_results'].items() if '.p' in k}
+    lopf = lf.get_loadflow_summary(source='lopf')
+    assert lopf['status'] == 'ok' and lopf['freshness'] == 'fresh' and 'out_of_date' not in lopf
+    PyPSAService.get_solver_state()['ac_pf_load_mvar'] = {'rows': [], 'error': None}
+    now = lf.get_loadflow_summary(source='ac_pf')
+    assert now['freshness'] == 'fresh' and 'out_of_date' not in now
+    monkeypatch.setattr(load_reactive, 'campus_changed', lambda ctx, state: ['town'])
+    changed = lf.get_loadflow_summary(source='ac_pf')
+    assert changed['freshness'] == 'stale' and 'campus file changed' in changed['out_of_date']
 
 
 def test_ac_pf_excludes_unconverged_snapshots_and_reports_them(solved):
