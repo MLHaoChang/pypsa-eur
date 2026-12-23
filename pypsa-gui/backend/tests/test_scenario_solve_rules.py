@@ -7,13 +7,16 @@ has no cost in the ranking."""
 # ruff: noqa: F811 -- imported shared fixtures.
 from __future__ import annotations
 
+import copy
 import threading
+from types import SimpleNamespace
 
 import pytest
 
 from services import study_chain
 from services.reports.chapters import _because_words
 from services.solver import solve_rules
+from services.solver_service import SolverConfig
 from services.study import option_ranking as OR
 from services.study_chain import bundle_chain as BC
 from services.study_chain import record as R
@@ -206,6 +209,29 @@ def test_a_rule_about_the_reserve_margin_leaves_a_scenario_without_a_floor(
     assert not study_chain.stored_records(made.dirs[0])["ram"]["constraints_out"]
     _new_rule(monkeypatch, lambda _n, cfg: bool(cfg and cfg.reserve_margin))
     assert _planning(_state(made, 1))["freshness"] == "fresh"
+
+
+@pytest.mark.parametrize(
+    "cfg",
+    [
+        SolverConfig(),
+        SolverConfig(reserve_margin=0.3),
+        {"solver_name": "highs"},
+        {"solver_name": "highs", "reserve_margin": 0.3},
+    ],
+    ids=["object", "object with a margin", "dict", "dict with a margin"],
+)
+def test_asking_with_a_margin_leaves_the_project_s_own_settings_alone(monkeypatch, cfg):
+    seen = []
+    _new_rule(monkeypatch, lambda _n, c: bool(seen.append(c)) or True)
+    before = copy.deepcopy(cfg)
+    ctx = SimpleNamespace(network=None, solver_state={"solver_config": cfg})
+
+    assert solve_rules.touching_with_a_margin(ctx)["later_rule"] == 1
+    asked = seen[-1]
+    assert asked["reserve_margin"] if isinstance(asked, dict) else asked.reserve_margin
+    assert ctx.solver_state["solver_config"] is cfg
+    assert cfg == before
 
 
 def test_the_report_says_the_same_as_the_stepper():
