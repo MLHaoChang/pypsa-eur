@@ -47,7 +47,25 @@ Today, without a source: 5 % and 48 h for each 3 MW diesel engine (both microgri
 | IEEE 1980 (O'Donnell), in Bollen, p. 71 [5] | standby piston engines, industry and commercial buildings | not given in Bollen; the narrow interval (170 to 200 h) means far more than 10 | one failure in 185 **running** hours, 478 h repair | **no**, given apart: 1.3 % (0.8 to 1.9) |
 | Marqusee and Jenket 2020, tables 2 and 3 (PDF pp. 10-11) [6] | standby diesels, three data sets | 239 US engines; nuclear plants; 147 Hong Kong engines | one failure in 1,662, 636 and 61 **running** hours | **no**, given apart: 0.13, 0.66 and 1.65 % |
 
-**Failure to start, for E4-40.** Observed per start: 0.13 % (239 well kept US engines), 0.66 % (US nuclear plants), 1.3 % (IEEE 1980), 1.65 % (147 poorly kept Hong Kong engines), 0.4 to 1.8 % (NERC, 86 to 203 engines). Bollen's table 33 (p. 76) also has 1 in 270, 1 in 58, 1 in 55 (twice), 1 in 33 and 1 in 11 starts. The last two come without an interval. If E4-40 adds failed starts to NERC's 12.31 %, the hours out after a failed start are counted twice; the missed start itself is not.
+## Three things kept apart (issue 30, point 8)
+
+**1. Failures while running, and hours out:** the range above. Standby and continuous duty are separate rows in the table of sources. The proposal uses continuous duty for the good end; NERC's engines ran 7 to 21 % of the time, on demand.
+
+**2. Failures to start, per demand (E4-40).** Observed: 0.13 % (239 well kept US engines), 0.66 % (US nuclear plants), 0.94 % (well kept fleet of PowerSecure, [3] p. 19, PDF p. 27), 1.3 % (IEEE 1980), 1.65 % (147 poorly kept Hong Kong engines), 0.4 to 1.8 % (NERC, 86 to 219 engines). Bollen's table 33 (p. 76) also has 1 in 270, 1 in 58, 1 in 55 (twice), 1 in 33 and 1 in 11 starts. The last two come without an interval. If E4-40 adds failed starts to NERC's 12.31 %, the hours out after a failed start are counted twice; the missed start itself is not.
+
+**3. Several failing together.** US nuclear plants, 2006 to 2020: 3 shared events beside about 182 single failures while running, 1 beside about 153 while starting [7]. The share of failure events that takes more than one engine of a group:
+
+| Group | While running: two engines | all three | At start: two engines | all three |
+|---|---|---|---|---|
+| 2 engines | 1.4 % (0.2 to 3.3) | - | 0.8 % (0.1 to 2.2) | - |
+| 3 engines | 1.1 % (0.3 to 2.4) | 0.35 % (0.01 to 1.1) | 0.5 % (0.05 to 1.3) | 0.27 % (0.01 to 0.9) |
+
+Means, with the 5 and 95 % limits in brackets. Pages 381 and 387 (PDF pp. 401 and 407).
+
+- **These are shares of events, not of one engine's failures.** Counted per engine of a group of three, about 3.2 % of its failures while running are shared: (2 x 1.10 + 3 x 0.35) / (98.56 + 2 x 1.10 + 3 x 0.35).
+- **Few events stand behind it**, and nuclear plants look after their engines closely. A poorly kept site will not do better. No figure for ordinary standby engines was found.
+- **No double counting:** the shared failures are part of the 12.31 %, not on top of it.
+- The templates assume no shared failures between engines today.
 
 ## What was left out, and why
 
@@ -64,3 +82,4 @@ Today, without a source: 5 % and 48 h for each 3 MW diesel engine (both microgri
 4. Energy and Environmental Analysis for ORNL/DOE, "Distributed Generation Operational Reliability and Availability Database", 2004, https://www.energy.gov/sites/prod/files/2013/11/f4/dg_operational_final_report.pdf
 5. M.H.J. Bollen, TU Eindhoven report 93-E-276, 1993. The surveys were read through this report, not in the original.
 6. J. Marqusee, D. Jenket, "Reliability of Emergency and Standby Diesel Generators: Impact on Energy Resiliency Solutions", Applied Energy 268, 2020, accepted manuscript, https://www.osti.gov/biblio/1659849
+7. Z. Ma, K. Kvarfordt, "CCF Parameter Estimations, 2020 Update", INL/EXT-21-62940, revision 1, 2022, https://nrcoe.inl.gov/publicdocs/CCF/ccfparamest2020rev1.pdf
