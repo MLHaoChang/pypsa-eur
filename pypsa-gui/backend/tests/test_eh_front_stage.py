@@ -513,6 +513,15 @@ def test_a_study_without_front_is_masters():
     )
     # The sizing payload's horizon (template-e2e 20, #2138): pinned here by value.
     assert report.sections["sizing"].payload["horizon"] == "8,760 h"
+    # E4-44: the import's step follows its size (50 MW: 0.5 MW, was 1 MW for every site). Pinned here by value;
+    # the digest sees master's step, and with it every figure is master's.
+    exact = report.sections["fmea_top"].payload["class_a"]["copt_metrics"][
+        "import_exact"
+    ]
+    assert (exact["delta_mw"], exact["levels"]) == (0.5, 101)
+    assert exact["note"].endswith("import rounded down to 0.5 MW levels")
+    note = exact["note"].replace("0.5 MW levels", "1 MW levels")
+    exact.update(delta_mw=1.0, levels=51, note=note)
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.
