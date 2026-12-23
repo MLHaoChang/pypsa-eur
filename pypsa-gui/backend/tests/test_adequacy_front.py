@@ -1925,5 +1925,6 @@ def test_the_front_says_its_shortfall_is_that_of_the_bad_case():
     n.generators[["failures_per_year_bad", "repair_hours_bad"]] = float("nan")
     note = _run(n, lever="ens_cap", levels=[100.0])["range_note"]
     assert note.endswith(
-        said + " Where no bad case is published, the good case is used."
+        "Every design is shown for the good case of the assumed failure data of “gas”, because there is no bad case. "
+        "The real shortfall can be higher."
     )

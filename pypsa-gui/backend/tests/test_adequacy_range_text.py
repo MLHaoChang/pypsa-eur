@@ -235,3 +235,13 @@ def test_a_sizing_loop_says_it_uses_the_bad_case():
     n.generators[["failures_per_year_bad", "repair_hours_bad"]] = float("nan")
     note = T.sizing_note(n, sampled_fleet(n))
     assert note.endswith("Where no bad case is published, the good case is used.")
+
+
+def test_the_comparison_of_designs_says_which_case_of_which_machine():
+    assert T.front_note({}) == ""
+    assert T.front_note({"a": True, "b": False}) == (
+        "Every design is shown for the bad case of the assumed failure data of “a”, and for the good case of “b”, which "
+        "has no bad case. The real shortfall can be lower or higher."
+    )
+    many = T.front_note(dict.fromkeys("abcdefg", True))
+    assert "“e” and 2 more" in many and "“f”" not in many
