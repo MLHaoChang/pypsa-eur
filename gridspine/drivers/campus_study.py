@@ -1184,7 +1184,7 @@ def _load_demands(run_dir):
     path = Path(run_dir) / LOAD_DEMANDS_CSV
     if not path.is_file():
         if json.loads(_require(Path(run_dir), CAMPUS_MANIFEST).read_text()).get(LOAD_DEMANDS_KEY):
-            raise ContractError(f"{path} is missing, so a reactive demand the project states could go unseen; run the study again")
+            raise ContractError(f"{path.name} is missing, so a reactive demand the project states could go unseen; run the study again")
         return None
     return pd.read_csv(path, dtype={"unit": str, "load": str})
 
