@@ -257,19 +257,41 @@ def test_the_zone_ceiling_follows():
     assert zones(off("static")) == zones(without("static")) != zones(network())
 
 
-def test_with_every_load_off_the_cap_and_the_margin_say_so():
+def test_with_every_load_off_no_shortfall_is_allowed_and_the_margin_says_so():
     n = network()
     n.loads["active"] = False
     stash, log = _capped(n)
-    assert stash is None
+    assert stash["periods"]["ALL"] == {"cap_mwh": 0.0, "demand_mwh": 0.0, "zones": {}}
     assert (
         "Every load is switched off (“hourly”, “static”, “far”), "
-        "so the limit on unserved energy is skipped."
+        "so no shortfall is allowed."
     ) in log
     said = []
     cfg = SimpleNamespace(reserve_margin=0.1)
     assert reserve_margin_facts(n, cfg, emit=said.append) is None
     assert said[0].endswith("so the reserve margin is skipped.")
+
+
+def _with_electrolyser(n):
+    """Hydrogen for 50 MW that the site cannot make without unserved supply."""
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "ely", bus0="site", bus1="h2", carrier="H2", p_nom=100.0)
+    n.add("Load", "offtake", bus="h2", carrier="H2", p_set=50.0)
+    return n
+
+
+@pytest.mark.live_solve
+def test_an_electrolyser_gets_no_unserved_supply_when_every_electric_load_is_off():
+    electric = ["hourly", "static", "far"]
+    dark = _with_electrolyser(network())
+    dark.loads.loc[electric, "active"] = False
+    gone = _with_electrolyser(network())
+    gone.remove("Load", electric)
+    now, then = (_capped(n)[0]["periods"] for n in (dark, gone))
+    assert now == then and now["ALL"]["cap_mwh"] == 0.0
+    for n in (dark, gone):
+        assert n.model.status == "warning"
+        assert n.model.termination_condition == "infeasible"
 
 
 # ── what a result says about them ─────────────────────────────────────────
@@ -400,6 +422,7 @@ def test_a_pocket_with_every_load_off_has_no_figure_and_says_why():
     assert len(pocket_series(n, r, demand_scaled_in_place=True)) == 1 and r == rows()
     n.loads.loc["static", "active"] = False
     assert pocket_series(n, r, demand_scaled_in_place=True) == []
+    assert r[0]["upper_bound"] is False
     assert r[0]["reason"] == (
         "not evaluated: every load behind it is switched off (“hourly”, “static”)"
     )
@@ -442,6 +465,16 @@ def test_the_backup_is_sized_for_the_critical_loads_in_service():
     assert critical_in_service(network(), island)[1] == []
     with pytest.raises(DcBackupError, match="every critical load is switched off"):
         critical_in_service(_all_off(network()), island)
+
+
+def test_the_battery_sizing_of_a_project_refuses_with_every_critical_load_off():
+    from services.adequacy.dc_backup import DcBackupError, project_bess_sizing
+
+    island = {"units": {"hourly": {"kind": "load", "critical": True}}}
+    spec = SimpleNamespace(backup=None, redundancy=None)
+    years = SimpleNamespace(analysis_years=[2030])
+    with pytest.raises(DcBackupError, match="every critical load is switched off"):
+        project_bess_sizing(off("hourly"), island, "x", spec, years, None)
 
 
 def test_the_site_peak_names_them():

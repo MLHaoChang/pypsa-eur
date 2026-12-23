@@ -41,7 +41,7 @@ from services.solver.runtime import _safe_log
 logger = logging.getLogger(__name__)
 
 #: Every electrical load is switched off: there is no demand to hold a standard against.
-NO_LOAD_IN_SERVICE = "Every load is switched off ({names}), so {what} is skipped."
+NO_LOAD_IN_SERVICE = "Every load is switched off ({names}), so {so}."
 
 
 def _prm_margin(cfg) -> float | None:
@@ -330,9 +330,10 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
         on = set(map(str, loads_in_service(n)))
         elec_loads = [l for l in wired if l in on]
         if wired and not elec_loads:
-            _emit(NO_LOAD_IN_SERVICE.format(what="the limit on unserved energy", names=off_words(wired)))
-            return
-        if len(elec_loads) < len(wired):
+            # The limit stays, at 0 MWh as without these loads: a converter
+            # could else run on unserved supply.
+            _emit(NO_LOAD_IN_SERVICE.format(names=off_words(wired), so="no shortfall is allowed"))
+        elif len(elec_loads) < len(wired):
             _emit(with_loads_off(None, [l for l in wired if l not in on]))
         demand = pd.Series(0.0, index=snapshots)
         p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
@@ -1326,7 +1327,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     if scope["all_off"]:
         if emit is not None:
             emit(NO_LOAD_IN_SERVICE.format(
-                what="the reserve margin", names=off_words(scope["off"])))
+                so="the reserve margin is skipped", names=off_words(scope["off"])))
         return None
     if scope["off"] and emit is not None:
         emit(with_loads_off(None, scope["off"]))
