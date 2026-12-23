@@ -198,7 +198,6 @@ def refresh_ratings(project) -> list[dict]:
     user entered, and the study counts it out of service (``campus_hourly``)."""
     import yaml
 
-    from gridspine.producers.campus import not_built
     from services import campus_electrical_service as ce
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
@@ -259,7 +258,7 @@ def refresh_ratings(project) -> list[dict]:
             n = ce.cs.load_solved_network(ce._network(project))
         changed += [{"unit": uid, "built": False,
                      "reason": f"this solve does not build {name}, so the study counts it out of service"}
-                    for name in gone if not_built(n, name) for uid in mine[name]]
+                    for name in gone if ce.cs.not_built(n, name) for uid in mine[name]]
     return changed
 
 
