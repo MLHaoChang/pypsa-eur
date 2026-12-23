@@ -617,6 +617,10 @@ _TS_COMPONENTS: list[str] = [
 ]
 
 
+#: Input attributes a solve writes on the network too: never taken for the user's.
+SOLVER_WRITTEN_INPUTS = frozenset({"marginal_cost"})
+
+
 def _backup_network_ts_to_user_ts(
     n=None, store: dict | None = None, meta_store: dict | None = None
 ) -> None:
@@ -687,7 +691,7 @@ def _backup_network_ts_to_user_ts(
             # rewrites the columns and the autosave-after re-ingests them.
             # Legitimate user uploads bypass this path (the upload endpoint
             # writes _user_ts directly) and persist via user_ts.json on save.
-            if attr == "marginal_cost":
+            if attr in SOLVER_WRITTEN_INPUTS:
                 continue
             df = ts_store.get(attr) if hasattr(ts_store, "get") else getattr(ts_store, attr, None)
             if df is None or not hasattr(df, "empty") or df.empty:
@@ -728,21 +732,68 @@ def _stored_series_of(n) -> dict:
     return out
 
 
+def carried_series(ctx, key: tuple[str, str, str]) -> tuple[pd.Series | None, dict | None]:
+    """The series a component carries and its record: the store's, or else the
+    network's own column, which the store takes in only at a save. (None, None)
+    for a component without one; prices a solve may have written do not count."""
+    stored = ctx.user_ts.get(key)
+    if stored is not None:
+        return stored, ctx.user_ts_meta.get(key)
+    comp, attr, col = key
+    frame = None if attr in SOLVER_WRITTEN_INPUTS else getattr(
+        ctx.network, f"{comp}_t", {}).get(attr)
+    if frame is None or col not in frame.columns or frame[col].isna().all():
+        return None, None
+    return frame[col], dict(NETWORK_NATIVE_META)
+
+
+def _on_the_axis(index, snapshots):
+    """Which rows of a stored series ``_reapply_user_ts_to_network`` puts on
+    ``snapshots``, as a boolean array."""
+    import numpy as np
+
+    if not isinstance(index, pd.MultiIndex) and isinstance(snapshots, pd.MultiIndex):
+        return index.isin(snapshots.get_level_values(1))
+    if isinstance(index, pd.MultiIndex) != isinstance(snapshots, pd.MultiIndex):
+        return np.zeros(len(index), dtype=bool)
+    return index.isin(snapshots)
+
+
+def stored_beyond_the_snapshots(n, names) -> pd.Index | None:
+    """The index of a stored series of one of ``names`` with steps that the
+    active network's snapshots leave out (a shorter range, a coarser step,
+    sampled weeks), or None. Writing the shorter series over it would leave
+    those steps empty once the time steps are set back. A series
+    with no hour in common is another year's, which a save leaves alone."""
+    if n is None or n is not PyPSAService.get_network():
+        return None
+    with _user_ts_lock:
+        stored = [s.index for (_, _, col), s in _user_ts.items() if col in names]
+    for index in stored:
+        on = _on_the_axis(index, n.snapshots)
+        if on.any() and not on.all():
+            return index
+    return None
+
+
 def _refresh_rewritten(n, before: dict) -> None:
     """Bring the store in line with each series that an edit rewrote on the
-    network or removed from it since ``before`` (``_stored_series_of``).
+    network, put on it or removed from it since ``before``
+    (``_stored_series_of``).
 
     Every save re-applies the store, so an edit that writes the network alone
     would be put back by the next one. A rewritten series is the network's own
-    now: what was recorded about the old one no longer describes it."""
-    now = _stored_series_of(n) if before else {}
+    now: what was recorded about the old one no longer describes it. A stored
+    series with no hour on the snapshots stays: no save applies it."""
+    now = _stored_series_of(n)
     with _user_ts_lock:
-        for key, old in before.items():
-            new = now.get(key)
-            if new is None:
-                _user_ts.pop(key, None)
-                _user_ts_meta.pop(key, None)
-            elif not new.equals(old):
+        for key in before.keys() - now.keys():
+            _user_ts.pop(key, None)
+            _user_ts_meta.pop(key, None)
+        for key, new in now.items():
+            if key in before and new.equals(before[key]):
+                continue
+            if _on_the_axis(_user_ts[key].index, n.snapshots).any():
                 _user_ts[key] = new
                 _user_ts_meta[key] = dict(NETWORK_NATIVE_META)
 

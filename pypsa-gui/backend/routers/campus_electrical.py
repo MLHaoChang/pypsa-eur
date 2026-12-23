@@ -454,6 +454,7 @@ def save_dc_load(
     the project in the same request, and changes nothing otherwise.
     422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
+    ``dc_range_shortened`` (the snapshots leave out steps of the stored load) /
     ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
     from services import dirty_state, project_registry
     from services.dc_candidates import KEYS as CANDIDATE_KEYS
@@ -566,7 +567,13 @@ def save_dc_load(
     except DcLoadUpdateError as exc:
         status = (
             409
-            if exc.kind in ("project_not_open", "dc_series_edited", "dc_candidate_pack")
+            if exc.kind
+            in (
+                "project_not_open",
+                "dc_series_edited",
+                "dc_range_shortened",
+                "dc_candidate_pack",
+            )
             else 422
         )
         raise HTTPException(

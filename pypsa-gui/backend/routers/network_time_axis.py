@@ -89,6 +89,7 @@ from services.snapshot_index import (  # noqa: F401
 from services.user_timeseries import (  # noqa: F401
     _TS_COMPONENTS,
     _annual_hourly_reference,
+    SOLVER_WRITTEN_INPUTS,
     _backup_network_ts_to_user_ts,
     _capture_snapshot_weights_per_timestep,
     _ensure_snapshots_cover_user_ts,
@@ -1252,7 +1253,7 @@ def get_timeseries(
             s.rename(k[2]) for k, s in _user_ts.items() if k[:2] == prefix
         ]
         if user_series_list:
-            if net_df is not None:
+            if net_df is not None and attribute not in SOLVER_WRITTEN_INPUTS:
                 stored = {s.name for s in user_series_list}
                 user_series_list += [net_df[c] for c in net_df.columns if c not in stored]
             df = pd.concat(user_series_list, axis=1)
