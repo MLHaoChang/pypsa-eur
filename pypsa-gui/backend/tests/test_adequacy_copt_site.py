@@ -540,6 +540,17 @@ def test_a_grid_without_outage_data_gives_no_more_than_it_has_left(town, hours, 
     assert "grid_limited" not in {s["id"] for s in out["scope"]["statements"]}
 
 
+def test_what_the_grid_has_left_is_measured_behind_the_links_losses():
+    # 11.5 MW left arrive as 10.35 MW, less than the 10.8 MW the link can bring.
+    n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=[(40.0, None)], grid_load=28.5)
+    n.links.loc["tie", "efficiency"] = 0.9
+    out = _copt(n)
+    assert "grid_limited" in {s["id"] for s in out["scope"]["statements"]}
+    # Counted in steps of 1 MW: 10 MW, which are short in the same hours as 10.35.
+    want = _counted(DIESELS, (10.0, 1.0, 0.02), BIG)[0]
+    assert out["metrics"]["lole_hours"] == pytest.approx(want)
+
+
 @pytest.mark.parametrize("supply", ["none", "slack"])
 def test_a_grid_without_a_unit_to_count_gives_the_links_size(supply):
     link = (12.0, 1.0, 0.02)
