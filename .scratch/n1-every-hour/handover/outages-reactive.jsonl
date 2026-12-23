@@ -5,3 +5,4 @@
 {"site": "eh_ammonia_staged", "limit": 45.82, "intact": [13.81, "intact", 2035, 71, 32.01], "outage": [5.4, "unit WIND_FARM", 2035, 50, 40.42], "solved": 2520, "unsolved": 0}
 {"site": "eh_concentrator_staged", "limit": 16.8, "intact": [6.61, "intact", 2035, 0, 10.19], "outage": [6.61, "unit PV_NEW_2027", 2035, 0, 10.19], "solved": 14420, "unsolved": 0}
 {"site": "eh_datacenter_staged", "limit": 26.4, "intact": [9.41, "intact", 2035, 125, 16.99], "outage": [8.01, "trafo SITE_TRANSFO", 2035, 125, 18.39], "solved": 5544, "unsolved": 0}
+{"site": "eh_h2_hub", "limit": 41.38, "intact": [12.83, "intact", 2030, 50, 28.55], "outage": [6.98, "unit WIND_FARM", 2030, 50, 34.4], "solved": 1176, "unsolved": 0}
