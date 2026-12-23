@@ -70,6 +70,24 @@ def test_each_counter_names_its_user(ctx, bump):
     assert cu.unsaved_by(ctx) == {A, B}
 
 
+@pytest.mark.parametrize("given", [True, False], ids=["given", "active"])
+def test_a_dirty_flag_moves_only_on_its_own_context(ctx, given):
+    """The context handed over, else the active one."""
+    other = ProjectContext(network=pypsa.Network())
+    cu.agreed(other)
+    target, left = (other, ctx) if given else (ctx, other)
+    args = (other,) if given else ()
+    before = left.edits.count
+    with cu.working(A, target):
+        dirty_state.mark_dirty(*args)
+    assert (target.results_unsaved, left.results_unsaved) == (True, False)
+    assert (cu.unsaved_by(target), cu.unsaved_by(left)) == ({A}, frozenset())
+    assert left.edits.count == before
+    left.results_unsaved = True
+    dirty_state.clear(*args)
+    assert (target.results_unsaved, left.results_unsaved) == (False, True)
+
+
 def test_an_undo_step_names_its_user(ctx):
     with cu.working(A, ctx):
         undo_service.push(b"n", {})

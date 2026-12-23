@@ -484,6 +484,125 @@ def test_every_way_out_reaches_its_own_handler(opened, method, path):
     assert main.app is not None
 
 
+@pytest.mark.parametrize("method, path", sorted(cu.WAYS_OUT))
+def test_a_way_out_succeeds_whatever_a_part_of_it_reports(opened, method, path):
+    import main
+    from fastapi import HTTPException
+    from fastapi.routing import APIRoute
+
+    ctx, asked = opened["ctx"], []
+    _retire(ctx, slot=False)
+
+    def handler():
+        try:
+            cu.refuse_replaced(ctx)
+        except HTTPException:
+            asked.append(cu.current().reported)
+        dirty_state.bump_revision(ctx)
+        return {"ok": True}
+
+    main.app.router.routes.insert(0, APIRoute(path, handler, methods=[method]))
+    try:
+        url = path.replace("{", "").replace("}", "")
+        assert opened["b"].request(method, url).json() == {"ok": True}
+    finally:
+        main.app.router.routes.pop(0)
+    assert asked == [True]
+
+
+def _leave(opened, how):
+    http, shared = opened["b"], opened["shared"]
+    if how == "import":
+        data = opened["a"].get("/api/projects/P2/bundle").content
+        return http.post(
+            "/api/projects/import_bundle?name=Imported",
+            files={"file": ("p.pypsaproj.zip", data, "application/zip")},
+        )
+    if how == "password":
+        from db.models import User
+        from services.auth_service import hash_password
+
+        with shared["session_local"]() as db:
+            db.get(User, shared["editor"]).password_hash = hash_password(
+                "old-pass-1234"
+            )
+            db.commit()
+        return http.post(
+            "/api/auth/change-password",
+            json={
+                "current_password": "old-pass-1234",
+                "new_password": "new-pass-5678",
+            },
+        )
+    method, path = {
+        "open": ("POST", f"/api/projects/{shared['P2']}/activate"),
+        "new": ("POST", "/api/network/reset"),
+        "template": ("POST", "/api/projects/from_template/eh_microgrid?name=New"),
+        "sign out": ("POST", "/api/auth/logout"),
+        "lock": ("DELETE", f"/api/projects/{shared['P1']}/lock"),
+        "stop": ("POST", "/api/chat/s/abort"),
+    }[how]
+    return http.request(method, path)
+
+
+@pytest.mark.parametrize(
+    "how",
+    ["open", "new", "template", "import", "sign out", "lock", "password", "stop"],
+)
+def test_a_user_can_leave_a_replaced_project(opened, monkeypatch, how):
+    from services import chat_service
+
+    session = chat_service.ChatSession(owner_user_id=opened["b_id"])
+    monkeypatch.setitem(chat_service._SESSIONS, "s", session)
+    _retire(opened["ctx"], slot=False)
+    r = _leave(opened, how)
+    assert r.status_code in (200, 201, 204), r.text
+    assert session.abort_event.is_set() is (how == "stop")
+
+
+def test_a_stream_that_has_begun_runs_to_its_end(opened):
+    """The mark comes while the answer is on its way."""
+    import main
+    from fastapi.responses import StreamingResponse
+
+    ctx = opened["ctx"]
+
+    def handler():
+        def parts():
+            yield b"one "
+            _retire(ctx)
+            dirty_state.bump_revision(ctx)
+            yield b"two"
+
+        return StreamingResponse(parts(), media_type="text/plain")
+
+    main.app.post("/api/network/_probe")(handler)
+    try:
+        r = opened["b"].post("/api/network/_probe")
+    finally:
+        main.app.router.routes.pop()
+    assert (r.status_code, r.text) == (200, "one two")
+
+
+def test_a_stream_that_has_not_begun_is_a_whole_refusal(opened):
+    import main
+    from fastapi.responses import StreamingResponse
+
+    def handler():
+        _retire(opened["ctx"])
+        return StreamingResponse(
+            iter([b"one ", b"two"]), headers={"content-length": "7"}
+        )
+
+    main.app.post("/api/network/_probe")(handler)
+    try:
+        r = opened["b"].post("/api/network/_probe")
+    finally:
+        main.app.router.routes.pop()
+    assert _kind(r) == "project_context_replaced"
+    assert int(r.headers["content-length"]) == len(r.content)
+
+
 @pytest.mark.parametrize(
     "method, path, out",
     [
