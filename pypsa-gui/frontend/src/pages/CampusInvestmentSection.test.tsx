@@ -512,12 +512,14 @@ describe('the joint optimisation beside the least-cost choice', () => {
 
   it('says that a stopped search is not proven cheapest, and names what is not met', async () => {
     const summary = { ...milpResults().summary, finished: false, complete: false, comparable: false,
+                      hours_total: 168, hours_in_set: 19, rounds: 5, limit_rounds: 5, plant_from: 'joint' as const,
                       unmet: [{ need: 'cable GRID', reason: 'no library cable at 110 kV' }] }
     api.state.mockResolvedValue(withMilp({ results: milpResults({ summary, stop: 'limit' }) }))
     renderPanel()
     const line = (await screen.findByTestId('milp-summary')).textContent!
     expect(line).toContain('(stopped early, not proven cheapest). The least-cost choice does not pass the same checks')
     expect(line).not.toMatch(/against|less\./)
+    expect(screen.getByTestId('milp-hours').textContent).not.toContain('optimal')
     const unmet = screen.getByTestId('milp-unmet').textContent!
     expect(unmet).toContain('The design is not complete')
     expect(unmet).toContain('cable GRID: no library cable at 110 kV')
