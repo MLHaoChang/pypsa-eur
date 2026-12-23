@@ -54,7 +54,7 @@ from harness.guards import fingerprint
 from services.study_chain.record import PROVENANCES
 
 #: Raised by every change of a field: a stored result is read only when it has exactly the fields of its version.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 #: No whole number in a record is larger: a JSON reader in the browser is exact up to here.
 MAX_WHOLE = 2**53 - 1
 #: No amount in a record is as large, so sums and products of them stay finite.
@@ -232,6 +232,18 @@ WORSE, BETTER, EITHER = "worse", "better", "either"
 EFFECTS = (WORSE, BETTER, EITHER)
 #: The outage type of one event that takes several units (``Index.counted``).
 COMMON_CAUSE = "common_cause"
+#: Why a figure is not decided although its machines without failure data have a good and a bad case (``AssumedRange``):
+#: some machines each change the answer alone; no single one does; no bad case is published; one of the two cases is
+#: not decided by itself; not every machine was tried alone. The words of ``adequacy.assumed_ranges.Bracket.cause``.
+ONE_ALONE, SEVERAL_TOGETHER, NO_BAD_CASE = "units", "several", "no_bad_end"
+CASE_NOT_DECIDED, NOT_ALL_TRIED = "draws", "not_looked"
+RANGE_CAUSES = (
+    ONE_ALONE,
+    SEVERAL_TOGETHER,
+    NO_BAD_CASE,
+    CASE_NOT_DECIDED,
+    NOT_ALL_TRIED,
+)
 INDEPENDENT, OTHER_CAUSES = "independent_outages", "other_common_causes"
 #: Lines of ``NOT_MODELLED`` that hold only for some studies: a site with a must-stay-on bus, and
 #: maintenance windows on hours that stand for the whole year. The engine names them where they apply.
@@ -844,6 +856,62 @@ class LeftOut:
 
 
 @dataclass(frozen=True)
+class Machine:
+    """One machine, by its name in the network and its ``component``; a unit on offer has none, and its ``name`` is
+    the id of the candidate."""
+
+    name: str
+    component: str | None = None
+
+    def __post_init__(self):
+        _text(self.name, "a machine's name")
+        if self.component is not None:
+            _text(self.component, "a machine's component")
+
+
+@dataclass(frozen=True)
+class AssumedRange:
+    """The machines behind a figure whose failure data are a range, from an assumed good to an assumed bad case.
+    ``cause`` (``RANGE_CAUSES``): why that leaves the figure undecided, None when both cases agree. ``deciding``: the
+    machines it names, in groups of exactly alike ones. For ``ONE_ALONE`` that is every one that changes the answer
+    alone, not only the one with the largest effect. The value of the figure is that of the bad case.
+    ``good_only``: the machines without a published bad case, whatever the cause. They stand at their good one, so the
+    figure may be too good: it reaches no goal, and shows no set better than another. No default, so that no engine
+    forgets them; with ``NO_BAD_CASE`` they are the deciding ones."""
+
+    machines: tuple[Machine, ...]
+    cause: str | None = None
+    deciding: tuple[tuple[Machine, ...], ...] = ()
+    good_only: tuple[Machine, ...] = field(kw_only=True)
+
+    def __post_init__(self):
+        _need(self.machines, "an assumed range names its machines")
+        _once(self.machines, "each machine with an assumed range")
+        if self.cause is not None:
+            _one_of(self.cause, RANGE_CAUSES, "why an assumed range is not decided")
+        _need(
+            bool(self.deciding) == (self.cause in (ONE_ALONE, NO_BAD_CASE)),
+            "machines are named as deciding exactly when they are the cause",
+        )
+        _need(all(self.deciding), "a group of deciding machines is not empty")
+        named = [m for group in self.deciding for m in group]
+        _once(named, "each deciding machine")
+        _need(
+            set(named) <= set(self.machines),
+            "a deciding machine is one with an assumed range",
+        )
+        _once(self.good_only, "each machine without a bad case")
+        _need(
+            set(self.good_only) <= set(self.machines),
+            "a machine without a bad case is one with an assumed range",
+        )
+        _need(
+            self.cause != NO_BAD_CASE or set(named) == set(self.good_only),
+            "the machines without a bad case are the deciding ones when that is the cause",
+        )
+
+
+@dataclass(frozen=True)
 class Index:
     """One figure of one design in one period.
 
@@ -855,7 +923,9 @@ class Index:
     side, and so does ``sized``, the effects of known size that are not simulated. ``held_back``: what it does not count, so that it shows no goal reached, and a missed one only when all of
     that can only make it worse. ``reference``: what a share of a fixed amount is a share of. ``beside``: figures
     shown beside it. ``battery_matters``: whether in some draw a battery was held or its control was needed, so
-    that the other treatment would have changed what it does; None without a battery and for the site as a whole. ``assumed``: the inputs behind it that are assumed."""
+    that the other treatment would have changed what it does; None without a battery and for the site as a whole. ``assumed``: the inputs behind it that are assumed.
+    ``assumed_range``: its machines with an assumed good and bad case, None without one; with a ``cause`` it decides
+    no goal."""
 
     index: str
     subject: str
@@ -882,6 +952,7 @@ class Index:
     beside: tuple[Beside, ...] = ()
     battery_matters: bool | None = None
     sized: tuple[Sized, ...] = ()
+    assumed_range: AssumedRange | None = None
 
     def __post_init__(self):
         _check_index("a figure", self)
@@ -907,7 +978,8 @@ class Index:
                 and not self.sized
                 and not self.causes
                 and not self.beside
-                and self.battery_matters is None,
+                and self.battery_matters is None
+                and self.assumed_range is None,
                 f"a figure that is {self.state} has no value",
             )
             return
@@ -1020,12 +1092,17 @@ def target_state(target: Target, figure: Index) -> str:
         return NOT_DECIDED
     if figure.covered not in (None, 1) and not figure.unjudged:
         return NOT_DECIDED
+    assumed = figure.assumed_range
+    if assumed is not None and assumed.cause is not None:
+        return NOT_DECIDED
     if target.rule == AT_MOST:
         good, bad = figure.high <= target.limit, figure.low > target.limit
     else:
         good, bad = figure.low >= target.limit, figure.high < target.limit
     # Held back: never reached, and missed only when the rest can only make it worse.
     if figure.held_back and (good or {x.effect for x in figure.held_back} != {WORSE}):
+        return NOT_DECIDED
+    if good and assumed is not None and assumed.good_only:
         return NOT_DECIDED
     return REACHED if good else NOT_REACHED if bad else NOT_DECIDED
 
@@ -1571,7 +1648,8 @@ def search_outcome(
 @dataclass(frozen=True)
 class Check:
     """One grid check of the design, as its engine reported it. ``low_limit`` and ``high_limit``: the lowest and the
-    highest value allowed. ``remedy``: what would make a failed one pass."""
+    highest value allowed. ``remedy``: what would make a failed one pass. ``assumed``: the inputs behind it that are
+    assumed, in the words of ``Index.assumed``; None when that is not known, said by the engine and never by default."""
 
     id: str
     label: str
@@ -1585,8 +1663,11 @@ class Check:
     unit: str | None = None
     period: str = SINGLE_PERIOD
     remedy: str | None = None
+    assumed: tuple[str, ...] | None = field(kw_only=True)
 
     def __post_init__(self):
+        if self.assumed is not None:
+            _texts(self.assumed, "each assumed input behind a check")
         for what in ("id", "label", "engine", "period"):
             _text(getattr(self, what), f"a check's {what}")
         _one_of(self.status, CHECK_STATUSES, "a check's status")
@@ -2039,6 +2120,12 @@ class Result:
                     not open_,
                     f"{', '.join(sorted(open_))} has no outage data, so the figure is held back by it",
                 )
+            if i.assumed_range is not None:
+                own = {m.name for m in i.assumed_range.machines if m.component is None}
+                _need(
+                    own <= set(row.units.counts),
+                    "an assumed range names a unit on offer that the set does not have",
+                )
         for t in self.goal.targets:
             have = {i.period for i in row.indices if i.answers(t)}
             _need(have == periods, "a figure is missing for a target in a period")
@@ -2289,10 +2376,17 @@ def _worst_value(row: Evaluated, target: Target) -> float:
     return max(sign * i.value for i in found)
 
 
-def _held(row: Evaluated, targets: Iterable[Target]) -> frozenset[str]:
-    """What the figures for ``targets`` are held back by."""
+def _held(row: Evaluated, targets: Iterable[Target]) -> frozenset[str | Machine]:
+    """What the figures for ``targets`` are held back by, and the machines without a published bad case: such a
+    figure shows the good case only."""
     found = [i for i in row.indices if any(i.answers(t) for t in targets)]
-    return frozenset(x.id for i in found for x in i.held_back)
+    ranges = [i.assumed_range for i in found if i.assumed_range is not None]
+    return frozenset(
+        (
+            *(x.id for i in found for x in i.held_back),
+            *(m for a in ranges for m in a.good_only),
+        )
+    )
 
 
 def _closer(row: Evaluated, than: Evaluated, goal: Goal) -> bool:
