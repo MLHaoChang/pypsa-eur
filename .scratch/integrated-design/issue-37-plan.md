@@ -17,6 +17,7 @@ The search may split any board of the site in two, with a coupler and second fee
 
 **2. Which layouts are offered.** For each board with at least two infeeds (`can_split`):
 - Units and feeders are dealt to the two sections in turn, per kind, largest first. Two feeders to the same place go to different sections. A load with one feeder goes to the section with more supply.
+- A generator row that stands for several units has one breaker per unit, and its units are dealt out like single ones. Today's module counts one breaker per row; this step corrects that, with a test.
 - For each load on the board: one feeder, or a second one from the other section.
 - Boards are split independently, so a board behind another board (IT board, hospital) is an offer of its own.
 - The layout is shown to the user. Other ways to deal the units are not tried, and the result says so.
@@ -58,7 +59,11 @@ The split reaches the campus file and the campus investment, or its price is sho
 
 The switchgear line and a network state of issue 07 never both count.
 
-**7. Later: the island after a section fault.** The loss of a section with its units and loads becomes a case of the island frequency check, after #3197, #3199 and #3212. Input: the elements lost together and the loads that stay, both from the layout. Being agreed with that check's session.
+**7. Later: the island after a section fault.** The loss of a section with its units and loads becomes a case of the island frequency check, for the chosen design only. Input agreed with that check's session, after #3197, #3199, #3212 and #3215; a small PR of its own, builder still open.
+- **Per section, by network name:** the generators, batteries, UPSs and loads lost. For a genset of several units split over both sections, how many are on each. Sizes, dispatch and stored energy come from the study.
+- **For each load that stays:** "runs on" with two closed feeders (assumed here), or the time of its switch-over.
+- **The check runs both sections** in the island hours it already looks at. Failed or not checked means not "reached". No grid-forming source left is a failure.
+- **Named as not checked:** the voltage dip and how UPSs react to it, voltages and overloaded cables in the section that is left, and whether the two sections stay in step until the coupler opens.
 
 ## Examples
 
