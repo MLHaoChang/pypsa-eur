@@ -3004,16 +3004,13 @@ def _gr_row(item, label, value, unit, note, section, component=None, entity=None
 
 #: The templates whose backup engines burn pipeline gas.
 GAS_ENGINE_SITES = ("eh_datacenter", "eh_datacenter_staged")
-#: A failure of the gas supply line stops every gas engine at once; the draws do not model it yet.
-_GAS_LINE_NOTE = (". The study's figure leaves out failures of the gas supply line, which would stop all gas gensets "
-                  "at once")
 
 
-def lole_goal_row(lole: float, extra: str = "") -> dict:
+def lole_goal_row(lole: float) -> dict:
     """The assumed reliability-goal row: the recommended pack's target_lole_h."""
     return _gr_row("lole_goal", "Reliability goal (LOLE)", lole, "h/yr",
                    f"assumed: the recommended pack's target_lole_h ({lole:g} h/yr); the "
-                   f"reliability study certifies the site against it{extra}", "scenarios",
+                   f"reliability study certifies the site against it", "scenarios",
                    None, None, "target_lole_h", panel="simparams")
 
 
@@ -3059,7 +3056,7 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
                             "rapid-voltage-change screenings read it", "connection", "Bus", bus,
                             "eh_sk_mva"))
     if lole is not None:
-        rows.append(lole_goal_row(lole, _GAS_LINE_NOTE if template_id in GAS_ENGINE_SITES else ""))
+        rows.append(lole_goal_row(lole))
     return rows
 
 

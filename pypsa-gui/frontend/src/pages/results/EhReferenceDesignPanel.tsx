@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AssumedDataLines } from './AssumedDataLines'
+import { WithGasSupplyLink } from '../../components/gasSupply/GasSupplyCard'
 import { readAssumedData } from './assumedData'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
@@ -1762,7 +1763,7 @@ export function EhReferenceDesignPanel() {
               <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} notCounted={onAssumed.notCounted} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
-                  {cert.next}
+                  <WithGasSupplyLink text={cert.next} />
                   {(cert.next === CERTIFICATION_NEXT.inconclusive
                     || cert.next === CERTIFICATION_NEXT.noTarget) && (
                     <button type="button" data-testid="eh-certification-next-goal"

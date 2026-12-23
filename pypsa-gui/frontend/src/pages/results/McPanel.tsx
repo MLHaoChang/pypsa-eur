@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { AssumedDataLines } from './AssumedDataLines'
+import { WithGasSupplyLink } from '../../components/gasSupply/GasSupplyCard'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Dices, Square } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
@@ -709,7 +710,7 @@ export function McPanel() {
                   className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
                   {result.assumed_ranges?.text
                     ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year.` : result.no_failure_data?.holds
-                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year.` : mcGoalText(result.goal)}
+                      ? <><WithGasSupplyLink text={result.no_failure_data.text} /> Goal: {trim(result.goal.target_lole_h)} h a year.</> : mcGoalText(result.goal)}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}

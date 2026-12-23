@@ -674,6 +674,10 @@ def _mc_point(
 
         if missing := without_data(work, buses=hub_buses, storage=hub.storage):
             rec["no_failure_data"] = missing["names"]
+        from services.adequacy import gas_line
+
+        if said := gas_line.notes(work, hub, buses=hub_buses):
+            rec["gas_supply"] = said
         return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
@@ -1298,6 +1302,10 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
     )
     if missing:
         notes.append(front_note_without_data(list(missing)))
+    # What each design's figure takes for granted of its gas supply, each sentence once.
+    notes += dict.fromkeys(
+        x for p in ok for x in (p.get("mc") or {}).get("gas_supply") or ()
+    )
     if notes:
         result["range_note"] = " ".join(notes)
     mark_dominance(points, basis)

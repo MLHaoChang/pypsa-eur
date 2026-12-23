@@ -1222,6 +1222,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             from services.adequacy import critical_feeders as cf
             snap.mc_pockets = cf.mc_pocket_specs(
                 network, scope.critical_feeders, snap.critical_pockets, inputs)
+            from services.adequacy.gas_line import capacity_table_note
+            gas_note = capacity_table_note(network, (boundary or {}).get("hub_buses"))
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
@@ -1252,9 +1254,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         snap.copt_rows = list(analysis.get("rows") or [])
         snap.copt_metrics = dict(analysis.get("metrics") or {})
         snap.copt_fidelity_note = analysis.get("fidelity_note")
-        if cm_note:
+        if cm_note or gas_note:
             snap.copt_fidelity_note = "; ".join(
-                x for x in (snap.copt_fidelity_note, cm_note) if x)
+                x for x in (snap.copt_fidelity_note, cm_note, gas_note) if x)
         if snap.zonal_inputs is not None:
             from services.adequacy.mc_zonal import exact_import_metrics
             try:

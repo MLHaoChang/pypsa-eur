@@ -97,6 +97,8 @@ def build_copt_payload(
     # subtraction did not (plan 12c-pre v2 review, finding 8).
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.occurrence import RAM_NOTE, provenance_entry
+    from services.adequacy.gas_line import capacity_table_note
+    gas = capacity_table_note(n)
     _copt_nyears = horizon_years(n)
     _copt_basis = resolve_time_basis(_copt_nyears)
     return {
@@ -177,7 +179,8 @@ def build_copt_payload(
                 for u in units
             ],
         },
-        "fidelity_note": analysis["fidelity_note"],
+        "fidelity_note": " ".join(
+            x for x in (analysis["fidelity_note"], f"{gas}." if gas else None) if x) or None,
         # Phase 12d: which units the engines masked in which period, by
         # build year / lifetime (and which are below nameplate, a later
         # vintage not yet built), with the sentence that says so.

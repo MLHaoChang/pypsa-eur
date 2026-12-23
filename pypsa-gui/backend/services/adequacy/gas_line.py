@@ -346,6 +346,17 @@ def notes(n, inputs, grouped=(), *, buses=None) -> list[str]:
     return out
 
 
+def capacity_table_note(n, buses=None) -> str | None:
+    """What the capacity outage table says of the site's gas supply: it holds each machine on its own."""
+    from services.adequacy.rare_outages import quoted
+
+    names = [u.removeprefix("link:") for u in on_gas(n, buses)]
+    if not names:
+        return None
+    at_once = " at once" if len(names) > 1 else ""
+    return f"This table does not hold a failure of the gas supply line, which would stop {quoted(names)}{at_once}"
+
+
 def _of_the_line(n, units: dict, line: SharedEvent) -> list[str]:
     from services.adequacy.rare_outages import quoted
 

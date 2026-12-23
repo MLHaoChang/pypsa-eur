@@ -355,6 +355,12 @@ describe('ReliabilityBullet', () => {
     expect(screen.getByTestId('hub-results-reliability-bar').className).toContain('bg-muted')
     expect(screen.getByTestId('hub-results-reliability-no-data').textContent).toBe('Supply without failure data is counted as never failing, so the real shortfall can be higher.')
   })
+
+  it('says nothing of missing data where the goal hangs on the gas supply: the verdict above does', () => {
+    const { container } = render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} noFailureData onlyWithGas />)
+    expect(container.textContent).not.toContain('never failing')
+    expect(container.textContent).not.toContain('Under the goal')
+  })
   it('the good case alone never stands for a reached goal', () => {
     expect(assumedCases({ text: null, figure: '3.2 h a year in the good case', notes: [], good_h_per_year: 3.2, bad_h_per_year: null }, 'pass')).toBeNull()
   })

@@ -291,7 +291,7 @@ def _study(target, *, diesel=False, **bus):
     n = _cert_network(units=1, unit_mw=100.0, load_mw=100.0, hours=H)
     n.generators["outage_rate_value"], n.generators["outage_rate_basis"] = 0.0, "FOR"
     n.generators["mttr_hours"] = 10.0
-    n.buses = n.buses.drop(columns=[G.RATE_COL, G.HOURS_COL])
+    n.buses = n.buses.drop(columns=[G.RATE_COL, G.HOURS_COL, G.CONTRACT_COL])
     if diesel:
         n.add("Carrier", "diesel")
         n.add(
@@ -332,9 +332,12 @@ def test_a_goal_reached_only_with_gas_is_not_decided_where_the_supplier_may_cut_
         H
     )  # nothing else feeds the load
     assert why["text"].startswith(
-        "Not decided. The supplier may cut the gas. With gas "
+        "Not decided. The supplier may cut the gas. With gas the load is without electricity "
     )
-    assert "without gas the load is without electricity 8,760 h a year." in why["text"]
+    assert (
+        "in a year without any gas 8,760 h. A contract that rules out cuts"
+        in why["text"]
+    )
 
 
 def test_a_goal_reached_only_with_gas_is_reached_on_a_condition_where_nobody_said():
@@ -342,7 +345,7 @@ def test_a_goal_reached_only_with_gas_is_reached_on_a_condition_where_nobody_sai
     assert (payload["verdict"], payload["confident"]) == ("inconclusive", False)
     text = payload["no_failure_data"]["text"]
     assert text.startswith(
-        "Reached, if the gas supply is firm (assumed, not answered). Without gas "
+        "Reached only if the supplier may not cut the gas, which is not stated. With gas "
     )
     assert G.UNSTATED not in payload["not_counted"]
 
@@ -419,3 +422,31 @@ def test_a_loop_ends_on_met_where_the_plan_reaches_the_goal_without_gas():
     n.add("Generator", "diesel", bus="hub", carrier="diesel", p_nom=1.0, p_nom_opt=1.0,
           outage_rate_value=0.0, outage_rate_basis="FOR", mttr_hours=20.0)  # fmt: skip
     assert _loop_goal(n)["verdict"] == "pass"
+
+
+def test_what_nobody_stated_of_the_gas_supply_is_listed_to_check():
+    from services.adequacy.run_assumptions import gas_supply_rows
+
+    keys = lambda **bus: [r["key"] for r in gas_supply_rows(site(1, **bus))]  # noqa: E731
+    assert keys() == ["gas_contract", "gas_country"]
+    assert keys(country="DE", gas_supply_can_be_cut="no") == []
+    # The site's own record takes the country's place.
+    assert (
+        keys(
+            gas_supply_can_be_cut="yes", gas_outages_per_year=1.0, gas_outage_hours=5.0
+        )
+        == []
+    )
+    assert gas_supply_rows(site(1, carrier="diesel")) == []
+    [_contract, where] = gas_supply_rows(site(1))
+    assert where["field"] == "gas_supply" and where["section"] == "connection"
+    assert (
+        "9.3 h a year without gas" in where["reason"]
+    )  # 0.56 × 16.5 h + 1/32 × 2.13 h
+
+
+def test_the_capacity_table_says_that_it_leaves_the_line_out():
+    assert G.capacity_table_note(site(2)) == (
+        "This table does not hold a failure of the gas supply line, which would stop “engine_1” and “engine_2” at once"
+    )
+    assert G.capacity_table_note(site(1, carrier="diesel")) is None

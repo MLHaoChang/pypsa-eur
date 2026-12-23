@@ -398,12 +398,54 @@ def loads_off_rows(n) -> list[dict]:
     ]
 
 
+def gas_supply_rows(n) -> list[dict]:
+    """What nobody has stated of the site's gas supply, one row each; empty without a machine on piped gas."""
+    from services.adequacy import gas_line
+
+    said = gas_line.state(n)
+    if not said["machines"]:
+        return []
+
+    def row(key: str, label: str, shown: str, reason: str) -> dict:
+        return _row(
+            key, label, None, shown, "assumed", reason, "connection", field="gas_supply"
+        )
+
+    out = []
+    if not said["can_be_cut"]:
+        out.append(
+            row(
+                "gas_contract",
+                "Gas supply",
+                "not stated whether the supplier may cut it",
+                "the result assumes not, and says so where the goal depends on it",
+            )
+        )
+    own = said["outages_per_year"] is not None and said["outage_hours"] is not None
+    if not own and not said["country"] and said["bad"]:
+        hours = said["bad"]["failures_per_year"] * said["bad"]["repair_hours"]
+        out.append(
+            row(
+                "gas_country",
+                "Country of the site, for its gas supply",
+                "not set",
+                f"the bad case counts {hours:.2g} h a year without gas, the worst published figure",
+            )
+        )
+    return out
+
+
 def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
     """The rows, goal fields first. ``n`` None (no network loaded) gives the
     goal rows alone; ``cfg`` is a SolverConfig or its dict."""
     rows = _goal_rows(cfg, template)
     if n is not None:
-        rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
+        rows += (
+            _outage_rows(n)
+            + _efficiency_rows(n)
+            + loads_off_rows(n)
+            + gas_supply_rows(n)
+        )
     return rows
 
 
