@@ -1352,6 +1352,9 @@ data:
   scigrid_gas:
     source: primary
     version: latest
+  hera_test_cutout:
+    source: archive
+    version: latest
   seawater_temperature:
     source: archive
     version: latest

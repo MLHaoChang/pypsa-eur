@@ -13,6 +13,7 @@ import { projectsApi } from '../../api/projects'
 import {
   AS_LAST_SAVED, INPUT_WORKBOOK_DESC, INPUT_WORKBOOK_LABEL, SAVE_FIRST_REASON, TEMPLATE_DESC, TEMPLATE_LABEL,
 } from '../../components/workbook/workbookWords'
+import { matpowerLeftOutSentence } from '../../components/toolOutcome'
 import { downloadResultsWorkbook, exportFailureText } from '../../components/downloads/ResultsWorkbookDownload'
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
@@ -31,6 +32,9 @@ export default function ExportsTab() {
   // exported (reports 09): shown in place, with the button for it. A new format or tab choice clears it,
   // and so does a new run (a finished solve refetches the run); a remount starts without it.
   const [staleNotice, setStaleNotice] = useState<string | null>(null)
+  // What the downloaded MATPOWER file does not hold: beside its row until the format changes.
+  const [leftOut, setLeftOut] = useState<string | null>(null)
+  useEffect(() => { setLeftOut(null) }, [exportFmt])
   const workbookRunId = useWorkbookRun(exportFmt === 'workbook').data?.run_id ?? null
   useEffect(() => { setStaleNotice(null) }, [exportFmt, workbook, workbookRunId])
   const workbookViews = useWorkbookViews(exportFmt === 'workbook')
@@ -92,9 +96,15 @@ export default function ExportsTab() {
         ext = '.xlsx'
         // The blank template keeps its own name: it is no project's file.
         if (exportFmt === 'template') templateName = f.filename
+      } else if (exportFmt === 'matpower') {
+        setLeftOut(null)
+        const f = await ioApi.exportMatpower()
+        blob = f.blob
+        ext = '.m'
+        setLeftOut(matpowerLeftOutSentence(f.leftOut))
       } else {
-        const fns = { netcdf: ioApi.exportNetcdf, csv: ioApi.exportCsv, excel: ioApi.exportExcel, matpower: ioApi.exportMatpower }
-        const exts = { netcdf: '.nc', csv: '.zip', excel: '.xlsx', matpower: '.m' }
+        const fns = { netcdf: ioApi.exportNetcdf, csv: ioApi.exportCsv, excel: ioApi.exportExcel }
+        const exts = { netcdf: '.nc', csv: '.zip', excel: '.xlsx' }
         blob = await fns[exportFmt]()
         ext = exts[exportFmt]
       }
@@ -140,7 +150,7 @@ export default function ExportsTab() {
           { id: 'input',    label: INPUT_WORKBOOK_LABEL, desc: INPUT_WORKBOOK_DESC },
           { id: 'template', label: TEMPLATE_LABEL, desc: TEMPLATE_DESC },
           { id: 'csv',      label: 'CSV zip (.zip)', desc: 'Folder of CSVs' },
-          { id: 'matpower', label: 'MATPOWER (.m)',  desc: 'AC-only, for MATLAB/Octave' },
+          { id: 'matpower', label: 'MATPOWER (.m)',  desc: 'AC-only, for MATLAB/Octave: buses, lines, transformers, shunts, loads, generators' },
         ] as const).map(f => (
           <div key={f.id}>
             <label className="flex items-center gap-3 cursor-pointer p-2.5 rounded-lg border border-border hover:border-accent/50 transition-colors">
@@ -165,6 +175,9 @@ export default function ExportsTab() {
                 ))}
               </div>
             </label>
+            {f.id === 'matpower' && (
+              <p role="status" className={leftOut ? 'mt-2 ml-7 text-[10px] text-warn' : 'sr-only'}>{leftOut}</p>
+            )}
             {f.id === 'workbook' && exportFmt === 'workbook' && (
               <ResultsWorkbookPicker value={workbook} onChange={setWorkbook}
                 onExportStored={() => void handleExport(true)} exporting={exporting} />

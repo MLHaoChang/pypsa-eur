@@ -134,6 +134,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "timeseries_spike": "profiles",
     # 7 Commercial & parties.
     "discount_rate_no_effect": "commercial",
+    "real_rate_unusable": "commercial",
     "tariff_export_exceeds_import": "commercial",
     "tariff_export_exceeds_import_via_storage": "commercial",
     "study_network_tariff_in_links": "commercial",
@@ -162,6 +163,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "reserve_margin_unpriceable_assets": "scenarios",
     "reserve_margin_import_group_extendable": "scenarios",
     "reserve_margin_import_link_extendable": "scenarios",
+    "reserve_margin_supply_not_counted": "scenarios",
     "reserve_margin_unreachable": "scenarios",
     "reserve_margin_unreadable": "scenarios",
     "reserve_margin_unsupported_strategy": "scenarios",

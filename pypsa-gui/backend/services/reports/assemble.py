@@ -538,8 +538,8 @@ def _right_columns(table_id: str, columns: list[str]) -> list[int]:
 
 
 def _for_display(evidence: Evidence) -> Evidence:
-    """The evidence as a reader sees it: the no-study note in its current wording
-    and the headline figures table. Both are applied here and not at collection,
+    """The evidence as a reader sees it: the no-study note and the payback in their current
+    wording and the headline figures table. All are applied here and not at collection,
     so `evidence_hash` stays what master computes (MASTER-FIXTURE-IMMUTABLE-1)."""
     old = NO_DATA_HINTS["eh_reference_design"]
     sections = {sid: (sec.model_copy(update={"note": NO_STUDY_HINT_DISPLAY})
@@ -548,6 +548,10 @@ def _for_display(evidence: Evidence) -> Evidence:
     tables = dict(evidence.tables)
     if (figs := summary_figures_table(sections)) is not None:
         tables[SUMMARY_FIGURES] = figs
+    from services.reports import chapters as C
+
+    if C.INVESTMENT in tables:
+        tables[C.INVESTMENT] = C.investment_table_for_display(tables[C.INVESTMENT])
     return evidence.model_copy(update={
         "sections": sections, "tables": tables,
         "required_disclosures": [_plain_line(t) for t in evidence.required_disclosures]})
@@ -627,4 +631,5 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         evidence_hash=collected_hash,
         profile_id=None, model=None, mode="evidence_only",
         sections=sections, tables=tables, figures=figures,
+        figures_format=evidence.figures_format,
     )

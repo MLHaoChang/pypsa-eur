@@ -19,6 +19,7 @@ import {
 import { projectsApi } from '../api/projects'
 import type { ImportSummary, ProjectInfo } from '../api/types'
 import { ImportZone } from '../pages/ImportExport'
+import { showImportNotes } from '../utils/importNotes'
 import { appLog, useSimulationStore } from '../store/simulationStore'
 import { formatApiDetail } from '../api/client'
 import toast from 'react-hot-toast'
@@ -81,6 +82,7 @@ function IoModal({ onClose }: { onClose: () => void }) {
     const msg = `Network imported${fileName ? ` (${fileName})` : ''}: ${summary.buses} buses, ${summary.generators} generators, ${summary.lines} lines, ${summary.snapshots} snapshots`
     toast.success(`Imported: ${summary.buses} buses · ${summary.generators} generators · ${summary.snapshots} snapshots`)
     appLog('INFO', msg)
+    showImportNotes(summary)
   }
 
   // Marked so a click in the dialog, or on its backdrop, leaves the slide
