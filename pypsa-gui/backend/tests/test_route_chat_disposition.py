@@ -48,6 +48,7 @@ SERVED_BY_TOOL: dict[tuple[str, str], str] = {
     ('GET', '/api/campus-electrical/{name}/island/cuts/apply'): 'campus_island_cuts',
     ('GET', '/api/campus-electrical/{name}/island/gfm-settings'): 'campus_island_gfm_settings',
     ('GET', '/api/campus-electrical/{name}/library'): 'campus_get_library',
+    ('GET', '/api/campus-electrical/{name}/switchgear-bays'): 'campus_get_library',
     ('GET', '/api/gridspine/{name}/bundles/{hour}'): 'gridspine_export_handoff_bundle',
     ('GET', '/api/gridspine/{name}/capacity'): 'gridspine_get_capacity',
     ('GET', '/api/gridspine/{name}/config'): 'gridspine_get_config',
@@ -75,6 +76,7 @@ SERVED_BY_TOOL: dict[tuple[str, str], str] = {
     ('POST', '/api/gridspine/{name}/run'): 'gridspine_run_pipeline',
     ('PUT', '/api/campus-electrical/{name}/island'): 'campus_set_island_config',
     ('PUT', '/api/campus-electrical/{name}/library'): 'campus_set_library',
+    ('PUT', '/api/campus-electrical/{name}/switchgear-bays'): 'campus_set_library',
     ('PUT', '/api/gridspine/{name}/config'): 'gridspine_update_config',
     ('PUT', '/api/gridspine/{name}/templates/{unit_id}/{param}'): 'gridspine_edit_template_param',
 }

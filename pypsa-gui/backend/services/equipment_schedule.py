@@ -39,9 +39,13 @@ try:
     from gridspine.drivers import campus_study as cs
     from gridspine.producers.campus import LAYOUT_CLASS_TAG
     from gridspine.static import harmonic_filter as hf
-    from gridspine.templates.campus_assets import load_asset_library, value
+    from gridspine.templates.campus_assets import (
+        library_entries,
+        load_asset_library,
+        value,
+    )
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = hf = load_asset_library = value = LAYOUT_CLASS_TAG = None
+    cs = hf = library_entries = load_asset_library = value = LAYOUT_CLASS_TAG = None
 
 COLUMNS = [
     "kind",
@@ -137,6 +141,7 @@ ASSUMPTION_LABELS = {
     "design_cases": "Design cases",
     "margin": "Margin",
     "bays": "Switchgear bays",
+    "bay_rated_current": "Rated current per switchgear bay",
     "filter_price": "Harmonic filter price per Mvar",
     "cable_r_basis": "Cable resistance for voltage drop",
 }
@@ -516,7 +521,27 @@ def _compensation_bus(spec: dict) -> str:
     return next((str(t["lv_bus"]) for t in trafos if str(t["hv_bus"]) == pcc), pcc)
 
 
-def _switchgear(run: Path, spec: dict, filters=(), reactive=()) -> list:
+def _bay_ratings(rows: list, lib: dict) -> list:
+    """The rated current of the bays the schedule counts, one assumption per voltage, with its source."""
+    used = {r["library_id"] for r in rows if r["kind"] == "switchgear"}
+    rated = {
+        value(e["vn_kv"]): e["i_rated_ka"]
+        for e in lib["switchgear"]
+        if e["id"] in used and "i_rated_ka" in e
+    }
+    return [
+        {
+            "applies_to": "switchgear",
+            "name": "bay_rated_current",
+            "value": f"{value(i_ka) * 1e3:g}",
+            "unit": f"A at {kv:g} kV",
+            "source": i_ka["source"],
+        }
+        for kv, i_ka in sorted(rated.items(), reverse=True)
+    ]
+
+
+def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> list:
     """One row per bus. ``filters`` and ``reactive`` are the schedule's own filter and compensation rows: each
     branch and bank it lists is one more feeder at its bus."""
     sg = _read(
@@ -564,6 +589,10 @@ def _switchgear(run: Path, spec: dict, filters=(), reactive=()) -> list:
         kv = _num(r.vn_kv)
         if kv is None:  # a bus voltage is an input: take it from the campus file
             kv = _num(bus_kv.get(str(r.bus)))
+        if kv is not None and not library_entries(lib, "switchgear", vn_kv=kv):
+            said.append(
+                f"Bays not priced at {kv:g} kV: the library has no switchgear there"
+            )
         row = _row(
             kind="switchgear",
             asset=f"{r.bus} switchgear",
@@ -841,7 +870,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     if (run / cs.SWITCHGEAR_RATING_CSV).is_file() and (
         run / cs.CABLE_RATING_CSV
     ).is_file():
-        rows += _switchgear(run, spec, filters, reactive) + _cables(run)
+        rows += _switchgear(run, spec, lib, filters, reactive) + _cables(run)
     else:
         missing.append("switchgear and cable ratings: run the DC Grid study again")
     rows += _units(spec, out_of_service)
@@ -852,7 +881,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     rows.sort(key=lambda r: KINDS.index(r["kind"]))
     assumptions = _assumptions(run)
     if assumptions:
-        assumptions.append(BAYS_ASSUMPTION)
+        assumptions += [BAYS_ASSUMPTION, *_bay_ratings(rows, lib)]
     assumptions += filter_assumptions
     assumptions = [
         {

@@ -16,6 +16,7 @@ import { GFM_KEY } from '../CampusIslandGfmSection'
 import { chapterTiles, dispatchSolved, tileHint, type ChapterId, type ChapterInputs, type ChapterOpen } from './chapters'
 import { useHubDesignStore } from './hubDesignStore'
 import RunGridChecks from './RunGridChecks'
+import CampusBayRatings from '../CampusBayRatings'
 import ProductionTiles from '../results/ProductionTiles'
 import { useInScope } from '../../components/flowScope/useFlowScope'
 import { useDispatchRun } from '../../hooks/useDispatchRun'
@@ -111,6 +112,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
   reliability: ChapterInputs['reliability']; headlined?: ChapterId[]
 }) {
   const project = useUIStore(s => s.currentProject)
+  const qc = useQueryClient()
   const setStep = useHubDesignStore(s => s.setStep)
   const { tiles, processView, icReport } = useChapterTiles(reliability)
   // Before the study has results the Investment tile is not headlined: it runs
@@ -164,6 +166,13 @@ export function ChaptersSection({ reliability, headlined = [] }: {
               gridInScope
                 ? <RunGridChecks project={project} again={t.state !== 'not_run'} disabled={t.state === 'running'} />
                 : <AddToScope card="grid" option="grid_code" testId="hub-run-grid-checks-out-of-scope" />
+            )}
+            {t.id === 'grid_plan' && project && gridInScope && ['not_run', 'stale', 'unavailable', 'ready'].includes(t.state) && (
+              <details data-testid="hub-switchgear-bays">
+                <summary className="text-[11.5px] text-link cursor-pointer">Switchgear bays</summary>
+                <CampusBayRatings name={project}
+                  onChanged={() => qc.invalidateQueries({ queryKey: ['campusElectrical'] })} />
+              </details>
             )}
             {t.id === 'grid_plan' && ['ready', 'stale'].includes(t.state) && (
               <OpenScorecardLink testId="hub-chapter-grid_plan-scorecard" className="self-start text-[11.5px]" />

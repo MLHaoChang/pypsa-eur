@@ -785,6 +785,19 @@ export const isActiveRun = (j: CampusRunJob | null | undefined): boolean =>
 /** The asset library: the project's copy, else the shipped default. */
 export interface AssetLibrary { yaml: string; is_default: boolean }
 
+/** A switchgear bay of the library at one voltage level (`services/campus_bay_ratings.py`). */
+export interface BayLevel {
+  vn_kv: number
+  /** Null: not set, or not the same in every entry of this voltage (`differs`). */
+  i_rated_a: number | null
+  source: string | null
+  differs: boolean
+  price_eur_per_bay: [number, number]
+  /** The rated current is not the shipped one and the prices still are. */
+  price_unchanged: boolean
+}
+export interface SwitchgearBays { levels: BayLevel[]; not_priced_kv: number[] }
+
 // ── the project's own grid codes (plan C10) ─────────────────────────────────
 // `/api/campus-electrical/{name}/grid-codes/*`, wrapping
 // `services/campus_grid_code_service.py`. A document is uploaded and kept in
@@ -1858,6 +1871,14 @@ export const campusApi = {
   /** Delete the project's copy; the shipped default is used again. */
   resetLibrary: (project: string) =>
     client.post<AssetLibrary>(`${base(project)}/library/reset`, undefined, quiet).then(r => r.data),
+
+  /** The rated current and price of a switchgear bay per voltage level. */
+  switchgearBays: (project: string) =>
+    client.get<SwitchgearBays>(`${base(project)}/switchgear-bays`, quiet).then(r => r.data),
+
+  /** Keep the user's rated current per bay (A) in the project's library. 422 says which value is wrong. */
+  saveSwitchgearBays: (project: string, levels: { vn_kv: number; i_rated_a: number | null }[]) =>
+    client.put<SwitchgearBays>(`${base(project)}/switchgear-bays`, { levels }, quiet).then(r => r.data),
 
   /** The stored measurement of the background harmonics at the PCC. */
   backgroundHarmonics: (project: string) =>

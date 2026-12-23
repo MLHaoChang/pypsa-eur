@@ -91,6 +91,8 @@ OPTIONAL = {"transformers": ("vector_group", "tap"), "cables": ("r_basis",), "sw
 _MAY_BE_ZERO = frozenset({"pfe_kw", "i0_percent", "c_nf_per_km", "opex_frac"})
 _TOP = frozenset({"discount_rate", "currency", "price_year", *KINDS})
 _TAG_KEYS = frozenset({"value", "source", "note"})
+#: The ratings a user states as the project's own choice (owner decision BAY-RATING-1), tagged ``declared``.
+_DECLARABLE = frozenset({"i_rated_ka"})
 #: The fields that may be tagged ``literature``: every cost, and the library's discount rate.
 _COST_FIELDS = frozenset({"capex_eur_per_km", *_COST, "discount_rate"})
 
@@ -110,6 +112,8 @@ def _tagged(where, field, spec):
     if unknown:
         raise ContractError(f"{where}.{field}: unknown key(s) {unknown}; allowed {sorted(_TAG_KEYS)}")
     allowed = COST_SOURCES if field in _COST_FIELDS else RATING_SOURCES
+    if field in _DECLARABLE:
+        allowed = allowed | {"declared"}
     if t["source"] not in allowed:
         if t["source"] in COST_SOURCES:
             raise ContractError(

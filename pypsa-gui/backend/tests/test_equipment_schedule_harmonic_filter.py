@@ -18,6 +18,7 @@ import pytest
 
 from gridspine.static import harmonic_filter as hf
 from services import campus_electrical_service as ce
+from gridspine.templates.campus_assets import load_asset_library
 from services import equipment_schedule as es
 from services.library.defaults_pack.loader import load_defaults_pack
 from tests.test_equipment_schedule import _run
@@ -218,7 +219,9 @@ def test_each_filter_branch_has_a_bay_at_its_bus(tmp_path):
     """E6-10: the run's own MV1 board has four feeders; two filter branches make six, at the price of a bay."""
 
     def board(filters):
-        rows = es._switchgear(run, {"buses": {}, "pcc": {}}, filters)
+        rows = es._switchgear(
+            run, {"buses": {}, "pcc": {}}, load_asset_library(), filters
+        )
         return next(r for r in rows if r["asset"] == "MV1 switchgear")
 
     run = _run(tmp_path)

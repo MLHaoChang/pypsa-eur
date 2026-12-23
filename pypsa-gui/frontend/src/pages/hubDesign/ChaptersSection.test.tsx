@@ -22,7 +22,8 @@ vi.mock('../../api/flow', async (importOriginal) => ({
 }))
 vi.mock('../../api/campusElectrical', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/campusElectrical')>()
-  return { ...actual, campusApi: { ...actual.campusApi, state: vi.fn(), gfmSettings: vi.fn(), gridReadiness: vi.fn() } }
+  return { ...actual, campusApi: { ...actual.campusApi, state: vi.fn(), gfmSettings: vi.fn(), gridReadiness: vi.fn(),
+    switchgearBays: vi.fn() } }
 })
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -94,6 +95,24 @@ describe('ChaptersSection', () => {
     expect(line.textContent).toMatch(/Re-solve the hub: these settings change its island rows/)
     await user.click(screen.getByTestId('hub-chapter-operation-solve'))
     expect(requestRunSolve).toHaveBeenCalled()
+  })
+
+  it('the rated current per switchgear bay can be changed under the grid checks (BAY-RATING-1)', async () => {
+    vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
+    vi.mocked(campusApi.gfmSettings).mockResolvedValue({ state: 'not_run', reason: 'x', recommendation: null } as never)
+    vi.mocked(campusApi.switchgearBays).mockResolvedValue({ not_priced_kv: [], levels: [{ vn_kv: 11, i_rated_a: 1250,
+      source: 'assumed', differs: false, price_eur_per_bay: [40300, 40300], price_unchanged: false }] })
+    const user = mount()
+    const fold = await screen.findByTestId('hub-switchgear-bays')
+    await user.click(screen.getByText('Switchgear bays'))
+    expect((await screen.findByLabelText('Rated current per switchgear bay at 11 kV (A)') as HTMLInputElement).value).toBe('1250')
+    expect(fold.textContent).toContain('assumed')
+  })
+
+  it('no bay settings for a project without a hub', async () => {
+    mount()
+    await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('not_applicable'))
+    expect(screen.queryByTestId('hub-switchgear-bays')).toBeNull()
   })
 
   it('no grid-forming line when Control is out of scope (control-strategy 06)', async () => {

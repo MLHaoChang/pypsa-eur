@@ -316,7 +316,9 @@ TOOLS = [
         "reference value from a cited publication, not a quote), is_default}. is_default is true "
         "until the user saves a copy for the project. The shipped library's costs "
         "are reference values, not quotes: literature (a cited public source, "
-        "2025 EUR) or assumed where none was found. 409 for a project of another kind. "
+        "2025 EUR) or assumed where none was found. A switchgear entry's i_rated_ka is "
+        "the rated current of one bay in kA (the user's field is in A): a feeder above it "
+        "gets more bays. 409 for a project of another kind. "
         "Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],
@@ -332,7 +334,10 @@ TOOLS = [
         "asked, and keep every value's source tag honest: a price from a quote "
         "is datasheet or measured, a cost read from a cited publication is "
         "literature (only a cost may be; say the reference in its note), a "
-        "guess stays assumed. You must ask before replacing "
+        "guess stays assumed. To set the rated current per switchgear bay, change "
+        "i_rated_ka in every switchgear entry of that voltage (100 to 10000 A, written in kA) "
+        "with the source declared; the price per bay does not follow it, so say so. "
+        "You must ask before replacing "
         "a library the user already edited (is_default false), because that "
         "discards their copy. Results of an earlier run turn stale. "
         "Safety: write.",

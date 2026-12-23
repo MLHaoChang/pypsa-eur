@@ -1,0 +1,159 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+The rated current of a switchgear bay as a project input (owner decision BAY-RATING-1).
+
+The value lives in the project's asset library (``i_rated_ka`` of its switchgear, one per voltage level), which the
+study buys from and prices with. So a change is in the bay counts, the schedule and the investment of the next run,
+and a run made before it reads out of date, both by the library's own rules. Saving here makes the project's copy of
+the library when there is none, and changes nothing else in its text.
+"""
+
+from __future__ import annotations
+
+import math
+
+import yaml
+from fastapi import HTTPException
+
+from services import campus_electrical_service as ce
+
+#: A bay is rated in amperes. The limits catch a value typed in kA; standard ratings go from 400 to 6300 A.
+MIN_A, MAX_A = 100, 10_000
+#: The source tag of a value the user typed.
+DECLARED = "declared"
+FIELD = "i_rated_ka"
+
+
+def _by_level(library: dict) -> dict[float, list]:
+    out: dict[float, list] = {}
+    for e in library["switchgear"]:
+        out.setdefault(float(e["vn_kv"]["value"]), []).append(e)
+    return out
+
+
+def _campus_levels(d) -> set[float] | None:
+    """The voltages of the campus file's buses; None without a readable file."""
+    try:
+        c = yaml.safe_load((d / ce.CAMPUS_FILE).read_text())["campus"]
+        return {
+            float(c["pcc"]["vn_kv"]),
+            *(float(b["vn_kv"]) for b in c["buses"].values()),
+        }
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def _level(kv: float, entries: list, shipped: list) -> dict:
+    rated = [e.get(FIELD) for e in entries]
+    amps = {None if r is None else round(r["value"] * 1e3, 6) for r in rated}
+    default = {round(e[FIELD]["value"] * 1e3, 6) for e in shipped if FIELD in e}
+    prices = [e["capex_eur"]["value"] for e in entries]
+    one = amps.pop() if len(amps) == 1 else None
+    return {
+        "vn_kv": kv,
+        # None: no rated current, or not the same one in every entry of this voltage
+        "i_rated_a": one,
+        "source": rated[0]["source"] if one is not None else None,
+        "differs": bool(amps) and one is None,
+        "price_eur_per_bay": [min(prices), max(prices)],
+        # the rating is not the shipped one and the prices still are
+        "price_unchanged": one is not None
+        and default != {one}
+        and {e["id"]: e["capex_eur"]["value"] for e in shipped}
+        == {e["id"]: e["capex_eur"]["value"] for e in entries},
+    }
+
+
+def get_bay_ratings(project) -> dict:
+    """``{levels, not_priced_kv}``: the rated current and price of a bay per voltage of the campus (of the library
+    when there is no campus file), and the campus voltages the library has no switchgear for."""
+    ce.require_capacity_expansion(project)
+    d = ce.campus_dir(project)
+    library = _by_level(ce.cs.load_asset_library(ce.effective_library(d)))
+    shipped = _by_level(ce.cs.load_asset_library(ce.cs.ASSET_LIBRARY_PATH))
+    campus = _campus_levels(d)
+    return {
+        "levels": [
+            _level(kv, entries, shipped.get(kv, []))
+            for kv, entries in sorted(library.items(), reverse=True)
+            if campus is None or kv in campus
+        ],
+        "not_priced_kv": sorted((campus or set()) - set(library), reverse=True),
+    }
+
+
+def _refuse(message: str):
+    raise HTTPException(status_code=422, detail=message)
+
+
+def _checked(kv: float, amps) -> float:
+    if isinstance(amps, bool) or not isinstance(amps, (int, float)):
+        _refuse(f"Give the rated current per switchgear bay at {kv:g} kV in amperes.")
+    if not math.isfinite(amps) or not MIN_A <= amps <= MAX_A:
+        _refuse(
+            f"The rated current per switchgear bay at {kv:g} kV must be between {MIN_A} and {MAX_A} A, "
+            f"got {amps:g} A."
+        )
+    return float(amps)
+
+
+def _keys(node: yaml.MappingNode) -> dict:
+    return {k.value: (k, v) for k, v in node.value}
+
+
+def _with_ratings(text: str, amps: dict[float, float]) -> str:
+    """The library ``text`` with these ratings, everything else as the user wrote it: YAML's own positions say where."""
+    root = _keys(yaml.compose(text, Loader=yaml.SafeLoader))
+    edits = []  # (start, end, new text)
+    for node in root["switchgear"][1].value:
+        entry = _keys(node)
+        kv = float(_keys(entry["vn_kv"][1])["value"][1].value)
+        if kv not in amps:
+            continue
+        new = f"{amps[kv] / 1e3:.10g}"
+        if FIELD in entry:
+            tag = _keys(entry[FIELD][1])
+            words = {"value": new, "source": DECLARED, "note": '"typed by the user"'}
+            edits += [
+                (v.start_mark.index, v.end_mark.index, words[k])
+                for k, (_, v) in tag.items()
+            ]
+        else:  # before the entry's first field
+            at = node.value[0][0].start_mark
+            gap = ", " if node.flow_style else "\n" + " " * at.column
+            field = f"{FIELD}: {{value: {new}, source: {DECLARED}}}{gap}"
+            edits.append((at.index, at.index, field))
+    for start, end, new in sorted(edits, reverse=True):
+        text = text[:start] + new + text[end:]
+    return text
+
+
+def save_bay_ratings(project, amps: dict[float, float]) -> dict:
+    """Keep the user's rated current per bay, ``{kV: A}``, in the project's asset library."""
+    ce.require_capacity_expansion(project)
+    text = ce.get_library(project)["yaml"]
+    levels = _by_level(yaml.safe_load(text))
+    if not amps:
+        _refuse("Give a rated current per switchgear bay for at least one voltage.")
+    checked = {}
+    for kv, a in amps.items():
+        if float(kv) not in levels:
+            _refuse(f"The asset library has no switchgear at {kv:g} kV.")
+        checked[float(kv)] = _checked(kv, a)
+    new = _with_ratings(text, checked)
+    want = yaml.safe_load(text)
+    for e in want["switchgear"]:
+        kv = float(e["vn_kv"]["value"])
+        if kv in checked:
+            had_note = "note" in e.get(FIELD, {})
+            e[FIELD] = {"value": float(f"{checked[kv] / 1e3:.10g}"), "source": DECLARED}
+            if had_note:
+                e[FIELD]["note"] = "typed by the user"
+    if yaml.safe_load(new) != want:  # an anchor or alias in the user's text
+        _refuse(
+            "The rated current could not be written into this library's text. Change it in the equipment library."
+        )
+    ce.save_library(project, new)
+    return get_bay_ratings(project)
