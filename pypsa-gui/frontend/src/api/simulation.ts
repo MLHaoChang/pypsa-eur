@@ -303,6 +303,8 @@ export interface McGoalVerdict {
 export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' }
 
 export interface McResult {
+  /** The saved maintenance windows and how the run took them; absent without windows. */
+  maintenance?: { summary: string }
   engine: string
   fidelity: string
   metrics: McMetrics
@@ -947,9 +949,8 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
-  /** A repair longer than the hours modelled at a time is cut off; `repair_low` when the shortfall can come out too low. */
+  /** A repair longer than the hours modelled at a time is cut off. */
   repair_note?: string
-  repair_low?: boolean
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */
@@ -2411,4 +2412,8 @@ export interface MaintenancePayload {
   horizon_h: number
   hours_of: string
   saved: boolean
+  /** What the reliability simulation does with the windows, where it cannot simply place them on dates (E4-10). */
+  simulation_note?: string
+  /** Set when the simulation cannot run with these windows; the note says why. */
+  simulation_refused?: boolean
 }

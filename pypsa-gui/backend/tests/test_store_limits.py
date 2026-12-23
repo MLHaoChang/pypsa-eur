@@ -244,6 +244,45 @@ def test_a_store_that_is_too_large_for_its_loads_marks_older_studies_and_keys():
     assert not reach_matters(n)
 
 
+def test_the_hours_before_a_week_that_stands_for_the_year_keep_every_series():
+    """E4-35 repeats the week before it counts it: what a store may give, and what may be hidden, repeats with it."""
+    from services.adequacy.run_up import extend
+
+    n = _site({"main": 5.0, "hall": 1.0}, hall=(20.0, 0.0))
+    n.snapshot_weightings.loc[:] = 8760.0 / H
+    n.loads_t.p_set["load hall"] = 1.0 + np.arange(H) / H
+    _unit(n, "unit", "hall", 4.0)
+    _unit(n, "more", "main", 3.0)
+    _store(n, "ups", "hall", 3.3, hours=2.0)
+    fleet = sampled_fleet(n)
+    long = extend(fleet, 2)
+    (now,), (was,) = long.storage, fleet.storage
+    assert len(now.limits) == len(was.limits) == 2
+    for (group, most), (same, week) in zip(now.limits, was.limits):
+        assert group == same and np.array_equal(most, np.tile(week, 3))
+    assert np.array_equal(long.hidden.hours, np.tile(fleet.hidden.hours, 3))
+    assert np.array_equal(long.hidden.mw, np.tile(fleet.hidden.mw, 3))
+    assert np.array_equal(long.demand, np.tile(fleet.demand, 3))
+
+
+def test_what_is_lost_on_the_way_back_counts_where_the_run_counts_it():
+    """The hub needs 5 MW and 80 % arrive: the store gives 1 MW at home and 6.25 MW for the hub."""
+    n = _site({"main": 5.0, "hall": 1.0}, hall=(20.0, 20.0))
+    n.links["efficiency"] = 0.8
+    _store(n, "ups", "hall", 9.0)
+    fleet = sampled_fleet(n)
+    hall = dict(load=np.full(H, 1.0), feeder_mw=(np.full(H, 20.0),), back_mw=(np.full(H, 20.0),),
+                back_eff=(np.full(H, 0.8),))  # fmt: skip
+    pocket = PocketSpec("hall", (("to hall", 0.0, 8.0),), stores=("ups",), **hall)
+    assert _eue(with_pockets(fleet, (pocket,))) == pytest.approx(0.0, abs=1e-6)
+    # A store elsewhere with the same limit keeps it as it is.
+    other = PocketSpec("hall", (("to hall", 0.0, 8.0),), **hall)
+    (kept,) = with_pockets(fleet, (other,)).storage
+    assert [most.max() for group, most in kept.limits if group.startswith("reach")] == [
+        6.0
+    ]
+
+
 # ── random small sites against a linear program ───────────────────────────
 
 

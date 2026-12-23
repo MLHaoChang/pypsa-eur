@@ -177,8 +177,8 @@ def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
     n.links.at["yard_link", "p_min_pu"] = back
     _, payload, note = _held(n)
     assert payload["verdict"] == verdict
-    # E4-38: its 20 MWh cover 10 of the 84 h that lack 2 MW, and nothing fills it again.
-    short = 74 if back == 0.0 else 0
+    # E4-38: nothing fills it again, so in a week that stands for the year (E4-35) all 84 h lack 2 MW.
+    short = 84 if back == 0.0 else 0
     assert payload["lole_h_per_year"] == pytest.approx(short * 8760 / 168, abs=0.1), (
         note
     )

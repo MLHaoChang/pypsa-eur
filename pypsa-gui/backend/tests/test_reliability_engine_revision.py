@@ -418,3 +418,39 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert front._mc_record({**res, "clock": CLOCK}, 0.1)["clock"] == CLOCK
     assert "Steps of 3 h." not in str(evidence._t_certification({}))
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (7, True), (8, False)])
+def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, old):
+    # Revision 8 (E4-35): storage no longer starts such a week full.
+    def net(weight, store=True):
+        n = _net()
+        n.snapshot_weightings.loc[:] = weight
+        if store:
+            n.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0)
+        return n
+
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, net(1095.0)) is old
+    assert R.outdated(rec, net(1095.0, store=False)) is False
+    assert R.outdated(rec, net(1.0)) is False
+    assert R.outdated(rec, None)  # revision 11 wants to see the network too
+
+
+def test_a_store_alone_is_storage_too():
+    n = _net()
+    n.snapshot_weightings.loc[:] = 4.0
+    n.add("Store", "tank", bus="b", e_nom=20.0)
+    assert R.outdated(_record(**{R.ENGINE_KEY: 5}), n)
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (11, False)])
+def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
+    # Revision 11 (E4-38): the network behind a shut Link no longer feeds the load.
+    n = _net()
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert made_with is None or R.outdated(rec, n) is False
+    n.add("Bus", "far", carrier="AC")
+    n.add("Link", "shut", bus0="far", bus1="b", p_nom=20.0, p_max_pu=0.0, carrier="AC")
+    n.generators.loc[n.generators.index[0], "bus"] = "far"
+    assert R.outdated(rec, n) is old

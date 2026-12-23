@@ -67,10 +67,17 @@ def test_the_chance_follows_steps_of_different_length():
 
 def test_the_grid_connection_is_drawn_in_six_of_two_thousand_weeks():
     [line] = R.rare_outages(_inputs([_unit()], storage=(_store(),)), 2000)
-    assert line.chance[0] == pytest.approx(0.0027898, abs=1e-7)
+    assert line.counted[0] == pytest.approx(0.0027898, abs=1e-7)
     assert line.draws_needed == 3585
-    # With a store: the chance x all hours, and x the load of the period.
-    assert line.hours[0] == pytest.approx(24.4385, abs=1e-4)
+    # E4-35: with a store an outage in the weeks before counts too: 16 of them
+    # for 5 x 509.2 h of repair and one to refill. Up in the first of 18 x 168
+    # hours and through the other 3,023, 1 - (1 - q) (1 - q / (1 - q) / 509.2)^3023.
+    assert line.chance[0] == pytest.approx(
+        1 - (1 - Q) * (1 - Q / (1 - Q) / REPAIR) ** 3023, abs=1e-9
+    )
+    assert line.chance[0] == pytest.approx(0.0144964, abs=1e-7)
+    # That chance x all hours, and x the load of the period.
+    assert line.hours[0] == pytest.approx(126.988, abs=1e-3)
     assert line.mwh[0] == pytest.approx(4.0 * line.hours[0])
     inputs = _inputs([_unit()], storage=(_store(),))
     assert R.rare_outages(inputs, 3585) == [] != R.rare_outages(inputs, 3584)
@@ -169,11 +176,11 @@ def test_common_events_and_the_grid_side_are_read_too():
 def test_a_battery_on_the_grid_side_counts_as_a_store():
     # With a store anywhere, the line is the chance x all hours, not the hours out.
     hub = _inputs([_unit()])
-    area = SimpleNamespace(
+    area = Z.GridArea(
         grid=_inputs([], storage=(_store(),)),
         import_idx=(),
         firm_import_mw=np.zeros(168),
-        common_mode=(),
+        delivery_ratio=np.zeros(168),
     )
     [alone] = R.rare_outages(hub, 500)
     [line] = R.rare_outages(hub, 500, areas=(area,))
@@ -290,7 +297,7 @@ def test_a_rare_unit_that_cannot_matter_does_not_take_the_pass_away():
     inputs = _inputs(units, storage=(_store(), _store("other", e=9.0)))
     res = _simulate(inputs, 500)
     passes = lambda r: r["lole_ci"][1] <= 3.0  # noqa: E731
-    assert _raw(res, inputs)["lole_ci"][1] == pytest.approx(24.4385, abs=1e-3)
+    assert _raw(res, inputs)["lole_ci"][1] == pytest.approx(126.988, abs=1e-3)
     out = R.with_rare_outages(res, inputs, _run, passes=passes)
     assert out["lole_ci"] == pytest.approx([0.0, 0.0])
     assert out["rare_outages"][0]["upper_h_per_year"] == 0.0
@@ -302,8 +309,10 @@ def test_a_rare_unit_that_matters_takes_it_away_at_its_own_hours():
     assert res["lole_hours"] == 0.0
     passes = lambda r: r["lole_ci"][1] <= 3.0  # noqa: E731
     out = R.with_rare_outages(res, inputs, _run, passes=passes)
-    # 18.40 h/yr out, less at most two hours of battery per outage.
-    assert 17.5 < out["lole_ci"][1] < 20.0
+    # 18.40 h/yr out, less at most two hours of battery per outage. The upper
+    # end of 580 draws, of which one in 5.2 is out in the counted week and not
+    # only before it: 1.96 / sqrt(111) of their spread, about 3 h.
+    assert 17.5 < out["lole_ci"][1] < 22.0
 
 
 def _goal(hours):
@@ -709,12 +718,12 @@ def test_the_second_of_two_areas_is_the_one_forced():
 
 
 def test_a_loop_stops_simulating_once_the_goal_holds(monkeypatch):
-    # The connection's plain line, 24.4 h, is within a goal of 30 h.
+    # The connection's plain line, 127.0 h, is within a goal of 130 h.
     inputs = _inputs([_unit()], storage=(_store(),))
     res = _simulate(inputs, 500, seed=22)
     monkeypatch.setattr(mc, "mc_adequacy", None)
-    out = R.against_goal(res, inputs, 30.0, seed=22)
-    assert out["lole_ci"][1] == pytest.approx(24.4385, abs=1e-3)
+    out = R.against_goal(res, inputs, 130.0, seed=22)
+    assert out["lole_ci"][1] == pytest.approx(126.988, abs=1e-3)
 
 
 @pytest.mark.parametrize(

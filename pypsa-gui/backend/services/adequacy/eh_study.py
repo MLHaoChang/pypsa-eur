@@ -417,16 +417,10 @@ def _max_mttr(frozen) -> float:
     return max(mttrs) if mttrs else 0.0
 
 
-def _holds_stores(inputs, zonal) -> bool:
-    """Whether the draws hold a battery or a tank, in the hub or in a grid area."""
-    grids = [area.grid for area in (getattr(zonal, "areas", None) or ())]
-    return bool(inputs.storage) or any(g is not None and g.storage for g in grids)
-
-
-def repair_note(inputs, max_mttr: float, stores: bool) -> str | None:
+def repair_note(inputs, max_mttr: float) -> str | None:
     """What a repair longer than the hours one period models does to the figures, or None. The refusal above it compares
     with the weighted horizon, so a week that stands for a year passes it (issue 32: a note, not a refusal).
-    ``stores``: ``_holds_stores``."""
+    Batteries and tanks carry on from repeat to repeat (E4-35); where a year or more is modelled they start full."""
     n = np.asarray(inputs.residual).size
     step = np.ones(n) if inputs.step_h is None else np.asarray(inputs.step_h, dtype=float)
     blocks = inputs.periods or (("ALL", 0, n),)
@@ -435,10 +429,7 @@ def repair_note(inputs, max_mttr: float, stores: bool) -> str | None:
         return None
     note = (f"The longest repair ({max_mttr:,.0f} h) is longer than the {modelled:,.0f} h modelled at a time. "
             "It is cut off at the end")
-    if stores:
-        return (note + ", and batteries and tanks start full again. The hours without supply can come out too low"
-                + ("; a full year avoids this." if max_mttr <= 8760 else "."))
-    return note + ". The yearly hours stay right on average."
+    return note + (". The yearly hours stay right on average." if modelled < 8760 else ".")
 
 
 def min_draws_to_resolve(resolution_floor_h, n_samples,
@@ -654,7 +645,6 @@ def _stage_mc_certify(st: _Study) -> None:
             mc_mod.transition_probs(q, mttr, name=name)
         except ValueError as exc:
             return _not_established(str(exc), dict(disclosure))
-    stores = _holds_stores(inputs, zonal)
     horizon_years = float(inputs.nyears)
     if not horizon_years > 0:
         return _not_established(
@@ -840,14 +830,13 @@ def _stage_mc_certify(st: _Study) -> None:
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
+        **({"run_up": res["run_up"]} if "run_up" in res else {}),  # E4-35
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),
         **disclosure,
         # Only when there is one: a study without it keeps the keys it had.
-        # ``repair_low``: the figure can come out too low, so the note is a warning.
-        **({"repair_note": repairs, **({"repair_low": True} if stores else {})}
-           if (repairs := repair_note(inputs, max_mttr, stores)) else {}),
+        **({"repair_note": repairs} if (repairs := repair_note(inputs, max_mttr)) else {}),
         "verdict": verdict,
         "met_on_mean": met,
         "confident": confident,

@@ -320,6 +320,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())
     h.update(np.ascontiguousarray(inputs.weights, dtype=np.float64).tobytes())
     h.update(repr(tuple(inputs.periods)).encode())
+    if starts := getattr(inputs, "stretches", ()):  # E4-35, only when there are any
+        h.update(f"\x17{tuple(int(x) for x in starts)}".encode())
     # DC chain 72: the common-cause events, only when there are any, so a key
     # without groups is the key it always was; two groupings with the same β
     # differ by their members, rates and repair times.
@@ -350,6 +352,12 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     if step_h is not None:
         h.update(b"\x19")
         h.update(np.ascontiguousarray(step_h, dtype=np.float64).tobytes())
+    # E4-10: and where the hours stand for the year, each set of units out.
+    for share, out in getattr(inputs, "planned_states", ()) or ():
+        h.update(f"\x18{float(share)!r}".encode())  # repr-ok: hash key material
+        for i, m in out:
+            h.update(f"\x1a{int(i)}\x1f{len(m)}\x1f".encode())
+            h.update(np.packbits(np.asarray(m, dtype=bool)).tobytes())
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):
