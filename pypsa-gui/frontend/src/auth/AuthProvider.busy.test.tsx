@@ -10,9 +10,10 @@ import RequireAuth from './RequireAuth'
 import { shouldRearmAuth } from './localMode'
 
 const me = vi.hoisted(() => vi.fn())
+const signOut = vi.hoisted(() => vi.fn(async () => ({ ok: true })))
 const mode = vi.hoisted(() => ({ authEnabled: true, ready: true }))
 vi.mock('./AuthModeProvider', () => ({ useAuthMode: () => mode }))
-vi.mock('../api/auth', () => ({ authApi: { me, logout: vi.fn(async () => ({ ok: true })) } }))
+vi.mock('../api/auth', () => ({ authApi: { me, logout: signOut } }))
 vi.mock('./requests', () => ({
   loginWithPassword: vi.fn(async () => ({ user: { id: 'u-b', email: 'b@example.com' } })),
 }))
@@ -76,6 +77,17 @@ describe('while the server cannot answer', () => {
     await act(async () => { await auth.logout() })
     await pass(120_000)
     expect(me).toHaveBeenCalledTimes(1)
+    expect(auth.status).toBe('unauthenticated')
+  })
+
+  it('signing out clears the user even when its request fails', async () => {
+    me.mockResolvedValue({ id: 'u-a', email: 'a@example.com' })
+    setup()
+    await pass(0)
+    expect(auth.user?.id).toBe('u-a')
+    signOut.mockRejectedValueOnce(failure(503, NEW_BODY))
+    await act(async () => { await auth.logout().catch(() => {}) })
+    expect(auth.user).toBeNull()
     expect(auth.status).toBe('unauthenticated')
   })
 
