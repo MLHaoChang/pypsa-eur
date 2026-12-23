@@ -1,10 +1,12 @@
-"""The drafted DEGOV1 on its genset, alone on an island (engine check E3-05).
+"""
+The drafted DEGOV1 on its genset, alone on an island (engine check E3-05).
 
 Oracles: the published values, typed here from Table I (page 7) of arXiv
 2204.13894; the characteristic polynomial written out by hand for a loop
 without the delay; the time simulation, which must agree with the eigenvalues
 on which governors are stable and settle where the droop says.
 """
+
 import json
 import math
 
@@ -19,8 +21,21 @@ from tests.gridspine.test_island_flow import rows, spec
 from tests.gridspine.test_island_schema import genset
 
 #: The values this tool drafted before E3-05, K = 1 / 4 % on 12.5 MVA.
-BEFORE = {"m": 1, "t1": 0.2, "t2": 0.1, "t3": 0.5, "t4": 1.0, "t5": 0.1, "t6": 0.2, "k": 20.0, "td": 0.024,
-          "te": 0.1, "tmin": 0.0, "tmax": 0.8, "droop": 0.05}
+BEFORE = {
+    "m": 1,
+    "t1": 0.2,
+    "t2": 0.1,
+    "t3": 0.5,
+    "t4": 1.0,
+    "t5": 0.1,
+    "t6": 0.2,
+    "k": 20.0,
+    "td": 0.024,
+    "te": 0.1,
+    "tmin": 0.0,
+    "tmax": 0.8,
+    "droop": 0.05,
+}
 
 
 def drafted(droop=0.04):
@@ -39,17 +54,36 @@ def bundle(tmp_path, s):
 
 
 def test_the_values_are_the_published_ones():
-    assert G.MEASURED == {"t1": 0.058, "t2": 0.021, "t3": 0.49, "t4": 0.056, "t5": 0.0058, "t6": 0.017, "k": 27.2}
-    assert drafted() == {**G.MEASURED, "m": 1, "td": 0.024, "te": 0.1, "tmin": 0.0, "tmax": 0.8, "droop": 0.05}
+    assert G.MEASURED == {
+        "t1": 0.058,
+        "t2": 0.021,
+        "t3": 0.49,
+        "t4": 0.056,
+        "t5": 0.0058,
+        "t6": 0.017,
+        "k": 27.2,
+    }
+    assert drafted() == {
+        **G.MEASURED,
+        "m": 1,
+        "td": 0.024,
+        "te": 0.1,
+        "tmin": 0.0,
+        "tmax": 0.8,
+        "droop": 0.05,
+    }
     assert drafted(0.0)["droop"] == 0.0
 
 
 def test_the_eigenvalues_are_those_of_the_loop_written_out_by_hand():
     gov, h, p0 = {**drafted(), "td": 0.0}, 1.5, 0.8
     s = np.polynomial.Polynomial([0.0, 1.0])
-    closed = ((1 + 0.058 * s + 0.058 * 0.021 * s**2) * (1 + 0.0058 * s) * (1 + 0.017 * s) * s * (3.0 * s - p0)
-              + 27.2 * (1 + 0.49 * s) * (1 + 0.056 * s))
-    assert G.check(gov, h, p0).growth == pytest.approx(closed.roots().real.max(), rel=1e-6)
+    closed = (1 + 0.058 * s + 0.058 * 0.021 * s**2) * (1 + 0.0058 * s) * (
+        1 + 0.017 * s
+    ) * s * (3.0 * s - p0) + 27.2 * (1 + 0.49 * s) * (1 + 0.056 * s)
+    assert G.check(gov, h, p0).growth == pytest.approx(
+        closed.roots().real.max(), rel=1e-6
+    )
 
 
 def test_what_was_drafted_before_was_unstable_at_the_templates_inertia():
@@ -61,23 +95,39 @@ def test_what_was_drafted_before_was_unstable_at_the_templates_inertia():
 @pytest.mark.parametrize("h", [0.6, 0.7359, 1.0, 1.5, 3.0, 5.0])
 def test_the_drafted_governor_holds_a_genset_alone(h):
     ok, worst = G.fits(drafted(), h)
-    assert ok and worst.growth < 0.0 and worst.growth_slow < 0.0 and worst.margin_deg >= G.MIN_MARGIN_DEG == 30.0
+    assert (
+        ok
+        and worst.growth < 0.0
+        and worst.growth_slow < 0.0
+        and worst.margin_deg >= G.MIN_MARGIN_DEG == 30.0
+    )
     lowest, final = G.load_step(drafted(), h, 0.0, 0.4, 50.0, t_end=40.0)
-    assert final == pytest.approx(-1.0, abs=0.02) and -3.0 < lowest < final   # half load on a 4 % droop
+    assert (
+        final == pytest.approx(-1.0, abs=0.02) and -3.0 < lowest < final
+    )  # half load on a 4 % droop
 
 
-@pytest.mark.parametrize("h, why", [(0.3, "unstable"), (0.4, "delay"), (0.5, "margin"), (12.0, "margin")])
+@pytest.mark.parametrize(
+    "h, why", [(0.3, "unstable"), (0.4, "delay"), (0.5, "margin"), (12.0, "margin")]
+)
 def test_a_genset_it_does_not_hold_is_refused(h, why):
     ok, worst = G.fits(drafted(), h)
     assert not ok
-    assert {"unstable": worst.growth > 0.0, "delay": worst.growth < 0.0 < worst.growth_slow,
-            "margin": worst.growth_slow < 0.0 and worst.margin_deg < G.MIN_MARGIN_DEG}[why]
+    assert {
+        "unstable": worst.growth > 0.0,
+        "delay": worst.growth < 0.0 < worst.growth_slow,
+        "margin": worst.growth_slow < 0.0 and worst.margin_deg < G.MIN_MARGIN_DEG,
+    }[why]
 
 
 def test_the_step_settles_on_the_droop_and_an_isochronous_one_returns_to_nominal():
     # 5 % of 50 Hz on 12.5 MVA x 0.1 pu of load.
-    assert G.load_step(drafted(), 1.5, 0.0, 0.1, 50.0)[1] == pytest.approx(-0.25, abs=1e-3)
-    assert G.load_step(drafted(0.0), 1.5, 0.0, 0.1, 50.0)[1] == pytest.approx(0.0, abs=1e-3)
+    assert G.load_step(drafted(), 1.5, 0.0, 0.1, 50.0)[1] == pytest.approx(
+        -0.25, abs=1e-3
+    )
+    assert G.load_step(drafted(0.0), 1.5, 0.0, 0.1, 50.0)[1] == pytest.approx(
+        0.0, abs=1e-3
+    )
 
 
 def test_a_step_beyond_the_fuel_limit_does_not_settle():
@@ -86,26 +136,56 @@ def test_a_step_beyond_the_fuel_limit_does_not_settle():
 
 def test_the_record_written_is_the_record_tested_and_names_its_source(tmp_path):
     _, b = bundle(tmp_path, with_inertia(1.5))
-    names = ("m", "t1", "t2", "t3", "k", "t4", "t5", "t6", "td", "tmax", "tmin", "droop", "te")
+    names = (
+        "m",
+        "t1",
+        "t2",
+        "t3",
+        "k",
+        "t4",
+        "t5",
+        "t6",
+        "td",
+        "tmax",
+        "tmin",
+        "droop",
+        "te",
+    )
     assert dict(zip(names, _values(b, "DEGOV1"))) == pytest.approx(drafted())
     text = read(b, "README.md")
-    assert "measured on a 400 kVA set (arXiv 2204.13894, Table I), for this size ask the supplier (assumed)" in text
-    assert "incomplete" not in text and "incomplete" not in json.loads(read(b, "manifest.json"))
+    assert (
+        "measured on a 400 kVA set (arXiv 2204.13894, Table I), for this size ask the supplier (assumed)"
+        in text
+    )
+    assert "incomplete" not in text and "incomplete" not in json.loads(
+        read(b, "manifest.json")
+    )
 
 
 @pytest.mark.parametrize("governor", ["droop", "isochronous"])
-def test_a_genset_the_governor_does_not_hold_gets_none_and_the_pack_says_so(tmp_path, governor):
+def test_a_genset_the_governor_does_not_hold_gets_none_and_the_pack_says_so(
+    tmp_path, governor
+):
     s = with_inertia(0.4, governor=governor)
     if governor == "isochronous":
         del s["campus"]["units"]["GEN1"]["island"]["droop_pct"]
     camp, b = bundle(tmp_path, s)
-    assert "DEGOV1" not in read(b, f"{b.path.name}.dyr") and "GENSAL" in read(b, f"{b.path.name}.dyr")
-    (uid, why), = [o for o in b.omitted if o[0] == "GEN1"]
-    assert "not stable enough at an inertia of 0.4 s" in why and "Ask the supplier" in why
+    assert "DEGOV1" not in read(b, f"{b.path.name}.dyr") and "GENSAL" in read(
+        b, f"{b.path.name}.dyr"
+    )
+    ((uid, why),) = [o for o in b.omitted if o[0] == "GEN1"]
+    assert (
+        "not stable enough at an inertia of 0.4 s" in why and "Ask the supplier" in why
+    )
     row = b.assignment.set_index("unit_id").loc["GEN1"]
     assert row["status"] == "missing" and why in row["note"]
-    man, inner = json.loads(read(b, "manifest.json")), json.loads(read(b, "psse_v35/manifest.json"))
-    assert man["incomplete"] == inner["incomplete"] and man["incomplete"]["no_governor"] == ["GEN1"]
+    man, inner = (
+        json.loads(read(b, "manifest.json")),
+        json.loads(read(b, "psse_v35/manifest.json")),
+    )
+    assert man["incomplete"] == inner["incomplete"] and man["incomplete"][
+        "no_governor"
+    ] == ["GEN1"]
     for f in ("README.md", "psse_v35/README.md"):
         text = read(b, f)
         assert "This pack is incomplete. No governor is written for GEN1" in text
@@ -114,16 +194,23 @@ def test_a_genset_the_governor_does_not_hold_gets_none_and_the_pack_says_so(tmp_
 
 def test_the_frequency_check_says_what_its_one_response_time_hides():
     assert G.frequency_notes(build_campus(with_inertia(1.5)), 47.5) == []
-    note, = G.frequency_notes(build_campus(with_inertia(0.4)), 47.5)
+    (note,) = G.frequency_notes(build_campus(with_inertia(0.4)), 47.5)
     assert note.startswith("GEN1: ") and "ask the supplier" in note
     camp = build_campus(with_inertia(3.0))
-    s, = G.screen(camp)
+    (s,) = G.screen(camp)
     assert s.fits and s.nadir_hz < s.check_nadir_hz < 0.0
     between = 50.0 + (s.nadir_hz + s.check_nadir_hz) / 2
-    note, = G.frequency_notes(camp, between)
-    assert f"{50 + s.nadir_hz:.2f} Hz with the governor model for PSS/E, below the limit" in note
+    (note,) = G.frequency_notes(camp, between)
+    assert (
+        f"{50 + s.nadir_hz:.2f} Hz with the governor model for PSS/E, below the limit"
+        in note
+    )
     # Below both or above both, the check and the model agree: nothing to say.
-    assert G.frequency_notes(camp, 50.0 + s.nadir_hz - 0.01) == [] == G.frequency_notes(camp, 49.99)
+    assert (
+        G.frequency_notes(camp, 50.0 + s.nadir_hz - 0.01)
+        == []
+        == G.frequency_notes(camp, 49.99)
+    )
 
 
 def test_only_an_engine_with_island_data_is_looked_at():
