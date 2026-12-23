@@ -240,8 +240,12 @@ def _study_grid_code(project) -> ViewData | None:
         ac = [r["capacity_mw"] for r in of if _is_number(r.get("capacity_mw"))]
         d.keys.append(Key(f"Lowest DC capacity estimate — {kind}", "MW",
                           {HORIZON: float(min(dc)) if dc else None}))
+        unjudged = any(r.get("binding_kind") == "not_judged" for r in of)
         d.keys.append(Key(f"Lowest AC connection capacity — {kind}", "MW",
-                          {HORIZON: float(min(ac)) if ac else None}))
+                          {HORIZON: float(min(ac)) if ac and not unjudged else None}))
+        if unjudged:
+            d.notes.append(f"No lowest AC connection capacity for {kind}: at least one row is not judged, since an "
+                           "outage has no load flow solution before anything connects.")
     if rows:
         frame = pd.DataFrame(rows)
         wide = frame.pivot_table(index="bus", columns="kind", values="dc_estimate_mw",
@@ -253,7 +257,7 @@ def _study_grid_code(project) -> ViewData | None:
         d.tables.append(_records("Connection capacity", "MW", rows))
     if conn:
         for status in sorted({str(r.get("status")) for r in conn}):
-            d.keys.append(Key(f"Connection checks — {status}", "count",
+            d.keys.append(Key(f"Connection checks — {status.replace('_', ' ')}", "count",
                               {HORIZON: _count(conn, "status", status)}))
         d.tables.append(_records("Connection-point assessments", "", conn))
     return d
@@ -271,7 +275,7 @@ def _grid_code(run, project) -> ViewData | None:
                         "tab reads it (the campus study): a steady-state screen at the selected "
                         "hours, not a compliance certificate.", NO_PERIODS])
     if state.get("stale"):
-        d.notes.append(f"{run.name}: the campus changed since this study ran.")
+        d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
     if res.get("investment_out_of_date"):
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     comp = res.get("compliance") or []
@@ -319,7 +323,7 @@ def _electrical_design(run, project) -> ViewData | None:
                         "the horizon is their sum only when every period's cost is known; the annualised "
                         "cost has no horizon value (EUR/a of different periods do not add)."])
     if state.get("stale"):
-        d.notes.append(f"{run.name}: the campus changed since this study ran.")
+        d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
     if res.get("investment_out_of_date"):
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     cost = res.get("cost") or []

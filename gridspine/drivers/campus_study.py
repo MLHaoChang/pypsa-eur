@@ -191,6 +191,7 @@ from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_
 )
 from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
+from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built, refuse_switches
@@ -2347,7 +2348,8 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     out = {"verdict": verdict, "hours_rule": HOURS_RULE, "cases": cases, "failures": failures, "excluded": excluded,
            "not_converged": not_converged, "unscreened": unscreened, "hours_missing": missing,
            "hours_total": sum(map(len, due.values())), "hours_judged": len(hours), "source": label,
-           "profile": load_grid_code(profile, extra_dirs=profile_dirs).get("name"), "notes": notes}
+           "profile": load_grid_code(profile, extra_dirs=profile_dirs).get("name"), "notes": notes,
+           "rules": JUDGING_RULES}
     if imported:
         out["unmatched"] = unmatched
     return out
