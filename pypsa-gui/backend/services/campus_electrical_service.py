@@ -123,6 +123,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
+    from gridspine.static.every_hour import out_of_date
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -131,7 +132,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = out_of_date = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1426,8 +1427,6 @@ def _grid_code_changed(project, d: Path) -> bool:
 
 def _judged_chosen_hours_only(d: Path) -> bool:
     """The study's run is from before the sizing judged every hour (E9-01)."""
-    from gridspine.static.every_hour import out_of_date
-
     run = d / "run"
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return False
