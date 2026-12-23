@@ -30,8 +30,11 @@ from gridspine.templates.grid_codes import load_grid_code
 from tests.gridspine.test_contingency import ISLANDING
 
 
-def _grid(name, share=1.0):
+def _grid(name, share=1.0, slack_limits=False):
+    """A published grid; its slack without its stated limits unless asked, for the tests on the other machines."""
     net = getattr(pn, name)()
+    if not slack_limits:
+        net.ext_grid[["min_q_mvar", "max_q_mvar"]] = np.nan
     net.trafo["i0_percent"] = (
         0.0  # lightsim2grid does not solve the 118-bus case's negative ones
     )
@@ -48,6 +51,12 @@ def _set(net):
     units["contingency_id"], units["kind"] = list(net.gen["name"]), "unit"
     units["element_ids"] = [[u] for u in net.gen["name"]]
     return pd.concat([lines, units], ignore_index=True)
+
+
+def _unit(net, name):
+    return next(
+        r for r in _set(net).itertuples(index=False) if r.contingency_id == name
+    )
 
 
 def _without(net, row):
@@ -170,6 +179,7 @@ def _night():
     net.gen["in_service"] = net.gen["name"].isin(on)
     net.gen["p_mw"] = net.gen["name"].map(on).fillna(0.0)
     net.sgen["p_mw"] = [449.42 if n.startswith("W_") else 0.0 for n in net.sgen["name"]]
+    net.ext_grid[["min_q_mvar", "max_q_mvar"]] = np.nan
     return net
 
 
@@ -237,7 +247,9 @@ def test_a_machine_that_must_give_too_much_is_named_as_the_likely_cause():
 def _two_bus(**gen):
     net = pp.create_empty_network(sn_mva=100)
     a, b = (pp.create_bus(net, 110, name=n) for n in ("A", "B"))
-    pp.create_ext_grid(net, a, vm_pu=1.0, name="GRID")
+    pp.create_ext_grid(
+        net, a, vm_pu=1.0, name="GRID", min_q_mvar=-500.0, max_q_mvar=500.0
+    )
     pp.create_line_from_parameters(
         net,
         a,
@@ -323,42 +335,140 @@ def test_machines_on_one_bus_share_their_limits():
     assert "for G1, G2, so voltages near them" in QL.limits_note(free)
 
 
-def test_the_slack_is_not_limited_but_named_with_the_machines_on_its_bus():
-    net = _two_bus(max_q_mvar=0.5, min_q_mvar=0.0)
-    net.ext_grid["max_q_mvar"], net.ext_grid["min_q_mvar"] = 5.0, -5.0
+def _slack_gives(net):
+    return float(net.res_ext_grid["q_mvar"].sum())
+
+
+def test_the_slack_stays_within_its_limits_with_the_machines_on_its_bus():
+    net = _two_bus(max_q_mvar=20.0, min_q_mvar=0.0)
+    net.ext_grid["vm_pu"] = 1.04
+    net.ext_grid["max_q_mvar"], net.ext_grid["min_q_mvar"] = 14.0, -5.0
     pp.create_ext_grid(
         net, 0, name="SPARE", in_service=False, max_q_mvar=900.0, min_q_mvar=-900.0
     )
-    pp.create_gen(net, 0, p_mw=5, vm_pu=1.0, name="G2", max_q_mvar=1.0, min_q_mvar=0.0)
+    pp.create_gen(net, 0, p_mw=5, vm_pu=1.04, name="G2", max_q_mvar=1.0, min_q_mvar=0.0)
+    free = copy.deepcopy(net)
+    free.ext_grid["max_q_mvar"] = np.nan
     solved = QL.solve(net)
     assert set(solved.nodes) == {1}
-    note = QL.limits_note(net)
-    assert note.startswith("The slack at A gives") and note.endswith(
-        "more than its limit of 6, so the real voltages can differ. "
-        "Check its limit or the reactive power of the generators near it."
+    given = _slack_gives(net) + float(net.res_gen["q_mvar"].iloc[1])
+    assert given == pytest.approx(15.0, abs=0.011)
+    assert solved.slack_v == pytest.approx(net.res_bus["vm_pu"].iloc[0])
+    assert 1.0 < solved.slack_v < 1.039
+    assert (
+        net.ext_grid["vm_pu"].iloc[0] == 1.04
+    )  # the set voltage of the grid data stays
+    assert QL.solve(free).slack_v is None and free.res_bus["vm_pu"].iloc[0] == 1.04
+    assert QL.limits_note(free) == (
+        "No reactive power limit is stated for the slack at A, so voltages near it may be too good. "
+        "Enter its limits in the grid data."
     )
-    net.ext_grid["max_q_mvar"] = 500.0
-    assert QL.limits_note(net) == ""
 
 
-def test_a_machine_that_is_the_slack_is_not_limited_and_is_named():
-    net = _two_bus(max_q_mvar=5.0, min_q_mvar=0.0)
+def test_a_slack_that_takes_too_much_raises_its_voltage():
+    net = _two_bus(max_q_mvar=60.0, min_q_mvar=-60.0)
+    net.ext_grid["vm_pu"], net.ext_grid["min_q_mvar"] = 0.96, 0.0
+    free = copy.deepcopy(net)
+    free.ext_grid["min_q_mvar"] = np.nan
+    QL.solve(free)
+    assert _slack_gives(free) < -5.0
+    # from 0.96 to 0.965 pu it takes more: the other machine is still at its maximum
+    assert 1.0 < QL.solve(net).slack_v < 1.02
+    assert _slack_gives(net) == pytest.approx(0.0, abs=0.011)
+
+
+def test_a_machine_that_is_the_slack_is_limited_too():
+    net = _two_bus(max_q_mvar=20.0, min_q_mvar=0.0)
     net.ext_grid["in_service"] = False
     pp.create_gen(
         net,
         0,
         p_mw=50,
-        vm_pu=1.0,
+        vm_pu=1.04,
         name="G2",
         slack=True,
-        max_q_mvar=1.0,
+        max_q_mvar=15.0,
         min_q_mvar=0.0,
     )
     solved = QL.solve(net)
-    assert solved.fixed == {1: "max"} and set(solved.nodes) == {1}
-    assert net.res_gen.at[
-        1, "q_mvar"
-    ] > 1.0 and "more than its limit of 1" in QL.limits_note(net)
+    assert set(solved.nodes) == {1} and 1.0 < net.res_bus.at[0, "vm_pu"] < 1.039
+    assert net.res_gen.at[1, "q_mvar"] == pytest.approx(15.0, abs=0.011)
+
+
+def test_a_slack_that_cannot_reach_its_limit_is_no_solution_and_is_named():
+    """Its line feeds a load of constant power: a lower voltage makes it need more, not less."""
+    net = _two_bus(max_q_mvar=0.0, min_q_mvar=0.0)
+    net.ext_grid["vm_pu"], net.ext_grid["max_q_mvar"] = 1.04, 5.0
+    assert QL.solve(net) is None
+    lf = run_lf(net)
+    assert not lf.converged
+    assert "the slack at A (at most 5 Mvar, needed" in lf.reactive_note
+
+
+def test_a_slack_with_0_and_0_says_to_check_it_and_crossed_limits_are_refused():
+    net = _two_bus(max_q_mvar=40.0, min_q_mvar=0.0)
+    net.ext_grid[["min_q_mvar", "max_q_mvar"]] = 0.0
+    assert QL.solve(net) is not None
+    assert "The limits of the slack at A are 0 and 0 Mvar" in QL.limits_note(net)
+    net.ext_grid["min_q_mvar"] = 1.0
+    with pytest.raises(ContractError, match="the slack at A: the lowest"):
+        QL.solve(net)
+
+
+def test_two_slacks_are_solved_only_while_both_are_within_their_limits():
+    net = _two_bus(max_q_mvar=50.0, min_q_mvar=0.0)
+    c = pp.create_bus(net, 110, name="C")
+    pp.create_line_from_parameters(
+        net,
+        1,
+        c,
+        50,
+        r_ohm_per_km=0.06,
+        x_ohm_per_km=0.4,
+        c_nf_per_km=9,
+        max_i_ka=1,
+        name="L2",
+    )
+    pp.create_ext_grid(
+        net, c, vm_pu=1.0, name="GRID2", min_q_mvar=-500.0, max_q_mvar=500.0
+    )
+    solved = QL.solve(net)
+    assert solved is not None and set(solved.slacks) == {0, 2}
+    net.ext_grid.loc[net.ext_grid["name"] == "GRID2", ["min_q_mvar", "max_q_mvar"]] = [
+        200.0,
+        300.0,
+    ]
+    assert QL.solve(net) is None
+
+
+def _slack_sweep(net, voltages):
+    """What the slack gives at each of its ``voltages`` with every other machine within its limits."""
+    out = []
+    for v in voltages:
+        w = copy.deepcopy(net)
+        w.ext_grid[["min_q_mvar", "max_q_mvar"]] = np.nan
+        w.ext_grid["vm_pu"] = v
+        out.append(_slack_gives(w) if QL.solve(w) is not None else np.nan)
+    return np.array(out)
+
+
+def test_the_loss_of_two_generators_of_the_39_bus_grid_no_longer_passes_0_90_pu():
+    """The slack may give 300 Mvar. Without that limit both outages end above 0.95 pu."""
+    net = _grid("case39", slack_limits=True)
+    solved = QL.solve(net)
+    assert solved.slack_v is None
+    got = CON.limited_outcomes(net, solved, _set(net))
+    g5, g7 = _without(net, _unit(net, "G5")), _without(net, _unit(net, "G7"))
+    assert got["G5"][0] and got["G5"][3].min() == pytest.approx(0.886, abs=5e-4)
+    assert QL.solve(g5, solved) is not None and _breaks(g5) == []
+    assert _slack_gives(g5) == pytest.approx(300.0, abs=0.011)
+    # at no voltage does the slack come down to 300 Mvar without generator 7
+    assert not got["G7"][0] and QL.solve(g7, solved) is None
+    sweep = _slack_sweep(g7, np.arange(0.86, 1.05, 0.02))
+    assert np.isfinite(sweep).sum() >= 8 and np.nanmin(sweep) > 600.0
+    unlimited = _grid("case39")
+    free = CON.limited_outcomes(unlimited, QL.solve(unlimited), _set(unlimited))
+    assert free["G5"][3].min() > 0.95 and free["G7"][0]
 
 
 def test_a_machine_at_its_limit_keeps_its_scaled_power():
@@ -405,17 +515,25 @@ def test_machines_joined_by_a_closed_coupler_share_their_limits():
 
 
 @pytest.mark.parametrize(
-    "name, share",
-    [("case14", 1.15), ("case39", 1.0), ("case39", 1.15), ("case118", 1.0)],
+    "name, share, limited",
+    [
+        ("case14", 1.15, False),
+        ("case39", 1.0, False),
+        ("case39", 1.15, False),
+        ("case118", 1.0, False),
+        ("case14", 1.0, True),
+        ("case39", 1.0, True),
+        ("case39", 1.05, True),
+    ],
 )
-def test_every_outage_of_the_screen_is_the_outage_solved_alone(name, share):
+def test_every_outage_of_the_screen_is_the_outage_solved_alone(name, share, limited):
     """The batch holds the voltages of its start, so a machine released there must start at its set voltage."""
-    net = _grid(name, share)
+    net = _grid(name, share, slack_limits=limited)
     rows = _set(net)
     if name == "case118":
         rows = rows.iloc[::4]
     solved = QL.solve(net)
-    assert solved.fixed or name == "case39"
+    assert solved.fixed or name == "case39" or limited
     got = CON.limited_outcomes(net, solved, rows)
     n = 0
     for row in rows.itertuples(index=False):
@@ -452,8 +570,9 @@ def test_one_model_does_the_work_and_pandapower_solves_none_of_it(monkeypatch):
     assert not alone and len(built) == 1
 
 
-def test_every_pair_of_outages_is_the_pair_solved_alone():
-    net = _grid("case39", 1.05)
+@pytest.mark.parametrize("limited", [False, True])
+def test_every_pair_of_outages_is_the_pair_solved_alone(limited):
+    net = _grid("case39", 1.05, slack_limits=limited)
     solved = QL.solve(net)
     at = [
         (k.element_type, k.element_index)
