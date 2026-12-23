@@ -191,7 +191,7 @@ def not_checked_words(reasons) -> str:
     except (TypeError, KeyError, IndexError):
         said, more = [], 0
     if not said:
-        return "why the others were not is not recorded, so recommend them again"
+        return "why the others were not is not recorded"
     return "not checked: " + "; ".join([*said, *([f"{_hours(more)} for other reasons"] if more else [])])
 
 

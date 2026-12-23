@@ -1572,5 +1572,11 @@ def test_cuts_without_a_readable_summary_say_that_the_hours_are_not_recorded(sav
     assert "is not recorded" in cic.get_cuts(saved)["hours_note"]
 
 
+def test_a_summary_without_the_reasons_says_so(saved):
+    _propose(saved, [])
+    (ce.campus_dir(saved) / "run" / cic.FREQ_CUTS_SUMMARY_JSON).write_text('{"hours_used": 1, "hours_total": 3}')
+    assert cic.get_cuts(saved)["hours_note"].endswith("may need more. Why the others were not is not recorded.")
+
+
 def test_no_campus_run_has_no_note_on_the_hours(saved):
     assert cic.get_cuts(saved)["hours_note"] == ""
