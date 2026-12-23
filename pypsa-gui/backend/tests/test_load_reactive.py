@@ -211,3 +211,60 @@ def test_an_old_flow_stays_valid_where_the_open_load_never_draws(ctx):
     ctx.network = _net()
     ctx.network.loads_t["p_set"]["mill"] = 0.0
     assert load_reactive.outdated(ctx, {"ac_pf_results": {}}) is None
+
+
+def _state(*sources):
+    rows = [{"load": f"L{i}", "source": s, "pf": 0.95} for i, s in enumerate(sources)]
+    return {"ac_pf_results": {}, "ac_pf_load_mvar": {"rows": rows, "error": None}}
+
+
+def test_the_short_line_counts_only_the_assumed_loads():
+    line = load_reactive.assumed_line
+    assert (
+        line(_state("assumed", "project", "campus file"))
+        == "Assumes a power factor for 1 of 3 loads."
+    )
+    assert line(_state("assumed")) == "Assumes a power factor for 1 of 1 load."
+    assert line(_state("project", "campus file")) is None
+    assert (
+        line(_state()) is None
+        and line({}) is None
+        and line({"ac_pf_load_mvar": None}) is None
+    )
+
+
+def test_the_assumed_numbers_are_the_engines():
+    assert load_reactive.defaults() == {"it": 0.98, "other": 0.95}
+
+
+def test_a_record_without_its_other_half_or_a_network_is_not_judged(ctx):
+    out, _ = _flow(_net())
+    _campus(ctx, 0.9, "user")
+    assert load_reactive.campus_changed(ctx, {**out, "ac_pf_campus_pf": None}) == []
+    assert load_reactive.campus_changed(ctx, {**out, "ac_pf_load_mvar": None}) == []
+    ctx.network = None
+    assert load_reactive.counted_at_one(ctx, {"ac_pf_results": {}}) == []
+    ctx.network = _net()
+    assert (
+        load_reactive.counted_at_one(ctx, out) == []
+    )  # a flow with its record is no old one
+
+
+def test_a_build_without_the_engine_says_so_and_judges_nothing(ctx, monkeypatch):
+    monkeypatch.setattr(load_reactive, "gl", None)
+    out, said = _flow(_net())
+    assert _q(out) == [0.0, 0.0] and load_reactive.NO_RULE in said
+    assert out["ac_pf_load_mvar"] == {
+        "rows": [],
+        "error": load_reactive.NO_RULE,
+        "campus_file": False,
+    }
+    assert (
+        load_reactive.defaults() == {}
+        and load_reactive.assumed_line(_state("assumed")) is None
+    )
+    ctx.network = _net()
+    assert (
+        load_reactive.outdated(ctx, out) is None
+        and load_reactive.outdated(ctx, {"ac_pf_results": {}}) is None
+    )

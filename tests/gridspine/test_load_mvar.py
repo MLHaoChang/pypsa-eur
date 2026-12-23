@@ -172,3 +172,18 @@ def test_a_load_that_feeds_in_draws_no_mvar_whatever_its_sign():
     n = net(plant={"p_set": [10.0, -4.0, 0.0], "sign": 1.0})
     q, _ = load_mvar(n)
     assert (-n.loads.at["plant", "sign"] * q["plant"]).tolist() == pytest.approx([0.0, 4 * tan(0.95), 0.0])
+
+
+def test_a_unit_that_is_no_load_of_the_project_is_left_out():
+    assert campus_load_pf(spec(unit(None, 10, 0.8, "user"), unit("gen", 10, 0.8, "user", kind="genset"))).empty
+
+
+def test_the_projects_kind_applies_where_the_campus_file_names_none():
+    file = campus_load_pf(spec(unit("hall", 10, 0.9, "user")))
+    _, table = load_mvar(net(hall={"p_set": 10.0}), {"hall": "it"}, file)
+    assert (table.at[0, "source"], table.at[0, "kind"]) == (CAMPUS_FILE, "it")
+
+
+def test_a_split_load_of_0_mw_keeps_the_power_factor_of_its_first_unit():
+    file = campus_load_pf(spec(unit("a", 0, 0.9, "user"), unit("a", 0, 0.8, "user")))
+    assert file.loc["a", "pf"] == 0.9
