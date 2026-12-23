@@ -35,6 +35,7 @@ from gridspine.static import fault_heat as FH
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
+from gridspine.static import motor_fault as MF
 from gridspine.static import voltage_factor as VF
 from gridspine.static.frequency import built, cold_gensets
 
@@ -296,7 +297,7 @@ def summary(study: IslandStatic, hours) -> dict:
     f = study.flow
     return {
         "label": LABEL,
-        "ledger": [*SC.LEDGER, *SEQ.LEDGER, *FH.LEDGER, *VF.LEDGER, CASE_NOTE],
+        "ledger": [*SC.LEDGER, *SEQ.LEDGER, *FH.LEDGER, *VF.LEDGER, *MF.LEDGER, CASE_NOTE],
         "models": dict(MODELS),
         "island_hours": [[int(p), int(h)] for p, h in hours],
         "not_viable_hours": [list(x) for x in _pairs(f, ("period", "hour", "reason"), lambda d: ~d["viable"].astype(bool))],

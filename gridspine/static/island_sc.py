@@ -40,6 +40,7 @@ from gridspine.static import fault_heat as FH
 from gridspine.static import series_caps as SC
 from gridspine.static import voltage_factor as VF
 from gridspine.static.cable_r import fault_basis
+from gridspine.static.motor_fault import add_motors, motor_sources
 
 #: The phase assumption behind adding converter currents.
 PHASE_RULE = ("converter fault currents are added in phase: every converter is "
@@ -134,10 +135,12 @@ def _nodes(net, sbase):
     return SC.fused(SC.fault_branches(net, sbase, "island fault levels"))
 
 
-def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
+def current_source_fault(net, fault_bus, injections, sbase=1.0, shunts=None) -> SourceFault:
     """The fault at ``fault_bus`` (a net bus index) fed by ``injections``
     (``{bus index: kA at that bus's nominal voltage}``), every current in
-    phase (``PHASE_RULE``)."""
+    phase (``PHASE_RULE``). ``shunts`` (``{bus index: MVA at nominal
+    voltage}``, complex) are impedances to earth beside the network, the
+    motors': they carry a part of the current past the fault."""
     every = _branches(net, sbase)
     node = _nodes(net, sbase)
     fault_bus = node.get(int(fault_bus), int(fault_bus))
@@ -145,6 +148,9 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
     for b, ka in injections.items():
         merged[node.get(int(b), int(b))] = merged.get(node.get(int(b), int(b)), 0.0) + ka
     injections = merged
+    loads = {}
+    for b, s in (shunts or {}).items():
+        loads[node.get(int(b), int(b))] = loads.get(node.get(int(b), int(b)), 0.0) + s
     # only the part of the network that is connected to the fault takes part
     adj = {}
     for _, _, i, j, _, _ in every:
@@ -169,6 +175,11 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
         y[b, b] += yb
         y[a, b] -= yb
         y[b, a] -= yb
+    ys = np.zeros(len(buses), dtype=complex)
+    for b, s in loads.items():
+        if b in pos:
+            ys[pos[b]] += s / sbase
+    y += np.diag(ys)
     inj = np.zeros(len(buses), dtype=complex)
     for b, ka in injections.items():
         inj[pos[int(b)]] += ka / ibase[int(b)]                             # pu, real: one phase reference
@@ -178,7 +189,7 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
     if keep:
         sub = y[np.ix_(keep, keep)]
         v[keep] = np.linalg.solve(sub, inj[keep])
-    ik_pu = inj.sum()                                                     # KCL: all of it reaches the fault
+    ik_pu = inj.sum() - (ys * v).sum()                                    # KCL: the rest reaches the fault
     rows = [{"branch": name, "kind": kind, "i_ka": 0.0} for name, kind, i, *_ in every if i not in pos]
     for name, kind, i, j, yb, vn_i in br:
         i_pu = yb * (v[pos[i]] - v[pos[j]])
@@ -280,6 +291,8 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
             genset_machine(campus, net, i)
         else:
             net.sgen.at[i, "k"] = converter_k(campus, uid, case, gfm_override)
+    if case == "max":
+        add_motors(net, campus)
     fold_k_g_on_shared_buses(net)
     return net
 
@@ -424,7 +437,12 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
             bus = int(net.sgen.at[i, "bus"])
             inj[bus] = inj.get(bus, 0.0) + float(net.sgen.at[i, "k"]) * sources[uid] / (
                 math.sqrt(3) * float(net.bus.at[bus, "vn_kv"]))
-        ik_max = {name: current_source_fault(net, int(b), inj).ik_ka for b, name in zip(net.bus.index, names)}
+        # pandapower needs a generator to see the island; the motors are a shunt and a current each here, and the
+        # two parts add up as amounts, as pandapower adds a converter's
+        shunts, emf = motor_sources(net)
+        ik_max = {name: current_source_fault(net, int(b), inj, shunts=shunts).ik_ka
+                  + (current_source_fault(net, int(b), emf, shunts=shunts).ik_ka if emf else 0.0)
+                  for b, name in zip(net.bus.index, names)}
     nets = {}
     ik_min = _island_min(campus, sources, gfl_min_case, gfm_override, nets)
     ik_end = _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=True)

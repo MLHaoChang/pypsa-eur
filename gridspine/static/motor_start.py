@@ -36,7 +36,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static.flicker import NO_SK, _num, _sk_of
-from gridspine.static.island_sc_seq import c_factor
+from gridspine.static.voltage_factor import c_factor
 
 TOLERANCE = 1e-9
 #: Start methods: direct on line, soft starter, variable-speed drive. Equal to the GUI's

@@ -36,6 +36,7 @@ import pandas as pd
 
 from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
+from gridspine.static.motor_fault import motor_note
 from gridspine.static.series_caps import PROTECTION, series_caps
 
 #: Rated peak withstand current over rated short-time current (IEC 62271-1).
@@ -113,6 +114,7 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False) 
     # GC-01b: machine_net shorts each bypassed series capacitor (IEC 60909-0)
     cap_note = (f"; series capacitor(s) {bypassed} neglected: assumes the MOV or bypass conducts for every fault"
                 if bypassed else "")
+    motors = motor_note(campus)
     rows = []
     for i in net.bus.index:
         name = str(net.bus.at[i, "name"])
@@ -123,6 +125,7 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False) 
         if name in ratings.index:
             rated = float(ratings.at[name, "value"])
             adequate, detail = judge(row["ikss_max_ka"], row["ip_max_ka"], rated, f_hz)
+            detail += f"; {motors}" if motors else ""
             row.update(rated_ka=rated, rating_source=ratings.at[name, "source"], adequate=adequate, detail=detail)
         row["detail"] += cap_note
         rows.append(row)

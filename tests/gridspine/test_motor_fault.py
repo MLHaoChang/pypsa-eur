@@ -1,0 +1,215 @@
+"""The campus's stated motors in the fault levels (E2-06), by hand.
+
+A 6 MW motor takes 6 / 0.85 = 7.0588 MVA; at 6 times rated current and with
+c = 1.1 it gives 1.1 * 6 * 7.0588 / (sqrt(3) * 20 kV) = 1.3449 kA on a 20 kV
+bus."""
+
+import math
+
+import pytest
+
+from gridspine.ingest.campus import build_campus
+from gridspine.schema.contracts import ContractError
+from gridspine.static import motor_fault as MF
+from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.static.island_sc import island_fault_levels, machine_net
+from tests.gridspine.test_campus import campus_spec, t
+
+SQ3 = math.sqrt(3.0)
+OWN_KA = 1.1 * 6.0 * 6.0 / 0.85 / (SQ3 * 20.0)
+
+
+def _bus(motor=None, *, kv=20.0, sk=2000.0, rated=None, extra=None):
+    """The grid's own bus with one load on it."""
+    load = {"kind": "load", "bus": "A", "p_mw": t(10.0), "pf": t(0.95), **(motor or {})}
+    pcc = {"bus": "A", "vn_kv": kv, "vm_pu": t(1.0), "sk_max_mva": t(sk), "sk_min_mva": t(sk),
+           "rx_max": t(0.1), "rx_min": t(0.1)}
+    if rated:
+        pcc["ik_rated_ka"] = t(rated, "datasheet")
+    # a cable keeps the network from being a single bus
+    cable = {"from_bus": "A", "to_bus": "C", "length_km": t(1.0), "r_ohm_per_km": t(0.1), "x_ohm_per_km": t(0.1),
+             "c_nf_per_km": t(1.0), "max_i_ka": t(1.0)}
+    return build_campus({"campus": {"name": "M", "f_hz": 50, "pcc": pcc, "buses": {"C": {"vn_kv": kv}},
+                                    "cables": {"F": cable}, "units": {"MILL": load, **(extra or {})}}})
+
+
+def _motor(method="dol", kw=6000.0, **more):
+    return {"motor_kw": t(kw), "start_method": method, **more}
+
+
+def _row(campus, bus="A"):
+    return campus_fault_levels(campus, set(campus.units.index)).set_index("bus").loc[bus]
+
+
+def _added(motor, col="ikss_max_ka", **kw):
+    return _row(_bus(motor, **kw))[col] - _row(_bus(**kw))[col]
+
+
+@pytest.mark.parametrize(
+    "motor, times",
+    [
+        (_motor(), 1.0),
+        (_motor(i_start_pu=t(5.0, "datasheet")), 5 / 6),
+        (_motor("soft"), 1.0),
+        (_motor("soft", i_start_pu=t(3.0, "datasheet")), 1.0),  # the starter's limit, not the motor's
+        (_motor("vfd"), 0.5),
+        (_motor("vfd", drive_feeds_back=True), 0.5),
+        (_motor("vfd", i_start_pu=t(1.0)), 0.5),
+        (_motor("vfd", drive_feeds_back=False), 0.0),
+    ],
+)
+def test_the_current_a_motor_adds_on_its_own_bus(motor, times):
+    # grid and motor have the same R/X, so their currents add up
+    assert OWN_KA == pytest.approx(1.3449, abs=1e-4)
+    assert _added(motor) == pytest.approx(times * OWN_KA, abs=2e-4)
+
+
+def test_a_motor_raises_the_peak_and_leaves_the_minimum_alone():
+    assert _added(_motor(), "ip_max_ka") > 1.8 * OWN_KA
+    assert _added(_motor(), "ikss_min_ka") == 0.0
+
+
+def test_a_low_voltage_motor_has_the_damped_ratio():
+    net = {}
+    for kv in (1.0, 1.01):
+        c = _bus(_motor(kw=200.0), kv=kv, sk=50.0)
+        net[kv] = machine_net(c, set(c.units.index)).motor.iloc[0]
+    assert (net[1.0].rx, net[1.01].rx) == (0.42, 0.10)
+    assert net[1.0].pn_mech_mw == pytest.approx(0.2) and net[1.0].lrc_pu == 6.0
+
+
+def test_the_motors_leave_the_campus_net_and_the_minimum_net_alone():
+    c = _bus(_motor())
+    assert len(machine_net(c, set(), case="min").motor) == 0
+    assert len(machine_net(c, set()).motor) == 1
+    assert len(c.net.motor) == 0
+
+
+# ── the island ──────────────────────────────────────────────────────────────
+
+
+def _battery():
+    return {"BESS": {"kind": "bess", "bus": "C", "p_mw": t(10.0), "e_mwh": t(20.0), "s_mva": t(12.0),
+                     "k_sc": t(1.2), "rx_sc": t(0.1)}}
+
+
+def test_an_island_on_converters_alone_has_its_motors_too():
+    plain = island_fault_levels(_bus(extra=_battery()), online={"BESS"}).set_index("bus")
+    with_motor = island_fault_levels(_bus(_motor(), extra=_battery()), online={"BESS"}).set_index("bus")
+    battery = 1.2 * 12.0 / (SQ3 * 20.0)
+    assert OWN_KA + battery == pytest.approx(1.7606, abs=1e-4)
+    assert plain.at["A", "ikss_max_ka"] == pytest.approx(battery, rel=1e-6)
+    # at A the motor feeds the fault directly and the battery through the cable, past nothing
+    assert with_motor.at["A", "ikss_max_ka"] == pytest.approx(battery + OWN_KA, rel=1e-6)
+    # at C the cable (0.1 + j0.1 ohm) lies between the motor and the fault
+    z = 20.0**2 / (6.0 * 6.0 / 0.85) * complex(0.1, 1.0) / math.sqrt(1.01)
+    through = 1.1 * 20.0 / SQ3 / abs(z + complex(0.1, 0.1))
+    assert with_motor.at["C", "ikss_max_ka"] == pytest.approx(battery + through, rel=1e-6)
+    for col in ("ikss_min_ka", "ikss_min_end_ka", "ikss_min_n1_ka"):
+        assert with_motor[col].tolist() == pytest.approx(plain[col].tolist(), nan_ok=True)
+
+
+def test_a_genset_beside_the_motor_and_the_battery_gives_the_same_sum():
+    """With a very small genset the pandapower solve is the one on converters alone."""
+    small = {"G": {"kind": "genset", "bus": "A", "p_mw": t(1e-4), "s_mva": t(1.25e-4), "xd_pp": t(0.15),
+                   "rx_sc": t(0.07)}}
+    alone, beside = (
+        island_fault_levels(_bus(_motor(), extra={**_battery(), **more}), online={"BESS", *more}).set_index("bus")
+        for more in ({}, small)
+    )
+    for bus in ("A", "C"):
+        assert beside.at[bus, "ikss_max_ka"] == pytest.approx(alone.at[bus, "ikss_max_ka"], rel=1e-4)
+
+
+# ── what the verdict on the switchgear says ─────────────────────────────────
+
+
+def test_a_motor_can_fail_a_switchboard_and_the_row_names_it():
+    grid = 2000.0 / (SQ3 * 20.0)
+    ok, over = (_row(_bus(m, rated=grid + 0.5)) for m in (None, _motor()))
+    assert ok["adequate"] and not over["adequate"]
+    assert ok["detail"].endswith("no motor data for MILL: motors there would raise this current")
+    assert "motors counted: MILL (6 MW, direct on line, 6 x rated current, assumed)" in over["detail"]
+    assert "other motors of these loads are not stated" in over["detail"]
+    assert "no motor data" not in over["detail"]
+
+
+@pytest.mark.parametrize(
+    "motor, words",
+    [
+        (_motor(i_start_pu=t(5.0)), "MILL (6 MW, direct on line, 5 x rated current)"),
+        (_motor("vfd"), "MILL (6 MW, variable-speed drive, assumed to feed back with 3 x rated current)"),
+        (_motor("vfd", drive_feeds_back=True), "MILL (6 MW, variable-speed drive, 3 x rated current, assumed)"),
+        (_motor("vfd", drive_feeds_back=False), "MILL (6 MW, variable-speed drive, cannot feed back: 0)"),
+    ],
+)
+def test_the_note_says_how_a_motor_counts(motor, words):
+    assert words in MF.motor_note(_bus(motor))
+
+
+def test_the_note_names_three_loads_and_counts_the_rest():
+    more = {f"L{i}": {"kind": "load", "bus": "A", "p_mw": t(1.0), "pf": t(0.95)} for i in range(4)}
+    assert "no motor data for L0, L1, L2 and 2 more:" in MF.motor_note(_bus(extra=more))
+
+
+def test_a_campus_without_a_load_has_no_note():
+    spec = campus_spec()
+    units = spec["campus"]["units"]
+    spec["campus"]["units"] = {u: v for u, v in units.items() if v["kind"] != "load"}
+    assert MF.motor_note(build_campus(spec)) == ""
+
+
+# ── the campus description ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "motor, match",
+    [
+        ({"motor_kw": t(6000.0)}, "both motor_kw and start_method"),
+        ({"start_method": "dol"}, "both motor_kw and start_method"),
+        ({"i_start_pu": t(5.0)}, "both motor_kw and start_method"),
+        (_motor("star"), "both motor_kw and start_method"),
+        (_motor(kw=0.0), "must be positive"),
+        ({"motor_kw": 6000.0, "start_method": "dol"}, "mapping with 'value' and 'source'"),
+        (_motor(drive_feeds_back=False), "only for start_method 'vfd'"),
+        (_motor("vfd", drive_feeds_back="no"), "true or false"),
+    ],
+)
+def test_a_motor_that_is_not_fully_stated_is_refused(motor, match):
+    with pytest.raises(ContractError, match=match):
+        _bus(motor)
+
+
+def test_only_a_load_has_a_motor():
+    spec = campus_spec()
+    unit = next(v for v in spec["campus"]["units"].values() if v["kind"] != "load")
+    unit.update(_motor())
+    with pytest.raises(ContractError, match="unknown field"):
+        build_campus(spec)
+
+
+# ── the draft from a project ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "stated, motor",
+    [
+        ({"motor_kw": 6000.0, "start_method": "dol"}, {"motor_kw": 6000.0, "start_method": "dol"}),
+        (
+            {"motor_kw": 6000.0, "start_method": "soft", "i_start_pu": 3.0},
+            {"motor_kw": 6000.0, "start_method": "soft", "i_start_pu": 3.0},
+        ),
+        ({"motor_kw": 6000.0, "start_method": ""}, {}),
+        ({"motor_kw": 0.0, "start_method": "dol"}, {}),
+        ({"motor_kw": math.nan, "start_method": "dol"}, {}),
+        ({}, {}),
+    ],
+)
+def test_the_draft_takes_the_motor_of_a_process_unit(stated, motor):
+    import pandas as pd
+
+    from gridspine.producers.campus import _motor as drafted
+
+    links = pd.DataFrame({k: [v] for k, v in stated.items()}, index=["MILL"])
+    got = drafted(links, "MILL")
+    assert {k: v["value"] if isinstance(v, dict) else v for k, v in got.items()} == motor
