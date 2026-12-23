@@ -331,7 +331,7 @@ def _unused(component: str, typed: dict, resolved) -> dict[str, str]:
     own_rate = typed["outage_rate_value"] is not None
     out = {}
     for f, value in typed.items():
-        if value is None or f == "outage_rate_value":
+        if value is None:
             continue
         if f == "mttr_hours" and component in ("storage_units", "stores"):
             out[f] = "storage"
@@ -342,7 +342,7 @@ def _unused(component: str, typed: dict, resolved) -> dict[str, str]:
     return out
 
 
-def _unused_sentence(unused: dict[str, str], resolved) -> str | None:
+def _unused_sentence(unused: dict[str, str], resolved) -> str:
     missing = resolved["source"] == "missing"
     parts = []
     if no_rate := [f for f, why in unused.items() if why == "no_rate"]:
@@ -362,7 +362,7 @@ def _unused_sentence(unused: dict[str, str], resolved) -> str | None:
                    "above 0 h; the library's repair time is used instead."))
         elif why == "storage":
             parts.append("The studies do not use the repair time of a storage, only its outage rate.")
-    return _sentences(*parts) or None
+    return _sentences(*parts)
 
 
 def provenance_report(n, entries: list[dict]) -> dict:

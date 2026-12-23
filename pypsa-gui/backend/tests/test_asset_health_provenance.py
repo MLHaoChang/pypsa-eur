@@ -373,6 +373,21 @@ def test_no_study_uses_the_repair_time_of_a_storage(rate):
         " The studies do not use the repair time of a storage, only its outage rate.")
 
 
+def test_a_storages_basis_without_a_rate_is_told_to_enter_the_rate():
+    n = _network()
+    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=10.0)
+    n.storage_units["outage_rate_basis"] = "EFORd"
+    rows = [r for r in H.provenance_report(n, [])["unsourced"] if r["name"] == "bat"]
+    assert rows[0]["used"] is False
+    assert rows[0]["reason"].endswith("To use it, enter an outage rate too.")
+
+
+def test_beside_its_own_rate_a_repair_time_of_nothing_is_read_and_not_called_unused():
+    n = _set(_network(rate=0.03), mttr_hours=0.0)
+    row = _gas1(H.provenance_report(n, []))["unsourced"]
+    assert row["used"] is True and "not used" not in row["reason"]
+
+
 def test_a_repeated_name_is_counted_once():
     """A broken import; the report must still open."""
     n = _network()
