@@ -150,6 +150,8 @@ def test_the_note_says_how_a_motor_counts(motor, words):
 def test_the_note_names_three_loads_and_counts_the_rest():
     more = {f"L{i}": {"kind": "load", "bus": "A", "p_mw": t(1.0), "pf": t(0.95)} for i in range(4)}
     assert "no motor data for L0, L1, L2 and 2 more:" in MF.motor_note(_bus(extra=more))
+    three = {u: more[u] for u in ("L0", "L1")}
+    assert "no motor data for L0, L1, MILL:" in MF.motor_note(_bus(extra=three))
 
 
 def test_a_campus_without_a_load_has_no_note():
