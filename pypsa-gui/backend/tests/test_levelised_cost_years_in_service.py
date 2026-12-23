@@ -129,6 +129,7 @@ def test_a_hub_report_from_before_reads_out_of_date():
     out = mark_legacy_report(_stored("npv_multi_period", before))
     for tea in (out["tea"], out["sections"]["tea"]["payload"]):
         assert tea["lcoh_eur_per_kg"] is None and tea["lcoa_eur_per_t"] is None
+        assert tea["unit_costs_out_of_date"] is True  # the hub's result card asks this
         assert tea["lcoh_status"] == tea["lcoa_status"] == "not_established"
         assert (
             tea["lcoh_note"] == tea["lcoa_note"] == tea["notes"] == OLD_UNIT_COST_NOTE
