@@ -90,6 +90,16 @@ def counted_at_one(ctx, state: dict) -> list[str]:
     ].tolist()
 
 
+def assumed_line(state: dict) -> str | None:
+    """The line that goes with any figure of the load flow in ``state``: how many loads rest on an assumed power
+    factor. None when none does."""
+    rows = (state.get(RESULT_KEY) or {}).get("rows") or []
+    assumed = sum(1 for r in rows if gl is not None and r["source"] == gl.DEFAULT)
+    if not assumed:
+        return None
+    return f"Assumes a power factor for {assumed} of {len(rows)} load{'' if len(rows) == 1 else 's'}."
+
+
 def outdated(ctx, state: dict) -> str | None:
     """Why the load flow in ``state`` no longer holds for its loads' reactive demand, in the user's words, or None."""
     if campus_changed(ctx, state):

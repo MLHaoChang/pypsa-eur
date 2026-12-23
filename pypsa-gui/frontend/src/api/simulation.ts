@@ -1601,6 +1601,8 @@ export interface LoadPfStatus {
   load_pf_changed?: string[]
   /** Loads an older run counted at power factor 1, because nothing gave one. */
   loads_at_pf_one?: string[]
+  /** "Assumes a power factor for 3 of 5 loads.", for the places that show a figure of the flow elsewhere. */
+  load_pf_assumed?: string | null
   load_pf_defaults?: { it?: number, other?: number }
 }
 

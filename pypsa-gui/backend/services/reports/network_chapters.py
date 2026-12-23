@@ -375,6 +375,7 @@ def _load_flow(read: dict | None) -> dict | None:
             if isinstance(r, dict)
         ],
         "missing_evidence": list(read.get("missing_evidence") or []),
+        **({"load_power_factor": assumed} if (assumed := (read.get("ac_pf") or {}).get("load_power_factor")) else {}),
     }
 
 
@@ -429,6 +430,9 @@ def payloads(sources: dict) -> dict[str, tuple[dict | None, str | None]]:
 
 def disclosures(payload_by_id: dict[str, dict | None]) -> list[str]:
     lf = payload_by_id.get(LOAD_FLOW)
-    return (
-        [LOADFLOW_PROXY] if isinstance(lf, dict) and lf.get("source") != "ac_pf" else []
-    )
+    if not isinstance(lf, dict):
+        return []
+    if lf.get("source") != "ac_pf":
+        return [LOADFLOW_PROXY]
+    assumed = lf.get("load_power_factor")
+    return [f"Load flow: {assumed[0].lower()}{assumed[1:]}"] if assumed else []

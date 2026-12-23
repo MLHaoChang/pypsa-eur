@@ -74,7 +74,7 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
               {rows.map(r => (
                 <tr key={r.load}>
                   <td className="pr-4">
-                    <button type="button" className="text-accent hover:underline"
+                    <button type="button" className="text-link underline underline-offset-2"
                       onClick={() => openComponentField({ section: 'assets', panel: null, component: 'Load', entity: r.load, field: 'q_set' })}>
                       {r.load}
                     </button>

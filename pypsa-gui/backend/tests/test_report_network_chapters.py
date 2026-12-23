@@ -587,3 +587,16 @@ def test_the_load_flow_chapter_reads_the_flow_of_the_current_inputs(
     assert (payload["source"], proxy) == (
         ("ac_pf", False) if tokens == [{"solver_kind": "ac_pf"}] else ("lopf", True)
     )
+
+
+def test_a_flow_on_assumed_power_factors_says_so_in_the_report():
+    """LOAD-PF-2: the short line of the load flow page goes with its figures into the report."""
+    line = "Assumes a power factor for 3 of 5 loads."
+    read = {**_sources()["reads"]["loadflow"], "source": "ac_pf", "ac_pf": {"load_power_factor": line}}
+    chapter = NC._load_flow(read)
+    assert chapter["load_power_factor"] == line
+    assert NC.disclosures({NC.LOAD_FLOW: chapter}) == [
+        "Load flow: assumes a power factor for 3 of 5 loads."
+    ]
+    stated = NC._load_flow({**read, "ac_pf": {}})
+    assert NC.disclosures({NC.LOAD_FLOW: stated}) == []

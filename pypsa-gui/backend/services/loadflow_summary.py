@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
-from services import assumed_rating, retained_results, run_evidence
+from services import assumed_rating, load_reactive, retained_results, run_evidence
 from services.pypsa_service import PyPSAService
 
 SOURCES = ("lopf", "ac_pf")
@@ -210,6 +210,8 @@ def _ac_convergence(n: Any, win_index: pd.Index, start: int, end: int,
     entries = state.get("ac_pf_convergence_list") or []
     info = {"converged_count": state.get("ac_pf_converged_count"),
             "total_snapshots": state.get("ac_pf_total_snapshots")}
+    if assumed := load_reactive.assumed_line(state):
+        info["load_power_factor"] = assumed
     if (not isinstance(entries, list) or len(entries) != len(n.snapshots)
             or any(not isinstance(e, dict) for e in entries)):
         info["per_snapshot"] = "unaligned"

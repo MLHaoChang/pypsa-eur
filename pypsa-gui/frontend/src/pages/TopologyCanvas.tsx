@@ -40,6 +40,7 @@ import {
 } from '../components/CanvasResultsContext'
 import type { Bus, Generator, Line, Load, StorageUnit, Store, Transformer } from '../api/types'
 import { colourForCarrier } from './results/shared'
+import LoadPfShort from './results/LoadPfShort'
 import {
   useLayoutPersistence, localLayoutFor, loadLayoutNewestWins,
   storageKeyFor, type WP, type PersistedState,
@@ -3038,6 +3039,11 @@ export default function TopologyCanvas() {
           CanvasResultsContext when ac_pf snapshot is missing for that hour),
           so this banner explains why the displayed numbers aren't the AC
           values the user asked for. */}
+      {resultsOverlayEnabled && acPfAvailable && resultSource === 'ac_pf' && currentSnapConvergence === true && (
+        <div className="absolute bottom-14 left-16 right-[232px] z-[850] flex justify-center pointer-events-none">
+          <LoadPfShort className="bg-panel/95 border border-border rounded px-2 py-1" />
+        </div>
+      )}
       {resultsOverlayEnabled && acPfAvailable && resultSource === 'ac_pf' && currentSnapConvergence === 'unknown' && (
         <div className="absolute bottom-14 left-16 right-[232px] z-[850] flex justify-center pointer-events-none">
           <div className="pointer-events-auto bg-panel/95 text-text border border-border text-[11px] rounded shadow-lg px-3 py-1.5 flex items-center gap-2 max-w-[640px]">

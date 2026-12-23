@@ -275,6 +275,14 @@ def test_ac_pf_uses_apparent_power_where_reactive_flows_exist(solved):
     assert out['source'] == 'ac_pf'
 
 
+def test_ac_pf_says_how_many_loads_rest_on_an_assumed_power_factor(solved):
+    _install_ac(solved['network'])
+    assert 'load_power_factor' not in lf.get_loadflow_summary(source='ac_pf')['ac_pf']
+    rows = [{'load': str(i), 'source': source} for i, source in enumerate(['assumed', 'project', 'assumed', 'campus file'])]
+    PyPSAService.get_solver_state()['ac_pf_load_mvar'] = {'rows': rows, 'error': None}
+    assert lf.get_loadflow_summary(source='ac_pf')['ac_pf']['load_power_factor'] == 'Assumes a power factor for 2 of 4 loads.'
+
+
 def test_ac_pf_excludes_unconverged_snapshots_and_reports_them(solved):
     _install_ac(solved['network'], converged=(False, True, True, True))
     out = lf.get_loadflow_summary(source='ac_pf', limit=25)
