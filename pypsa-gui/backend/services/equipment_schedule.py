@@ -549,7 +549,7 @@ def _bay_ratings(rows: list, lib: dict) -> list:
             "applies_to": "switchgear",
             "name": "bay_price",
             "value": f"{value(e['capex_eur']):.10g}",
-            "unit": f"EUR at {value(e['vn_kv']):g} kV, {value(e['ik_rated_ka']):g} kA",
+            "unit": f"{lib['currency']} at {value(e['vn_kv']):g} kV, {value(e['ik_rated_ka']):g} kA",
             "source": e["capex_eur"]["source"],
         }
         for e in sorted(

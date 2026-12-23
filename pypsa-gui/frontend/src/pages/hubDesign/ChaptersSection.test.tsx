@@ -100,7 +100,7 @@ describe('ChaptersSection', () => {
   it('the rated current per switchgear bay can be changed under the grid checks (BAY-RATING-1)', async () => {
     vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
     vi.mocked(campusApi.gfmSettings).mockResolvedValue({ state: 'not_run', reason: 'x', recommendation: null } as never)
-    vi.mocked(campusApi.switchgearBays).mockResolvedValue({ not_priced_kv: [], price_year: 2025, levels: [{ vn_kv: 11, i_rated_a: 1250,
+    vi.mocked(campusApi.switchgearBays).mockResolvedValue({ not_priced_kv: [], price_year: 2025, currency: 'EUR', levels: [{ vn_kv: 11, i_rated_a: 1250,
       source: 'assumed', differs: false, prices: [] }] })
     const user = mount()
     const fold = await screen.findByTestId('hub-switchgear-bays')

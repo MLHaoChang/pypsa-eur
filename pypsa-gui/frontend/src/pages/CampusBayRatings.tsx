@@ -16,8 +16,11 @@ const INPUT = 'px-2.5 py-1.5 text-sm border border-border rounded focus:outline-
 const SOURCE: Record<string, string> = { ...ISLAND_SOURCE_WORDS, literature: 'Published source', declared: 'Your value' }
 
 const asTyped = (x: number | null) => (x == null ? '' : String(x))
-/** The number of a field, null when it is empty or no number. */
-const asNumber = (text: string) => (text === '' || !Number.isFinite(Number(text)) ? null : Number(text))
+/** The number of a field, null when it is empty or no number. Commas may stand between groups of three digits. */
+const asNumber = (typed: string) => {
+  const text = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(typed) ? typed.replaceAll(',', '') : typed
+  return text === '' || !Number.isFinite(Number(text)) ? null : Number(text)
+}
 const ratingKey = (kv: number) => `rating ${kv}`
 const priceKey = (id: string) => `price ${id}`
 const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`)
@@ -80,7 +83,7 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
             {field(ratingKey(l.vn_kv), l.vn_kv, 'Rated current per switchgear bay (A)', l.i_rated_a, l.source, 'w-[90px]')}
             <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
               {l.prices.map(p => field(priceKey(p.id), l.vn_kv,
-                `Price per bay for ${p.ik_rated_ka} kA (EUR)`, p.price_eur, p.source, 'w-[90px]'))}
+                `Price per bay for ${p.ik_rated_ka} kA (${bays.data.currency})`, p.price_eur, p.source, 'w-[90px]'))}
             </div>
           </div>
         ))}
@@ -94,7 +97,7 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
         </p>
         <p>
           The price depends on the short-circuit current the bay withstands (kA), which the study chooses for each
-          busbar. Prices are in EUR of {bays.data.price_year}.
+          busbar. Prices are in {bays.data.currency} of {bays.data.price_year}.
         </p>
         {levels.some(l => l.source === 'assumed') && (
           <p>Rated currents marked Assumed: the price list behind the prices gives none.</p>
@@ -116,6 +119,7 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
                     onClick={() => save.mutate({ levels: [], prices: x.kept.map(p => ({ id: p.id, price_eur: p.price_eur })) })}>
               keep the library's price at {x.kv} kV as yours
             </button>.
+            {changed && !blocked && ' Save your changes first.'}
           </p>
         ))}
         {bays.data.not_priced_kv.map(kv => (

@@ -560,12 +560,13 @@ _PRICE_ROW = "price "
 
 
 def _bays_now(project) -> tuple[dict[str, dict], dict[str, dict]]:
-    """The library's ``{kV: level}`` and ``{entry id: price}``, each price with its level's voltage."""
+    """The library's ``{kV: level}`` and ``{entry id: price}``, each price with its level's voltage and its currency."""
     from services import campus_bay_ratings as br
 
-    levels = br.library_levels(project)
+    library = br.stored_library(project)
+    levels = br.library_levels(project, library)
     return ({f"{lv['vn_kv']:g}": lv for lv in levels},
-            {p["id"]: {**p, "vn_kv": lv["vn_kv"]} for lv in levels for p in lv["prices"]})
+            {p["id"]: {**p, "vn_kv": lv["vn_kv"], "currency": library["currency"]} for lv in levels for p in lv["prices"]})
 
 
 def _bays_preview(args: dict) -> list[dict]:
@@ -593,7 +594,8 @@ def _bays_preview(args: dict) -> list[dict]:
             if old["price_eur"] == new and old["source"] == br.DECLARED:
                 continue
             label = f"Price per switchgear bay at {old['vn_kv']:g} kV, {old['ik_rated_ka']:g} kA"
-            row = _settings_row(_BAYS_NAME, _PRICE_ROW + name, label, old["price_eur"], float(new), "EUR", says_name=label)
+            row = _settings_row(_BAYS_NAME, _PRICE_ROW + name, label, old["price_eur"], float(new), old["currency"],
+                                says_name=label)
             row["words"] = {k: f"{row[k]:,}".removesuffix(".0") for k in ("old", "new")}  # every digit, never 1.2e+06
             rows.append(row)
         if not rows:

@@ -52,7 +52,8 @@ def test_the_default_is_the_librarys_and_marked_assumed(hub):  # noqa: F811
     }
     ratings = [p["ik_rated_ka"] for p in got[11.0]["prices"]]
     assert ratings == sorted(ratings) and len(ratings) > 1
-    assert br.get_bay_ratings(hub)["price_year"] == 2025
+    money = br.get_bay_ratings(hub)
+    assert (money["price_year"], money["currency"]) == (2025, "EUR")
     assert (got[132.0]["i_rated_a"], got[132.0]["source"]) == (3150.0, "datasheet")
 
 
@@ -259,6 +260,27 @@ def test_a_wrong_price_is_refused_in_words_and_nothing_is_kept(hub, eur, said): 
     assert ce.get_library(hub)["is_default"] is True
 
 
+def test_the_money_is_the_librarys_own(hub):  # noqa: F811
+    ce.draft(hub)
+    ce.save_library(
+        hub, default_library_text().replace("\ncurrency: EUR\n", "\ncurrency: USD\n")
+    )
+    assert br.get_bay_ratings(hub)["currency"] == "USD"
+    name = _switchgear(default_library_text(), 11.0)[0]["id"]
+    for price, said in ((60, "10,000,000 USD, got 60 USD."), (None, "kA in USD, as")):
+        with pytest.raises(HTTPException) as exc:
+            br.save_bay_ratings(hub, {}, {name: price})
+        assert said in exc.value.detail and "EUR" not in exc.value.detail
+    assert br.save_bay_ratings(hub, {}, {name: 60000})["currency"] == "USD"
+    ce.run(hub, {"k": 1, "pf": 0.95})
+    said = [
+        a["unit"]
+        for a in es.for_project(hub)["assumptions"]
+        if a["name"] == "bay_price"
+    ]
+    assert said and all(u.startswith("USD at ") for u in said)
+
+
 def test_an_unknown_entry_and_one_given_twice_are_refused(hub):  # noqa: F811
     with pytest.raises(HTTPException) as exc:
         br.save_bay_ratings(hub, {}, {"NOPE": 60000})
@@ -431,6 +453,31 @@ def test_a_stored_library_the_loader_stumbles_over_is_refused_in_words(  # noqa:
 
     monkeypatch.setattr(ce, "_load_library_file", stumble)
     assert all("cannot be read. Reset it" in x for x in _refused_everywhere(hub))
+
+
+@pytest.mark.parametrize("what", [10**5000, "\udfff"], ids=["number", "text"])
+def test_a_stored_library_an_answer_cannot_carry_is_refused_in_words(  # noqa: F811
+    hub,  # noqa: F811
+    monkeypatch,
+    what,
+):
+    real = ce._load_library_file
+    monkeypatch.setattr(
+        ce, "_load_library_file", lambda path: {**real(path), "x": what}
+    )
+    assert all("cannot be read. Reset it" in x for x in _refused_everywhere(hub))
+
+
+@pytest.mark.parametrize(
+    "name, said",
+    [("x" * 61, f"“{'x' * 60}…”"), ("x" * 60, f"“{'x' * 60}”"), ("a\udfff", "“a?”")],
+)
+def test_a_refusal_repeats_a_name_short_and_writable(hub, name, said):  # noqa: F811
+    with pytest.raises(HTTPException) as unknown:
+        br.save_bay_ratings(hub, {}, {name: 60000})
+    with pytest.raises(HTTPException) as twice:
+        br.by_entry([{"id": name, "price_eur": 1}] * 2)
+    assert said in unknown.value.detail and said in twice.value.detail
 
 
 @pytest.mark.parametrize("kv", ["high", True, 0, -11.0])

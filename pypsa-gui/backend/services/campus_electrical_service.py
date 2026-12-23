@@ -2153,7 +2153,10 @@ def load_stored_library(path) -> dict:
     """The library in the project (or the shipped one), checked as a saved one is. An imported project brings its own
     file, so whatever stops the loader is a 422 in words, not only what the loader refuses itself."""
     try:
-        return _load_library_file(path)
+        library = _load_library_file(path)
+        # what a JSON answer cannot carry stops here, not in the route
+        json.dumps(library, ensure_ascii=False, default=str).encode()
+        return library
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         raise HTTPException(
             status_code=422,

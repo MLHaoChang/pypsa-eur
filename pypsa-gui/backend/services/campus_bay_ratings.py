@@ -22,7 +22,7 @@ from services import campus_electrical_service as ce
 
 #: A bay is rated in amperes. The limits catch a value typed in kA; standard ratings go from 400 to 6300 A.
 MIN_A, MAX_A = 100, 10_000
-#: The limits of a price catch a value typed in thousands or millions of EUR.
+#: The limits of a price, in the library's currency, catch a value typed in thousands or millions.
 MIN_EUR, MAX_EUR = 1_000, 10_000_000
 #: The source tag of a value the user typed.
 DECLARED = "declared"
@@ -43,7 +43,7 @@ def _dir(project):
     return ce.project_registry.project_dir(project) / ce.SUBDIR
 
 
-def _library(project) -> dict:
+def stored_library(project) -> dict:
     """The library a study buys from, checked: a stored one that cannot be used is refused in words."""
     return ce.load_stored_library(ce.effective_library(_dir(project)))
 
@@ -126,11 +126,11 @@ def by_voltage(levels) -> dict[float, float]:
 
 
 def by_entry(prices) -> dict[str, float]:
-    """``{entry id: EUR}`` of the request's ``[{id, price_eur}]``; an entry given twice is refused."""
+    """``{entry id: price}`` of the request's ``[{id, price_eur}]``; an entry given twice is refused."""
     out = {}
     for x in prices or []:
         if x["id"] in out:
-            _refuse(f"The price of the switchgear “{x['id']}” is given twice.")
+            _refuse(f"The price of the switchgear {_named(x['id'])} is given twice.")
         out[x["id"]] = x["price_eur"]
     return out
 
@@ -138,7 +138,7 @@ def by_entry(prices) -> dict[str, float]:
 def library_levels(project, library: dict | None = None) -> list[dict]:
     """Every voltage of the library a study buys from, whether the campus has it or not. ``library``: that one, when
     it is loaded already."""
-    library = _by_level(library or _library(project))
+    library = _by_level(library or stored_library(project))
     shipped = {
         e["id"]: e
         for e in ce.cs.load_asset_library(ce.cs.ASSET_LIBRARY_PATH)["switchgear"]
@@ -150,20 +150,27 @@ def library_levels(project, library: dict | None = None) -> list[dict]:
 
 
 def get_bay_ratings(project, library: dict | None = None) -> dict:
-    """``{levels, not_priced_kv, price_year}``: the rated current and prices of a bay per voltage of the campus (of
-    the library when there is no campus file), the campus voltages the library has no switchgear for, and the year of
-    the library's money."""
+    """``{levels, not_priced_kv, price_year, currency}``: the rated current and prices of a bay per voltage of the campus (of
+    the library when there is no campus file), the campus voltages the library has no switchgear for, and the year and
+    currency of the library's money."""
     ce.require_capacity_expansion(project)
-    library = library or _library(project)
-    levels, year = library_levels(project, library), library["price_year"]
+    library = library or stored_library(project)
+    levels = library_levels(project, library)
+    money = {"price_year": library["price_year"], "currency": library["currency"]}
     campus = _campus_levels(_dir(project))
     if campus is None:
-        return {"levels": levels, "not_priced_kv": [], "price_year": year}
+        return {"levels": levels, "not_priced_kv": [], **money}
     return {
         "levels": [x for x in levels if x["vn_kv"] in campus],
         "not_priced_kv": sorted(campus - {x["vn_kv"] for x in levels}, reverse=True),
-        "price_year": year,
+        **money,
     }
+
+
+def _named(name: str) -> str:
+    """A name from a request as a message can repeat it: short, and in characters that can be written."""
+    short = name if len(name) <= 60 else f"{name[:60]}…"
+    return f"“{short.encode('utf-8', 'replace').decode()}”"
 
 
 def _refuse(message: str):
@@ -183,16 +190,16 @@ def _checked(kv: float, amps) -> float:
     return float(amps)
 
 
-def _checked_price(entry: dict, eur) -> float:
+def _checked_price(entry: dict, eur, currency: str) -> float:
     at = f"at {entry['vn_kv']['value']:g} kV, {entry['ik_rated_ka']['value']:g} kA"
     if isinstance(eur, bool) or not isinstance(eur, (int, float)):
         _refuse(
-            f"Give the price per switchgear bay {at} in EUR, as a number, for example 60000."
+            f"Give the price per switchgear bay {at} in {currency}, as a number, for example 60000."
         )
     if not MIN_EUR <= eur <= MAX_EUR:  # also not a number
         _refuse(
-            f"The price per switchgear bay {at} must be between {MIN_EUR:,} and {MAX_EUR:,} EUR, "
-            f"got {eur:,.10g} EUR."
+            f"The price per switchgear bay {at} must be between {MIN_EUR:,} and {MAX_EUR:,} {currency}, "
+            f"got {eur:,.10g} {currency}."
         )
     return float(eur)
 
@@ -251,7 +258,7 @@ def _edited(
 ) -> tuple[str, dict]:
     """The project's library with these values, as text and as loaded, after every check."""
     ce.require_capacity_expansion(project)
-    want = _library(project)
+    want = stored_library(project)
     text = ce.effective_library(_dir(project)).read_text()
     levels = _by_level(want)
     entries = {e["id"]: e for e in want["switchgear"]}
@@ -264,8 +271,8 @@ def _edited(
         ratings[float(kv)] = _checked(kv, a)
     for name, x in (prices or {}).items():
         if name not in entries:
-            _refuse(f"The asset library has no switchgear “{name}”.")
-        eur[name] = _checked_price(entries[name], x)
+            _refuse(f"The asset library has no switchgear {_named(name)}.")
+        eur[name] = _checked_price(entries[name], x, want["currency"])
     try:
         new = yaml.safe_load(edited := _with_values(text, ratings, eur))
     except (KeyError, TypeError, ValueError, yaml.YAMLError):
@@ -293,7 +300,7 @@ def library_with_ratings(
 def save_bay_ratings(
     project, amps: dict[float, float], prices: dict[str, float] | None = None
 ) -> dict:
-    """Keep the user's rated current ``{kV: A}`` and price ``{entry id: EUR}`` per bay in the project's library."""
+    """Keep the user's rated current ``{kV: A}`` and price ``{entry id: price}`` per bay in the project's library."""
     text, library = _edited(project, amps, prices)
     ce.save_library(project, text)
     return get_bay_ratings(project, library)

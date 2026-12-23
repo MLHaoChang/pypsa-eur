@@ -95,7 +95,8 @@ class BayRating(BaseModel):
 
 
 class BayPrice(BaseModel):
-    #: A switchgear entry of the library.
+    #: A switchgear entry of the library. The service refuses any other, and shortens a long one in its answer; a
+    #: refusal of this model would repeat it in full.
     id: str
     price_eur: float | None
 

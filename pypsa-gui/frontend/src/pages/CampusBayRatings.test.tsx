@@ -20,7 +20,7 @@ const level = (o: Partial<BayLevel> = {}): BayLevel => ({
   vn_kv: 11, i_rated_a: 1250, source: 'assumed', differs: false, prices: [price(25, 40300), price(40, 52400)], ...o,
 })
 const HV = level({ vn_kv: 132, i_rated_a: 3150, source: 'datasheet', prices: [price(31.5, 343600)] })
-const state = (...levels: BayLevel[]) => ({ levels, not_priced_kv: [], price_year: 2025 })
+const state = (...levels: BayLevel[]) => ({ levels, not_priced_kv: [], price_year: 2025, currency: 'EUR' })
 const onChanged = vi.fn()
 const mount = (blocked?: string) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -88,7 +88,9 @@ describe('CampusBayRatings', () => {
     const keep = await screen.findByRole('button', { name: "keep the library's price at 11 kV as yours" }) as HTMLButtonElement
     await type('2000')
     expect(keep.disabled).toBe(true) // the typed value would be lost
+    expect(screen.getByTestId('switchgear-bays').textContent).toContain('as yours. Save your changes first.')
     await type('2500')
+    expect(screen.getByTestId('switchgear-bays').textContent).not.toContain('Save your changes first.')
     await userEvent.click(keep)
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
     expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', { levels: [], prices: [{ id: 'SG_25_40300', price_eur: 40300 }] })
@@ -133,10 +135,28 @@ describe('CampusBayRatings', () => {
     expect(screen.getByLabelText(FIELD).getAttribute('aria-invalid')).toBe('false')
   })
 
+  it.each([['60,000', 60000], ['1,234,567.5', 1234567.5], ['60,00', null], ['6,0000', null], ['60,', null], [',600', null]])(
+    'reads a price typed as %j', async (text, sent) => {
+      api.saveSwitchgearBays.mockResolvedValue(state(HV, level()))
+      mount()
+      await type(text, PRICE)
+      await userEvent.click(button())
+      expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', { levels: [], prices: [{ id: 'SG_25_40300', price_eur: sent }] })
+    })
+
+  it('names the currency of the library', async () => {
+    api.switchgearBays.mockResolvedValue({ ...state(level()), currency: 'USD' })
+    mount()
+    expect(await screen.findByLabelText('Price per bay for 25 kA (USD), 11 kV')).toBeTruthy()
+    const text = screen.getByTestId('switchgear-bays').textContent!
+    expect(text).toContain('Prices are in USD of 2025.')
+    expect(text).not.toContain('EUR')
+  })
+
   it('names what is not checked and what has no price', async () => {
     api.switchgearBays.mockResolvedValue({
       levels: [level({ i_rated_a: null, source: null }), level({ vn_kv: 33, i_rated_a: null, source: null, differs: true })],
-      not_priced_kv: [220], price_year: 2025,
+      not_priced_kv: [220], price_year: 2025, currency: 'EUR',
     })
     mount()
     const text = (await screen.findByTestId('switchgear-bays')).textContent!

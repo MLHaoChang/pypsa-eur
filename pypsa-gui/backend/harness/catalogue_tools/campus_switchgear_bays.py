@@ -19,7 +19,7 @@ TOOLS = [
         "differs: the library's entries of this voltage do not agree, so i_rated_a is null; prices: one per "
         "short-circuit rating (id, ik_rated_ka, price_eur per bay, source, still_library: higher|lower when the "
         "rated current was changed that way and this price is still the shipped one)), "
-        "not_priced_kv (campus voltages the library has no switchgear for, so their bays have no price), price_year (the year of the money)}. "
+        "not_priced_kv (campus voltages the library has no switchgear for, so their bays have no price), price_year and currency (of the money, in which price_eur is given whatever its name says)}. "
         "A feeder that carries more than one bay's rated current gets more bays. "
         "409 for a project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
@@ -28,7 +28,7 @@ TOOLS = [
     _t(
         "campus_set_switchgear_bays",
         "Set the rated current per switchgear bay, in amperes (100 to 10000, levels), for one or more voltage "
-        "levels, and the price per bay in EUR (1000 to 10000000, prices), for one or more of the library's "
+        "levels, and the price per bay in the library's currency (1000 to 10000000, prices), for one or more of the library's "
         "switchgear entries by id from campus_get_switchgear_bays. For a hub project's campus. Only what you give "
         "changes; it is kept in the project's own copy of the asset library with the source declared. The price "
         "does not follow the rated current: a bay with a higher one costs more, so say when a price is still the "

@@ -804,7 +804,7 @@ export interface BayPrice {
   /** This price is still the shipped one, for a rated current that is now higher or lower; null otherwise. */
   still_library: 'higher' | 'lower' | null
 }
-export interface SwitchgearBays { levels: BayLevel[]; not_priced_kv: number[]; price_year: number }
+export interface SwitchgearBays { levels: BayLevel[]; not_priced_kv: number[]; price_year: number; currency: string }
 /** Only what changes; null is an empty or unreadable field, which the backend refuses in words. */
 export interface BayChanges {
   levels: { vn_kv: number; i_rated_a: number | null }[]

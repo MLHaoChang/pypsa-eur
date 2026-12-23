@@ -362,6 +362,19 @@ def test_the_bay_price_card_shows_old_to_new_per_entry(grid, island_hub):
              "invalid_edit_value", 422)
 
 
+def test_the_bay_price_card_names_the_librarys_currency(island_hub, monkeypatch, tmp_path):
+    from services import campus_electrical_service as ce
+
+    library = {**_shipped_library(), "currency": "USD"}
+    path = tmp_path / "library.yaml"
+    path.write_text(yaml.safe_dump(library, sort_keys=False))
+    monkeypatch.setattr(ce, "effective_library", lambda d: path)
+    entry = next(e for e in library["switchgear"] if e["vn_kv"]["value"] == 11)
+    card = edit_card.preview("campus_set_switchgear_bays",
+                             {"project_id": "Island Hub", "prices": [{"id": entry["id"], "price_eur": 60000}]})
+    assert _rows(card)[f"price {entry['id']}"]["unit"] == "USD" and "60,000 USD" in card["says"]
+
+
 def test_the_bay_price_card_shows_every_digit(island_hub):
     entry = next(e for e in _shipped_library()["switchgear"] if e["vn_kv"]["value"] == 11)
     card = edit_card.preview("campus_set_switchgear_bays",
