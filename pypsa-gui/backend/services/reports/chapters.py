@@ -147,7 +147,7 @@ def investment_table(payload: dict, source_path: str):
         (FW.name("project_npv_pre_tax"), F.fmt_number(payload.get("project_pre_tax_npv_eur"), unit=cur)),
         ("Project IRR before tax", F.fmt_number(payload.get("project_irr_pre_tax_pct"), unit="%", digits=1)),
         ("Project IRR after tax", F.fmt_number(payload.get("project_irr_post_tax_pct"), unit="%", digits=1)),
-        ("Payback (years)", F.fmt_number(payload.get("payback_years"), digits=1)),
+        (f"{FW.name('payback_years')} (years)", F.fmt_number(payload.get("payback_years"), digits=1)),
         # `lcoe_eur_per_mwh` is the finance-consistent NOMINAL figure (`_investment_payload`).
         (FW.name("lcoe_nominal"),
          F.fmt_number(payload.get("lcoe_eur_per_mwh"),

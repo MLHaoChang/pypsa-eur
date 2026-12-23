@@ -243,7 +243,7 @@ CASE_ROWS: tuple[tuple[str, str, str, Any], ...] = (
      lambda r: _payload(r, "project").get("equity_pre_tax_irr")),
     ("irr_equity_post_tax", "IRR, equity post-tax", "per unit",
      lambda r: _payload(r, "project").get("equity_post_tax_irr")),
-    ("payback_years", "Payback (equity post-tax cash)", "years",
+    ("payback_years", "Payback from financial close (equity, after tax)", "years",
      lambda r: _payload(r, "project").get("payback_years")),
     ("min_dscr", "DSCR, minimum", "ratio", lambda r: r.min_dscr),
     ("avg_dscr", "DSCR, average", "ratio", lambda r: r.avg_dscr),
