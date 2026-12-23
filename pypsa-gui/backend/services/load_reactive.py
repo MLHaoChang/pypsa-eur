@@ -222,16 +222,17 @@ def _solve_folder() -> Path | None:
     return _folder(PyPSAService.solve_target_context())
 
 
-def on_bus(n, bus: str) -> tuple[pd.Series, list[dict], str | None]:
-    """The Mvar per snapshot of the loads on ``bus``, their rows (``gl.MVAR_TABLE``) and what could not be read, by
-    the load flow's rule, for the project being solved."""
-    return _on_bus(n, bus, _solve_folder())
+def behind(n, link: str) -> tuple[pd.Series, list[dict], str | None]:
+    """The Mvar per snapshot of the loads that ``link`` (bus0 grid, bus1 campus) feeds, on whichever AC bus behind it,
+    their rows (``gl.MVAR_TABLE``) and what could not be read, by the load flow's rule, for the project being solved."""
+    return _behind(n, link, _solve_folder())
 
 
-def _on_bus(
-    n, bus: str, folder: Path | None
+def _behind(
+    n, link: str, folder: Path | None
 ) -> tuple[pd.Series, list[dict], str | None]:
-    names = n.loads.index[n.loads["bus"] == bus]
+    buses = {n.links.at[link, "bus1"]} if gl is None else gl.buses_behind(n, link)
+    names = n.loads.index[n.loads["bus"].isin(buses)]
     if gl is None:
         return (
             n.get_switchable_as_dense("Load", "q_set")[names].sum(axis=1),
@@ -258,7 +259,7 @@ def _on_bus(
 
 def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None:
     """What a result of the converter sizing on ``link`` says of the reactive demand it was sized for: the assumed
-    power factors in ``rows`` (`on_bus`), what counts at none, and a campus file it could not read. None when all
+    power factors in ``rows`` (`behind`), what counts at none, and a campus file it could not read. None when all
     of it is stated."""
     if gl is None:
         return NO_RULE
@@ -270,35 +271,27 @@ def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None
             f"the power factor of {len(open_)} of {len(rows)} load{'' if len(rows) == 1 else 's'} behind the "
             f"connection is assumed ({each})"
         )
-    behind = gl.buses_behind(n, link)
-    links = [x for x in gl.links_off_ac(n) if n.links.at[x, "bus0"] in behind]
+    buses = gl.buses_behind(n, link)
+    links = [x for x in gl.links_off_ac(n) if n.links.at[x, "bus0"] in buses]
     if links:
+        each = ", ".join(f"“{x}”" for x in links)
         said.append(
-            f"{_quoted(links)} {'counts' if len(links) == 1 else 'count'} at power factor 1"
+            f"{each} {'counts' if len(links) == 1 else 'count'} at power factor 1, so the converters and the STATCOM "
+            "can be too small"
         )
-    others = behind - {n.links.at[link, "bus1"]}
-    loads = list(n.loads.index[n.loads["bus"].isin(others)])
-    if loads:
-        said.append(
-            f"the reactive demand of {_quoted(loads)} on another bus behind the connection is not counted"
-        )
-    if links or loads:
-        said[-1] += ", so the converters and the STATCOM can be too small"
     if error:
         said.append(f"{error}, so its power factors were not used")
     return "; ".join(said) or None
 
 
-def _quoted(names: list[str]) -> str:
-    return ", ".join(f"“{x}”" for x in names)
-
-
-def solve_tags(n, link_bus: str, folder: Path | None) -> list[list]:
-    """What the solve's input fingerprint must hold besides the network: the power factors that do not come from it."""
+def solve_tags(n, link: str, folder: Path | None) -> list[list]:
+    """What the solve's input fingerprint must hold besides the network: the power factors that do not come from it,
+    and the loads the sizing did not count before LOAD-PF-2 because they stand on another bus than ``link``'s own."""
     if gl is None:
         return []
+    own = n.links.at[link, "bus1"]
     return [
         [r["load"], r["pf"]]
-        for r in _on_bus(n, link_bus, folder)[1]
-        if r["source"] != gl.STATED
+        for r in _behind(n, link, folder)[1]
+        if r["source"] != gl.STATED or n.loads.at[r["load"], "bus"] != own
     ]

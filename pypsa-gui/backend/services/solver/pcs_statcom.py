@@ -12,7 +12,7 @@ Tags (custom columns, so the rows survive the project's .nc round-trip and enter
     storage only. P is its charger p_nom, the AC-side MW (AS-02).
   * one grid-connection `Link` (bus0 grid, bus1 campus): `pq_x_pu`, `pq_pf`, `pq_s_n_mva`, `pq_p_cap_mw`,
     `pq_pf_req` and `statcom_capital_cost` (per Mvar per year). Q_load(t) is the reactive
-    demand of the Loads on bus1 (`load_reactive.on_bus`: stated, or by a power factor, LOAD-PF-2).
+    demand of the Loads that bus1 feeds, itself included (`load_reactive.behind`: stated, or by a power factor, LOAD-PF-2).
   * optional on that Link: `pq_q_margin_mvar`, the sizing loop's PQ cut (AS-06), added to Q_load(t).
 
 `_wrap_with_pcs_statcom` adds:
@@ -265,7 +265,7 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
     k_loss = t["pq_x_pu"] * t["pq_p_cap_mw"] / (t["pq_pf"] ** 2 * t["pq_s_n_mva"])
     tan_req = math.tan(math.acos(t["pq_pf_req"]))
     p_tr = m.variables["Link-p"].sel(name=link)
-    q_all, loads, unread = load_reactive.on_bus(n, t["bus1"])
+    q_all, loads, unread = load_reactive.behind(n, link)
     n._pcs_statcom_loads = load_reactive.sizing_note(n, link, loads, unread)      # `persist_solution` keeps it
     if n._pcs_statcom_loads:
         emit(f"PCS/STATCOM: {n._pcs_statcom_loads}.")

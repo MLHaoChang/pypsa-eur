@@ -920,7 +920,7 @@ def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
     cr = _gridspine()[0]
     pcs_s_mva, statcom_split = cr.pcs_s_mva, cr.statcom_split
     t = n.links.loc[inp.link]
-    q_load = load_reactive.on_bus(n, t["bus1"])[0].reindex(flow.index).to_numpy()   # as the pq row reads it
+    q_load = load_reactive.behind(n, inp.link)[0].reindex(flow.index).to_numpy()   # as the pq row reads it
     p = flow.to_numpy()
     q_need = float((q_load + float(t["pq_x_pu"]) * (p / float(t["pq_pf"])) ** 2 / s_n
                     - math.tan(math.acos(float(t["pq_pf_req"]))) * p).max())   # signed, as AS-05's pq row
@@ -1195,7 +1195,7 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                           if r.get("basis") == "rounds"):
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()
                      else "the year reduction fell back to the full year for some inner rounds")
-    _, loads, unread = load_reactive.on_bus(base, base.links.at[inp.link, "bus1"])
+    _, loads, unread = load_reactive.behind(base, inp.link)
     if said := load_reactive.sizing_note(base, inp.link, loads, unread):
         lines.append(said)
     _label_uc(out, inp, config)

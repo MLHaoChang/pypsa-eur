@@ -756,12 +756,13 @@ def test_a_comparison_reads_its_own_projects_campus_file(
 
     def fake_run(network, config, inp, *, storage_dir=None, **kw):
         network.add("Bus", "campus", carrier="AC")
+        network.add("Link", "trafo", bus0="grid", bus1="campus")
         network.add("Load", "dc", bus="campus", p_set=10.0)
         with PyPSAService.solving_context(
             ProjectContext(network=network, storage_dir=storage_dir)
         ):
             seen.update(
-                {r["load"]: r["pf"] for r in load_reactive.on_bus(network, "campus")[1]}
+                {r["load"]: r["pf"] for r in load_reactive.behind(network, "trafo")[1]}
             )
         return _result()
 

@@ -3797,12 +3797,12 @@ def _read_sized_at_pf_one(pdir: Path, link: str, _network_sha256: str) -> bool:
     from services import load_reactive
 
     n = pypsa.Network(pdir / NETWORK_FILE)
-    return bool(load_reactive.solve_tags(n, n.links.at[link, "bus1"], pdir))
+    return bool(load_reactive.solve_tags(n, link, pdir))
 
 
 def _sized_at_pf_one(pdir: Path, link: str | None, network_sha256: str | None) -> bool | None:
     """Whether a comparison from before LOAD-PF-2 sized the converters with a load of the connection at power factor 1
-    for want of a reactive demand. None when that cannot be read now: another network, or it is being written."""
+    for want of a reactive demand, or left out one on another bus behind it. None when that cannot be read now: another network, or it is being written."""
     lock = _netcdf_lock()
     if link is None or network_sha256 is None or not lock.acquire(blocking=False):
         return None

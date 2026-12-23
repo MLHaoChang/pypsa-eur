@@ -31,7 +31,7 @@ def _net(q=(0.0, 0.0)):
 
 
 def _note(n):
-    _, rows, error = load_reactive.on_bus(n, "campus")
+    _, rows, error = load_reactive.behind(n, "trafo")
     return load_reactive.sizing_note(n, "trafo", rows, error)
 
 
@@ -97,9 +97,10 @@ def test_the_check_after_the_solve_reads_the_same_demand_and_the_basis_says_it(f
     same = _tiny()
     same.loads_t.q_set["gpu"] = peak * _tan(0.95)
     stated = run_sizing(same, _config(), _inputs(), storage_dir=folder)
-    limit = lambda r: next(
-        c["limit"] for c in r["final"]["checks"] if c["name"] == "pq"
-    )
+
+    def limit(r):
+        return next(c["limit"] for c in r["final"]["checks"] if c["name"] == "pq")
+
     assert limit(out) == pytest.approx(limit(stated), abs=1e-3)
     assert (
         "the power factor of 1 of 1 load behind the connection is assumed (gpu 0.95)"
@@ -144,7 +145,7 @@ def test_the_proof_of_an_old_powerfactory_import_is_written_into_a_copy(folder):
     load_reactive.mark_imported(n, folder)
     assert n.loads["q_set_source"].to_dict() == {"dc": "file"}
     (folder / "metadata.json").unlink()
-    q, rows, _ = load_reactive.on_bus(n, "campus")
+    q, rows, _ = load_reactive.behind(n, "trafo")
     assert q.tolist() == [0.0, 0.0] and rows[0]["source"] == "project"
     plain = _net()
     load_reactive.mark_imported(plain, folder)
@@ -152,41 +153,38 @@ def test_the_proof_of_an_old_powerfactory_import_is_written_into_a_copy(folder):
     assert "q_set_source" not in plain.loads
 
 
-def test_only_the_loads_behind_the_connection_count(folder):
-    n = _net()
-    n.add("Load", "town", bus="grid", p_set=50.0)
-    q, rows, _ = load_reactive.on_bus(n, "campus")
-    assert [r["load"] for r in rows] == ["dc"] and q.iloc[0] == pytest.approx(
-        100 * _tan(0.95)
-    )
-
-
 def test_a_build_without_the_engine_keeps_the_networks_own_demand(folder, monkeypatch):
     monkeypatch.setattr(load_reactive, "gl", None)
     n = _net([30.0, 18.0])
-    q, rows, _ = load_reactive.on_bus(n, "campus")
+    q, rows, _ = load_reactive.behind(n, "trafo")
     assert q.tolist() == [30.0, 18.0] and rows == []
     assert _note(n) == load_reactive.NO_RULE
-    assert load_reactive.solve_tags(_net(), "campus", folder) == []
+    assert load_reactive.solve_tags(_net(), "trafo", folder) == []
 
 
-def test_what_counts_at_no_mvar_behind_the_connection_is_named(folder):
+def test_a_load_on_any_bus_behind_the_connection_counts(folder):
+    """The data centre template: the IT load stands behind a second transformer."""
     n = _net([30.0, 18.0])
-    assert _note(n) is None
-    n.add("Bus", ["mv", "far"], carrier="AC", v_nom=20.0)
-    n.add("Bus", "h2", carrier="H2")
-    n.add("Link", "tie", bus0="mv", bus1="campus")  # the other way round: still behind
-    n.add("Load", "mill", bus="mv", p_set=5.0)
-    assert _note(n) == (
-        "the reactive demand of “mill” on another bus behind the connection is not counted, "
-        "so the converters and the STATCOM can be too small"
-    )
-    n.add("Link", ["electrolyser", "elsewhere"], bus0=["mv", "grid"], bus1="h2")
+    n.add("Bus", ["it", "far"], carrier="AC", v_nom=20.0)
+    n.add("Link", "tie", bus0="it", bus1="campus")  # the other way round: still behind
+    n.add("Load", "it_load", bus="it", p_set=5.0, q_set=2.0)
     n.add("Line", "grid side", bus0="grid", bus1="far", x=0.1)
     n.add("Load", "town", bus="far", p_set=5.0)
-    assert _note(n).startswith(
-        "“electrolyser” counts at power factor 1; the reactive demand of “mill” on"
+    q, rows, _ = load_reactive.behind(n, "trafo")
+    assert [r["load"] for r in rows] == ["dc", "it_load"] and q.tolist() == [32.0, 20.0]
+    assert load_reactive.solve_tags(n, "trafo", folder)[0][0] == "it_load"
+    assert _note(n) is None
+
+
+def test_a_link_that_draws_power_behind_the_connection_is_named(folder):
+    n = _net([30.0, 18.0])
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", ["electrolyser", "elsewhere"], bus0=["campus", "grid"], bus1="h2")
+    assert _note(n) == (
+        "“electrolyser” counts at power factor 1, so the converters and the STATCOM can be too small"
     )
+    n.links.at["elsewhere", "bus0"] = "campus"
+    assert _note(n).startswith("“electrolyser”, “elsewhere” count at")
 
 
 def test_a_plain_solve_keeps_the_note_with_the_sizes(tmp_path):

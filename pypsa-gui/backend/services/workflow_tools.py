@@ -954,7 +954,7 @@ def _walk_digests(ctx, forms, recipes=None):
             # LOAD-PF-2: the power factors its rows take from the campus file or a default. Only when one is taken.
             from services import load_reactive
             home = getattr(ctx, "storage_dir", None)
-            found = [load_reactive.solve_tags(n, n.links.at[k, "bus1"], Path(home) if home else None)
+            found = [load_reactive.solve_tags(n, k, Path(home) if home else None)
                      for k in tags.index]
             if any(found):
                 both("load-pf/1")
