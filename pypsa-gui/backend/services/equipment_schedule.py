@@ -605,6 +605,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
             "declared_ka",
             "bays",
             "grid_side_bays",
+            "added_bays",
         ),
     )
     operator = _operator_pays(run)
@@ -614,6 +615,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
     rows = []
     for r in sg.itertuples(index=False):
         n, grid_side = _num(r.bays), _num(r.grid_side_bays) or 0
+        to_buy = _num(r.added_bays)  # None: the whole board, or a run from before the count
         rated = _num(r.chosen_ka)
         said = [_text(r.bays_note)]
         if n is None:  # rated before the one bay rule
@@ -639,6 +641,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
         for more, what in ((branches, "harmonic filter"), (banks, "compensation")):
             if n is not None and more:
                 n += more
+                to_buy = None if to_buy is None else to_buy + more
                 said.append(
                     f"{more} of the bays {'is' if more == 1 else 'are'} for the {what} in this schedule"
                     + (
@@ -648,6 +651,11 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
                     )
                 )
         n = None if n is None else int(n)
+        buy = n if n is None or to_buy is None else int(to_buy)
+        if None not in (n, to_buy):
+            said.append(
+                f"The board stands or its stated rating is enough, so only the bays the design adds are priced: {buy} of {n}"
+            )
         capex = _num(r.capex_eur) if rated is not None else None
         skipped = _text(r.skipped_periods) and _text(r.flag) != "not_evaluated"
         if kv is not None and not library_entries(lib, "switchgear", vn_kv=kv):
@@ -686,7 +694,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
             declared_unit="kA" if _num(r.declared_ka) is not None else None,
             flag=_text(r.flag),
             library_id=_text(r.chosen_id) if rated is not None else None,
-            capex_eur=n * capex if None not in (n, capex) else None,
+            capex_eur=buy * capex if None not in (buy, capex) else None,
         )
         row["rated_peak_ka"] = (
             _num(r.chosen_ip_ka) if rated is not None else None
