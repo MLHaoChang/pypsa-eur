@@ -73,7 +73,7 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
     | Microgrid, one feeder, 1 / 2 diesels | 8.0 / 7.8 | 5.8 / 5.6 |
     | Microgrid, second feeder, 1 / 2 diesels | 4.76 / 4.49 | 3.56 / 3.29 |
 
-    Diesels and generators always start here, so the microgrid's rows are too low: with start failures at their bad end, second feeder and 1 diesel is 5.93 instead of 4.76 (issue 37).
+    Diesels and generators always start here, so the microgrid's rows are too low: with start failures at their bad end, second feeder and 1 diesel is 5.93 instead of 4.76, still without diesels failing together while running (issue 37).
 
     All "not decided". The page names the switchgear line and the remedy, a board in two sections with a coupler, not more units.
 

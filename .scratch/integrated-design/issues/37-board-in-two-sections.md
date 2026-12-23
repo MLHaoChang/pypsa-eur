@@ -65,18 +65,20 @@ Upper end, read from the network:
 
 **Microgrid**, 1 added diesel, battery, two hospital feeders, homes fed from both sections. Simulated by P0 over whole years with the shared fuel store (`repro/board_year.py`, `board_section.py` on `claude/board-two-sections`); **checked and corrected by GK A2, 23 December** (as reported by P0). One board fault in 650 years; the diesel's total outage rate is held at the typed 5 %, failed starts included:
 
-| Start fails | Several fail to start together | Main board in two | Hospital's board in two as well |
+The bad-end row holds shared failures while running too (GK A2's second correction, 23 December); **the three mean rows are without shared failures while running**.
+
+| Start fails | Several fail together | Main board in two | Hospital's board in two as well |
 |---|---|---|---|
 | 0.13 % (low end) | mean | 2.65 | 1.57 |
 | 0.66 % | mean | 2.78 | 1.70 |
 | 1.88 % | mean | 3.23 | 2.15 |
-| **1.88 % (bad end, decides)** | **95 % end** | **3.81** | **2.73** |
+| **1.88 % (bad end, decides)** | **95 % end** | **4.1** | **3.1** |
 
-- One board: 5.93 at the bad end. **Main board alone: not decided.**
-- **Hospital's board as well: 2.73, under the goal, but still "not decided",** because the typed 5 % has no source; at 6 % it is 3.09.
+- One board: 5.93 at the bad end, without shared failures while running. **Main board alone: not decided.**
+- **Hospital's board as well: 3.1, just above the goal, "not decided".** The typed 5 % now has a published range, 0.17 to 12.3 %, so no row reads "reached" with assumed values. Ways out: the site's own engine records, or a second kind of engine (issue 38).
 - The count ends at the hospital's terminals; the board inside the building is not counted.
 - **No "reached" from this offer at a site whose generators start often, until the engine counts failed starts.**
-- Sources: start failures, Marqusee and Jenket 2020, table 3, OSTI 1659849; several together, NRC, CCF Parameter Estimations 2010 Update, p. 329.
+- Sources: start failures, Marqusee and Jenket 2020, table 3, OSTI 1659849; several together, NRC, CCF Parameter Estimations 2010 Update, p. 329 (start) and p. 331 (running).
 - Homes with one feed and only the main board split: a miss in every row of the first version (4.46 to 6.04), which counted failed starts twice; not recalculated.
 - Batteries full at the start of every week: no effect found on this site, 0.287 for one week and 0.293 for 52 in a row, both ± 0.022.
 - Price, 2025 euros: one-board design 1,503,500; main board in two + 239,500; hospital's board in two + 120,900. Assumed: 1 km per feeder, one bay's price (40,300) for each division.
