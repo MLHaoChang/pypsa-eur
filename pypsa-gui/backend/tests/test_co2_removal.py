@@ -7,6 +7,7 @@ the cost of the emitters, never netted with it. The oracle is the solve's object
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict
 
 import pandas as pd
@@ -479,3 +480,32 @@ def test_the_report_names_five_plants_at_most():
     cost = {"total": 1.0, "co2_removal_unpaid": list("abcdefg")}
     names = _headline({"cost_breakdown": cost}, None)["co2_removal_unpaid"]
     assert names == "“a”, “b”, “c”, “d”, “e” and 2 more"
+
+
+def _logged(log):
+    """The solve log's cost line in EUR: {figure: value}, printed in M€ with two decimals."""
+    line = next(x for x in log.splitlines() if "[COST-DECOMP] ALL" in x)
+    return {k: float(v) * 1e6 for k, v in re.findall(r"([\w()]+)=(-?[\d.]+)M€", line)}
+
+
+@pytest.mark.parametrize("change", [lambda n: None, _curve])
+def test_the_solve_log_has_the_same_cost_and_credit(change):
+    n = _with_removal()
+    n.snapshot_weightings.loc[:, :] = 1e6  # the log prints 0.01 M€ at the finest
+    change(n)
+    cfg, _, log = _solve(n, co2_price=100.0, co2_price_pays_removal=True)
+    cb, said = compute_cost_breakdown(n, cfg), _logged(log)
+    assert cb["co2_removal_credit"] < -1e8 < 1e8 < cb["co2_cost"]
+    assert said["CO2_surcharge"] == pytest.approx(cb["co2_cost"], abs=1e4)
+    assert said["CO2_removal"] == pytest.approx(cb["co2_removal_credit"], abs=1e4)
+    parts = sum(v for k, v in said.items() if k != "total")
+    assert said["total"] == pytest.approx(parts, abs=5e4)
+
+
+def test_the_solve_log_has_no_surcharge_when_nothing_was_priced():
+    n = _network()
+    n.snapshot_weightings.loc[:, :] = 1e6
+    n.carriers["co2_emissions"] = 0.0
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame({"g": 0.5}, index=n.snapshots)
+    _, _, log = _solve(n, co2_price=100.0)
+    assert _logged(log)["CO2_surcharge"] == 0.0
