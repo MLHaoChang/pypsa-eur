@@ -130,6 +130,14 @@ describe('CampusBayRatings', () => {
     expect(screen.getByLabelText('Rated current per switchgear bay at 132 kV (A)').getAttribute('aria-invalid')).toBe('false')
   })
 
+  it('says why when the stored library cannot be used', async () => {
+    const detail = "The project's equipment library cannot be read. Reset it to the default in the equipment library (Expert)."
+    api.switchgearBays.mockRejectedValue({ response: { status: 422, data: { detail } } })
+    mount()
+    expect(await screen.findByText(detail)).toBeTruthy()
+    expect(screen.queryByText(/Try again/)).toBeNull()
+  })
+
   it('says in words that the bays could not be read', async () => {
     api.switchgearBays.mockRejectedValue(new Error('Network Error'))
     mount()

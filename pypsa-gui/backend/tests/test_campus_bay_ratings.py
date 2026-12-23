@@ -272,6 +272,63 @@ def test_a_library_with_a_yaml_alias_is_refused_in_words_and_kept(hub, shared): 
     assert ce.get_library(hub)["yaml"] == text
 
 
+def _refused_everywhere(hub):  # noqa: F811
+    """GET, PUT and the assistant's card answer 422 in words."""
+    from harness import edit_card
+    from services import chat_tools
+
+    said = []
+    for ask in (
+        lambda: br.get_bay_ratings(hub),
+        lambda: br.save_bay_ratings(hub, {11.0: 2500}),
+        lambda: chat_tools.DISPATCHERS["campus_get_switchgear_bays"](
+            project_id=hub.name
+        ),
+    ):
+        with pytest.raises(HTTPException) as e:
+            ask()
+        assert e.value.status_code == 422
+        said.append(e.value.detail)
+    with pytest.raises(HTTPException) as e:
+        edit_card.preview(
+            "campus_set_switchgear_bays",
+            {"project_id": hub.name, "levels": [{"vn_kv": 11, "i_rated_a": 2500}]},
+        )
+    assert e.value.status_code == 422
+    return said
+
+
+@pytest.mark.parametrize("text", ["switchgear: [", "", "[]", "switchgear: []\n"])
+def test_a_damaged_stored_library_is_refused_in_words_and_kept(hub, text):  # noqa: F811
+    path = ce.campus_dir(hub) / ce.LIBRARY_FILE
+    path.write_text(text)
+    assert all(isinstance(x, str) and x for x in _refused_everywhere(hub))
+    assert path.read_text() == text
+
+
+def test_a_stored_library_the_loader_stumbles_over_is_refused_in_words(  # noqa: F811
+    hub,  # noqa: F811
+    monkeypatch,
+):
+    def stumble(path):
+        raise RecursionError
+
+    monkeypatch.setattr(ce, "_load_library_file", stumble)
+    assert all("cannot be read. Reset it" in x for x in _refused_everywhere(hub))
+
+
+@pytest.mark.parametrize("kv", ["high", True, 0, -11.0])
+def test_a_campus_file_with_an_unusable_voltage_counts_as_none(hub, kv):  # noqa: F811
+    every = br.get_bay_ratings(hub)
+    ce.draft(hub)
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    assert br.get_bay_ratings(hub) != every
+    spec["campus"]["pcc"]["vn_kv"] = kv
+    path.write_text(yaml.safe_dump(spec))
+    assert br.get_bay_ratings(hub) == every
+
+
 def test_a_refused_value_reads_as_it_was_typed(hub):  # noqa: F811
     with pytest.raises(HTTPException) as e:
         br.save_bay_ratings(hub, {11.0: 10000.01})

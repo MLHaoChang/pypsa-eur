@@ -2149,6 +2149,18 @@ def _load_library_file(path) -> dict:
         raise _unprocessable(exc)
 
 
+def load_stored_library(path) -> dict:
+    """The library in the project (or the shipped one), checked as a saved one is. An imported project brings its own
+    file, so whatever stops the loader is a 422 in words, not only what the loader refuses itself."""
+    try:
+        return _load_library_file(path)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+        raise HTTPException(
+            status_code=422,
+            detail="The project's equipment library cannot be read. Reset it to the default in the equipment library (Expert).",
+        ) from None
+
+
 def checked_library(project, text: str) -> dict:
     """The library `save_library` would keep, after every check it makes, loaded from a
     scratch copy outside the project; nothing of the project is written. The edit card calls this."""
