@@ -10,14 +10,19 @@ parallel runs), a unit, a compensation entry, and at the PCC the grid
 connection. Each feeder has one bay. A feeder whose design current is above
 the bay's rated current (``i_rated_ka`` of the library's switchgear) has as
 many bays in parallel as carry it; they share it only when each has its own
-cable. The design current is the larger of
+cable. The design current is
 
-- the largest load-flow current over every hour and case of the study, N-1
-  included, summed over a cable's runs, with the design margin, and
-- a unit's or a compensation entry's rated current (``rated_currents``),
-  because the study solves the ranked hours only. A converter or a machine
-  cannot deliver more than its rating for long, so no margin is added; a
-  load's peak is a demand that may grow, so it gets the margin.
+- for a transformer, a cable and the grid connection the largest load-flow
+  current over every hour and case of the study, N-1 included, summed over a
+  cable's runs, with the design margin;
+- for a load the larger of that and its peak, both with the margin: a demand
+  may grow;
+- for a unit with a nameplate and for a compensation entry the larger of its
+  load-flow and its rated current, both without the margin: it cannot deliver
+  more for long.
+
+The peak and the rating count (``rated_currents``) because the study solves
+the ranked hours only.
 
 The rated current is at nominal voltage. At the lowest voltage the grid code
 allows it is higher; the note says so, and it asks for no extra bay.
@@ -149,11 +154,10 @@ class BayRule:
         rated = rated_currents(campus, bus)
         out = {}
         for f in feeders(campus, bus, self.built, self.grid_side):
-            solved = currents.get((bus, f))
-            known = [] if solved is None else [solved * (1 + self.margin)]
-            if f in rated:
-                known.append(rated[f] * (1 + self.margin * _is_load(campus, f)))
-            out[f] = max(known) if known else None
+            known = [x for x in (currents.get((bus, f)), rated.get(f)) if x is not None]
+            nameplate = f in rated and not _is_load(campus, f)
+            margin = 0.0 if nameplate else self.margin
+            out[f] = max(known) * (1 + margin) if known else None
         return out
 
     def per_feeder(self, campus: dict, bus: str, entry: dict, currents: dict) -> dict:
@@ -197,11 +201,14 @@ class BayRule:
         units, said = set(map(str, campus["units"])), []
         for f, n in bays.items():
             if n > 1:
-                why = (
-                    f"its rated current is {amps[f] * 1e3:.0f} A"
-                    if amps[f] == rated.get(f)
-                    else f"{amps[f] * 1e3:.0f} A with the {self.margin * 100:g} % margin"
-                )
+                if f not in rated or _is_load(campus, f):
+                    why = (
+                        f"{amps[f] * 1e3:.0f} A with the {self.margin * 100:g} % margin"
+                    )
+                elif amps[f] > rated[f]:
+                    why = f"its load-flow current is {amps[f] * 1e3:.0f} A"
+                else:
+                    why = f"its rated current is {amps[f] * 1e3:.0f} A"
                 said.append(f"{f} has {n} bays: {why}, above the {one:.0f} A of one")
             at_low = rated.get(f, 0.0) * 1e3 / low
             if f in units and at_low > n * one:

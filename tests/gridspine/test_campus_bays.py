@@ -182,16 +182,16 @@ def test_a_unit_counts_with_its_rating_when_no_studied_hour_loads_it():
 @pytest.mark.parametrize(
     "solved_a, bays, why",
     [
-        (1500.0, 2, "1800 A with the 20 % margin"),  # the load flow decides
+        (2600.0, 3, "its load-flow current is 2600 A"),  # a low voltage
         (
-            1000.0,
+            1500.0,
             2,
             "its rated current is 1500 A",
-        ),  # 1200 A with the margin: the nameplate decides, without it
+        ),  # at its nameplate: no margin on top
         (0.0, 2, "its rated current is 1500 A"),
     ],
 )
-def test_the_margin_is_on_the_load_flow_and_not_on_the_nameplate(solved_a, bays, why):
+def test_a_unit_with_a_nameplate_gets_no_margin(solved_a, bays, why):
     campus = campus_spec()["campus"]
     campus["units"]["GEN1"]["s_mva"]["value"] = 1.5 * math.sqrt(3) * 20.0
     campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0
@@ -200,6 +200,24 @@ def test_the_margin_is_on_the_load_flow_and_not_on_the_nameplate(solved_a, bays,
     assert rule.per_feeder(campus, "MV2", entry(1250.0), currents)["GEN1"] == bays
     note = rule.note(campus, "MV2", entry(1250.0), currents)
     assert note == f"GEN1 has {bays} bays: {why}, above the 1250 A of one. {OWN_CABLE}"
+
+
+def test_a_load_gets_the_margin_on_its_peak_and_on_its_load_flow_current():
+    campus = campus_spec()["campus"]
+    campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0 * math.sqrt(3) * 20.0 * 0.98
+    campus["units"]["GEN1"]["s_mva"]["value"] = 1.0
+    rule = BayRule(UNITS, 0.2)
+    for solved_ka, amps in ((0.0, 1200), (1.1, 1320)):
+        currents = {("MV2", "DC_LOAD"): solved_ka, ("MV2", "CB1"): 0.1}
+        note = rule.note(campus, "MV2", entry(1150.0), currents)
+        assert note.startswith(
+            f"DC_LOAD has 2 bays: {amps} A with the 20 % margin, above the 1150 A of one"
+        )
+
+
+def low_ka(rule, campus):
+    """GEN1's rated current at the lowest allowed voltage of its bus."""
+    return rated_currents(campus, "MV2")["GEN1"] / rule.lowest_pu(campus, "MV2")
 
 
 @pytest.mark.parametrize(
@@ -227,6 +245,9 @@ def test_exactly_the_rated_current_is_one_bay_and_the_lowest_voltage_is_a_note(
     assert rule.note(campus, "MV2", entry(1250.0), currents) == (
         f"GEN1 can take {low_a} A at the lowest allowed voltage ({v_min} pu), above the 1250 A of its bay"
     )
+    # exactly the bay's current at the lowest voltage is no remark
+    at_limit = low_ka(rule, campus)
+    assert rule.note(campus, "MV2", entry(at_limit * 1e3), currents) == ""
     # 2210 A need two bays, and so do its 2455 A at 0.9 pu: nothing more to say
     campus["units"]["GEN1"]["s_mva"]["value"] = 2.21 * math.sqrt(3) * 20.0
     if v_min != "0.8":
