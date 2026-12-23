@@ -140,9 +140,9 @@ def _battery():
 
 
 def test_an_island_on_converters_alone_has_its_motors_too():
-    plain = island_fault_levels(_bus(extra=_battery()), online={"BESS", "MILL"}).set_index(
-        "bus"
-    )
+    plain = island_fault_levels(
+        _bus(extra=_battery()), online={"BESS", "MILL"}
+    ).set_index("bus")
     with_motor = island_fault_levels(
         _bus(_motor(), extra=_battery()), online={"BESS", "MILL"}
     ).set_index("bus")

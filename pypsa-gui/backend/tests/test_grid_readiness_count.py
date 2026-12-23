@@ -133,7 +133,9 @@ def test_a_check_between_the_two_ends_of_the_motors_is_counted_by_itself():
     c = readiness_count(SUMMARY, [_row("pass"), _row("not_decided"), _row("unknown")])
     a = c["after_run"]
     assert (a["pass"], a["judged"], a["not_decided"], a["not_checked"]) == (1, 1, 1, 1)
-    assert c["text"]["guided"].endswith("1 of 1 pass, 1 not decided until the motors are stated")
+    assert c["text"]["guided"].endswith(
+        "1 of 1 pass, 1 not decided until the motors are stated"
+    )
 
 
 def test_stale_run_never_reads_ready():
