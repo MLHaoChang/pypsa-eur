@@ -11,6 +11,7 @@ suite by file and runs each file in one shard, so these run once per full run.
 from __future__ import annotations
 
 import io
+import json
 import time
 from collections import Counter
 
@@ -136,9 +137,20 @@ def _overnight(n: pypsa.Network) -> float:
     return float((g.p_nom_opt * g.overnight_cost).sum() + (s.p_nom_opt * per_mw).sum())
 
 
-def _yearly(n: pypsa.Network) -> float:
-    """The new units' yearly cost, EUR: each part's annuity over its own life, plus fixed O&M."""
-    annuity = lambda years, rate: rate / (1 - (1 + rate) ** -years)  # noqa: E731
+def _inflation(folder) -> float:
+    """The inflation the project is saved with; its costs are in constant money, so the rate must be real."""
+    settings = json.loads((folder / "solver_config.json").read_text())
+    assert settings["annuity_rate_basis"] == "real" and settings["inflation_rate"] > 0
+    return settings["inflation_rate"]
+
+
+def _yearly(n: pypsa.Network, inflation: float) -> float:
+    """The new units' yearly cost, EUR: each part's annuity over its own life at the real rate, plus fixed O&M."""
+
+    def annuity(years, nominal):
+        rate = (1 + nominal) / (1 + inflation) - 1
+        return rate / (1 - (1 + rate) ** -years)
+
     g = n.generators[n.generators.p_nom_extendable]
     s = n.storage_units[n.storage_units.p_nom_extendable]
     per_mw = (
@@ -203,7 +215,7 @@ def test_power_producer_the_solve_pays_into_the_investment_case(
 
     # The objective is yearly equipment cost + variable cost - what the grid paid net.
     w = n.snapshot_weightings.objective
-    yearly = _yearly(n)
+    yearly = _yearly(n, _inflation(project_storage_dir(name)))
     discharge = n.storage_units_t.p.clip(lower=0).mul(w, axis=0).sum()
     variable = float((discharge * n.storage_units.marginal_cost).sum())
     first = min(y for s, y in stream if s == "energy_export")
