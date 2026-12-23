@@ -37,7 +37,9 @@ from gridspine.static.campus_invest import (
     _investment,
     _pcc_table,
     _study_hour,
+    left_worse,
     now_met,
+    open_misses,
     own_unmet,
     ranked_annual,
     select_assets,
@@ -90,6 +92,7 @@ class _Candidate:
     fails: list
     joint: bool
     unmet: list
+    misses: dict = dataclasses.field(default_factory=dict)
 
 
 def _recheck(
@@ -159,6 +162,7 @@ def _recheck(
         [f for f in fails if f[:2] not in own],
         best is not None,
         [{"need": key, "reason": why} for (key, _), why in own.items()],
+        open_misses(study, compliance, fails, needs, req, state.lib_by_id),
     )
 
 
@@ -432,6 +436,9 @@ def select_joint(
             held = None
         elif state.holds and len(open_needs) > len(state.unmet):
             why = "the least-cost choice leaves fewer needs open"
+            held = None
+        elif state.holds and (worse := left_worse(held.misses, state.misses)):
+            why = f"the least-cost choice comes closer to what {worse} needs, which nothing in the library meets"
             held = None
         else:
             unmet = held.unmet

@@ -361,6 +361,8 @@ class SelectionState:
     #: every other check passes at every hour.
     unmet: frozenset
     holds: bool
+    #: How far the open needs miss their own checks (``open_misses``).
+    misses: dict
     #: ``(spans, source)`` of ``period_spans`` (plan C14).
     horizon: tuple = (None, None)
 
@@ -1167,9 +1169,30 @@ def _misses(study, compliance, fails, needs, req, lib_by_id):
             out[key, check] = float(q.max()) - req.q_limit_mvar
         elif check == "campus_voltage":
             out[key, check] = _excursion(compliance)
-        elif check == "switchgear" and need is not None and need.choice is not None:
+        elif check == "switchgear" and need is not None and need.choice is not None and need.choice.items:
             out[key, check] = -value(lib_by_id[need.choice.items[0][1]]["ik_rated_ka"])     # the strongest
+        elif check == "switchgear":                                                         # the board on site
+            rows = study.short_circuit[study.short_circuit["bus"] == key.split(" ", 1)[1]]
+            out[key, check] = float((rows["ikss_max_ka"] / rows["rated_ka"]).max())
     return out
+
+
+def open_misses(study, compliance, fails, needs, req, lib_by_id) -> dict:
+    """``_misses`` of the open needs' own checks (``own_unmet``)."""
+    own = own_unmet(needs, fails)
+    return {k: v for k, v in _misses(study, compliance, fails, needs, req, lib_by_id).items() if k in own}
+
+
+def left_worse(mine, pick):
+    """The first open need whose own check a design misses by more than the
+    least-cost choice does, or None: an open need has no limit in the joint
+    choice, so nothing else keeps a cheaper design from loading it more."""
+    return next((key for (key, check), miss in mine.items()
+                 if miss > pick.get((key, check), -math.inf) + _ALIKE.get(check, WORSE_TOL)), None)
+
+
+#: A loading or fault level this share of its rating higher counts as worse.
+WORSE_TOL = 1e-3
 
 
 #: Two candidates that miss a check by no more than this apart miss it alike.
@@ -1633,6 +1656,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                 note(it, key, label(need), label(need), check, detail)
         # the overloads of the other cases are repaired first; then a case without a solution ends the search
         lost = [f for f in fails if f[1] == "load_flow"]
+        every = fails
         fails = [f for f in fails if f[1] not in ("pcc_voltage", "load_flow")]
         misses = _misses(study, compliance, fails, needs, req, lib_by_id)
         tried.append(({n.key: n.pos for n in needs}, misses))
@@ -1682,7 +1706,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     final = with_measures(as_is, compliance)
     open_needs = own_unmet(needs, fails)
     unmet = frozenset(k for k, _ in open_needs)
-    holds = all(f[:2] in open_needs for f in fails) and all(n.key in unmet for n in needs if n.unresolved)
+    holds = all(f[:2] in open_needs for f in every) and all(n.key in unmet for n in needs if n.unresolved)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,
@@ -1692,4 +1716,5 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             "scope": {"pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": parallel.scope(),
                       "pcc_tap_control": pcc_tap_control, "horizon": horizon},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
-                                    skip, not fails and not unresolved, unmet, holds, (spans, span_source))}
+                                    skip, not fails and not unresolved, unmet, holds,
+                                    open_misses(study, compliance, fails, needs, req, lib_by_id), (spans, span_source))}

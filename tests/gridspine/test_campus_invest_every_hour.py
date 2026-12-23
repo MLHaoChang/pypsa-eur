@@ -440,7 +440,9 @@ def test_an_hour_without_a_solution_ends_the_joint_search(run, monkeypatch):
     assert "no load flow solution at every hour: no solution at 7" in out["fallback"]
 
 
-def _stopped_with_a_design(monkeypatch, costs, unmet=(), stop="cancelled", fails=()):
+def _stopped_with_a_design(
+    monkeypatch, costs, unmet=(), stop="cancelled", fails=(), worse=None
+):
     """A round whose optimisation ends by ``stop`` with a design in hand; ``costs`` are the least-cost choice's and its own."""
     row = dict.fromkeys(HISTORY_COLUMNS, 0)
     recheck, costs = campus_joint._recheck, iter(costs)
@@ -454,6 +456,10 @@ def _stopped_with_a_design(monkeypatch, costs, unmet=(), stop="cancelled", fails
 
     def judged(out, *a):
         cand = recheck({}, *a)
+        if worse is not None:  # the open needs as the least-cost choice leaves them, but for this much more
+            misses = {key: miss + worse for key, miss in cand.misses.items()}
+            assert misses
+            return dataclasses.replace(cand, joint=True, misses=misses)
         return dataclasses.replace(
             cand, joint=True, unmet=list(unmet), fails=list(fails)
         )
@@ -561,6 +567,28 @@ def test_a_design_with_an_open_need_never_beats_a_complete_one_on_cost(
     s = out["summary"]
     assert (s["fallback"], s["milp_cost"], s["complete"]) == (True, 100.0, True)
     assert s["unmet"] == [] and "fewer needs open" in out["fallback"]
+
+
+@pytest.mark.parametrize("worse, stands", [(0.0, False), (0.01, True)])
+def test_a_cheaper_design_that_loads_an_open_need_more_does_not_win(
+    run, tmp_path, monkeypatch, worse, stands
+):
+    """Two transformers of 30 MVA without a successor in the library: both designs leave them open."""
+    library = yaml.safe_load(DEFAULT_PATH.read_text())
+    library["transformers"] = []
+    path = tmp_path / "no_transformers.yaml"
+    path.write_text(yaml.safe_dump(library))
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    for unit in spec["campus"]["transformers"].values():
+        unit.update(sn_mva=_v(30.0), existing=True)
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    _stopped_with_a_design(monkeypatch, (100.0, 90.0), stop="converged", worse=worse)
+    out = _joint(run, library=path)
+    s = out["summary"]
+    assert [u["need"] for u in s["unmet"]] == ["transformer TR1+TR2"]
+    assert (s["fallback"], s["milp_cost"]) == ((True, 100.0) if stands else (False, 90.0))
+    if stands:
+        assert "comes closer to what transformer TR1+TR2 needs" in out["fallback"]
 
 
 def test_a_cancel_in_the_search_keeps_the_least_cost_choice(run):
