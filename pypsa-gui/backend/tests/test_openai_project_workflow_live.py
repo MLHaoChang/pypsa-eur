@@ -210,7 +210,9 @@ def state_oracle(phase, frames, state, *, check_text=True):
                 capacity = gs.get_capacity(p, bus="BUS_16", kind="load")["rows"]
                 assessments = gs.get_connection(p)["rows"]
                 assert capacity and assessments
-                assert {r["status"] for r in assessments} <= {"pass", "fail", "reported"}
+                # not judged: an outage without a load-flow solution, which the row names (E2-09)
+                assert {r["status"] for r in assessments} <= {"pass", "fail", "reported", "not_judged"}
+                assert all(r["detail"] for r in assessments if r["status"] == "not_judged")
                 if phase == "assessment":
                     state["baseline_ranked_hours"] = len(rows)
                 elif phase == "interpretation":

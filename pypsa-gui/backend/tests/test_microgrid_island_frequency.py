@@ -19,8 +19,8 @@ hour of both templates E1 and the bridge read "not applicable: tie open",
 none failing, and the summary says they were not evaluated.
 
 OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts.
-The passes above rested on such diesels: 4 results fail now, exactly those in
-``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
+The passes above rested on such diesels: 4 results failed then; ``FAILS`` lists
+those that still do (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
 templates pass again, is
 ``.scratch/offgrid-running-diesels/issues/04-microgrid-templates-fail-their-own-frequency-check.md``.
 """
@@ -48,7 +48,7 @@ FAILS = {
         ("E2", 2030, 165),
         ("E3", 2030, 68),
     ],
-    "eh_microgrid_staged": [("E5", 2030, 157)],
+    "eh_microgrid_staged": [],  # one until the sizing used the real rate (2026-12-23)
 }
 
 

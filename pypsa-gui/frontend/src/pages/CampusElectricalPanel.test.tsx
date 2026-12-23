@@ -565,7 +565,7 @@ describe('CampusElectricalPanel', () => {
   it('warns when the results are stale', async () => {
     api.state.mockResolvedValue({ ...sized(), stale: true })
     renderPanel()
-    expect(await screen.findByText(/changed since this run/i)).toBeTruthy()
+    expect(await screen.findByText(/the project or the app's own checks have changed since this run/)).toBeTruthy()
   })
 
   it('says that an older run judged the chosen hours only', async () => {
