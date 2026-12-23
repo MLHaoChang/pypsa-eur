@@ -332,5 +332,5 @@ def test_long_repairs_do_not_make_a_bad_end_look_better():
 
 def test_a_class_reads_as_its_key_does():
     """The closed asset card names the choice from its key (``rangeName`` in AssumedRangeNote.tsx)."""
-    for key, c in R.CLASSES.items():
+    for key, c in A.CLASSES.items():
         assert c.label == key.replace("_", " ").capitalize()
