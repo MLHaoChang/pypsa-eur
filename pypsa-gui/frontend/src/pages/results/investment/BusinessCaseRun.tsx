@@ -172,6 +172,8 @@ function KpiRow({ report }: { report: BusinessCaseReport }) {
     <dl className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2" data-testid="bc-kpis">
       {KPI_ORDER.map(spec => {
         const kpi = k[spec.key]
+        // Nothing to compare where the case counts no end value, or was run before this figure existed.
+        if (spec.key === 'project_npv_without_end_value' && (!kpi || kpi.reason === 'no_end_value')) return null
         return (
           <div key={spec.key} className="border border-border rounded px-2 py-1"
                data-testid={`bc-kpi-${spec.key}`} data-status={kpi?.status ?? 'missing'}>

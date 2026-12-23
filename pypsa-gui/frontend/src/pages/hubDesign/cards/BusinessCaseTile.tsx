@@ -10,7 +10,7 @@ import { money } from '../../../utils/money'
 import { InputsLink } from '../../results/commercialResults'
 import { showBusinessCase } from '../../commercial/RevenueModelChoice'
 
-const SHOW = [['project_npv', 'NPV', 'amount'], ['payback_years', 'Payback', 'years']] as const
+const SHOW = [['project_npv', 'NPV', 'amount'], ['project_npv_without_end_value', 'NPV without end value', 'amount'], ['payback_years', 'Payback', 'years']] as const
 const OUT_OF_DATE = 'Out of date: the inputs changed after the last run. Run again to see the figures.'
 const FINANCE_REASONS = ['wacc_nominal_missing', 'cost_of_equity_missing']
 const FMT = Object.fromEntries(KPI_ORDER.map(k => [k.key, k.fmt]))
@@ -30,7 +30,7 @@ export function BusinessCaseTile() {
   const outOfDate = !!report && study.data?.staleness?.stale === true
   const figure = (key: string, fmt: typeof SHOW[number][2]) => {
     const k = report?.kpis?.[key]
-    if (k?.status === 'ok' && k.value != null && key === 'project_npv') {
+    if (k?.status === 'ok' && k.value != null && key.startsWith('project_npv')) {
       return `${k.value < 0 ? '-' : ''}${money(k.value, report?.currency)}`
     }
     return kpiText(k, FMT[key] ?? fmt, report?.pnl, key)
@@ -52,7 +52,7 @@ export function BusinessCaseTile() {
           {financeFix && <>{' '}<InputsLink block="finance" label="Finance inputs ›" backTo="Business case" testId="hub-results-bc-finance" /></>}</p>
       ) : report ? (
         <dl className="grid grid-cols-2 gap-2">
-          {SHOW.map(([key, label, fmt]) => (
+          {SHOW.filter(([key]) => key !== 'project_npv_without_end_value' || report.kpis?.[key]?.status === 'ok').map(([key, label, fmt]) => (
             <div key={key} data-testid={`hub-results-bc-${key}`}>
               <dt className="text-muted">{label}</dt>
               <dd className="text-text">{figure(key, fmt)}</dd>

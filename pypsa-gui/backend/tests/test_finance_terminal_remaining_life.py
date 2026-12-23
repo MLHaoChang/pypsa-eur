@@ -380,3 +380,21 @@ def test_the_finance_side_real_rate_is_the_sizings():
             except UnusableRealRate:
                 want = None
             assert real_rate(nominal, inflation) == want
+
+
+def test_only_a_case_with_this_end_value_reads_out_of_date_after_the_change(monkeypatch):
+    from services.finance.investment_case_runner import staleness
+    from services.results import finance_case as fc
+
+    def old_hash(case):
+        """As before the change: the same canonical form without the rule's own mark."""
+        canon = fc._canon
+        with monkeypatch.context() as m:
+            m.setattr(fc, "_canon", lambda o: {k: v for k, v in canon(o).items() if k != "end_value"}
+                      if o is case else canon(o))
+            return fc.finance_case_hash(case)
+
+    for method, stale in (("remaining_life_annuity", True), ("none", False)):
+        case = _case(_fin(terminal_value=TerminalValueRule(method=method)))
+        stored = {"assumptions_hash": old_hash(case), "assumption_parts": {}}
+        assert staleness(stored, (fc.finance_case_hash(case), {}))["stale"] is stale, method

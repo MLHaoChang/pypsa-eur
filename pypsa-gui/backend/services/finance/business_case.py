@@ -1270,6 +1270,7 @@ def _ratio(num: float, den: float, unit=None) -> Kpi:
 #: `pnl.kpi_row`; a test pins its keys to `kpis()` and its rows to `PnL.rows`.
 KPI_ROW: dict[str, str] = {
     "project_npv": "project_post_tax",
+    "project_npv_without_end_value": "project_post_tax",
     "project_irr": "project_post_tax",
     "equity_npv": "equity_post_tax",
     "equity_irr": "equity_post_tax",
@@ -1340,6 +1341,16 @@ def kpis(
             else:
                 out[f"revenue_per_capacity_{k}"] = _ok(v / len(ops) / cap, unit, basis)
     m = result.metrics
+    # The project NPV without any end value, always beside it (END-VALUE-1).
+    bare = "project_npv_without_end_value"
+    if result.case.inputs.terminal_value.method == "none":
+        out[bare] = Kpi(None, "n/a", "no_end_value", ccy)
+    elif (without := m.get("project_post_tax_npv_without_end_value")) is not None:
+        out[bare] = _ok(without, ccy)
+    else:
+        no_cash = result.cash.get("project_post_tax") is None
+        why = _missing(result, ("operating", "incentives", "tax")) if no_cash else "wacc_nominal_missing"
+        out[bare] = Kpi(None, "not_established", why, ccy)
     for name, series, sections in (
         ("project", "project_post_tax", ("operating", "incentives", "tax")),
         ("equity", "equity_post_tax", ("operating", "incentives", "debt", "tax")),

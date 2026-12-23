@@ -171,7 +171,9 @@ def read_returns(ctx, on) -> dict:
         return {"state": NOT_ESTABLISHED, "basis": fact["basis"],
                 "reasons": [f"{m}_not_established" for m in missing], "returns": None}
     currency = (_section(report, "project").get("payload") or {}).get("currency")
-    return {**fact, "returns": {"npv_at_wacc": npv, "irr": irr, "currency": currency}}
+    bare = heads.get("project_post_tax_npv_without_end_value")
+    return {**fact, "returns": {"npv_at_wacc": npv, **({"npv_without_end_value": bare} if isinstance(bare, float) else {}),
+                                "irr": irr, "currency": currency}}
 
 
 # ── `ic.project_pre_tax_irr`, `ic.min_dscr` (study harness 14, GK B (52) I4, I5) ──

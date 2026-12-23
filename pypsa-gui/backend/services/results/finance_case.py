@@ -2945,6 +2945,9 @@ def _canon(o):
             # DC chain 45: a case without degradation keeps its hash.
             if not o.degradation:
                 del out["degradation"]
+            # END-VALUE-1: a stored case valued by the older rule reads out of date.
+            if o.inputs.terminal_value.method == "remaining_life_annuity":
+                out["end_value"] = "real rate, last year's prices"
             # K4 (party board): a case without other parties keeps its hash; with
             # them it enters the hash, since the report reads it.
             if not o.party_scope:

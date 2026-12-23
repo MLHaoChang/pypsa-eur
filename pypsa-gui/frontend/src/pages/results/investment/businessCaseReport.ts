@@ -373,6 +373,7 @@ export function streamGroups(pnl: BusinessCasePnl): StreamGroup[] {
 
 export const KPI_ORDER: { key: string; label: string; fmt: 'pct' | 'amount' | 'years' | 'ratio' }[] = [
   { key: 'project_npv', label: 'Project NPV', fmt: 'amount' },
+  { key: 'project_npv_without_end_value', label: 'Project NPV without end value', fmt: 'amount' },
   { key: 'project_irr', label: 'Project IRR', fmt: 'pct' },
   { key: 'equity_npv', label: 'Equity NPV', fmt: 'amount' },
   { key: 'equity_irr', label: 'Equity IRR', fmt: 'pct' },
@@ -412,6 +413,7 @@ export function reasonWords(reason: string | null | undefined): string {
  *  a KPI not established for a section reads that row's served reasons (walk 03). */
 const KPI_ROW: Record<string, string> = {
   project_npv: 'project_post_tax',
+  project_npv_without_end_value: 'project_post_tax',
   project_irr: 'project_post_tax',
   equity_npv: 'equity_post_tax',
   equity_irr: 'equity_post_tax',

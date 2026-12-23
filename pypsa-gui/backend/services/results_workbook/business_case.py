@@ -41,6 +41,7 @@ KPI_WORDS = {
     "revenue_per_capacity_gross": "Revenue per capacity (gross)",
     "revenue_per_capacity_net": "Revenue per capacity (net of pass-through)",
     "project_npv": "Project NPV",
+    "project_npv_without_end_value": "Project NPV without end value",
     "project_irr": "Project IRR",
     "equity_npv": "Equity NPV",
     "equity_irr": "Equity IRR",
@@ -54,6 +55,7 @@ _REASON_WORDS = {
     "not_established": NOT_ESTABLISHED_WORDS,
     "capacity_not_stated": "the capacity is not stated",
     "not_requested": "not run",
+    "no_end_value": "the case counts no end value",
 }
 
 #: Abbreviations a spelled-out code keeps in capitals.
