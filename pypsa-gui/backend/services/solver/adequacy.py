@@ -795,47 +795,12 @@ def _import_trees(topo: dict) -> tuple[dict[int, int], dict[int, set[str]]]:
 
 def _open_edges(n, comp: str, name, snaps) -> set[tuple[str, str]]:
     """``{(from bus, to bus)}`` over which one active branch can carry power in
-    ANY hour of ``snaps``. A Line or Transformer counts as open both ways
-    whatever its rating, as the Monte Carlo reads it. A Link is read hour by
-    hour at its p_max_pu, energization schedule, p_min_pu and the efficiency of
-    each port (a negative one draws power in)."""
-    from services.adequacy.eh_stages import link_attr_series
-    from services.adequacy.energization import capped_mw
+    ANY hour of ``snaps``, at the largest size it may get
+    (``supply_reach.open_hours``)."""
+    from services.adequacy.supply_reach import open_hours
 
-    df = getattr(n, comp)
-    b0 = str(df.at[name, "bus0"])
-    if comp != "links":
-        b1 = str(df.at[name, "bus1"])
-        return {(b0, b1), (b1, b0)}
-    if not _branch_rated(n, "links", name, "p_nom"):
-        return set()
-    lk = str(name)
     here = n.snapshots.isin(snaps)
-    up = link_attr_series(n, lk, "p_max_pu", 1.0)[0]
-    if _finite(df.at[name, "p_nom"], 0.0) > 0:
-        up = capped_mw(n, lk, up)  # the solve reads the schedule only then
-    forward = (up > 0) & here
-    backward = (link_attr_series(n, lk, "p_min_pu", 0.0)[0] < 0) & here
-    edges: set[tuple[str, str]] = set()
-    # What the Link draws from and feeds, per hour, when it runs forward. It is
-    # the other way round when it runs backward.
-    draws, feeds = {b0: here}, {}
-    for col in df.columns:
-        if not (col.startswith("bus") and col[3:].isdigit()) or col == "bus0":
-            continue
-        port = str(df.at[name, col])
-        if port.strip() in ("", "nan", "None"):
-            continue
-        eff = link_attr_series(n, lk, "efficiency" + ("" if col == "bus1" else col[3:]), 1.0)[0]
-        feeds[port] = feeds.get(port, False) | (eff > 0)
-        draws[port] = draws.get(port, False) | (eff < 0)
-    for a, out in draws.items():
-        for b, into in feeds.items():
-            if (forward & out & into).any():
-                edges.add((a, b))
-            if (backward & out & into).any():
-                edges.add((b, a))
-    return edges
+    return {way for way, when in open_hours(n, comp, name, planning=True).items() if (when & here).any()}
 
 
 def _shut_out_by_imports(n, imports: list[str], members: list[dict],
