@@ -56,6 +56,48 @@ def test_a_site_with_no_load_of_its_own_is_a_generating_plant(units, plant):
     )  # the campus file's answer wins
 
 
+@pytest.mark.parametrize(
+    "stated, load, text",
+    [
+        (None, 0.0, "calculated: no electrical load in the campus file"),
+        (None, 5.0, "calculated: electrical load in the campus file: l"),
+        (True, 0.0, "set in the campus file"),
+        (True, 5.0, "set in the campus file, although it has electrical load: l"),
+        (False, 0.0, "set in the campus file, although it has no electrical load"),
+        (False, 5.0, "set in the campus file"),
+    ],
+)
+def test_a_stated_class_names_what_contradicts_it_and_only_that(stated, load, text):
+    assert site_class({"w": u("wind"), "l": u("load", load)}, stated).text == text
+
+
+@pytest.mark.parametrize(
+    "count, named", [(5, "l0, l1, l2, l3, l4"), (6, "l0, l1, l2, l3, l4 and 1 more")]
+)
+def test_the_class_names_five_loads_and_counts_the_rest(count, named):
+    assert site_class({f"l{i}": u("load") for i in range(count)}).named == named
+
+
+@pytest.mark.parametrize(
+    "cap, ind, said",
+    [
+        (0.0, 0.0, None),
+        (4.0, 0.0, "4 Mvar capacitive, 0 Mvar inductive"),
+        (0.0, 3.0, "0 Mvar capacitive, 3 Mvar inductive"),
+    ],
+)
+def test_the_row_names_a_recommended_bank_and_no_other(cap, ind, said):
+    comp = inputs()["compensation"]
+    comp = comp.assign(
+        recommended_mvar=comp["direction"].map({"capacitive": cap, "inductive": ind})
+    )
+    req = {**inputs()["requirement"], "generating_plant": True, "site_class": "x"}
+    detail = report(compensation=comp, requirement=req).loc["pcc_reactive", "detail"]
+    assert ("Compensation recommended" in detail) is (said is not None)
+    assert (SIZED_FOR_DEMAND in detail) is (said is not None)
+    assert said is None or said in detail
+
+
 @pytest.mark.parametrize("bad", ["yes", 1, "false"])
 def test_a_stated_class_that_is_not_true_or_false_is_refused(bad):
     with pytest.raises(ContractError, match="generating_plant"):
@@ -200,6 +242,15 @@ def test_an_unresolved_compensation_need_says_it_too(tmp_path, plant):
     )
 
 
+def test_a_generating_plant_that_needs_no_compensation_gets_no_sentence(tmp_path):
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    spec["campus"]["pcc"]["generating_plant"] = True
+    req = dataclasses.replace(req, q_limit_mvar=1000.0)
+    out = select_assets(spec, table, sel, lib, req, PROFILE)
+    row = out["investment"].set_index("need").loc["reactive"]
+    assert (row["status"], row["reason"]) == ("not_needed", "")
+
+
 @pytest.mark.parametrize("plant", [True, False])
 def test_the_failure_that_makes_the_choice_larger_names_whose_limit_it_is(
     tmp_path, plant
@@ -218,21 +269,25 @@ def test_the_failure_that_makes_the_choice_larger_names_whose_limit_it_is(
         SizingCriteria(),
         recheck=False,
     )
-    study.q["q_final_mvar"] = 99.0
-    ((_, check, detail, _),) = [
-        f
-        for f in ci._failures(
-            study,
-            ci._compliance(study, req, PROFILE),
-            [],
-            req,
-            SizingCriteria(),
-        )
-        if f[1] == "pcc_reactive"
-    ]
-    assert (
-        "the limit of demand sites, which does not apply to this site" in detail
-    ) is plant
+    found = []
+    for q in (99.0, -99.0):
+        study.q["q_final_mvar"] = q
+        found += [
+            f
+            for f in ci._failures(
+                study,
+                ci._compliance(study, req, PROFILE),
+                [],
+                req,
+                SizingCriteria(),
+            )
+            if f[1] == "pcc_reactive"
+        ]
+    assert [f[3] for f in found] == [1, -1]  # too much drawn, too much fed in
+    for _, _, detail, _ in found:
+        assert (
+            "the limit of demand sites, which does not apply to this site" in detail
+        ) is plant
 
 
 def test_a_demand_site_buys_compensation_without_the_sentence(tmp_path):
