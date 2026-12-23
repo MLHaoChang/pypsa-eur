@@ -130,10 +130,15 @@ def genset_units_in_service(n, island: dict, names, period, *, new_unit_mw=None)
         unit = genset_unit_mw(n, island, u)
         if unit is None and bool(n.generators.at[u, "p_nom_extendable"]):
             unit = new_unit_mw
+        # Under 0.1 % of a unit (1 kW without a unit size) is the solver's rounding: no
+        # genset where it is all there is, and part of the last unit where it is the rest.
+        if left <= (1e-3 * unit if unit else 1e-3):
+            continue
         unit = unit or left
         while left > 1e-9:
-            out.append((min(unit, left), u))
-            left -= unit
+            size = left if left <= unit * 1.001 else unit
+            out.append((size, u))
+            left -= size
     return sorted(out, key=lambda x: (-x[0] if x[0] == x[0] else -math.inf, x[1]))
 
 
@@ -167,7 +172,7 @@ def gensets_out(n, island: dict | None, tier: str | None = None, *, period="ALL"
             rule = {"N": "the whole genset fleet (redundancy N)",
                     "N+1": "genset N+1: the fleet less its largest unit",
                     "2N": f"genset 2N: the fleet less its redundant half, {k} unit(s)"}[tier]
-            if tier == "2N" and len({round(mw, 9) for mw, _u in units}) > 1:
+            if tier == "2N" and units and units[0][0] > units[-1][0] * 1.001:
                 notes.append("The project does not say which gensets form a half: the largest ones are out.")
     mw: dict[str, float] = {}
     count: dict[str, int] = {}

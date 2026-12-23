@@ -6,6 +6,8 @@ out, as it always did for the battery strings."""
 
 from __future__ import annotations
 
+import copy
+
 import numpy as np
 import pytest
 
@@ -63,6 +65,28 @@ def test_a_genset_of_several_units_loses_one_unit():
     # 25 MW of 10 MW units: 10, 10, then 5
     for spare, mw in ((1, 10.0), (2, 20.0), (3, 25.0)):
         assert _out([25.0], "N", unit_mw=10.0, spare=spare).mw == {"g1": mw}
+
+
+@pytest.mark.parametrize("mw,units", [(20.0, 4), (20.000001, 4), (20.1, 5), (1e-6, 0)])
+def test_a_rest_of_solver_noise_is_no_unit(mw, units):
+    from services.adequacy.site_peak import genset_units_in_service
+
+    n, island = _site([mw], unit_mw=5.0)
+    got = genset_units_in_service(n, island, ["g1"], "ALL")
+    assert len(got) == units
+    assert sum(size for size, _g in got) == pytest.approx(mw if units else 0, abs=1e-12)
+    # and a candidate the solver left at almost nothing is no spare
+    n, island = _site([5.0, 1e-6], spare=1)
+    assert gensets_out(n, island, "2N").mw == {"g1": 5.0}
+    assert len(genset_units_in_service(n, island, ["g1", "g2"], "ALL")) == 1
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("mw", [20.0, 20.000001])
+def test_a_full_second_set_passes_with_or_without_solver_noise(mw):
+    """Units of 5 MW and 10 MW of load: two units have to be enough."""
+    proof = _proof([mw], "2N", unit_mw=5.0)
+    assert proof["verdict"] == "pass", proof["reason"]
 
 
 def test_a_halved_fleet_of_unequal_units_says_what_it_assumes():
@@ -325,7 +349,7 @@ def _template(tier, mode, unit_mw=None):
     genset = spec.model_copy(
         update={"backup": spec.backup.model_copy(update={"mode": "genset"})}
     )
-    island = t.island_config("eh_datacenter")
+    island = copy.deepcopy(t.island_config("eh_datacenter"))  # the template's own
     if unit_mw:
         for g in ("genset_1", "genset_2", "genset_3", "genset_4"):
             island["units"][g]["unit_mw"] = {"value": unit_mw, "source": "assumed"}
