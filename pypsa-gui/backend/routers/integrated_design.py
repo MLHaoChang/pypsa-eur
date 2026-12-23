@@ -13,6 +13,7 @@ failure without anything from the file.
 
 from __future__ import annotations
 
+import json
 import logging
 import traceback
 
@@ -39,7 +40,10 @@ def stored_design(proj: AuthorizedProject) -> dict:
             return words.CANNOT_BE_READ
         ctx = study_chain._resident(proj.name, proj.registry_key)
         now = inputs.now(proj.directory, ctx)
-        return words.view(store.read(proj.directory, now))
+        out = words.view(store.read(proj.directory, now))
+        # What cannot be written as JSON would fail after this function, where nothing catches it.
+        json.dumps(out, allow_nan=False, ensure_ascii=False).encode()
+        return out
     except Exception as exc:  # noqa: BLE001 - a stored file must never fail this read
         # The kind and the place, never the message: that of a failed read can hold a piece of the file.
         where = "".join(traceback.format_tb(exc.__traceback__))

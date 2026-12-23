@@ -205,11 +205,12 @@ def test_no_value_of_any_field_is_a_server_error(designed, monkeypatch):
     name, d, _ = designed
     now, failed = inputs.now(d), []
     monkeypatch.setattr(inputs, "now", lambda *_: now)
-    monkeypatch.setattr(route.logger, "error", lambda _, kind: failed.append(kind))
+    monkeypatch.setattr(route.logger, "error", lambda _, *kind: failed.append(kind))
     whole = json.loads((d / "metadata.json").read_text())
     proj = SimpleNamespace(name=name, registry_key="closed", directory=d)
     deep = json.loads("[" * 500 + "]" * 500)
-    values = (None, "\ud800\x00", 10**400, -1.0, float("nan"), [], {}, True, deep)
+    odd = "2026-01-01\ud80010:00:00+00:00"  # Python reads this as a time
+    values = (None, "\ud800\x00", odd, 10**400, -1.0, float("nan"), [], {}, True, deep)
     paths = [p for p in _paths(whole["study_chain"]["design"]) if p]
     assert len(paths) > 150
     for path in paths:

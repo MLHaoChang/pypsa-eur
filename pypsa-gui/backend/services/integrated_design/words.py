@@ -24,6 +24,7 @@ import dataclasses
 import math
 import re
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -37,11 +38,14 @@ OTHER_VERSION = "other_version"
 STATE_WORDS = {
     S.NONE: "No integrated design has been run for this project yet.",
     S.CURRENT: "",
-    S.OUT_OF_DATE: "This result is out of date: the project has changed since the run.",
+    S.OUT_OF_DATE: "This result is out of date: the project has changed since the run. Run the integrated design again.",
     S.UNKNOWN: "It cannot be checked whether this result still fits the project.",
     S.UNREADABLE: "The stored result cannot be read. A new run replaces it.",
     OTHER_VERSION: "The stored result comes from another version of the app and cannot be read. A new run replaces it.",
 }
+
+#: When only the app's own calculation is another one, the project did not change.
+APP_CHANGED = "This result is out of date: an app update changed the calculation since the run. Run the integrated design again."
 
 #: The marks beside the answer, by id. The page chooses a colour by the id and never by the words.
 CHECK_FAILS = "check_fails"
@@ -80,15 +84,15 @@ CHANGED = {
     "basis": "the goal",
     "ledger": "the study’s assumptions",
     "file": "the site’s electrical data",
-    "record": "a later run replaced a part of it",
-    "upstream": "a later run replaced a part of it",
+    "record": "a run it uses",
+    "upstream": "a run it uses",
 }
 CHANGED_OTHER = "other inputs"
 
 MOST_ROWS = 50
 MOST_NAME, MOST_TEXT = 100, 300
 
-NO_LOAD_FLOW = "no load flow of the outage states"
+NO_LOAD_FLOW = "no load flow of the outages"
 LOAD_FLOW = "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so {worse}."
 ALL_RAN = "The outage simulation with load flow, the grid checks and the control strategy all ran on this design, and all of them pass."
 WHOLE_RANGE = "The goal counts as reached when the whole likely range is within it."
@@ -178,6 +182,11 @@ def _and(names: Iterable[str]) -> str:
     return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
+def _quoted(names: Iterable[str]) -> str:
+    """Names from the project in a sentence, as they are spelled there."""
+    return _and(f"“{x}”" for x in names)
+
+
 def _capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
@@ -192,9 +201,11 @@ def _rows(rows: Iterable[Any]) -> dict:
     return {"rows": rows[:MOST_ROWS], "more": max(0, len(rows) - MOST_ROWS)}
 
 
-def _line(text: str, place: str | None = None) -> dict:
-    where = {"id": place, "name": PLACES[place]} if place else None
-    return {"text": _sentence(text), "place": where}
+def _line(text: str, *places: str) -> dict:
+    return {
+        "text": _sentence(text),
+        "places": [{"id": x, "name": PLACES[x]} for x in places],
+    }
 
 
 def _number(value: float, digits: int) -> str:
@@ -205,6 +216,10 @@ def _plain(value: float) -> str:
     """A number as it was typed, without an exponent."""
     text = f"{value:.{6 if abs(value) < 1e5 else 12}g}"
     return f"{Decimal(text):,f}"
+
+
+def _decimals(text: str) -> int:
+    return len(text.partition(".")[2])
 
 
 def _money(amount: float, currency: str) -> str:
@@ -230,6 +245,12 @@ class _Of:
         self.name = _INDICES[t.index].format(
             of=_SUBJECTS.get(t.subject, ""), what=what, length=length
         )
+        #: The name inside a sentence: that of a product as the project spells it.
+        self.inside = (
+            _INDICES[t.index].format(of="", what=f"“{what}”", length=length)
+            if t.product in products and "{what}" in _INDICES[t.index]
+            else _lower(self.name)
+        )
         if share:
             export = "export" if t.subject == C.EXPORT else "amount"
             of = (
@@ -238,7 +259,7 @@ class _Of:
                 else f"the failure-free {export}"
             )
             self.unit, self.long = "%", f"% of {of}"
-            whose = "" if t.subject == C.EXPORT else f" for {_lower(what)}"
+            whose = "" if t.subject == C.EXPORT else f" for “{what}”"
         else:
             self.unit = _clean(t.unit, 20)
             self.long = _UNITS.get(t.unit, self.unit)
@@ -247,7 +268,7 @@ class _Of:
         self.sentence = (
             f"{self.limit} {self.long}{whose}"
             if share
-            else f"{_lower(self.name)} of {self.limit} {self.long}"
+            else f"{self.inside} of {self.limit} {self.long}"
         )
 
     def show(self, value: float) -> str:
@@ -397,10 +418,23 @@ def _head(t: _Told) -> str:
     )
 
 
+def _no_answer(t: _Told) -> str:
+    """Why a set whose figures are inside the goal is still no answer."""
+    if t.answer.dispatch == C.NOT_SERVED:
+        return "The site cannot serve its load even when nothing fails"
+    if t.answer.dispatch == C.NOT_SOLVED:
+        return "It is not known whether the site serves its load when nothing fails"
+    if t.answer.breaks:
+        return "A rule of the project is broken"
+    return "It is not known whether the project’s rules hold"
+
+
 def _verdict(t: _Told) -> str:
     what = "The site" if t.none else _capital(t.upgrades(t.answer))
     es = "es" if t.none else ""
     alone = " without upgrades" if t.none else ""
+    if t.answer.unpriced and not t.answer.capex_eur:
+        what = "The upgrades"
     so_far = " simulated so far" if t.up.count < t.up.of else ""
     if t.state == C.NO_GOAL:
         return "No reliability goal is set, so no upgrade was looked for"
@@ -408,22 +442,14 @@ def _verdict(t: _Told) -> str:
         goal = (
             "every goal" if t.many else "the reliability goal" if t.none else "the goal"
         )
-        return f"{what} reach{es} {goal}{alone}"
+        price = ", but their price is not known" if what == "The upgrades" else ""
+        return f"{what} reach{es} {goal}{alone}{price}"
     if t.lost:
         return f"{what} reach{es} the goal in the search{alone}, but not when simulated again"
     if t.only_rule:
         return f"No set of units{so_far} within the project’s rules reaches the goal"
     if t.state == C.REACHED:
-        # The figures are inside the goal, but the set is no answer.
-        if t.answer.dispatch == C.NOT_SERVED:
-            why = "the site cannot serve its load even when nothing fails"
-        elif t.answer.dispatch == C.NOT_SOLVED:
-            why = "it is not known whether the site serves its load when nothing fails"
-        elif t.answer.breaks:
-            why = "a rule of the project is broken"
-        else:
-            why = "it is not known whether the project’s rules hold"
-        return f"The figures are within the goal{alone}, but {why}"
+        return f"The figures are within the goal{alone}, but {_lower(_no_answer(t))}"
     if t.answer.dispatch == C.NOT_SERVED:
         given = "" if t.none else f" with {t.upgrades(t.answer)}"
         return f"The site cannot serve its load{given}, even when nothing fails"
@@ -436,7 +462,7 @@ def _verdict(t: _Told) -> str:
         return "No set simulated so far reaches the goal"
     if t.many:
         return "No set of the offered units reaches every goal"
-    return f"No set of the offered units reaches {t.goals[0].limit} {t.goals[0].long}"
+    return f"No set of the offered units reaches the goal of {t.goals[0].limit} {t.goals[0].long}"
 
 
 def _sub(t: _Told) -> str:
@@ -461,7 +487,7 @@ def _sub(t: _Told) -> str:
         return f"{g.name}: {g.show(now.value)} {g.long}{furthest}, {ends}"
     if t.missed and not t.lost:
         then = f" {_capital(start)} it is {g.show(before.value)}." if before else ""
-        return f"The closest design brings {_lower(g.name)} to {g.show(now.value)} {g.long}{furthest}, {units}.{then}"
+        return f"The closest design brings {g.inside} to {g.show(now.value)} {g.long}{furthest}, {units}.{then}"
     if before is None:
         return f"{g.name} with these upgrades: {g.show(now.value)} {g.long}{furthest}, {ends}"
     a, b = before.value, now.value
@@ -472,7 +498,7 @@ def _sub(t: _Told) -> str:
 
 
 def _has(names: list[str]) -> str:
-    return f"{_and(names)} {'has' if len(names) == 1 else 'have'}"
+    return f"{_quoted(names)} {'has' if len(names) == 1 else 'have'}"
 
 
 def _why(t: _Told) -> list[dict]:
@@ -484,7 +510,7 @@ def _why(t: _Told) -> list[dict]:
     if names:
         out.append(
             _line(
-                f"{_capital(_has(names))} no failure data. The goal counts as reached only when every unit has them.",
+                f"{_has(names)} no failure data. The goal counts as reached only when every unit has them.",
                 "assets",
             )
         )
@@ -557,17 +583,23 @@ def _switchgear(t: _Told) -> list[dict]:
             continue
         end = g.bad_end(i)
         alone = not g.within(i) and _without_switchgear(g, i)
-        of = f"{g.name}: of" if t.many else "Of"
+        of, at = (f"{g.name}: of", f"{g.name}: at") if t.many else ("Of", "At")
         if g.at_most:
-            text = f"{of} the {g.show(end)} {g.unit} at the upper end, {g.show(x.adds)} come from switchgear faults."
+            text = f"{of} the {g.show(end)} {g.unit} at the upper end of the range, {g.show(x.adds)} come from switchgear faults."
         else:
-            text = f"{of} what is missing at the lower end, {g.show(end)} {g.unit}, {g.show(x.adds)} points come from switchgear faults."
+            left = _number(100 - float(g.show(end)), max(g.digits, _decimals(g.show(end))))  # fmt: skip
+            text = f"{at} the lower end of the range, {g.show(end)} % are delivered. Of the missing {left} points, {g.show(x.adds)} come from switchgear faults."
         if x.source.kind == C.ASSUMED:
-            text += " Their failure rate is assumed, with repair around the clock."
-        if alone and not decides:
-            text += " Without them the range would be within the goal: more units do not reduce them, a switchboard in two sections would."
-        elif alone:
-            text += " They alone decide the answer: more units do not reduce them, a switchboard in two sections would."
+            text += " Their failure rate is assumed, and so is repair around the clock."
+        if alone:
+            text += (
+                " Without them the goal would be reached."
+                if decides
+                else " Without them the range would be within the goal."
+            )
+            text += (
+                " More units do not reduce them; a switchboard in two sections would."
+            )
         out.append({**_line(text), "decides": alone and decides})
     return out
 
@@ -582,7 +614,7 @@ def _beside(t: _Told) -> list[dict]:
             if row.capex_eur
             else ""
         )
-        out.append(_line(f"{_capital(_has(names))} no price yet{sum_}", "assets"))
+        out.append(_line(f"{_has(names)} no price yet{sum_}", "assets"))
     rates = ("failures_per_year", "unavailability", "repair_h")
     assumed = {
         t.label(c)
@@ -595,7 +627,7 @@ def _beside(t: _Told) -> list[dict]:
     if assumed and t.goals:
         out.append(
             _line(
-                f"This result rests on assumed failure data for {_and(sorted(assumed))}",
+                f"This result rests on assumed failure data for {_quoted(sorted(assumed))}",
                 "assets",
             )
         )
@@ -607,7 +639,7 @@ def _beside(t: _Told) -> list[dict]:
         why = _clean(row.dispatch_reason, 200)
         out.append(_line(f"{word} when nothing fails: {why}"))
     if row.breaks:
-        rules = _and(f"“{t.limits[x]}”" for x in row.breaks)
+        rules = _quoted(t.limits[x] for x in row.breaks)
         many = "s" if len(row.breaks) > 1 else ""
         out.append(
             _line(f"This design breaks the project’s rule{many} {rules}", "solver")
@@ -615,7 +647,7 @@ def _beside(t: _Told) -> list[dict]:
     first = [x.capex_eur for x in r.baseline.dimensioned]
     known = math.fsum(x for x in first if x is not None)
     if known:
-        text = f"First dimensioning costs {t.money(known)} on top: it is needed even when nothing fails."
+        text = f"The equipment needed even when nothing fails costs {t.money(known)} on top."
         if None in first:
             text += " Not every part of it has a price."
         elif not row.unpriced and row.capex_eur:
@@ -623,7 +655,7 @@ def _beside(t: _Told) -> list[dict]:
         out.append(_line(text))
     free = None if up.without_limits is None else up.simulated[up.without_limits]
     if free is not None and free.breaks and up.without_limits != up.chosen:
-        broken = _and(f"“{t.limits[x]}”" for x in free.breaks)
+        broken = _quoted(t.limits[x] for x in free.breaks)
         rule = f"the project’s rule{'s' if len(free.breaks) > 1 else ''} {broken}"
         text = (
             f"Without {rule}, {t.upgrades(free)} would reach the goal: {t.units(free)}"
@@ -632,10 +664,19 @@ def _beside(t: _Told) -> list[dict]:
         )
         out.append(_line(text, "solver"))
     out += _cheaper(t)
+    if t.missed and not t.lost:
+        out.append(
+            _line("Offer more or larger units, or change the goal", "assets", "goal")
+        )
     if up.count < up.of and t.goals:
+        rest = (
+            "The others cost more"
+            if up.outcome in (C.PROVEN, C.NOT_NEEDED)
+            else "More would take too long"
+        )
         out.append(
             _line(
-                f"Simulated: {up.count:,} of {up.of:,} sets of units, the cheapest first. More would take too long"
+                f"Simulated: {up.count:,} of {up.of:,} sets of units, the cheapest first. {rest}"
             )
         )
     return out
@@ -651,7 +692,9 @@ def _cheaper(t: _Told) -> list[dict]:
     # With a price missing, nobody knows which one is cheaper; and the order of a lifetime goal is not that of the capex.
     open_ = bool(t.answer.unpriced) or any(x.unpriced for x in found)
     some = _and(
-        (t.units(x) or "no upgrades") + (f" for {t.cost(x)}" if capex else "")
+        (t.units(x) + (f" for {t.cost(x)}" if capex else ""))
+        if x.units.counts
+        else "no upgrades"
         for x in found[:2]
     )
     more = f", and {len(found) - 2} more" if len(found) > 2 else ""
@@ -678,8 +721,7 @@ def _goal_rows(t: _Told) -> dict:
                 {
                     "name": g.name,
                     "period": _clean(p.name) if t.staged else None,
-                    "limit": f"{g.limit} {g.unit}",
-                    "unit": g.long,
+                    "limit": f"{g.limit} {g.long}",
                     "before": g.show(was.value)
                     if was and was.state == C.JUDGED
                     else None,
@@ -748,7 +790,7 @@ def _missing(t: _Told) -> list[dict]:
     elif t.state == C.NOT_DECIDED:
         out.append(_line("It is not decided whether the goal is reached"))
     elif t.fits is not True:
-        out.append(_line(_verdict(t)))
+        out.append(_line(_no_answer(t)))
     elif t.up.outcome not in (C.PROVEN, C.NOT_NEEDED):
         out.append(
             _line(
@@ -780,24 +822,23 @@ def _missing(t: _Told) -> list[dict]:
             )
         )
     if r.time.repeated_series:
-        names = _and(_clean(x) for x in r.time.repeated_series)
+        names = _quoted(_clean(x) for x in r.time.repeated_series)
         out.append(_line(f"These inputs repeat a shorter run over the year: {names}"))
     for g in t.goals:
         for i in t.found(t.answer, g):
             if i.covered not in (None, 1):
                 share = min(99.9, math.floor(i.covered * 1000) / 10)
-                out.append(
-                    _line(
-                        f"{g.name}{t.in_(i.period)}: {share} % of the outage states were judged"
-                    )
-                )
+                text = f"he load flow judged {share} % of the outage states"
+                of = f"{g.name}{t.in_(i.period)}: t" if t.many or t.staged else "T"
+                rest = "" if i.unjudged else ". What the rest adds is not known"
+                out.append(_line(f"{of}{text}{rest}"))
             out += [_line(_unjudged(g, x)) for x in i.unjudged]
     names = sorted({t.label(u) for u in t.no_data})
     if names:
         them = "it" if len(names) == 1 else "them"
         out.append(
             _line(
-                f"No failure data for {_and(names)}. The run takes {them} as never failing, so {t.worse}",
+                f"No failure data for {_quoted(names)}. The run takes {them} as never failing, so {t.worse}",
                 "assets",
             )
         )
@@ -810,7 +851,7 @@ def _missing(t: _Told) -> list[dict]:
         names = [t.label(c) for c in t.answer.unpriced]
         out.append(
             _line(
-                f"{_capital(_has(names))} no price yet, so it is not shown that this design is the cheapest",
+                f"{_has(names)} no price yet, so it is not shown that this design is the cheapest",
                 "assets",
             )
         )
@@ -818,7 +859,8 @@ def _missing(t: _Told) -> list[dict]:
     given = {x.text for x in (*r.left_out, *held)}
     given |= {y for x in r.compliance.checks for y in (x.label, x.detail)}
     if not t.load_flow:
-        given.add(NO_LOAD_FLOW)  # the mark has these words, the first line says more
+        # The mark says so, and the first line says more.
+        given |= {NO_LOAD_FLOW, "no load flow of the outage states"}
     out += [_line(x) for x in r.verdict.reasons if x not in given]
     return _once(out)
 
@@ -939,7 +981,10 @@ def _assumed(t: _Told) -> dict:
     if r.short_interruption is not None:
         b = r.short_interruption
         add(
-            "limits", "Longest short interruption", f"{_plain(b.minutes)} min", b.source
+            "limits",
+            "Longest interruption that counts as short",
+            f"{_plain(b.minutes)} min",
+            b.source,
         )
     for x in r.limits:
         add("limits", x.label, "", x.source)
@@ -1017,6 +1062,11 @@ def _value(x: Any, unit: str) -> str:
     return f"{text} {_clean(unit, 20)}".strip()
 
 
+def _time(text: str | None) -> str | None:
+    """The time that was read, never its text: Python takes any one character between the date and the hour."""
+    return None if text is None else datetime.fromisoformat(text).isoformat()
+
+
 def _state(design: S.Design) -> str:
     if design.state == S.UNREADABLE and design.problem == S.STORED_BY_ANOTHER_VERSION:
         return OTHER_VERSION
@@ -1038,8 +1088,10 @@ def view(design: S.Design) -> dict:
     )
     return {
         "state": state,
-        "text": STATE_WORDS[state],
-        "stored_at": design.stored_at if shown else None,
+        "text": APP_CHANGED
+        if state == S.OUT_OF_DATE and set(design.because) == {f"pin:{I.RULES}"}
+        else STATE_WORDS[state],
+        "stored_at": _time(design.stored_at) if shown else None,
         "because": _because(design.because) if shown else [],
         "changed": _rows(changed if shown else ()),
         "answer": _answer(shown) if shown else None,

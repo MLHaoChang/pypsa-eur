@@ -81,10 +81,12 @@ def test_every_shipped_template_reads_reached_or_not_decided(template, monkeypat
     assert b["marks"][0]["id"] == C.NOT_DECIDED
     assert b["headline"].startswith("The simulation cannot decide yet whether the site")
     assert texts(b["why"]) == [
-        "Roof solar has no failure data. The goal counts as reached only when every unit has them."
+        "“roof solar” has no failure data. The goal counts as reached only when every unit has them."
     ]
-    assert b["why"]["rows"][0]["place"] == {"id": "assets", "name": "Assets & sizing"}
-    assert any(x.startswith("No failure data for roof solar.") for x in texts(b["missing"]))  # fmt: skip
+    assert b["why"]["rows"][0]["places"] == [
+        {"id": "assets", "name": "Assets & sizing"}
+    ]
+    assert any(x.startswith("No failure data for “roof solar”.") for x in texts(b["missing"]))  # fmt: skip
     # Said once, in one form: the engine's own line on that unit is not repeated.
     assert not any("outage data" in x for x in texts(b["missing"]))
 
@@ -104,7 +106,7 @@ def test_a_reached_goal_stands_beside_not_validated():
     a = answer(M.result())
     assert [x["text"] for x in a["marks"]] == [
         "Reliability goal reached",
-        "Not validated: no load flow of the outage states",
+        "Not validated: no load flow of the outages",
     ]
     assert a["headline"] == "€ 10 of upgrades reach the goal"
     assert a["text"] == (
@@ -130,7 +132,7 @@ def test_a_validated_design_says_what_ran_and_misses_nothing():
     [
         ([HIT] * 6, C.NOT_NEEDED, 0, "The site reaches the reliability goal without upgrades"),
         (UNDECIDED, C.UNDECIDED, 2, "The simulation cannot decide yet whether € 10 of upgrades reach the goal"),
-        ([MISS] * 6, C.UNREACHABLE, None, "No set of the offered units reaches at most 3 h a year"),
+        ([MISS] * 6, C.UNREACHABLE, None, "No set of the offered units reaches the goal of at most 3 h a year"),
     ],
     ids=["not-needed", "undecided", "unreachable"],
 )  # fmt: skip
@@ -168,7 +170,7 @@ def test_the_goal_is_one_sentence_whatever_it_counts():
     object.__setattr__(r, "site", R(M.SITE, periods=periods))
     assert W.goal_sentence(r) == (
         "Lowest lifetime cost with expected shortfall of the critical load of at most 3 h a year and at least 99 % of "
-        "the contract for hydrogen. A missed delivery still counts when it is made up within 30 days. This holds in "
+        "the contract for “Hydrogen”. A missed delivery still counts when it is made up within 30 days. This holds in "
         "each of 2030 and 2035."
     )
 
@@ -213,7 +215,7 @@ def test_only_sets_that_break_a_rule_reach_the_goal():
 def test_a_unit_without_a_price_is_never_free():
     sets = M.unpriced(MISS, MISS, *[HIT] * 4)
     a = answer(M.result(sets, candidates=M.FREE))
-    assert a["headline"] == "Units without a price reach the goal"
+    assert a["headline"] == "The upgrades reach the goal, but their price is not known"
     assert "€ 0" not in json.dumps(a, ensure_ascii=False)
     assert any("no price yet, so it is not shown" in x for x in texts(a["missing"]))
 
@@ -232,7 +234,7 @@ def test_first_dimensioning_is_a_sum_of_its_own():
     base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
     a = answer(M.result(sets, baseline=base))
     assert (
-        "First dimensioning costs € 2 m on top: it is needed even when nothing fails. Together € 2 m."
+        "The equipment needed even when nothing fails costs € 2 m on top. Together € 2 m."
         in texts(a["beside"])
     )
 
@@ -279,19 +281,19 @@ def switchgear(high, held=False, extra=(BREAKER,)):
 
 
 def test_the_switchgear_line_says_when_it_alone_decides():
-    alone = "They alone decide the answer: more units do not reduce them, a switchboard in two sections would."
+    alone = "Without them the goal would be reached. More units do not reduce them; a switchboard in two sections would."
     (x,) = switchgear(3.065)["switchgear"]["rows"]
     assert x["decides"] is True
     assert x["text"] == (
-        "Of the 3.1 h/yr at the upper end, 2.7 come from switchgear faults. "
-        f"Their failure rate is assumed, with repair around the clock. {alone}"
+        "Of the 3.1 h/yr at the upper end of the range, 2.7 come from switchgear faults. "
+        f"Their failure rate is assumed, and so is repair around the clock. {alone}"
     )
     for high in (2.9, 6.0):
         (x,) = switchgear(high)["switchgear"]["rows"]
-        assert x["decides"] is False and "more units" not in x["text"]
+        assert x["decides"] is False and "More units" not in x["text"]
     # With a unit without failure data they are not the only reason.
     (x,) = switchgear(3.065, held=True)["switchgear"]["rows"]
-    assert "alone" not in x["text"] and "Without them the range would be within" in x["text"]  # fmt: skip
+    assert "goal would be reached" not in x["text"] and "Without them the range would be within" in x["text"]  # fmt: skip
     assert answer(M.result())["switchgear"]["rows"] == []
 
 
@@ -337,7 +339,7 @@ def test_everything_that_refuses_the_word_is_listed():
         "A grid check was not made: voltage unbalance. The load has no figure.",
         "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and "
         "sun, so the real figures can be better or worse.",
-        "These inputs repeat a shorter run over the year: wind.",
+        "These inputs repeat a shorter run over the year: “wind”.",
         "Faults of the coupler are left out.",
     ]
 
@@ -445,7 +447,7 @@ def test_what_changed_is_in_words_and_names_no_file():
         "the network",
         "the grid code",
         "the site’s electrical data",
-        "a later run replaced a part of it",
+        "a run it uses",
         "other inputs",
     ]
     assert out["changed"]["rows"] == [
@@ -490,7 +492,7 @@ def test_a_length_of_interruption_is_in_the_name():
     for duration, words in ((C.LONG, " longer than 3 min"), (C.SHORT, " of up to 3 min")):  # fmt: skip
         t = R(M.LOLE3, index="outage_hours", duration=duration)
         assert W._Of(t, r).name == f"Hours without supply of the critical load{words}"
-    assert any(x["name"] == "Longest short interruption" for x in answer(r)["assumed"]["rows"])  # fmt: skip
+    assert any(x["name"] == "Longest interruption that counts as short" for x in answer(r)["assumed"]["rows"])  # fmt: skip
 
 
 def test_a_range_that_starts_at_almost_nothing_gives_its_end_only():
@@ -625,7 +627,7 @@ def test_only_an_unreadable_result_can_be_of_another_version():
 
 
 def test_a_result_names_the_units_whose_failure_data_are_assumed():
-    line = "This result rests on assumed failure data for Generator."
+    line = "This result rests on assumed failure data for “Generator”."
     assert line in texts(answer(M.result())["beside"])
     known = {k: C.Source("measured", "log") for k in ("unavailability", "repair_h")}
     offer = tuple(R(c, sources={**c.sources, **known}) for c in M.OFFER)
@@ -649,7 +651,7 @@ def test_the_switchgear_line_of_a_share_speaks_of_the_lower_end():
     (x,) = a["switchgear"]["rows"]
     assert x["decides"] is True
     assert x["text"].startswith(
-        "Of what is missing at the lower end, 96.5 %, 1.0 points come from switchgear faults."
+        "At the lower end of the range, 96.5 % are delivered. Of the missing 3.5 points, 1.0 come from switchgear faults."
     )
     (column,) = a["added"]["rows"]
     assert column["title"] == "Taken off the lower end of the range"
@@ -702,7 +704,7 @@ def test_an_incomplete_load_flow_says_which_share_it_judged():
     up = R(M.upgrade(judged, C.PROVEN, 2), confirmed=M.row(M.G, fresh))
     lines = texts(answer(M.valid(up=up, verdict=C.Verdict(C.NOT_VALIDATED, ("x",))))["missing"])  # fmt: skip
     # Never "100 %" for what is not all.
-    assert "Expected shortfall of the critical load: 99.9 % of the outage states were judged." in lines  # fmt: skip
+    assert "The load flow judged 99.9 % of the outage states." in lines  # fmt: skip
 
 
 def test_the_period_stands_at_a_figure_of_a_staged_site_only():
@@ -824,7 +826,7 @@ def test_a_set_with_a_missing_price_is_not_said_to_be_dearer():
     sets = M.unpriced(UNSURE, UNSURE, *[HIT] * 4)
     a = answer(M.result(sets, C.UNDECIDED, 2, candidates=M.FREE))
     (line,) = [x for x in texts(a["beside"]) if x.startswith("Not settled")]
-    assert " may cost less, and" in line and "cheaper" not in line
+    assert "Not settled: no upgrades and Generator for € 4 may cost less, and" in line
 
 
 def test_a_lifetime_goal_does_not_compare_by_investment():
@@ -867,3 +869,38 @@ def test_a_site_whose_baseline_failed_says_why():
     base = M.baseline(C.FIRST_DIMENSIONED, "x", None, reason="the solve failed")
     a = answer(M.result(up=M.upgrade(sets, C.UNDECIDED, 0), baseline=base))
     assert "There are no figures for the site without upgrades: the solve failed." in texts(a["beside"])  # fmt: skip
+
+
+def test_an_app_update_is_not_a_change_of_the_project():
+    rules, grid = f"pin:{I.RULES}", f"pin:{I.GRID_CODE}"
+    assert told(M.result(), S.OUT_OF_DATE, because=(rules,))["text"] == W.APP_CHANGED
+    for because in ((rules, grid), (grid,), ()):
+        out = told(M.result(), S.OUT_OF_DATE, because=because)
+        assert out["text"] == W.STATE_WORDS[S.OUT_OF_DATE]
+
+
+def test_a_missed_goal_says_what_to_do():
+    said = "Offer more or larger units, or change the goal."
+    r = M.result(M.rows(*[MISS] * 6), C.UNREACHABLE, 0)
+    (line,) = [x for x in answer(r)["beside"]["rows"] if x["text"] == said]
+    assert [x["id"] for x in line["places"]] == ["assets", "goal"]
+    assert said not in texts(answer(M.result())["beside"])
+
+
+def test_sets_left_out_raise_no_doubt_about_a_proven_answer():
+    sets = M.rows(MISS, MISS, HIT)
+    up = M.upgrade(sets, C.PROVEN, 2, limit=C.SearchLimit(3, "10 s a set"))
+    assert "Simulated: 3 of 6 sets of units, the cheapest first. The others cost more." in texts(answer(M.result(up=up))["beside"])  # fmt: skip
+
+
+def test_the_share_a_load_flow_left_out_is_not_known_without_a_size():
+    judged = [M.row(u, M.index(*r, covered=1)) for u, r in zip(M.SETS, (MISS, MISS, *[HIT] * 4))]  # fmt: skip
+    fresh = M.index(1.0, 0.5, 2.0, covered=0.97, draws=M.FRESH)
+    up = R(M.upgrade(judged, C.UNDECIDED, 2), confirmed=M.row(M.G, fresh))
+    lines = texts(answer(M.valid(up=up, verdict=C.Verdict(C.NOT_VALIDATED, ("x",))))["missing"])  # fmt: skip
+    assert "The load flow judged 97.0 % of the outage states. What the rest adds is not known." in lines  # fmt: skip
+
+
+def test_the_time_of_the_run_is_the_one_that_was_read():
+    design = S.Design(S.CURRENT, M.result(), "2026-01-01\ud80010:00:00+00:00")
+    assert W.view(design)["stored_at"] == "2026-01-01T10:00:00+00:00"
