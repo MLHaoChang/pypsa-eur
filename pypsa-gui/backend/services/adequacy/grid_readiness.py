@@ -2261,12 +2261,13 @@ def _reactive_row(inp: _Inputs) -> dict:
     site's own inverters and compensation (``campus_compliance.own_exchange``, owner decision REACT-ROW-1).
     A pass needs a current run held to this limit in which every hour is solved."""
     lim = (inp.profile or {}).get("q_range_demand")
-    common = dict(rule=RULE_REACTIVE, unit="Mvar", assumed=True, section="assets",
+    common = dict(rule=RULE_REACTIVE, unit="Mvar", section="assets",
                   target=_target("assets", None, None, "control"))
     source = f"{_profile_title(inp)}: {lim['clause']}" if isinstance(lim, dict) else None
 
     def unknown(why, *, limit=None):
         return _row("reactive_range", _REACTIVE_REQ, project_value=None, verdict="unknown", limit=limit,
+                    assumed=not isinstance(lim, dict) or lim.get("source") != "code",
                     source=source or inp.profile_error or "The grid code sets no reactive range", note=why, **common)
 
     try:
@@ -2304,7 +2305,7 @@ def _reactive_row(inp: _Inputs) -> dict:
         note += f" {run['proposal']}"
     source = f"{source}. {limit:.4g} Mvar at {run['p_ref']:g} MW, from the last campus study"
     return _row("reactive_range", _REACTIVE_REQ, limit=round(limit, 4), source=source,
-                project_value=round(abs(own.q_mvar), 4),
+                project_value=round(abs(own.q_mvar), 4), assumed=True,     # the units' ratings and their control
                 verdict={"pass": "pass", "fail": RULE_REACTIVE["otherwise"], "unknown": "unknown"}[own.status],
                 note=note + gap, **common)
 

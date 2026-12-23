@@ -26,7 +26,7 @@
   "source": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 15(1)(a): not wider than 48 percent of the larger of the maximum import or export capacity (0,9 power factor); the relevant TSO specifies the actual range",
   "project_value": null,
   "verdict": "unknown",
-  "assumed": true,
+  "assumed": false,
   "note": "No campus study yet. Run the campus study to judge the reactive exchange at the PoC.",
   "section": "assets",
   "target": {

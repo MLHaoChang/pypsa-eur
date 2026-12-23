@@ -77,6 +77,7 @@ def test_without_a_campus_study_the_row_is_unknown_and_says_to_run_it(hub):
     row = _row(hub)
     assert (row["verdict"], row["project_value"]) == ("unknown", None)
     assert "Run the campus study" in row["note"]
+    assert row["assumed"] is False        # nothing is judged yet, and the limit is the grid code's own
 
 
 def test_a_site_inside_the_band_passes_whatever_its_inverters_could_supply(hub):
