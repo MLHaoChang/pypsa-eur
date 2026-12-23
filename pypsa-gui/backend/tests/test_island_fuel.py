@@ -317,6 +317,28 @@ def test_a_pipeline_is_neither_a_pass_nor_a_fail_until_the_user_says_it_holds():
     assert _survival(n, _island(n))["state"] == S.FAILS
 
 
+def test_hours_that_round_to_the_goal_are_shown_apart_from_it():
+    short = {"status": "fail", "hours": 24.0, "buses": {"f": {"status": "no store", "need_mwh": 600.0}}}
+    for lasts, said in ((23.96, "23.96"), (23.9996, "23.9996"), (2.4, "2.4"), (0.0, "0")):
+        assert f"lasts {said} h of the 24 h asked for" in I.fuel_shortfall({"fuel": {**short, "lasts_h": lasts}})
+
+
+@pytest.mark.parametrize(
+    "basis, counted",
+    [
+        ("window", "the 24 hours in which the critical load needs the most energy"),
+        ("peak", "the peak of the critical load for all 24 hours"),
+    ],
+)
+def test_the_notes_say_what_was_counted_and_what_part_load_means(basis, counted):
+    said = I.fuel_notes({"fuel": {"rule": F.FUEL_RULE, "hours": 24.0, "basis": basis}})
+    assert said == (
+        f"Counted: {counted}, and the site's own losses, at the one efficiency entered for each genset. Gensets "
+        "burn more at part load, which is not counted, so the fuel can last less long. Sun, wind and batteries "
+        "are left out, which can make it last longer."
+    )
+
+
 @pytest.mark.live_solve
 def test_the_lowest_efficiency_counts_and_other_users_are_named():
     n = _net({"e_nom": 700.0}, eta=(0.4, 0.3))

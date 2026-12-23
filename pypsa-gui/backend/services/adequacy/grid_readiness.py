@@ -2517,7 +2517,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
     elif "row" in fuels:
         verdict, value = "pass", "enough"
         facts = fuels["row"]
-        note = (f"The fuel tank is large enough, when full, for the critical load's peak for {hours:g} h"
+        note = (f"The fuel on site that an outage can use lasts the {hours:g} h asked for"
                 if any(b.get("status") in ("row", "pass") for b in facts["fuel"].get("buses", {}).values()) else
                 f"The pipeline is stated to hold for the {hours:g} h of the outage")
         note = f"{note}. {study_rules.fuel_notes(facts)}".removesuffix(" ")
@@ -2535,7 +2535,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = "Not checked: the network has none of the island's generators in service, so there is no fuel to check"
     else:
         note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
-    return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h at the critical load's peak", unit=None,
+    return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h of the critical load", unit=None,
                 source="The island requirements' fuel autonomy", project_value=value, verdict=verdict,
                 assumed=req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
                 section="assets", target=target)

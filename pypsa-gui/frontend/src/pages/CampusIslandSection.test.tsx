@@ -237,6 +237,7 @@ describe('island section: the form', () => {
     await user.click(screen.getByLabelText('Seamless'))
     // The backup numbers are read-only here; section 5 edits them.
     expect(screen.getByTestId('island-sustained_h-value').textContent).toBe('24')
+    expect(screen.getByTestId('island-fuel_pipeline_holds-value').textContent).toBe('no (fuel by pipeline is not checked)')
     await user.click(screen.getByLabelText(/Linearised unit commitment/))
     await user.click(screen.getByRole('button', { name: /Save island config/ }))
     await waitFor(() => expect(api.patchIsland).toHaveBeenCalledTimes(1))

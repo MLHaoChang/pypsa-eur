@@ -412,7 +412,7 @@ def _sized(have, solved=True):
                 "unchecked": [],
             },
             "pass",
-            "The fuel tank is large enough, when full, for the critical load's peak for ",
+            "The fuel on site that an outage can use lasts the ",
         ),
         (  # stored before the list was written: which generators have a tank is not known
             {"status": "row", "buses": {"f": {"status": "pass"}}},
@@ -427,7 +427,7 @@ def _sized(have, solved=True):
                 "unchecked": [],
             },
             "pass",
-            "large enough, when full",
+            "an outage can use lasts",
         ),
         (  # the solver's round-off is no shortfall
             {
@@ -437,7 +437,7 @@ def _sized(have, solved=True):
                 "unchecked": [],
             },
             "pass",
-            "large enough, when full",
+            "an outage can use lasts",
         ),
         (
             {"status": "row", "buses": {"f": _sized(0)}, "unchecked": []},
@@ -472,7 +472,7 @@ def _sized(have, solved=True):
                 "unchecked": [],
             },
             "pass",
-            "large enough, when full",
+            "an outage can use lasts",
         ),
         (  # stored before the project's own size was
             {

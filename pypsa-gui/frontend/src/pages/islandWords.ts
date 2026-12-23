@@ -25,6 +25,11 @@ export const ISLAND_REQUIREMENT_DEFAULTS: Partial<Record<string, string>> = {
     + 'started and synchronised',
 }
 
+/** The user's statement about a fuel pipeline, set beside the delivery time (section 5). */
+export const PIPELINE_HOLDS_LABEL = 'The fuel pipeline holds during a grid outage'
+/** What the statement, or its absence, means for the fuel check. */
+export const pipelineHoldsWords = (holds: boolean | undefined) => (holds ? 'yes' : 'no (fuel by pipeline is not checked)')
+
 /** "not set", and what that means for `field` with these scenarios. */
 export function notSetWords(field: string, scenarios: readonly string[]): string {
   const rule = ISLAND_REQUIREMENT_DEFAULTS[field]

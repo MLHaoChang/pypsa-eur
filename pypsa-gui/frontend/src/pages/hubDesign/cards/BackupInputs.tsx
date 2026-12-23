@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The backup inputs (sustained ride-through, UPS bridge, fuel autonomy, genset
-// N+k, the island's losses, how long a battery lasts): their single editing home is section 5, Assets & sizing, in both modes
+// N+k, the island's losses, how long a battery lasts, whether a fuel pipeline holds): their single editing home is section 5, Assets & sizing, in both modes
 // (template-e2e 06, §2.1). Section 8 and Grid study show them read-only, with a
 // link here (`openBackupInputs`).
 import { useState, type ReactNode } from 'react'
@@ -13,7 +13,8 @@ import {
 import { useUIStore } from '../../../store/uiStore'
 import { ISLAND_KEY } from '../../CampusIslandSection'
 import {
-  ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, notSetWords, type IslandRequirementNumber,
+  ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, notSetWords, PIPELINE_HOLDS_LABEL,
+  pipelineHoldsWords, type IslandRequirementNumber,
 } from '../../islandWords'
 import { Btn } from '../../../components/PageKit'
 import { AssumedChip } from '../../../components/AssumedChip'
@@ -76,7 +77,7 @@ export function backupFromText(label: string, text: string, field?: string): { v
   const t = text.trim()
   const v = Number(t)
   if (t === '' && field && ISLAND_REQUIREMENT_DEFAULTS[field]) return { value: null }
-  if (field === 'battery_reserve_s' && !(v > 0)) return { error: `${name}: enter a number above 0, or leave it empty.` }
+  if ((field === 'battery_reserve_s' || field === 'fuel_delivery_h') && !(v > 0)) return { error: `${name}: enter a number above 0, or leave it empty.` }
   if (t === '' || !Number.isFinite(v)) return { error: `${name}: enter a number.` }
   if (v < 0) return { error: `${name}: ${t} is below 0.` }
   return { value: v }
@@ -90,14 +91,17 @@ function BackupEditor({ name, config, revision, reload, embedded }: {
   const tagged = (f: IslandRequirementNumber) => req[f] as Tagged | undefined
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<Partial<Record<IslandRequirementNumber, string>>>({})
-  const save = useIslandPatch(name, revision, () => { setOpen(false); setText({}) })
+  const [pipeline, setPipeline] = useState<boolean>()
+  const close = () => { setOpen(false); setText({}); setPipeline(undefined) }
+  const save = useIslandPatch(name, revision, close)
   const set = BACKUP_WORDS.filter(([f]) => tagged(f) != null)
   const assumed = set.some(([f]) => tagged(f)?.source === 'assumed')
   const parsed = Object.entries(text).map(([f, t]) =>
     [f, backupFromText(ISLAND_REQUIREMENT_LABELS[f as IslandRequirementNumber], t ?? '', f)] as const)
   const errors = parsed.flatMap(([, r]) => ('error' in r ? [r.error] : []))
-  const changes = Object.fromEntries(parsed.flatMap(([f, r]) =>
+  const changes: Record<string, unknown> = Object.fromEntries(parsed.flatMap(([f, r]) =>
     'value' in r && r.value !== (tagged(f as IslandRequirementNumber)?.value ?? null) ? [[f, r.value]] : []))
+  if (pipeline !== undefined && pipeline !== !!req.fuel_pipeline_holds) changes.fuel_pipeline_holds = pipeline
   return (
     <Decision id="backup" title="Backup requirements">
       <p data-testid="island-backup" className={embedded ? 'sr-only' : 'text-[12px] text-text'}>
@@ -115,6 +119,9 @@ function BackupEditor({ name, config, revision, reload, embedded }: {
                   : ISLAND_SOURCE_WORDS[tagged(f)!.source]}</>}
             </li>
           ))}
+          <li data-testid="island-backup-source-fuel_pipeline_holds">
+            {PIPELINE_HOLDS_LABEL}: {pipelineHoldsWords(req.fuel_pipeline_holds)}
+          </li>
         </ul>
       )}
       {open ? (
@@ -130,13 +137,18 @@ function BackupEditor({ name, config, revision, reload, embedded }: {
               </label>
             ))}
           </div>
+          <label className="flex gap-2 items-center text-[12px] text-text">
+            <input type="checkbox" checked={pipeline ?? !!req.fuel_pipeline_holds}
+              onChange={e => setPipeline(e.target.checked)} />
+            {PIPELINE_HOLDS_LABEL} (without this, fuel by pipeline is not checked)
+          </label>
           {errors.map(e => <p key={e} role="alert" className="text-[10px] text-danger">{e}</p>)}
           <div className="flex items-center gap-2">
             <button type="button" data-testid="island-backup-save" className={SAVE}
               disabled={errors.length > 0 || Object.keys(changes).length === 0 || save.isPending || viewerReadOnly}
               onClick={() => save.mutate(changes)}>Save</button>
             <button type="button" className={BTN}
-              onClick={() => { setOpen(false); setText({}); save.reset() }}>Cancel</button>
+              onClick={() => { close(); save.reset() }}>Cancel</button>
           </div>
           <SaveError error={save.error} onReload={() => { save.reset(); reload() }} />
         </div>

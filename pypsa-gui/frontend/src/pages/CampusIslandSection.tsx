@@ -36,7 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, notSetWords } from './islandWords'
+import { ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, notSetWords, PIPELINE_HOLDS_LABEL, pipelineHoldsWords } from './islandWords'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
 export const ISLAND_REPORT_KEY = (name: string) => ['campusElectrical', 'islandReport', name] as const
@@ -324,8 +324,14 @@ export default function CampusIslandSection({ name }: { name: string }) {
                 </div>
               )
             })}
+            <div className="flex gap-2 items-center text-[12px]">
+              <span className="w-56">{PIPELINE_HOLDS_LABEL}</span>
+              <span className="flex-1 text-muted" data-testid="island-fuel_pipeline_holds-value">
+                {pipelineHoldsWords(req.fuel_pipeline_holds)}
+              </span>
+            </div>
             <p className="text-[11px] text-muted" data-testid="island-backup-home">
-              The backup numbers are edited in Assets &amp; sizing.{' '}
+              The backup requirements are edited in Assets &amp; sizing.{' '}
               <button type="button" className="text-link underline underline-offset-2" data-testid="island-backup-open"
                 onClick={() => openBackupInputs('Grid study')}>Edit them there ›</button>
             </p>
@@ -333,11 +339,6 @@ export default function CampusIslandSection({ name }: { name: string }) {
               <input type="checkbox" checked={!!req.linearised_uc}
                      onChange={e => setReq('linearised_uc', e.target.checked)} />
               Linearised unit commitment for the fixed-size gensets (u may be fractional)
-            </label>
-            <label className="flex gap-2 items-center text-[12px]">
-              <input type="checkbox" checked={!!req.fuel_pipeline_holds}
-                     onChange={e => setReq('fuel_pipeline_holds', e.target.checked)} />
-              The fuel pipeline holds during a grid outage (without this, fuel by pipeline is not checked)
             </label>
             <UnitControlRows units={(island.data as IslandControlsState | undefined)?.unit_controls ?? null} lists={lists} />
           </div>

@@ -820,13 +820,14 @@ def fuel_shortfall(facts) -> str | None:
         out.append("the gensets on the fuel buses, less the spare ones, are too small to carry the critical load "
                    "from their tanks")
     if out and _number(fuel.get("lasts_h")) and _number(fuel.get("hours")):
-        out[0] = f"the fuel on site lasts {fuel['lasts_h']:.3g} h of the {fuel['hours']:g} h asked for: {out[0]}"
+        out[0] = "the fuel on site lasts {} h of the {} h asked for: ".format(*_mwh(fuel["lasts_h"], fuel["hours"])) + out[0]
     return ". ".join([out[0], *map(capital, out[1:])]) if out else "the fuel on site is too small"
 
 
 #: A site whose fuel comes by pipeline (GK A2 on E4-19): neither held nor short.
 PIPELINE_WORDS = ("power and frequency hold; the fuel for the hours asked for is not checked, because it comes by "
-                  "pipeline. If the pipeline holds during a grid outage, say so in the island requirements")
+                  "pipeline. If the pipeline holds during a grid outage, tick “The fuel pipeline holds during a grid "
+                  "outage” in the backup requirements")
 
 
 def fuel_level_words(facts) -> str | None:
@@ -846,10 +847,12 @@ def fuel_notes(facts) -> str:
     if fuel.get("rule") is None:
         return ""
     held = [bus for bus, b in (fuel.get("buses") or {}).items() if b.get("status") == "pipeline held"]
-    basis = ("the critical load of the outage with the most energy in the year" if fuel.get("basis") == "window"
-             else "the peak of the critical load for all hours")
-    said = [f"Counted: {basis} and the site's own losses, at the one efficiency entered for each genset; "
-            "part load is not counted. Sun, wind and batteries are left out."]
+    hours = f"{fuel['hours']:g} hours" if _number(fuel.get("hours")) else "hours"
+    basis = (f"the {hours} in which the critical load needs the most energy" if fuel.get("basis") == "window"
+             else f"the peak of the critical load for all {hours}")
+    said = [f"Counted: {basis}, and the site's own losses, at the one efficiency entered for each genset. "
+            "Gensets burn more at part load, which is not counted, so the fuel can last less long. Sun, wind and "
+            "batteries are left out, which can make it last longer."]
     if held:
         said.append(f"The pipeline to {_named(held)} is taken to hold during the outage, as stated in the island "
                     "requirements.")
@@ -909,7 +912,7 @@ def fuel_not_held(facts) -> str | None:
 
 
 def _mwh(*values) -> list[str]:
-    """Energies as text, with the decimals that keep different values apart."""
+    """Energies or hours as text, with the decimals that keep different values apart."""
     for digits in range(1, 7):
         text = [f"{float(v):,.{digits}f}".rstrip("0").rstrip(".") for v in values]
         if len(set(text)) == len(set(values)):
