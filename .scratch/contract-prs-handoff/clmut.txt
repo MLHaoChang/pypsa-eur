@@ -1,0 +1,231 @@
+### finance/case.py / test_finance_two_leg.py
+14 mutants on 14 changed lines of pypsa-gui/backend/services/finance/case.py
+KILLED    pypsa-gui/backend/services/finance/case.py:113  if f is None or self.amount is None: → if not (f is None or self.amount is None):  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:113  if f is None or self.amount is None: → if False:  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:113  f is None or self.amount is None → f is None and self.amount is None  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:113  f is None or self.amount is None → self.amount is None  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+SURVIVED  pypsa-gui/backend/services/finance/case.py:113  f is None or self.amount is None → f is None
+KILLED    pypsa-gui/backend/services/finance/case.py:113  f is None → f is not None  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:113  self.amount is None → self.amount is not None  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:116  self.amount * f → f  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:116  self.amount * f → self.amount  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:117  self.price_qty_mwh is None → self.price_qty_mwh is not None  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:117  self.price_qty_mwh * f → f  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:117  self.price_qty_mwh * f → self.price_qty_mwh  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:118  v * f → f  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+KILLED    pypsa-gui/backend/services/finance/case.py:118  v * f → v  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_scaled_line_scales_every_part]
+
+killed 13, survived 1, timeout/error 0
+Survivors:
+pypsa-gui/backend/services/finance/case.py:113  f is None or self.amount is None → f is None
+### finance/cashflow.py / test_finance_two_leg.py
+25 mutants on 15 changed lines of pypsa-gui/backend/services/finance/cashflow.py
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:160  leg_p * (1.0 + r) ** dy → (1.0 + r) ** dy  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_cash_identity_holds_in_every_year_of_the_case]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:160  leg_p * (1.0 + r) ** dy → leg_p  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_cash_identity_holds_in_every_year_of_the_case]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:160  leg_r * (1.0 + (r_ref or 0.0)) ** dy_ref → (1.0 + (r_ref or 0.0)) ** dy_ref  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_cash_identity_holds_in_every_year_of_the_case]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:160  leg_r * (1.0 + (r_ref or 0.0)) ** dy_ref → leg_r  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_market_leg_grows_from_the_base_year_as_the_export_sales_do]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:212  if ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)): → if not (ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year))):  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_cfd_line_escalates_its_reference_leg_as_the_market_year_10]
+SURVIVED  pypsa-gui/backend/services/finance/cashflow.py:212  if ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)): → if False:
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:239  if ln.amount_by_year: → if not ln.amount_by_year:  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_cfd_line_escalates_its_reference_leg_as_the_market_year_10]
+SURVIVED  pypsa-gui/backend/services/finance/cashflow.py:212  ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)) → ln is None and (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year))
+SURVIVED  pypsa-gui/backend/services/finance/cashflow.py:212  ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)) → ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)
+SURVIVED  pypsa-gui/backend/services/finance/cashflow.py:212  ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)) → ln is None
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:241  if v is None: → if not v is None:  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_line_with_its_own_yearly_amounts_takes_them_as_they_are]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:246  if leg_p is not None: → if not leg_p is not None:  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_cash_identity_holds_in_every_year_of_the_case]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:212  ln is None → ln is not None  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_cfd_line_escalates_its_reference_leg_as_the_market_year_10]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:212  ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year) → ln.amount == 0.0 or not ln.price_leg or (not ln.amount_by_year)  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_cfd_line_escalates_its_reference_leg_as_the_market_year_10]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:212  ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year) → not ln.price_leg and (not ln.amount_by_year)  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_cash_identity_holds_in_every_year_of_the_case]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:212  ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year) → ln.amount == 0.0 and (not ln.amount_by_year)  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_two_legs_that_cancel_in_the_modelled_year_still_grow_apart]
+SURVIVED  pypsa-gui/backend/services/finance/cashflow.py:212  ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year) → ln.amount == 0.0 and (not ln.price_leg)
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:241  v is None → v is not None  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_line_with_its_own_yearly_amounts_takes_them_as_they_are]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:245  v * f_deg[i] → f_deg[i]  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_a_line_with_its_own_yearly_amounts_takes_them_as_they_are]
+SURVIVED  pypsa-gui/backend/services/finance/cashflow.py:245  v * f_deg[i] → v
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:246  leg_p is not None → leg_p is None  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_cash_identity_holds_in_every_year_of_the_case]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:160  r_ref or 0.0 → r_ref and 0.0  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_market_leg_grows_from_the_base_year_as_the_export_sales_do]
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:160  r_ref or 0.0 → 0.0  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_market_leg_grows_from_the_base_year_as_the_export_sales_do]
+SURVIVED  pypsa-gui/backend/services/finance/cashflow.py:160  r_ref or 0.0 → r_ref
+KILLED    pypsa-gui/backend/services/finance/cashflow.py:212  ln.amount == 0.0 → ln.amount != 0.0  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_the_cash_identity_holds_in_every_year_of_the_case]
+
+killed 18, survived 7, timeout/error 0
+Survivors:
+pypsa-gui/backend/services/finance/cashflow.py:212  if ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)): → if False:
+pypsa-gui/backend/services/finance/cashflow.py:212  ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)) → ln is None and (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year))
+pypsa-gui/backend/services/finance/cashflow.py:212  ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)) → ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)
+pypsa-gui/backend/services/finance/cashflow.py:212  ln is None or (ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year)) → ln is None
+pypsa-gui/backend/services/finance/cashflow.py:212  ln.amount == 0.0 and (not ln.price_leg) and (not ln.amount_by_year) → ln.amount == 0.0 and (not ln.price_leg)
+pypsa-gui/backend/services/finance/cashflow.py:245  v * f_deg[i] → v
+pypsa-gui/backend/services/finance/cashflow.py:160  r_ref or 0.0 → r_ref
+### finance/engine.py / test_finance_two_leg.py
+5 mutants on 1 changed lines of pypsa-gui/backend/services/finance/engine.py
+SURVIVED  pypsa-gui/backend/services/finance/engine.py:598  lines = [ln for ln in lines if ln.amount != 0.0 or ln.price_leg] → pass
+KILLED    pypsa-gui/backend/services/finance/engine.py:598  ln.amount != 0.0 or ln.price_leg → ln.amount != 0.0 and ln.price_leg  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_solve_ppa_on_a_financial_ppa_finds_the_physical_price]
+KILLED    pypsa-gui/backend/services/finance/engine.py:598  ln.amount != 0.0 or ln.price_leg → ln.price_leg  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_solve_ppa_on_a_financial_ppa_finds_the_physical_price]
+SURVIVED  pypsa-gui/backend/services/finance/engine.py:598  ln.amount != 0.0 or ln.price_leg → ln.amount != 0.0
+KILLED    pypsa-gui/backend/services/finance/engine.py:598  ln.amount != 0.0 → ln.amount == 0.0  [pypsa-gui/backend/tests/test_finance_two_leg.py::test_solve_ppa_on_a_financial_ppa_finds_the_physical_price]
+
+killed 3, survived 2, timeout/error 0
+Survivors:
+pypsa-gui/backend/services/finance/engine.py:598  lines = [ln for ln in lines if ln.amount != 0.0 or ln.price_leg] → pass
+pypsa-gui/backend/services/finance/engine.py:598  ln.amount != 0.0 or ln.price_leg → ln.amount != 0.0
+### finance/investment_case_runner.py / test_investment_case_runner.py
+19 mutants on 16 changed lines of pypsa-gui/backend/services/finance/investment_case_runner.py
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:143  ppas or cfds → ppas and cfds  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_date[ppa]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:143  ppas or cfds → cfds  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_date[ppa]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:143  ppas or cfds → ppas  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract4-rules4]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:144  cfds or any((c.get('settlement') == 'financial' or c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium' for c in ppas)) → cfds and any((c.get('settlement') == 'financial' or c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium' for c in ppas))  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract1-rules1]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:144  cfds or any((c.get('settlement') == 'financial' or c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium' for c in ppas)) → any((c.get('settlement') == 'financial' or c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium' for c in ppas))  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract4-rules4]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:144  cfds or any((c.get('settlement') == 'financial' or c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium' for c in ppas)) → cfds  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract1-rules1]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:140  contract_type(c) == 'ppa' → contract_type(c) != 'ppa'  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_date[ppa]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:141  contract_type(c) == 'cfd' → contract_type(c) != 'cfd'  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_date[ppa]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:147  c.get('changes_dispatch') and c.get('share', 1.0) != 1.0 → c.get('changes_dispatch') or c.get('share', 1.0) != 1.0  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract6-rules6]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:147  c.get('changes_dispatch') and c.get('share', 1.0) != 1.0 → c.get('share', 1.0) != 1.0  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract7-rules7]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:147  c.get('changes_dispatch') and c.get('share', 1.0) != 1.0 → c.get('changes_dispatch')  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract6-rules6]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:145  c.get('settlement') == 'financial' or c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium' → c.get('settlement') == 'financial' and c.get('kind') == 'baseload' and (c.get('pricing') == 'market_plus_premium')  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract1-rules1]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:145  c.get('settlement') == 'financial' or c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium' → c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium'  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract3-rules3]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:145  c.get('settlement') == 'financial' or c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium' → c.get('settlement') == 'financial' or c.get('pricing') == 'market_plus_premium'  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract1-rules1]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:145  c.get('settlement') == 'financial' or c.get('kind') == 'baseload' or c.get('pricing') == 'market_plus_premium' → c.get('settlement') == 'financial' or c.get('kind') == 'baseload'  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract2-rules2]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:147  c.get('share', 1.0) != 1.0 → c.get('share', 1.0) == 1.0  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract5-rules5]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:145  c.get('settlement') == 'financial' → c.get('settlement') != 'financial'  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract0-rules0]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:145  c.get('kind') == 'baseload' → c.get('kind') != 'baseload'  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract0-rules0]]
+KILLED    pypsa-gui/backend/services/finance/investment_case_runner.py:146  c.get('pricing') == 'market_plus_premium' → c.get('pricing') != 'market_plus_premium'  [pypsa-gui/backend/tests/test_investment_case_runner.py::test_each_case_rule_reaches_only_the_contracts_it_can_move[contract0-rules0]]
+
+killed 19, survived 0, timeout/error 0
+### commercial/lp_bindings.py / test_lp_ppa_dispatch.py
+12 mutants on 15 changed lines of pypsa-gui/backend/services/commercial/lp_bindings.py
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2068  bool(links_rec) and int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE and any((c.share != 1.0 for c in dispatch_ppas(cfg))) → bool(links_rec) or int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE or any((c.share != 1.0 for c in dispatch_ppas(cfg)))  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_the_solver_pays_what_the_contract_settles_for_part_of_the_output[0.25]]
+SURVIVED  pypsa-gui/backend/services/commercial/lp_bindings.py:2068  bool(links_rec) and int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE and any((c.share != 1.0 for c in dispatch_ppas(cfg))) → int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE and any((c.share != 1.0 for c in dispatch_ppas(cfg)))
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2068  bool(links_rec) and int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE and any((c.share != 1.0 for c in dispatch_ppas(cfg))) → bool(links_rec) and any((c.share != 1.0 for c in dispatch_ppas(cfg)))  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_the_solver_pays_what_the_contract_settles_for_part_of_the_output[0.25]]
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2068  bool(links_rec) and int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE and any((c.share != 1.0 for c in dispatch_ppas(cfg))) → bool(links_rec) and int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_a_solve_that_charged_the_whole_output_asks_for_a_new_solve[1.0-False]]
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2068  int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE → int(links_rec.get('lp_recipe') or 1) <= PPA_SHARE_RECIPE  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_the_solver_pays_what_the_contract_settles_for_part_of_the_output[0.25]]
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2068  int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE → int(links_rec.get('lp_recipe') or 1) >= PPA_SHARE_RECIPE  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_the_solver_pays_what_the_contract_settles_for_part_of_the_output[0.25]]
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2164  price * c.share → c.share  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_the_term_is_the_indexed_price_and_marginal_cost_is_untouched]
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2164  price * c.share → price  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_the_term_is_the_covered_share_of_the_price[0.25]]
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2068  links_rec.get('lp_recipe') or 1 → links_rec.get('lp_recipe') and 1  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_the_solver_pays_what_the_contract_settles_for_part_of_the_output[0.25]]
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2068  links_rec.get('lp_recipe') or 1 → 1  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_the_solver_pays_what_the_contract_settles_for_part_of_the_output[0.25]]
+SURVIVED  pypsa-gui/backend/services/commercial/lp_bindings.py:2068  links_rec.get('lp_recipe') or 1 → links_rec.get('lp_recipe')
+KILLED    pypsa-gui/backend/services/commercial/lp_bindings.py:2069  c.share != 1.0 → c.share == 1.0  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_a_solve_that_charged_the_whole_output_asks_for_a_new_solve[0.5-True]]
+
+killed 10, survived 2, timeout/error 0
+Survivors:
+pypsa-gui/backend/services/commercial/lp_bindings.py:2068  bool(links_rec) and int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE and any((c.share != 1.0 for c in dispatch_ppas(cfg))) → int(links_rec.get('lp_recipe') or 1) < PPA_SHARE_RECIPE and any((c.share != 1.0 for c in dispatch_ppas(cfg)))
+pypsa-gui/backend/services/commercial/lp_bindings.py:2068  links_rec.get('lp_recipe') or 1 → links_rec.get('lp_recipe')
+### commercial/billing.py / test_lp_ppa_dispatch.py
+1 mutants on 2 changed lines of pypsa-gui/backend/services/commercial/billing.py
+KILLED    pypsa-gui/backend/services/commercial/billing.py:196  if _lp.ppa_priced_without_share(cfg, rec): → if not _lp.ppa_priced_without_share(cfg, rec):  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_a_solve_that_charged_the_whole_output_asks_for_a_new_solve[0.5-True]]
+
+killed 1, survived 0, timeout/error 0
+### commercial/cost_rows.py / test_lp_ppa_dispatch.py
+1 mutants on 2 changed lines of pypsa-gui/backend/services/commercial/cost_rows.py
+KILLED    pypsa-gui/backend/services/commercial/cost_rows.py:272  if _lp.ppa_priced_without_share(cfg_now, n.meta.get(_lp.META_LINKS)): → if not _lp.ppa_priced_without_share(cfg_now, n.meta.get(_lp.META_LINKS)):  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_a_solve_that_charged_the_whole_output_asks_for_a_new_solve[0.5-True]]
+
+killed 1, survived 0, timeout/error 0
+### commercial/preflight.py / test_lp_ppa_dispatch.py
+5 mutants on 5 changed lines of pypsa-gui/backend/services/commercial/preflight.py
+KILLED    pypsa-gui/backend/services/commercial/preflight.py:377  if _lp.is_dispatch_ppa(c) and c.share != 1.0: → if not (_lp.is_dispatch_ppa(c) and c.share != 1.0):  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_a_plant_whose_other_half_costs_nothing_is_said_before_the_run]
+KILLED    pypsa-gui/backend/services/commercial/preflight.py:377  _lp.is_dispatch_ppa(c) and c.share != 1.0 → _lp.is_dispatch_ppa(c) or c.share != 1.0  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_a_plant_whose_other_half_costs_nothing_is_said_before_the_run]
+KILLED    pypsa-gui/backend/services/commercial/preflight.py:377  _lp.is_dispatch_ppa(c) and c.share != 1.0 → c.share != 1.0  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_a_plant_whose_other_half_costs_nothing_is_said_before_the_run]
+KILLED    pypsa-gui/backend/services/commercial/preflight.py:377  _lp.is_dispatch_ppa(c) and c.share != 1.0 → _lp.is_dispatch_ppa(c)  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_a_plant_whose_other_half_costs_nothing_is_said_before_the_run]
+KILLED    pypsa-gui/backend/services/commercial/preflight.py:377  c.share != 1.0 → c.share == 1.0  [pypsa-gui/backend/tests/test_lp_ppa_dispatch.py::test_a_plant_whose_other_half_costs_nothing_is_said_before_the_run]
+
+killed 5, survived 0, timeout/error 0
+### finance/business_case.py / test_business_case_engine.py
+11 mutants on 11 changed lines of pypsa-gui/backend/services/finance/business_case.py
+KILLED    pypsa-gui/backend/services/finance/business_case.py:249  if ln.amount == 0.0 and (not q) and (not ln.amount_by_year): → if not (ln.amount == 0.0 and (not q) and (not ln.amount_by_year)):  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_a_year_below_full_volume_scales_revenue_and_dispatched_costs_together]
+KILLED    pypsa-gui/backend/services/finance/business_case.py:249  if ln.amount == 0.0 and (not q) and (not ln.amount_by_year): → if False:  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_a_year_below_full_volume_scales_revenue_and_dispatched_costs_together]
+KILLED    pypsa-gui/backend/services/finance/business_case.py:249  ln.amount == 0.0 and (not q) and (not ln.amount_by_year) → ln.amount == 0.0 or not q or (not ln.amount_by_year)  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_c5_an_undetermined_ic_row_refuses_only_where_nonzero_and_below_full]
+KILLED    pypsa-gui/backend/services/finance/business_case.py:249  ln.amount == 0.0 and (not q) and (not ln.amount_by_year) → not q and (not ln.amount_by_year)  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_c5_an_undetermined_ic_row_refuses_only_where_nonzero_and_below_full]
+KILLED    pypsa-gui/backend/services/finance/business_case.py:249  ln.amount == 0.0 and (not q) and (not ln.amount_by_year) → ln.amount == 0.0 and (not ln.amount_by_year)  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_a_difference_line_moves_both_legs_or_refuses]
+SURVIVED  pypsa-gui/backend/services/finance/business_case.py:249  ln.amount == 0.0 and (not q) and (not ln.amount_by_year) → ln.amount == 0.0 and (not q)
+KILLED    pypsa-gui/backend/services/finance/business_case.py:249  ln.amount == 0.0 → ln.amount != 0.0  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_a_year_below_full_volume_scales_revenue_and_dispatched_costs_together]
+KILLED    pypsa-gui/backend/services/finance/business_case.py:236  v is None or math.isfinite(v) → v is None and math.isfinite(v)  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_a_year_below_full_volume_scales_revenue_and_dispatched_costs_together]
+KILLED    pypsa-gui/backend/services/finance/business_case.py:236  v is None or math.isfinite(v) → math.isfinite(v)  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_a_year_below_full_volume_scales_revenue_and_dispatched_costs_together]
+KILLED    pypsa-gui/backend/services/finance/business_case.py:236  v is None or math.isfinite(v) → v is None  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_a_year_below_full_volume_scales_revenue_and_dispatched_costs_together]
+KILLED    pypsa-gui/backend/services/finance/business_case.py:236  v is None → v is not None  [pypsa-gui/backend/tests/test_business_case_engine.py::test_bc15_a_year_below_full_volume_scales_revenue_and_dispatched_costs_together]
+
+killed 10, survived 1, timeout/error 0
+Survivors:
+pypsa-gui/backend/services/finance/business_case.py:249  ln.amount == 0.0 and (not q) and (not ln.amount_by_year) → ln.amount == 0.0 and (not q)
+### results/billing.py / test_finance_case_adapter.py
+39 mutants on 75 changed lines of pypsa-gui/backend/services/results/billing.py
+KILLED    pypsa-gui/backend/services/results/billing.py:156  if not wanted or not years: → if not (not wanted or not years):  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_market_plus_premium_is_settled_again_in_every_year[bounds0]]
+SURVIVED  pypsa-gui/backend/services/results/billing.py:156  if not wanted or not years: → if False:
+KILLED    pypsa-gui/backend/services/results/billing.py:242  if not cfg.contracts: → if not not cfg.contracts:  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_multi_period_templates_and_a_staged_build]
+SURVIVED  pypsa-gui/backend/services/results/billing.py:242  if not cfg.contracts: → if False:
+SURVIVED  pypsa-gui/backend/services/results/billing.py:156  not wanted or not years → not wanted and (not years)
+SURVIVED  pypsa-gui/backend/services/results/billing.py:156  not wanted or not years → not years
+SURVIVED  pypsa-gui/backend/services/results/billing.py:156  not wanted or not years → not wanted
+KILLED    pypsa-gui/backend/services/results/billing.py:246  n.meta.get(_lp.META_PPA) or {} → n.meta.get(_lp.META_PPA) and {}  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_owners_contract_lines_and_overnight_costs]
+KILLED    pypsa-gui/backend/services/results/billing.py:246  n.meta.get(_lp.META_PPA) or {} → {}  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_a_solve_that_charged_the_whole_output_gives_no_case_figure]
+KILLED    pypsa-gui/backend/services/results/billing.py:246  n.meta.get(_lp.META_PPA) or {} → n.meta.get(_lp.META_PPA)  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_owners_contract_lines_and_overnight_costs]
+KILLED    pypsa-gui/backend/services/results/billing.py:165  if series is None: → if not series is None:  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_market_plus_premium_is_settled_again_in_every_year[bounds0]]
+SURVIVED  pypsa-gui/backend/services/results/billing.py:165  if series is None: → if False:
+SURVIVED  pypsa-gui/backend/services/results/billing.py:254  ppa_rec and ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec)) → ppa_rec or ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec))
+SURVIVED  pypsa-gui/backend/services/results/billing.py:254  ppa_rec and ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec)) → ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec))
+SURVIVED  pypsa-gui/backend/services/results/billing.py:254  ppa_rec and ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec)) → ppa_rec
+KILLED    pypsa-gui/backend/services/results/billing.py:267  if c.id in committed_ids and old_share and (c.share != 1.0): → if not (c.id in committed_ids and old_share and (c.share != 1.0)):  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_owners_contract_lines_and_overnight_costs]
+KILLED    pypsa-gui/backend/services/results/billing.py:155  c.type == 'ppa' and c.pricing == 'market_plus_premium' → c.type == 'ppa' or c.pricing == 'market_plus_premium'  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_multi_period_templates_and_a_staged_build]
+KILLED    pypsa-gui/backend/services/results/billing.py:155  c.type == 'ppa' and c.pricing == 'market_plus_premium' → c.pricing == 'market_plus_premium'  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_multi_period_templates_and_a_staged_build]
+KILLED    pypsa-gui/backend/services/results/billing.py:155  c.type == 'ppa' and c.pricing == 'market_plus_premium' → c.type == 'ppa'  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_a_financial_ppa_line_carries_its_price_and_owner_signed_volume]
+KILLED    pypsa-gui/backend/services/results/billing.py:165  series is None → series is not None  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_market_plus_premium_is_settled_again_in_every_year[bounds0]]
+KILLED    pypsa-gui/backend/services/results/billing.py:180  if amount is None: → if not amount is None:  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_market_plus_premium_is_settled_again_in_every_year[bounds0]]
+SURVIVED  pypsa-gui/backend/services/results/billing.py:180  if amount is None: → if False:
+KILLED    pypsa-gui/backend/services/results/billing.py:254  ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec)) → ppa_rec.get('hash') != _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec))  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_a_solve_that_charged_the_whole_output_gives_no_case_figure]
+KILLED    pypsa-gui/backend/services/results/billing.py:267  c.id in committed_ids and old_share and (c.share != 1.0) → c.id in committed_ids or old_share or c.share != 1.0  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_multi_period_templates_and_a_staged_build]
+SURVIVED  pypsa-gui/backend/services/results/billing.py:267  c.id in committed_ids and old_share and (c.share != 1.0) → old_share and c.share != 1.0
+KILLED    pypsa-gui/backend/services/results/billing.py:267  c.id in committed_ids and old_share and (c.share != 1.0) → c.id in committed_ids and c.share != 1.0  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_a_solve_that_charged_the_whole_output_gives_no_case_figure]
+TIMEOUT   pypsa-gui/backend/services/results/billing.py:267  c.id in committed_ids and old_share and (c.share != 1.0) → c.id in committed_ids and old_share
+TIMEOUT   pypsa-gui/backend/services/results/billing.py:270  got = [_K.Line(**{**asdict(ln), 'amount': None, 'flags': sorted(set(ln.flags) | {'ppa_recipe_changed'})}) for ln in got] → pass
+
+killed 15, survived 11, timeout/error 2
+partial: 28 of 39 (budget 3000 s)
+Survivors:
+pypsa-gui/backend/services/results/billing.py:156  if not wanted or not years: → if False:
+pypsa-gui/backend/services/results/billing.py:242  if not cfg.contracts: → if False:
+pypsa-gui/backend/services/results/billing.py:156  not wanted or not years → not wanted and (not years)
+pypsa-gui/backend/services/results/billing.py:156  not wanted or not years → not years
+pypsa-gui/backend/services/results/billing.py:156  not wanted or not years → not wanted
+pypsa-gui/backend/services/results/billing.py:165  if series is None: → if False:
+pypsa-gui/backend/services/results/billing.py:254  ppa_rec and ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec)) → ppa_rec or ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec))
+pypsa-gui/backend/services/results/billing.py:254  ppa_rec and ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec)) → ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec))
+pypsa-gui/backend/services/results/billing.py:254  ppa_rec and ppa_rec.get('hash') == _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec)) → ppa_rec
+pypsa-gui/backend/services/results/billing.py:180  if amount is None: → if False:
+pypsa-gui/backend/services/results/billing.py:267  c.id in committed_ids and old_share and (c.share != 1.0) → old_share and c.share != 1.0
+TIMEOUT/ERROR:
+pypsa-gui/backend/services/results/billing.py:267  c.id in committed_ids and old_share and (c.share != 1.0) → c.id in committed_ids and old_share
+pypsa-gui/backend/services/results/billing.py:270  got = [_K.Line(**{**asdict(ln), 'amount': None, 'flags': sorted(set(ln.flags) | {'ppa_recipe_changed'})}) for ln in got] → pass
+### results/finance_case.py / test_finance_case_adapter.py
+67 mutants on 49 changed lines of pypsa-gui/backend/services/results/finance_case.py
+KILLED    pypsa-gui/backend/services/results/finance_case.py:416  if stream_p2 == 'ppa_energy' and _settles_against_market(c): → if not (stream_p2 == 'ppa_energy' and _settles_against_market(c)):  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_multi_period_templates_and_a_staged_build]
+KILLED    pypsa-gui/backend/services/results/finance_case.py:416  if stream_p2 == 'ppa_energy' and _settles_against_market(c): → if False:  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_a_financial_ppa_line_carries_its_price_and_owner_signed_volume]
+KILLED    pypsa-gui/backend/services/results/finance_case.py:397  getattr(c, 'type', None) == 'ppa' and (_K.is_financial_ppa(c) or c.kind == 'baseload') → getattr(c, 'type', None) == 'ppa' or (_K.is_financial_ppa(c) or c.kind == 'baseload')  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_multi_period_templates_and_a_staged_build]
+KILLED    pypsa-gui/backend/services/results/finance_case.py:397  getattr(c, 'type', None) == 'ppa' and (_K.is_financial_ppa(c) or c.kind == 'baseload') → _K.is_financial_ppa(c) or c.kind == 'baseload'  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_multi_period_templates_and_a_staged_build]
+KILLED    pypsa-gui/backend/services/results/finance_case.py:397  getattr(c, 'type', None) == 'ppa' and (_K.is_financial_ppa(c) or c.kind == 'baseload') → getattr(c, 'type', None) == 'ppa'  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_a_financial_ppa_line_carries_its_price_and_owner_signed_volume]
+KILLED    pypsa-gui/backend/services/results/finance_case.py:401  getattr(c, 'type', None) == 'ppa' and getattr(c, 'pricing', 'fixed') == 'market_plus_premium' → getattr(c, 'type', None) == 'ppa' or getattr(c, 'pricing', 'fixed') == 'market_plus_premium'  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_owners_contract_lines_and_overnight_costs]
+SURVIVED  pypsa-gui/backend/services/results/finance_case.py:401  getattr(c, 'type', None) == 'ppa' and getattr(c, 'pricing', 'fixed') == 'market_plus_premium' → getattr(c, 'pricing', 'fixed') == 'market_plus_premium'
+KILLED    pypsa-gui/backend/services/results/finance_case.py:401  getattr(c, 'type', None) == 'ppa' and getattr(c, 'pricing', 'fixed') == 'market_plus_premium' → getattr(c, 'type', None) == 'ppa'  [pypsa-gui/backend/tests/test_finance_case_adapter.py::test_owners_contract_lines_and_overnight_costs]
+SURVIVED  pypsa-gui/backend/services/results/finance_case.py:407  c is not None and (getattr(c, 'type', None) == 'cfd' or _settles_against_market(c) or _is_market_plus_premium(c)) → c is not None or (getattr(c, 'type', None) == 'cfd' or _settles_against_market(c) or _is_market_plus_premium(c))
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/311573811944/scratchpad/mut/scripts/coord/mutants.py", line 449, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/tmp/claude-0/s/311573811944/scratchpad/mut/scripts/coord/mutants.py", line 411, in main
+    status, first = run_target(
+                    ^^^^^^^^^^^
+  File "/tmp/claude-0/s/311573811944/scratchpad/mut/scripts/coord/mutants.py", line 332, in run_target
+    out, _ = proc.communicate(timeout=timeout)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2115, in _communicate
+    ready = selector.select(timeout)
+            ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/selectors.py", line 415, in select
+    fd_event_list = self._selector.poll(timeout)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/311573811944/scratchpad/mut/scripts/coord/mutants.py", line 401, in <lambda>
+    s: signal.signal(s, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/311573811944/scratchpad/mut/scripts/coord/mutants.py", line 401, in <genexpr>
+    s: signal.signal(s, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+KeyboardInterrupt
