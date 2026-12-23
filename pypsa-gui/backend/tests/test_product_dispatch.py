@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -445,17 +446,134 @@ def test_the_product_served_first_is_made_up_first(first, second):
     assert (late[second].min(), late[second].max()) == (54, 73)
 
 
-def test_the_order_of_make_up_is_not_left_to_the_solver():
-    """A tie would be broken by whatever else is in the plan. An amount at its deadline still goes first, and a store
-    is never drawn on for either."""
-    d = P.Dispatch(read_system(_two_products(1.0, 1.0), priority=["b", "a"]))
+def test_every_price_is_above_all_that_comes_after_it():
+    """A tie would be broken by whatever else is in the plan."""
+    system = read_system(_two_products(1.0, 1.0), priority=["b", "a"])
+    d = P.Dispatch(system)
     first, last = d.products
     assert (first.name, last.name) == ("b", "a")
-    earns = -d.cost(WINDOW)[:, [first.late, last.late]]
-    lost = d.cost(WINDOW)[:, last.gone]
-    assert np.all(earns[:, 0] > 1.1 * earns[:, 1])
-    assert np.all(earns[:, 1] + lost > earns[:, 0])
-    assert earns.max() < P._DRAW
+    cost, now = d.cost(WINDOW)
+    earns = -cost[:, [first.late, last.late]]
+    gone = cost[:, [first.gone, last.gone]]
+    assert earns[:, 0].min() > earns[:, 1].max() and gone[:, 0].min() > gone[:, 1].max()
+    assert gone.min() > earns.max()
+    loss = cost[:, list(d.short.values())]
+    assert loss.min() > gone.max()
+    assert now.min() > loss.max()
+
+
+def test_a_store_never_pays_for_a_late_delivery_not_even_at_its_deadline():
+    """No spare production: what was missed stays missed, and the tank stays full."""
+    n = _hub(500.0, p_nom=CONTRACT / 0.68)
+    system = read_system(n, terms=[ProductTerms("h2", make_up_hours=100)])
+    down = {m: _out(300, (10, 20)) for m in ("store:tank", "link:electrolyser")}
+    found = P.Dispatch(system).run(down, np.arange(300) % 24)
+    assert found.short["h2"].sum() == pytest.approx(10 * CONTRACT)
+    assert found.made_up["h2"].sum() == 0.0
+    np.testing.assert_allclose(found.levels, 500.0)
+
+
+def _two_with_a_fuel_cell(fuel_cell: float):
+    n = _network(24)
+    n.add("Bus", ["hub", "h2", "b"], carrier=["AC", "H2", "H2"])
+    n.add("Generator", "supply", bus="hub", p_nom=50.0)
+    for bus in ("h2", "b"):
+        n.add("Link", f"to {bus}", bus0="hub", bus1=bus, p_nom=60.0, efficiency=0.5)
+        n.add("Load", bus, bus=bus, p_set=10.0)
+    if fuel_cell:
+        n.add("Link", "back", bus0="h2", bus1="hub", p_nom=fuel_cell, efficiency=0.5)
+    return n
+
+
+@pytest.mark.parametrize("fuel_cell", [0.0, 5.0])
+@pytest.mark.parametrize("order", [("h2", "b"), ("b", "h2")])
+def test_a_way_back_to_electricity_does_not_change_the_order_of_make_up(
+    fuel_cell, order
+):
+    system = read_system(_two_with_a_fuel_cell(fuel_cell), priority=order)
+    down = {"supply": _out(240, (24, 44))}
+    late = P.Dispatch(system).run(down, np.arange(240) % 24).late
+    came = [np.flatnonzero(late[p] > 1e-3)[[0, -1]].tolist() for p in order]
+    assert came == [[44, 83], [84, 123]]
+
+
+@pytest.mark.parametrize("fuel_cell", [0.0, 5.0])
+@pytest.mark.parametrize("early", ["h2", "b"])
+def test_an_amount_at_its_deadline_goes_before_the_first_product(fuel_cell, early):
+    """Enough for both only if the product with the short deadline goes first, whatever its rank. The plan sees a
+    deadline once it lies within its window."""
+    other = "b" if early == "h2" else "h2"
+    system = read_system(
+        _two_with_a_fuel_cell(fuel_cell),
+        priority=[other, early],
+        terms=[ProductTerms(early, make_up_hours=WINDOW)],
+    )
+    down = {"supply": _out(240, (24, 44))}
+    found = P.Dispatch(system).run(down, np.arange(240) % 24)
+    for p in (early, other):
+        assert found.made_up[p].sum() == pytest.approx(200.0, abs=1e-3)
+
+
+@pytest.mark.parametrize("window", [24, 48, 96])
+def test_a_tiny_first_load_does_not_hold_the_store_back(window):
+    """The store may not keep product for a later hour of the first load while the contract is short."""
+    n = _hub(200.0)
+    n.add("Load", "control", bus="hub", p_set=0.05)
+    n.add("Link", "back", bus0="h2", bus1="hub", p_nom=5.0, efficiency=0.5)
+    found = P.Dispatch(read_system(n), window=window).run(
+        {"supply": _out(240, (48, 96))}, np.arange(240) % 24
+    )
+    holds = found.levels[:, 0] > 1e-3
+    assert not np.any((found.short["h2"] > 1e-3) & holds)
+    assert found.short["h2"].sum() == pytest.approx(1000.8, abs=0.01)
+
+
+@pytest.mark.parametrize("ratio", [1e-1, 1e-3, 1e-5, 1e-7])
+@pytest.mark.parametrize("first", ["hub", "h2"])
+def test_loads_of_very_unlike_size_are_served_in_order(ratio, first):
+    n = _network(24)
+    n.add("Bus", ["hub", "h2"], carrier=["AC", "H2"])
+    n.add("Generator", ["supply", "own"], bus="hub", p_nom=[600.0, 300.0])
+    n.add("Link", "e", bus0="hub", bus1="h2", p_nom=2 * ratio, efficiency=0.5)
+    n.add("Load", ["site", "contract"], bus=["hub", "h2"], p_set=[500.0, ratio])
+    system = read_system(n, priority=[first])
+    found = P.Dispatch(system).run({"supply": _out(96, (30, 50))}, np.arange(96) % 24)
+    taken = 0.0 if first == "hub" else 20 * ratio / 0.5
+    assert found.short["hub"].sum() == pytest.approx(20 * 200.0 + taken, abs=1e-4)
+    missed = 20 * ratio if first == "hub" else 0.0
+    assert found.short["h2"].sum() == pytest.approx(missed, rel=1e-3, abs=1e-4 * ratio)
+
+
+@pytest.mark.parametrize("down", [(), (5, 20), (0, 48)])
+@pytest.mark.parametrize("power", [np.inf, 2.0])
+def test_a_store_may_stand_above_a_size_that_falls(down, power):
+    """Half the size from noon on: a failed or slow store cannot be emptied in time, which is no fault of the plan."""
+    n = _hub(200.0)
+    n.stores_t.e_max_pu = pd.DataFrame({"tank": np.repeat([1.0, 0.5], 12)}, n.snapshots)
+    system = read_system(n)
+    if power < np.inf:
+        tank = replace(system.stores[0], power_in=power, power_out=power)
+        system = replace(system, stores=[tank])
+    out = {"store:tank": _out(48, down)} if down else {}
+    found = P.Dispatch(system).run(out, np.arange(48) % 24)
+    assert found.short["h2"].sum() == pytest.approx(0.0, abs=1e-3)
+    if down:
+        held = found.levels[slice(*down), 0]
+        np.testing.assert_allclose(held, held[0], atol=1e-3)
+
+
+def test_what_was_open_before_the_start_comes_in_first():
+    """Spare production of 5 an hour. What is too old does not count, and the oldest amount is due after 8 hours."""
+    n = _hub(0.0, p_nom=(CONTRACT + 5.0) / 0.68)
+    system = read_system(n, terms=[ProductTerms("h2", make_up_hours=WINDOW)])
+    owed = np.zeros(WINDOW + 1)
+    owed[[0, 9, -1]] = 99.0, 50.0, 10.0  # hours -49, -40 and -1
+    found = P.Dispatch(system).run({}, np.arange(60) % 24, owed={"h2": owed})
+    late = found.late["h2"]
+    # Up to and with hour 8 the 50 come in as far as they can: 45. Then the 10.
+    np.testing.assert_allclose(late[:12], [5.0] * 11 + [0.0], atol=1e-3)
+    assert found.made_up["h2"].sum() == 0.0
+    assert found.short["h2"].sum() == pytest.approx(0.0, abs=1e-3)
 
 
 def test_one_product_alone_has_no_assumed_order():
@@ -654,3 +772,32 @@ def test_a_conversion_that_changes_from_hour_to_hour_is_refused():
     )
     with pytest.raises(SystemRefusal, match="efficiency of “electrolyser” changes"):
         P.Dispatch(read_system(n))
+
+
+def test_the_worth_of_a_bus_goes_through_every_step_of_a_chain():
+    """Three conversions, listed from the last to the first."""
+    n = _hub(0.0)
+    n.add("Bus", ["nh3", "urea"], carrier="NH3")
+    n.add("Link", "a last", bus0="nh3", bus1="urea", p_nom=9.0, efficiency=0.5)
+    n.add("Link", "b", bus0="h2", bus1="nh3", p_nom=9.0, efficiency=0.8)
+    n.links = n.links.loc[["a last", "b", "electrolyser"]]
+    n.add("Load", "urea", bus="urea", p_set=1.0)
+    system = read_system(n)
+    at = system.buses.index
+    worth = np.zeros(len(system.buses))
+    worth[at("urea")] = 10.0
+    found = P._best_yield(system, worth)
+    assert found[at("nh3")] == pytest.approx(5.0)
+    assert found[at("h2")] == pytest.approx(4.0)
+    assert found[at("hub")] == pytest.approx(4.0 * 0.68)
+
+
+def test_a_by_product_is_not_taken_from_anyone():
+    n = _hub(0.0)
+    n.add("Bus", "heat", carrier="heat")
+    n.links["bus2"], n.links["efficiency2"] = "heat", 0.2
+    system = read_system(n)
+    at = system.buses.index
+    worth = np.zeros(len(system.buses))
+    worth[at("hub")], worth[at("heat")] = 3.0, 50.0
+    assert P._burden(system, worth, at("h2")) == pytest.approx(3.0 / 0.68)
