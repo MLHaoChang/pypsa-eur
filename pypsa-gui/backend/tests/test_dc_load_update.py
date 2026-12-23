@@ -1090,3 +1090,129 @@ def test_an_edit_of_another_network_leaves_the_open_projects_store(
     assert before == {}
     assert dict(ctx.user_ts).keys() == kept.keys()
     assert all(ctx.user_ts[k] is kept[k] for k in kept)
+
+
+def _shorten(client, staged, hours):
+    """Set the time range: its first ``hours``, or all of it."""
+    last = {48: "2030-07-02T23:00:00", 168: "2030-07-07T23:00:00"}[hours]
+    body = {"start": "2030-07-01T00:00:00", "end": last, "freq": "h"}
+    if staged:
+        body["periods"] = list(staged)
+    url = "/api/network/snapshots" + ("/multi_period" if staged else "")
+    r = client.post(url, json=body)
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
+def test_an_edit_on_a_shortened_range_is_refused_and_leaves_no_gap(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx, tid
+):
+    name = _make(client, tmp_path, monkeypatch, tid, "dc_short")
+    _save(client, name, "true")
+    network = session_ctx(client).network
+    staged = [int(y) for y in network.investment_periods]
+    made = _inputs(network)
+    _shorten(client, staged, 48)
+    url = f"/api/campus-electrical/{name}/dc-load"
+    depth = client.get("/api/network/undo/info").json()["depth"]
+    r = client.put(url, json={"pue_at_design": 1.6})
+    detail = r.json()["detail"]
+    assert r.status_code == 409 and detail["error_kind"] == "dc_range_shortened"
+    assert "2030-07-01 00:00 to 2030-07-07 23:00" in detail["message"]
+    assert client.get("/api/network/undo/info").json()["depth"] == depth
+    # An edit that rewrites no series still goes through.
+    assert client.put(url, json={"backup": {"mode": "hybrid"}}).status_code == 200
+    _save(client, name)
+    _shorten(client, staged, 168)
+    assert _same_series(_inputs(session_ctx(client).network), made)
+    # On the full range the edit goes through, and survives a shorter range.
+    r = client.put(url, json={"pue_at_design": 1.6})
+    assert r.status_code == 200, r.text
+    edited = _inputs(session_ctx(client).network)
+    assert not _same_series(edited, made)
+    _shorten(client, staged, 48)
+    _save(client, name)
+    _shorten(client, staged, 168)
+    assert _same_series(_inputs(session_ctx(client).network), edited)
+
+
+def test_a_confirmed_site_on_a_shortened_range_says_why_the_ambient_stays(
+    client, tmp_path, monkeypatch, tmp_projects_dir
+):
+    from tests.test_site_location_apply import _confirm
+
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_short_site",
+        {"cooling": {"type": "dry"}},
+    )
+    _save(client, name, "true")
+    _shorten(client, [], 48)
+    outcome = _confirm(client, name, lat=5.0).json()["site_location"]
+    assert outcome["ambient"] == "skipped"
+    assert "shorter than the stored load" in str(outcome)
+
+
+def test_another_years_range_keeps_the_stored_year_and_takes_the_edit(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx
+):
+    """No hour in common: a save applies nothing of the stored series."""
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_year")
+    _save(client, name, "true")
+    ctx = session_ctx(client)
+    key = ("loads", "p_set", "it_load")
+    stored = ctx.user_ts[key].copy()
+    body = {"start": "2031-07-01T00:00:00", "end": "2031-07-07T23:00:00", "freq": "h"}
+    assert client.post("/api/network/snapshots", json=body).status_code == 200
+    url = f"/api/campus-electrical/{name}/dc-load"
+    patch = {"pue_at_design": 1.6, "overwrite_series": True}
+    r = client.put(url, json=patch)
+    assert r.status_code == 200, r.text
+    edited = _inputs(session_ctx(client).network)
+    assert edited[key].notna().all()
+    _save(client, name)
+    assert _same_series(_inputs(session_ctx(client).network), edited)
+    assert session_ctx(client).user_ts[key].equals(stored)
+
+
+def test_a_plant_switched_on_replaces_what_the_store_kept_of_an_earlier_one(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx
+):
+    """Before the fix, switching a plant off left its series in the store."""
+    dry = {"cooling": {"type": "dry", "storage_mwh_th": 50.0}}
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_again", dry)
+    _save(client, name, "true")
+    left = {
+        k: v.copy()
+        for k, v in session_ctx(client).user_ts.items()
+        if k[2].startswith("chw")
+    }
+    assert ("links", "efficiency", "chw_charge") in left
+    url = f"/api/campus-electrical/{name}/dc-load"
+    assert client.put(url, json={"cooling": None}).status_code == 200
+    session_ctx(client).user_ts.update(left)
+    wet = {"cooling": {"type": "evaporative", "storage_mwh_th": 50.0}}
+    assert client.put(url, json=wet).status_code == 200
+    edited = _inputs(session_ctx(client).network)
+    key = ("links", "efficiency", "chw_charge")
+    assert not np.allclose(edited[key], left[key])
+    _save(client, name)
+    assert _same_series(_inputs(session_ctx(client).network), edited)
+
+
+def test_the_list_leaves_out_prices_the_solver_wrote(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx
+):
+    _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_prices")
+    ctx = session_ctx(client)
+    n = ctx.network
+    own, other = n.generators.index[:2]
+    for gen in (own, other):
+        n.generators_t.marginal_cost[gen] = np.full(len(n.snapshots), 7.0)
+    key = ("generators", "marginal_cost", own)
+    ctx.user_ts[key] = n.generators_t.marginal_cost[own].copy()
+    listed = client.get(f"{_SERIES}/generators/marginal_cost").json()
+    assert listed["columns"] == [own]
