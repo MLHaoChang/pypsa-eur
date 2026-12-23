@@ -263,6 +263,44 @@ def test_a_good_design_beaten_by_one_that_breaks_a_rule_is_said_to_be():
     assert not c["goals"]["rows"][0]["beaten_by_broken"]
 
 
+def test_one_that_cannot_be_compared_does_not_beat_a_design():
+    """The gas engine has no price, so its known cost of nothing beats no other design."""
+    rows = tuple(
+        M.row(
+            u,
+            M.index(*r),
+            capex=4.0 * u.counts.get("b", 0),
+            unpriced=("g",) if "g" in u.counts else (),
+            limits=(C.LimitCheck("island", s, "too few" if s == C.BROKEN else ""),),
+        )
+        for u, r, s in zip(
+            (M.NOTHING, M.B, M.G, M.GB, M.GG, M.GGB),
+            (X.MISS, X.MISS, X.HIT, BETTER, BETTER, BETTER),
+            (C.HELD, C.HELD, C.BROKEN, C.HELD, C.HELD, C.HELD),
+        )
+    )
+    up = M.upgrade(rows, C.UNDECIDED, 3, without_limits=2)
+    c = curve(M.result(up=up, candidates=M.FREE, limits=(X.ISLAND,)))
+    row = c["goals"]["rows"][0]
+    assert row["points"][1]["line"] is None and not c["sets"][1]["breaks"]
+    assert not row["beaten_by_broken"]
+
+
+def test_a_design_beaten_by_one_that_is_left_out_is_said_to_be(monkeypatch):
+    ranges = (X.MISS, (8.0, 7.9, 8.1), (8.5, 8.4, 8.6), (8.8, 8.7, 8.9), (8.8, 8.7, 8.9), X.HIT)  # fmt: skip
+
+    def goal(state):
+        states = (C.HELD, C.HELD, state, C.HELD, C.HELD, C.HELD)
+        c = X.under_a_rule(ranges, states, C.PROVEN, 5, free=5)["curve"]
+        broken = any(x["breaks"] for x in c["sets"])
+        return broken, c["goals"]["rows"][0]["beaten_by_broken"]
+
+    assert goal(C.BROKEN) == (True, True)
+    monkeypatch.setattr(V, "MOST_SETS", 4)
+    assert goal(C.BROKEN) == (False, True)
+    assert goal(C.HELD) == (False, False)
+
+
 def test_two_designs_are_enough_for_a_curve():
     offer = (M.candidate("g", max_units=1),)
     rows = M.rows(X.MISS, X.HIT, sets=(M.NOTHING, M.G))
