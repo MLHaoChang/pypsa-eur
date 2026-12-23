@@ -372,7 +372,7 @@ export function AssetFieldsEdit(props: FieldProps) {
           {fuelSlopeHint(fs.fuel_curve_slope)}</div>
       )}
       {f.key === 'i_start_pu' && <StartMultipleDefault fs={fs} />}
-      {f.key === 'outage_range' && <AssumedRangeNote fs={fs} classes={schema.assumed_ranges} />}
+      {f.key === 'outage_range' && <AssumedRangeNote fs={fs} />}
       {LIMIT_KEYS.has(f.key) && (fs[f.key] ?? '').trim() === '' && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`asset-no-limit-${f.key}`}>No limit</div>
       )}

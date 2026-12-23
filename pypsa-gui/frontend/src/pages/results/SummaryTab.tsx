@@ -59,7 +59,7 @@ import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../h
 import { verdictWord } from '../hubDesign/verdictWords'
 import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
-import { CORRECTED_REASON, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { CORRECTED_REASON, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
 /** The Results tabs a card links to. */
@@ -283,7 +283,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
             outOfDate={(review.stale === true && !earlierSolve) || studyOutOfDate(study)}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
           {studyCorrected(study) && (
-            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{CORRECTED_REASON}</p>
+            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{forStudy(study, CORRECTED_REASON)}</p>
           )}
           {noLocation.message && solveBusy == null && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
@@ -354,7 +354,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       <CardRows
         status={status} onOpenTab={onOpenTab} onOpenGroup={onOpenGroup}
         isIn={card => !scopeRead || inScope(flowScope, card)}
-        studyCorrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null))}
+        studyCorrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null))
+          ? forStudy(study, CORRECTED_REASON) : null}
         headline={{
           // The strip above already carries the total cost and the unserved energy.
           capacity: !c ? null
@@ -518,7 +519,7 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, studyCorrect
   isIn: (card: ScopeCardId) => boolean
   headline: Partial<Record<CardGroupId, string | null>>
   /** The reliability row shows a figure of a study that an app update corrected since. */
-  studyCorrected: boolean
+  studyCorrected: string | null
   openReports: () => void
   openScorecard: () => void
 }) {
@@ -544,7 +545,7 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, studyCorrect
                     className="text-link underline underline-offset-2 hover:text-accent">{CONNECTION_WORDS.openScorecard}</button></>
                 )}
                 {g.id === 'reliability' && studyCorrected && (
-                  <span className="block text-warn" data-testid="summary-row-corrected">{CORRECTED_REASON}</span>
+                  <span className="block text-warn" data-testid="summary-row-corrected">{studyCorrected}</span>
                 )}
               </span>
               {hasResults && fresh !== 'fresh' && <StatePill state={fresh} />}

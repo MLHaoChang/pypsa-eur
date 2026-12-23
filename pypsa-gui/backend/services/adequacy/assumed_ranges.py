@@ -26,7 +26,7 @@ import math
 from collections.abc import Callable, Hashable, Mapping
 from dataclasses import dataclass
 
-HOURS_PER_YEAR = 8760.0
+from services.adequacy.metrics import HOURS_PER_YEAR
 
 #: ``source`` of a resolved outage row that takes its values from a range (``occurrence.resolve_outage_params``).
 SOURCE = "assumed_range"
@@ -158,9 +158,10 @@ CLASSES: dict[str, MachineClass] = {
     ),
     "stockpile_with_feeders_and_belts": MachineClass(
         "Stockpile with feeders and belts",
-        Range(End(12.0, 1.1), End(127.5, 3.3)),
+        Range(End(12.0, 1.1), End(127.5, 3.7)),
         "Best feeder and best belt of a copper plant in Chile, 3 years, added up (Venegas 2025, table 31, PDF p. 73)",
-        "All feeders and belts of an older bauxite crushing plant, 8 months, added up (Barabady 2005, table 4, PDF p. 75)",
+        "All feeders and belts of the worse of two bauxite crushing plants, 8 months, added up, each with the longer repair time "
+        "of the two plants (Barabady 2005, table 4, PDF p. 75)",
     ),
     "fuel_cell": MachineClass(
         "Fuel cell",

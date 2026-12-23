@@ -40,6 +40,8 @@ REASON = "reliability_engine"
 CORRECTED_TEXT = (
     "An app update corrected the reliability calculation after the study ran."
 )
+#: The same for a study that only a changed end of an assumed range marks.
+RANGE_TEXT = "An app update changed the assumed failure data that this study used."
 
 _MC_STAGES = ("mc_certify", "front")
 
@@ -53,8 +55,17 @@ def outdated(record, n=None) -> bool:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    if ends_changed(record):
-        return True
+    return ends_changed(record) or _calculation_corrected(record, n)
+
+
+def cause_text(record) -> str:
+    """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed."""
+    if ends_changed(record) and not _calculation_corrected(record, None):
+        return RANGE_TEXT
+    return CORRECTED_TEXT
+
+
+def _calculation_corrected(record: dict, n) -> bool:
     made_with = record.get(ENGINE_KEY)
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
         return False

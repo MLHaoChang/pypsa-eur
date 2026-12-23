@@ -300,7 +300,7 @@ HOURS_OUT = {
     "primary_crusher": (76.63, 2255.0),
     "grinding_mill": (33.6, 644.1),
     "flotation_line": (34.02, 290.55),
-    "stockpile_with_feeders_and_belts": (13.2, 420.75),
+    "stockpile_with_feeders_and_belts": (13.2, 471.75),
     "fuel_cell": (8760 * 67 / 2763, 8760 * 1687 / 3104),
     "battery": (10.0, 1008.0),
     "ammonia_synthesis": (43.04, 143.915),

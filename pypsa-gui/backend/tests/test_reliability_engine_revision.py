@@ -117,7 +117,9 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (2, True), (3, True), (4, False)])
+@pytest.mark.parametrize(
+    "made_with, old", [(None, True), (2, True), (3, True), (4, False)]
+)
 def test_an_older_pass_is_old_on_any_network(made_with, old):
     # Revision 3: a pass may rest on an outage the runs hardly held. Revision 4: on supply without failure data.
     def rec(verdict):
@@ -418,3 +420,44 @@ def test_an_unreadable_note_of_the_ends_marks_the_study():
     for note in ("x", ["battery"], {"battery": None}, {"no such class": [1]}):
         assert R.outdated({**_ranged(), A.RECORD_KEY: note}), note
     assert not R.outdated({**_ranged(), A.RECORD_KEY: None})
+
+
+def test_a_study_that_only_a_changed_range_marks_says_so(open_project, monkeypatch):
+    """UX (68): its cause is the assumed failure data; the calculation goes first where both changed."""
+    import dataclasses
+
+    from services.adequacy import assumed_ranges as A
+    from services.adequacy import front_words as W
+
+    rec = _ranged()
+    battery = A.CLASSES["battery"]
+    monkeypatch.setitem(
+        A.CLASSES,
+        "battery",
+        dataclasses.replace(battery, range=A.Range(A.End(1.0, 5.0), battery.range.bad)),
+    )
+    field = study_state.corrected_since_field(rec)
+    assert field["corrected_since_text"] == R.RANGE_TEXT
+    told = W.describe_front({"status": "done", "result": {}, **field}, "eh_study", 0)
+    assert told["out_of_date"] == (
+        "Out of date: an app update changed the assumed failure data that this study used. Run the study again to "
+        "refresh."
+    )
+    passed = {"sections": {"certification": {"payload": {"verdict": "pass"}}}}
+    older = {**rec, R.ENGINE_KEY: 3, "report": {**rec["report"], **passed}}
+    assert R.cause_text(older) == R.CORRECTED_TEXT
+
+
+def test_the_screens_know_the_text_of_a_changed_range():
+    root = pathlib.Path(__file__).parents[2]
+    ts = (root / "frontend/src/utils/correctedStudy.ts").read_text(encoding="utf-8")
+    assert f"const RANGE_CAUSE = '{R.RANGE_TEXT}'" in ts
+
+
+def test_the_energy_hub_study_is_the_only_reliability_record_a_project_keeps():
+    """The others end with the process, so none can outlive an app update; one that is kept needs a mark too."""
+    from services.project_context import RESULT_STATE_KEYS, STUDY_KEYS
+
+    assert "mc" in STUDY_KEYS
+    assert set(STUDY_KEYS) & set(RESULT_STATE_KEYS) == set()
+    assert "eh_study_record" in RESULT_STATE_KEYS
