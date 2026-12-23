@@ -32,11 +32,13 @@ function sentence(row: LoadPfCaseRow, base: CheckStatus, pfs: string): { text: s
     // the digits of the table's Worst column: 21.8 beside a limit of 21.818 would read as a pass
     const value = row.value == null ? null : `${num(row.value, 3)}${row.unit ? ` ${row.unit}` : ''}`
     const facts = [value, at(row.worst_period, row.worst_hour)].filter(Boolean).join(', ')
-    const verdict = row.status === 'pass' ? 'Also passes' : base === 'pass' ? 'Pass, but fails' : 'Fails'
+    const verdict = row.status === 'pass' ? (base === 'pass' ? 'Also passes' : 'Passes') : base === 'pass' ? 'Pass, but fails' : 'Fails'
     const own = row.status === 'pass' && row.own_mvar
       ? ` Passes only with ${row.own_mvar} Mvar from the site's ${row.own_units} (${row.own_rating}).` : ''
     const also = gap ? ` The load flow also has${gap}.` : ''
-    return { text: `${verdict} at ${pfs}${facts && `: ${facts}`}.${own}${also}`, tone: row.status === 'pass' ? 'text-muted' : 'text-warn' }
+    // a pass here says nothing about a check that has no verdict of its own
+    const open = row.status === 'pass' && base !== 'pass' ? ' The check itself is still not judged.' : ''
+    return { text: `${verdict} at ${pfs}${facts && `: ${facts}`}.${own}${also}${open}`, tone: row.status === 'pass' ? 'text-muted' : 'text-warn' }
   }
   return { text: `Not judged at ${pfs}${gap ? `: the load flow has${gap}` : ''}.`, tone: 'text-warn' }
 }
@@ -68,7 +70,7 @@ export function LoadPfLines({ check, base, withMeasures, results }: {
 }
 
 /** Under the table: which loads were varied and to what, or why nothing was. */
-export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
+export function LoadPfSummary({ results, joint = false }: { results?: LoadPfResults | null; joint?: boolean }) {
   const small = 'text-[11px] text-muted mt-2'
   if (!results) {
     return <p data-testid="load-pf-summary" className={small}>This run did not check other load power factors. Run the study again to add them.</p>
@@ -94,7 +96,7 @@ export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
               Checked again with other power factors for {units.length} {units.length === 1 ? 'load' : 'loads'}
             </summary>
             <p className="mt-1">
-              {results.equipment === 'bought' ? 'With the purchased assets as they are' : 'With the equipment as described'}; nothing was sized again.
+              {results.equipment === 'bought' ? 'With the least-cost purchases as they are' : 'With the equipment as described'}; nothing was sized again.
               {atOne.length > 0 && ` Power factor 1 was checked for ${atOne.join(' and ')} only.`}
             </p>
             <table className="mt-1">
@@ -124,6 +126,7 @@ export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
           </details>
         )}
       <p className="mt-1">Other assumed values were not varied, and leading power factors were not checked.</p>
+      {joint && <p data-testid="load-pf-joint" className="mt-1">The joint optimisation’s choice was not checked at other load power factors.</p>}
       {contradicted.map(l => (
         <p key={l.unit} data-testid={`load-pf-kind-${l.unit}`} className="text-warn mt-1">
           “{l.unit}”: the campus file says {l.load_kind ? kindOption(l.load_kind) : 'no load kind'}, but the project says {kindOption(l.project_kind!)}.

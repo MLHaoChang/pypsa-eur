@@ -982,7 +982,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         <p className="text-[11px] text-muted mt-2">
           PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause}); P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>
-        <LoadPfSummary results={r.load_pf} />
+        <LoadPfSummary results={r.load_pf} joint={!!state.milp?.results} />
         {rms.length > 0 && (
           <p data-testid="compliance-rms" className="text-[11px] text-muted mt-1">
             Needs an RMS study (not checked here): {rms.join(' · ')}

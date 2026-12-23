@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { LoadPfLines, LoadPfSummary } from './LoadPfChecks'
-import type { LoadPfCaseRow, LoadPfLoadRow, LoadPfResults } from '../api/campusElectrical'
+import type { CheckStatus, LoadPfCaseRow, LoadPfLoadRow, LoadPfResults } from '../api/campusElectrical'
 
 const row = (over: Partial<LoadPfCaseRow>): LoadPfCaseRow => ({
   case: 'lower', check: 'campus_voltage', side: 'low', status: 'pass', value: 0.9512, limit: 0.9, unit: 'pu',
@@ -15,7 +15,7 @@ const load = (over: Partial<LoadPfLoadRow>): LoadPfLoadRow => ({
 })
 const results = (rows: LoadPfCaseRow[], over: Partial<LoadPfResults> = {}): LoadPfResults =>
   ({ equipment: 'as described', rows, loads: [load({}), load({ case: 'unity', pf_case: 1 })], demands: [], ...over })
-const line = (r: LoadPfResults, base: 'pass' | 'fail' | 'unknown' = 'pass', kase = 'lower') => {
+const line = (r: LoadPfResults, base: CheckStatus = 'pass', kase = 'lower') => {
   render(<LoadPfLines check="campus_voltage" base={base} results={r} />)
   return screen.queryByTestId(`load-pf-${kase}-campus_voltage`)?.textContent ?? null
 }
@@ -25,6 +25,9 @@ describe('the line under a check', () => {
     ['fail', 'pass', 'Pass, but fails at load power factor 0.9: 0.951 pu, 2030 · h12.'],
     ['fail', 'unknown', 'Fails at load power factor 0.9: 0.951 pu, 2030 · h12.'],
     ['pass', 'pass', 'Also passes at load power factor 0.9: 0.951 pu, 2030 · h12.'],
+    ['pass', 'unknown', 'Passes at load power factor 0.9: 0.951 pu, 2030 · h12. The check itself is still not judged.'],
+    ['pass', 'not_rated', 'Passes at load power factor 0.9: 0.951 pu, 2030 · h12. The check itself is still not judged.'],
+    ['pass', 'not_rechecked', 'Passes at load power factor 0.9: 0.951 pu, 2030 · h12. The check itself is still not judged.'],
     ['unknown', 'pass', 'Not judged at load power factor 0.9.'],
     ['pass', 'fail', null],
     ['unknown', 'unknown', null],
@@ -77,8 +80,16 @@ describe('the line under the table', () => {
   it('lists each varied load with the three power factors, and says what was held fixed', () => {
     const el = text(results([row({}), row({ case: 'unity' }), row({ case: 'unity', check: 'pcc_reactive' })], { equipment: 'bought' }))
     expect(el.textContent).toContain('Checked again with other power factors for 1 load')
-    expect(el.textContent).toContain('With the purchased assets as they are; nothing was sized again. Power factor 1 was checked for “Voltages inside the campus” and “PCC reactive power” only.')
+    expect(el.textContent).toContain('With the least-cost purchases as they are; nothing was sized again. Power factor 1 was checked for “Voltages inside the campus” and “PCC reactive power” only.')
     expect(el.querySelector('tbody')?.textContent).toContain('COOLING0.950.9Assumed1')
+  })
+  it('says that the joint choice was not checked, only when there is one', () => {
+    const { rerender } = render(<LoadPfSummary results={results([row({})], { equipment: 'bought' })} joint />)
+    const said = screen.getByTestId('load-pf-joint')
+    expect(said.textContent).toBe('The joint optimisation’s choice was not checked at other load power factors.')
+    expect(said.closest('details')).toBeNull()
+    rerender(<LoadPfSummary results={results([row({})], { equipment: 'bought' })} />)
+    expect(screen.queryByTestId('load-pf-joint')).toBeNull()
   })
   it('says outside the fold what was not covered', () => {
     const el = text(results([row({})]))
