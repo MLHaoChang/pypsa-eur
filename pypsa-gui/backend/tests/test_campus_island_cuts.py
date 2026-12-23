@@ -1547,7 +1547,8 @@ def test_a_trial_records_what_it_refreshed(saved):
 
 
 NO_FLOW_HOURS = [{"why": "the island load flow does not hold: did not settle", "hours": 2, "first": [2030, 1]}]
-NO_FLOW_SAID = "2 hours were not checked because the island load flow does not hold (did not settle), first at hour 1 of 2030."
+NO_FLOW_SAID = ("2 hours were not fully checked because the island load flow does not hold (did not settle), first at hour 1 of 2030."
+                " Fix the island load flow first, then run the campus study again.")
 
 
 @pytest.mark.parametrize("summary, said", [
@@ -1556,7 +1557,7 @@ NO_FLOW_SAID = "2 hours were not checked because the island load flow does not h
      f"Every event was judged at 1 of 3 hours, so more cuts may be needed. {NO_FLOW_SAID}"),
     ({"hours_complete": 1, "hours_total": 3},
      "Every event was judged at 1 of 3 hours, so more cuts may be needed. "
-     "Why the other hours were not checked is not recorded."),
+     "Why the other hours were not fully checked is not recorded."),
     ({"hours_complete": 0, "hours_total": 2, "not_checked": NO_FLOW_HOURS},
      f"At no hour was every event judged, so whether the cuts are enough is not known. {NO_FLOW_SAID}")])
 def test_the_cuts_say_at_which_hours_one_may_be_missing(saved, summary, said):

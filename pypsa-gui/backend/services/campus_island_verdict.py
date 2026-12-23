@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 
 import pandas as pd
 import yaml
@@ -303,8 +304,24 @@ def reason_words(why) -> str:
 MAX_REASONS = 3
 
 
-def not_checked_words(reasons) -> str:
-    """Why hours were not checked, as sentences, from gridspine's ``[{why, hours, first}]``."""
+#: What to do about a reason: its test on gridspine's words, and the sentence.
+NEXT_STEPS = (
+    (
+        re.compile(re.escape(F.NOT_VIABLE_CLOSED)),
+        "Fix the island load flow first, then run the campus study again.",
+    ),
+    # the hour's stored energy is the solve's: there is no field for it
+    (
+        re.compile(r"(stored energy|energy stored)\b.* not known"),
+        "The stored energy comes from the solved hub: check that the battery is part of the hub, "
+        "then solve the hub and run the campus study again.",
+    ),
+)
+
+
+def not_checked_words(reasons, what="not checked") -> str:
+    """Why hours were not checked (``what``), and what to do, as sentences,
+    from gridspine's ``[{why, hours, first}]``."""
     try:
         said = []
         for r in reasons[:MAX_REASONS]:
@@ -316,19 +333,24 @@ def not_checked_words(reasons) -> str:
                 else reason_words(why)
             )
             said.append(
-                f"{_count(r['hours'])} {'was' if r['hours'] == 1 else 'were'} not checked because {why}, "
+                f"{_count(r['hours'])} {'was' if r['hours'] == 1 else 'were'} {what} because {why}, "
                 f"{'at' if r['hours'] == 1 else 'first at'} hour {r['first'][1]} of {r['first'][0]}."
             )
         more = sum(r["hours"] for r in reasons[MAX_REASONS:])
+        steps = [
+            step
+            for sign, step in NEXT_STEPS
+            if any(sign.search(r["why"]) for r in reasons)
+        ]
     except (TypeError, KeyError, IndexError, AttributeError):
-        said, more = [], 0
+        said, more, steps = [], 0, []
     if not said:
-        return "Why the other hours were not checked is not recorded."
+        return f"Why the other hours were {what} is not recorded."
     if more:
         said.append(
-            f"{_count(more)} {'was' if more == 1 else 'were'} not checked for other reasons."
+            f"{_count(more)} {'was' if more == 1 else 'were'} {what} for other reasons."
         )
-    return " ".join(said)
+    return " ".join(said + steps)
 
 
 def idle_growth_notes(idle) -> list[str]:

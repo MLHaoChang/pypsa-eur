@@ -150,7 +150,7 @@ def hours_note(project) -> str:
         return ""
     what = ("At no hour was every event judged, so whether the cuts are enough is not known." if not complete else
             f"Every event was judged at {complete} of {total} hours, so more cuts may be needed.")
-    return f"{what} {not_checked_words(said.get('not_checked'))}"
+    return f"{what} {not_checked_words(said.get('not_checked'), 'not fully checked')}"
 
 
 def get_cuts(project) -> dict:

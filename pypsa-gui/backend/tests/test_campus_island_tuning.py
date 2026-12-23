@@ -353,7 +353,7 @@ def test_a_stale_state_carries_the_flag_too(hub):  # noqa: F811
 NO_FLOW = [{"why": "the island load flow does not hold: overload: T1", "hours": 71, "first": [2030, 3]},
            {"why": "GEN1 has no result", "hours": 1, "first": [2030, 9]}]
 WHY = ("71 hours were not checked because the island load flow does not hold (overload: T1), first at hour 3 of 2030. "
-       "1 hour was not checked because GEN1 has no result, at hour 9 of 2030.")
+       "1 hour was not checked because GEN1 has no result, at hour 9 of 2030. Fix the island load flow first, then run the campus study again.")
 
 
 @pytest.mark.parametrize("status, checked, total, words", [
@@ -399,6 +399,23 @@ def test_a_reason_that_is_an_event_not_judged_reads_as_a_sentence():
     assert not_checked_words([{"why": why, "hours": 1, "first": [2030, 4]}]) == (
         "1 hour was not checked because load step (E2) could not be judged (the frequency is not steady after 600 s), "
         "at hour 4 of 2030.")
+
+
+@pytest.mark.parametrize("why", ["the energy stored in BESS1 is not known",
+                                 "E2 not checked: battery BESS1: its stored energy is not known"])
+def test_an_unknown_stored_energy_says_where_it_comes_from(why):
+    from services.campus_island_verdict import not_checked_words
+
+    words = not_checked_words([{"why": why, "hours": 1, "first": [2030, 4]}])
+    assert words.endswith("The stored energy comes from the solved hub: check that the battery is part of the hub, "
+                          "then solve the hub and run the campus study again.")
+    assert "Fix the island load flow" not in words
+
+
+def test_a_next_step_is_named_for_a_reason_that_is_only_counted_too():
+    reasons = [{"why": f"w{i}", "hours": 9 - i, "first": [2030, i]} for i in range(3)] + [{**NO_FLOW[0], "hours": 1}]
+    words = cit.hours_why({"status": "unchanged", "hours_checked": 1, "hours_total": 26, "not_checked": reasons})
+    assert "overload" not in words and words.count("Fix the island load flow first") == 1
 
 
 def test_a_search_with_nothing_to_check_says_why():
