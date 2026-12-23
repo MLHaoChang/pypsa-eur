@@ -259,6 +259,6 @@ def test_islanded_certify_network_link_has_no_occurrence_data():
     # E4-38: nothing sits behind the Link, so it brings nothing.
     [m] = _freeze(n).scope["import_link_models"]
     assert m["model"] == "islanded" and "no supply on the grid side" in m["reason"]
-    n.add("Generator", "grid_supply", bus="grid", carrier="gas", p_nom=500.0)
+    n.add("Generator", "grid_supply", bus="grid", carrier="custom_fuel", p_nom=500.0)
     frozen = _freeze(n)
     assert frozen.scope["import_model"] == "firm_block"
