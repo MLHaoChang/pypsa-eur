@@ -450,7 +450,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
         hour, event = _hour(row), row["event"]
         words = EVENT_WORDS.get(event, event)
         if isinstance(row["note"], str) and row["note"] and F.passed(row["ok"]):
-            _add(beyond if F.leaves_open(row["note"]) else beside, (words, row["note"]), hour)
+            _add(
+                beyond if F.leaves_open(row["note"]) else beside,
+                (words, row["note"]),
+                hour,
+            )
         limit = row.get("i_max_pu")
         if limit is not None and limit == limit:  # a Q8 rerun
             if F.failed(row["ok"]):
