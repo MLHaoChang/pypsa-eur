@@ -3,18 +3,32 @@
 
 # Bad end for the other assumed lines (integrated design, issue 30, point 7)
 
-Status: proposal of 23 December 2026, GK A2 chooses. No template result with these values has been looked at. No code uses them.
+Status: chosen by GK A2 on 23 December 2026. No template result with these values has been looked at. No code uses them.
+
+The surveys were read through Bollen's report [1], not in the original. The 1980 table behind today's 0.0036 x 83 h was not read.
 
 h/yr = hours out per year in the long run, from failures a year and hours per failure. "Today" is the one value in `bop.py`.
 
-| Line | Today | Proposed bad end | The strict rule (highest rate with longest repair, any source) |
+| Line | Today | Bad end | Why (step of the rule below) |
 |---|---|---|---|
-| Breaker that alone feeds a load | 0.0036 x 83 h = 0.30 | 1/210 x 168 h = **0.80** | 0.0235 x 168 h = 3.95 |
-| Cooling, 2 of 3 chillers needed | 1.0 x 24 h each = 0.20 | stays **0.20**: the Army manual's worst, 0.19 x 96 h each, gives only 0.11 | 1.27 x 96 h each = 4.9 |
-| Protection that trips without a fault | 0.05 x 2 h = 0.10 | 1/15 x 4 h = **0.27** | 1/15 x 5 h = 0.33 |
-| Breaker or protection that fails to clear a fault | 1 % per fault, 4 h | **6 %** per fault; 4 h has no observed figure | the same |
+| Breaker that alone feeds a load | 0.0036 x 83 h = 0.30 | 1/210 x 168 h = **0.80** | step 1: 0.80 (1972 survey), 0.35 (US Army), 0.04 (Egypt) |
+| Cooling, 2 of 3 chillers needed | 1.0 x 24 h each = 0.20 | stays **0.20** | step 4: every source of step 1 is better than today's value |
+| Protection that trips without a fault | 0.05 x 2 h = 0.10 | 1/15 x 4 h = **0.27** | step 2: Hong Kong gives a rate without hours; the 4 h are the longest seen |
+| Breaker or protection that fails to clear a fault | 1 % per fault, 4 h | **6 %** per fault, **4 h** | step 2; the 4 h stand in for restoring a board after a wrong protection action, and "reached" names them as an assumption |
 
-**With the strict rule, one breaker or the cooling alone is above a goal of 3 h/yr.** No design with a single breaker could then be "reached". That is why the choice matters.
+"Reached" also says, for every design with the cooling line: "A fault that stops all chillers at once is not counted; no published figure was found." The same goes for any other line that takes several machines as independent.
+
+A breaker that opens without a fault is never added again per load breaker (see below).
+
+## The rule for the bad end (GK A2, final, 23 December 2026)
+
+One rule for every assumed line, machines and electrical parts. It replaces "highest rate with the longest repair, any source". Only machines in operation count; a test bench and staff estimates do not.
+
+1. Sources with at least 10 counted failures or at least 10 machines that give a rate and hours, or the share of hours out over a year or more. Per source: its highest rate x its longest hours, or its share. The largest counts.
+2. If there is none, but such a source gives a rate without hours: its highest rate x the longest hours any source observed.
+3. If there is none of these either: the largest share or pair that any single source saw over at least a year.
+4. Never better than today's value.
+5. Nothing observed: no bad end, "not decided".
 
 ## Breaker that alone feeds a load
 
