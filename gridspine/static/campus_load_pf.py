@@ -65,6 +65,8 @@ COLUMNS = ("case", "check", "side", "status", "value", "limit", "unit", "worst_p
            "source", "detail", "unsolved", "unsolved_period", "unsolved_hour", "unsolved_case", "own_mvar", "own_units",
            "own_rating")
 #: ``project_kind`` only where the project now contradicts the file's ``load_kind``.
+#: ``basis`` of ``pf_case``: "assumed" (engineering judgement), "simulated" (one simulated thyristor rectifier design)
+#: or "stated" (the load's own demand).
 LOAD_COLUMNS = ("case", "unit", "load_kind", "project_kind", "pf", "pf_case", "basis")
 
 
@@ -81,7 +83,7 @@ def demand_table(spec, demands) -> pd.DataFrame:
         name = str(u.get("pypsa_name"))
         if u.get("kind") == "load" and name in demands.index:
             d = demands.loc[name]
-            rows.append({"unit": str(uid), "load": name, **{k: u["pf"][k] for k in ("source",)}, "pf": u["pf"]["value"],
+            rows.append({"unit": str(uid), "load": name, "pf": u["pf"]["value"], "source": u["pf"]["source"],
                          "pf_project": d["pf"], **{k: d[k] for k in ("p_mw", "q_mvar", "pf_lowest", "q_leading_mvar")}})
     return pd.DataFrame(rows, columns=list(DEMAND_TABLE))
 
@@ -97,7 +99,7 @@ def withhold_leading(table, demands, columns=("status_as_is", "status_with_measu
         return table
     out = table.copy()
     said = ", ".join(f"{r.load} ({r.q_leading_mvar:.3g} Mvar)" for r in left.itertuples(index=False))
-    note = f"Not judged: a leading reactive demand is left out of the campus file: {said}."
+    note = f"Not judged, because the campus file leaves out a leading reactive demand: {said}."
     for col in columns:
         hit = out["check"].isin(LEADING_CHECKS) & (out[col] == "pass")
         out.loc[hit, col] = "unknown"
@@ -131,10 +133,11 @@ def with_load_pf(spec, case, active_front_ends=frozenset(), project_kinds=None, 
         pf = u.get("pf")
         if u.get("kind") != "load" or not isinstance(pf, dict) or pf.get("source") in OWN:
             continue
-        value, basis = None, "default"
+        value, basis = None, "assumed"
         now = (project_kinds or {}).get(str(uid))
         if pf.get("source") == "assumed":
             value = 1.0 if case == UNITY else lower_pf(u, u.get("pypsa_name") in active_front_ends, now)
+            basis = "simulated" if value == ELECTROLYSIS_LOWER_PF else "assumed"
         own = lowest.get(str(uid)) if case == LOWER else None
         if own is not None and own < min(float(pf["value"]), value or 1.0) - PF_SAME:
             value, basis = own, "stated"

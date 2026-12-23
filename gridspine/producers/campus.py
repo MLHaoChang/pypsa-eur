@@ -198,7 +198,7 @@ def _load_pf(n, stated, name, skipped) -> dict:
         skipped.append(f"load {name}: a leading demand of {d['q_leading_mvar']:.3g} Mvar, which a campus load cannot "
                        f"have, is left out")
     if d["pf_lowest"] < pf - PF_SAME:
-        skipped.append(f"load {name}: its reactive demand does not follow its MW; at power factor {pf:.3g} (its peak) "
+        skipped.append(f"load {name}: its reactive demand does not follow its MW. At power factor {pf:.3g} (its peak) "
                        f"up to {left_out_mvar(n, name, pf):.3g} Mvar of another hour is left out")
     return {"value": pf, "source": "user"}
 
