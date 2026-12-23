@@ -134,6 +134,11 @@ def _mg_plan(T, planning=None) -> _HubPlan:
     return _HubPlan(T, "eh_microgrid_staged", planning, MG_LOAD_SCALE)
 
 
+def _fuel_cell_wears_out(n, years) -> bool:
+    """Whether the last period starts after the first fuel cell's life."""
+    return years[-1] >= years[0] + n.links.at["fuel_cell", "lifetime"]
+
+
 def build_eh_h2_hub_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
     plan = _h2_plan(T, planning)
     years, offtake = plan.years, plan.values
@@ -148,6 +153,11 @@ def build_eh_h2_hub_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
             if name in df.columns:
                 df.drop(columns=name, inplace=True)
     n.links.loc["fuel_cell", ["p_nom_extendable", "p_nom", "build_year"]] = [False, 10.0, years[0]]
+    if _fuel_cell_wears_out(n, years):
+        # Each purchase lives 10 years: the plan keeps it running, the case buys it again.
+        n.links["investment_lifetime"] = float("nan")
+        n.links.loc["fuel_cell", ["investment_lifetime", "lifetime"]] = [
+            n.links.at["fuel_cell", "lifetime"], float("inf")]
     # The offtake as a series, so each period scales it.
     n.loads_t.p_set["h2_offtake"] = np.full(len(n.snapshots), offtake[years[-1]])
     n.loads.at["h2_offtake", "p_set"] = 0.0
@@ -687,8 +697,8 @@ def _h2_meta(T, planning=None) -> dict:
             {"item": "fuel cell", "value": "a 10 MW unit bought in the first period at the pack's price, "
                                           "no staged candidate",
              "source": "assumed",
-             "note": "it lives 10 years: the investment case buys it again after that, and the plan "
-                     "runs without it in a period that starts later"},
+             "note": "it lives 10 years: the plan keeps it running and the investment case buys it "
+                     "again every 10 years"},
             *_h2_case_rows(y0),
             *T.H2_ISLAND_LEDGER, {**H2_ISLAND_ROWS, "note": _measured(H2_ISLAND_ROWS["note"], plan)},
         ],

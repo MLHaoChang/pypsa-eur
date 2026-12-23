@@ -207,7 +207,7 @@ from models.process_unit import product_roles
 from services import fuel_curve
 from services.adequacy.slack import lost_slack_name
 from services.asset_schema import schema as _schema
-from services.asset_schema.access import upfront_parts
+from services.asset_schema.access import INVESTMENT_LIFE, upfront_parts
 from services.asset_schema.derive import has_parts, number
 from services.commercial import billing as _billing
 from services.commercial import contracts as _K
@@ -2022,6 +2022,7 @@ def owner_assets_digest(n, commercial) -> str:
                 cols.append(fuel_curve.LIFE_HOURS)      # homer-parity 02b: it wears the parts (present only if set)
             if comp == "Transformer":
                 cols.append("s_nom_opt")
+            cols.append(INVESTMENT_LIFE)                # present only if set
             out.append([comp, name, {c: _raw_value(df.at[name, c]) for c in cols
                                      if c in df.columns}])
         return json_digest(sorted(out, key=lambda e: (e[0], e[1])))

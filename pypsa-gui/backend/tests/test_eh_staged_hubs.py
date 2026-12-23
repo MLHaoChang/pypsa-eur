@@ -446,3 +446,25 @@ def test_the_sunk_cost_stamp_feeds_no_input_fingerprint_or_case_digest():
     after = (_network_input_fingerprint(ctx), _network_input_fingerprint(ctx, exact=True),
              owner_assets_digest(n, owners))
     assert before == after
+
+
+def test_a_plan_that_outlasts_the_fuel_cell_keeps_it_running_and_buys_it_again():
+    """E1-14: the fuel cell lives 10 years. The shipped years end before that; with a last
+    period later than 10 years after the first, it stays in service and each purchase lives 10."""
+    from services.asset_schema.access import upfront_parts
+    from services.results.finance_case import owner_assets_digest
+
+    shipped = T.BUILDERS["eh_h2_hub_staged"]()
+    assert shipped.links.at["fuel_cell", "lifetime"] == 10.0
+    assert "investment_lifetime" not in shipped.links
+    plan = T.planning_spec("eh_h2_hub_staged", {"start_year": 2026, "end_year": 2050, "dates": [2029, 2040]})
+    n = T.BUILDERS["eh_h2_hub_staged"](planning=plan)
+    assert all(n.components["Link"].get_active_assets(y)["fuel_cell"] for y in plan.years)
+    (part,), (before,) = (upfront_parts(x, "Link", "fuel_cell") for x in (n, shipped))
+    assert part == before and part.lifetime == 10.0
+    (other,) = upfront_parts(n, "Link", "electrolyser") or (None,)
+    assert other is None or other.lifetime == n.links.at["electrolyser", "lifetime"]
+    owners = {"value_flows": {"asset_owners": [{"component": "Link", "asset_id": "fuel_cell"}]}}
+    was = owner_assets_digest(n, owners)
+    n.links.at["fuel_cell", "investment_lifetime"] = 12.0
+    assert owner_assets_digest(n, owners) != was

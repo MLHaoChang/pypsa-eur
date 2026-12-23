@@ -1176,13 +1176,19 @@ class FinanceIn(BaseModel):
 
 def _finance_state(raw) -> dict:
     from services.finance.investment_case_runner import finance_digest
+    from services.results.finance_case import start_sizes
 
+    cfg = _state["solver_config"]
     out = {"finance": raw, "digest": finance_digest(raw),
            "status": "not_set" if raw is None else "ok",
            # The inputs the project's template shipped as assumptions, with their
            # source (WALK-IMPROVE-1 b): a field reads as assumed while its stored
            # value equals the record's. A label only; not in the digest.
-           "assumed": _assumed_state(raw)}
+           "assumed": _assumed_state(raw),
+           # The priced assets that start above 0, for the case's question whether
+           # they are already there (E1-14).
+           "start_sizes": start_sizes(PyPSAService.get_network(), getattr(cfg, "commercial", None),
+                                      getattr(cfg, "discount_rate", None))}
     if raw is not None:
         from models.finance import FinanceInputs
 
@@ -1217,14 +1223,8 @@ def get_finance():
     """The stored finance inputs (`FinanceInputs` JSON) and their `If-Match`
     digest (IC P4 WP4.6b). `status`: `not_set`, `ok` or
     `finance_inputs_invalid`. `assumed`: the template's assumed values with
-    their source (`_assumed_state`). `start_sizes`: the priced assets that start
-    above 0, for the case's question whether they are already there (E1-14)."""
-    from services.results.finance_case import start_sizes
-
-    cfg = _state["solver_config"]
-    return {**_finance_state(getattr(cfg, "finance", None)),
-            "start_sizes": start_sizes(PyPSAService.get_network(), getattr(cfg, "commercial", None),
-                                       getattr(cfg, "discount_rate", None))}
+    their source (`_assumed_state`). `start_sizes`: see `_finance_state`."""
+    return _finance_state(getattr(_state["solver_config"], "finance", None))
 
 
 @router.put("/finance")

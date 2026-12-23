@@ -111,7 +111,7 @@ SIGNATURES: dict[str, str] = {
         "(name: 'str', component: 'str', overnight_cost: 'float | None', "
         "lifetime_years: 'float | None' = None, carrier: 'str | None' = None, "
         "parts: 'tuple[AssetPart, ...]' = (), "
-        "terminal_lifetime_years: 'float | None' = None) -> None",
+        "terminal_lifetime_years: 'float | None' = None, added_share: 'float' = 1.0) -> None",
     "services.finance.replacements.schedule":
         "(case: 'FinanceCase', tl: 'Timeline') -> 'tuple[Replacement, ...]'",
     "services.finance.report.assemble_finance_sections":
@@ -283,7 +283,9 @@ DATACLASS_FIELDS: dict[str, tuple[str, ...]] = {
     "services.finance.case.AssetFinance": (
         "name", "component", "overnight_cost", "lifetime_years", "carrier", "parts",
         # Investment walk 03 case B (2026-11-22): the terminal-only life.
-        "terminal_lifetime_years"),
+        "terminal_lifetime_years",
+        # E1-14 (2026-12-23): the part of the size the project adds.
+        "added_share"),
     "services.finance.case.AssetPart": ("name", "overnight_cost", "lifetime_years", "fom_share"),
     "services.finance.replacements.Replacement": ("year", "asset", "part", "amount", "source"),
     # IC G2 (plan G-4, G-5): the extra asset and the case field that carries it.

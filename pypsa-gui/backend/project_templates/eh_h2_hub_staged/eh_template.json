@@ -76,9 +76,9 @@
     },
     {
       "item": "fuel cell",
-      "note": "the pack's fuel cell lives 10 years: a staged one would retire before 2045",
+      "note": "it lives 10 years: the plan keeps it running and the investment case buys it again every 10 years",
       "source": "assumed",
-      "value": "the existing 10 MW unit, overnight cost 0 (sunk), no staged candidate"
+      "value": "a 10 MW unit bought in the first period at the pack's price, no staged candidate"
     },
     {
       "item": "investment case",
