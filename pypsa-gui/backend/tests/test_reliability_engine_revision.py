@@ -117,7 +117,9 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (2, True), (3, True), (4, False)])
+@pytest.mark.parametrize(
+    "made_with, old", [(None, True), (2, True), (3, True), (4, False)]
+)
 def test_an_older_pass_is_old_on_any_network(made_with, old):
     # Revision 3: a pass may rest on an outage the runs hardly held. Revision 4: on supply without failure data.
     def rec(verdict):
@@ -450,3 +452,12 @@ def test_the_screens_know_the_text_of_a_changed_range():
     root = pathlib.Path(__file__).parents[2]
     ts = (root / "frontend/src/utils/correctedStudy.ts").read_text(encoding="utf-8")
     assert f"const RANGE_CAUSE = '{R.RANGE_TEXT}'" in ts
+
+
+def test_the_energy_hub_study_is_the_only_reliability_record_a_project_keeps():
+    """The others end with the process, so none can outlive an app update; one that is kept needs a mark too."""
+    from services.project_context import RESULT_STATE_KEYS, STUDY_KEYS
+
+    assert "mc" in STUDY_KEYS
+    assert set(STUDY_KEYS) & set(RESULT_STATE_KEYS) == set()
+    assert "eh_study_record" in RESULT_STATE_KEYS
