@@ -9,6 +9,8 @@ of 1 440 000. A monthly charge is now multiplied by 12 / modelled local months.
 """
 from __future__ import annotations
 
+import queue
+import threading
 import types
 
 import numpy as np
@@ -221,3 +223,67 @@ def test_the_workbook_says_how_the_charge_was_scaled(monkeypatch):
     assert note in V._capex(run).notes
     cb["commercial"] = None
     assert not any("demand charge" in x for x in V._capex(run).notes)
+
+
+@pytest.mark.live_solve
+def test_a_later_period_pays_its_full_year_in_the_objective():
+    """The factor multiplies the period's own weight in the objective, it does not replace it."""
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig, run_simulation
+
+    def objective(rate):
+        week = pd.date_range("2030-01-07", periods=168, freq="h")
+        n = _flat()
+        n.set_snapshots(pd.MultiIndex.from_arrays(
+            [[2030] * 168 + [2040] * 168, week.append(week)], names=["period", "timestep"]))
+        n.set_investment_periods([2030, 2040])
+        n.investment_period_weightings["objective"] = [5.0, 2.0]
+        n.investment_period_weightings["years"] = [10.0, 10.0]
+        n.snapshot_weightings.loc[:, :] = 8760.0 / 168
+        n.generators["build_year"], n.links["build_year"] = 2030, 2030
+        n.generators["lifetime"], n.links["lifetime"] = 100.0, 100.0
+        PyPSAService.set_network(n)
+        cfg = SolverConfig(commercial=_commercial(_tariff(_item(rate=rate))), multi_investment_periods=True)
+        status, condition = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
+                                           state_update=lambda **kw: None)
+        assert status in ("ok", "optimal"), (status, condition)
+        return n.objective
+
+    assert objective(12.0) - objective(0.0) == pytest.approx((5.0 + 2.0) * 12 * ONE_MONTH)
+
+
+@pytest.mark.parametrize("info, old", [
+    ({"items": ["demand"]}, True),  # the first record had no recipe number
+    ({"lp_recipe": 2}, True),
+    ({"lp_recipe": L.FULL_YEAR_RECIPE}, False),
+    ({}, False),
+    (None, False),
+])
+def test_only_a_record_from_before_the_rule_is_unscaled(info, old):
+    n = _flat()
+    cfg = L._parse(_commercial(_tariff(_item())))
+    assert L.demand_year_unscaled(n, info, cfg) is old
+    assert L.demand_year_unscaled(n, info, None) is False
+
+
+def test_nothing_is_scaled_without_an_item_for_every_month():
+    n = _flat()
+    winter = _item("winter", periods=[{"name": "w", "rate": 12.0, "months": [1, 2]}])
+    assert L.demand_scaled_by_config(n, _commercial(_tariff(_item(), winter)))
+    assert not L.demand_scaled_by_config(n, _commercial(_tariff(winter)))
+    info = _spec(n, winter)["info"]
+    note = L.demand_year_note(info)
+    assert "multiplied" not in note and "winter is not established" in note
+    assert info["scaled_months"] == [] and len(info["not_established"]) == 11
+    # With an item for every month beside it, the other months are scaled and still missing for the first.
+    info = _spec(n, _item(), winter)["info"]
+    assert len(info["scaled_months"]) == len(info["not_established"]) == 11
+    assert _spec(n, _item())["info"]["not_established"] == []
+    assert L.demand_year_note(None) is None and L.demand_year_note({}) is None
+
+
+def test_the_run_log_says_how_the_charge_was_scaled():
+    for weight, said in ((None, True), (1.0, False)):
+        lines: list[str] = []
+        L.materialise_poc_prices(_flat(weight=weight), _commercial(_tariff(_item())), log=lines.append)
+        assert any("multiplied by 12 to cover a full year" in x for x in lines) is said
