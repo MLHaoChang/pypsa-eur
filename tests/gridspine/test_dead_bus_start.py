@@ -8,6 +8,7 @@ import math
 
 import pytest
 
+from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import ISLAND_HOURLY_COLUMNS, ISLAND_RIDE_COLUMNS, validate_island_hourly
 from gridspine.static import frequency as F
 from tests.gridspine.test_frequency_events import hourly, island_tables, ups_campus_spec
@@ -175,6 +176,36 @@ def test_a_genset_that_is_half_available_counts_with_half():
     assert start(8.0, [battery()], ride_through_mwh=0.0, **kw).short.startswith("the gensets left lack 12 MWh")
     good = start(8.0, [battery()], ride_through_mwh=13.0, **kw)
     assert passes(good) and good.leans == "rests on the battery B, with 7.0 MW to spare"
+
+
+def test_the_gensets_give_no_more_than_the_hour_makes_available(monkeypatch):
+    seen, real = [], F._block_run
+
+    def watched(units, *a, **k):
+        tr = real(units, *a, **k)
+        seen.append(max(u.p0 + float(tr.dp[u.name].max()) for u in units if u.name == "G"))
+        return tr
+    monkeypatch.setattr(F, "_block_run", watched)
+    small = dataclasses.replace(battery(p_n=3.0), i_max_mw=3.0)          # full from the first blocks on
+    start(8.0, [small], shortfall_mw=3.0, shortfall_mwh=12.0, ride_through_mwh=13.0)
+    assert max(seen) == pytest.approx(5.0, abs=1e-6)
+
+
+def test_a_shortfall_beyond_the_load_leaves_the_whole_load_to_the_battery():
+    """With the unit that is out counted whole, the solve can miss more than the load itself."""
+    res = start(8.0, [battery()], shortfall_mw=10.0, shortfall_mwh=10.0, ride_through_mwh=11.0)
+    assert passes(res) and res.leans == "rests on the battery B, with 2.0 MW to spare"
+
+
+@pytest.mark.parametrize("p_n, unit_mw, engines", [(25.0, 10.0, 3), (30.0, 10.0, 3), (10.0, 10.0, 1), (10.0, 20.0, 1),
+                                                   (10.0, math.nan, 1), (10.0, 0.0, 1)])
+def test_a_genset_has_as_many_engines_as_its_unit_size_makes(p_n, unit_mw, engines):
+    assert F._engines(cold(p_n=p_n, unit_mw=unit_mw)) == engines
+
+
+def test_the_start_needs_the_pickup_blocks():
+    with pytest.raises(ContractError, match="pickup blocks"):
+        start(5.0, blocks=())
 
 
 def test_a_later_hour_of_the_ride_through_time_counts_as_well():

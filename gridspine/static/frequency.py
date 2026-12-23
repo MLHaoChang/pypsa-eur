@@ -1178,7 +1178,7 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
     lacks = min(lacks, load) if lacks > LOAD_TOL * load else 0.0
     left = min(nameplate, load - lacks) if lacks else nameplate
     if left < nameplate:
-        gens = [dataclasses.replace(g, p_max=g.hi * left / nameplate) for g in gens]
+        gens = [_scaled(g, left / nameplate) for g in gens] if left > 0.0 else []
     # what a battery can give is judged on its energy at e(t−1), below, not on the hour's lower end
     batteries = [dataclasses.replace(b, p0=0.0, join_s=0.0, e_out=math.inf, e_in=math.inf) for b in batteries]
     room, reasons = sum(b.hi for b in batteries), []
