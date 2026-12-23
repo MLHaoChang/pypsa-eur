@@ -696,15 +696,27 @@ def _payload_or_no_data(kind: str, result: Any, message: str) -> Any:
     carrying a `status_code`.
     """
     if getattr(result, "status_code", None) == 204:
-        return _no_data(kind, message)
+        return _no_data(kind, _settings_unknown_message(kind) or message)
     return result
+
+
+def _settings_unknown_message(kind: str) -> str | None:
+    """Why a kind that needs the solve's settings is empty although there is dispatch: nothing recorded
+    them (an imported file). The sentence the results pages show; None for any other cause."""
+    if kind not in ("lost_load", "adequacy", "reserve_margin"):
+        return None
+    from routers.results import served_settings_unknown
+    from services.results.headline_kpis import SETTINGS_NOT_KEPT
+
+    return SETTINGS_NOT_KEPT if served_settings_unknown() else None
 
 
 # What a 204 means on /api/results. Both halves are load-bearing: several
 # kinds answer 204 when a solve produced none of their result. (Since UX
 # overhaul S2b `lost_load`, `adequacy` and `reserve_margin` answer 200 with
 # `voll_applied` / `configured: false` on a solve without that standard and
-# 204 only when nothing is solved; the message stays true for the rest.)
+# 204 only when nothing is solved, or when the solve's settings are not known:
+# `_settings_unknown_message`. The message stays true for the rest.)
 _RESULTS_NO_DATA_MESSAGE = (
     "no result of this kind: the network has not been solved, its dispatch is "
     "stale relative to the current topology, or this solve produced none of "

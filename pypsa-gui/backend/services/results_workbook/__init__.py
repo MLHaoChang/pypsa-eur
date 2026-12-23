@@ -85,6 +85,8 @@ class WorkbookInputs:
     scenarios: scenarios.Scenarios | None = None
     # The settings the base's last solve used (the route's `_solved_settings`).
     solved_settings: Callable[[], dict | None] | None = None
+    # False when nothing recorded them (`routers.simulation.settings_not_kept`).
+    settings_known: bool = True
     # The base's saved project row id (None for a scratch network).
     project_id: str | None = None
     # `project_for(run)`: the run's project row for the acting user
@@ -228,7 +230,8 @@ def build_results_workbook(inp: WorkbookInputs) -> bytes:
                          solved_settings=inp.solved_settings, project_id=inp.project_id,
                          solver_state=inp.solver_state)
     figs = base.figs = overview_figures(inp.network, inp.cfg, inp.lost_load, inp.result_df,
-                                        price_limit=scenarios.run_price_limit(base))
+                                        price_limit=scenarios.run_price_limit(base),
+                                        settings_known=inp.settings_known)
     write_overview(overview, figs, inp.ic_report, inp.case_state)
     if inp.scenarios is not None:
         scenarios.write_scenarios(wb.create_sheet(index=1), base, inp.scenarios)

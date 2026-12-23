@@ -446,6 +446,30 @@ export function gateLegs(report: InvestmentCaseReportPayload): Array<[string, st
     v == null ? NOT_ESTABLISHED : String(v)])
 }
 
+const percent = (v: number) => `${Number((v * 100).toFixed(4))} %`
+
+/** Why the sizing and the finance inputs count price rises differently (REAL-RATE-1), from the
+ *  record of the solve the case was built on; nothing when that record states no inflation. */
+export interface InflationNote { text: string; fix: 'finance_inputs' | 'inflation_rate' }
+
+export function inflationNotes(report: InvestmentCaseReportPayload): InflationNote[] {
+  const p = payloadOf(report, 'gates')
+  const block = isObj(p.wacc) ? p.wacc : p
+  const legs = isObj(block.legs) ? block.legs : {}
+  const values = isObj(block.values) ? block.values : {}
+  const sizing = values.lp_inflation_rate, finance = values.inflation
+  const out: InflationNote[] = []
+  if (legs.inflation === 'differs' && typeof sizing === 'number') {
+    out.push({ fix: 'finance_inputs', text: typeof finance === 'number'
+      ? `Sizing used ${percent(sizing)} inflation and the finance inputs use ${percent(finance)}, so the two count price rises differently. Set both to the same value, then solve again.`
+      : `Sizing used ${percent(sizing)} inflation and the finance inputs state none, so the two count price rises differently. Set both to the same value, then solve again.` })
+  }
+  if (legs.annuity_basis === 'differs' && typeof sizing === 'number' && sizing > 0) {
+    out.push({ fix: 'inflation_rate', text: 'These results were sized without taking inflation out of the discount rate, so the yearly cost of each investment is higher than with the way the app counts now. Change it beside the inflation rate, then solve again.' })
+  }
+  return out
+}
+
 /** The incremental-vs-counterfactual statement (plan C13) as the report
  *  states it, or null when it states none. */
 export function counterfactualStatement(report: InvestmentCaseReportPayload): string | null {
@@ -903,6 +927,13 @@ function exportTargetWords(v: string): string {
   return kind === 'bill' ? `the ${assetLabel(id)} bill item` : kind === 'export_price' ? 'the export price' : assetLabel(id)
 }
 
+/** "2039", "2039 and 2051"; at most five years, then "and N more". */
+function yearsWords(when: string): string {
+  const years = when.split(',')
+  if (years.length > 5) return `${years.slice(0, 5).join(', ')} and ${years.length - 5} more`
+  return years.length > 1 ? `${years.slice(0, -1).join(', ')} and ${years[years.length - 1]}` : when
+}
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   project_pre_tax: STREAM_FLAG('project cash flow before tax'),
   project_post_tax: STREAM_FLAG('project cash flow after tax'),
@@ -984,6 +1015,22 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcoe_not_established: () => 'The LCOE is not established.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
+  // A write-off closed for a purchase (backend tax_layers.write_off_words says the same).
+  depreciation_class_closed: v => {
+    const segs = v.split(':')      // an asset name may contain ':'
+    const cls = segs.pop() ?? '', when = segs.pop() ?? ''
+    const tail = cls.slice(cls.indexOf('_') + 1)
+    const bought = when.includes('-')
+      ? `a purchase on ${new Date(when).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`
+      : `purchases in ${yearsWords(when)}`
+    return `The tax write-off set for “${assetLabel(segs.join(':'))}” is not available for ${bought}: `
+      + `${cls.startsWith('afa_') ? `straight-line over ${tail} years` : `Class ${tail}`} is used instead.`
+  },
+  first_year_allowance_closed: v => {
+    const at = v.lastIndexOf(':')
+    return `The first-year tax allowance is not available for “${assetLabel(v.slice(0, at))}” in ${yearsWords(v.slice(at + 1))}: `
+      + 'the ordinary half-year rule is used instead.'
+  },
   remaining_basis_written_off: v => `${taxLayerLabel(v)}: the tax value not yet depreciated is deducted in the last year of the case.`,
 }
 
@@ -1037,6 +1084,12 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
  *  and is left out. Known finance flags are worded; an unknown flag shows as UNDESCRIBED_FLAG (`projectFlagLines` keeps its code). */
 export function projectFlagWords(flags: string[], stated: ReadonlySet<string> = new Set()): string[] {
   return projectFlagLines(flags, stated).map(line => line.text)
+}
+
+/** The lines on a write-off that is not open to a purchase, for a page that shows no other flag (the business case). */
+export function writeOffLines(flags: unknown): string[] {
+  return (Array.isArray(flags) ? flags as string[] : [])
+    .filter(f => /^(depreciation_class|first_year_allowance)_closed:/.test(f)).flatMap(f => projectFlagWords([f]))
 }
 
 /** `projectFlagWords` with each line's code for its title: a line short of words keeps its code, never shown as text. */

@@ -134,6 +134,10 @@ REASONS = {
 NOT_MODELLED_LOST_LOAD = (
     "The run had no value of lost load, so unserved energy was not measured."
 )
+SETTINGS_NOT_KEPT = (
+    "The settings of this network's last solve are not known. "
+    "Run the solve again to see this result."
+)
 NO_COST = "This solve has no cost breakdown."
 #: The breakdown exists but this figure failed to compute (ui-modern 06: the
 #: expansion CAPEX compute raised). The Capacity expansion tab shows the same
@@ -433,7 +437,9 @@ def _period_totals(cost, investment_periods):
     return {"basis": TREND_BASIS, "points": points}
 
 
-def _unserved(lost_load):
+def _unserved(lost_load, settings_kept=True):
+    if lost_load is None and not settings_kept:
+        return _card("unserved_energy", state="unavailable", reason=SETTINGS_NOT_KEPT)
     if not lost_load or lost_load.get("total_mwh") is None:
         return _card(
             "unserved_energy", state="not_modelled", reason=NOT_MODELLED_LOST_LOAD
@@ -520,6 +526,7 @@ def headline_kpis(
     lost_load: dict | None,
     co2: dict | None = None,
     lcoh: dict | None = ...,
+    settings_kept: bool = True,
 ) -> dict:
     """``{"kind", "cards"}`` for the solved open project.
 
@@ -527,7 +534,8 @@ def headline_kpis(
     `lost_load_payload`'s, either None when its route would answer 204.
     `co2` is `co2_cap.annual`'s, None when no CO2 limit was set. `lcoh` is
     `compute_lcoh`'s payload, None when it could not be read; left out, the
-    hydrogen cards are not asked for.
+    hydrogen cards are not asked for. `settings_kept` False: no record says
+    which settings the solve had (`routers.simulation.settings_not_kept`).
     """
     kind = project_kind(template)
     multi = len(ctx.network.investment_periods) > 0
@@ -546,7 +554,7 @@ def headline_kpis(
         "new_build_capital": lambda: _cost(
             "new_build_capital", cost, "capex_expansion", not multi
         ),
-        "unserved_energy": lambda: _unserved(lost_load),
+        "unserved_energy": lambda: _unserved(lost_load, settings_kept),
         "co2_annual": lambda: _co2(co2),
         "hydrogen_cost": lambda: _hydrogen("hydrogen_cost", lcoh, None),
         "hydrogen_output": lambda: _hydrogen("hydrogen_output", lcoh, _h2_hours(ctx)),

@@ -224,6 +224,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
             c = tl.index(tl.cod_year)
             ten = debt.tranches[0].tranche.tenor_years
             fee_deduction[c:c + ten] = fees_total / ten
+    vintages = _replacement_vintages(case, tl) + _stage_vintages(case, tl, op)
     if layers is None:
         if pack is None:
             tax_reasons.append("tax_pack_missing")
@@ -239,7 +240,11 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                     a.overnight_cost * (1.0 + (fin.contingency_share or 0.0))
                 owner_assets.append(OwnerAsset(
                     a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0))
-            res = resolve_tax_layers(pack, fin, owner_assets, case.cod)
+            bought: dict[str, tuple[int, ...]] = {}
+            for i, _amount, asset in vintages:
+                bought[asset] = (*bought.get(asset, ()), int(tl.years[i]))
+            res = resolve_tax_layers(pack, fin, owner_assets, case.cod, purchases=bought,
+                                     staged=tuple(stages))
             flags += res.flags
             if res.missing:
                 tax_reasons += [f"tax_input_missing:{m}" for m in res.missing]
@@ -267,7 +272,6 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         basis_u = capex_total - inc.grant_basis_reduction
         if inc.grant_basis_reduction:
             flags.append("grant_reduces_basis_pro_rata")
-        vintages = _replacement_vintages(case, tl) + _stage_vintages(case, tl, op)
         if fin.terminal_value.method == "book_value":
             try:
                 probe = compute_tax(tl, layers, ebitda=np.zeros(n), basis=basis,
@@ -467,10 +471,13 @@ def _stage_vintages(case: FinanceCase, tl: Timeline, op: Operating) -> tuple:
 
 
 def _refuse_dated_stage_classes(layers: tuple[TaxLayer, ...], stages: tuple[str, ...]) -> None:
-    """A later stage on a dated depreciation schedule is refused (P5): a bonus
-    share or a declining-balance election is resolved against the case COD or
-    acquisition date, not the stage's (`staged_tax_schedule_not_supported:<asset>`)."""
+    """A later stage on a dated depreciation schedule is refused (P5) when the layers were
+    given by the caller: only the resolver works out a schedule for the stage's own year
+    (`TaxLayer.later`), so a bonus share or a declining-balance election here is the first
+    build's (`staged_tax_schedule_not_supported:<asset>`)."""
     for layer in layers:
+        if layer.later:
+            continue
         for c in layer.depreciation:
             asset, sep, cls = c.name.rpartition(":")
             if sep and asset in stages and (c.bonus > 0 or cls.startswith("db_")):
@@ -506,43 +513,55 @@ def _tranche_rates(debt: Debt) -> list[float]:
 
 # ── the WACC gate (C10) ──────────────────────────────────────────────────────
 
+def _assets_with_other_rates(fin, lp) -> list[str]:
+    """The assets the sizing annuitised at another rate than the finance inputs'."""
+    if lp is None or fin.wacc_nominal is None:
+        return []
+    return [a for a, r in sorted(lp.asset_discount_rates.items())
+            if r is not None and abs(r - fin.wacc_nominal) > GATE_TOL]
+
+
+def rate_legs(fin, lp) -> dict[str, str | None]:
+    """The sizing's rates against the finance inputs', one leg each, so two errors that cancel in the real rate
+    stay visible: `ok`, `differs`, or None when a needed value is unknown. The inflation counts whether or not
+    periods are discounted: it is in every annuity (REAL-RATE-1). A case in real money that states no inflation
+    expects a sizing without one."""
+    wacc = fin.wacc_nominal
+    known = lp is not None and wacc is not None
+
+    def same(a, b) -> str | None:
+        return None if a is None or b is None else "ok" if abs(a - b) <= GATE_TOL else "differs"
+
+    inflation = 0.0 if fin.inflation is None and fin.price_basis == "real" else fin.inflation
+    return {
+        "discount_rate": same(wacc, None if lp is None else lp.discount_rate),
+        "asset_rates": None if not known else
+        "differs" if _assets_with_other_rates(fin, lp) else "ok",
+        "inflation": same(inflation, None if lp is None else lp.inflation_rate),
+        "annuity_basis": None if lp is None else
+        "differs" if lp.inflation_rate and lp.annuity_rate_basis != "real" else "ok",
+    }
+
+
 def wacc_gate(case: FinanceCase) -> dict:
     """`wacc_vs_discount_rate_consistent` per plan C10, with each leg's state
-    (`ok` / `differs` / `n/a` / None when a needed value is unknown) and the
+    (`rate_legs`) and the
     bases the LP used; never feeds back into the LP."""
     fin, lp = case.inputs, case.lp_basis
-    legs: dict[str, str | None] = {}
-    if lp is None or lp.discount_rate is None or fin.wacc_nominal is None:
-        legs["discount_rate"] = None
-    else:
-        legs["discount_rate"] = "ok" if abs(fin.wacc_nominal - lp.discount_rate) <= GATE_TOL else "differs"
-    differing = []
-    if lp is not None and fin.wacc_nominal is not None:
-        for a, r in sorted(lp.asset_discount_rates.items()):
-            if r is not None and abs(r - fin.wacc_nominal) > GATE_TOL:
-                differing.append(a)
-        legs["asset_rates"] = "differs" if differing else "ok"
-    else:
-        legs["asset_rates"] = None
-    if lp is not None and lp.auto_discount_periods:
-        if fin.inflation is None or lp.inflation_rate is None:
-            legs["inflation"] = None
-        else:
-            legs["inflation"] = "ok" if abs(fin.inflation - lp.inflation_rate) <= GATE_TOL else "differs"
-    else:
-        legs["inflation"] = "n/a"
-    states = [v for v in legs.values() if v != "n/a"]
-    consistent = None if any(v is None for v in states) else all(v == "ok" for v in states)
+    legs = rate_legs(fin, lp)
+    consistent = None if any(v is None for v in legs.values()) else all(v == "ok" for v in legs.values())
     return {
         "wacc_vs_discount_rate_consistent": consistent,
         "legs": legs,
-        "assets_with_other_rates": differing,
+        "assets_with_other_rates": _assets_with_other_rates(fin, lp),
         "values": {"wacc_nominal": fin.wacc_nominal,
                    "lp_discount_rate": None if lp is None else lp.discount_rate,
                    "inflation": fin.inflation,
                    "lp_inflation_rate": None if lp is None else lp.inflation_rate,
                    "asset_discount_rates": {} if lp is None else dict(lp.asset_discount_rates)},
-        "annuity_basis": "the LP annualised capex at its nominal discount rate on real costs",
+        "annuity_basis": ("the LP annualised capex at its nominal discount rate on real costs"
+                          if legs["annuity_basis"] == "differs" else
+                          "the LP annualised capex at the real rate of its discount rate and inflation"),
         "pv_basis": ("real (Fisher), auto_discount_periods on" if lp is not None and
                      lp.auto_discount_periods else "not used (auto_discount_periods off)"),
     }
@@ -683,5 +702,5 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     return out
 
 
-__all__ = ["FinanceResult", "run_case", "solve_ppa", "wacc_gate", "payback", "payback_sustained",
+__all__ = ["FinanceResult", "run_case", "solve_ppa", "rate_legs", "wacc_gate", "payback", "payback_sustained",
            "DepreciationClass"]
