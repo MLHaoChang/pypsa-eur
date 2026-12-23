@@ -134,7 +134,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "island_breakeven_eur_per_year": _num(be.get("eur_per_year")),
         "island_breakeven_text": be.get("text"),
         "completeness": dict(report.get("completeness") or {}),
-        "campus_cost_marks": cost_marks(p),
+        # only when there are any: the evidence of every other report keeps its hash
+        **({"campus_cost_marks": marks} if (marks := cost_marks(p)) else {}),
         "stale": stale,
     }
 

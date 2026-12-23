@@ -489,7 +489,9 @@ def test_the_pcc_switchgear_is_costed_to_the_campus_unless_the_operator_owns_it(
     rules = ParallelRules().scope()                   # plan C13: the rules for adding units, written with the run
     def scope(res):                                   # plan C14 adds the horizon, the hub's one period: one year
         assert res["results"]["scope"]["horizon"]["period_years"] == {"2030": 1}
-        return {k: v for k, v in res["results"]["scope"].items() if k != "horizon"}
+        assert res["results"]["scope"]["band_distance"] and res["results"]["scope"]["band_hours_outside"] == 0
+        return {k: v for k, v in res["results"]["scope"].items()
+                if k not in ("horizon", "band_distance", "band_hours_outside")}
     assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", **hours}
     assert mine["settings"]["pcc_switchgear_by_operator"] is False
     assert [r["status"] for r in pcc_switchgear_rows(mine["results"])] == ["chosen"]
@@ -738,7 +740,11 @@ def test_the_investment_summary_for_the_copilot_carries_the_caveats_with_the_num
     assert out["compliance_invested"] and out["hub_cost"]["total"] > 0
     assert out["library_is_default"] is True and out["stale"] is False
     from gridspine.static.campus_invest import ParallelRules
-    assert {k: v for k, v in out["scope"].items() if k != "horizon"} == {
+    # the tightest hour against the reactive band, per direction (CAP-RESERVE-1)
+    assert out["scope"]["band_hours_outside"] == 0
+    assert {"direction", "hour", "mvar", "band_mvar"} <= set(out["scope"]["band_distance"][0])
+    assert {k: v for k, v in out["scope"].items()
+            if k not in ("horizon", "band_distance", "band_hours_outside")} == {
         "pcc_switchgear": "campus", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus",
         "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
     # plan C14: the hub is one period, so the horizon is one year, said with the run
