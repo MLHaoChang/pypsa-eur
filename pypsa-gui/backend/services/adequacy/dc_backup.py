@@ -1255,7 +1255,7 @@ def _proof(
         )
         return {**base, "verdict": "not_shown", "reason": missing}
     buses = {str(nn.loads.at[c, "bus"]) for c in crit}
-    way = grid_still_feeds(nn, links, buses)
+    way = grid_still_feeds(nn, links, buses, (s, k))
     if way:
         reason = (
             f"the grid still reaches the site through {way}, so this is no loss of the grid: "
@@ -1270,7 +1270,9 @@ def _proof(
         outage_snapshots=k,
     )
     # The backup carries the site alone: the grid is gone, whatever number of connections it came by.
-    cases = [c for c in islanding_cases(nn, links, buses) if c.kind == "grid_loss"]
+    cases = [
+        c for c in islanding_cases(nn, links, buses, (s, k)) if c.kind == "grid_loss"
+    ]
     table = run_dtc_stress(
         nn,
         cfg,
@@ -1475,6 +1477,8 @@ def assess(
             "outage_window_soc_is_perfect_foresight: the strings' charge entering "
             "the window is the re-dispatch's choice (they hold it outside)",
             "ride_through_seconds_in_energy_only",
+            "a second supply on a bus of its own, with no path from the grid bus of the "
+            "import links, stays in service: the network does not say that it is a grid",
         ],
     }
 

@@ -364,7 +364,8 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
     # resolver the stage uses), so a per_load refusal is predicted.
     cases = dtc_mod.islanding_cases(net, dtc_block["islanding_contingencies"])
     dtc_block["stress_cases"] = [c.name for c in cases]
-    dtc_block["planning_cases"] = [c.name for c in dtc_mod.planning_cases(cases)]
+    dtc_block["planning_cases"] = [c.name for c in dtc_mod.planning_cases(dtc_mod.islanding_cases(
+        net, dtc_block["islanding_contingencies"], sizing=True))]
     dtc_block["attribution"] = attribution
     dtc_block["critical_loads"] = (
         sorted(dtc_mod._critical_loads(net, dtc)) if dtc is not None else [])

@@ -311,6 +311,105 @@ def test_a_parallel_link_nobody_marked_goes_out_with_the_import():
     ]
 
 
+def _hub_with_a_second_way(periods=None):
+    n = _weak_network()
+    if periods:
+        n.set_investment_periods(periods)
+    n.add(
+        "Link", "way_2", bus0="grid", bus1="flex", p_nom=50.0, carrier="AC", eh_role=""
+    )
+    n.add("Line", "inside", bus0="flex", bus1="crit", s_nom=10.0, x=0.1)
+    return n
+
+
+def test_a_way_counts_only_in_the_hours_and_the_years_of_the_outage():
+    n = _hub_with_a_second_way()
+    n.links_t.p_max_pu["way_2"] = [1.0, 0.0, 0.0, 1.0]
+    said = "Link way_2, Line inside"
+    feeds = lambda window=None: D.grid_still_feeds(n, ["import_poc"], (), window)  # noqa: E731
+    assert (feeds(), feeds((0, 2)), feeds((1, 2)), feeds((2, 2))) == (
+        said,
+        said,
+        None,
+        said,
+    )
+    kinds = lambda window: [
+        c.kind for c in D.islanding_cases(n, ["import_poc"], (), window)
+    ]  # noqa: E731
+    assert (kinds((1, 2)), kinds((2, 2))) == (["grid_loss"], ["connection"])
+    n.links_t.p_max_pu = n.links_t.p_max_pu.drop(columns="way_2")
+    n.lines["s_max_pu"] = 0.0
+    assert feeds() is None
+
+    n = _hub_with_a_second_way([2030, 2040])
+    assert (feeds(), feeds((0, 4)), feeds((4, 4))) == (said, said, said)
+    n.links.loc["way_2", ["build_year", "lifetime"]] = [2035, 20]
+    assert (feeds(), feeds((0, 4)), feeds((4, 4))) == (said, None, said)
+    n.links.loc["way_2", ["build_year", "lifetime"]] = [2025, 10]
+    assert (feeds((0, 4)), feeds((4, 4))) == (said, None)
+
+
+def test_a_way_the_solved_plan_did_not_build_is_none(monkeypatch):
+    n = _hub_with_a_second_way()
+    n.links.loc["way_2", ["p_nom", "p_nom_extendable", "p_nom_max"]] = [0.0, True, 40.0]
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link way_2, Line inside"
+    monkeypatch.setattr(type(n), "is_solved", True)
+    n.lines["s_nom_opt"] = 10.0
+    n.links["p_nom_opt"] = 0.0
+    assert D.grid_still_feeds(n, ["import_poc"]) is None
+    # off-grid sizing may still build it
+    assert (
+        D.grid_still_feeds(n, ["import_poc"], sizing=True) == "Link way_2, Line inside"
+    )
+    assert [c.kind for c in D.islanding_cases(n, ["import_poc"], sizing=True)] == [
+        "connection"
+    ]
+    n.links.at["way_2", "p_nom_opt"] = 5.0
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link way_2, Line inside"
+
+
+def test_a_way_leaves_a_link_by_any_port_that_delivers():
+    n = _weak_network()
+    n.add("Bus", "heat")
+    n.add(
+        "Link",
+        "chp",
+        bus0="grid",
+        bus1="heat",
+        bus2="crit",
+        p_nom=5.0,
+        efficiency2=0.4,
+        eh_role="",
+    )
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link chp"
+    n.links.at["chp", "efficiency2"] = -0.4
+    assert D.grid_still_feeds(n, ["import_poc"]) is None
+
+
+def test_the_grid_side_is_the_import_link_s_first_bus_or_its_marked_end():
+    """The role names ``bus0`` whatever end is marked; without a role, the marked end is the grid's."""
+    n = _hub_with_a_second_way()
+    n.buses["eh_poc"] = n.buses.index == "crit"
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link way_2, Line inside"
+    n.remove("Link", ["import_poc", "crit_flex"])
+    n.add(
+        "Link", "tie", bus0="crit", bus1="grid", p_nom=50.0, p_min_pu=-1.0, carrier="AC"
+    )
+    n.buses["eh_poc"] = n.buses.index == "grid"
+    n.links = n.links.drop(columns="eh_role")
+    assert D.grid_still_feeds(n, ["tie", "way_2"]) is None
+    n.add("Line", "over", bus0="grid", bus1="crit", s_nom=10.0, x=0.1)
+    assert D.grid_still_feeds(n, ["tie", "way_2"]) == "Line over"
+
+
+def test_a_site_without_an_import_link_has_no_grid_to_lose():
+    n = _weak_network()
+    n.links["eh_role"], n.buses["eh_poc"], n.links["carrier"] = "", False, "transformer"
+    assert _cases(n, ["crit_flex"]) == [
+        ("connection", "crit_flex alone", ("crit_flex",))
+    ]
+
+
 def test_the_stress_names_the_way_the_grid_still_feeds():
     n = _weak_network()
     dtc = DtcConfig(critical_bus_ids=["crit"], islanding_contingencies=["import_poc"])
@@ -322,7 +421,10 @@ def test_the_stress_names_the_way_the_grid_still_feeds():
         log_queue=queue.SimpleQueue(),
         dtc=dtc,
     )
-    assert "grid_still_feeds" not in run()
+    before = run()
+    assert (
+        "grid_still_feeds" not in before and D.UNSEEN_SUPPLY in before["honesty_notes"]
+    )
     n.add("Line", "town_line", bus0="grid", bus1="crit", s_nom=100.0, x=0.1)
     out = run()
     assert out["grid_still_feeds"] == "Line town_line"
@@ -464,7 +566,8 @@ def test_a_study_from_before_that_left_a_connection_in_service_is_out_of_date():
     """Also one without Monte Carlo figures, and one made after the correction before this one."""
     from services.adequacy import engine_revision as R
 
-    one, two = _weak_network(), _split()
+    one, two, export = _weak_network(), _split(), _split(export=True)
+    export.remove("Link", "import_2")
     for made_with in ({}, {R.ENGINE_KEY: 2}):
         assert R.outdated(_record(_table(*LINKS), **made_with), two)
         assert R.outdated(
@@ -476,6 +579,7 @@ def test_a_study_from_before_that_left_a_connection_in_service_is_out_of_date():
         assert R.outdated(
             _record(_table("import_poc"), **made_with), _split(export=True)
         )
+        assert R.outdated(_record(_table("import_poc"), **made_with), export)
         assert R.outdated(_record(_table("import_poc"), **made_with), None)
         assert not R.outdated(
             _record(_table("import_poc"), _table("import_poc"), **made_with), one

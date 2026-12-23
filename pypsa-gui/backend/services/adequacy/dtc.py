@@ -24,10 +24,14 @@ from models.energy_hub import DtcConfig
 
 logger = logging.getLogger("pypsa_gui.dtc")
 
+#: The network does not say that a supply on a bus of its own, off the import links' grid side, is a grid too.
+UNSEEN_SUPPLY = "second_supply_on_its_own_bus_stays_in_service"
+
 HONESTY_NOTES: tuple[str, ...] = (
     "no_per_load_attribution",
     "stress_on_fixed_plan",
     "islanding_is_planning_contingency",
+    UNSEEN_SUPPLY,
 )
 
 PLANNING_HONESTY_NOTES: tuple[str, ...] = (
@@ -46,6 +50,7 @@ PER_LOAD_HONESTY_NOTES: tuple[str, ...] = (
     "per_load_by_voll_priority",
     "stress_on_fixed_plan",
     "islanding_is_planning_contingency",
+    UNSEEN_SUPPLY,
 )
 
 PER_LOAD_PLANNING_HONESTY_NOTES: tuple[str, ...] = (
@@ -119,17 +124,45 @@ def _lost_together(n, connections: dict[str, tuple[str, ...]]) -> tuple[str, ...
         or frozenset((str(n.links.at[x, "bus0"]), str(n.links.at[x, "bus1"]))) in ends))
 
 
-def grid_still_feeds(n, link_ids, critical=()) -> str | None:
+def _hours_in_service(n, comp: str, name, window: tuple[int, int] | None) -> list:
+    """The snapshots of ``window`` (start, count; None: all) in which the branch is in service: ``active``, and built
+    and not yet retired in the snapshot's investment period."""
+    from services.adequacy.site_peak import in_service
+
+    df = getattr(n, comp)
+    snaps = n.snapshots if window is None else n.snapshots[window[0]:window[0] + window[1]]
+    if "active" in df.columns and not bool(df.at[name, "active"]):
+        return []
+    if snaps.nlevels == 1:
+        return list(snaps)
+    on = {year: in_service(df, name, int(year)) for year in snaps.get_level_values(0).unique()}
+    return [s for s in snaps if on[s[0]]]
+
+
+def _can_carry(n, comp: str, name, nom: str, sizing: bool) -> bool:
+    """Whether the branch has any MW: on a solved plan its solved size, else, and when ``sizing`` may still build it,
+    the most it may be built to."""
+    from services.solver.adequacy import _branch_rated
+
+    df = getattr(n, comp)
+    if not sizing and n.is_solved and f"{nom}_opt" in df.columns:
+        return float(df.at[name, f"{nom}_opt"]) > 0
+    return _branch_rated(n, comp, name, nom)
+
+
+def grid_still_feeds(n, link_ids, critical=(), window: tuple[int, int] | None = None, *,
+                     sizing: bool = False) -> str | None:
     """The way the grid still feeds the site once the connections of the Links ``link_ids`` are lost together
     ("Link feeder_2, Line l1"), or None.
 
     The grid side is ``bus0`` of an import Link, or its end on an ``eh_poc`` bus when no role names it. From there
     every Line, Transformer and Link left in service is followed in the direction it can deliver, to the site's end
-    of an import Link, a bus tagged ``eh_critical`` or one of the buses ``critical``. An extendable branch counts at
-    the most it may be built to."""
+    of an import Link, a bus tagged ``eh_critical`` or one of the buses ``critical``. A branch without any MW, or not
+    in service or not available in any hour of ``window``, is no way. A second supply on a bus of its own, with no
+    path from the grid side, is not seen: the network does not say that it is a grid."""
     from services.adequacy.archetypes import _poc_buses
     from services.adequacy.site_peak import import_links
-    from services.solver.adequacy import _branch_rated, _link_value
+    from services.solver.adequacy import _link_value
 
     out = set(_lost_together(n, _connections(n, link_ids)))
     poc = _poc_buses(n)
@@ -148,21 +181,25 @@ def grid_still_feeds(n, link_ids, critical=()) -> str | None:
     for comp, nom in (("lines", "s_nom"), ("transformers", "s_nom"), ("links", "p_nom")):
         df = getattr(n, comp)
         for name in df.index:
-            if (comp == "links" and str(name) in out) or not _branch_rated(n, comp, name, nom) or (
-                    "active" in df.columns and not bool(df.at[name, "active"])):
+            if (comp == "links" and str(name) in out) or not _can_carry(n, comp, name, nom, sizing):
+                continue
+            hours = _hours_in_service(n, comp, name, window)
+            if not hours:
                 continue
             label = f"{comp[:-1].capitalize()} {name}"
             a, b = str(df.at[name, "bus0"]), str(df.at[name, "bus1"])
             if comp != "links":
+                if _link_value(n, name, "s_max_pu", hours, max, 1.0, comp)[0] <= 0:
+                    continue
                 ways.setdefault(a, []).append((b, label))
                 ways.setdefault(b, []).append((a, label))
                 continue
-            if _link_value(n, name, "p_max_pu", n.snapshots, max, 1.0)[0] > 0:
+            if _link_value(n, name, "p_max_pu", hours, max, 1.0)[0] > 0:
                 for col in (c for c in df.columns if c.startswith("bus") and c[3:].isdigit() and c != "bus0"):
                     eff = "efficiency" if col == "bus1" else f"efficiency{col[3:]}"
-                    if str(df.at[name, col]) and _link_value(n, name, eff, n.snapshots, max, 1.0)[0] > 0:
+                    if str(df.at[name, col]) and _link_value(n, name, eff, hours, max, 1.0)[0] > 0:
                         ways.setdefault(a, []).append((str(df.at[name, col]), label))
-            if _link_value(n, name, "p_min_pu", n.snapshots, min, 0.0)[0] < 0:
+            if _link_value(n, name, "p_min_pu", hours, min, 0.0)[0] < 0:
                 ways.setdefault(b, []).append((a, label))
     path: dict[str, tuple[str, ...]] = {b: () for b in grid}
     todo = sorted(grid)
@@ -176,20 +213,23 @@ def grid_still_feeds(n, link_ids, critical=()) -> str | None:
     return None
 
 
-def islanding_cases(n, link_ids, critical=()) -> list[IslandingCase]:
+def islanding_cases(n, link_ids, critical=(), window: tuple[int, int] | None = None, *,
+                    sizing: bool = False) -> list[IslandingCase]:
     """The contingencies for the import Links ``link_ids``: the whole grid lost, then each connection alone, and named
     so, when there is more than one. Links that state the same ``physical_connection`` are one connection, and a
     listed Link takes its partners with it (its export half). A grid loss also takes every other Link between the
     same two buses and every Link tagged ``grid_export``. Fewer than all import Links of ``n`` are no grid loss,
-    nor are all of them while the grid still feeds the site another way (``grid_still_feeds``, with ``critical``)."""
+    nor are all of them while the grid still feeds the site another way (``grid_still_feeds``, with ``critical``,
+    ``window`` and ``sizing``). A network without an import Link has no grid to lose."""
     from services.adequacy.site_peak import import_links
 
     connections = _connections(n, link_ids)
     single = [IslandingCase("connection", next(x for x in links if x in set(map(str, link_ids))) + " alone", links)
               for links in connections.values()]
-    if not connections or not set(import_links(n)) <= {x for links in connections.values() for x in links}:
+    imports = set(import_links(n))
+    if not imports or not imports <= {x for links in connections.values() for x in links}:
         return single
-    if grid_still_feeds(n, link_ids, critical):
+    if grid_still_feeds(n, link_ids, critical, window, sizing=sizing):
         return single
     every = _lost_together(n, connections)
     whole = IslandingCase("grid_loss", GRID_LOSS if len(every) > 1 else every[0], every)
@@ -601,7 +641,9 @@ def run_dtc_stress(
     aborted = False
     budget_exhausted = False
     refused: str | None = None
-    for case in cases if cases is not None else islanding_cases(network, dtc.islanding_contingencies, critical):
+    out_of = None if dtc.outage_start is None else (dtc.outage_start, dtc.outage_snapshots)
+    known = islanding_cases(network, dtc.islanding_contingencies, critical, out_of)
+    for case in known if cases is None else cases:
         if stop_event.is_set():
             aborted = True
             break
@@ -610,8 +652,7 @@ def run_dtc_stress(
             break
         _detach_solver_model(network)
         nn = network.copy()
-        window = (None if dtc.outage_start is None
-                  else (dtc.outage_start, dtc.outage_snapshots))
+        window = out_of
         undo, mutation = apply_islanding_contingency(nn, case.links, window)
         if not network.is_solved:
             _plan_is_nameplate(nn)
@@ -715,7 +756,7 @@ def run_dtc_stress(
         "comparable_solved": len(solved),
         "critical_buses": sorted(critical),
     }
-    way = grid_still_feeds(network, dtc.islanding_contingencies, critical)
+    way = grid_still_feeds(network, dtc.islanding_contingencies, critical, out_of)
     if way:
         out["grid_still_feeds"] = way
     if dtc.outage_start is not None:
@@ -725,7 +766,7 @@ def run_dtc_stress(
         out["honesty_notes"].append("outage_window_soc_is_perfect_foresight")
     if per_load:
         exact, lossy, line_losses = _priority_caveats(
-            network, cfg, exclude={x for case in islanding_cases(network, dtc.islanding_contingencies, critical) for x in case.links})
+            network, cfg, exclude={x for case in known for x in case.links})
         out["priority_exact"] = exact
         out["priority_caveat_links"] = lossy
         out["priority_caveat_line_losses"] = line_losses
@@ -828,7 +869,8 @@ def run_dtc_planning(
     aborted = False
     budget_exhausted = False
 
-    for case in planning_cases(islanding_cases(network, dtc.islanding_contingencies, _critical_buses(network, dtc))):
+    for case in planning_cases(islanding_cases(
+            network, dtc.islanding_contingencies, _critical_buses(network, dtc), sizing=True)):
         if stop_event.is_set():
             aborted = True
             break
