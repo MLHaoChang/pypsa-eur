@@ -27,7 +27,7 @@
 | 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan has all three GOs | code: 01's PR 2 |
 | beside | 16 part 1, lost product | plan has its GO, code drafted | #3111, #3136, #3211; hybrid plant also #3120 |
 | beside | 34, rare outages as groups | ready | #3136, the grid connection's PR |
-| beside | 04, number of outages | plan has its GO (`p2a-plan.md`), builder when #3111 is on master | code: #3111, #3136, E4-35 (start of the week, being built) |
+| beside | 04, number of outages | plan has its GO (`p2a-plan.md`), builder when #3111 is on master | code: #3111, #3136, #3277 (E4-35, start of the week; follows #3270, #3190) |
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
 | 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | decided for now (SECOND-ENGINE-1), plan has all three GOs | 37, 30 point 8 |

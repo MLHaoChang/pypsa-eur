@@ -6,7 +6,7 @@
 Status: plan `../p2a-plan.md` has GK A2's GO with conditions, 23 December; builder when #3111 is on master
 Size: M
 Review: GK A2
-Blocked by: code: #3111, #3136, E4-35
+Blocked by: code: #3111, #3136, E4-35 (#3277)
 
 **Goal:** Outages per year and outage hours of the critical load, from the drawn paths.
 
@@ -29,7 +29,7 @@ Blocked by: code: #3111, #3136, E4-35
    - A fixed number of draws or the fixed looks of E4-27; no stop when the figure looks steady.
    - Hours of the counted run equal the certificate's bit for bit, also in slice 2 and with common causes.
    - Test at one failure in 650 years too, with few draws.
-   - Several sampled weeks inside one period: checked on E4-35's code (@8d20712f), one run-in for the whole period; outages run on across the jump, so nothing is counted twice. Test it.
+   - Several sampled weeks inside one period: each has its own run-in in #3277 (@77400708), so an outage already running at the start of any of them is not counted. Test it.
 
 ## Tests, each with a mutant that fails it
 
