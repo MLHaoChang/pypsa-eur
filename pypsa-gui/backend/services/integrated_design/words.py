@@ -999,11 +999,13 @@ def _assumed(t: _Told) -> dict:
     # A dict, for the list of inputs can name a value again that a unit already has.
     r, out = t.r, {}
 
-    def add(kind: str, name: str, value: str, source: C.Source) -> None:
+    def add(
+        kind: str, name: str, value: str, source: C.Source, most: int = MOST_NAME
+    ) -> None:
         if source.kind == C.ASSUMED:
             out[kind, name, value, source.kind, source.text] = {
                 "kind": kind,
-                "name": _clean(name),
+                "name": _clean(name, most),
                 "value": _clean(value),
                 "source": _source(source),
             }
@@ -1034,13 +1036,16 @@ def _assumed(t: _Told) -> dict:
         )
     for g in t.goals:
         m = g.target.make_up
-        add("goal", g.name, f"{g.limit} {g.unit}", g.target.source)
+        # The product in the name of a goal is cut already; what the app adds behind it stays.
+        long = 2 * MOST_NAME
+        add("goal", g.name, f"{g.limit} {g.unit}", g.target.source, long)
         if m is not None:
             add(
                 "goal",
                 f"{g.name}: time to make up",
                 f"{_plain(m.days)} day{'' if m.days == 1 else 's'}",
                 m.source,
+                long,
             )
     for p in r.goal.products:
         add(

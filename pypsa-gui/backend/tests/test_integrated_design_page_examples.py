@@ -7,6 +7,7 @@
     python -m tests.test_integrated_design_page_examples
 """
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -23,6 +24,9 @@ EXAMPLES = (
     Path(__file__).resolve().parents[2]
     / "frontend/src/pages/results/__fixtures__/integratedDesign.json"
 )
+
+#: Longer than a name may be on the page, which cuts it.
+LONG = "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and by truck"
 
 
 def _switchgear_decides() -> C.Result:
@@ -59,6 +63,7 @@ def examples(monkeypatch) -> dict:
         assumed=(),
     )
     failed = M.compliance(where, C.FAIL, checks=(bad,))
+    fault = dataclasses.replace(X.SWITCHGEAR, adds=0.01)
     out = {
         "none": W.view(S.Design(S.NONE)),
         "unreadable": W.view(S.Design(S.UNREADABLE)),
@@ -74,6 +79,7 @@ def examples(monkeypatch) -> dict:
         "two_goals_staged": X.told(X.held_back(template("eh_concentrator_staged"))),
         "export": X.told(X.held_back(template("eh_ipp_hybrid"))),
         "switchgear_decides": X.told(_switchgear_decides()),
+        "long_name": X.told(X.of_a_product(LONG, 0.982, (fault,))),
         "many_inputs": X.told(_many_inputs()),
         "out_of_date": X.told(
             M.result(), S.OUT_OF_DATE, because=("input:load.it_load",), changed=changed

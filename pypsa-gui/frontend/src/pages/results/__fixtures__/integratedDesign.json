@@ -1755,6 +1755,227 @@
    }
   }
  },
+ "long_name": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "not_decided",
+     "text": "Reliability goal not decided"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year and at least 99 % of the contract for “Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and…”. A missed delivery still counts when it is made up within 30 days.",
+   "headline": "The simulation cannot decide yet whether the site reaches the goal without upgrades",
+   "text": "",
+   "why": {
+    "rows": [
+     {
+      "text": "The goal counts as reached when the whole likely range is within it.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [
+     {
+      "text": "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and… delivered: at the lower end of the range, 98.2 % are delivered. Of the missing 1.8 points, 1.0 come from switchgear faults. Their failure rate is assumed, and so is repair around the clock. Without them the goal would be reached. More units do not reduce them; a switchboard in two sections would.",
+      "places": [],
+      "decides": true
+     }
+    ],
+    "more": 0
+   },
+   "beside": {
+    "rows": [],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "1.0",
+      "after": "1.0",
+      "range": "0.5 to 2.0",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     },
+     {
+      "name": "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and… delivered",
+      "period": null,
+      "limit": "at least 99 % of the contract",
+      "before": "99.5",
+      "after": "99.5",
+      "range": "98.2 to 99.9",
+      "state": "not_decided",
+      "word": "not decided",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real figures can be worse.",
+      "places": []
+     },
+     {
+      "text": "It is not decided whether the goal is reached.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [
+     {
+      "goal": "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and… delivered",
+      "title": "Taken off the lower end of the range",
+      "first": {
+       "text": "Lower end of the simulation",
+       "value": "99.20 %"
+      },
+      "rows": [
+       {
+        "text": "Switchgear faults · Assumed, library value",
+        "value": "− 1.00 %"
+       }
+      ],
+      "more": 0,
+      "last": {
+       "text": "Lower end with these effects",
+       "value": "98.20 %"
+      }
+     }
+    ],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 2
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 3
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 4
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 2
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and… delivered",
+      "value": "at least 99 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and… delivered: time to make up",
+      "value": "30 days",
+      "source": "Assumed, one month, the app's default"
+     },
+     {
+      "kind": "goal",
+      "name": "Low-carbon product for the long-term customers at the north…: contract",
+      "value": "9,000 t/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   }
+  }
+ },
  "many_inputs": {
   "state": "current",
   "text": "",

@@ -113,7 +113,7 @@ function Goals({ of, current }: { of: Rows<GoalRow>; current: boolean }) {
               <td className={`${cell} text-right font-mono font-semibold tabular-nums`}>{r.after ?? 'not judged'}</td>
               <td className={`${cell} whitespace-nowrap text-right font-mono tabular-nums`}>{r.range ?? ''}</td>
               <td className={cell}>
-                <span className={`font-semibold ${current ? ROW_TONE[r.state] : ''}`}>{r.word}</span>
+                <span className={`whitespace-nowrap font-semibold ${current ? ROW_TONE[r.state] : ''}`}>{r.word}</span>
                 {r.note && <span className="block text-[11px] text-muted">{r.note}</span>}
               </td>
             </tr>

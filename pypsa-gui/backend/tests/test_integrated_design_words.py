@@ -907,6 +907,11 @@ def test_a_switchgear_line_is_whole_with_the_longest_name():
     (x,) = answer(of_a_product("N" * 300, 0.982, (fault,)))["switchgear"]["rows"]
     assert x["decides"] is True and "N…" in x["text"]
     assert x["text"].endswith("a switchboard in two sections would.")
+    # Two assumed inputs of the same product stay two.
+    r = of_a_product("N" * 300, 0.985)
+    names = [x["name"] for x in answer(r)["assumed"]["rows"] if x["kind"] == "goal"]
+    assert len(set(names)) == len(names) == 4
+    assert any(x.endswith("… delivered: time to make up") for x in names)
 
 
 def test_first_dimensioning_is_added_only_to_a_price_that_is_there():
