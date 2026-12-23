@@ -223,6 +223,8 @@ def test_the_case_key_of_the_open_project_carries_the_recipe():
 
 def test_the_key_holds_the_rules_of_the_settings_and_of_the_network():
     """A German write-off per purchase (E5-07) and a sales contract (E5-01) beside a counted start (E5-06)."""
+    from services.finance.investment_case_runner import assumptions_digest
+
     base = {
         "finance": {
             "tax_pack_id": "eu_de",
