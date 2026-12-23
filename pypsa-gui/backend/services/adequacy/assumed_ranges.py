@@ -206,8 +206,8 @@ CLASSES: dict[str, MachineClass] = {
         "Per turbine: 241 turbines in Germany, 1993 to 2006 (Faulstich et al., table 2, PDF p. 4)",
         "Per turbine: 92 turbines in Finland, 2000 to 2004 (Faulstich et al., table 2, PDF p. 4)",
         published=True,
-        # The average of the turbines installed on land in Europe in 2025, larger than in the United States: fewer
-        # machines average less (WindEurope, "Wind energy in Europe: 2025 statistics", p. 33).
+        # The average of the turbines installed on land in Europe in 2025 (WindEurope, "Wind energy in Europe: 2025
+        # statistics", p. 33).
         machine_mw=5.2,
     ),
     "solar_park": MachineClass(

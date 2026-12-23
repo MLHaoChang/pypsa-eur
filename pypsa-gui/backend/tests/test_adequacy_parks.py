@@ -166,6 +166,7 @@ def test_an_outage_of_any_machine_is_bounded_by_the_sum_over_them():
 
     assert at(4).chance[0] == pytest.approx(4 * at(1).chance[0])
     assert at(4).hours[0] == pytest.approx(4 * at(1).hours[0])
+    assert at(4).draws_needed == pytest.approx(at(1).draws_needed / 4, abs=1)
     marked = mc.with_certain_outage(CoptUnit("p", 8.0, 1e-6, mttr_hours=5.0, machines=4))
     got = mc.sample_capacity((marked,), 50, 200, 1)
     assert (got.min(axis=1) == 6.0).all()
