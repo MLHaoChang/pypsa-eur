@@ -230,6 +230,6 @@ def test_each_filter_branch_has_a_bay_at_its_bus(tmp_path):
     assert (before["quantity"], after["quantity"]) == (4, 6)
     assert after["capex_eur"] == pytest.approx(before["capex_eur"] * 6 / 4)
     assert (
-        "2 of the bays are for the harmonic filter, bay current not checked."
+        "2 of the bays are for the harmonic filter in this schedule, bay current not checked."
         in after["governing"]
     )

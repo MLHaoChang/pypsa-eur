@@ -1027,13 +1027,16 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float) -> pd.
         built = frozenset(map(str, c.get("units") or {}))
     rows = pd.read_csv(run_dir / FEEDER_CSV, dtype={"bus": str, "feeder": str}) if (run_dir / FEEDER_CSV).is_file() else None
     currents = {} if rows is None else {(r.bus, r.feeder): r.i_ka for r in rows.itertuples(index=False)}
+    unsolved = 0
+    if (run_dir / LF_PCC_CSV).is_file():
+        unsolved = int((pd.read_csv(run_dir / LF_PCC_CSV)["converged"].astype(str) != "True").sum())
     by_id = {e["id"]: e for e in lib["switchgear"]}
     rule, site = BayRule(built, margin), BayRule(built, margin, grid_side=False)
     out = []
     for bus, chosen in zip(sg["bus"].astype(str), sg["chosen_id"]):
-        e = by_id.get(chosen, {})                      # no rating chosen: one bay a feeder, and nothing is priced
+        e = by_id.get(chosen, {})                      # no rating chosen: one bay a feeder, not checked
         n = rule.count(c, bus, e, currents)
-        out.append((n, n - site.count(c, bus, e, currents), rule.note(c, bus, e, currents) if e else ""))
+        out.append((n, n - site.count(c, bus, e, currents), rule.note(c, bus, e, currents, unsolved)))
     return sg.assign(**dict(zip(("bays", "grid_side_bays", "bays_note"), zip(*out)))) if out else sg
 
 
@@ -1053,7 +1056,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     campus = load_run_campus(run_dir)
     net = campus.net
     f_hz = int(round(float(net.f_hz)))
-    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
+    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     sg = _with_bays(run_dir, sg, lib, criteria.margin)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))

@@ -508,8 +508,17 @@ def _operator_pays(run: Path) -> bool:
     )
 
 
-def _switchgear(run: Path, spec: dict, filters=()) -> list:
-    """One row per bus. ``filters`` are the schedule's filter rows: each chosen branch is one more feeder at its bus."""
+def _compensation_bus(spec: dict) -> str:
+    """Where the study puts compensation, as ``gridspine.static.campus_reactive.compensation_bus`` does on the net:
+    the low-voltage side of the first transformer at the PCC, else the PCC."""
+    pcc = str(spec["pcc"]["bus"])
+    trafos = (spec.get("transformers") or {}).values()
+    return next((str(t["lv_bus"]) for t in trafos if str(t["hv_bus"]) == pcc), pcc)
+
+
+def _switchgear(run: Path, spec: dict, filters=(), reactive=()) -> list:
+    """One row per bus. ``filters`` and ``reactive`` are the schedule's own filter and compensation rows: each
+    branch and bank it lists is one more feeder at its bus."""
     sg = _read(
         run / cs.SWITCHGEAR_RATING_CSV,
         ("bus", "chosen_id", "governing", "flag", "skipped_periods", "bays_note"),
@@ -527,6 +536,7 @@ def _switchgear(run: Path, spec: dict, filters=()) -> list:
     )
     operator = _operator_pays(run)
     bus_kv = _bus_kv(spec)
+    bank_bus = _compensation_bus(spec) if reactive else None
     rows = []
     for r in sg.itertuples(index=False):
         n, grid_side = _num(r.bays), _num(r.grid_side_bays) or 0
@@ -539,12 +549,14 @@ def _switchgear(run: Path, spec: dict, filters=()) -> list:
         branches = sum(
             f["rating"] is not None and f["location"] == r.bus for f in filters
         )
-        if n is not None and branches:
-            n += branches
-            said.append(
-                f"{branches} of the bays {'is' if branches == 1 else 'are'} for the harmonic filter, "
-                "bay current not checked"
-            )
+        banks = r.bus == bank_bus and sum(x["quantity"] or 0 for x in reactive)
+        for more, what in ((branches, "harmonic filter"), (banks, "compensation")):
+            if n is not None and more:
+                n += more
+                said.append(
+                    f"{more} of the bays {'is' if more == 1 else 'are'} for the {what} in this schedule, "
+                    "bay current not checked"
+                )
         n = None if n is None else int(n)
         rated = _num(r.chosen_ka)
         capex = _num(r.capex_eur) if rated is not None else None
@@ -822,13 +834,14 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     kept = run / RATINGS_LIBRARY_FILE
     lib = load_asset_library(kept if kept.is_file() else library_path)
     filters, filter_assumptions = _filters(run)
-    rows = _transformers(run, spec, lib) + _reactive(run) + filters
+    reactive = _reactive(run)
+    rows = _transformers(run, spec, lib) + reactive + filters
     missing = []
     out_of_service = _out_of_service(run)
     if (run / cs.SWITCHGEAR_RATING_CSV).is_file() and (
         run / cs.CABLE_RATING_CSV
     ).is_file():
-        rows += _switchgear(run, spec, filters) + _cables(run)
+        rows += _switchgear(run, spec, filters, reactive) + _cables(run)
     else:
         missing.append("switchgear and cable ratings: run the DC Grid study again")
     rows += _units(spec, out_of_service)

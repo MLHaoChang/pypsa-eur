@@ -983,3 +983,42 @@ def test_rate_campus_takes_a_str_run_dir_and_an_unknown_from_end(tmp_path):
     cb = rate_campus(str(run))["cables"].iloc[0]
     assert cb.from_bus == "MV1" and math.isnan(cb.ith_ka)
     assert cb.flag == "withstand_not_evaluated"
+
+
+@pytest.mark.parametrize("mv1, mv2", [("MV1", "MV2"), ("010", "020")])
+def test_the_rate_stage_counts_the_bays_and_says_what_was_not_checked(
+    tmp_path, mv1, mv2
+):
+    """E6-10. A bus may be named "010": read as a number it would have no feeder and cost nothing."""
+    from gridspine.drivers.campus_study import (
+        CAMPUS_YAML,
+        FEEDER_CSV,
+        LF_PCC_CSV,
+        SHORT_CIRCUIT_CSV,
+        rate_campus,
+    )
+    from gridspine.static.campus_flow import SizingCriteria
+
+    run = _run(tmp_path)
+    for path in (run / CAMPUS_YAML, run / SHORT_CIRCUIT_CSV):
+        text = path.read_text().replace(
+            "MV1", f"'{mv1}'" if "yaml" in path.name else mv1
+        )
+        path.write_text(text.replace("MV2", f"'{mv2}'" if "yaml" in path.name else mv2))
+    flows = [("PCC", "TR1", 0.2), ("PCC", "TR2", 0.2), ("PCC", "grid connection", 0.4)]
+    flows += [(mv1, "TR1", 1.1), (mv1, "TR2", 0.9), (mv1, "CB1", 0.31)]
+    pd.DataFrame(flows, columns=["bus", "feeder", "i_ka"]).to_csv(
+        run / FEEDER_CSV, index=False
+    )
+    pd.DataFrame({"converged": [True, False]}).to_csv(run / LF_PCC_CSV, index=False)
+    sg = rate_campus(run, criteria=SizingCriteria(margin=0.2))["switchgear"]
+    sg = sg.set_index("bus")
+    # by hand: 2 transformers + the grid; 2 transformers + cable + battery + PV; cable + load + genset
+    # more: TR1 1100 A x 1.2 and the load 50/0.98 MVA at 20 kV = 1473 A x 1.2 are above 1250 A
+    assert list(sg.index) == ["PCC", mv1, mv2]
+    assert list(sg["bays"]) == [3, 6, 4]
+    assert list(sg["grid_side_bays"]) == [1, 0, 0]
+    unsolved = "bay current not checked in the 1 load-flow case without a solution"
+    assert sg.at["PCC", "bays_note"] == unsolved
+    assert sg.at[mv1, "bays_note"].startswith("TR1 has 2 bays: 1320 A with the 20 %")
+    assert "no load flow gives the current of CB1" in sg.at[mv2, "bays_note"]

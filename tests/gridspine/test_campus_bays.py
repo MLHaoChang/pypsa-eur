@@ -19,6 +19,7 @@ from gridspine.static.campus_bays import (
     BayRule,
     feeder_currents,
     feeders,
+    rated_currents,
     worst_currents,
 )
 from tests.gridspine.test_campus import campus_spec, direct_net
@@ -46,6 +47,8 @@ def test_a_feeder_is_a_connection_and_a_cable_is_one_with_all_its_runs():
     assert feeders(campus, "MV2", UNITS - {"GEN1"}) == ["CB1", "DC_LOAD"]
     assert feeders(campus, "PCC", UNITS) == ["TR1", "TR2", GRID_FEEDER]
     assert feeders(campus, "PCC", UNITS, grid_side=False) == ["TR1", "TR2"]
+    campus |= {"cables": None, "transformers": None}  # an empty section of the file
+    assert feeders(campus, "MV2", UNITS) == ["DC_LOAD", "GEN1"]
 
 
 def test_the_currents_are_those_of_the_load_flow_at_each_end():
@@ -115,6 +118,7 @@ def test_the_worst_hour_and_case_decide():
 def test_a_feeder_above_the_rated_current_has_more_bays(amps, bays):
     """1000 A with the 20 % margin are 1200 A."""
     campus = campus_spec()["campus"]
+    campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0
     rule = BayRule(UNITS, 0.2)
     currents = {
         ("MV2", "CB1"): 1.0,
@@ -132,7 +136,7 @@ def test_a_feeder_above_the_rated_current_has_more_bays(amps, bays):
     assert note == (
         ""
         if bays == 1
-        else f"CB1 has {bays} bays: 1000 A with the 20 % margin is above the {amps:.0f} A of one"
+        else f"CB1 has {bays} bays: 1200 A with the 20 % margin, above the {amps:.0f} A of one"
     )
 
 
@@ -144,8 +148,67 @@ def test_without_a_rated_current_the_count_says_that_it_was_not_checked():
     assert rule.note(campus, "MV2", entry(), currents).startswith(NOT_CHECKED)
 
 
-def test_a_feeder_without_a_load_flow_current_is_named_as_not_checked():
+def test_a_connection_without_a_load_flow_current_is_named_as_not_checked():
     campus = campus_spec()["campus"]
-    currents = {("MV2", "CB1"): 0.1, ("MV2", "GEN1"): 0.1}
-    note = BayRule(UNITS, 0.2).note(campus, "MV2", entry(1250.0), currents)
-    assert note == f"{NOT_CHECKED}: no load flow gives the current of DC_LOAD"
+    note = BayRule(UNITS, 0.2).note(campus, "MV2", entry(4000.0), {})
+    assert note == f"{NOT_CHECKED}: no load flow gives the current of CB1"
+
+
+def test_a_unit_counts_with_its_rating_when_no_studied_hour_loads_it():
+    """The study solves the ranked hours only; the genset may stand still in all of them."""
+    campus = campus_spec()["campus"]
+    campus["units"]["GEN1"]["s_mva"]["value"] = 45.0
+    campus["compensation"] = [
+        {"name": "CAP", "bus": "MV2", "q_mvar": {"value": 40.0, "source": "assumed"}}
+    ]
+    rule = BayRule(UNITS, 0.2)
+    idle = {("MV2", f): 0.0 for f in ("CB1", "DC_LOAD", "GEN1", "CAP")}
+    amps = rule.amps(campus, "MV2", idle)
+    root3_kv = math.sqrt(3) * 20.0
+    assert amps == pytest.approx(
+        {
+            "CB1": 0.0,
+            "DC_LOAD": 50.0 / 0.98 / root3_kv,
+            "GEN1": 45.0 / root3_kv,
+            "CAP": 40.0 / root3_kv,
+        }
+    )
+    assert rule.per_feeder(campus, "MV2", entry(1250.0), idle)["GEN1"] == 2
+    # a load flow above the rating counts (a voltage below 1 pu)
+    assert rule.amps(campus, "MV2", {**idle, ("MV2", "GEN1"): 1.4})[
+        "GEN1"
+    ] == pytest.approx(1.4)
+    assert rated_currents(campus, "PCC") == {}
+
+
+@pytest.mark.parametrize(
+    "unsolved, cases", [(1, "1 load-flow case"), (2, "2 load-flow cases")]
+)
+def test_cases_without_a_solution_are_not_a_checked_current(unsolved, cases):
+    campus = campus_spec()["campus"]
+    currents = {("PCC", f): 0.1 for f in ("TR1", "TR2", GRID_FEEDER)}
+    rule = BayRule(UNITS, 0.2)
+    assert rule.note(campus, "PCC", entry(3150.0), currents) == ""
+    said = rule.note(campus, "PCC", entry(3150.0), currents, unsolved)
+    assert said == f"{NOT_CHECKED} in the {cases} without a solution"
+
+
+def test_a_board_without_a_rating_is_not_checked():
+    note = BayRule(UNITS, 0.2).note(campus_spec()["campus"], "MV2", {}, {})
+    assert note == f"{NOT_CHECKED}: no switchgear rating is chosen"
+
+
+def test_a_switchgear_without_a_rated_current_does_not_win_on_price():
+    """Its bays are not checked: cheaper only because its count may be too low."""
+    from gridspine.static.campus_invest import _switchgear_candidates
+    from gridspine.templates.campus_assets import load_asset_library
+
+    lib = load_asset_library()
+    unrated, rated = (
+        e for e in lib["switchgear"] if e["id"] in ("SG_20_25p0", "SG_20_31p5")
+    )
+    lib["switchgear"] = [unrated, rated]
+    del unrated["i_rated_ka"]
+    bays = lambda e: 1 if e is unrated else 5  # noqa: E731
+    got = _switchgear_candidates(lib, 20.0, 1.0, 2.5, 50, bays)
+    assert [c.items[0][1] for c in got] == [rated["id"], unrated["id"]]

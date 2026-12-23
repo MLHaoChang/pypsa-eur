@@ -335,6 +335,11 @@ class _Study:
         """Each feeder's design current, ``{(bus, feeder): kA}`` (``campus_bays``)."""
         return worst_currents(self.flows)
 
+    @property
+    def unsolved(self) -> int:
+        """How many of the study's load-flow cases have no solution."""
+        return sum(not f.converged for cases in self.flows.values() for f in cases.values())
+
 
 @dataclasses.dataclass
 class SelectionState:
@@ -663,13 +668,14 @@ def _cable_candidates(library, kv, length_km, i_ka, criteria):
 
 
 def _switchgear_candidates(library, kv, ik_ka, ip_ka, f_hz, bays=lambda e: 1):
-    """The ratings that withstand the fault level, the cheapest board first: the price of a bay times ``bays(entry)``."""
+    """The ratings that withstand the fault level, the cheapest board first: the price of a bay times ``bays(entry)``.
+    One without a rated current comes last: its count is not checked, so its price can't win over a checked one."""
     out = []
     for e in library_entries(library, "switchgear", vn_kv=kv):
         if judge(ik_ka, ip_ka, value(e["ik_rated_ka"]), f_hz)[0]:
             items = (("switchgear", e["id"], 1),)       # units: the bays, counted when applied
-            out.append((bays(e), Candidate(f"{e['id']} per bay", items, annualised_cost(e, library))))
-    return [c for _, c in sorted(out, key=lambda x: x[0] * x[1].annual)]
+            out.append(("i_rated_ka" not in e, bays(e), Candidate(f"{e['id']} per bay", items, annualised_cost(e, library))))
+    return [c for *_, c in sorted(out, key=lambda x: (x[0], x[1] * x[2].annual))]
 
 
 def open_candidates(need, library, lib_by_id, criteria, f_hz):
@@ -1297,7 +1303,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
             length = need.target.get("length_km") if kind == "cable" else None
             if kind == "switchgear":
                 n = bays.count(c, t["bus"], e, study.currents)
-                base["reason"] = "; ".join(x for x in (need.unresolved, bays.note(c, t["bus"], e, study.currents)) if x)
+                base["reason"] = "; ".join(x for x in (need.unresolved, bays.note(c, t["bus"], e, study.currents, study.unsolved)) if x)
             period = need.first_period
             if need.kind == "reactive":
                 mine = [next(names) for _ in range(n)]

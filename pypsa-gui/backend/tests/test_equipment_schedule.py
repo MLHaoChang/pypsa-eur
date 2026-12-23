@@ -256,13 +256,14 @@ def test_every_kind_with_rating_source_and_criterion(tmp_path):
     assert (
         mv1["governing"]
         == "Thermal short-circuit current 21.36 kA, period 2040. Fault duration 1 s · rated duration 1 s."
+        " 1 of the bays is for the compensation in this schedule, bay current not checked."
     )
-    # MV1: TR1, TR2 lv ends, the cable with its two runs, BESS1 = 4 bays (one per feeder)
-    assert mv1["quantity"] == 4
+    # MV1: TR1, TR2 lv ends, the cable with its two runs, BESS1 and the compensation this schedule lists: 5 bays
+    assert mv1["quantity"] == 5
     # MV2: the cable, the genset and the load; 1500 A with the 20 % margin need two bays of 1250 A
     assert sg["MV2 switchgear"]["quantity"] == 4
     assert sg["MV2 switchgear"]["governing"].endswith(
-        " DC_LOAD has 2 bays: 1500 A with the 20 % margin is above the 1250 A of one."
+        " DC_LOAD has 2 bays: 1800 A with the 20 % margin, above the 1250 A of one."
     )
     # PCC: TR1, TR2 and the grid connection
     assert sg["PCC switchgear"]["quantity"] == 3
