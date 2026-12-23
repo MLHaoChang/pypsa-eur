@@ -282,7 +282,8 @@ def gas_price_row(load_spec=None, *, standing: bool = True) -> dict:
                 "Gas bills are often per MWh on the higher heating value: convert the price first. The running "
                 f"cost is this price at {of}"
                 + (", assumed for the gensets that already stand too" if standing and not typed else "")
-                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep"}
+                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep. An offered gas turbine or combined cycle "
+                  "does not carry its upkeep yet, so the gensets look 5 to 6 EUR/MWh too expensive beside it"}
 
 
 def _ccgt_row(param: str) -> float:
@@ -392,7 +393,8 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
             "started. The pack's 15 %/min reaches full load within one 1 h snapshot (follow-up: issue 53)"),
         row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
             "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
-            "(about 5 % of it) is left out of the dispatch cost; the gas gensets' cost includes theirs"),
+            "(about 5 % of it) is left out of the dispatch cost. Only the gas gensets' cost includes theirs, so "
+            "they look 5 to 6 EUR/MWh too expensive beside this unit"),
         row("ccgt_co2_goal", "CCGT under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, the CCGT's fuel from its fuel curve, so "
             "the goal with the CCGT on is refused before the solve (follow-up issue 54: the cap counts fuel-curve CO2)"),
@@ -520,8 +522,8 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
             "no output while starting, full output after. Every start is a warm start: PyPSA has no "
             f"state-dependent start (the cold start, {_scgt_row('start_time_cold') * 60:g} min, is pack data only)"),
         row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", None,
-            "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT; the gas "
-            "gensets' cost includes theirs"),
+            "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT. Only "
+            "the gas gensets' cost includes theirs, so they look 5 to 6 EUR/MWh too expensive beside this unit"),
         row("scgt_co2_goal", "Gas turbine (simple cycle) under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, this unit's fuel from its fuel curve, so the "
             "goal with it on is refused before the solve"),

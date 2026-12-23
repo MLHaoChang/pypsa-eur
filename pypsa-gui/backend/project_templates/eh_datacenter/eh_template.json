@@ -102,7 +102,7 @@
     },
     {
       "item": "gas price",
-      "note": "not a published price: it follows from the 165 EUR/MWh of electricity these templates gave their gensets before, at a gas turbine's 41 %. Enter your own contract price: divide it by the efficiency, add the upkeep and set that as each genset's marginal cost, which then counts instead of this one. Gas bills are often per MWh on the higher heating value: convert the price first. The running cost is this price at the 48% efficiency of a new gas engine (defaults pack 2026-12-25), assumed for the gensets that already stand too, plus 8.01 EUR/MWh of variable upkeep",
+      "note": "not a published price: it follows from the 165 EUR/MWh of electricity these templates gave their gensets before, at a gas turbine's 41 %. Enter your own contract price: divide it by the efficiency, add the upkeep and set that as each genset's marginal cost, which then counts instead of this one. Gas bills are often per MWh on the higher heating value: convert the price first. The running cost is this price at the 48% efficiency of a new gas engine (defaults pack 2026-12-25), assumed for the gensets that already stand too, plus 8.01 EUR/MWh of variable upkeep. An offered gas turbine or combined cycle does not carry its upkeep yet, so the gensets look 5 to 6 EUR/MWh too expensive beside it",
       "source": "assumed",
       "value": "67.65 EUR/MWh of gas (lower heating value); the gensets run at 149 EUR/MWh of electricity"
     },
