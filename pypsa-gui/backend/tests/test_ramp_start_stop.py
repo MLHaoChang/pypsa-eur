@@ -415,6 +415,7 @@ def test_the_start_and_stop_check_solves_with_the_rows():
 
 
 RELAXED = {"linearized_unit_commitment": True}
+EDGE = {"ramp_limit_start_up": 0.4, "ramp_limit_shut_down": 0.4}
 
 
 @pytest.mark.parametrize("kind", ["Generator", "Link"])
@@ -469,6 +470,15 @@ def test_a_relaxed_plan_is_never_dearer_than_the_on_off_plan(seed):
     load = [pick([0.0, 3.0, 4.0, 5.0, 8.0, 10.0]) for _ in range(6)]
     on_off, relaxed = (_solve(_net(load, **unit), **kw)[0] for kw in ({}, RELAXED))
     assert relaxed <= on_off + 1e-6
+
+
+def test_a_part_that_stops_in_a_relaxed_plan_hides_no_ramp_of_the_rest():
+    """5, 4, 8 MW from standstill, a start or stop at 4 MW and 2 MW an hour. In the second hour a third stops
+    from 4/3 MW while the rest goes from 8/3 up to 4. In the third the rest goes up by 4/3 and the third starts at
+    4/3: 20/3 MW. So 1 + 4/3 MW are bought: 44/3 + 700/3 = 248 (on or off as a whole: 4, 4, 6 MW, 314)."""
+    unit = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2, **EDGE}
+    n = _net([5.0, 4.0, 8.0], **unit)
+    assert _solve(n, **RELAXED)[0] == pytest.approx(248.0)
 
 
 def test_a_relaxed_plan_runs_a_unit_the_solve_sizes():

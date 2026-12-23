@@ -300,7 +300,6 @@ def _component_rows(n, sns, comp: str) -> int:
     no_up, no_down = up.isnull() & start.isnull(), down.isnull() & shut.isnull()
     up, down, start, shut = (x.fillna(1.0) for x in (up, down, start, shut))
     in_relaxed = DataArray(names.isin(relaxed), coords=[names])
-    no_up, no_down = no_up & ~in_relaxed, no_down & ~in_relaxed
     if RATE in g.columns and START_H in g.columns:
         hours = snapshot_hours(n)
         for u in names:
