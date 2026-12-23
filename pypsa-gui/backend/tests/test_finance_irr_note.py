@@ -196,7 +196,12 @@ def test_each_irr_is_tested_on_its_own_cash_and_the_note_reaches_the_figures(
         B._inputs(B._line(price=200.0), B._capex(refresh_years=2.0)), B._ic(debt=[loan])
     )
     capex = r.op.capex + r.op.stage_capex  # the refresh is a replacement
-    series = ("project_post_tax", "project_pre_tax", "equity_post_tax", "equity_pre_tax")
+    series = (
+        "project_post_tax",
+        "project_pre_tax",
+        "equity_post_tax",
+        "equity_pre_tax",
+    )
     assert len(asked) == 4
     for (cash, paid, value), key in zip(asked, series):
         assert cash is r.cash[key] and value == r.metrics[f"{key}_irr"]
@@ -266,8 +271,9 @@ def test_a_stored_case_from_before_gets_the_note_when_it_is_read(monkeypatch):
         sound = stored()[1]
         sound["sections"]["project"]["payload"].update(change)
         read = _unwrap_results_state({"investment_case_report": sound})
-        assert "irr_notes" not in (
-            read["investment_case_report"]["sections"]["project"]["payload"]
+        assert (
+            "irr_notes"
+            not in (read["investment_case_report"]["sections"]["project"]["payload"])
         )
     assert _unwrap_results_state({"investment_case_report": None}) == {
         "investment_case_report": None
@@ -314,7 +320,9 @@ def test_a_stored_case_takes_what_each_owner_pays():
 
     said = read()
     assert said["project_pre_tax"].startswith("The first payment is 3.2 % of all")
-    assert said["project_pre_tax"].endswith(" The net present value is the better guide.")
+    assert said["project_pre_tax"].endswith(
+        " The net present value is the better guide."
+    )
     assert said["equity_pre_tax"].startswith("The first payment is 2.0 % of all")
     assert not said["equity_pre_tax"].endswith("guide.")
     # What the case itself said stays; a year without cash is no yearly cash.
@@ -379,9 +387,7 @@ def test_a_note_makes_no_report_an_older_study():
 
     said = "Investment case, project IRR after tax: why"
     plain, noted = read(), read(irr_notes={"project_post_tax": "why"})
-    assert (
-        said in noted.required_disclosures and said not in plain.required_disclosures
-    )
+    assert said in noted.required_disclosures and said not in plain.required_disclosures
     assert evidence_hash(noted) == evidence_hash(plain)
     assert evidence_hash(read(project_post_tax_irr=0.3)) != evidence_hash(plain)
 

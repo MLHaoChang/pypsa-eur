@@ -329,7 +329,7 @@ def _observe(record, ledger):
         # The step's warning on an IRR that hangs on its early income (`ic_sensitivity.run_queued`).
         for text in manifest.get("warnings") or []:
             if str(text).startswith("IRR: "):
-                data["irr_note"] = str(text)[len("IRR: "):]
+                data["irr_note"] = str(text)[len("IRR: ") :]
     except (
         ValueError,
         KeyError,

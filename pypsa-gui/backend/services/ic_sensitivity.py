@@ -466,7 +466,11 @@ def evaluate(
     return {
         "npv": _num(m.get("project_post_tax_npv")),
         "irr": _num(m.get("project_post_tax_irr")),
-        **({"irr_note": note} if (note := irr_notes(result.flags, m).get("project_post_tax")) else {}),
+        **(
+            {"irr_note": note}
+            if (note := irr_notes(result.flags, m).get("project_post_tax"))
+            else {}
+        ),
         "flags": list(result.flags),
         **detail,
     }

@@ -1293,14 +1293,21 @@ def add_irr_notes(stored) -> None:
         rows, k = stored["pnl"]["rows"], stored["kpis"]
         for owner in ("project", "equity"):
             irr_kpi, cash = k[f"{owner}_irr"], rows[f"{owner}_post_tax"]
-            if irr_kpi["status"] != "ok" or irr_kpi.get("reason") or cash is None or None in cash:
+            if (
+                irr_kpi["status"] != "ok"
+                or irr_kpi.get("reason")
+                or cash is None
+                or None in cash
+            ):
                 continue
             paid = np.add(rows["capex"], rows["stage_capex"])
             if owner == "equity":
                 paid = paid - rows["draws"]
             if found := early_income_irr(cash, paid, irr_kpi["value"]):
                 established = k[f"{owner}_npv"]["status"] == "ok"
-                irr_kpi["reason"] = irr_note(found, irr_kpi["value"], npv_established=established)
+                irr_kpi["reason"] = irr_note(
+                    found, irr_kpi["value"], npv_established=established
+                )
     except (AttributeError, KeyError, TypeError, ValueError):
         return
 

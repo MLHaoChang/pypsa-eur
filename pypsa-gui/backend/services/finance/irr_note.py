@@ -15,6 +15,7 @@ with a note, is never the headline and never ranks designs. Both must hold:
    investments themselves stay in.
 
 A small first payment alone would also mark a sound IRR. Only an IRR above 0 is looked at."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -33,7 +34,10 @@ def early_income_irr(cash, investment, value: float | None) -> dict | None:
     each year (positive), without replacements."""
     if value is None or value <= 0:
         return None
-    cash, investment = np.asarray(cash, dtype=float), np.asarray(investment, dtype=float)
+    cash, investment = (
+        np.asarray(cash, dtype=float),
+        np.asarray(investment, dtype=float),
+    )
     total = float(investment.sum())
     paid = np.flatnonzero(cash < 0)
     if total <= 0 or not len(paid):
@@ -46,25 +50,34 @@ def early_income_irr(cash, investment, value: float | None) -> dict | None:
     share = float(investment[:first].sum()) / total
     if share >= FIRST_PAYMENT_SHARE:
         return None
-    later = np.flatnonzero(investment[first + 1:] >= LARGE_INVESTMENT_SHARE * total)
+    later = np.flatnonzero(investment[first + 1 :] >= LARGE_INVESTMENT_SHARE * total)
     end = first + 1 + int(later[0]) if len(later) else first + 1
     without = cash.copy()
     without[first:end] = -investment[first:end]
     left, _ = irr(without)
     if left is not None and value - left <= IRR_FALL * value:
         return None
-    return {"first_payment_share": share, "irr_without_early_income": left, "large_later": len(later) > 0}
+    return {
+        "first_payment_share": share,
+        "irr_without_early_income": left,
+        "large_later": len(later) > 0,
+    }
 
 
 #: In a result's flags: ``<series>:irr_hangs_on_early_income:<share>:<IRR without it, or none>:<large_later, 1 or 0>``.
 FLAG = "irr_hangs_on_early_income"
 #: The four IRRs in words, by series.
-NAMES = {f"{o}_{t}": f"{o.capitalize()} IRR, {t.replace('_', '-')}" for o in ("project", "equity") for t in ("pre_tax", "post_tax")}
+NAMES = {
+    f"{o}_{t}": f"{o.capitalize()} IRR, {t.replace('_', '-')}"
+    for o in ("project", "equity")
+    for t in ("pre_tax", "post_tax")
+}
 
 
 def flag(series: str, found: dict) -> str:
     left = found["irr_without_early_income"]
-    return f"{series}:{FLAG}:{float(found['first_payment_share'])!r}:{'none' if left is None else repr(float(left))}:{found['large_later']:d}"
+    left = "none" if left is None else str(float(left))
+    return f"{series}:{FLAG}:{float(found['first_payment_share'])}:{left}:{found['large_later']:d}"
 
 
 def note_of(payload: dict | None, series: str) -> str | None:
@@ -79,23 +92,36 @@ def notes(flags, metrics: dict) -> dict[str, str]:
         series, _, rest = str(f).partition(f":{FLAG}:")
         if rest:
             share, left, large_later = rest.split(":")
-            out[series] = note({"first_payment_share": float(share),
-                                "irr_without_early_income": None if left == "none" else float(left),
-                                "large_later": large_later == "1"},
-                               metrics[f"{series}_irr"],
-                               npv_established=metrics.get(f"{series}_npv") is not None)
+            out[series] = note(
+                {
+                    "first_payment_share": float(share),
+                    "irr_without_early_income": None if left == "none" else float(left),
+                    "large_later": large_later == "1",
+                },
+                metrics[f"{series}_irr"],
+                npv_established=metrics.get(f"{series}_npv") is not None,
+            )
     return out
 
 
 def note(found: dict, value: float, *, npv_established: bool) -> str:
     """The note beside such an IRR, in words."""
     left = found["irr_without_early_income"]
-    after = (f"the IRR would be {_pct(left)} instead of {_pct(value)}" if left is not None
-             else f"there would be no IRR instead of {_pct(value)}")
-    income = "income before the next large investment" if found["large_later"] else "first year's income"
+    after = (
+        f"the IRR would be {_pct(left)} instead of {_pct(value)}"
+        if left is not None
+        else f"there would be no IRR instead of {_pct(value)}"
+    )
+    income = (
+        "income before the next large investment"
+        if found["large_later"]
+        else "first year's income"
+    )
     guide = " The net present value is the better guide." if npv_established else ""
-    return (f"The first payment is {_pct(found['first_payment_share'])} of all investment. "
-            f"Without the {income} {after}.{guide}")
+    return (
+        f"The first payment is {_pct(found['first_payment_share'])} of all investment. "
+        f"Without the {income} {after}.{guide}"
+    )
 
 
 def _pct(x: float) -> str:
