@@ -546,6 +546,18 @@ describe('CampusElectricalPanel', () => {
     expect(screen.queryByTestId('fault-motor-note')).toBeNull()
   })
 
+  it('Short circuit: a rating between the two ends of the motors reads "not decided", with both currents', async () => {
+    const st = sized()
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], adequate: null, ikss_max_high_ka: 26.04, ip_max_high_ka: 41.65 }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    const row = (await screen.findByTestId('fault-IT_BUS-2030')).textContent
+    expect(row).toContain('23.41 to 26.04 kA')
+    expect(row).toContain('not decided')
+    expect(row).not.toContain('nothing to judge against')
+    expect(row).not.toContain('41.65 to')
+  })
+
   it('Short circuit: a bus with no declared rating reads "Not declared", and the switchgear chosen sits under it', async () => {
     const st = sized()
     st.results!.short_circuit = [{ ...st.results!.short_circuit[0], rated_ka: null, adequate: null }]

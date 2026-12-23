@@ -12,7 +12,7 @@ import client, { formatApiDetail } from './client'
 import type { EditCard, EditReceipt } from '../components/EditCard'
 
 /** `unknown`: the profile sets no limit for the check (or its base is unknown), never pass or fail. */
-export type CheckStatus = 'pass' | 'fail' | 'not_rated' | 'not_rechecked' | 'unknown'
+export type CheckStatus = 'pass' | 'fail' | 'not_rated' | 'not_decided' | 'not_rechecked' | 'unknown'
 
 export interface CampusSettings {
   k: number
@@ -87,7 +87,10 @@ export interface FaultLevel {
   ikss_min_ka: number
   /** With the cables as hot as the fault leaves them (E2-07); absent on an older run. */
   ikss_min_end_ka?: number
-  /** The motors the maximum counts, and the loads without motor data (E2-06); absent on an older run, null for a campus without a load. */
+  /** The maximum and the peak with everything that may be a motor counted as one (E2-06); absent on an older run. */
+  ikss_max_high_ka?: number
+  ip_max_high_ka?: number
+  /** The motors both ends of the maximum count, and what only the high end counts (E2-06); absent on an older run, null for a campus without a load. */
   motor_note?: string | null
   rated_ka: number | null
   rating_source: string | null

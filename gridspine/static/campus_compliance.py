@@ -24,7 +24,8 @@ check (``CHECKS``):
     applicable" from "forgotten".
 ``switchgear``
     Ik'' and peak against each rated bus (C4c). Buses without a rating make
-    the check ``not_rated``.
+    the check ``not_rated``. One that fails only when the whole load counts
+    as motors is ``not_decided``, never a pass (owner, MOTOR-RANGE-1).
 ``pcc_q_band``
     The PCC Q of every converged hour against the profile's P-dependent band
     (``q_capability_pq``), read at that hour's intact PCC P. A P outside the
@@ -475,8 +476,13 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     # switchgear
     rated = short_circuit[short_circuit["rated_ka"].notna()]
     unrated = short_circuit[short_circuit["rated_ka"].isna()]
-    if len(rated) and not all(_true(x) for x in rated["adequate"]):
+    # a rated bus without a verdict lies between the two ends of the motors (campus_sc.judge_range)
+    open_ = rated[rated["adequate"].isna()]
+    failing = [f"{r.bus}: {r.detail}" for r in rated.drop(open_.index).itertuples(index=False) if not _true(r.adequate)]
+    if failing:
         status = "fail"
+    elif len(open_):
+        status = "not_decided"
     elif len(unrated):
         status = "not_rated"
     else:
@@ -484,8 +490,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     k = short_circuit["ikss_max_ka"].idxmax()
     motors = short_circuit.at[k, "motor_note"] if "motor_note" in short_circuit else ""
     motors = motors if isinstance(motors, str) else ""       # read back empty
-    failing = [f"{r.bus}: {r.detail}" for r in rated.itertuples(index=False) if not _true(r.adequate)]
-    detail = "; ".join(failing) or (
+    detail = "; ".join(failing) or "; ".join(f"{r.bus}: {r.detail}" for r in open_.itertuples(index=False)) or (
         f"no rating for {sorted(set(unrated['bus']))}" if len(unrated)
         else f"every rated bus within its rating (worst bus {short_circuit.at[k, 'bus']}: "
              f"{float(short_circuit.at[k, 'rated_ka']):g} kA, source: "

@@ -39,7 +39,7 @@ import pandas as pd
 from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
 from gridspine.static.island_sc_seq import NOT_SETTLED
-from gridspine.static.motor_fault import motor_note
+from gridspine.static.motor_fault import motor_note, unstated_motors
 from gridspine.static.series_caps import PROTECTION, series_caps
 
 #: Rated peak withstand current over rated short-time current (IEC 62271-1).
@@ -62,6 +62,10 @@ def default_lv_rating(kv: float):
     return None
 
 
+#: How the detail of a rated bus starts that neither passes nor fails.
+NOT_DECIDED = "not decided"
+
+
 def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
     """``(adequate, detail)`` for one bus against its switchgear rating."""
     peak_rated = PEAK_FACTOR[int(f_hz)] * rated_ka
@@ -73,6 +77,19 @@ def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
     if problems:
         return False, "; ".join(problems)
     return True, f"Ik'' {ik_ka:.2f} kA and peak {ip_ka:.2f} kA within {rated_ka:g} kA / {peak_rated:.2f} kA"
+
+
+def judge_range(low, high, rated_ka: float, f_hz: int):
+    """``(adequate, detail)`` where the current lies between ``low`` and
+    ``high``, each ``(ik_ka, ip_ka)``: False when the low end fails, True
+    when the high end passes, None (not decided) between the two."""
+    ok, detail = judge(*low, rated_ka, f_hz)
+    if not ok or low == high:
+        return ok, detail
+    high_ok, high_detail = judge(*high, rated_ka, f_hz)
+    if high_ok:
+        return True, high_detail
+    return None, f"{NOT_DECIDED}: {detail} without motors that are not stated; with all of them {high_detail}"
 
 
 def _end_of_fault_ka(campus, installed, island, net) -> dict:
@@ -101,13 +118,21 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False, 
     ``detail``. ``island`` takes the grid out (GC-08b). ``end_of_fault``
     adds ``ikss_min_end_ka``, the minimum for protection with the cables as
     hot as the fault leaves them; ``ikss_min_ka`` has them at their operating
-    limit. ``motor_note`` says which motors the maximum counts and which it
-    lacks; ``motors=False`` leaves them out, for a reader that needs the
-    machines or the grid alone."""
+    limit. ``ikss_max_ka`` and ``ip_max_ka`` count the stated motors;
+    ``ikss_max_high_ka`` and ``ip_max_high_ka`` take the rest of each load as
+    motors too. A rated bus with an empty ``adequate`` is not decided
+    (``judge_range``). ``motor_note`` names the motors of both ends;
+    ``motors=False`` leaves them out, for a reader that needs the machines or
+    the grid alone."""
     net = machine_net(campus, installed, island=island, motors=motors)
     VF.calc_sc(net, case="max", ip=True)
     ik_max = net.res_bus_sc["ikss_ka"].copy()
     ip_max = net.res_bus_sc["ip_ka"].copy()
+    ik_high, ip_high = ik_max, ip_max
+    if motors and unstated_motors(campus):
+        high = machine_net(campus, installed, island=island, whole_load=True)
+        VF.calc_sc(high, case="max", ip=True)
+        ik_high, ip_high = high.res_bus_sc["ikss_ka"], high.res_bus_sc["ip_ka"]
     VF.calc_sc(net, case="min")
     ik_min = net.res_bus_sc["ikss_ka"].copy()
     ik_end = _end_of_fault_ka(campus, installed, island, net) if end_of_fault else {}
@@ -125,12 +150,14 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False, 
         name = str(net.bus.at[i, "name"])
         row = {"bus": name, "vn_kv": float(net.bus.at[i, "vn_kv"]),
                "ikss_max_ka": float(ik_max.at[i]), "ip_max_ka": float(ip_max.at[i]),
+               "ikss_max_high_ka": float(ik_high.at[i]), "ip_max_high_ka": float(ip_high.at[i]),
                "ikss_min_ka": float(ik_min.at[i]), **({"ikss_min_end_ka": ik_end[i][0]} if end_of_fault else {}),
                "motor_note": note,
                "rated_ka": math.nan, "rating_source": None, "adequate": None, "detail": "no switchgear rating given"}
         if name in ratings.index:
             rated = float(ratings.at[name, "value"])
-            adequate, detail = judge(row["ikss_max_ka"], row["ip_max_ka"], rated, f_hz)
+            adequate, detail = judge_range((row["ikss_max_ka"], row["ip_max_ka"]),
+                                           (row["ikss_max_high_ka"], row["ip_max_high_ka"]), rated, f_hz)
             detail += f"; {note}" if note else ""
             row.update(rated_ka=rated, rating_source=ratings.at[name, "source"], adequate=adequate, detail=detail)
         row["detail"] += cap_note

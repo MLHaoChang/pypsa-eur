@@ -41,7 +41,7 @@ from gridspine.static import fault_heat as FH
 from gridspine.static import series_caps as SC
 from gridspine.static import voltage_factor as VF
 from gridspine.static.cable_r import fault_basis
-from gridspine.static.motor_fault import add_motors, motor_sources
+from gridspine.static.motor_fault import add_motors, motor_sources, unstated_motors
 
 #: The phase assumption behind adding converter currents.
 PHASE_RULE = ("converter fault currents are added in phase: every converter is "
@@ -205,7 +205,7 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0, shunts=None) -> 
 GENSET_COS_PHI = 0.8
 #: How the minimum fault currents and the phase relays are calculated. A stored study made under another rule may
 #: hold a wrong relay verdict (E2-13), so it is marked: change this text with the rule.
-FAULT_RULE = "one-solve-end-of-fault-2"
+FAULT_RULE = "one-solve-end-of-fault-motors-3"
 METHOD_MIN = "converter-aware (not IEC 60909)"
 NOT_CALCULATED = "not calculated"
 
@@ -267,12 +267,13 @@ def genset_machine(campus, net, i):
     return g
 
 
-def machine_net(campus, installed, island=False, case="max", gfm_override=None, motors=True):
+def machine_net(campus, installed, island=False, case="max", gfm_override=None, motors=True, whole_load=False):
     """A copy of the campus net for IEC 60909: every installed genset a
     synchronous machine behind x''d (K_G, or K_S behind its own unit
     transformer), every installed converter a current source at its mode's
     k, the rest out of service. ``island`` takes the grid out. The max case
-    has the loads' stated motors, unless ``motors`` is False."""
+    has the loads' stated motors, unless ``motors`` is False, and with
+    ``whole_load`` the rest of each load as motors (``add_motors``)."""
 
     # IEC 60909-0: a bypassed series capacitor is neglected
     net = SC.bypass_for_faults(__import__("copy").deepcopy(campus.net))
@@ -294,7 +295,7 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None, 
         else:
             net.sgen.at[i, "k"] = converter_k(campus, uid, case, gfm_override)
     if case == "max" and motors:
-        add_motors(net, campus)
+        add_motors(net, campus, whole_load)
     fold_k_g_on_shared_buses(net)
     return net
 
@@ -409,9 +410,31 @@ def _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=False):
     return out
 
 
+def _island_max(campus, sources, whole_load=False) -> dict:
+    """``{bus: kA}``: the island's maximum, with the motors of ``add_motors``."""
+    net = machine_net(campus, sources, island=True, case="max", whole_load=whole_load)
+    names = list(net.bus["name"].astype(str))
+    if net.gen["in_service"].astype(bool).any():
+        VF.calc_sc(net, case="max")
+        return dict(zip(names, map(float, net.res_bus_sc["ikss_ka"])))
+    inj = {}
+    for uid in sources:
+        i = net.sgen.index[net.sgen["name"] == uid][0]
+        bus = int(net.sgen.at[i, "bus"])
+        inj[bus] = inj.get(bus, 0.0) + float(net.sgen.at[i, "k"]) * sources[uid] / (
+            math.sqrt(3) * float(net.bus.at[bus, "vn_kv"]))
+    # pandapower needs a generator to see the island; the motors are a shunt and a current each here, and the
+    # two parts add up as amounts, as pandapower adds a converter's
+    shunts, emf = motor_sources(campus, whole_load)
+    return {name: current_source_fault(net, int(b), inj, shunts=shunts).ik_ka
+            + (current_source_fault(net, int(b), emf, shunts=shunts).ik_ka if emf else 0.0)
+            for b, name in zip(net.bus.index, names)}
+
+
 def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=None) -> pd.DataFrame:
     """One row per bus of the islanded campus: ``ikss_max_ka`` (IEC 60909,
     or the current-source solve when no synchronous machine is online),
+    ``ikss_max_high_ka`` (the same with the whole load as motors),
     ``ikss_min_ka`` and ``ikss_min_n1_ka`` (converter-aware, with the largest
     source out: ``largest_out``), and ``method_min`` (why, where a minimum is
     not calculated and so NaN). ``ikss_min_end_ka`` is the minimum with the
@@ -428,24 +451,9 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
 
         for case in ("max", "min"):
             SEQ.sequence_net(campus, sources, island=True, case=case)
-    net = machine_net(campus, sources, island=True, case="max", gfm_override=None)
-    names = list(net.bus["name"].astype(str))
-    if net.gen["in_service"].astype(bool).any():
-        VF.calc_sc(net, case="max")
-        ik_max = dict(zip(names, map(float, net.res_bus_sc["ikss_ka"])))
-    else:
-        inj = {}
-        for uid in sources:
-            i = net.sgen.index[net.sgen["name"] == uid][0]
-            bus = int(net.sgen.at[i, "bus"])
-            inj[bus] = inj.get(bus, 0.0) + float(net.sgen.at[i, "k"]) * sources[uid] / (
-                math.sqrt(3) * float(net.bus.at[bus, "vn_kv"]))
-        # pandapower needs a generator to see the island; the motors are a shunt and a current each here, and the
-        # two parts add up as amounts, as pandapower adds a converter's
-        shunts, emf = motor_sources(campus)
-        ik_max = {name: current_source_fault(net, int(b), inj, shunts=shunts).ik_ka
-                  + (current_source_fault(net, int(b), emf, shunts=shunts).ik_ka if emf else 0.0)
-                  for b, name in zip(net.bus.index, names)}
+    ik_max = _island_max(campus, sources)
+    ik_high = _island_max(campus, sources, whole_load=True) if unstated_motors(campus) else ik_max
+    names = list(ik_max)
     nets = {}
     ik_min = _island_min(campus, sources, gfl_min_case, gfm_override, nets)
     ik_end = _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=True)
@@ -460,7 +468,8 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
                   f"{METHOD_MIN}; with one out {NOT_CALCULATED}: {why_n1}" if why_n1 else METHOD_MIN)
         if ik_end[n][1] and ik_end[n][1] != why:
             method += f"; hot cables: {ik_end[n][1]}"
-        rows.append({"bus": n, "ikss_max_ka": ik_max[n], "ikss_min_ka": ik_min[n][0], "ikss_min_end_ka": ik_end[n][0],
+        rows.append({"bus": n, "ikss_max_ka": ik_max[n], "ikss_max_high_ka": ik_high[n],
+                     "ikss_min_ka": ik_min[n][0], "ikss_min_end_ka": ik_end[n][0],
                      "ikss_min_n1_ka": ik_n1[n][0],
                      "largest_out": largest, "method_min": method})
     return pd.DataFrame(rows)

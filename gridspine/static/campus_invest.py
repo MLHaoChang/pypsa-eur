@@ -718,7 +718,8 @@ def _cable_need(name, study, library, criteria, spec):
 
 def _switchgear_need(bus, study, library, first_period):
     rows = study.short_circuit[study.short_circuit["bus"] == bus]
-    ik, ip, kv = float(rows["ikss_max_ka"].max()), float(rows["ip_max_ka"].max()), float(rows["vn_kv"].iloc[0])
+    # chosen for the whole load as motors: a rating between the two ends would come back as not decided
+    ik, ip, kv = float(rows["ikss_max_high_ka"].max()), float(rows["ip_max_high_ka"].max()), float(rows["vn_kv"].iloc[0])
     f_hz = int(round(float(study.campus.net.f_hz)))
     return Need(f"switchgear {bus}", "switchgear", {"bus": bus, "kv": kv, "ik_ka": ik, "ip_ka": ip},
                 _switchgear_candidates(library, kv, ik, ip, f_hz), first_period)
@@ -985,8 +986,9 @@ def _failures(study, compliance, needs, req, criteria):
         if r.check in ("pcc_voltage", "campus_voltage") and r.status_as_is == "fail":
             out.append(("reactive", r.check, f"{r.value:.4f} pu against {r.limit:g} pu; {r.detail}", 0))
     sc = study.short_circuit
+    chosen = {n.target["bus"] for n in needs if n.kind == "switchgear"}     # those have to pass, not only not fail
     for bus, rows in sc[sc["rated_ka"].notna()].groupby("bus", sort=False):
-        bad = rows[[str(a).lower() == "false" for a in rows["adequate"]]]
+        bad = rows[[str(a).lower() == "false" or (str(bus) in chosen and str(a).lower() != "true") for a in rows["adequate"]]]
         if len(bad):
             out.append((f"switchgear {bus}", "switchgear", f"{bus}: {bad['detail'].iloc[0]}", int(bad["period"].min())))
     return out

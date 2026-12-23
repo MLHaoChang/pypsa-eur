@@ -1765,7 +1765,7 @@ CHECK_WORDS = {
     "pcc_voltage": "PCC voltage",
     "campus_voltage": "Campus voltage",
 }
-_STATUS_WORDS = {"not_rechecked": "not re-checked", "not_rated": "not rated"}
+_STATUS_WORDS = {"not_rechecked": "not re-checked", "not_rated": "not rated", "not_decided": "not decided"}
 _BAND = {
     "pcc_voltage": "the PCC voltage band",
     "campus_voltage": "the campus voltage band",

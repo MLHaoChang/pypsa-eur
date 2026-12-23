@@ -95,7 +95,12 @@ export const DEFAULT_SETTINGS: CampusSettings = {
 }
 
 const STATUS_TONE: Record<CheckStatus, 'ok' | 'err' | 'neutral' | 'warn'> = {
-  pass: 'ok', fail: 'err', not_rated: 'neutral', not_rechecked: 'warn', unknown: 'neutral',
+  pass: 'ok', fail: 'err', not_rated: 'neutral', not_decided: 'warn', not_rechecked: 'warn', unknown: 'neutral',
+}
+
+/** One figure, or both ends where they differ as shown. */
+function range(low: number, high: number | undefined): string {
+  return high == null || num(high) === num(low) ? num(low) : `${num(low)} to ${num(high)}`
 }
 
 function num(v: number | null | undefined, digits = 2): string {
@@ -1058,12 +1063,12 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                 <tr key={`${f.bus}-${f.period}`} data-testid={`fault-${f.bus}-${f.period}`} className="border-t border-border">
                   <td className="py-1 pr-3">{f.period}</td><td className="pr-3">{f.bus}</td>
                   <td className="pr-3 tabular-nums">{num(f.vn_kv)}</td>
-                  <td className="pr-3 tabular-nums">{num(f.ikss_max_ka)} kA</td>
-                  <td className="pr-3 tabular-nums">{num(f.ip_max_ka)} kA</td>
+                  <td className="pr-3 tabular-nums">{range(f.ikss_max_ka, f.ikss_max_high_ka)} kA</td>
+                  <td className="pr-3 tabular-nums">{range(f.ip_max_ka, f.ip_max_high_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
                   <td className={`pr-3 ${f.ikss_min_end_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.ikss_min_end_ka == null ? 'Not calculated' : `${num(f.ikss_min_end_ka)} kA`}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
-                  <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
+                  <td>{f.adequate == null ? (f.rated_ka == null ? <Tag tone="neutral">nothing to judge against</Tag> : <Tag tone="warn">not decided</Tag>)
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
                 </tr>
               ))}

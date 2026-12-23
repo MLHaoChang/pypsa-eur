@@ -50,7 +50,7 @@ FLOW_UNIT_COLUMNS = (*_KEY, "unit_id", "kind", "control", "role", "p0_mw", "p_mw
 FLOW_BUS_COLUMNS = (*_KEY, "bus", "vm_pu", "in_band")
 #: ``kind`` is ``trafo`` or ``cable``.
 FLOW_BRANCH_COLUMNS = (*_KEY, "kind", "branch", "loading_pct")
-SC_COLUMNS = (*_CASE_KEY, "bus", "ikss_max_ka", "ikss_min_ka", "ikss_min_end_ka", "ikss_min_n1_ka", "largest_out", "method_min",
+SC_COLUMNS = (*_CASE_KEY, "bus", "ikss_max_ka", "ikss_max_high_ka", "ikss_min_ka", "ikss_min_end_ka", "ikss_min_n1_ka", "largest_out", "method_min",
               "assumed")
 RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "timing", "relay_ka", "initial_ka", "fault_total_ka",
                  "bypass_ka", "pickup_ka", "s", "verdict", "detail", "grid_ikss_max_ka", "grid_to_island",

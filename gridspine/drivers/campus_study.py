@@ -209,6 +209,7 @@ from gridspine.static.campus_ratings import (
 )
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.static.motor_fault import CABLE_BASIS as MOTOR_CABLE_BASIS
+from gridspine.static.motor_fault import SWITCHGEAR_BASIS as MOTOR_SWITCHGEAR_BASIS
 from gridspine.static.motor_fault import feeds_fault
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
@@ -927,6 +928,10 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             "ibr_q_curve": curve, "reported_requirements": reported}
 
 
+#: The columns of the fault levels and where their high end stands (``campus_sc``).
+_HIGH_END = {"ikss_max_ka": "ikss_max_high_ka", "ip_max_ka": "ip_max_high_ka"}
+
+
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),
                 switchgear: SwitchgearAssumptions = SwitchgearAssumptions(),
                 cables: CableAssumptions = CableAssumptions()) -> dict:
@@ -943,7 +948,9 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     campus = load_run_campus(run_dir)
     net = campus.net
     f_hz = int(round(float(net.f_hz)))
-    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
+    low = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
+    # new equipment is chosen for the whole load as motors (E2-06); a table written before has one end
+    short_circuit = low.assign(**{c: low[h] for c, h in _HIGH_END.items() if h in low})
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent
@@ -984,6 +991,10 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     if feeds_fault(campus):
         assumptions.append({"applies_to": "cables", "name": "motor_fault_current", "value": MOTOR_CABLE_BASIS, "unit": "",
                             "source": "assumed"})
+        was = choose_switchgear(low, lib, f_hz, criteria.margin, switchgear)["chosen_ka"]
+        smaller = [f"{b} {a:g} kA" for b, a, c in zip(sg["bus"], was, sg["chosen_ka"]) if a != c and a == a]
+        assumptions.append({"applies_to": "switchgear", "name": "motor_fault_current", "unit": "", "source": "assumed",
+                            "value": MOTOR_SWITCHGEAR_BASIS + (f"; without them {', '.join(smaller)}" if smaller else "")})
     if "vd_r_basis" in cb:  # LG-05 (GK A R3): only a chosen cable with r_basis shows it, so a library without keeps its bytes
         if (cb["vd_r_basis"] == BASIS_NOTE.format(f_hz=f_hz)).any():
             assumptions.append({"applies_to": "cables", "name": "cable_r_basis", "value": BASIS_NOTE.format(f_hz=f_hz),

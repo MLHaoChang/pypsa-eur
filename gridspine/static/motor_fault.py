@@ -17,9 +17,11 @@ load:
   grid, 0 where the campus states that it cannot (``drive_feeds_back``).
   Not stated counts as feeding back, and is named as assumed.
 
-A load states its largest motor alone. What else hangs on it, and a load that
-states none, is named by ``motor_note``: a missing motor makes the current too
-low.
+A load states its largest motor alone, and many state none. How much of the
+rest is motors is not known, so the maximum has two ends (owner,
+MOTOR-RANGE-1): the low end counts the stated motors, the high end takes the
+rest of each load as motors started direct on line as well
+(``unstated_motors``). ``motor_note`` names both.
 """
 import math
 
@@ -44,18 +46,25 @@ LEDGER = (
     f"gives {DRIVE_K:g} times (all assumed; IEC 60909-0, the edition is not verified)",
     "a motor counts at the voltage and on the bus of its load, without a transformer or cable of its own, and whether "
     "or not it runs (both make the current higher)",
-    "a load states its largest motor alone; its other motors, and those of a load without motor data, are not counted",
+    "a load states its largest motor alone, or none. The maximum has two ends: the low end counts the stated motors, the "
+    f"high end takes the rest of each load as motors too, {START_MULTIPLE['dol']:g} times rated current. Switchgear fails "
+    "when the low end is above its rating, passes when the high end is within it, and is not decided between the two. "
+    "A load behind a UPS feeds nothing back",
 )
 
 
-#: What the cable choice says beside itself where a motor feeds the fault.
-CABLE_BASIS = "counted for the whole clearing time (their current fades sooner, so a cable is never too small for it)"
+#: What the choice of a cable and of switchgear says beside itself where a motor may feed the fault.
+CABLE_BASIS = ("motors count, a load without motor data as motors too, for the whole clearing time (their current fades sooner, "
+               "so a cable is never too small for it)")
+SWITCHGEAR_BASIS = "motors count, a load without motor data as motors too, so that the chosen rating passes either way"
 
 
 def fault_multiple(motor: dict) -> tuple[float, bool]:
     """``(k, assumed)``: a stated motor's fault current over its rated
     current, and whether that is an assumption."""
     method = motor["start_method"]
+    if not motor["motor_kw"]:
+        return 0.0, False
     if method == "vfd":
         feeds_back = motor.get("drive_feeds_back")
         return (0.0, False) if feeds_back is False else (DRIVE_K, True)
@@ -77,9 +86,37 @@ def _rx(motor, kv) -> float:
     return MOTOR_RX_MV if kv > 1.0 else MOTOR_RX_LV
 
 
-def add_motors(net, campus) -> None:
-    """Put the campus's stated motors on ``net`` (a short-circuit copy)."""
-    for uid, motor in campus.motors.items():
+def _behind_ups(campus) -> set:
+    """The loads a UPS carries: its rectifier feeds nothing back."""
+    blocks = campus.island.get("units", {})
+    return {str(i) for u in campus.units.index[campus.units["kind"] == "ups"] for i in blocks[u]["it_load"]}
+
+
+def unstated_motors(campus) -> dict:
+    """``{load: MW}``: what may be motors and is not stated (owner,
+    MOTOR-RANGE-1): a load's rating less its stated motor. ``motor_kw`` 0
+    states that a load has none."""
+    units = campus.units[campus.units["kind"] == "load"]
+    out = {}
+    for uid in units.index.difference(_behind_ups(campus)):
+        kw = campus.motors[uid]["motor_kw"] if uid in campus.motors else None
+        rest = float(units.at[uid, "p_mw"]) - (kw or 0.0) / 1000.0
+        if kw != 0 and rest > 1e-9:
+            out[str(uid)] = rest
+    return out
+
+
+def _entries(campus, whole_load) -> list:
+    """``[(load, motor)]``: the stated motors, and with ``whole_load`` what
+    else may be motors, started direct on line."""
+    rest = unstated_motors(campus) if whole_load else {}
+    return [*campus.motors.items(), *((uid, {"motor_kw": mw * 1000.0, "start_method": "dol"}) for uid, mw in rest.items())]
+
+
+def add_motors(net, campus, whole_load=False) -> None:
+    """Put the campus's motors on ``net`` (a short-circuit copy): the stated
+    ones, and with ``whole_load`` the rest of each load as well."""
+    for uid, motor in _entries(campus, whole_load):
         k, _ = fault_multiple(motor)
         if not k:
             continue
@@ -88,13 +125,13 @@ def add_motors(net, campus) -> None:
                         efficiency_n_percent=100.0, vn_kv=kv, lrc_pu=k, rx=_rx(motor, kv), name=uid)
 
 
-def motor_sources(campus) -> tuple[dict, dict]:
-    """``({bus index: MVA}, {bus index: kA})``, complex: what the stated
-    motors take at nominal voltage as an impedance, and the current ``c``
+def motor_sources(campus, whole_load=False) -> tuple[dict, dict]:
+    """``({bus index: MVA}, {bus index: kA})``, complex: what the motors of
+    ``add_motors`` take at nominal voltage as an impedance, and the current ``c``
     times that voltage drives through it. For the solves pandapower does not
     do: ``island_sc.current_source_fault`` and ``island_sc_seq``."""
     shunts, currents = {}, {}
-    for uid, motor in campus.motors.items():
+    for uid, motor in _entries(campus, whole_load):
         k, _ = fault_multiple(motor)
         if not k:
             continue
@@ -113,17 +150,18 @@ def _names(uids) -> str:
 
 
 def feeds_fault(campus) -> bool:
-    """Whether any stated motor feeds a fault."""
-    return any(fault_multiple(m)[0] for m in campus.motors.values())
+    """Whether any motor feeds a fault, at the high end."""
+    return any(fault_multiple(m)[0] for _, m in _entries(campus, whole_load=True))
 
 
 def motor_note(campus) -> str:
-    """What the verdict on the switchgear counts of the campus's motors, and
-    what it does not; empty for a campus without a load."""
-    loads = [str(u) for u in campus.units.index[campus.units["kind"] == "load"]]
+    """Which motors both ends of the maximum count, and which only the high
+    end does; empty for a campus without a load."""
     parts, counted = [], []
     for uid, motor in sorted(campus.motors.items()):
         k, assumed = fault_multiple(motor)
+        if not motor["motor_kw"]:
+            continue
         what = f"{uid} ({motor['motor_kw'] / 1000.0:g} MW, {METHOD_NAMES[motor['start_method']]}, "
         if not k:
             what += "cannot feed back: 0)"
@@ -133,8 +171,11 @@ def motor_note(campus) -> str:
             what += f"{k:g} x rated current{', assumed' if assumed else ''})"
         counted.append(what)
     if counted:
-        parts.append(f"motors counted: {', '.join(counted)}; other motors of these loads are not stated")
-    missing = [u for u in loads if u not in campus.motors]
-    if missing:
-        parts.append(f"no motor data for {_names(missing)}: motors there would raise this current")
+        parts.append(f"motors counted: {', '.join(counted)}")
+    if (rest := unstated_motors(campus)):
+        parts.append(f"not stated how much of {_names(rest)} is motors ({sum(rest.values()):.4g} MW): none at the low end, "
+                     f"all of it at the high end, {START_MULTIPLE['dol']:g} x rated current, assumed")
+    loads = {str(u) for u in campus.units.index[campus.units["kind"] == "load"]}
+    if (it := _behind_ups(campus) & loads):
+        parts.append(f"{_names(it)} behind a UPS cannot feed back")
     return "; ".join(parts)

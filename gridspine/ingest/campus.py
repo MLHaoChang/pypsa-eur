@@ -98,7 +98,8 @@ replace it at the end of its life. It changes nothing in the net.
       largest motor for the fault levels (E2-06): ``motor_kw`` with the
       untagged ``start_method`` (``dol``, ``soft`` or ``vfd``), the start
       current ``i_start_pu`` (times rated) and, for a drive, the untagged
-      flag ``drive_feeds_back``. Stored on ``Campus.motors``.
+      flag ``drive_feeds_back``. ``motor_kw`` 0 alone states that the load
+      has no motor. Stored on ``Campus.motors``.
     * ``bess``, ``pv``, ``wind``, ``fuel_cell``: ``p_mw``, the inverter
       ``s_mva``, and ``k_sc`` and ``rx_sc`` for IEC 60909. A ``bess`` also
       needs ``e_mwh``.
@@ -312,7 +313,7 @@ SERIES_CAP_PROTECTIONS = ("bypassed", "none")
 _SERIES_CAP_COLUMNS = ["name", "from_bus", "to_bus", "xc_ohm", "source", "protection", "pypsa_name"]
 #: Fields that may be zero. Every other tagged field must be strictly positive.
 _MAY_BE_ZERO = frozenset({"pfe_kw", "i0_percent", "c_nf_per_km", "rx_sc", "rx_max", "rx_min", "rx_normal", "c0_nf_per_km",
-                          "r0x0_max", "r0x0_min"})
+                          "r0x0_max", "r0x0_min", "motor_kw"})
 
 CAMPUS_LEDGER = (
     "campus: every generating unit is a PQ injection (sgen) at its dispatched "
@@ -596,13 +597,21 @@ def _share(where, us):
 
 
 def _motor(where, us, rows):
-    """A load's stated motor, or None. The rating and the start method only
+    """A load's stated motor, or None; ``motor_kw`` 0 alone states that it has
+    none. The rating and the start method only
     mean something together, and only a drive can be said to feed back."""
     if not any(f in us for f in _MOTOR_FIELDS):
         return None
     from gridspine.static.motor_start import START_METHODS
 
     method = us.get("start_method")
+    stated = us.get("motor_kw")
+    none = isinstance(stated, dict) and stated.get("value") == 0
+    if none and set(us) & set(_MOTOR_FIELDS) != {"motor_kw"}:
+        raise ContractError(f"{where}: motor_kw 0 states that the load has no motor; it must be positive with a start method")
+    if none:
+        return {"motor_kw": _tagged(where, "motor_kw", us, rows), "i_start_pu": None, "start_method": None,
+                "drive_feeds_back": None}
     if "motor_kw" not in us or method not in START_METHODS:
         raise ContractError(f"{where}: a motor needs both motor_kw and start_method (one of {list(START_METHODS)}), "
                             f"got start_method {method!r}")

@@ -406,6 +406,14 @@ class Option:
     rating: float = math.nan     # a switchgear option's rated Ik''
 
 
+def _duty(row, chosen) -> tuple[float, float]:
+    """``(ik_ka, ip_ka)`` a bus is held to: where this study chooses the
+    switchgear, with the whole load as motors; else the low end, above which
+    a given rating fails (``campus_sc.judge_range``)."""
+    end = "_high_ka" if str(row.bus) in chosen else "_ka"
+    return float(getattr(row, f"ikss_max{end}")), float(getattr(row, f"ip_max{end}"))
+
+
 @dataclasses.dataclass
 class Point:
     """A choice (one option index per need) and its dispatch: inverter Q per
@@ -712,8 +720,9 @@ class _Problem:
                 continue
             rated = float(r.rated_ka)
             key = (int(r.period), None)
-            put(("ik", key, "sc", str(r.bus), 1), float(r.ikss_max_ka) - rated, 0.0, scale=0.01 * rated)
-            put(("ip", key, "sc", str(r.bus), 1), float(r.ip_max_ka) - pf * rated, 0.0, scale=0.01 * pf * rated)
+            ik, ip = _duty(r, sw_buses)
+            put(("ik", key, "sc", str(r.bus), 1), ik - rated, 0.0, scale=0.01 * rated)
+            put(("ip", key, "sc", str(r.bus), 1), ip - pf * rated, 0.0, scale=0.01 * pf * rated)
         return g
 
     def ts_values(self, campus, ref):
@@ -765,11 +774,13 @@ class _Problem:
         campus = build_campus(spec)
         statcoms = {str(n) for n, c in campus.compensation.iterrows() if c["kind"] == "statcom"}
         pf = PEAK_FACTOR[self.f_hz]
+        sw_buses = {n.target["bus"] for n in self.needs if n.kind == "switchgear"}
         out = {}
         for p in sorted(self.st.installed):
             sc = campus_fault_levels(campus, self.st.installed[p] | statcoms)
             for r in sc.itertuples(index=False):
-                for chk, val, lim in (("ik", r.ikss_max_ka, r.rated_ka), ("ip", r.ip_max_ka, pf * r.rated_ka)):
+                ik, ip = _duty(r, sw_buses)
+                for chk, val, lim in (("ik", ik, r.rated_ka), ("ip", ip, pf * r.rated_ka)):
                     key = (chk, (int(p), None), "sc", str(r.bus), 1)
                     if pd.notna(lim):
                         out[key] = float(val) - float(lim)

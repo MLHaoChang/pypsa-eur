@@ -6,6 +6,7 @@ bus."""
 
 import math
 
+import pandas as pd
 import pytest
 import yaml
 
@@ -13,10 +14,11 @@ from gridspine.drivers import campus_study as D
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import motor_fault as MF
-from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.static.campus_sc import campus_fault_levels, judge_range
 from gridspine.static.island_sc import island_fault_levels, machine_net
 from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_campus_ratings import _run
+from tests.gridspine.test_frequency_events import ups_campus_spec
 
 SQ3 = math.sqrt(3.0)
 OWN_KA = 1.1 * 6.0 * 6.0 / 0.85 / (SQ3 * 20.0)
@@ -127,14 +129,59 @@ def test_a_genset_beside_the_motor_and_the_battery_gives_the_same_sum():
 # ── what the verdict on the switchgear says ─────────────────────────────────
 
 
-def test_a_motor_can_fail_a_switchboard_and_the_row_names_it():
-    grid = 2000.0 / (SQ3 * 20.0)
-    ok, over = (_row(_bus(m, rated=grid + 0.5)) for m in (None, _motor()))
-    assert ok["adequate"] and not over["adequate"]
-    assert ok["detail"].endswith("no motor data for MILL: motors there would raise this current")
-    assert "motors counted: MILL (6 MW, direct on line, 6 x rated current, assumed)" in over["detail"]
-    assert "other motors of these loads are not stated" in over["detail"]
-    assert "no motor data" not in over["detail"]
+GRID_KA = 2000.0 / (SQ3 * 20.0)
+#: 10 MW of load as motors: 6 x 10 / 0.85 MVA at 1.1 x 20 kV.
+WHOLE_KA = 1.1 * 6.0 * 10.0 / 0.85 / (SQ3 * 20.0)
+
+
+@pytest.mark.parametrize(
+    "motor, extra, adequate",
+    [
+        (None, -0.1, False),  # fails without any motor
+        (None, 0.1, None),
+        (None, WHOLE_KA - 0.01, None),
+        (None, WHOLE_KA + 0.01, True),  # passes with all of it
+        (_motor(), OWN_KA - 0.01, False),  # the stated 6 MW alone is too much
+        (_motor(), OWN_KA + 0.01, None),  # the other 4 MW may be motors
+        (_motor(), WHOLE_KA + 0.01, True),
+        (_motor("vfd", drive_feeds_back=False), 0.1, None),  # the drive gives 0, the other 4 MW are open
+        (_motor("vfd", drive_feeds_back=False), 0.4 * WHOLE_KA + 0.01, True),
+        ({"motor_kw": t(0.0)}, 0.1, True),  # stated: no motor
+    ],
+)
+def test_a_rating_between_the_two_ends_is_not_decided(motor, extra, adequate):
+    row = _row(_bus(motor, rated=GRID_KA + extra))
+    assert row["adequate"] is adequate
+    assert row["detail"].startswith("not decided: ") == (adequate is None)
+
+
+def test_both_ends_by_hand_and_the_peak_decides_too():
+    row = _row(_bus())
+    assert WHOLE_KA == pytest.approx(2.2415, abs=1e-4)
+    assert row["ikss_max_ka"] == pytest.approx(GRID_KA, rel=1e-9)
+    assert row["ikss_max_high_ka"] == pytest.approx(GRID_KA + WHOLE_KA, abs=3e-4)
+    assert row["ip_max_high_ka"] > row["ip_max_ka"] + 1.8 * WHOLE_KA
+    # the current passes at both ends and the peak only at the low one
+    assert judge_range((10.0, 24.0), (10.0, 26.0), 10.0, 50)[0] is None
+    assert judge_range((10.0, 24.0), (10.0, 25.0), 10.0, 50)[0] is True
+    assert judge_range((10.0, 26.0), (10.0, 27.0), 10.0, 50)[0] is False
+
+
+def test_a_load_behind_a_ups_adds_nothing_at_either_end():
+    spec = ups_campus_spec()
+    units = spec["campus"]["units"]
+    it = units["UPS1"]["island"]["it_load"]
+    units["PUMP"] = {"kind": "load", "bus": units[it[0]]["bus"], "p_mw": t(2.0), "pf": t(0.9)}
+    c = build_campus(spec)
+    assert MF.unstated_motors(c) == {"PUMP": 2.0}
+    assert MF.motor_note(c).endswith(f"; {it[0]} behind a UPS cannot feed back")
+
+
+def test_the_island_has_both_ends_too():
+    plain = island_fault_levels(_bus(extra=_battery()), online={"BESS"}).set_index("bus").loc["A"]
+    assert plain["ikss_max_high_ka"] == pytest.approx(plain["ikss_max_ka"] + WHOLE_KA, rel=1e-6)
+    none = island_fault_levels(_bus({"motor_kw": t(0.0)}, extra=_battery()), online={"BESS"}).set_index("bus").loc["A"]
+    assert none["ikss_max_high_ka"] == none["ikss_max_ka"] == plain["ikss_max_ka"]
 
 
 @pytest.mark.parametrize(
@@ -152,9 +199,9 @@ def test_the_note_says_how_a_motor_counts(motor, words):
 
 def test_the_note_names_three_loads_and_counts_the_rest():
     more = {f"L{i}": {"kind": "load", "bus": "A", "p_mw": t(1.0), "pf": t(0.95)} for i in range(4)}
-    assert "no motor data for L0, L1, L2 and 2 more:" in MF.motor_note(_bus(extra=more))
+    assert "how much of L0, L1, L2 and 2 more is motors (14 MW): none at the low end" in MF.motor_note(_bus(extra=more))
     three = {u: more[u] for u in ("L0", "L1")}
-    assert "no motor data for L0, L1, MILL:" in MF.motor_note(_bus(extra=three))
+    assert "how much of L0, L1, MILL is motors (12 MW)" in MF.motor_note(_bus(extra=three))
 
 
 def test_a_campus_without_a_load_has_no_note():
@@ -175,6 +222,8 @@ def test_a_campus_without_a_load_has_no_note():
         ({"i_start_pu": t(5.0)}, "both motor_kw and start_method"),
         (_motor("star"), "both motor_kw and start_method"),
         (_motor(kw=0.0), "must be positive"),
+        ({"motor_kw": t(0.0), "i_start_pu": t(5.0)}, "must be positive"),
+        ({"motor_kw": t(-1.0)}, "both motor_kw and start_method"),
         ({"motor_kw": 6000.0, "start_method": "dol"}, "mapping with 'value' and 'source'"),
         (_motor(drive_feeds_back=False), "only for start_method 'vfd'"),
         (_motor("vfd", drive_feeds_back="no"), "true or false"),
@@ -211,8 +260,6 @@ def test_only_a_load_has_a_motor():
     ],
 )
 def test_the_draft_takes_the_motor_of_a_process_unit(stated, motor):
-    import pandas as pd
-
     from gridspine.producers.campus import _motor as drafted
 
     links = pd.DataFrame({k: [v] for k, v in stated.items()}, index=["MILL"])
@@ -262,12 +309,26 @@ def test_the_unbalanced_faults_of_the_island_count_the_motors_too(genset):
         assert now[col].tolist() == pytest.approx(was[col].tolist(), nan_ok=True)
 
 
-@pytest.mark.parametrize("motor, says", [(None, False), (_motor(), True), (_motor("vfd", drive_feeds_back=False), False)])
-def test_the_cable_choice_says_that_the_motors_count_for_the_whole_clearing_time(tmp_path, motor, says):
+@pytest.mark.parametrize("none", [False, True])
+def test_new_equipment_is_chosen_for_the_whole_load_as_motors_and_says_so(tmp_path, none):
     run = _run(tmp_path)
     path = run / D.CAMPUS_YAML
     spec = yaml.safe_load(path.read_text())
-    next(u for u in spec["campus"]["units"].values() if u["kind"] == "load").update(motor or {})
+    for u in spec["campus"]["units"].values():
+        if none and u["kind"] == "load":
+            u["motor_kw"] = t(0.0)
     path.write_text(yaml.safe_dump(spec))
-    beside = [a["value"] for a in D.rate_campus(run)["assumptions"] if a["name"] == "motor_fault_current"]
-    assert beside == ([MF.CABLE_BASIS] if says else [])
+    sc = pd.read_csv(run / D.SHORT_CIRCUIT_CSV)
+    more = 0.0 if none else 8.0
+    sc.assign(ikss_max_high_ka=sc["ikss_max_ka"] + more, ip_max_high_ka=sc["ip_max_ka"] + 2 * more).to_csv(
+        run / D.SHORT_CIRCUIT_CSV, index=False)
+    out = D.rate_campus(run)
+    beside = {a["applies_to"]: a["value"] for a in out["assumptions"] if a["name"] == "motor_fault_current"}
+    chosen = out["switchgear"].set_index("bus").at["MV1", "chosen_ka"]
+    if none:
+        assert beside == {} and chosen == 31.5                               # 21.4 kA and the margin
+        return
+    assert chosen == 40.0                                                    # 29.4 kA and the margin
+    assert out["cables"]["ith_ka"].iloc[0] > 29.0
+    assert beside["cables"] == MF.CABLE_BASIS
+    assert beside["switchgear"].startswith(MF.SWITCHGEAR_BASIS + "; without them ") and "MV1 31.5 kA" in beside["switchgear"]
