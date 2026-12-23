@@ -3,11 +3,11 @@
 
 # Low and high end for every template machine without failure data of its own (ASSUMED-RANGE-1)
 
-Status: proposal, for GK A2 to read. No template uses it yet.
+Status: read by GK A2 on 23 December 2026, for the owner. No template uses it yet.
 
 Listed from the nine templates as they stand on master: every unit, link and store without an outage rate, plus the batteries, which use the app's 2 % and 24 h without a source, and the fuel cell and electrolyser, whose typed values have none either. "h/yr" = failures x hours per failure. "Observed" = failures seen in operation, for the high end. Exact quotes and weaknesses: `sources/mining.md`, `sources/stores.md`; wind: `../template-outage-data/published-values.md` on `claude/grid-connection-outage-data`.
 
-## A. Ends chosen by GK A2, in `assumed_ranges.py`
+## A. Already in the app (`assumed_ranges.py`)
 
 | Machine (templates) | Low end, a year x hours | High end, a year x hours | h/yr | Comparable machine and source | High end observed? |
 |---|---|---|---|---|---|
@@ -19,34 +19,39 @@ Listed from the nine templates as they stand on master: every unit, link and sto
 | Fuel cell (hydrogen hub) | 3.2 x 67 | 2.8 x 1,687 | 212 to 4,761 | Best and worst of 15 units (DOE/ORNL database, table 4.5, PDF p. 35) | yes; waits for parts are in it |
 | Ammonia synthesis (ammonia) | 2.69 x 16 | 2.69 x 53.5 | 43 to 144 | Indian ammonia plants, 2008 to 2020 (Goswami and Nand 2021, tables 2 and 4, PDF pp. 2-3) | yes, for whole plants at steady load |
 
-## B. New proposals
+## B. New
 
 | Machine (templates) | Low end, a year x hours | High end, a year x hours | h/yr | Comparable machine and source | High end observed? |
 |---|---|---|---|---|---|
-| Solar, per inverter (all nine) | 0.33 x 9 | 0.61 x 2,369 | 3 to 1,445 | Low: 132 inverters of a 46 MW plant, waits for spares left out (Politecnico di Torino 2021, table 3, pp. 9-10). High: an inverter failure every 1.65 years, worst system 83.5 % available (Sandia survey by Maish et al., reported in Lubin 2012, OSTI 1050523, PDF p. 9). Hours worked out from the two; inside the 19 to 173 days a repair took there | yes, small and old systems, second-hand |
-| Wind, per turbine (hydrogen hub, microgrid, ammonia, hybrid) | 0.8 x 73 | 1.5 x 158 | 58 to 237 | Low: 723 turbines, Sweden 1997-2004. High: 92 turbines, Finland 2000-2004 (Faulstich et al., Table 2, PDF p. 4) | yes; published for this machine |
-| Hydrogen store with compressor (hydrogen hub, ammonia) | 7.4 x 14 | 7.4 x 237 | 107 to 1,752 | Hours: compressor and store share of the downtime of 26 filling stations (H2ME D5.38, slides 10, 12); one station out 20 % of a year (SunLine, PDF p. 25). Rate: one test compressor (NREL tv019, slide 7), used only to divide the hours | hours yes, planned stops and dispensers in them; rate from a test site |
-| Electrolyser (hydrogen hub, ammonia) | 5.5 x 144 | 2 x 1,460 | 788 to 2,920 | Low: down 9 % of a year, one named stop of 6 days (SunLine, PDF pp. 25-26). High: out four months of 2022, two of them for one diode (Jemena, PDF pp. 4, 16, 18) | yes; planned stops in the low end |
-| Ammonia tank with cooling and pumps (ammonia) | 0.066 x 11 | 0.066 x 355 | 1 to 23 | Rate and low hours: screw compressor, pump and tank in buildings, added up (TM 5-698-5, PDF pp. 25-31). High hours: longest stop of a refrigeration compressor at an ammonia plant (Goswami and Nand, PDF p. 4) | hours yes, larger machine; rate of the ordinary case |
+| Solar, per inverter (all nine) | 0.33 x 9 | 0.61 x 2,369 | 3 to 1,445 | Low: 132 inverters of a 46 MW plant, waits for spares left out (Politecnico di Torino 2021, table 3, pp. 9-10). High: worst system 83.5 % available, an inverter failure every 1.65 years (Sandia survey by Maish et al., reported in Lubin 2012, OSTI 1050523, PDF p. 9); hours worked out from the two | yes; small old systems, second-hand |
+| Wind, per turbine (hydrogen hub, microgrid, ammonia, hybrid) | 1.9 x 14 | 1.5 x 158 | 27 to 237 | Low: 241 turbines, Germany 1993-2006. High: 92 turbines, Finland 2000-2004 (Faulstich et al., table 2, PDF p. 4) | yes; published for this machine |
+| Hydrogen store with compressor (hydrogen hub, ammonia) | 7.4 x 14 | 1.7 x 1,008 | 107 to 1,752 | Low: compressor and store share of the downtime of 26 filling stations (H2ME D5.38, slides 10, 12), divided over the failures of one test compressor (NREL tv019, slide 7). High: one station out 20 % of a year (SunLine, PDF p. 25), six weeks for parts per stop (NREL tv019, slide 10) | hours out yes, whole station, planned stops in them; wait for parts from the test site |
+| Electrolyser (hydrogen hub, ammonia) | 7.3 x 48 | 2 x 1,460 | 350 to 2,920 | Low: the app's own assumption (4 %, 48 h), no source. High: out four months of 2022, two of them for one diode (Jemena, PDF pp. 4, 16, 18) | yes, first year of a pilot |
 
-The low electrolyser end is worse than today's typed 4 % (350 h/yr): nothing observed supports 4 %. Its low end fails more often than its high end, with shorter repairs. The app orders the two ends by failures per running hour, so it would refuse this pair as it stands.
+The one other electrolyser seen in operation was down 9 % of a year with planned stops in it (SunLine, PDF p. 25). That is no good end: too bad a good end could call a goal missed that is reached.
 
-## C. No range needed
+**Solar parks and wind farms** are one unit in the templates, while the sources count one inverter or turbine. From 10 machines on, the average share out of service comes off the park's output in the reliability run: at the high end 2.7 % less wind and 16.5 % less sun. With fewer machines (the microgrid's wind) each turbine is drawn on its own. The park's own transformer and cable are not counted.
+
+## Which of these can change a verdict today
+
+The reliability goal counts hours without **electricity**. Checked in the simulation of each template (unit list of `sampled_fleet`, 23 December):
+
+| In the simulation | Not in it |
+|---|---|
+| solar, wind, batteries, public grid and connection, diesel and gas engines | crusher, mills, flotation, stockpile, electrolyser, ammonia synthesis, hydrogen store, ammonia tank, and the fuel cell unless the user counts it as backup |
+
+So the ranges of the second group change no verdict. They count only when a goal for lost production is simulated, which the app does not do yet. In the first group the solar and wind ranges and the grid matter most: without them every template that has them is "not decided" once a machine without data can no longer count as never failing.
+
+## C. No range
 
 | Unit | Why |
 |---|---|
+| Ammonia tank (ammonia) | nothing observed for a high end, so "not decided" wherever its outage would count; today it does not (below) |
 | Public grid (hydrogen hub, microgrid, ammonia, concentrator, hybrid) | the grid connection PR sets the measured value that the data centre already uses |
 | Subsea cable (microgrid) | normally open, carries nothing in the study |
 | Concentrate shed (concentrator) | a building; no machine is modelled in it |
 | Mine (concentrator), bought and lost ammonia, lost concentrate | the feed and the bookkeeping of the study, not machines |
 | Diesel and gas engines | typed values without a source, but published ones exist (Bollen 93-E-276, pp. 71, 75), so they are not a case for a range |
-
-## Open for GK A2
-
-1. **Parks.** A solar park or wind farm is one unit in the templates, while the sources count one inverter or one turbine. As one unit, a single failure would take the whole park out. Proposal: take the expected share out of service off the park's output, and keep the unit itself from failing. The high end is then 2.7 % less wind and 16.5 % less sun.
-2. **Electrolyser:** which pair, given the order rule. One way: 2 a year for both ends, 394 h and 1,460 h, so that both hours a year stay as observed.
-3. **Hydrogen store and ammonia tank:** you left both without a class for want of an observed bad end. Is the high end above good enough, or do they stay "not decided"?
-4. **Batteries** count by their average until E4-09, so their range hardly shows before it.
 
 ## Looked for and not read
 
