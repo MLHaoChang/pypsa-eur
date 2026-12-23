@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""A scenario solved before a solve rule that reaches it reads out of date in the scenario comparison, and
+has no cost in the ranking."""
+
+# ruff: noqa: F811 -- imported shared fixtures.
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+from services import study_chain
+from services.reports.chapters import _because_words
+from services.solver import solve_rules
+from services.study import option_ranking as OR
+from services.study_chain import bundle_chain as BC
+from services.study_chain import record as R
+from tests.test_scenario_bundle_chain import (  # noqa: F401
+    _comparison,
+    _dc17_three_units,
+    _run,
+    _solve_stub,
+    made,
+)
+from tests.test_template_marker import baseline, dc_marker, eh_base  # noqa: F401
+
+
+def _new_rule(monkeypatch, touches):
+    """The app learns a rule the scenarios were not solved by."""
+    monkeypatch.setitem(solve_rules.RULES, "later_rule", (1, touches))
+
+
+def _planning(state):
+    return next(s for s in state["stages"] if s["stage"] == "planning")
+
+
+def _state(made, slot):
+    return BC.comparison_state(made.dirs[slot - 1], made.names[slot - 1])
+
+
+def _run_with_a_floor(made, run_id):
+    BC.run_fork(
+        made.dirs[2],
+        made.names[2],
+        run_id,
+        threading.Event(),
+        solve=_solve_stub([]),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
+    )
+
+
+def test_a_scenario_from_before_a_rule_is_out_of_date_and_not_ranked(made, monkeypatch):
+    _run(made)
+    assert all(f["cost"] is not None for f in _comparison(made))
+    _new_rule(monkeypatch, lambda _n, _cfg: True)
+    _run(made, slots=(1, 2), run_id="r2")
+
+    old = _planning(_state(made, 3))
+    assert (old["status"], old["stale_because"]) == ("out_of_date", ["solve_rules"])
+    out = OR.rank_lifecycle_cost(_comparison(made))
+    assert [(r["option_id"], r["rank"], r["cost"] is None) for r in out["rows"]] == [
+        ("future-1", 1, False),
+        ("future-2", 2, False),
+        ("future-3", None, True),
+    ]
+    _run(made, slots=(3,), run_id="r3")
+    assert _planning(_state(made, 3))["freshness"] == "fresh"
+
+
+def test_a_rule_that_does_not_reach_the_scenario_leaves_it_current(made, monkeypatch):
+    _run(made, slots=(1,))
+    _new_rule(monkeypatch, lambda _n, _cfg: False)
+    assert _planning(_state(made, 1))["freshness"] == "fresh"
+
+
+def test_a_record_from_before_any_rule_was_kept_is_judged_too(made, monkeypatch):
+    """What the released app wrote: a planning record without the rules."""
+    _run(made, slots=(1,))
+    records = study_chain.stored_records(made.dirs[0])
+    assert records["planning"]["inputs"].pop("solve_rules") == solve_rules.known()
+    assert "solve_rules" not in R.validate(records["planning"])["inputs"]
+    rows = R.evaluate(
+        {"planning": records["planning"]}, [], solve_rules={"later_rule": 1}
+    )
+    assert "solve_rules" in _planning({"stages": rows})["stale_because"]
+    rows = R.evaluate({"planning": records["planning"]}, [], solve_rules={})
+    assert "solve_rules" not in _planning({"stages": rows})["stale_because"]
+
+
+def test_an_open_scenario_is_judged_by_the_rules_too(made, monkeypatch):
+    from services import ic_sensitivity as ics
+
+    _run(made, slots=(1,))
+    ctx = ics._load_saved(str(made.dirs[0]), made.names[0])
+    _new_rule(monkeypatch, lambda _n, _cfg: True)
+    probe = study_chain.context_probe(ctx)
+    assert probe.solve_rules["later_rule"] == 1
+    state = BC.comparison_state(made.dirs[0], made.names[0], probe)
+    assert _planning(state)["stale_because"] == ["solve_rules"]
+
+
+@pytest.mark.parametrize("opened", [False, True])
+def test_a_rule_about_the_reserve_margin_reaches_a_scenario_with_a_firm_floor(
+    made, monkeypatch, opened
+):
+    """The project asks for no reserve margin; the scenario's planning stage adds one from its firm floor."""
+    from services import ic_sensitivity as ics
+
+    def state():
+        ctx = ics._load_saved(str(made.dirs[2]), made.names[2])
+        assert not ctx.solver_state["solver_config"].reserve_margin
+        probe = study_chain.context_probe(ctx) if opened else None
+        return _planning(BC.comparison_state(made.dirs[2], made.names[2], probe))
+
+    _dc17_three_units(monkeypatch)
+    _run_with_a_floor(made, "r1")
+    assert study_chain.stored_records(made.dirs[2])["ram"]["constraints_out"]
+    assert state()["freshness"] == "fresh"
+    _new_rule(monkeypatch, lambda _n, cfg: bool(cfg.reserve_margin))
+    assert state()["stale_because"] == ["solve_rules"]
+    _run_with_a_floor(made, "r2")
+    assert state()["freshness"] == "fresh"
+
+
+def test_a_rule_about_the_reserve_margin_leaves_a_scenario_without_a_floor(
+    made, monkeypatch
+):
+    _run(made, slots=(1,))
+    assert not study_chain.stored_records(made.dirs[0])["ram"]["constraints_out"]
+    _new_rule(monkeypatch, lambda _n, cfg: bool(cfg and cfg.reserve_margin))
+    assert _planning(_state(made, 1))["freshness"] == "fresh"
+
+
+def test_the_report_says_the_same_as_the_stepper():
+    assert _because_words("solve_rules", {}) == (
+        "the app now solves this project more accurately"
+    )

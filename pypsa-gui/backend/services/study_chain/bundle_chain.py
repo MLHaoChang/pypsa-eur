@@ -557,6 +557,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     from services import ic_sensitivity as ics
     from services import study_chain
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     if probe is not None and (
         probe.fingerprint is not None or probe.note != study_chain.NOT_OPEN
@@ -576,7 +577,13 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     fp, digests = runs.input_digest_set(ctx, exact=False)
     return study_chain.chain_state(
         fork_dir,
-        study_chain.NetworkProbe(fp, None if fp else SAVED_NO_FINGERPRINT, digests),
+        study_chain.NetworkProbe(
+            fp,
+            None if fp else SAVED_NO_FINGERPRINT,
+            digests,
+            solve_rules.touching_in(ctx),
+            solve_rules.touching_with_a_margin(ctx),
+        ),
     )
 
 

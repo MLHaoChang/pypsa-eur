@@ -12,6 +12,7 @@ it is cheap and reads inputs only, never results. A rule that is changed again g
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -47,6 +48,12 @@ def touching(n, cfg) -> dict[str, int]:
     return out
 
 
+def known() -> dict[str, int]:
+    """Every rule the app solves by today. A record of a changed copy of the project (`study_chain.record`) keeps
+    these, because the copy may be reached by other rules than the project it is later compared with."""
+    return {name: version for name, (version, _touches) in RULES.items()}
+
+
 def record(n, cfg) -> None:
     """Written with the solve's fingerprints, under the same lock."""
     n.meta[META_KEY] = touching(n, cfg)
@@ -72,6 +79,23 @@ def missing(held, n, cfg) -> tuple[str, ...]:
 def outdated(n, cfg) -> tuple[str, ...]:
     """The rules this network's stored plan was not made under."""
     return missing(recorded(n), n, cfg)
+
+
+def touching_in(ctx) -> dict[str, int]:
+    """`touching` for a project context and its own solver settings."""
+    state = getattr(ctx, "solver_state", None) or {}
+    return touching(ctx.network, state.get("solver_config"))
+
+
+def touching_with_a_margin(ctx) -> dict[str, int]:
+    """`touching_in` as if the project also asked for a reserve margin: a scenario's planning stage adds one
+    from its firm floor (`coupling.with_ram_floor`), which the project's own settings do not show."""
+    from services.solver_service import SolverConfig
+
+    state = getattr(ctx, "solver_state", None) or {}
+    cfg = state.get("solver_config") or SolverConfig()
+    margin = getattr(cfg, "reserve_margin", None) or 0.1  # any margin: a rule asks whether there is one
+    return touching(ctx.network, dataclasses.replace(cfg, reserve_margin=margin))
 
 
 def outdated_in(ctx) -> tuple[str, ...]:

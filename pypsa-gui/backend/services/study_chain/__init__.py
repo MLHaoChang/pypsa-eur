@@ -53,6 +53,10 @@ class NetworkProbe:
     fingerprint: str | None = None
     note: str | None = NOT_OPEN
     digests: frozenset = field(default=frozenset(), compare=False)
+    #: The solve rules that reach it today (``solve_rules.touching``).
+    solve_rules: dict = field(default_factory=dict, compare=False)
+    #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``).
+    floor_rules: dict = field(default_factory=dict, compare=False)
 
     def matching(self, pinned: str) -> str | None:
         return (
@@ -106,13 +110,22 @@ def context_probe(ctx) -> NetworkProbe:
     """``network_probe`` on a context already in hand (a study worker's
     pinned project); ``None`` reads as not open."""
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
     if not settled:
         return NetworkProbe(None, BUSY)
-    return NetworkProbe(fp, None, digests) if fp else NetworkProbe(None, NO_FINGERPRINT)
+    if not fp:
+        return NetworkProbe(None, NO_FINGERPRINT)
+    return NetworkProbe(
+        fp,
+        None,
+        digests,
+        solve_rules.touching_in(ctx),
+        solve_rules.touching_with_a_margin(ctx),
+    )
 
 
 def _resident(name: str, registry_key: str):
@@ -550,6 +563,8 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         attempts=attempts,
         store_problem=problem,
         basis=basis,
+        solve_rules=probe.solve_rules,
+        floor_rules=probe.floor_rules,
     )
     if problem:
         problems = [problem]
@@ -700,6 +715,8 @@ def record_stage(
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
     record land together or not at all)."""
+    from services.solver import solve_rules
+
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = _ledger(project_dir)
     if ledger is None and ledger_keys:
@@ -746,6 +763,7 @@ def record_stage(
             reason=reason,
             basis=basis,
             criteria=criteria,
+            solve_rules=solve_rules.known() if stage in R.SOLVES else None,
         )
         attempts.pop(stage, None)
 

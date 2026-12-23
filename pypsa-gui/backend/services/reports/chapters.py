@@ -864,6 +864,8 @@ def _because_words(code: str, label: dict[str, str]) -> str:
 
     if code == "network":
         return "the network changed since it ran"
+    if code == "solve_rules":
+        return "the app now solves this project more accurately"
     if code.startswith("ledger:"):
         return "an assumption it read has changed"
     if code.startswith("basis:"):
