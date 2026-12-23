@@ -300,7 +300,8 @@ def test_a_connection_reads_as_the_campus_file_reads_it():
     from gridspine.producers.campus import _connection_of
 
     stated = ["Cable 1", " Cable 1 ", "", "  ", None, float("nan"), 7]
-    links = pd.DataFrame({"physical_connection": pd.Series(stated, dtype=object)}, index=[f"L{i}" for i in range(7)])
+    names = [f"L{i}" for i in range(len(stated))]
+    links = pd.DataFrame({"physical_connection": pd.Series(stated, index=names, dtype=object)})
     assert [D._connection_text(links, x) for x in links.index] == ["Cable 1", "Cable 1", "", "", "", "", ""]
     for table in (links, links.drop(columns="physical_connection")):
         assert [D._connection_text(table, x) for x in table.index] == [_connection_of(table, x) for x in table.index]
