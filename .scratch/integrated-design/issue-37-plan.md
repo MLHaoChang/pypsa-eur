@@ -30,6 +30,8 @@ The search may split any board of the site in two, with a coupler and second fee
 **3. Confirming the share.** For each section of the chosen layout, the engine runs once more, with the same rates, joint failures and bad ends as the set's own run, without the units and feeders of that section and without any battery. The upper end of that run's range is the share. On the microgrid the engine gives 26.0 and 26.2 %, the event simulation 26.0 and 26.7 %, with diesels that always start.
 - Leaving out batteries is on the safe side: with the battery left, it was 3 to 5 %.
 - What is left must also fit through the remaining transformers and cables. Where the engine's run does not limit them, their rating is compared with the load and the rest counts as short.
+- It calls the simulation directly, not the whole reliability study: the study solves the network first, and without a section's units that solve can be infeasible, so no share would come out (seen on the data centre without its grid section).
+- The board stays one bus in the network. The sections and the coupler are never drawn as buses with a tie, which the simulation refuses today when both have units (E4-45).
 - For a trip (4 h) the long-run share is used; the difference is 0.001 h/yr here (a note in the code).
 
 **4. In the search (after PR 2).** The splits do not change the simulated outages of a set, only the added line, so each set is simulated once for all its layouts. The search takes the cheapest set and layout that proves the goal. It adds no look at fresh draws.
