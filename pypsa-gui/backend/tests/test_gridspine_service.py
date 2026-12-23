@@ -623,7 +623,13 @@ def test_a_run_carries_a_dc_capacity_table_for_every_bus_and_kind(ran):
     assert first["dc_estimate_mw"] >= 0
 
 
-def test_computing_ac_capacity_answers_every_selected_hour_and_is_kept(ran):
+def test_computing_ac_capacity_answers_every_selected_hour_and_is_kept(ran, monkeypatch):
+    # In every selected hour of this study some outage has no load flow solution within the generators'
+    # reactive power limits. Without these two, hour 19 has a solution for all of them.
+    from gridspine.drivers import capacity as driver
+    for part in ("branch_contingencies", "unit_contingencies"):
+        monkeypatch.setattr(driver, part, lambda x, every=getattr(driver, part): every(x).loc[
+            lambda d: ~d["contingency_id"].isin(["G_BUS_39", "BUS_21-BUS_22-1"])])
     _db, row = ran
     got = gs.compute_capacity(row, "BUS_16", "load")
     hours = gs.get_capacity(row)["hours"]
@@ -631,12 +637,22 @@ def test_computing_ac_capacity_answers_every_selected_hour_and_is_kept(ran):
     assert all(r["method"] == "ac" for r in got["rows"])
     # an hour with an outage that has no load flow solution is not judged, the others get a figure
     open_, judged = ([r for r in got["rows"] if (r["binding_kind"] == "not_judged") is x] for x in (True, False))
-    assert open_ and judged
-    assert all(r["capacity_mw"] is None and "found no solution in" in r["not_evaluated"] for r in open_)
+    assert open_ and [r["hour"] for r in judged] == [19]
+    assert all(r["capacity_mw"] is None and "the load flow found no solution" in r["not_evaluated"] for r in open_)
     assert all(r["capacity_mw"] is not None for r in judged)
     kept = [r for r in gs.get_capacity(row)["rows"] if r["bus"] == "BUS_16" and r["kind"] == "load"]
     assert sorted(r["hour"] for r in kept) == hours
     assert all(r["method"] == "ac" for r in kept)
+
+
+def test_ac_capacity_is_not_judged_where_an_outage_has_no_solution(ran):
+    """The study as it is, with every outage."""
+    _db, row = ran
+    got = {r["hour"]: r for r in gs.compute_capacity(row, "BUS_16", "load")["rows"]}
+    assert {r["binding_kind"] for r in got.values()} == {"not_judged"}
+    assert all(r["capacity_mw"] is None for r in got.values())
+    assert "with every generator within its reactive power limits in this hour" in got[3]["not_evaluated"]
+    assert "no solution in 2 of 60 outages, even before anything connects (G_BUS_39, BUS_21-BUS_22-1)" in got[19]["not_evaluated"]
 
 
 def test_capacity_is_404_before_a_run_and_its_reason_is_given(study, user_and_db):
