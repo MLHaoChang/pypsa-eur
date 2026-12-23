@@ -97,12 +97,14 @@ def test_every_hour_at_once_is_the_studys_own_correction_hour_by_hour(cable, com
     )
 
 
-def test_a_reactor_absorbs_what_a_long_cable_feeds_when_no_converter_runs():
-    camp, req = _campus((REACTOR,), True), ReactiveRequirement(1.0, "c", "code")
+@pytest.mark.parametrize("pv, q", [(0.0, 10.0), (15.0, 3.0)])
+def test_a_reactor_absorbs_what_a_long_cable_feeds_and_the_converters_leave(pv, q):
+    camp = _campus((_comp("SR1", "shunt_reactor", q),), True)
+    req = ReactiveRequirement(1.0, "c", "code")
     hours = [
         rows(
-            hour={"DC_LOAD": -mw, "BESS1": 0.0, "PV1": 0.0, "GEN1": 0.0},
-            status={"BESS1": 0, "PV1": 0, "GEN1": 0},
+            hour={"DC_LOAD": -mw, "BESS1": 0.0, "PV1": pv, "GEN1": 0.0},
+            status={"BESS1": 0, "PV1": int(pv > 0), "GEN1": 0},
             period=2030,
             h=h,
         )
@@ -110,7 +112,10 @@ def test_a_reactor_absorbs_what_a_long_cable_feeds_when_no_converter_runs():
     ]
     got = solve_hours(camp, pd.concat(hours, ignore_index=True), req)
     want = [reactive_need(camp, h, req, residual=False) for h in hours]
-    assert all(abs(w.q_final_mvar) < abs(w.q0_mvar) - 1.0 for w in want)
+    # more than the converters alone: the reactor is in
+    assert all(
+        abs(w.q0_mvar - w.q_final_mvar) > abs(w.q_inverters_mvar) + 2 for w in want
+    )
     np.testing.assert_allclose(
         got.q_own_mvar, [w.q_final_mvar for w in want], atol=1e-4
     )
