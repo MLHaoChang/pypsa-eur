@@ -72,6 +72,7 @@ pandas only, plus the profile's band lookup.
 import math
 from typing import NamedTuple
 
+import numpy as np
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
@@ -137,13 +138,14 @@ def own_exchange(reactive, limit_mvar: float) -> OwnExchange:
     compensation still to be bought, so neither is it: what is still needed (``q_comp_mvar``, + capacitive) is
     taken off again, with its sign. That is exact when nothing is needed and about right otherwise, because the
     losses move a little with the flow; the status does not depend on it. ``pass``: nothing is needed in any
-    hour, and every hour is solved. ``fail``: something is, whatever the unsolved hours hold."""
-    solved = reactive["converged"].astype(bool)
-    ok = reactive[solved]
+    hour, and every hour is solved. ``fail``: something is, whatever the unsolved hours hold. An hour without a
+    figure counts as unsolved, whatever its ``converged`` says."""
+    q = reactive["q_final_mvar"].astype(float) + reactive["q_comp_mvar"].astype(float)
+    solved = reactive["converged"].astype(bool) & np.isfinite(q)
+    ok, q = reactive[solved], q[solved]
     missing = tuple((int(r.period), int(r.hour)) for r in reactive[~solved].itertuples(index=False))
     if ok.empty:
         return OwnExchange("unknown", math.nan, None, None, math.nan, missing)
-    q = ok["q_final_mvar"].astype(float) + ok["q_comp_mvar"].astype(float)
     i = q.abs().idxmax()
     short = q.abs().max() > limit_mvar + Q_TOL
     return OwnExchange("fail" if short else "unknown" if missing else "pass", float(q[i]), int(ok.at[i, "period"]),

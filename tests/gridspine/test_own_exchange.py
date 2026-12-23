@@ -163,6 +163,11 @@ def test_an_unsolved_hour_never_passes_and_never_hides_a_failure():
         (2030, 1),
     )
     assert own_exchange(frame((True, 19.2, 1.0, 0.0), unsolved), 19.2).status == "fail"
+    # solved by its own word, but without a figure
+    for bare in ((True, nan, 0.0, 0.0), (True, 5.0, nan, 0.0)):
+        got = own_exchange(frame((True, 5.0, 0.0, 0.0), bare), 19.2)
+        assert (got.status, got.q_mvar, got.unsolved) == ("unknown", 5.0, ((2030, 1),))
+        assert own_exchange(frame(bare), 19.2).hour is None
     got = own_exchange(frame(unsolved), 19.2)
     assert got.status == "unknown" and got.hour is None and math.isnan(got.q_mvar)
 

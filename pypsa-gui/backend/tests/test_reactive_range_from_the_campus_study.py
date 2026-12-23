@@ -145,6 +145,30 @@ def test_a_bank_too_small_gets_another_entry_with_a_free_name(hub):
     assert _row(hub)["verdict"] == "pass"
 
 
+def test_a_bank_whose_step_jumps_across_the_band_is_to_be_split_not_added_to(hub):
+    """30 Mvar drawn, limit 8.12: one step of 45 Mvar leaves 15 fed in. Nothing is missing, so there is no entry."""
+    bank = {
+        "name": "CAP1",
+        "bus": "MV",
+        "kind": "capacitor_bank",
+        "q_mvar": _v(45.0),
+        "steps": 1,
+    }
+    opts = {**OPTS, "pf": 0.98}
+    spec = _study(hub, 0.80, comp=[bank], opts=opts)
+    row = _row(hub)
+    assert row["verdict"] == "warn" and "fed into the grid" in row["note"]
+    assert row["note"].endswith(
+        " The site's own compensation switches in steps too large for this limit. In the campus file on the "
+        "Grid study page, split it into steps of at most 8.122 Mvar each. Then run the campus study again."
+    )
+    # what the note asks for is enough
+    spec["campus"]["compensation"][0]["steps"] = 6
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    ce.run(hub, opts)
+    assert _row(hub)["verdict"] == "pass"
+
+
 def test_batteries_that_correct_the_site_pass_and_the_note_says_what_they_must_do(hub):
     _study(hub, 0.80, battery_mva=60.0)
     row = _row(hub)

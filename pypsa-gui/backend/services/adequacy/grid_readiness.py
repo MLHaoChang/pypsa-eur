@@ -2370,6 +2370,10 @@ def _reactive_proposal(cs, run: pathlib.Path, limit: float) -> str:
              for x in net[t]["name"]} | set(map(str, campus.units.index))
     entries = proposed_entries(comp, limit, compensation_bus(campus), taken)
     spec = cs._run_campus_spec(run)["campus"]
+    if not entries:                      # nothing is missing: a step of what is there jumps across the band
+        return (f"The site's own compensation switches in steps too large for this limit. In the campus file on the "
+                f"Grid study page, split it into steps of at most {limit:.4g} Mvar each. Then run the campus study "
+                "again.")
     text = json.dumps(entries)
     put = (f"add this to its compensation list: {text[1:-1]}" if spec.get("compensation")
            else f'add this line under "campus": compensation: {text}')
