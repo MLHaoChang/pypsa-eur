@@ -594,11 +594,12 @@ def _contract_first_years(n, parsed, dates: dict[str, date], case_start: int
             size = _built_capacity(n, frames[a], a) if a in frames else None
             if a in frames and (size is None or size > _EPS_MW):
                 own = dates[a].year if a in dates else _build_year(n, frames[a], a)
-                built.append(max(own or case_start, case_start))
-        plant = min(built, default=case_start)
+                built.append(own or 0)  # 0: it already stands
+        plant = max(min(built, default=0), case_start)
         years[c.id] = plant if c.start_year is None else c.start_year
-        if years[c.id] < plant:
-            flags.append(f"contract_years_before_plant:{c.id}:{plant - years[c.id]}")
+        # Years used up before the plant is there; plant that stood by then was used in them.
+        if years[c.id] < min(built, default=0):
+            flags.append(f"contract_years_before_plant:{c.id}:{min(built) - years[c.id]}")
     return years, flags
 
 
