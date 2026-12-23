@@ -1023,6 +1023,8 @@ export interface EmissionsComparison {
   total_kt: CarrierPeriodValue
   by_carrier_kt: Record<string, CarrierPeriodValue>
   intensity_kg_per_mwh: CarrierPeriodValue
+  /** Set while a fuel unit states no efficiency, so the figures are too low (E5-34). */
+  efficiency_note?: string | null
 }
 
 export interface CarrierEconomics {

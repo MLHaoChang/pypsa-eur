@@ -1755,6 +1755,8 @@ export const resultsApi = {
   getEmissions: () =>
     client.get<{
       total_tCO2: number
+      // Set while a fuel unit states no efficiency, so every figure is too low (E5-34).
+      efficiency_note?: string | null
       by_carrier: Array<{ carrier: string; tCO2: number; share_pct: number }>
       by_generator: Array<{
         name: string; carrier: string; energy_mwh: number; tCO2: number
