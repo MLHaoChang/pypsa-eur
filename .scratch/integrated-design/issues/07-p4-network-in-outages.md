@@ -6,7 +6,7 @@
 Status: needs-info; plan goes to GK A2 again; waits for 05, P3 and GridSpine 02
 Size: L, plan first
 Review: GK A2, GK GridSpine, second pass
-Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for sites with switches
+Blocked by: 05, 37 (board layout), `../../reliability-network/issues/02`, GridSpine 02; `03` for sites with switches
 
 **Goal:** The final figure counts load lost because a line, cable or transformer is out, overloaded or out of its voltage band.
 
@@ -38,10 +38,19 @@ Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for si
 
 12. **Counting outages (GK A2 (12)):** a period that starts from the long-run share of outages gives the right hours but too many outages once a repair is long against the period. Where the plan counts events, it follows issue 04, condition 5.
 
+13. **Loss of one board section is a case of its own** (from issue 37, 23 December; to be reviewed with the plan by GK A2 and GK GridSpine). Overloads in the remaining section are checked nowhere else.
+    - **State:** the section, its units and the loads fed only from it are out, the coupler is open. The other section carries the loads that have a second feeder.
+    - **Checked:** transformers, cables and feeders of the remaining section against their ratings, and its voltages. Each second feeder must carry its load in full.
+    - **Two more cases:** a fault of the coupler takes out both sections. With the coupler closed and one infeed out, the coupler's current stays under its rating.
+    - **Input:** `Layout` in `services/adequacy/board_faults.py` (`claude/board-two-sections`): `on(section)` is what is lost, `served((section,))` the loads that stay. Not worked out a second time here.
+    - **Never twice:** as soon as the section loss is a state here, it replaces the board's line in the hours for that section (issue 37, condition 5). The rates stay those of issue 01, condition 12: 890 years in the mean, 650 at the upper end; the plan says how both enter.
+    - **Not here:** the first seconds after the fault. The island frequency check does them (step 7 of `issue-37-plan.md`, same branch).
+
 ## Tests, each with a mutant that fails it
 
 - Two generators, two batteries, three branches against the exact chain.
 - RBTS without limits meets the published 0.94752 %, 0.94739 % and 0.11676 MW. Limits: the four-bus case of #3130, 145.40 h/yr with limits and 65.49 without, plus RBTS with the source's ratings, 0.97634 %, marked as calculated (GK A2 (14), confirmed by a second method: no published figure tests the limits).
+- Two sections, one lost: a second feeder rated below its load is found as overloaded; the mutant leaves the coupler closed or checks only the healthy network. The board's line and the state never both count.
 - Ten branches, one rare and critical: found or at the upper end.
 - A project without a campus file gives byte-identical figures.
 - The concentrator without island data: the mean of the first series unchanged; the mean of the second higher by exactly the grid-out hours that were not short before; a goal between the lower end of the first and the upper end of the second reads "not decided".

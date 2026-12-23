@@ -38,7 +38,7 @@
 | 4 | 05, one function for the reliability of a design | | 01, 02 (G4), 04 |
 | 4 | 06, units on offer | small price PR after #3127 | 01, 02 (G4), 30 |
 | 5 | 08, the search | | 05, 06, E6-15 |
-| 5 | 07, load flow in the outage states | | 05, network issue 02 |
+| 5 | 07, load flow in the outage states | | 05, 37, network issue 02 |
 | 5 | 09, grid checks on the chosen design | | 01, the joint choice of electrical assets |
 | 6 | 10 chain everywhere, 11 long run, 14 report | | 10: 01, G3. 11: 01, #3059. 14: 08, 09 |
 | 7 | 15 staged, 16 part 2, then 18 to 21 | | 05, 06; 03; 10 |
