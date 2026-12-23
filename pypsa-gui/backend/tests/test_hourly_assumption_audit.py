@@ -38,6 +38,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "study_chain/availability.py": (1, "docstring: LOLE = (1 − A)·8760 h/yr — a unit"),
     "adequacy/eh_study.py": (1, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
                                 "weights in hours) — a unit"),
+    "adequacy/lole_verdict.py": (1, "E4-27: the hours modelled = years × 8760 in a sentence (years is Σ weights / 8760, "
+                                    "weights in hours) — a unit"),
     "adequacy/sizing_loop_runner.py": (1, "AS-06: a RangeIndex has no step, so the tsam view reads it as hourly "
                                           "(documented in _PeriodView); a timestamped index keeps its own step"),
     "adequacy/levers.py": (2, "annualise to MWh/yr: Σ w·p × 8760 / Σ w and p_nom × 8760 — "
@@ -228,6 +230,7 @@ def test_the_inventory_is_pinned():
     # DC chain 26 PR2: +1 there, the common-cause frequency f = λ_cc·8760 (docstring).
     # REAL-RATE-1: results/finance_case.py +1, cycles a year for the note on short-lived cells.
     # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
-    assert sum(c for c, _ in ALLOWED.values()) == 124
-    assert len(ALLOWED) == 65
+    # E4-27: adequacy/lole_verdict.py (1), the hours modelled in a loop's verdict.
+    assert sum(c for c, _ in ALLOWED.values()) == 125
+    assert len(ALLOWED) == 66
     assert all(reason for _, reason in ALLOWED.values())
