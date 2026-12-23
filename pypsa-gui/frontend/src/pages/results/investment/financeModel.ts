@@ -991,9 +991,9 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     return `Contract “${v.slice(0, at)}” starts ${years} ${years === 1 ? 'year' : 'years'} before its plant: ${years === 1 ? 'that year is' : 'those years are'} used up.`
   },
   close_in_start_year: v => `The investment is placed at the end of ${v}, one year before the end of the first year of income, because the financial close falls in the year operation starts. NPV is valued there.`,
-  investment_in_money_of: v => `So its price is the one of ${v}: the overnight cost is moved to that year by the growth rate for capex.`,
+  investment_in_money_of: v => `The investment has the price of ${v}: the growth rate for capex moves the overnight cost to that year.`,
   investment_money_not_moved: v => `No growth rate for capex is stated, so the investment keeps its price of ${v} although it is placed a year earlier.`,
-  cod_mid_year_counts_full: v => `Operation starts on ${v}, but the case counts that calendar year in full, so its first year of income is too high.`,
+  cod_mid_year_counts_full: v => `Operation starts on ${v}, but the case counts that calendar year in full, so its first year of income is too high. To leave the part year out, enter 1 January of the next year.`,
   contract_ends: v => {
     const at = v.lastIndexOf(':')
     return `Contract “${v.slice(0, at)}” pays until ${v.slice(at + 1)}, inside the case's horizon: `
