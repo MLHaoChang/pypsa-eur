@@ -215,7 +215,7 @@ export function useStageChain() {
   const holds = (stage: string): boolean | null => stage === 'ram'
     ? (studyPending ? null : studyHasResults(study))
     : stage === 'dynamics' && mode === 'guided'
-      ? (controlLoading ? null : !!controlFindings(controlReport.data) || proposalHeld)
+      ? (controlLoading ? null : !!controlFindings(controlReport.data)?.costs.some(c => c.checked) || proposalHeld)
     : stage === 'dynamics'
       ? (gfm.isPending || controlProposal.isPending ? null : !!gfm.data?.recommendation || proposalHeld)
     : (solve === undefined ? null : !!solve.condition)

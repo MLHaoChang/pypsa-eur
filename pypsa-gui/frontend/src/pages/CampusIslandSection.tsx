@@ -136,6 +136,7 @@ const LIMIT_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^island-reserve-(?:energy(?:-start)?|(?:steady|e\d|n1)-up.*-(?:start|end))-(.+)$/i, m => `Island: energy kept in ${displayName(m[1])} for an outage`],
   [/^island-reserve-(?:room(?:-start)?|(?:steady|e\d|n1)-down.*-(?:start|end))-(.+)$/i, m => `Island: room kept in ${displayName(m[1])} for an outage`],
   [/^island-e5-up$/i, () => 'Island: loss of the PV output, upward reserve'],
+  [/^island-ups-bridge-(.+)$/i, m => `Island: UPS bridging, ${displayName(m[1])}`],
 ]
 export function limitWords(raw: string): string {
   for (const [re, f] of LIMIT_PATTERNS) { const m = raw.match(re); if (m) return f(m) }
@@ -181,13 +182,13 @@ function ReportTable({ table }: { table: IslandTable }) {
           inputs, a ledger reason) stays on one line with the full text on
           hover, so an island-hours table of many rows keeps its height. */}
       <div className="max-h-[420px] overflow-auto border border-border rounded" data-testid="island-table-scroll">
-        <table className="text-[12px] whitespace-nowrap">
+        <table className={`text-[12px] whitespace-nowrap ${table.id === 'costs' ? 'w-full' : ''}`}>
           <thead className="sticky top-0 bg-bg-2 z-10">
-            <tr>{table.columns.map(c => <th key={c} className="text-left font-medium px-2">{columnWords(c)}</th>)}<th /></tr>
+            <tr>{table.columns.map(c => <th key={c} className={`text-left font-medium px-2 ${table.id === 'costs' ? 'whitespace-normal align-bottom min-w-[96px]' : ''}`}>{columnWords(c)}</th>)}<th /></tr>
           </thead>
           <tbody>
             {table.rows.map((row, i) => (
-              <tr key={i} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
+              <tr key={i} className={table.id === 'costs' ? 'align-top' : undefined} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
                 {row.map((v, j) => {
                   const col = table.columns[j]
                   const text = table.id === 'requirements' && j === 0 && typeof v === 'string' ? fieldWords(v)
@@ -199,6 +200,11 @@ function ReportTable({ table }: { table: IslandTable }) {
                   // A run's summary holds whole sentences: they wrap, so they are read without a hover.
                   if (text.length > LONG && table.id.endsWith('_summary'))
                     return <td key={j} className="px-2 min-w-[320px] max-w-[640px] whitespace-normal">{text}</td>
+                  // A reason is a full sentence, read in place: it wraps rather than hides behind a hover.
+                  if (table.id === 'costs' && col === 'reason') {
+                    return <td key={j} data-testid="island-reason"
+                      className="px-2 w-1/2 min-w-[200px] whitespace-normal text-left">{text}</td>
+                  }
                   return text.length > LONG
                     ? <td key={j} className="px-2 max-w-[320px] truncate" title={text}>{text}</td>
                     : <td key={j} className="px-2">{text}</td>
@@ -261,6 +267,8 @@ export default function CampusIslandSection({ name }: { name: string }) {
     onError: e => setRefusal(errorText(e)),
   })
 
+  // A staged project: the study does not run on it, so the button says why instead of failing on a click.
+  const studyRefusal = island.data?.study_refusal?.message
   const req = config?.requirements
   const dirty = saved ? !!diff && Object.keys(diff.patch).length > 0
     : config !== null && JSON.stringify(config) !== JSON.stringify(saved)
@@ -347,11 +355,16 @@ export default function CampusIslandSection({ name }: { name: string }) {
             {refused.map(r => <li key={r}>{r}</li>)}
           </ul>
         )}
-        <div className="flex justify-end gap-2 mt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 mt-2">
           <Btn onClick={() => save.mutate()} disabled={save.isPending || !dirty || !!textError || !config || refused.length > 0}>
             <Save size={13} /> Save island config
           </Btn>
-          <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty}>
+          {studyRefusal && (
+            <p id="island-study-refusal" data-testid="island-study-refusal"
+              className="flex-1 min-w-[200px] text-[12px] text-muted">{studyRefusal}</p>
+          )}
+          <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty || !!studyRefusal}
+            aria-describedby={studyRefusal ? 'island-study-refusal' : undefined}>
             <Play size={13} /> {run.isPending ? 'Solving the variants…' : 'Run cost-of-islanding study'}
           </Btn>
         </div>
