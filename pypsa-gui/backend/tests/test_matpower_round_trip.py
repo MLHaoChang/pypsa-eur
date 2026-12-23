@@ -151,6 +151,80 @@ def test_the_chats_check_sees_a_lost_voltage_control_or_state():
         assert holds(text.replace(old, new, 1)) is False, new
 
 
+def _check(n, parsed=None, text=None):
+    """The chat's check of ``n`` against its own file, or against another reading of it."""
+    from harness.outcomes import _matpower_holds
+
+    if parsed is None:
+        parsed = _read(n)
+    return _matpower_holds(n, parsed, text or io_router._matpower_text(n))
+
+
+def _read(n):
+    m = pypsa.Network()
+    io_router._parse_matpower(m, io_router._matpower_text(n))
+    return m
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {("lines", "line_1", "s_nom"): 90.0},
+        {("shunt_impedances", 0, "b"): 0.011},
+        {("shunt_impedances", 0, "g"): 2e-4},
+        {("generators", "gen_2", "control"): "PQ"},
+        # The same circuit on another base: only the size differs.
+        {
+            ("transformers", 0, "s_nom"): 80.0,
+            ("transformers", 0, "x"): 0.24,
+            ("transformers", 0, "r"): 0.01,
+        },
+    ],
+)
+def test_the_chats_check_sees_one_changed_value(changes):
+    n = _voltages()
+    m = _read(n)
+    assert _check(n, m) is True
+    for (table, row, column), value in changes.items():
+        static = getattr(m, table)
+        static.loc[static.index[row] if row == 0 else row, column] = value
+    assert _check(n, m) is False
+
+
+def test_the_chats_check_reads_the_bus_type_where_no_generator_is_on():
+    n = _voltages()
+    text = io_router._matpower_text(n)
+    assert text.count("\t2  1  ") == 1
+    assert _check(n, _read(n), text.replace("\t2  1  ", "\t2  2  ")) is False
+
+
+def test_the_chats_check_leaves_out_what_is_off():
+    n = _voltages()
+    n.add("ShuntImpedance", "off", bus="end", b=0.02, active=False)
+    n.add(
+        "Transformer",
+        "off",
+        bus0="hv",
+        bus1="mv",
+        x=0.1,
+        g=0.003,
+        s_nom=40,
+        active=False,
+    )
+    assert _check(n) is True
+
+
+def test_the_chats_check_knows_which_transformer_has_no_size():
+    n = _voltages()
+    n.add(
+        "Transformer", "typed", bus0="hv", bus1="mv", type="40 MVA 110/20 kV", s_nom=0.0
+    )
+    n.add("Transformer", "no size", bus0="hv", bus1="mv", x=0.1, s_nom=0.0)
+    m = _read(n)
+    assert len(m.transformers) == 2
+    assert _check(n, m) is True
+
+
 def test_several_generators_at_the_reference_bus_give_one_slack():
     m = pypsa.Network()
     io_router._parse_matpower(
