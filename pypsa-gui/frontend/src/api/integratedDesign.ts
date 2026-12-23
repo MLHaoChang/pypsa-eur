@@ -34,7 +34,7 @@ export interface AssumedInputs extends Rows<{ kind: string; name: string; value:
   note: string
 }
 /** One figure: its value, or in `note` why there is none (or why an exact one has no range). */
-export interface FigureCell { value: string | null; range: string | null; note: string; beside: string[] }
+export interface FigureCell { value: string | null; range: string | null; note: string; beside: Rows<string> }
 export interface FigureRow {
   name: string
   of: string
@@ -62,12 +62,13 @@ export interface CheckRow {
   period: string | null
 }
 export interface DesignTables {
-  before: string
+  /** Null when the design is the site without upgrades: one column then. */
+  before: string | null
   after: string
   baseline: string
   figures: Rows<FigureRow>
   costs: { name: string; before: string; after: string; note: string }[]
-  adds: Rows<{ name: string; size: string; stage: string | null; cost: string; without: string[] }> & { total: string; note: string }
+  adds: Rows<{ name: string; size: string; stage: string | null; cost: string; without: Rows<string> }> & { total: string; note: string }
   checks: Rows<CheckRow> & {
     summary: string; reason: string; skipped: Rows<string>; grid_code: string; strategy: string; note: string
   }

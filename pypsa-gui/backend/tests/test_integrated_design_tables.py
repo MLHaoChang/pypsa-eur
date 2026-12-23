@@ -49,9 +49,10 @@ def test_every_shipped_template_has_a_row_for_each_goal_and_period(
     assert len(with_goal) == len(r.goal.targets) * len(r.site.periods)
     # The goals come first, and say what the answer above says.
     assert rows[: len(with_goal)] == with_goal
-    assert [(x["name"], x["period"], x["word"]) for x in with_goal] == [
-        (x["name"], x["period"], x["word"]) for x in a["goals"]["rows"]
-    ]
+    said = [(x["name"], x["period"], x["word"]) for x in with_goal]
+    above = a["goals"]["rows"]
+    assert len(above) == len(r.goal.targets)
+    assert {(x["name"], x["period"], x["word"]) for x in above} <= set(said)
 
 
 def test_no_site_type_is_named_in_the_tables():
@@ -67,10 +68,10 @@ def test_a_figure_without_a_goal_stands_after_those_with_one():
         for u, r in zip(M.SETS, (X.MISS, X.MISS, *[X.HIT] * 4))
     )
     goal, other = tables(M.result(sets))["figures"]["rows"]
-    assert (goal["goal"], goal["state"]) == ("at most 3", C.REACHED)
+    assert (goal["goal"], goal["state"]) == ("at most 3 h a year", C.REACHED)
     assert (other["name"], other["unit"]) == (
         "Energy not supplied of the critical load",
-        "MWh/yr",
+        "MWh a year",
     )
     assert (other["goal"], other["state"], other["word"]) == (None, None, "")
     assert other["after"]["range"] == "up to 6.0"
@@ -96,7 +97,7 @@ def test_a_second_figure_stands_beside_the_one_that_counts():
     t = X.W._Told(M.result())
     g = t.goals[0]
     said = B._beside(g, C.Beside("b", "With the battery’s help", 0.7, 0.2, 1.1))
-    assert said == "With the battery’s help: 0.7 h/yr, range 0.2 to 1.1."
+    assert said == "With the battery’s help: 0.7 h a year, range 0.2 to 1.1."
     said = B._beside(g, C.Beside("b", "With the battery’s help", reason="not run"))
     assert said == "With the battery’s help: not run."
 
@@ -111,7 +112,7 @@ def test_a_share_of_what_the_site_delivers_names_that_amount(monkeypatch):
 
 def test_a_share_of_a_contract_says_so(monkeypatch):
     rows = tables(X.example("eh_concentrator_staged", monkeypatch))["figures"]["rows"]
-    assert {(x["unit"], x["of"]) for x in rows} == {("h/yr", ""), ("%", "of the contract")}  # fmt: skip
+    assert {(x["unit"], x["of"]) for x in rows} == {("h a year", ""), ("%", "of the contract")}  # fmt: skip
 
 
 def test_the_answer_and_the_table_use_the_same_word_for_a_check():
@@ -144,6 +145,43 @@ def test_first_dimensioning_and_upgrades_are_added_up():
     assert said["Investment in upgrades"]["before"] == "none"
     assert said["Investment in upgrades"]["after"] == "€ 10"
     assert said["Investment, together"]["note"] == one["note"]
+    # The records do not say whether the yearly cost counts an asset without a price.
+    yearly = said["Yearly cost of the site"]
+    assert (yearly["before"], yearly["after"]) == ("not known", "not known")
+    assert yearly["note"] == "It may leave out “Switchboard”, which has no price yet."
+    sold = {**M.PARTS, C.SALES: 5e5}
+    paid = tuple(R(x, annual_parts=sold, annual_cost_eur=5e5 + 4.0) for x in sets)
+    said = costs(M.result(paid, baseline=R(base, result=paid[0])))
+    assert said["Yearly cost of the site"]["after"] == "€ 500 k"
+    assert "Switchboard" in said["Yearly cost of the site"]["note"]
+
+
+def test_a_sum_without_any_price_is_not_known():
+    first = (C.Dimensioned("Switchboard", 1.0, "pc", None, M.CALC),)
+    sizes = C.sizes_id(first)
+    sets = tuple(
+        M.row(u, M.index(*r), capex=4.0 * u.counts.get("b", 0), unpriced=("g",) if "g" in u.counts else (), sizes=sizes)
+        for u, r in zip((M.NOTHING, M.B, M.G, M.GB, M.GG, M.GGB), (X.MISS, X.MISS, *[X.HIT] * 4))
+    )  # fmt: skip
+    base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
+    r = M.result(sets, candidates=M.FREE, baseline=base)
+    together = costs(r)["Investment, together"]
+    assert (together["before"], together["after"]) == ("not known", "not known")
+    assert together["note"] == "Without “Switchboard” and “Generator”: no price yet."
+    # Nothing is added up without upgrades.
+    sets = M.rows(*[X.HIT] * 6, sizes=sizes)
+    base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
+    assert "Investment, together" not in costs(M.result(sets, C.NOT_NEEDED, 0, baseline=base))  # fmt: skip
+
+
+def test_the_first_dimensioning_cancels_out_in_a_difference():
+    first = (C.Dimensioned("Switchboard", 1.0, "pc", None, M.CALC),)
+    kw = dict(sizes=C.sizes_id(first), annual_of=C.OF_DIFFERENCE)
+    sets = M.rows(X.MISS, X.MISS, *[X.HIT] * 4, **kw)
+    base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
+    said = costs(M.result(sets, baseline=base))
+    row = said["Yearly cost, difference to the site without upgrades"]
+    assert (row["before"], row["after"], row["note"]) == ("none", "€ 0", "")
 
 
 def test_a_unit_without_a_price_makes_the_cost_not_known():
@@ -153,7 +191,10 @@ def test_a_unit_without_a_price_makes_the_cost_not_known():
     assert said["Investment in upgrades"]["after"] == "not known"
     assert said["Investment in upgrades"]["note"].endswith(": no price yet.")
     assert said["Yearly cost of the site"]["after"] == "not known"
-    assert {x["cost"] for x in tables(r)["adds"]["rows"]} == {"no price yet"}
+    adds = tables(r)["adds"]
+    assert {x["cost"] for x in adds["rows"]} == {"no price yet"}
+    assert adds["total"] == "not known"
+    assert adds["note"] == said["Investment in upgrades"]["note"]
 
 
 def test_the_lifetime_cost_has_its_range_and_says_what_it_counts():
@@ -164,6 +205,9 @@ def test_the_lifetime_cost_has_its_range_and_says_what_it_counts():
     assert said["after"] == "€ 5 m, range € 4 m to € 7 m"
     assert said["before"] == "not calculated"
     assert said["note"] == "The cost of outages is not in it."
+    t.answer = R(row, outage_cost=C.OUTAGES_COUNTED)
+    said = {x["name"]: x for x in B._costs(t)}["Lifetime cost"]
+    assert said["note"] == "The cost of outages is in it."
 
 
 # ── what the design adds ─────────────────────────────────────────────────────
@@ -173,7 +217,7 @@ def test_each_unit_says_what_happens_with_one_fewer():
     adds = tables(M.result())["adds"]
     (x,) = adds["rows"]
     assert (x["name"], x["size"], x["cost"]) == ("Generator", "10 MW", "€ 10")
-    assert x["without"] == ["Without it: 9.0 h/yr instead of 1.0."]
+    assert x["without"]["rows"] == ["Without it: 9.0 h a year instead of 1.0."]
     assert (adds["total"], adds["note"]) == ("€ 10", "")
 
 
@@ -197,15 +241,82 @@ def test_one_fewer_that_breaks_a_rule_or_serves_nothing_says_so():
     ]
     broken = C.LimitCheck("island", C.BROKEN, "too weak")
     assert without(limits=(broken,)) == [
-        "Without it: 9.0 h/yr instead of 1.0.",
         "Without it, a rule of the project would be broken: “Island limits”.",
+        "Without it: 9.0 h a year instead of 1.0.",
     ]
+    said = without(dispatch=C.NOT_SOLVED, dispatch_reason="x")
+    assert said[0] == "Without it it is not known whether the site can serve its load."
+
+
+def test_only_a_rule_that_the_whole_set_keeps_is_said_to_break():
+    broken = (C.LimitCheck("island", C.BROKEN, "too weak"),)
+    t = X.W._Told(M.result())
+    t.limits = {"island": "Island limits"}
+    t.up = SimpleNamespace(row=R(t.up.row, limits=broken))
+    ((unit, n),) = t.answer.units.counts.items()
+    less = {frozenset(): R(M.result().upgrade.simulated[0], limits=broken)}
+    assert B._fewer(t, less, unit, n) == ["Without it: 9.0 h a year instead of 1.0."]
+
+
+def test_one_fewer_is_compared_within_one_simulation():
+    # The whole set missed more hours on fresh draws than in the search, and even more than the site without it did.
+    ranges = ((3.4, 3.1, 3.7), (3.4, 3.1, 3.7), *[(2.4, 2.2, 2.8)] * 4)
+    sets = M.rows(*ranges)
+    fresh = M.row(M.G, M.index(3.6, 3.3, 4.0, draws=M.FRESH))
+    r = M.result(up=M.upgrade(sets, C.UNDECIDED, 2, confirmed=fresh))
+    (x,) = tables(r)["adds"]["rows"]
+    assert x["without"]["rows"] == ["Without it: 3.4 h a year instead of 2.4, both in the search."]  # fmt: skip
+
+
+def test_several_goals_and_periods_are_named(monkeypatch):
+    r = X.example("eh_concentrator_staged", monkeypatch)
+    t = X.W._Told(r)
+    said = B._fewer(t, {frozenset(): t.up.row}, "g", 1)
+    a, b = t.goals
+    assert said[0] == f"Without it: 2.1 h a year instead of 2.1 ({a.inside} in {t.worst[0].period})."  # fmt: skip
+    assert f"({b.inside} in {t.worst[1].period})" in said[1]
+
+
+def test_units_stand_by_stage_with_the_price_of_all_of_them():
+    sets = M.rows(*[X.MISS] * 5, X.HIT)
+    r = M.result(sets, C.PROVEN, 5)
+    adds = tables(r)["adds"]
+    one, two = adds["rows"]
+    assert (one["name"], one["size"], one["cost"]) == ("Generator", "10 MW", "€ 4")
+    assert (two["name"], two["size"], two["cost"]) == ("2 × Generator", "10 MW each", "€ 20")  # fmt: skip
+    assert two["without"]["rows"][0].startswith("With one fewer: ")
+    assert adds["total"] == "€ 24"
+    assert adds["note"] == "The effect of several units together is not the sum of their single effects."  # fmt: skip
+    # Bought in the order of the periods, whatever the order in the set.
+    t = X.W._Told(r)
+    t.staged, t.up = True, SimpleNamespace(simulated=(), row=t.up.row)
+    names = [SimpleNamespace(name=x) for x in ("2027", "2030")]
+    t.r = SimpleNamespace(site=SimpleNamespace(periods=names), currency="EUR")
+    first, *_ = t.answer.units.counts
+    t.offered = {c: R(x, stage="2030" if c == first else "2027") for c, x in t.offered.items()}  # fmt: skip
+    assert [x["stage"] for x in B._adds(t)["rows"]] == ["2027", "2030"]
+
+
+@pytest.mark.parametrize(
+    ("dispatch", "said"),
+    [
+        (C.NOT_SERVED, "Its assets. It cannot serve its load, even when nothing fails: 8 MW are short."),
+        (C.NOT_SOLVED, "Its assets. It is not known whether it can serve its load: 8 MW are short."),
+    ],
+)  # fmt: skip
+def test_a_site_that_did_not_work_before_says_so(dispatch, said):
+    t = X.W._Told(M.result())
+    assert B._baseline(t) == "Its assets."
+    t.base = R(t.base, dispatch=dispatch, dispatch_reason="8 MW are short")
+    assert B._baseline(t) == said
 
 
 def test_without_upgrades_nothing_is_added():
     r = M.result(M.rows(*[X.HIT] * 6), C.NOT_NEEDED, 0)
     said = tables(r)
-    assert said["after"] == "Without upgrades"
+    # Both are the same site: one column, and no row for upgrades.
+    assert (said["before"], said["after"]) == (None, "As first dimensioned")
+    assert "Investment in upgrades" not in costs(r)
     assert (said["adds"]["rows"], said["adds"]["total"]) == ([], "")
 
 
@@ -216,7 +327,7 @@ def test_a_site_that_is_not_served_reaches_no_goal():
     (row,) = a["tables"]["figures"]["rows"]
     assert (row["state"], row["word"]) == (C.NOT_REACHED, "not reached")
     (unit,) = a["tables"]["adds"]["rows"]
-    assert unit["without"] == ["Without it the site cannot serve its load either, even when nothing fails."]  # fmt: skip
+    assert unit["without"]["rows"] == ["Without it the site cannot serve its load either, even when nothing fails."]  # fmt: skip
     t = X.W._Told(M.result(M.rows(*[X.HIT] * 6, **kw), C.UNREACHABLE, 2))
     assert {x["state"] for x in X.W._goal_rows(t)["rows"]} == {C.NOT_REACHED}
 
@@ -236,6 +347,12 @@ def test_a_design_that_missed_only_on_fresh_draws_is_not_called_the_closest():
     assert B.tables(t)["after"] == "With upgrades"
     t.lost = False
     assert B.tables(t)["after"] == "Closest design"
+
+
+def test_an_effect_that_was_not_judged_says_why():
+    sets = tuple(M.row(u, M.index(*X.HIT) if u.counts else M.not_judged()) for u in M.SETS)  # fmt: skip
+    (x,) = tables(M.result(up=M.upgrade(sets, C.UNDECIDED, 1)))["adds"]["rows"]
+    assert x["without"]["rows"] == ["Without it: not judged, because the model has hourly steps."]  # fmt: skip
 
 
 # ── grid checks ──────────────────────────────────────────────────────────────
@@ -259,11 +376,11 @@ def test_a_check_says_on_how_many_assumed_values_it_rests():
         ("Check a", "Pass, on 2 assumed values"),
         ("Check b", "Pass, on 1 assumed value"),
         ("Check c", "Pass"),
-        ("Check d", "Pass, assumed values not known"),
+        ("Check d", "Pass, not known if on assumed values"),
     ]
     assert said["summary"] == (
-        "1 fail, 1 on assumed values · 1 not decided · 1 not made · "
-        "4 passes, 2 on assumed values, 1 with assumed values not known"
+        "1 fail (on assumed values) · 1 not decided · 1 not made · "
+        "4 passes (2 on assumed values, 1 not known if on assumed values)"
     )
     assert said["rows"][3]["assumed"]["rows"] == ["cable length", "transformer impedance"]  # fmt: skip
     # The reason stands where there is no pass.
@@ -334,6 +451,12 @@ def test_a_check_that_has_no_meaning_in_one_period_names_it(monkeypatch):
     assert [x["period"] for x in said["rows"]] == [X.W._and(others)]
 
 
+def test_a_general_reason_stands_only_where_no_row_gives_one():
+    assert checks(check("a", C.OPEN), reason="the study stopped")["reason"] == ""
+    left = SimpleNamespace(reason="a period is missing", checks=(check("a"),))
+    assert B._reason(left) == "The grid checks are not decided: a period is missing."
+
+
 def test_checks_that_were_not_run_give_the_reason():
     none = C.Compliance(M.design(M.G), C.NOT_RUN, (), reason="no electrical model", cause=C.MODEL_ABSENT)  # fmt: skip
     t = X.W._Told(M.result())
@@ -352,3 +475,42 @@ def test_long_names_and_lists_are_cut():
     out = checks(*many)
     assert len(out["rows"]) == 50 and out["more"] == 350
     assert len(json.dumps(out, ensure_ascii=False).encode()) < 200_000
+
+
+def test_the_whole_answer_stays_small_when_every_list_is_full():
+    long = "𝄞" * 2000
+    n = 400
+    beside = tuple(C.Beside(f"b{i}", long + str(i), reason=long) for i in range(n))
+    products = tuple(
+        C.Product(f"p{i}", long + str(i), "t", 10.0, "t/yr", True, M.ASSUMED)
+        for i in range(C.MAX_TARGETS)
+    )
+    goal = C.Goal(
+        C.CAPEX,
+        tuple(C.Target("share_delivered", C.PRODUCT, C.AT_LEAST, 0.99, "share", M.ASSUMED, p.id, share_of=C.OF_CONTRACT) for p in products),
+        products,
+    )  # fmt: skip
+
+    def figures(low):
+        kw = dict(product=None, share_of=C.OF_CONTRACT, beside=beside)
+        return [M.index(0.995, low, 1.0, "share_delivered", C.PRODUCT, "share", **{**kw, "product": p.id}) for p in products]  # fmt: skip
+
+    offer = tuple(R(x, label=long + x.id) for x in M.OFFER)
+    sets = tuple(M.row(u, *figures(0.98), goal=goal) for u in M.SETS)
+    found = tuple(
+        check(f"c{i}", C.OPEN, long + str(i), label=f"{i}{long}", remedy=long, unit=long, assumed=tuple(f"{k}{long}" for k in range(n)))
+        for i in range(n)
+    )  # fmt: skip
+    where = M.compliance(sets[5].design, C.OPEN, checks=found, reason=long)
+    left = tuple(C.LeftOut(f"x{i}", f"{i}{long}", C.WORSE) for i in range(n))
+    inputs = tuple(C.InputValue(f"i{i}", f"{i}{long}", long, source=C.Source(C.ASSUMED, long)) for i in range(n))  # fmt: skip
+    r = M.result(up=M.upgrade(sets, C.UNDECIDED, 5, goal), goal=goal, candidates=offer, compliance=where, left_out=(M.NO_LOAD_FLOW, M.UNCOVERED, *left), inputs=inputs)  # fmt: skip
+    a = X.answer(r)
+    row = a["tables"]["figures"]["rows"][0]["after"]["beside"]
+    assert (len(row["rows"]), row["more"]) == (3, n - 3)
+    row = a["tables"]["adds"]["rows"][0]["without"]
+    assert (len(row["rows"]), row["more"]) == (5, C.MAX_TARGETS - 5)
+    row = a["tables"]["checks"]["rows"][0]["assumed"]
+    assert (len(row["rows"]), row["more"]) == (10, n - 10)
+    size = len(json.dumps(a, ensure_ascii=False).encode())
+    assert size < 1_000_000, size

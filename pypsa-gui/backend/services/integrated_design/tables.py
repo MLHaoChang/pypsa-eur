@@ -41,13 +41,16 @@ _COUNTS = {
     C.NOT_RUN: ("not made", "not made"),
     C.PASS: ("pass", "passes"),
 }
+#: The lists inside a row are shorter than a table, so that the whole answer stays small.
+MOST_BESIDE, MOST_WITHOUT, MOST_ASSUMED = 3, 5, 10
 SCREENING = "Screening only: confirm it in a detailed grid study."
 
 
 def tables(t: W._Told) -> dict:
     return {
-        "before": BEFORE[t.r.baseline.kind],
-        "after": "Without upgrades"
+        # Without upgrades both are the same site: the page has one column then.
+        "before": None if t.none else BEFORE[t.r.baseline.kind],
+        "after": BEFORE[t.r.baseline.kind]
         if t.none
         # Lost: it reached the goal in the search and not on fresh draws, which does not make it the closest.
         else "Closest design"
@@ -68,7 +71,16 @@ def _baseline(t: W._Told) -> str:
     base = t.r.baseline
     if t.base is None:
         return W._sentence(f"The site without upgrades has no figures: {base.reason}")
-    return W._sentence(W._capital(base.note))
+    note = W._sentence(W._capital(W._clean(base.note, W.MOST_TEXT)))
+    if t.base.dispatch == C.SERVED:
+        return note
+    why = W._clean(t.base.dispatch_reason or "", 200)
+    said = (
+        "It cannot serve its load, even when nothing fails"
+        if t.base.dispatch == C.NOT_SERVED
+        else "It is not known whether it can serve its load"
+    )
+    return f"{note} {W._sentence(f'{said}: {why}' if why else said)}"
 
 
 def _figures(t: W._Told) -> list[dict]:
@@ -98,10 +110,10 @@ def _figures(t: W._Told) -> list[dict]:
                     "name": g.name,
                     "of": share,
                     "period": W._clean(p.name) if t.staged else None,
-                    "unit": g.unit,
+                    "unit": g.short,
                     "before": _cell(g, was),
                     "after": _cell(g, now),
-                    "goal": g.limit if key in goals else None,
+                    "goal": f"{g.limit} {g.short}" if key in goals else None,
                     "state": state,
                     "word": W.ROW_WORDS[state] if state else "",
                     "source": W._clean(i.source.text),
@@ -120,26 +132,26 @@ def _cell(g: W._Of, i: C.Index | None) -> dict:
             "value": None,
             "range": None,
             "note": NO_VALUE[C.NOT_RUN],
-            "beside": [],
+            "beside": W._rows(()),
         }
     if i.state != C.JUDGED:
         note = f"{NO_VALUE[i.state]}: {W._clean(i.reason, 200)}"
-        return {"value": None, "range": None, "note": note, "beside": []}
+        return {"value": None, "range": None, "note": note, "beside": W._rows(())}
     return {
         "value": g.show(i.value),
         # An exact figure has a range only when a part that is not judged widens it.
         "range": g.range(i) if i.draws is not None or i.low != i.high else None,
         "note": W._clean(i.proof, 200) if i.proof else "",
-        "beside": [_beside(g, x) for x in i.beside],
+        "beside": W._rows((_beside(g, x) for x in i.beside), MOST_BESIDE),
     }
 
 
 def _beside(g: W._Of, x: C.Beside) -> str:
     """A second figure on which nothing is decided, for example with a help that the project does not state."""
     if x.value is None:
-        return W._sentence(f"{W._clean(x.text, 200)}: {W._clean(x.reason, 200)}")
+        return W._sentence(f"{W._clean(x.text)}: {W._clean(x.reason, 200)}")
     span = "" if x.low is None or x.high is None else f", range {g.range(x)}"
-    return W._sentence(f"{W._clean(x.text, 200)}: {g.show(x.value)} {g.unit}{span}")
+    return W._sentence(f"{W._clean(x.text)}: {g.show(x.value)} {g.short}{span}")
 
 
 # ── cost ─────────────────────────────────────────────────────────────────────
@@ -162,18 +174,11 @@ def _costs(t: W._Told) -> list[dict]:
     known = sum(x.capex_eur for x in first if x.capex_eur is not None)
     open_ = [W._clean(x.asset) for x in first if x.capex_eur is None]
     part = _without(t.label(c) for c in row.unpriced)
-    # With only units without a price the sum that is known says nothing.
-    upgrades = (
-        "none"
-        if t.none
-        else "not known"
-        if row.unpriced and not row.capex_eur
-        else t.money(row.capex_eur)
-    )
     if first:
         cost = "not known" if open_ and not known else t.money(known)
         add("Investment, first dimensioning", cost, cost, _without(open_))
-    add("Investment in upgrades", "none", upgrades, part)
+    if not t.none:
+        add("Investment in upgrades", "none", _upgrades(t), part)
     if first and not t.none:
         total = known + row.capex_eur
         add(
@@ -182,13 +187,23 @@ def _costs(t: W._Told) -> list[dict]:
             "not known" if (open_ or row.unpriced) and not total else t.money(total),
             _without([*open_, *(t.label(c) for c in row.unpriced)]),
         )
+    # In a difference the first dimensioning cancels out. Else the records do not say whether an asset without a
+    # price is counted.
+    unsure = open_ if row.annual_of == C.OF_SITE else []
+    has = "has" if len(set(unsure)) == 1 else "have"
+    maybe = f"It may leave out {W._quoted(dict.fromkeys(unsure))}, which {has} no price yet." if unsure else ""  # fmt: skip
+    notes = " ".join(filter(None, (part, maybe)))
+
+    def yearly(x: C.Evaluated) -> str:
+        """A yearly cost of nothing is not known, not free, where a price is missing."""
+        unknown = (x.unpriced or unsure) and not x.annual_cost_eur
+        return "not known" if unknown else t.money(x.annual_cost_eur)
+
     if row.annual_of == C.OF_DIFFERENCE:
-        yearly, was = "Yearly cost, difference to the site without upgrades", "none"
+        name, was = "Yearly cost, difference to the site without upgrades", "none"
     else:
-        yearly, was = "Yearly cost of the site", base and t.money(base.annual_cost_eur)
-    # Nothing but units without a price: a yearly cost of nothing is not known, not free.
-    unknown = row.unpriced and not row.annual_cost_eur
-    add(yearly, was, "not known" if unknown else t.money(row.annual_cost_eur), part)
+        name, was = "Yearly cost of the site", base and yearly(base)
+    add(name, was, yearly(row), notes)
     if row.lifetime_cost_eur is not None:
         counted = {
             C.OUTAGES_COUNTED: "The cost of outages is in it.",
@@ -198,9 +213,16 @@ def _costs(t: W._Told) -> list[dict]:
             "Lifetime cost",
             _lifetime(t, base),
             _lifetime(t, row),
-            " ".join(filter(None, (part, counted))),
+            " ".join(filter(None, (notes, counted))),
         )
     return out
+
+
+def _upgrades(t: W._Told) -> str:
+    """The sum that is known. With only units without a price it says nothing."""
+    row = t.answer
+    nothing = row.unpriced and not row.capex_eur
+    return "not known" if nothing else t.money(row.capex_eur)
 
 
 def _without(names: Iterable[str]) -> str:
@@ -235,13 +257,17 @@ def _adds(t: W._Told) -> dict:
                 "cost": "no price yet"
                 if c.capex_eur is None
                 else t.money(n * c.capex_eur),
-                "without": _fewer(t, simulated, c.id, n),
+                "without": W._rows(_fewer(t, simulated, c.id, n), MOST_WITHOUT),
             }
         )
+    more = (
+        "The effect of several units together is not the sum of their single effects."
+    )
+    effects = more if len(rows) > 1 else ""
     return {
         **W._rows(rows),
-        "total": "" if t.none else t.cost(row),
-        "note": "The effects of the units do not add up." if len(rows) > 1 else "",
+        "total": "" if t.none else _upgrades(t),
+        "note": " ".join(filter(None, (_without(map(t.label, row.unpriced)), effects))),
     }
 
 
@@ -250,31 +276,40 @@ def _set(counts: Mapping[str, int]) -> frozenset:
 
 
 def _fewer(t: W._Told, simulated: dict, unit: str, n: int) -> list[str]:
-    """What happens to each goal with one unit fewer, in the period where the design is furthest from it."""
-    row = simulated.get(_set({**t.answer.units.counts, unit: n - 1}))
+    """What happens to each goal with one unit fewer, in the period where the design is furthest from it. Both sides
+    are figures of the search: against those of the fresh draws the noise between two simulations would count too."""
+    row, full = simulated.get(_set({**t.answer.units.counts, unit: n - 1})), t.up.row
     start, out = "With one fewer" if n > 1 else "Without it", []
     if not t.goals:
         return []
     if row is None:
         return [f"{start}: not simulated."]
     if row.dispatch == C.NOT_SERVED:
-        also = " either" if t.answer.dispatch == C.NOT_SERVED else ""
+        also = " either" if full.dispatch == C.NOT_SERVED else ""
         cannot = "cannot serve its load"
         return [f"{start} the site {cannot}{also}, even when nothing fails."]
+    if row.dispatch == C.NOT_SOLVED:
+        out.append(f"{start} it is not known whether the site can serve its load.")
     for g, i in zip(t.goals, t.worst):
-        x = t.at(row, g, i.period) if i else None
-        what = f" ({g.inside}{t.in_(i.period if i else '')})" if t.many or t.staged else ""  # fmt: skip
-        if x is None or C.JUDGED != x.state or C.JUDGED != i.state:
-            out.append(f"{start}: not judged{what}.")
+        period = i.period if i else ""
+        less, now = t.at(row, g, period), t.at(full, g, period)
+        what = f" ({g.inside}{t.in_(period)})" if t.many or t.staged else ""
+        if not less or not now or {less.state, now.state} != {C.JUDGED}:
+            why = next((y.reason for y in (less, now) if y and y.reason), "")
+            because = f", because {W._lower(W._clean(why, 200))}" if why else ""
+            out.append(W._sentence(f"{start}: not judged{what}{because}"))
             continue
+        other = i.state != C.JUDGED or g.show(i.value) != g.show(now.value)
+        search = ", both in the search" if other else ""
         out.append(
-            f"{start}: {g.show(x.value)} {g.unit} instead of {g.show(i.value)}{what}."
+            f"{start}: {g.show(less.value)} {g.short} instead of {g.show(now.value)}{what}{search}."
         )
-    new = [x for x in row.breaks if x not in t.answer.breaks]
+    new = [x for x in row.breaks if x not in full.breaks]
     if new:
         rules = "a rule" if len(new) == 1 else "rules"
         names = W._quoted(t.limits[x] for x in new)
-        out.append(f"{start}, {rules} of the project would be broken: {names}.")
+        # First, for it holds whatever the figures say.
+        out.insert(0, f"{start}, {rules} of the project would be broken: {names}.")
     return out
 
 
@@ -313,7 +348,7 @@ def _checks(t: W._Told) -> dict:
     return {
         **W._rows(rows),
         "summary": _summary(c.checks),
-        "reason": W._sentence(W._capital(c.reason)) if c.reason else "",
+        "reason": _reason(c),
         "skipped": W._rows(
             W._sentence(f"Does not apply: {named(names)}. {W._capital(why)}")
             for why, names in skipped.items()
@@ -322,6 +357,14 @@ def _checks(t: W._Told) -> dict:
         "strategy": W._clean(c.strategy.name) if c.strategy else "",
         "note": SCREENING if c.checks else "",
     }
+
+
+def _reason(c: C.Compliance) -> str:
+    """Why there is no answer, unless a row says so itself."""
+    if not c.reason or any(x.status in (C.OPEN, C.NOT_RUN) for x in c.checks):
+        return ""
+    why = W._clean(c.reason, 200)
+    return W._sentence(f"The grid checks are not decided: {why}" if c.checks else W._capital(why))  # fmt: skip
 
 
 def _check(x: C.Check) -> dict:
@@ -341,11 +384,11 @@ def _check(x: C.Check) -> dict:
         "name": W._clean(x.label),
         "value": "" if x.value is None else f"{_measured(x)} {unit}".strip(),
         "limit": limit,
-        "detail": W._sentence(W._capital(x.detail))
+        "detail": W._sentence(W._capital(W._clean(x.detail, 300)))
         if x.detail and x.status != C.PASS
         else "",
-        "remedy": W._sentence(W._capital(x.remedy)) if x.remedy else "",
-        "assumed": W._rows(W._clean(a, 200) for a in x.assumed or ()),
+        "remedy": W._sentence(W._capital(W._clean(x.remedy, 300))) if x.remedy else "",
+        "assumed": W._rows(map(W._clean, x.assumed or ()), MOST_ASSUMED),
         "engine": W._clean(x.engine),
     }
 
@@ -355,7 +398,7 @@ def _rests_on(x: C.Check) -> str:
     if x.status not in (C.PASS, C.FAIL):
         return ""
     if x.assumed is None:
-        return ", assumed values not known"
+        return ", not known if on assumed values"
     n = len(x.assumed)
     return f", on {n} assumed value{'s' if n > 1 else ''}" if n else ""
 
@@ -376,7 +419,7 @@ def _measured(x: C.Check) -> str:
 
 
 def _summary(checks: Iterable[C.Check]) -> str:
-    """What nobody knows is counted apart: "8 passes, 5 on assumed values · 1 fail"."""
+    """What nobody knows is counted apart: "8 passes (5 on assumed values) · 1 fail"."""
     by: dict[str, list[C.Check]] = {}
     for x in checks:
         by.setdefault(x.status, []).append(x)
@@ -389,7 +432,10 @@ def _summary(checks: Iterable[C.Check]) -> str:
         if status in (C.PASS, C.FAIL):
             on = sum(bool(x.assumed) for x in found)
             unknown = sum(x.assumed is None for x in found)
-            text += f", {on} on assumed values" if on else ""
-            text += f", {unknown} with assumed values not known" if unknown else ""
+            parts = [(on, "on assumed values"), (unknown, "not known if on assumed values")]  # fmt: skip
+            said = [
+                words if n == len(found) else f"{n} {words}" for n, words in parts if n
+            ]
+            text += f" ({', '.join(said)})" if said else ""
         out.append(text)
     return " · ".join(out)

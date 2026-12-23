@@ -66,6 +66,42 @@ def _grid_checks() -> C.Result:
     return M.result(compliance=M.compliance(M.design(M.G), C.FAIL, checks=checks))
 
 
+def _no_price() -> C.Result:
+    """Two units, one of them and one asset of the first dimensioning without a price."""
+    first = (
+        C.Dimensioned("Transformer", 40.0, "MVA", 2.0, M.CALC),
+        C.Dimensioned("Switchboard", 1.0, "pc", None, M.CALC),
+    )
+    ranges = (X.MISS, X.MISS, X.MISS, X.HIT, X.HIT, X.HIT)
+    sets = tuple(
+        M.row(
+            u,
+            M.index(*r),
+            capex=4.0 * u.counts.get("b", 0),
+            unpriced=("g",) if "g" in u.counts else (),
+            sizes=C.sizes_id(first),
+        )
+        for u, r in zip((M.NOTHING, M.B, M.G, M.GB, M.GG, M.GGB), ranges)
+    )
+    base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
+    up = M.upgrade(sets, C.UNDECIDED, 3)
+    return M.result(up=up, candidates=M.FREE, baseline=base)
+
+
+def _not_judged() -> C.Result:
+    """A site without upgrades whose goal was not judged, a figure that never was, and one not calculated."""
+    help_ = C.Beside("battery", "With the battery’s help", 0.7, 0.2, 1.1)
+    good = M.index(*X.HIT, beside=(help_,))
+    energy = M.not_judged("eens", unit="MWh/yr")
+    every = M.not_judged(
+        subject=C.ALL_LOAD, state=C.NOT_RUN, reason="only the critical load was asked for"
+    )  # fmt: skip
+    sets = tuple(
+        M.row(u, good if u.counts else M.not_judged(), energy, every) for u in M.SETS
+    )
+    return M.result(up=M.upgrade(sets, C.UNDECIDED, 1))
+
+
 def _told(r: C.Result, *args, **kw) -> dict:
     """In words, with a name of its own for each unit on offer."""
     names = {"g": "Gas engine", "b": "Diesel generator"}
@@ -80,6 +116,16 @@ def examples(monkeypatch) -> dict:
         with monkeypatch.context() as m:
             return X.example(name, m)
 
+    plain = M.row
+
+    def row(units, *indices, **kw):
+        """A set with a yearly cost, higher for a set that costs more."""
+        x = plain(units, *indices, **kw)
+        parts = {C.CAPITAL: 0.8 + x.capex_eur / 10, C.FIXED_OM: 1.0}
+        yearly = dict(annual_cost_eur=sum(parts.values()), annual_parts=parts)
+        return dataclasses.replace(x, **yearly)
+
+    monkeypatch.setattr(M, "row", row)
     changed = (S.Changed("load.it_load", "IT load", "MW", 55.0, 60.0, True),)
     missed = M.result(M.rows(*[X.MISS] * 6), C.UNREACHABLE, 0)
     where = M.design(M.G)
@@ -105,6 +151,8 @@ def examples(monkeypatch) -> dict:
         "not_reached": _told(missed),
         "check_fails": _told(M.result(compliance=failed)),
         "grid_checks": _told(_grid_checks()),
+        "no_price": _told(_no_price()),
+        "not_judged": _told(_not_judged()),
         "no_upgrade": _told(template("eh_datacenter")),
         "no_failure_data": _told(X.held_back(template("eh_datacenter"))),
         "two_goals_staged": _told(X.held_back(template("eh_concentrator_staged"))),

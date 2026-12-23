@@ -61,6 +61,8 @@ MAX_WHOLE = 2**53 - 1
 LARGEST = 1e15
 #: More sets than this are not walked through to show that every cheaper one was simulated.
 MAX_SETS = 100_000
+#: Reading a design goes through every goal for every figure, so their number is bounded.
+MAX_TARGETS = 50
 
 ASSUMED = "assumed"
 CALCULATED = "calculated"
@@ -494,6 +496,10 @@ class Goal:
 
     def __post_init__(self):
         _one_of(self.minimise, MINIMISE, "what is minimised")
+        _need(
+            len(self.targets) <= MAX_TARGETS,
+            f"a goal has at most {MAX_TARGETS} limits",
+        )
         _once((p.id for p in self.products), "each product")
         _once((t.scope for t in self.targets), "a limit for each scope")
         known = {p.id: p for p in self.products}

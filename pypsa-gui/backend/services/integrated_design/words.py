@@ -197,9 +197,9 @@ def _lower(text: str) -> str:
     return text[:1].lower() + text[1:] if text[1:2].islower() else text
 
 
-def _rows(rows: Iterable[Any]) -> dict:
+def _rows(rows: Iterable[Any], most: int = MOST_ROWS) -> dict:
     rows = list(rows)
-    return {"rows": rows[:MOST_ROWS], "more": max(0, len(rows) - MOST_ROWS)}
+    return {"rows": rows[:most], "more": max(0, len(rows) - most)}
 
 
 def _line(text: str, *places: str) -> dict:
@@ -265,10 +265,11 @@ class _Of:
                 else f"the failure-free {export}"
             )
             self.unit, self.long = "%", f"% of {of}"
+            self.short = self.unit
             whose = "" if t.subject == C.EXPORT else f" for “{what}”"
         else:
             self.unit = _clean(t.unit, 20)
-            self.long = _UNITS.get(t.unit, self.unit)
+            self.short = self.long = _UNITS.get(t.unit, self.unit)
         if isinstance(t, C.Index):
             return
         self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale)}"
@@ -281,17 +282,16 @@ class _Of:
 
     def show(self, value: float) -> str:
         """Never 0 for what is only small, and never on or beyond the limit for what is on its other side."""
-        # Without a goal no limit is near.
-        limit = getattr(self.target, "limit", math.inf) * self.scale
-        x = value * self.scale
+        # Without a goal no limit is near. Nine digits: a share in percent carries noise of the computer beyond them.
+        limit = round(getattr(self.target, "limit", math.inf) * self.scale, 9)
+        x = round(value * self.scale, 9)
         least = 10.0**-self.digits
         if self.at_most and 0 < x < least and x < limit:
             return f"< {_number(least, self.digits)}"
-        for digits in range(self.digits, 7):
-            text = _number(x, digits)
-            if same_side(x, float(text.replace(",", "")), limit):
-                return text
-        return _number(x, self.digits)
+        digits = self.digits
+        while digits < 9 and not same_side(x, round(x, digits), limit):
+            digits += 1
+        return _number(x, digits)
 
     def range(self, i: C.Index) -> str:
         if self.at_most and i.low * self.scale < 10.0**-self.digits:
@@ -372,10 +372,13 @@ class _Told:
         return next((i for i in self.found(row, g) if i.period == period), None)
 
     def row_state(self, g: _Of, i: C.Index | None) -> str:
-        """The state of one goal in one period. A site that is not served reaches none, whatever its figure."""
+        """The state of one goal in one period. A site that is not served reaches none, whatever its figure, and one
+        of which that is not known is not said to reach it."""
         if self.answer.dispatch == C.NOT_SERVED:
             return C.NOT_REACHED
-        return C.target_state(g.target, i) if i else C.NOT_DECIDED
+        state = C.target_state(g.target, i) if i else C.NOT_DECIDED
+        known = self.answer.dispatch == C.SERVED or state != C.REACHED
+        return state if known else C.NOT_DECIDED
 
     def label(self, unit: str) -> str:
         """A unit on offer by its label, one the site has by its name."""
@@ -638,7 +641,7 @@ def _unjudged(g: _Of, x: C.Unjudged) -> str:
         if g.at_most
         else "takes up to {} off the lower end"
     )
-    size = f"{g.show(x.adds)} {g.unit}"
+    size = f"{g.show(x.adds)} {g.short}"
     return f"{_clean(x.reason, 200)}: this {way.format(size)} of the range"
 
 
@@ -681,7 +684,7 @@ def _switchgear(t: _Told) -> list[dict]:
         alone = not g.within(i) and g.within(i, _switchgear_adds(i))
         of, at = (f"{g.name}: of", f"{g.name}: at") if t.many else ("Of", "At")
         if g.at_most:
-            text = f"{of} the {g.show(end)} {g.unit} at the upper end of the range, {g.show(x.adds)} come from switchgear faults."
+            text = f"{of} the {g.show(end)} {g.short} at the upper end of the range, {g.show(x.adds)} come from switchgear faults."
         else:
             left = _number(100 - float(g.show(end)), max(g.digits, _decimals(g.show(end))))  # fmt: skip
             text = f"{at} the lower end of the range, {g.show(end)} % are delivered. Of the missing {left} points, {g.show(x.adds)} come from switchgear faults."
@@ -821,17 +824,17 @@ def _cheaper(t: _Told) -> list[dict]:
 
 
 def _goal_rows(t: _Told) -> dict:
-    """The goal, a row for each target and period."""
+    """A row for each goal, in the period where the design is furthest from it. The tables have every period."""
     rows = []
-    for g in t.goals:
-        for p in t.r.site.periods:
-            now, was = t.at(t.answer, g, p.name), t.at(t.base, g, p.name)
+    for g, i in zip(t.goals, t.worst):
+        for p in (i.period,) if i else ():
+            now, was = i, t.at(t.base, g, p)
             state = t.row_state(g, now)
             judged = now is not None and now.state == C.JUDGED
             rows.append(
                 {
                     "name": g.name,
-                    "period": _clean(p.name) if t.staged else None,
+                    "period": _clean(p) if t.staged else None,
                     "limit": f"{g.limit} {g.long}",
                     "before": g.show(was.value)
                     if was and was.state == C.JUDGED
@@ -992,7 +995,7 @@ def _added(t: _Told) -> list[dict]:
         digits = max(g.digits + 1, *(_needed(x) for x in (*milli, end)))
 
         def put(m: int) -> str:
-            return f"{_number(m / 1000, digits)} {g.unit}"
+            return f"{_number(m / 1000, digits)} {g.short}"
 
         sign, word = ("+", "Upper") if g.at_most else ("−", "Lower")
         # At the worst that is possible the sum is cut off, so the end of the simulation is not known.
@@ -1080,7 +1083,7 @@ def _assumed(t: _Told) -> dict:
         m = g.target.make_up
         # The product in the name of a goal is cut already; what the app adds behind it stays.
         long = 2 * MOST_NAME
-        add("goal", g.name, f"{g.limit} {g.unit}", g.target.source, long)
+        add("goal", g.name, f"{g.limit} {g.short}", g.target.source, long)
         if m is not None:
             add(
                 "goal",

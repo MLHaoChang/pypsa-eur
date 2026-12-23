@@ -20,13 +20,19 @@ export function More({ of: { rows, more }, what }: { of: Rows<unknown>; what: st
   return <p className="mt-1 text-[12px] leading-snug text-muted">Showing the first {rows.length} of {(rows.length + more).toLocaleString('en-US')} {what}.</p>
 }
 
+/** The same for a short list inside a row. */
+function Left({ of: { more } }: { of: Rows<unknown> }) {
+  return more > 0 ? <span className={`${small} text-left`}>and {more.toLocaleString('en-US')} more</span> : null
+}
+
 function Figure({ of, unit, strong = false }: { of: FigureCell; unit: string; strong?: boolean }) {
   return (
     <td className={`${cell} text-right`}>
       {of.value != null && <span className={`whitespace-nowrap font-mono tabular-nums ${strong ? 'font-semibold' : ''}`}>{of.value} {unit}</span>}
       {of.range && <span className={`${small} whitespace-nowrap font-mono tabular-nums`}>{of.range}</span>}
       {of.note && <span className={`${small} text-left`}>{of.note}</span>}
-      {of.beside.map(x => <span key={x} className={`${small} text-left`}>{x}</span>)}
+      {of.beside.rows.map(x => <span key={x} className={`${small} text-left`}>{x}</span>)}
+      <Left of={of.beside} />
     </td>
   )
 }
@@ -34,22 +40,24 @@ function Figure({ of, unit, strong = false }: { of: FigureCell; unit: string; st
 /** An amount in the font of figures, "not known" in that of the text. */
 const amount = (x: string) => /\d/.test(x) ? 'font-mono tabular-nums' : ''
 
+export const figuresTitle = (t: DesignTables) => (t.before ? 'Before and after' : 'Figures and cost')
+
 function BeforeAfter({ of: t, current }: { of: DesignTables; current: boolean }) {
   const expert = useUIStore(s => s.uiMode) === 'expert'
   const staged = t.figures.rows.some(r => r.period != null)
   const right = `${cell} text-right font-medium`, left = `${cell} text-left font-medium`
   const span = 1 + Number(staged)
   return (
-    <PageSection title="Before and after">
-      <p className="mb-2 text-[12px] leading-snug text-muted">{t.before}: {t.baseline}</p>
+    <PageSection title={figuresTitle(t)}>
+      <p className="mb-2 text-[12px] leading-snug text-muted">{t.before ?? t.after}: {t.baseline}</p>
       <div className="overflow-x-auto">
         <table className={`w-full text-[12px] ${current ? 'text-text' : 'text-muted'}`} data-testid="design-before-after">
-          <caption className="sr-only">Every figure and the cost, before and with the upgrades</caption>
+          <caption className="sr-only">{t.before ? 'Every figure and the cost, before and with the upgrades' : 'Every figure and the cost of the site'}</caption>
           <thead>
             <tr className={headRow}>
               <th scope="col" className="py-1 text-left font-medium">Figure</th>
               {staged && <th scope="col" className={left}>Period</th>}
-              <th scope="col" className={right}>{t.before}</th>
+              {t.before && <th scope="col" className={right}>{t.before}</th>}
               <th scope="col" className={right}>{t.after}</th>
               <th scope="col" className={left}>Goal</th>
               {expert && <th scope="col" className={left}>Source</th>}
@@ -60,7 +68,7 @@ function BeforeAfter({ of: t, current }: { of: DesignTables; current: boolean })
               <tr key={i} className={line}>
                 <th scope="row" className="py-1.5 text-left font-normal">{r.name}{r.of && <span className={small}>{r.of}</span>}</th>
                 {staged && <td className={cell}>{r.period}</td>}
-                <Figure of={r.before} unit={r.unit} />
+                {t.before && <Figure of={r.before} unit={r.unit} />}
                 <Figure of={r.after} unit={r.unit} strong />
                 <td className={`${cell} whitespace-nowrap`}>
                   {r.goal ?? <span className="text-muted">no goal</span>}
@@ -74,7 +82,7 @@ function BeforeAfter({ of: t, current }: { of: DesignTables; current: boolean })
             {t.costs.map(r => (
               <tr key={r.name} className={line}>
                 <th scope="row" colSpan={span} className="py-1.5 text-left font-normal">{r.name}{r.note && <span className={small}>{r.note}</span>}</th>
-                <td className={`${cell} text-right ${amount(r.before)}`}>{r.before}</td>
+                {t.before && <td className={`${cell} text-right ${amount(r.before)}`}>{r.before}</td>}
                 <td className={`${cell} text-right font-semibold ${amount(r.after)}`}>{r.after}</td>
                 <td className={cell} />
                 {expert && <td className={cell} />}
@@ -100,7 +108,8 @@ function Adds({ of: { adds, after }, current }: { of: DesignTables; current: boo
                 <span><span className="font-semibold">{r.name}</span><span className="text-muted"> · {r.size}{r.stage && ` · bought for ${r.stage}`}</span></span>
                 <span className={`whitespace-nowrap ${amount(r.cost)}`}>{r.cost}</span>
               </span>
-              {r.without.map(x => <span key={x} className={small}>{x}</span>)}
+              {r.without.rows.map(x => <span key={x} className={small}>{x}</span>)}
+              <Left of={r.without} />
             </li>
           ))}
           <li className="flex justify-between gap-4 py-1.5 font-semibold"><span>Together</span><span className={amount(adds.total)}>{adds.total}</span></li>

@@ -77,7 +77,7 @@ def test_every_shipped_template_reads_reached_or_not_decided(template, monkeypat
     assert a["marks"][0]["id"] == C.REACHED
     assert re.match("The site reaches (the reliability|every) goal", a["headline"])
     assert {x["word"] for x in a["goals"]["rows"]} == {"reached"}
-    assert len(a["goals"]["rows"]) == len(r.goal.targets) * len(r.site.periods)
+    assert len(a["goals"]["rows"]) == len(r.goal.targets)
 
     b = answer(held_back(r))
     assert b["marks"][0]["id"] == C.NOT_DECIDED
@@ -141,6 +141,28 @@ def test_a_figure_is_never_rounded_to_the_other_side_of_its_goal(
     goal = R(r.goal.targets[-1], limit=limit)
     assert (C.INDICES[goal.index].rule == C.AT_LEAST) == bool(template)
     assert W._Of(goal, r).show(value) == said
+
+
+def test_a_share_exactly_on_its_limit_is_printed_like_the_limit():
+    share = R(M.GOAL.targets[0], index="share_delivered", rule=C.AT_LEAST, unit="share", subject=C.PRODUCT, product="p", share_of=C.OF_CONTRACT, limit=0.9)  # fmt: skip
+    r = SimpleNamespace(goal=SimpleNamespace(products=()), short_interruption=None)
+    for k in range(9000, 10001):
+        g = W._Of(R(share, limit=k / 10000), r)
+        assert float(g.show(k / 10000)) == float(g.limit.removeprefix("at least "))
+
+
+def test_a_figure_hardly_beside_its_limit_stays_on_its_side():
+    g = W._Of(R(M.GOAL.targets[0], limit=3.02), M.result())
+    assert g.show(3.0200004) == "3.0200004"
+    assert g.show(3.0199996) == "3.0"
+
+
+def test_it_is_not_known_whether_an_unsolved_site_reaches_its_goal():
+    kw = dict(dispatch=C.NOT_SOLVED, dispatch_reason="the solver stopped")
+    t = W._Told(M.result(M.rows(*[HIT] * 6, **kw), C.UNDECIDED, 0))
+    assert [x["state"] for x in W._goal_rows(t)["rows"]] == [C.NOT_DECIDED]
+    t = W._Told(M.result(M.rows(*[MISS] * 6, **kw), C.UNREACHABLE, 0))
+    assert [x["state"] for x in W._goal_rows(t)["rows"]] == [C.NOT_REACHED]
 
 
 def test_no_goal_of_several_is_reached_by_a_site_that_is_not_served(monkeypatch):
@@ -346,7 +368,7 @@ def test_the_switchgear_line_says_when_it_alone_decides():
     (x,) = switchgear(3.065)["switchgear"]["rows"]
     assert x["decides"] is True
     assert x["text"] == (
-        "Of the 3.1 h/yr at the upper end of the range, 2.7 come from switchgear faults. "
+        "Of the 3.1 h a year at the upper end of the range, 2.7 come from switchgear faults. "
         f"Their failure rate is assumed, and so is repair around the clock. {alone}"
     )
     for high in (2.9, 6.0):
@@ -366,7 +388,7 @@ def test_the_added_effects_add_up_as_they_are_printed():
         "Switchgear faults · Assumed, library value",
         "Breaker that fails to open · Assumed, library value",
     ]
-    assert column["last"]["value"] == "3.065 h/yr"
+    assert column["last"]["value"] == "3.065 h a year"
     total = amount(column["first"]) + sum(amount(x) for x in column["rows"])
     assert total == pytest.approx(amount(column["last"]), abs=1e-9)
     digits = {len(x["value"].split(".")[1]) for x in (column["first"], *column["rows"], column["last"])}  # fmt: skip
@@ -659,10 +681,10 @@ def test_what_was_not_judged_is_said_with_its_size():
     rest = C.Unjudged("hours with the grid out", 0.5)
     sets = tuple(M.row(u, M.index(2.5, 2.0, 3.5, unjudged=(rest,))) for u in M.SETS)
     a = answer(M.result(up=M.upgrade(sets, C.UNDECIDED, 0)))
-    line = "Hours with the grid out: this adds up to 0.5 h/yr to the upper end of the range."  # fmt: skip
+    line = "Hours with the grid out: this adds up to 0.5 h a year to the upper end of the range."  # fmt: skip
     assert [x.lower() for x in texts(a["why"])][0] == line.lower()
     (column,) = a["added"]["rows"]
-    assert (column["rows"][0]["value"], column["first"]["value"]) == ("+ 0.50 h/yr", "3.00 h/yr")  # fmt: skip
+    assert (column["rows"][0]["value"], column["first"]["value"]) == ("+ 0.50 h a year", "3.00 h a year")  # fmt: skip
 
 
 def test_no_rule_is_named_when_the_same_set_is_the_answer():

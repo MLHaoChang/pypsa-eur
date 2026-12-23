@@ -3529,3 +3529,11 @@ def test_the_machines_without_a_bad_case_are_always_said():
     for wrong in ((), (GAS, OIL)):
         with refused("are the deciding ones"):
             ranged((GAS, OIL), C.NO_BAD_CASE, ((GAS,),), wrong)
+
+
+def test_a_goal_has_a_bounded_number_of_limits():
+    products = tuple(R(H2, id=f"p{i}") for i in range(C.MAX_TARGETS + 1))
+    limits = tuple(R(_sold(H2), product=p.id) for p in products)
+    C.Goal(C.CAPEX, limits[:-1], products)
+    with refused("at most 50 limits"):
+        C.Goal(C.CAPEX, limits, products)

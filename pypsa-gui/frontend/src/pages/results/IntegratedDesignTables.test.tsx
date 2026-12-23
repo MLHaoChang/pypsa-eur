@@ -24,10 +24,10 @@ describe('IntegratedDesignTables', () => {
     const page = container.textContent ?? ''
     expect(rowsOf('design-before-after')).toHaveLength(t.figures.rows.length + t.costs.length)
     for (const r of t.figures.rows) {
-      for (const c of [r.before, r.after]) for (const x of [c.value && `${c.value} ${r.unit}`, c.range, c.note, ...c.beside]) if (x) expect(page).toContain(x)
+      for (const c of t.before ? [r.before, r.after] : [r.after]) for (const x of [c.value && `${c.value} ${r.unit}`, c.range, c.note, ...c.beside.rows]) if (x) expect(page).toContain(x)
     }
-    for (const r of t.costs) for (const x of [r.name, r.before, r.after, r.note]) expect(page).toContain(x)
-    for (const r of t.adds.rows) for (const x of [r.name, r.size, r.cost, ...r.without]) expect(page).toContain(x)
+    for (const r of t.costs) for (const x of [r.name, t.before ? r.before : '', r.after, r.note]) expect(page).toContain(x)
+    for (const r of t.adds.rows) for (const x of [r.name, r.size, r.cost, ...r.without.rows]) expect(page).toContain(x)
     for (const r of t.checks.rows) for (const x of [r.word, r.name, r.value, r.limit, r.detail, r.remedy]) expect(page).toContain(x)
     for (const x of [...t.checks.skipped.rows, t.checks.summary, t.checks.reason, t.checks.note, t.baseline]) expect(page).toContain(x)
     expect(page).not.toMatch(/undefined|null|NaN|\[object/)
@@ -37,11 +37,12 @@ describe('IntegratedDesignTables', () => {
     show(tables('reached'))
     expect(heads('design-before-after')).toEqual(['Figure', 'As first dimensioned', 'With upgrades', 'Goal'])
     expect(cells(rowsOf('design-before-after')[0])).toEqual(
-      ['Expected shortfall of the critical load', '9.0 h/yr8.0 to 10.0', '1.0 h/yr0.5 to 2.0', 'at most 3reached'])
+      ['Expected shortfall of the critical load', '9.0 h a year8.0 to 10.0', '1.0 h a year0.5 to 2.0', 'at most 3 h a yearreached'])
   })
 
   it('has a column for the period only when the design has periods', () => {
-    show(tables('two_goals_staged'))
+    const t = tables('two_goals_staged')
+    show({ ...t, before: 'As first dimensioned' })
     expect(heads('design-before-after')[1]).toBe('Period')
     const width = (r: Element) => [...r.children].reduce((n, c) => n + (c as HTMLTableCellElement).colSpan, 0)
     expect(new Set(rowsOf('design-before-after').map(width))).toEqual(new Set([5]))
@@ -82,6 +83,29 @@ describe('IntegratedDesignTables', () => {
     const t = tables('grid_checks')
     show({ ...t, checks: { ...t.checks, more: 1200 } })
     expect(screen.getByTestId('design-checks').textContent).toContain(`Showing the first ${t.checks.rows.length} of 1,206 checks.`)
+  })
+
+  it('shows a site without upgrades once', () => {
+    show(tables('no_upgrade'))
+    expect(heads('design-before-after')).toEqual(['Figure', 'As first dimensioned', 'Goal'])
+    expect(new Set(rowsOf('design-before-after').map(r => r.children.length))).toEqual(new Set([3]))
+    expect(screen.getByText('Figures and cost')).toBeTruthy()
+  })
+
+  it('prints the notes and second figures where they belong, and how many are left out', () => {
+    const t = structuredClone(tables('not_judged'))
+    t.figures.rows[0].after.beside.more = 4
+    t.adds.rows[0].without.more = 7
+    show(t)
+    const [goal, energy] = rowsOf('design-before-after')
+    expect(goal.children[1].textContent).toBe('not judged: the model has hourly steps')
+    expect(goal.children[2].textContent).toBe('1.0 h a year0.5 to 2.0With the battery’s help: 0.7 h a year, range 0.2 to 1.1.and 4 more')
+    expect(energy.children[3].textContent).toBe('no goal')
+    expect(screen.getByTestId('design-adds').textContent).toContain('because the model has hourly steps.and 7 more')
+    cleanup()
+    show(tables('no_price'))
+    const cost = rowsOf('design-before-after').find(r => r.textContent!.startsWith('Investment in upgrades'))!
+    expect(cost.children[0].textContent).toBe('Investment in upgradesWithout “Gas engine”: no price yet.')
   })
 
   it('says so when nothing is added', () => {
