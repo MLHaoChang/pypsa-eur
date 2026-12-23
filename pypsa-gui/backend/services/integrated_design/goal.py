@@ -160,7 +160,9 @@ def valid(raw: Any) -> bool:
 
 def _from_settings(config: Mapping, template: Mapping | None) -> dict[tuple[str, str], C.Target]:  # fmt: skip
     """The targets whose limit is a setting, where that has a value; the site type's own shortfall is assumed."""
-    lole = reliability_goal.effective_goal(dict(config), dict(template or {}))["target_lole_h"]
+    lole = reliability_goal.effective_goal(dict(config), dict(template or {}))[
+        "target_lole_h"
+    ]
     if lole["source"] == reliability_goal.STORED:
         found = lole["value"], _BY_USER
     elif lole["value"] is not None:

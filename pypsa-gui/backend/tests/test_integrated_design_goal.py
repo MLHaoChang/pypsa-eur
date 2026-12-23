@@ -188,6 +188,11 @@ def test_a_proposal_never_takes_the_place_of_a_limit_the_project_has():
     assert limits(read(offer=offer)) == [("lole", "all_load", 3.0, "h/yr")]
 
 
+def test_a_proposal_for_a_product_the_site_does_not_make_is_refused():
+    with pytest.raises(G.GoalError, match="h2 is not a product"):
+        read(offer=dataclasses.replace(EVERY, products=()))
+
+
 def test_a_template_value_is_assumed():
     template = {"pack_overrides": {"target_lole_h": 4.0}}
     (t,) = read(offer=LOAD_ONLY, template=template).targets
