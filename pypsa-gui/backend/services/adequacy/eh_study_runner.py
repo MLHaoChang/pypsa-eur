@@ -28,6 +28,7 @@ from models.energy_hub import (
     default_strong_grid_pack,
     default_weak_flexible_pack,
 )
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
 
@@ -578,6 +579,8 @@ def start_eh_study(
     record: dict = {
         "status": "running",
         "study": "eh_study",
+        # E4-02 / E4-03: which correction of the Monte Carlo made its figures.
+        ENGINE_KEY: ENGINE_REVISION,
         "archetype": archetype,
         "stages": list(stages) if stages is not None else None,
         "budget_solves": budget,
