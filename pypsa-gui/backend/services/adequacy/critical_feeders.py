@@ -726,6 +726,7 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
 
 
 UNDRAWN_METHOD = "sampled; closed-form bound where no outage was drawn"
+RARELY_DRAWN_METHOD = "sampled; closed-form bound where few outages were drawn"
 
 
 def bound_undrawn(
@@ -736,10 +737,13 @@ def bound_undrawn(
     weights: np.ndarray,
     periods,
     years: float,
+    expected: dict | None = None,
 ) -> dict:
     """DC COH 29b: ``res`` (an MC result) with each sampled pocket whose
-    draws held no outage (``pocket_cut_cells_drawn`` 0) carried at its
-    closed-form figure on the upper end of ``lole_ci``; a new dict.
+    draws held no outage (``pocket_cut_cells_drawn`` 0), or fewer than
+    ``rare_outages.MIN_DRAWN`` are ``expected`` to (per pocket,
+    ``expected_pocket_outages``), carried at its closed-form figure on the
+    upper end of ``lole_ci``; a new dict.
 
     Such a pocket's own part of the MC is identically 0, which is not a
     resolved 0: a rare joint outage was simply not drawn. Its closed form
@@ -756,12 +760,27 @@ def bound_undrawn(
         return res
     w = np.asarray(weights, dtype=float)
     per_year = years if years > 0 else 1.0
-    undrawn = [p for p in sampled if drawn.get(mc_pocket_name(p)) == 0]
+    from services.adequacy.rare_outages import MIN_DRAWN
+
+    expected = expected or {}
+    undrawn = [
+        p
+        for p in sampled
+        if drawn.get(mc_pocket_name(p)) == 0
+        or expected.get(mc_pocket_name(p), MIN_DRAWN) < MIN_DRAWN
+    ]
     for p in sampled:
         hit = any(p is u for u in undrawn)
         for r in rows:
             if r["name"] in p.feeders:
-                r["method"] = UNDRAWN_METHOD if hit else SAMPLED
+                none = drawn.get(mc_pocket_name(p)) == 0
+                r["method"] = (
+                    SAMPLED
+                    if not hit
+                    else UNDRAWN_METHOD
+                    if none
+                    else RARELY_DRAWN_METHOD
+                )
                 if hit:
                     r["lole_ci_h"] = [0.0, pocket_terms([p], w)[0] / per_year]
                 else:
@@ -917,7 +936,7 @@ def certification_note(rows: list[dict]) -> str | None:
         # One sentence per pocket, its feeders and its own figure.
         undrawn: dict[tuple, list[dict]] = {}
         for r in rows:
-            if r.get("method") == UNDRAWN_METHOD:
+            if r.get("method") in (UNDRAWN_METHOD, RARELY_DRAWN_METHOD):
                 undrawn.setdefault(tuple(r.get("buses") or ()), []).append(r)
         for group in undrawn.values():
             names = [str(r["name"]) for r in group]
@@ -929,8 +948,13 @@ def certification_note(rows: list[dict]) -> str | None:
             from services.adequacy.eh_review import _fmt
 
             shown = _fmt(ci)
+            held = (
+                "drew no hour"
+                if group[0]["method"] == UNDRAWN_METHOD
+                else "holds too few runs"
+            )
             parts.append(
-                f"The simulation drew no hour with {listed} out"
+                f"The simulation {held} with {listed} out"
                 + (" together" if many else "")
                 + ", so the upper end of the confidence interval uses "
                 + ("their" if many else "its")
