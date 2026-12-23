@@ -32,6 +32,10 @@ The search may split any board of the site in two, with a coupler and second fee
 - What is left must also fit through the remaining transformers and cables. Where the engine's run does not limit them, their rating is compared with the load and the rest counts as short.
 - It calls the simulation directly, not the whole reliability study: the study solves the network first, and without a section's units that solve can be infeasible, so no share would come out (seen on the data centre without its grid section).
 - The board stays one bus in the network. The sections and the coupler are never drawn as buses with a tie, which the simulation refuses today when both have units (E4-45).
+- **Two transformers in parallel share the power by impedance, not freely.** The templates' transformers are Links, so the solve and the simulation let each carry up to its rating. The pair's limit is therefore set from the impedances: each carries its share of 1/x (on a common base), and the first one at its rating limits both. By hand: 30 and 30 MW with 0.1 and 0.2 on the same base carry 45 MW, not 60. A test has 30 + 20 MW.
+  - It holds while the coupler is closed. With one section lost, the transformer left carries up to its own rating.
+  - Until this is built, only a second transformer equal to the first (rating and impedance) is offered, and the result says that the two are taken as equal. They stay Links until E1-41 and E1-42 are fixed.
+  - The load flow itself is condition 13 of issue 07; it needs the built impedances too.
 - For a trip (4 h) the long-run share is used; the difference is 0.001 h/yr here (a note in the code).
 
 **4. In the search (after PR 2).** The splits do not change the simulated outages of a set, only the added line, so each set is simulated once for all its layouts. The search takes the cheapest set and layout that proves the goal. It adds no look at fresh draws.
