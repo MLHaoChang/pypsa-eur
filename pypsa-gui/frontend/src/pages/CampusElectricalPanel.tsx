@@ -29,6 +29,7 @@
 import { CaseDownloadButton } from '../components/downloads/CampusCaseDownloads'
 import { EmtResults } from './CampusEmtResults'
 import { ModelAssignment } from './CampusModelAssignment'
+import { criticalHourWords } from './criticalHourWords'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -1075,14 +1076,20 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         {req.hours_total != null && (
           <p className="mb-1.5 text-[12px] text-muted" data-testid="hours-checked">
             {`The load flow was solved for all ${req.hours_total.toLocaleString('en-US')} hours. The hours below `
-              + 'include the worst one for each limit, and these were checked in full.'
-              + (req.hours_unsolved ? ` Hours with a case that has no solution: ${req.hours_unsolved.toLocaleString('en-US')}.` : '')}
+              + 'include the worst one for each limit, and these were checked in full.'}
+          </p>
+        )}
+        {!!req.hours_unsolved && (
+          <p className="mb-1.5 text-[12px] text-warn" data-testid="hours-unsolved">
+            {`In ${req.hours_unsolved.toLocaleString('en-US')} ${req.hours_unsolved === 1 ? 'hour' : 'of these hours'} at least one case has no load-flow solution. `
+              + 'A check that needs such an hour can’t pass: it reads “not checked”. '
+              + 'Check the site’s data for the hours marked “no load-flow solution” below.'}
           </p>
         )}
         <ul className="text-[12px] space-y-0.5">
           {r.selection.map(s => (
             <li key={`${s.period}-${s.hour}`} className="tabular-nums">
-              {s.period} · h{s.hour} <span className="text-muted">— {s.reasons.join(', ')}</span>
+              {s.period} · h{s.hour} <span className="text-muted">— {s.reasons.map(criticalHourWords).join(', ')}</span>
             </li>
           ))}
         </ul>

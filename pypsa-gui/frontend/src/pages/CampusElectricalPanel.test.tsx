@@ -5,6 +5,7 @@
 // - each button sends the right request;
 // - each result table shows what the backend sent;
 // - the "stale" warning appears when the backend says so.
+import { criticalHourWords } from './criticalHourWords'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -528,7 +529,7 @@ describe('CampusElectricalPanel', () => {
     expect(tr.textContent).toContain('undersized')
     expect(screen.getByTestId('comp-capacitive').textContent).toContain('5')
     expect(screen.getByTestId('fault-IT_BUS-2030').textContent).toContain('23.41')
-    expect(screen.getByText(/max_consumption_mw/)).toBeTruthy()
+    expect(screen.getByText(/highest consumption \(with battery charging\)/)).toBeTruthy()
     expect(screen.getByText(/bess_new: built at 0 MW/)).toBeTruthy()
   })
 
@@ -542,12 +543,18 @@ describe('CampusElectricalPanel', () => {
     view.unmount()
     st.results!.requirement.hours_unsolved = 1200
     const unsolved = renderPanel()
-    expect((await screen.findByTestId('hours-checked')).textContent).toMatch(/ Hours with a case that has no solution: 1,200\.$/)
+    expect((await screen.findByTestId('hours-unsolved')).textContent).toBe('In 1,200 of these hours at least one case has no load-flow solution. A check that needs such an hour can’t pass: it reads “not checked”. Check the site’s data for the hours marked “no load-flow solution” below.')
     unsolved.unmount()
     api.state.mockResolvedValue(sized())
     renderPanel()
     await screen.findByTestId('trafo-GRID_IMPORT')
     expect(screen.queryByTestId('hours-checked')).toBeNull()
+    expect(screen.queryByTestId('hours-unsolved')).toBeNull()
+  })
+
+  it('says in words why an hour is in the list, and keeps a name it does not know', () => {
+    expect(['max_reactive_draw', 'max_trafo_TR1+TR2_mw', 'max_new_thing'].map(criticalHourWords)).toEqual(
+      ['most reactive power drawn', 'most power through “TR1+TR2”', 'max_new_thing'])
   })
 
   it('Short circuit: a bus with no declared rating reads "Not declared", and the switchgear chosen sits under it', async () => {
