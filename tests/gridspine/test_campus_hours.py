@@ -13,7 +13,13 @@ from gridspine.ingest.campus import build_campus
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_flow import solve_cases
-from gridspine.static.campus_hours import DRAW, NO_SOLUTION, solve_hours, worst_hours
+from gridspine.static.campus_hours import (
+    DRAW,
+    INVERTERS,
+    NO_SOLUTION,
+    solve_hours,
+    worst_hours,
+)
 from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
 from gridspine.templates.grid_codes import load_grid_code
 from tests.gridspine.test_campus import campus_spec
@@ -184,6 +190,16 @@ def test_a_site_with_every_unit_at_the_connection_point_has_its_hours_too():
     profile = load_grid_code(cs.DEFAULT_PROFILE)
     worst = worst_hours(got, req, profile, 50.0, 1)
     assert int(np.argmax(got.q0_mvar)) in set(worst["hour"])
+
+
+def test_the_hour_with_the_most_mvar_from_the_converters_is_picked():
+    hours = _hours()
+    req = ReactiveRequirement(1.0, "c", "code")
+    got = solve_hours(_campus(), pd.concat(hours, ignore_index=True), req)
+    most = int(np.nanargmax(np.abs(got.q_inverters_mvar)))
+    worst = worst_hours(got, req, load_grid_code(cs.DEFAULT_PROFILE), 50.0, 1)
+    said = worst.set_index("hour")["reasons"]
+    assert INVERTERS in said[most]
 
 
 def test_an_hour_without_a_row_for_a_unit_is_refused():
