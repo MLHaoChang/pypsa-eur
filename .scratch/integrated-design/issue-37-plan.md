@@ -20,6 +20,7 @@ The search may split any board of the site in two, with a coupler and second fee
 - It matters: on the data centre one engine beside the grid connection and five on the other section give 0.70 h/yr for the main board, three and three give 1.39 (grid 40 MW, six engines of 10 MW, 5 % out, load feeders doubled). Built: `services/adequacy/board_split.py`. GK A2 had 0.55 for the first; close to that comes out only if the sun stays when its section fails (0.47). Being checked.
 - On staged sites a unit stays on its section in later periods; only new units are dealt.
 - One generator row is one machine with one breaker, as in the reliability engine; the sizing adds units as rows of their own. So a row is never split over both sections.
+- Exception: the campus file can state several machines in one row (`unit_mw` below the rating). Then the hours count one breaker for all of them, which is too few, and the island check answers "not checked". The split of such a board is shown with that reason and never reads "reached", until each machine has its own row.
 - For each load on the board: one feeder, or a second one from the other section.
 - Boards are split independently, so a board behind another board (IT board, hospital) is an offer of its own.
 - The layout is shown to the user, who can move a unit; the hours follow.
