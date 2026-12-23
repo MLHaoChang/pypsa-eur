@@ -18,7 +18,12 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "defaults_pack"
 REPO = pathlib.Path(__file__).resolve().parents[3]
 CAMPUS_YAML = REPO / "gridspine" / "templates" / "data" / "campus_assets.yaml"
 #: SEK of 2022, Normvärdeslista elnät 2024-2027, sheet "NVL RP4", 52/12-24 kV: 16, 20, 25 and 40 MVA.
-SEK = {"R-NR-T-2-4": 5706087, "R-NR-T-2-5": 7455782, "R-NR-T-2-6": 8190743, "R-NR-T-2-7": 9967730}
+SEK = {
+    "R-NR-T-2-4": 5706087,
+    "R-NR-T-2-5": 7455782,
+    "R-NR-T-2-6": 8190743,
+    "R-NR-T-2-7": 9967730,
+}
 OLD = {
     "tr_33_11_16": 857200.0,
     "tr_33_11_20": 782500.0,
@@ -74,7 +79,9 @@ def test_the_prices_are_the_published_units_converted():
     # 1 SEK (2022) = 0.10378 EUR (2025), rounded to 100 EUR.
     expected = [round(x * 0.10378, -2) for x in (s16, s20, s25, between, s40)]
     new = _prices(NEW)
-    assert [r.value for r in new] == expected == [592200, 773800, 850000, 936200, 1034500]
+    assert (
+        [r.value for r in new] == expected == [592200, 773800, 850000, 936200, 1034500]
+    )
     assert [r.value for r in _prices(PREV)] == list(OLD.values())
     lib = _transformers()
     for r in new:

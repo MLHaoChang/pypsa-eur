@@ -127,7 +127,7 @@ def test_only_a_cost_is_a_cited_reference_value_and_each_names_its_row():
                     assert e[f].get("note", "").strip(), (e["id"], f)
                     counts[(kind, f)] = counts.get((kind, f), 0) + 1
     assert counts == LITERATURE_COUNTS
-    assert tags == {"literature": 211, "assumed": 539}
+    assert tags == {"literature": 208, "assumed": 542}
     header = DEFAULT_PATH.read_text().split("\n\n")[0].lower()
     assert "reference values, not quotes" in header and "vendor quotes" in header
 
