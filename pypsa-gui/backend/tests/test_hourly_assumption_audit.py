@@ -33,8 +33,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "adequacy/ram.py": (2, "docstrings: planned downtime (Ac − Ao)·8760 and Ao with PM/8760, "
                            "hours per year — a unit"),
     "adequacy/ram_inputs.py": (2, "DC 72: YEAR_H = 8760, the maintenance-window year (hours "
-                                  "per year, a unit); hour_of_year's 1 h step REFUSES a "
-                                  "non-hourly horizon (mw_horizon_not_hourly), never reads one"),
+                                  "per year, a unit); _step_starts reads each step's length from "
+                                  "the time index and compares it with its weight"),
     "study_chain/availability.py": (1, "docstring: LOLE = (1 − A)·8760 h/yr — a unit"),
     "adequacy/eh_study.py": (2, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
                                 "weights in hours); a repair of up to 8760 h fits in a full year "

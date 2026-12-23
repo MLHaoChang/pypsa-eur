@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -167,6 +167,11 @@ class MCInputs:
     # unit is out in the masked hours, its forced chain running on
     # underneath. Empty: the draws exactly as before, bit for bit.
     planned_out: tuple = ()
+    # E4-10: the same on hours that stand for the whole year:
+    # ``((share of the year, planned_out), ...)``, one per different copy of
+    # them in the year (``ram_inputs.window_runs``). Each is simulated on the
+    # same draws and the draws are mixed by share. Empty: ``planned_out`` alone.
+    planned_states: tuple = ()
     # E4-03: how long each step lasts, ``(H,)`` hours. None: every step is
     # one hour. The outage chains and the stores' energy run on it; the
     # weights stay accounting.
@@ -1631,6 +1636,12 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     29b): a sink the pockets' drawn cut-off cells are added into
     (``_PocketRun.count_drawn``); None leaves it out. ``stop_event`` is read
     in every step (``BatchStopped``)."""
+    if inputs.planned_states:
+        return _mixed_blocks(
+            inputs, draws=draws, seed=seed, pocket_drawn=pocket_drawn,
+            exclude=exclude, extra_firm_mw=extra_firm_mw,
+            storage_enabled=storage_enabled, exclude_storage=exclude_storage,
+            initial_soc_frac=initial_soc_frac, stop_event=stop_event)
     residual = inputs.residual
     weights = inputs.weights
     H = residual.size
@@ -1732,6 +1743,27 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
             lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
+    return out
+
+
+def _mixed_blocks(inputs: MCInputs, *, seed, pocket_drawn=None, **kw) -> dict:
+    """``_simulate_blocks`` for ``planned_states`` (E4-10): one run per copy of
+    the modelled hours the maintenance windows make, on the same outages,
+    mixed draw by draw by each one's share of the year. The feeders' outages are the same in every
+    run, so ``pocket_drawn`` counts them once."""
+    out: dict = {}
+    for k, (share, planned_out) in enumerate(inputs.planned_states):
+        # A SeedSequence counts the streams it gave out: each run starts from
+        # a fresh copy, or its draws would be others.
+        again = (np.random.SeedSequence(
+            seed.entropy, spawn_key=seed.spawn_key, pool_size=seed.pool_size)
+            if isinstance(seed, np.random.SeedSequence) else seed)
+        run = _simulate_blocks(
+            replace(inputs, planned_states=(), planned_out=planned_out),
+            seed=again, pocket_drawn=pocket_drawn if k == 0 else None, **kw)
+        for label, (lole, eue) in run.items():
+            a, b = out.get(label, (0.0, 0.0))
+            out[label] = (a + share * lole, b + share * eue)
     return out
 
 
