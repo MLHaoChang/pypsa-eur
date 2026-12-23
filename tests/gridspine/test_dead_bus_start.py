@@ -266,6 +266,25 @@ def test_a_shortfall_beyond_the_batteries_power_fails_and_says_so():
     )
 
 
+@pytest.mark.parametrize("held, lacks", [(9.0, math.nan), (math.nan, 1.0)])
+def test_one_unknown_energy_is_enough_to_fail(held, lacks):
+    res = start(11.0, [battery()], shortfall_mwh=lacks, ride_through_mwh=held)
+    assert not res.complete and res.short.endswith("stored energy is not known")
+
+
+def test_a_block_that_has_not_settled_when_the_run_ends_stops_the_start():
+    """The genset swings for seconds; a run of half a second shows no settled frequency, whatever it ends at."""
+    res = F.e4_ups_bridged([cold()], [2.5] * 4, load=5.0, t_end=0.5)
+    assert not res.complete and len(res.blocks) == 1
+
+
+def test_a_ups_rated_below_its_load_does_not_bridge_however_long_it_lasts():
+    (fits,), (short,) = (
+        start(5.0, ups=[("U", 6.0, 60.0, rated)]).bridge for rated in (6.0, 5.0)
+    )
+    assert fits.ok and not short.ok and short.autonomy_s > short.needed_s
+
+
 def test_an_unknown_energy_is_not_counted_on():
     res = start(11.0, [battery()])
     assert not res.complete and res.short.endswith(
