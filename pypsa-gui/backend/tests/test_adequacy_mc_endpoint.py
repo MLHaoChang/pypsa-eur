@@ -865,3 +865,92 @@ def test_installed_is_the_capacity_the_mc_draws_with_its_basis():
         if got is not None:
             assert got == solved_capacity(n.generators.loc[name])
     assert _installed(n, "nope") is None
+
+
+# ── units on an assumed range (ASSUMED-RANGE-1) ───────────────────────────
+
+
+def _ranged(*names, bad=(20.0, 60.0)):
+    """Either unit carries the load alone; a unit without a range never fails."""
+    n = _network()
+    n.generators["p_nom"] = 120.0
+    n.generators["outage_rate_value"] = 0.0
+    for g in names:
+        n.generators.loc[g, "outage_rate_value"] = float("nan")
+        n.generators.loc[g, "outage_range"] = "own"
+        n.generators.loc[g, ["failures_per_year_good", "repair_hours_good"]] = 0.01, 5.0
+        n.generators.loc[g, ["failures_per_year_bad", "repair_hours_bad"]] = bad
+    return n
+
+
+def _check(client, install_network, n, target=8.76):
+    install_network(n)
+    _set_goal(target_lole_h=target)
+    r = client.post(
+        "/api/results/mc", json={"draws": 200, "seed": 5, "cov_target": COV}
+    )
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "done", body
+    return body["result"]
+
+
+def test_the_check_says_nothing_of_ranges_without_one(client, install_network):
+    assert "assumed_ranges" not in _check(client, install_network, _ranged())
+
+
+def test_the_check_names_the_unit_whose_range_decides(client, install_network):
+    n = _ranged("g1")
+    n.remove("Generator", "g2")
+    result = _check(client, install_network, n, target=100.0)
+    assert result["goal"]["verdict"] == "not_confident"
+    said = result["assumed_ranges"]
+    assert said["cause"] == "units" and said["deciding"] == [["g1"]]
+    assert said["good_case"]["lole_h_per_year"] < 100.0
+    assert said["bad_case"]["lole_h_per_year"] > 100.0
+    # The figures shown are those of the bad case.
+    assert result["metrics"]["lole_hours"] * 365 == pytest.approx(
+        said["bad_case"]["lole_h_per_year"]
+    )
+
+
+def test_the_check_reaches_the_goal_only_at_the_bad_ends_too(client, install_network):
+    result = _check(client, install_network, _ranged("g1"))
+    assert result["goal"]["verdict"] == "pass"
+    assert result["assumed_ranges"]["cause"] is None
+    assert [u["name"] for u in result["assumed_ranges"]["units"]] == ["g1"]
+
+
+def test_a_fleet_at_other_ends():
+    from services.adequacy import range_certificate as RC
+    from services.adequacy.assumed_ranges import End
+    from services.adequacy.link_supply import sampled_fleet
+
+    fleet = sampled_fleet(_ranged("g1", "g2"))
+    ends = {("generators", "g1"): End(1.0, 10.0), ("generators", "g2"): None}
+    at = {u.name: u for u in RC.fleet_at(fleet, ends).units}
+    assert (at["g1"].q, at["g1"].mttr_hours) == (10 / 8760, 10.0)
+    assert at["g2"].q == 0.0 and at["g2"].mttr_hours > 0.0
+
+
+def test_the_other_ends_keep_the_projects_common_cause_groups(tmp_path):
+    """The group takes its share of the rate of the case, not of the bad one."""
+    from services.adequacy import mc_loop_runner as M
+    from services.adequacy import range_certificate as RC
+    from services.adequacy import ram_inputs
+    from services.adequacy.assumed_ranges import End
+    from services.adequacy.link_supply import sampled_fleet
+
+    group = {"name": "same fuel", "kind": "gas_supply", "members": ["g1", "g2"]}
+    ram_inputs.save_groups(tmp_path, 0, [{**group, "beta": 0.1}], lambda g: None)
+    n = _ranged("g1", "g2")
+    fleet = sampled_fleet(n)
+    steps = M._ram_steps(n, str(tmp_path))
+    as_run, _block, _basis = M._common_cause(n, fleet, str(tmp_path))
+    assert steps(fleet) == as_run and len(as_run.common_cause) == 1
+
+    end = End(1.0, 10.0)
+    keys = [("generators", "g1"), ("generators", "g2")]
+    case = steps(RC.fleet_at(fleet, dict.fromkeys(keys, end)))
+    assert case.units[0].q < end.out
+    assert case.common_cause[0].q < as_run.common_cause[0].q

@@ -1,16 +1,18 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 """
-The reference-design study's certificate with units on an assumed range (ASSUMED-RANGE-1): the ``mc_certify`` stage
-once at all bad ends, once at all good ends, and once for each unit's turn (``assumed_ranges.bracket``).
+The simulations that judge a plan with units on an assumed range (ASSUMED-RANGE-1): once at all bad ends, once at all
+good ends, and once for each unit's turn (``assumed_ranges.bracket``).
 
-Every case is the whole stage on its own copy of the solved plan, so feeders, common causes and rare outages are
-read at that case's values. Without a unit on a range the stage runs once, exactly as before.
+``certify``: the reference-design study's ``mc_certify`` stage. Every case is the whole stage on its own copy of the
+solved plan, so feeders, common causes and rare outages are read at that case's values. ``check``: the reliability
+check on its own fleet. Without a unit on a range both run once, exactly as before.
 """
 
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 
 from services.adequacy import assumed_ranges as ranges
 
@@ -80,6 +82,128 @@ def _drawn(frozen) -> set[str]:
     return names
 
 
+def _alike(n, units):
+    """``assumed_ranges.bracket``'s key: units of one kind, range, size and place answer the same turn."""
+
+    def key(unit):
+        component, name = unit
+        df = getattr(n, component)
+        size = next(
+            (
+                float(df.at[name, c])
+                for c in ("p_nom_opt", "p_nom", "e_nom")
+                if c in df.columns
+            ),
+            0.0,
+        )
+        buses = tuple(
+            str(df.at[name, c]) for c in ("bus", "bus0", "bus1") if c in df.columns
+        )
+        return component, units[unit], size, buses
+
+    return {u: key(u) for u in units}.__getitem__
+
+
+def fleet_ranges(n, inputs) -> tuple[dict, dict]:
+    """``(units, alike)`` of the units and stores of ``inputs`` that are on a range; read under the network's lock."""
+    names = {str(u.name).removeprefix("link:") for u in inputs.units}
+    names |= {str(s.name) for s in inputs.storage}
+    units = {k: v for k, v in ranged_units(n).items() if k[1] in names}
+    key = _alike(n, units)
+    return units, {u: key(u) for u in units}
+
+
+def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
+    """``inputs`` with the units and stores of ``ends`` at those ends. For a fleet before its common causes and
+    maintenance windows, which are read from the rate and the repair time."""
+    stores = {
+        name: e for (c, name), e in ends.items() if c in ("storage_units", "stores")
+    }
+    units = {
+        f"link:{name}" if c == "links" else name: e
+        for (c, name), e in ends.items()
+        if c in ("generators", "links")
+    }
+
+    def at(x, end, **more):
+        return replace(x, q=0.0 if end is None else end.out, **more)
+
+    return replace(
+        inputs,
+        units=tuple(
+            at(
+                u,
+                e,
+                mttr_hours=e.hours_to_repair
+                if e and e.hours_to_repair
+                else u.mttr_hours,
+            )
+            if (e := units.get(str(u.name), _KEEP)) is not _KEEP
+            else u
+            for u in inputs.units
+        ),
+        storage=tuple(
+            at(s, e) if (e := stores.get(str(s.name), _KEEP)) is not _KEEP else s
+            for s in inputs.storage
+        ),
+    )
+
+
+_KEEP = object()
+
+
+def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_event):
+    """``(metrics, goal, said)`` of the reliability check. ``bad``: its metrics with every unit at the bad end;
+    ``run(ends)`` the same at other ends; ``goal_of(metrics)`` the project's goal block, None without a goal."""
+    from services.adequacy.rare_outages import _stores_alike
+
+    turns = iter(range(2 * MAX_TURNED))
+    first = [bad]
+
+    def judge(m):
+        goal = goal_of(m)
+        said = goal and goal["verdict"]
+        return {"pass": ranges.PASS, "miss": ranges.FAIL, None: "none"}.get(
+            said, ranges.INCONCLUSIVE
+        )
+
+    found = ranges.bracket(
+        lambda ends: first.pop() if first else run(ends),
+        {k: r for k, (r, _key) in units.items()},
+        judge=judge,
+        failing_helps=dict.fromkeys(units, False),
+        alike=alike.__getitem__,
+        turn_all=not _stores_alike(inputs.storage),
+        time_left=lambda: not stop_event.is_set() and next(turns, None) is not None,
+    )
+    good = found.good
+    at_bad, at_good = goal_of(bad), goal_of(good)
+    if at_bad is None:
+        goal = None
+    elif found.verdict == ranges.PASS:
+        goal = at_bad
+    elif found.verdict == ranges.FAIL:
+        goal = at_good
+    elif found.cause == "draws":
+        goal = at_bad if at_bad["verdict"] == "not_confident" else at_good
+    else:
+        goal = {k: v for k, v in at_bad.items() if k != "held_by"}
+        goal.update(
+            verdict="not_confident",
+            confident=False,
+            settle_draws=None,
+            settle_reason="it depends on assumed failure data",
+        )
+    years = float(inputs.nyears) or 1.0
+    said = _said(
+        found,
+        units,
+        _figures(good["lole_hours"], good["lole_ci"], years),
+        _figures(bad["lole_hours"], bad["lole_ci"], years),
+    )
+    return found.result, goal, said
+
+
 def certify(st, once, fixed_plan) -> None:
     """``once(st)`` when no simulated unit is on a range; else every case, and one section from them all.
     ``fixed_plan(st)`` gives the hub's boundary and its frozen inputs."""
@@ -114,17 +238,6 @@ def certify(st, once, fixed_plan) -> None:
             raise _NoFigure
         return {**payload, "_note": note}
 
-    def alike(key):
-        component, name = key
-        df = getattr(st.network, component)
-        size = next(
-            (float(df.at[name, c]) for c in ("p_nom", "e_nom") if c in df.columns), 0.0
-        )
-        buses = tuple(
-            str(df.at[name, c]) for c in ("bus", "bus0", "bus1") if c in df.columns
-        )
-        return component, units[key], size, buses
-
     turns = iter(range(2 * MAX_TURNED))
     try:
         found = ranges.bracket(
@@ -133,7 +246,7 @@ def certify(st, once, fixed_plan) -> None:
             judge=lambda payload: payload["verdict"] or "none",
             # Everything this simulation lets fail is supply, a feeder or a store.
             failing_helps=dict.fromkeys(units, False),
-            alike=alike,
+            alike=_alike(st.network, units),
             turn_all=not _stores_alike(_stores(hub, areas)),
             time_left=lambda: next(turns, None) is not None,
         )
@@ -161,19 +274,12 @@ def certify(st, once, fixed_plan) -> None:
         confident=payload["confident"]
         if verdict == "pass"
         else (None if verdict is None else False),
-        assumed_ranges={
-            "units": [
-                _unit(name, component, r, key)
-                for (component, name), (r, key) in units.items()
-            ],
-            "good_case": _figures(good, years),
-            "bad_case": _figures(
-                {**payload, "lole_ci": found.bad_ci or payload["lole_ci"]}, years
-            ),
-            "cause": found.cause,
-            "deciding": [[name for _c, name in group] for group in found.deciding],
-            "every_mix": found.proven,
-        },
+        assumed_ranges=_said(
+            found,
+            units,
+            _figures(good["mc_lole_h"], good["lole_ci"], years),
+            _figures(payload["mc_lole_h"], found.bad_ci or payload["lole_ci"], years),
+        ),
     )
     st.mc_lole_h = payload["mc_lole_h"]
     st.certified = (verdict == "pass") if verdict is not None else None
@@ -191,10 +297,24 @@ class _NoFigure(Exception):
     """A case gave no figures; its own section says why."""
 
 
-def _figures(case: dict, years: float) -> dict:
+def _figures(lole: float, ci, years: float) -> dict:
     return {
-        "lole_h_per_year": case["lole_h_per_year"],
-        "lole_ci_h_per_year": [x / years for x in case["lole_ci"]],
+        "lole_h_per_year": lole / years,
+        "lole_ci_h_per_year": [x / years for x in ci],
+    }
+
+
+def _said(found: ranges.Bracket, units: dict, good: dict, bad: dict) -> dict:
+    """What a result says of its assumed ranges, beside the verdict."""
+    return {
+        "units": [
+            _unit(name, comp, r, key) for (comp, name), (r, key) in units.items()
+        ],
+        "good_case": good,
+        "bad_case": bad,
+        "cause": found.cause,
+        "deciding": [[name for _c, name in group] for group in found.deciding],
+        "every_mix": found.proven,
     }
 
 
