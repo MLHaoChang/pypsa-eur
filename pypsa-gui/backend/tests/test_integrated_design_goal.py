@@ -220,7 +220,9 @@ def test_a_setting_too_large_for_a_goal_is_named_and_blocks_only_where_it_counts
     entry = CO2 if name == "CO2 limit" else HOURS
     with pytest.raises(G.GoalError, match=f"the {name}: .* finite number"):
         read(goal(entry), **{field: 1e16})
-    assert everything(goal(HOSPITAL), **{field: 1e16}).left_out == (name,)
+    assert everything(goal(HOSPITAL), **{field: 1e16}).left_out == (
+        (name, "it is not in the goal"),
+    )
 
 
 def test_a_target_that_is_off_keeps_its_value_and_does_not_count():
@@ -233,11 +235,18 @@ def test_a_target_that_is_off_keeps_its_value_and_does_not_count():
 def test_a_limit_the_user_set_that_does_not_count_is_named():
     both = dict(target_lole_h=2.0, co2_limit_t_per_yr=0)
     assert everything(goal(HOURS, CO2), **both).left_out == ()
-    assert everything(goal(CO2), **both).left_out == ("allowed shortfall",)
-    assert everything(goal(), **both).left_out == ("allowed shortfall", "CO2 limit")
+    hours, co2 = "allowed shortfall", "CO2 limit"
+    absent, off = "it is not in the goal", "it is switched off in the goal"
+    assert everything(goal(CO2), **both).left_out == ((hours, absent),)
+    assert everything(goal(), **both).left_out == ((hours, absent), (co2, absent))
+    switched = goal(HOURS, {**CO2, "off": True})
+    assert everything(switched, **both).left_out == ((co2, off),)
     assert everything(None, **both).left_out == ()
     no_load = G.Offer(frozenset({C.EXPORT, C.WHOLE_SITE}))
-    assert everything(None, no_load, **both).left_out == ("allowed shortfall",)
+    assert everything(None, no_load, **both).left_out == ((hours, "this site has no load"),)  # fmt: skip
+    # The switch of another target says nothing of this one.
+    other = goal(HOURS, {**HOSPITAL, "off": True})
+    assert everything(other, **both).left_out == ((co2, absent),)
     # A default nobody typed is no limit of the user.
     assert everything(goal(), site_archetype="off_grid").left_out == ()
 

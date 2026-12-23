@@ -72,10 +72,10 @@ class Offer:
 
 @dataclass(frozen=True)
 class Read:
-    """The goal, and the names of the limits the user set in other settings that are not part of it."""
+    """The goal, and the limits the user set in other settings that are not part of it: each name with the reason."""
 
     goal: C.Goal
-    left_out: tuple[str, ...] = ()
+    left_out: tuple[tuple[str, str], ...] = ()
 
 
 def _need(cond: bool, message: str) -> None:
@@ -233,8 +233,9 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
         scopes = {t.scope for t in targets}
         targets += [t for t in offer.proposed if t.scope not in scopes]
     counted = {(t.index, t.subject) for t in targets}
+    off = {(x["index"], x["subject"]) for x in stored.get("targets", ()) if x.get("off")}  # fmt: skip
     left_out = [
-        SETTINGS[key][1]
+        (SETTINGS[key][1], _why_not(key, off, offer))
         for key, (_, source) in settings.items()
         if key not in counted and source == _BY_USER
     ]
@@ -243,6 +244,12 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
     except C.ContractError as e:
         raise GoalError(str(e)) from None
     return Read(goal, tuple(left_out))
+
+
+def _why_not(key: tuple[str, str], off: set, offer: Offer) -> str:
+    if key[1] not in offer.subjects:
+        return f"this site has no {SUBJECTS[key[1]]}"
+    return "it is switched off in the goal" if key in off else "it is not in the goal"
 
 
 def _counted(x: Mapping, settings: Mapping, offer: Offer) -> C.Target:
