@@ -491,6 +491,11 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(words.join(' ')).not.toMatch(/_|bill:/)
   })
 
+  it('says when the LCOE leaves out the running cost of an asset that grows at a price of 0 (E5-28)', () => {
+    expect(projectFlagWords(['lcoe_leaves_out_running_cost:old_genset'])).toEqual(
+      ['The LCOE leaves out the added running cost of old genset, which grows at a price of 0.'])
+  })
+
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
     expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)

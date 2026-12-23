@@ -404,6 +404,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                     flags_m.append("lcoe_real_not_established:no_discounted_generation")
         if case.counterfactual:
             flags_m.append("lcoe_on_incremental_value")
+            flags_m += [f"lcoe_leaves_out_running_cost:{a}" for a in _running_cost_left_out(op, case, cf_op)]
     m["lcoe_nominal_per_mwh"], m["lcoe_real_per_mwh"] = lcoe, lcoe_r
     # Storage LCOS (owner decision 6): None with its reasons when not
     # established; a case without storage adds no flag.
@@ -474,8 +475,24 @@ def _asset_costs(op: Operating, case: FinanceCase, cf_op: Operating | None = Non
             name = (meta.source_id or "").split(":", 2)[-1]
             if name not in bought or not (bought[name] or meta.stream == "fom"):
                 continue
-            out += np.clip(np.clip(-arr, 0.0, None) - np.clip(-cf_op.lines[key], 0.0, None), 0.0, None)
+            out += _added_cost(arr, cf_op.lines[key])
     return out
+
+
+def _added_cost(arr: np.ndarray, cf_arr: np.ndarray) -> np.ndarray:
+    """The cost per year (> 0) a line has above the counterfactual's."""
+    return np.clip(np.clip(-arr, 0.0, None) - np.clip(-cf_arr, 0.0, None), 0.0, None)
+
+
+def _running_cost_left_out(op: Operating, case: FinanceCase, cf_op: Operating | None) -> list[str]:
+    """The assets that grow at a typed price of 0 (`baseline_free_capacity`) and run more than on the
+    comparison site: `_asset_costs` leaves their added running cost out, so the case says so."""
+    if cf_op is None:
+        return []
+    return sorted(a.name for a in case.assets if f"baseline_free_capacity:{a.name}" in case.flags and any(
+        arr is not None and cf_op.lines.get(key) is not None and meta.source == "asset" and meta.stream != "fom"
+        and (meta.source_id or "").split(":", 2)[-1] == a.name and _added_cost(arr, cf_op.lines[key]).max() > 0.5
+        for key, arr in op.lines.items() if (meta := op.line_meta.get(key)) is not None))
 
 
 def _stage_vintages(case: FinanceCase, tl: Timeline, op: Operating) -> tuple:

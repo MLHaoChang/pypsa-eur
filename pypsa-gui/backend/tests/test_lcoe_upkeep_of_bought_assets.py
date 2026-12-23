@@ -108,6 +108,65 @@ def test_only_the_upkeep_the_investment_adds_and_no_shared_bill_is_a_cost(
     assert more == pytest.approx(-0.5 * r.op.lines[bess])
 
 
+def _hand(sets, bought=(), flags=()):
+    """A hand case: 100 a year from sales, and per set its running cost with and without the investment."""
+    from services.finance.case import AssetFinance, Template, TemplateLine
+    from tests.test_finance_engine import LAYER, _case
+
+    def line(name, amount):
+        return TemplateLine(
+            f"asset:opex:Generator:{name}",
+            "vom",
+            -amount,
+            "opex",
+            source="asset",
+            source_id=f"opex:Generator:{name}",
+        )
+
+    sale = TemplateLine("sale", "ppa_settlement", 100.0, "opex")
+    cf = tuple(line(name, before) for name, (_after, before) in sets.items())
+    case = _case(
+        lines=(sale, *(line(name, after) for name, (after, _before) in sets.items())),
+        cf=(Template(first_year=2031, lines=cf),),
+    )
+    old = tuple(
+        AssetFinance(s, "Generator", 50.0 if s in bought else 0.0, 40.0) for s in sets
+    )
+    case = dataclasses.replace(case, assets=(*case.assets, *old), flags=tuple(flags))
+    return run_case(case, layers=LAYER)
+
+
+def test_two_equal_existing_sets_that_swap_hours_leave_the_lcoe_unchanged():
+    # Today both sets cost 30; with the investment 10 in all, shared in any way.
+    lcoe = [
+        _hand({"set_1": (a, 30.0), "set_2": (10.0 - a, 30.0)}).metrics[
+            "lcoe_nominal_per_mwh"
+        ]
+        for a in (5.0, 10.0, 0.0)
+    ]
+    more = [
+        _hand({"set_1": (a, 10.0), "set_2": (40.0 - a, 30.0)}).metrics[
+            "lcoe_nominal_per_mwh"
+        ]
+        for a in (10.0, 30.0, 40.0)
+    ]
+    assert lcoe[0] is not None and more[0] is not None
+    assert lcoe == pytest.approx([lcoe[0]] * 3, rel=1e-12)
+    assert more == pytest.approx([more[0]] * 3, rel=1e-12)
+
+
+def test_the_case_says_when_the_lcoe_leaves_out_a_running_cost():
+    grows = ["baseline_free_capacity:set_1"]
+    said = "lcoe_leaves_out_running_cost:set_1"
+    assert said in _hand({"set_1": (30.0, 10.0)}, flags=grows).flags
+    assert said not in _hand({"set_1": (10.0, 10.0)}, flags=grows).flags
+    assert said not in _hand({"set_1": (30.0, 10.0)}).flags
+    assert (
+        _hand({"set_1": (30.0, 10.0)}, bought=["set_1"]).metrics["lcoe_nominal_per_mwh"]
+        > _hand({"set_1": (30.0, 10.0)}).metrics["lcoe_nominal_per_mwh"]
+    )
+
+
 @pytest.mark.live_solve
 def test_a_case_without_a_comparison_site_does_not_move(reset_backend):
     r = _result(10_000.0, battery=False)
