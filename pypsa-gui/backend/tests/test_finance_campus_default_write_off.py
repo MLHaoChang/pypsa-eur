@@ -99,7 +99,7 @@ def test_equipment_without_a_default_is_named_with_the_reason(
     kind, voltage, only_plant, why
 ):
     res = _resolve(kind, voltage, only_plant=only_plant, hebesatz_pct=400.0)
-    assert res.layers == () and f"depreciation_class:campus:X_1#1:{why}" in res.missing
+    assert res.layers == () and f"depreciation_class:campus:X_1#1: {why}" in res.missing
 
 
 def test_a_typed_class_wins_and_is_not_called_assumed():
@@ -148,7 +148,7 @@ def test_the_us_default_leaves_a_typed_class_and_equipment_of_one_plant_alone():
     assert not [f for f in typed.flags if "assumed" in f]
     plant = _resolve("cable", only_plant=True, pack=US, state_rate=0.0)
     assert plant.missing == [
-        "depreciation_class:campus:X_1#1:it serves only a plant, so it follows that plant's class"
+        "depreciation_class:campus:X_1#1: it serves only a plant, so it follows that plant's class"
     ]
 
 
@@ -194,6 +194,44 @@ def test_a_case_with_campus_equipment_establishes_its_tax():
         "by analogy: set its depreciation class to replace it. Equipment that serves only one plant "
         "follows that plant's life instead."
     ]
+
+
+def test_the_case_hands_each_cables_voltage_and_use_to_the_tax():
+    import dataclasses
+
+    def cable(name, voltage, only_plant):
+        return ExtraOwnerAsset(
+            name=name,
+            kind="cable",
+            basis="per_km",
+            quantity=1.0,
+            parts=(ExtraAssetPart("investment", 100.0, 40.0, 0.0),),
+            build_year=2031,
+            source="campus_study",
+            source_hash="0" * 16,
+            voltage_kv=voltage,
+            only_plant=only_plant,
+        )
+
+    def run(*cables):
+        case = _case(
+            fin_over={
+                "tax_pack_id": "eu_de",
+                "hebesatz_pct": 400.0,
+                "acquisition_date": date(2031, 1, 1),
+                "depreciation_class_by_asset": {"pv": "afa_20", "bess": "afa_10"},
+            }
+        )
+        assets = (*case.assets, *(c.asset_finance() for c in cables))
+        return run_case(
+            dataclasses.replace(case, assets=assets, extra_assets=cables), DE
+        )
+
+    low = run(cable("campus:LV#1", 0.4, False))
+    assert "depreciation_class_assumed:campus:LV#1:25" in low.flags
+    plant = run(cable("campus:LV#1", 0.4, False), cable("campus:PV#1", 33.0, True))
+    (why,) = plant.reasons["tax"]
+    assert why.startswith("tax_input_missing:depreciation_class:campus:PV#1: it serves")
 
 
 @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), "33", True])

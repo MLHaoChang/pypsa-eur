@@ -87,7 +87,7 @@ def _refused_for(name: str, e: Exception) -> str:
     """The `missing` entry of an asset whose class cannot be applied: with the reason when it is in
     words, else without one and the reason in the log."""
     if isinstance(e, ClassRefused):
-        return f"depreciation_class:{name}:{e}"
+        return f"depreciation_class:{name}: {e}"       # ": " ends the name, which may hold a ":" itself
     logger.warning("the depreciation class of %s cannot be applied: %r", name, e)
     return f"depreciation_class:{name}"
 
@@ -186,7 +186,8 @@ def write_off_notes(flags) -> list[str]:
     if assumed[0][2].startswith("macrs_"):
         return [f"The tax write-off of {said} is assumed from IRS asset class 00.4, a plant's own power "
                 f"distribution above 500 kW, by analogy: set {which} to replace it, for example for a smaller "
-                "system. Equipment that serves only one plant follows that plant's class instead.", *notes]
+                "system. In this class the whole cost can be written off in the first year; as part of a building "
+                "(39 years) it cannot. Equipment that serves only one plant follows that plant's class instead.", *notes]
     return [f"The tax write-off of {said} is assumed from the German table for public energy supply, "
             f"by analogy: set {which} to replace it. "
             "Equipment that serves only one plant follows that plant's life instead.", *notes]

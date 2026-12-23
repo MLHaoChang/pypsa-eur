@@ -426,7 +426,8 @@ it('says every assumed write-off of campus equipment in one sentence', () => {
     + 'by analogy: set its depreciation class to replace it. Equipment that serves only one plant follows that plant\'s life instead.'])
   expect(projectFlagWords(['depreciation_class_assumed:T1:macrs_15'])).toEqual(['The tax write-off of “T1” (15 years) is assumed '
     + 'from IRS asset class 00.4, a plant\'s own power distribution above 500 kW, by analogy: set its depreciation class to replace it, '
-    + 'for example for a smaller system. Equipment that serves only one plant follows that plant\'s class instead.'])
+    + 'for example for a smaller system. In this class the whole cost can be written off in the first year; as part of a building '
+    + '(39 years) it cannot. Equipment that serves only one plant follows that plant\'s class instead.'])
   const [many, ...rest] = said(['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'])
   expect(rest).toEqual([])
   expect(many).toContain('“T5” (20 years) and 2 more is assumed')

@@ -90,6 +90,12 @@ def test_a_need_the_campus_file_does_not_hold_is_not_judged():
     assert serving_only_plant(_spec(), {"cable GONE", "load flow"}) == set()
 
 
+def test_the_compensation_stands_behind_the_first_transformer():
+    """Behind it is only the PV field; the connection point itself also feeds the hall."""
+    spec = _spec(("HALL", ("GRID", "HALL_BUS")))
+    assert serving_only_plant(spec, {"reactive"}) == {"reactive"}
+
+
 @pytest.mark.parametrize("load_mw", [40.0, 0.1])  # a 100 kW site reads the same
 def test_the_study_hands_voltage_and_use_through_the_route(hub, load_mw):  # noqa: F811
     from routers.results import _ic_campus_from_response
@@ -115,11 +121,20 @@ def test_the_study_hands_voltage_and_use_through_the_route(hub, load_mw):  # noq
     assert res.layers[0].depreciation[0].name.endswith(":afa_35")
 
 
-def test_a_campus_file_that_cannot_be_read_claims_nothing(hub):  # noqa: F811
+@pytest.mark.parametrize("damage", [b"campus: [", b"\xff\xfe", None, "unit"])
+def test_a_campus_file_that_cannot_be_read_claims_nothing(hub, damage):  # noqa: F811
+    """No valid YAML, no UTF-8, no file of the run's own, a unit at a bus the file does not hold."""
     run = fake_investment(
         hub, [inv_row("cable PV", "CB_33_AL240", "cable", 1, length_km=1.0)]
     )
-    (run / "campus.yaml").write_text("campus: [")
+    (run.parent / ce.CAMPUS_FILE).write_text(yaml.safe_dump(_spec()))
+    if damage == "unit":
+        units = {"PV_1": {"kind": "pv", "bus": "GONE"}}
+        (run / "campus.yaml").write_text(yaml.safe_dump(_spec(units=units)))
+    elif damage is None:
+        (run / "campus.yaml").unlink(missing_ok=True)
+    else:
+        (run / "campus.yaml").write_bytes(damage)
     (asset,) = ce.extra_owner_assets(hub)
     assert asset["only_plant"] is False
 

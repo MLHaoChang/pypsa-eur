@@ -1820,13 +1820,13 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
 
 def _only_plant(run_dir: Path, needs) -> set:
     """The needs whose equipment serves only a plant, by the campus file the run used; none when it cannot be read."""
+    import networkx as nx
+
     from services.campus_served import serving_only_plant
 
-    used = run_dir / "campus.yaml"
     try:
-        spec = yaml.safe_load((used if used.is_file() else run_dir.parent / CAMPUS_FILE).read_text())
-        return serving_only_plant(spec, needs)
-    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:
+        return serving_only_plant(yaml.safe_load((run_dir / "campus.yaml").read_text(encoding="utf-8")), needs)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, KeyError, TypeError, AttributeError, nx.NodeNotFound) as exc:
         logging.getLogger("pypsa_gui.campus").warning("what the campus equipment serves is not known: %r", exc)
         return set()
 

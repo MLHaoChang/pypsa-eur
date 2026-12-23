@@ -1022,7 +1022,8 @@ function assumedWriteOffWords(tails: string[]): string {
   const which = tails.length > 1 ? 'their depreciation classes' : 'its depreciation class'
   if (tails[0]?.includes(':macrs_')) {
     return `The tax write-off of ${said} is assumed from IRS asset class 00.4, a plant's own power distribution above 500 kW, by analogy: `
-      + `set ${which} to replace it, for example for a smaller system. Equipment that serves only one plant follows that plant's class instead.`
+      + `set ${which} to replace it, for example for a smaller system. In this class the whole cost can be written off in the first year; `
+      + `as part of a building (39 years) it cannot. Equipment that serves only one plant follows that plant's class instead.`
   }
   return `The tax write-off of ${said} is assumed from the German `
     + `table for public energy supply, by analogy: set ${which} to replace it. `

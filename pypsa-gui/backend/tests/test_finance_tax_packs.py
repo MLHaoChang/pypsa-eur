@@ -173,10 +173,10 @@ def test_b1_degressive_afa_is_pro_rata_by_month_in_the_first_year(cod, year1):
 @pytest.mark.parametrize(
     "cls, why",
     [
-        ("macrs_5", ":this tax pack has no class “macrs_5”"),
-        ("cca_43.2", ":this tax pack has no class “cca_43.2”"),
-        ("wrong", ":the class “wrong” is not known"),
-        ("afa_0", ":the class “afa_0” needs at least one year"),
+        ("macrs_5", ": this tax pack has no class “macrs_5”"),
+        ("cca_43.2", ": this tax pack has no class “cca_43.2”"),
+        ("wrong", ": the class “wrong” is not known"),
+        ("afa_0", ": the class “afa_0” needs at least one year"),
         ("afa_many", ""),  # no words of its own: left out, and in the log
     ],
 )
