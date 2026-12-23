@@ -365,13 +365,14 @@ def test_an_early_stop_is_not_blamed_on_the_ups(saved):
                        "at hour 5 of 2030")
 
 
-def test_a_ups_of_unknown_energy_is_not_judged_in_the_stored_energy_check(saved):
-    """gridspine writes ``ok`` False for it, as a comparison with an unknown number gives."""
+@pytest.mark.parametrize("ok", [None, False])
+def test_a_ups_of_unknown_energy_is_not_judged_in_the_stored_energy_check(saved, ok):
+    """gridspine leaves ``ok`` empty for it; a study from before E3-02 holds False."""
     genset = F.Unit("G", "genset", 0.0, 10.0, s_n=12.5, p_max=10.0, r=0.05, h=3.0)
     (row,) = F.e4_ups_bridged([genset], [1.0], [("UPS1", 5.0, float("nan"))]).bridge
-    assert row.ok is False
+    assert row.ok is None
     left = "Stored energy of “UPS1” not judged at hour 5 of 2030 because the energy stored in it is not known"
-    assert _after(saved, bridge=[{"hour": 5, "ok": False, "e_mwh": None}]) == (f"everything judged passes. {left}",) * 2
+    assert _after(saved, bridge=[{"hour": 5, "ok": ok, "e_mwh": None}]) == (f"everything judged passes. {left}",) * 2
 
 
 def test_a_last_block_that_never_settles_fails_without_a_ups(saved):

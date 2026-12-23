@@ -57,6 +57,9 @@ def test_no_setting_passes_a_ups_that_is_too_small_for_its_load(rating, achievab
         us, lambda t, h: F.e1_islanding(us, 1.0, t_end=t, dt=h), t_end, dt))
     r = T.recommend_gfm_settings([c], lim())
     assert r.achievable is achievable
+    assert [x["binding"] for x in r.capacity if "UPS U" in x["binding"]] == [
+        "UPS U: rated 2 MW, below its IT load of 3 MW"][:not achievable]
+    assert all(not x["feasible"] for x in r.capacity)
 
 
 def test_a_passing_island_is_left_alone_and_the_count_is_exact():
@@ -114,6 +117,20 @@ def test_an_impossible_island_is_not_achievable_and_names_the_capacity():
     assert any("capacity is needed" in n for n in r.notes)
     rec = r.settings["B"]["recommended"]
     assert rec["droop_pct"] == T.GFM_BOUNDS.droop_pct[0] and rec["H_v_s"] == T.GFM_BOUNDS.h_s[1]
+
+
+def test_an_empty_battery_asks_for_stored_energy_not_for_capacity():
+    """3 MW on a battery with nothing stored (E3-02): a droop or inertia cut would count its rated power."""
+    units = [gen(p0=5.0), dataclasses.replace(bess("gfm_vsm", h=1.0), e_out=0.0)]
+    c = case(units, 3.0)
+    limits = lim(band=0.2)
+    r = T.recommend_gfm_settings([c], limits)
+    assert r.status == "not_achievable"
+    assert T.recommend_gfm_settings([case(island(), 3.0)], limits).achievable    # with energy a setting is enough
+    (row,) = r.capacity
+    assert (row["delta"], row["feasible"]) == (math.inf, False)
+    assert row["note"].startswith("battery B is empty") and F.ENERGY_NOT_A_CUT in row["note"]
+    assert "battery B is empty" in r.cases[0]["binding_after"]
 
 
 def test_raising_i_max_is_only_tried_when_allowed():

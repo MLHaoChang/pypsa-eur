@@ -2689,14 +2689,18 @@ def _storage_p(n, name, sns) -> pd.Series:
 
 
 def _solved_soc_before(n, sns, sns_p, name) -> pd.Series:
-    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP."""
+    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP;
+    NaN where the results hold no stored energy (PyPSA's own default for it:
+    a battery the solve left empty keeps its zeros)."""
     su = n.storage_units
     cyclic = bool(su.at[name, "cyclic_state_of_charge"])
     multi = isinstance(sns, pd.MultiIndex)
     within = multi and bool(su.at[name, "cyclic_state_of_charge_per_period"] if cyclic
                             else su.at[name, "state_of_charge_initial_per_period"])
     init = float(su.at[name, "state_of_charge_initial"])
-    soc = _series(n.storage_units_t.state_of_charge, name, sns, 0.0)
+    soc = _series(n.storage_units_t.state_of_charge, name, sns, math.nan)
+    if soc.isna().all():
+        return soc.loc[sns_p]
     if within or not multi:
         s = soc.loc[sns_p]
         prev = s.shift(1)
@@ -2918,7 +2922,7 @@ def island_hourly(n, island, unit_ids=None):
                 row = {"online": np.ones(len(sns_p)),
                        "headroom_up_mw": (nom - p_s).to_numpy(dtype=float),
                        "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan,
-                       **_battery_room(n, s, nom, soc, _series(n.storage_units_t.state_of_charge, s, sns, 0.0)
+                       **_battery_room(n, s, nom, soc, _series(n.storage_units_t.state_of_charge, s, sns, math.nan)
                                         .loc[sns_p].to_numpy(dtype=float))}
             unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row})
     unit_df = (pd.concat(unit_rows, ignore_index=True) if unit_rows
