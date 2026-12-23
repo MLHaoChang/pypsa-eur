@@ -72,6 +72,18 @@ const num = (v: number | null | undefined, digits = 3) =>
 const qty = (v: number | null | undefined, unit: string, digits = 3) => `${num(v, digits)}${NBSP}${unit}`
 const plural = (n: number, one: string, many: string) => `${n}${NBSP}${n === 1 ? one : many}`
 
+/** Which gensets a row was tested without (E4-20); nothing on a row without gensets. */
+function SpareGensets({ label, p }: { label: string; p: DcBackupProof }) {
+  if (!p.genset_fleet_mw || !p.gensets_out || p.verdict === 'not_shown') return null
+  const out = p.gensets_out.map(u => `${u.name} (${u.units > 1 ? `${u.units} units, ` : ''}${qty(u.mw, 'MW')})`)
+  return (
+    <p className="text-[11px] text-muted">
+      {label}: tested {out.length ? `without ${out.join(', ')}` : 'with every genset'}, {qty(p.genset_in_service_mw, 'MW')} of gensets left.
+      {p.gensets_out_notes?.map(note => <span key={note} className="block text-warn">{note}</span>)}
+    </p>
+  )
+}
+
 /** The stored backup mode of a data-centre project, or null when it has no `dc_load`. */
 function storedArch(meta: unknown): string {
   const a = (meta as { dc_load?: { spec?: { architecture?: string } } } | null)?.dc_load?.spec?.architecture ?? 'ac'
@@ -210,6 +222,9 @@ function Assessment({ result, stale, stored }: { result: DcBackupAssessment; sta
             })}
           </tbody>
         </table>
+        <div data-testid="dc-backup-gensets-out">
+          {legs.map(m => result.proofs[m] && <SpareGensets key={m} label={MODE_LABEL[m]} p={result.proofs[m]} />)}
+        </div>
         {result.mode !== 'genset' && (
           <p data-testid="dc-backup-sizing">
             {plural(s.strings_n, 'string', 'strings')} of {qty(s.string_mw, 'MW')} ({SPARE[s.redundancy] ?? s.redundancy}),{' '}

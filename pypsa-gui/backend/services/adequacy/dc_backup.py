@@ -1274,11 +1274,10 @@ def _proof(
         and bool(n.generators.at[g, "p_nom_extendable"])
         and genset_unit_mw(nn, isl, g) is None
     ]
-    rule = out.rule + (
-        f" ({', '.join(whole)} counted as one unit: no unit size is stated)"
-        if whole
-        else ""
-    )
+    notes = [
+        *out.notes,
+        *(f"{g} has no unit size, so it counts as one genset." for g in whole),
+    ]
     base = {
         "strings_in_service": sizing["strings_n"],
         "window_unserved_mwh": None,
@@ -1289,8 +1288,8 @@ def _proof(
         "gensets_out": [
             {"name": g, "mw": mw, "units": out.units[g]} for g, mw in out.mw.items()
         ],
-        "gensets_out_rule": rule if running else None,
-        "gensets_out_conflict": out.conflict,
+        "gensets_out_rule": out.rule if running else None,
+        "gensets_out_notes": notes,
         "window_first": window.get("first"),
     }
     if unsized:

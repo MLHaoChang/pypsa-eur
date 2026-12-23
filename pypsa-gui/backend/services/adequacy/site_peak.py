@@ -72,12 +72,13 @@ def _value(v):
 
 class GensetsOut(NamedTuple):
     """The spare gensets of a backup test: MW and units out per genset, the
-    rule that gave them, and what the two redundancy settings disagree on."""
+    rule that gave them, and notes for the reader: what the two redundancy
+    settings disagree on, and what is assumed."""
 
     mw: dict[str, float]
     units: dict[str, int]
     rule: str
-    conflict: str | None = None
+    notes: tuple[str, ...] = ()
 
 
 def _period_labels(n) -> list:
@@ -102,10 +103,11 @@ def genset_unit_mw(n, island: dict, genset: str) -> float | None:
 
 
 def genset_mw(n, genset: str) -> float:
-    """A genset's MW as a re-dispatch freezes it: ``p_nom_opt`` on a solved
-    network, the nameplate otherwise (``dtc.freeze_capacities``)."""
-    solved = n.is_solved and "p_nom_opt" in n.generators.columns
-    return float(n.generators.at[genset, "p_nom_opt" if solved else "p_nom"])
+    """A genset's MW in a re-dispatch: the solved size of an extendable one on
+    a solved network (``sweep.freeze_capacities``), else the nameplate."""
+    gen = n.generators
+    solved = n.is_solved and "p_nom_opt" in gen.columns and bool(gen.at[genset, "p_nom_extendable"])
+    return float(gen.at[genset, "p_nom_opt" if solved else "p_nom"])
 
 
 def genset_units_in_service(n, island: dict, names, period, *, new_unit_mw=None) -> list[tuple[float, str]]:
@@ -142,7 +144,7 @@ def gensets_out(n, island: dict | None, tier: str | None = None, *, period="ALL"
     out for N, one for N+1, the redundant half for 2N (of an odd number the
     larger half: the rest has to carry the load alone). The island settings'
     ``genset_redundancy_n`` says it a second time: where the two differ the
-    larger number is out and ``conflict`` says so. Only units that can run in
+    larger number is out and a note says so. Only units that can run in
     ``period`` count. ``names`` limits the fleet (default ``genset_names``)."""
     island = island or {}
     units = genset_units_in_service(n, island, genset_names(n, island) if names is None else names,
@@ -151,26 +153,25 @@ def gensets_out(n, island: dict | None, tier: str | None = None, *, period="ALL"
     k = int(stated or 0)
     rule = (f"genset N+{k}: the fleet less its {k} largest unit(s)" if k
             else "the whole genset fleet (no genset redundancy required)")
-    conflict = None
+    notes = []
     if tier is not None:
         by_tier = {"N": 0, "N+1": 1, "2N": math.ceil(len(units) / 2)}[tier]
         if stated is not None and by_tier != k and units:
-            conflict = (f"The load asks for {tier}, the island settings for {k} spare "
-                        f"unit(s): tested with {max(by_tier, k)} out, the stricter of the two.")
+            notes.append(f"The load's redundancy is {tier}, and the island settings ask for {k} spare "
+                         f"genset{'' if k == 1 else 's'}: tested with {max(by_tier, k)} out, the stricter of the two.")
         if by_tier >= k:
             k = by_tier
             rule = {"N": "the whole genset fleet (redundancy N)",
                     "N+1": "genset N+1: the fleet less its largest unit",
                     "2N": f"genset 2N: the fleet less its redundant half, {k} unit(s)"}[tier]
             if tier == "2N" and len({round(mw, 9) for mw, _u in units}) > 1:
-                rule += (" (assumed: the largest units, because the project does not say "
-                         "which units form a half)")
+                notes.append("The project does not say which gensets form a half: the largest ones are out.")
     mw: dict[str, float] = {}
     count: dict[str, int] = {}
     for size, u in units[:k]:
         mw[u] = mw.get(u, 0.0) + size
         count[u] = count.get(u, 0) + 1
-    return GensetsOut(mw, count, rule, conflict)
+    return GensetsOut(mw, count, rule, tuple(notes))
 
 
 def firm_genset_mw(n, island: dict | None, tier: str | None = None, *, period=None) -> tuple[float, str]:

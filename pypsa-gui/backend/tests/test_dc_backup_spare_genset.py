@@ -66,8 +66,8 @@ def test_a_genset_of_several_units_loses_one_unit():
 
 
 def test_a_halved_fleet_of_unequal_units_says_what_it_assumes():
-    assert "assumed: the largest units" in _out([4.0, 3.0], "2N").rule
-    assert "assumed" not in _out([4.0, 4.0], "2N").rule
+    assert "does not say which gensets form a half" in _out([4.0, 3.0], "2N").notes[0]
+    assert _out([4.0, 4.0], "2N").notes == ()
 
 
 def test_a_genset_without_a_size_is_no_spare_and_an_unknown_size_stays_unknown():
@@ -75,6 +75,15 @@ def test_a_genset_without_a_size_is_no_spare_and_an_unknown_size_stays_unknown()
     assert gensets_out(n, island, "N+1").mw == {"g2": 5.0}
     n.generators.loc["g1", "p_nom"] = float("nan")
     assert np.isnan(firm_genset_mw(n, island)[0])
+
+
+def test_a_fixed_genset_changed_after_a_solve_counts_at_its_nameplate(monkeypatch):
+    n, island = _site([5.0, 4.0], spare=0)
+    monkeypatch.setattr(type(n), "is_solved", property(lambda self: True))
+    n.generators["p_nom_opt"] = 9.0
+    assert firm_genset_mw(n, island)[0] == 9.0
+    n.generators.loc["g2", "p_nom_extendable"] = True
+    assert dc_backup.fleet_mw(n, island) == 5.0 + 9.0
 
 
 def _staged(sizes, retired=(), **kw):
@@ -105,13 +114,15 @@ def test_a_retired_genset_is_no_spare():
 def test_two_settings_that_differ_take_the_stricter_and_say_so(tier, spare, count):
     got = _out([2.0] * 6, tier, spare=spare)
     assert sum(got.mw.values()) == 2.0 * count
-    assert tier in got.conflict and str(spare) in got.conflict
+    (note,) = got.notes
+    assert f"redundancy is {tier}," in note and f"ask for {spare} spare" in note
+    assert f"tested with {count} out" in note
 
 
 @pytest.mark.parametrize("spare", [None, 1])
 def test_settings_that_agree_or_are_not_stated_are_no_conflict(spare):
     got = _out([2.0] * 6, "N+1", spare=spare)
-    assert got.conflict is None and got.mw == {"g1": 2.0}
+    assert got.notes == () and got.mw == {"g1": 2.0}
 
 
 def test_the_firm_gensets_are_the_fleet_less_the_same_units():
@@ -232,7 +243,9 @@ def test_a_candidate_goes_out_in_the_unit_it_was_sized_in(unit, gone):
     )
     (out,) = proof["gensets_out"]
     assert (out["name"], out["mw"]) == gone
-    assert ("counted as one unit" in proof["gensets_out_rule"]) is (unit is None)
+    assert proof["gensets_out_notes"] == (
+        [] if unit else ["g2 has no unit size, so it counts as one genset."]
+    )
 
 
 def test_the_outage_reserve_counts_the_units_of_a_genset():
@@ -254,4 +267,4 @@ def test_the_outage_reserve_counts_the_units_of_a_genset():
 def test_a_conflict_is_proved_with_the_stricter_setting():
     proof = _proof([2.0] * 6, "N+1", spare=2)
     assert proof["verdict"] == "fail"
-    assert "2 spare" in proof["gensets_out_conflict"]
+    assert "2 spare" in proof["gensets_out_notes"][0]
