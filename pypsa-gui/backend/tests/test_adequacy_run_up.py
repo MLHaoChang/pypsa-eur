@@ -144,8 +144,9 @@ def test_a_week_costs_what_52_weeks_in_a_row_cost(case):
 
 
 def _two_areas(cm=()):
-    """The hub lives on a Link; the grid's battery carries it over outages."""
-    hub = _week([_unit("link:poc", 20.0, 1e-9)], load=10.0)
+    """The hub lives on a Link; the grid's battery carries it over outages. The
+    Link takes 10 of the 12 MW: the battery charges with what it leaves."""
+    hub = _week([_unit("link:poc", 10.0, 1e-9)], load=10.0)
     grid = _week([_unit("plant", 12.0, 0.03)], [_store(10.0, 100.0)], load=0.0)
     area = mc_zonal.GridArea(
         grid=grid,
@@ -159,6 +160,8 @@ def _two_areas(cm=()):
 
 def test_the_battery_of_a_grid_area_is_run_up_too():
     z = _two_areas()
+    plan = run_up.plan_of(z.hub, z.areas)
+    assert plan.refills and plan.repeats == 3 + 1
     got = mc_zonal.simulate_zonal_blocks(z, draws=20000, seed=1)["ALL"][0]
     # The same case with everything on one bus.
     same = _week([_unit("a", 12.0, 0.03)], [_store(10.0, 100.0)])
