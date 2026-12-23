@@ -576,6 +576,28 @@ def test_only_the_grid_side_bay_is_left_to_the_grid_operator(tmp_path):
                                    "pcc_tap_control": "campus"}
 
 
+def test_a_bus_without_a_bay_of_the_site_needs_no_switchgear(tmp_path, monkeypatch):
+    """The grid operator's bay alone is not the site's to buy: no row with zero bays."""
+    from gridspine.static import campus_invest
+    real = campus_invest.feeders
+    monkeypatch.setattr(campus_invest, "feeders", lambda c, bus, *a: [] if bus == "PCC" else real(c, bus, *a))
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
+                  switchgear=[sg("SG110", 110.0, 31.5, 100e3), sg("SG20", 20.0, 31.5, 20e3)])
+    table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
+    needs = set(select_assets(wide_cable_spec(), table, sel, lib, WIDE, PROFILE)["investment"]["need"])
+    assert "switchgear MV1" in needs and "switchgear PCC" not in needs
+
+
+def test_the_reason_of_a_board_counts_the_cases_without_a_solution(tmp_path, monkeypatch):
+    from gridspine.static import campus_invest
+    monkeypatch.setattr(campus_invest._Study, "unsolved", property(lambda self: 2))
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
+                  switchgear=[{**sg("SG110", 110.0, 31.5, 100e3), "i_rated_ka": t(3.15)}])
+    table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
+    out = select_assets(wide_cable_spec(), table, sel, lib, WIDE, PROFILE)
+    assert "ay current not checked in 2 load-flow cases without a solution" in row(out, "switchgear PCC")["reason"]
+
+
 def test_a_rated_pcc_that_fails_needs_the_sites_own_bays_when_the_operator_owns_its_bay(tmp_path):
     spec = wide_cable_spec()
     spec["campus"]["pcc"]["ik_rated_ka"] = {"value": 0.5, "source": "datasheet"}
