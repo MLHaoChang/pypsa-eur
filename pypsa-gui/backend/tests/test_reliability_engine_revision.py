@@ -409,6 +409,12 @@ def test_an_older_pass_with_a_loads_only_feed_left_out_is_marked(made_with):
     assert R.outdated(_passed(**{R.ENGINE_KEY: 5}), left_out) is False
 
 
+def test_a_network_it_cannot_read_spares_no_pass_and_no_certification_is_none():
+    assert R.outdated(_passed(**{R.ENGINE_KEY: 2}), object()) is True
+    uncertified = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 2})
+    assert R.outdated(uncertified, object()) is False
+
+
 @pytest.mark.parametrize(
     "net, marked",
     [
