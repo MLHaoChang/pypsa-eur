@@ -399,7 +399,7 @@ def test_new_switchgear_is_bought_for_the_whole_load_as_motors_and_a_given_ratin
     assert "switchgear MV1" not in set(out["investment"]["need"])
     if total is None:
         assert "with the stated motors alone 25 kA would do, EUR 9,000 less" in bought["reason"]
-        assert "motors_total_kw" in bought["reason"] and bought["library_id"] == "SG31"
+        assert "total motor power" in bought["reason"] and bought["library_id"] == "SG31"
         assert comp_.at["switchgear", "status_with_measures"] == "not_decided"
         assert comp_.at["switchgear", "detail_with_measures"].startswith("MV1: not decided: ")
     else:

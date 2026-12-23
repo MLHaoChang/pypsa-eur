@@ -273,6 +273,9 @@ def test_sizing_checks_short_circuit_per_period_with_that_periods_units(tmp_path
     spec = draft_from_project(project).spec
     mv = next(k for k, v in spec["campus"]["buses"].items() if v["pypsa_name"] == "mv")
     spec["campus"]["buses"][mv]["ik_rated_ka"] = {"value": 25.0, "source": "datasheet"}
+    for u in spec["campus"]["units"].values():
+        if u["kind"] == "load":                     # else the rating is not decided (E2-06)
+            u["motors_total_kw"] = {"value": 0.0, "source": "datasheet"}
     prepare_campus(run, spec, project)
     rank_campus(run, k=1)
     fl = size_campus(run)["short_circuit"]
