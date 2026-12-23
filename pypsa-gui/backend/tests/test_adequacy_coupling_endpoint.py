@@ -46,6 +46,15 @@ SEED = 5
 # ── fixtures ──────────────────────────────────────────────────────────────
 
 
+def assert_ends_with_the_range(body):
+    """E4-27: a met verdict ends with the shortfall and the range that decided it."""
+    from services.adequacy.lole_verdict import met_range_text
+
+    sentence = met_range_text(body["final"], body["horizon_years"])
+    assert "almost surely" in sentence
+    assert body["verdict"].endswith(sentence), body["verdict"]
+
+
 def _network() -> pypsa.Network:
     """100 MW flat load, 60 MW of occurrence-bearing firm plant and an
     extendable peaker the LP can build to meet a tighter cap.
@@ -620,6 +629,7 @@ def test_restore_final_leaves_the_certified_cap_applied(
 
     body = _poll(client)
     assert body["status"] == "met", body
+    assert_ends_with_the_range(body)
     assert body["restore"] == restore
     assert body["eps_star"] == pytest.approx(100.0)
     assert body["base_restored"] is True
