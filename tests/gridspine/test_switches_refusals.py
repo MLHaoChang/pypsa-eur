@@ -141,7 +141,10 @@ NETS = {
         {"machine_records"},
         ("export_campus_bundle",),
     ),
-    "handoff/emt_pack.py:write_emt_pack": ({"export_note", "network_texts"}, "itself"),
+    "handoff/emt_pack.py:write_emt_pack": (
+        {"export_note", "network_tables", "network_texts"},
+        "itself",
+    ),
     "handoff/psse_pack.py:_no_record": ({"machine_records"}, ("write_psse_pack",)),
     "handoff/psse_pack.py:_contingency_set": (
         {"branch_contingencies", "bus_section_contingencies", "registry_from_net"},
