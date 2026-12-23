@@ -1,0 +1,197 @@
+// The integrated design's answer: the backend's own answers (`__fixtures__/integratedDesign.json`, kept in step by
+// `backend/tests/test_integrated_design_page_examples.py`) are shown as they are, in every state.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactElement } from 'react'
+import examples from './__fixtures__/integratedDesign.json'
+import source from './IntegratedDesignTab.tsx?raw'
+import type { IntegratedDesign } from '../../api/integratedDesign'
+import { useUIStore } from '../../store/uiStore'
+
+const get = vi.hoisted(() => vi.fn())
+vi.mock('../../api/client', () => ({ default: { get } }))
+const nav = vi.hoisted(() => ({
+  withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()), openReliabilityGoalFrom: vi.fn(),
+  openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(),
+}))
+vi.mock('../../layout/flowNavigation', () => nav)
+
+import IntegratedDesignTab, { DESIGN_READ_FAILED, IntegratedDesignLine, IntegratedDesignView, markTone } from './IntegratedDesignTab'
+
+const all = examples as unknown as Record<string, IntegratedDesign>
+const show = (name: string) => render(<IntegratedDesignView design={all[name]} />)
+const withClient = (ui: ReactElement) => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>)
+
+beforeEach(() => { vi.clearAllMocks(); useUIStore.setState({ currentProject: 'My site', uiMode: 'guided' }) })
+afterEach(cleanup)
+
+describe('IntegratedDesignView', () => {
+  it.each(Object.keys(all).filter(k => all[k].answer))('prints what the backend says and nothing twice: %s', name => {
+    const { container } = show(name)
+    const a = all[name].answer!
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(a.headline)
+    expect(screen.getByTestId('design-goal').textContent).toContain(a.goal)
+    expect([...container.querySelectorAll('[data-mark]')].map(x => x.textContent)).toEqual(a.marks.map(m => m.text))
+    const page = container.textContent ?? ''
+    for (const x of [...a.why.rows, ...a.switchgear.rows, ...a.beside.rows, ...a.missing.rows]) expect(page).toContain(x.text)
+    for (const x of a.not_covered.rows) expect(page).toContain(x)
+    for (const c of a.added.rows) for (const x of [c.first, c.last, ...c.rows]) if (x) expect(page).toContain(x.text + x.value)
+    expect(page).not.toMatch(/undefined|null|NaN|\[object/)
+  })
+
+  it.each([
+    ['none', 'not_run', 'Not run yet'], ['unreadable', 'read_failed', 'Read failed'],
+    ['other_version', 'read_failed', 'Read failed'],
+  ])('a design without an answer says why: %s', (name, state, pill) => {
+    const { container } = show(name)
+    expect(container.querySelector(`[data-state="${state}"]`)?.textContent).toContain(pill)
+    expect(container.textContent).toContain(all[name].text)
+    expect(screen.queryByTestId('design-answer')).toBeNull()
+  })
+
+  it('says what changed above a result that is out of date, and shows no mark of it in green', () => {
+    const { container } = show('out_of_date')
+    const note = screen.getByTestId('design-changed')
+    expect(note.textContent).toContain('Out of date')
+    expect(note.textContent).toContain('IT load: 55 MW, now 60 MW')
+    expect(note.compareDocumentPosition(screen.getByTestId('design-answer')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(container.querySelector('[data-mark="reached"]')?.className).not.toContain('success')
+    cleanup()
+    show('app_updated')
+    expect(screen.getByTestId('design-changed').textContent).toContain(`Changed: ${all.app_updated.because[0]}`)
+    cleanup()
+    // Not known to be current is not the same as out of date.
+    show('unknown')
+    expect(screen.getByTestId('design-changed').textContent).toBe(all.unknown.text)
+  })
+
+  it('colours a mark by its id and the state of the result only', () => {
+    expect(markTone('reached', 'current')).toContain('success')
+    expect(markTone('validated', 'current')).toContain('success')
+    for (const s of ['out_of_date', 'unknown'] as const) {
+      expect(markTone('reached', s)).not.toContain('success')
+      expect(markTone('not_reached', s)).toContain('danger')
+    }
+    expect(markTone('not_decided', 'current')).toBe(markTone('no_goal', 'current'))
+    // A mark that a later version adds is shown without a judgement.
+    expect(markTone('new' as never, 'current')).toBe(markTone('no_goal', 'current'))
+  })
+
+  it('has a row for each goal and period of several, and one line for a single goal', () => {
+    show('two_goals_staged')
+    const rows = within(screen.getByTestId('design-goals')).getAllByRole('row')
+    const goals = all.two_goals_staged.answer!.goals.rows
+    expect(rows).toHaveLength(goals.length + 1)
+    goals.forEach((g, i) => {
+      for (const x of [g.name, g.period, g.limit, g.after, g.word]) expect(rows[i + 1].textContent).toContain(x)
+    })
+    cleanup()
+    show('reached')
+    expect(screen.queryByTestId('design-goals')).toBeNull()
+    cleanup()
+    const design = structuredClone(all.two_goals_staged)
+    design.answer!.goals.rows.forEach(g => { g.period = null; g.after = null; g.before = null; g.range = null })
+    render(<IntegratedDesignView design={design} />)
+    const table = screen.getByTestId('design-goals')
+    expect(within(table).queryByText('Period')).toBeNull()
+    expect(within(table).getAllByText('not judged')).toHaveLength(2 * goals.length)
+  })
+
+  it('stresses the switchgear line only where it decides the answer', () => {
+    show('switchgear_decides')
+    expect(screen.getByTestId('design-switchgear').className).toContain('text-text')
+    cleanup()
+    const design = structuredClone(all.switchgear_decides)
+    design.answer!.switchgear.rows[0].decides = false
+    render(<IntegratedDesignView design={design} />)
+    expect(screen.getByTestId('design-switchgear').className).toContain('text-muted')
+  })
+
+  it('counts every assumed input, also those that were not sent', () => {
+    show('many_inputs')
+    const box = screen.getByTestId('design-assumed')
+    const { kinds, rows } = all.many_inputs.answer!.assumed
+    const total = kinds.reduce((n, k) => n + k.count, 0)
+    const left = () => [...box.querySelectorAll('dd')].map(x => Number(/and ([\d,]+) more/.exec(x.textContent!)?.[1] ?? 0)).reduce((a, b) => a + b, 0)
+    const named = kinds.reduce((n, k) => n + Math.min(5, rows.filter(r => r.kind === k.kind).length), 0)
+    expect(named + left()).toBe(total)
+    fireEvent.click(within(box).getByRole('button', { name: 'Show values and sources' }))
+    expect(rows.length + left()).toBe(total)
+    expect(box.textContent).toContain(`${rows[0].name} ${rows[0].value} (${rows[0].source})`)
+    fireEvent.click(within(box).getByRole('button', { name: 'Show fewer' }))
+    expect(box.textContent).not.toContain(`(${rows[0].source})`)
+  })
+
+  it('says how many lines were left out of a list', () => {
+    const design = structuredClone(all.reached)
+    design.answer!.missing.more = 1200
+    render(<IntegratedDesignView design={design} />)
+    expect(screen.getByTestId('design-missing').textContent).toContain('and 1,200 more')
+  })
+
+  it('opens the place a line names, and Back returns to this result', () => {
+    const design = structuredClone(all.reached)
+    design.answer!.missing.rows = [{ text: 'Fix it.', places: [
+      { id: 'assets', name: 'Assets & sizing' }, { id: 'solver', name: 'Solver settings' }, { id: 'goal', name: 'Reliability goal' }] }]
+    render(<IntegratedDesignView design={design} />)
+    const press = (name: string) => fireEvent.click(within(screen.getByTestId('design-missing')).getByRole('button', { name }))
+    press('Assets & sizing ›')
+    expect(nav.openSectionInGuided).toHaveBeenLastCalledWith('assets')
+    expect(nav.withReturnFrom).toHaveBeenLastCalledWith(expect.any(Function), 'Integrated design')
+    useUIStore.setState({ uiMode: 'expert' })
+    press('Solver settings ›')
+    expect(nav.openSectionInExpert).toHaveBeenLastCalledWith('scenarios')
+    press('Reliability goal ›')
+    fireEvent.click(screen.getByRole('button', { name: 'Change the goal ›' }))
+    expect(nav.openReliabilityGoalFrom.mock.calls).toEqual([['Integrated design'], ['Integrated design']])
+  })
+
+  it('names no type of site', () => {
+    expect(source.toLowerCase()).not.toMatch(/data ?cent|microgrid|hydrogen|ammonia|concentrator|hybrid|eh_/)
+  })
+})
+
+describe('IntegratedDesignTab', () => {
+  it('reads the design of the open project', async () => {
+    get.mockResolvedValue({ data: all.reached })
+    withClient(<IntegratedDesignTab />)
+    expect(screen.getByText('Reading the integrated design…')).toBeTruthy()
+    await screen.findByTestId('design-answer')
+    expect(get).toHaveBeenCalledWith('/projects/My%20site/integrated-design', expect.anything())
+  })
+
+  it('says that the read failed, never that nothing was run', async () => {
+    get.mockRejectedValue(new Error('500'))
+    const { container } = withClient(<IntegratedDesignTab />)
+    await screen.findByText(DESIGN_READ_FAILED)
+    expect(container.textContent).not.toContain('Not run yet')
+  })
+
+  it('asks for nothing without a project', () => {
+    useUIStore.setState({ currentProject: null })
+    withClient(<IntegratedDesignTab />)
+    expect(get).not.toHaveBeenCalled()
+  })
+})
+
+describe('IntegratedDesignLine', () => {
+  it.each([['reached', ''], ['out_of_date', ' · out of date'], ['unknown', ' · not known to be current']])(
+    'is one line of marks with a link: %s', async (name, age) => {
+      get.mockResolvedValue({ data: all[name] })
+      const open = vi.fn()
+      withClient(<IntegratedDesignLine open={open} />)
+      const line = await screen.findByTestId('design-summary-line')
+      expect(line.textContent).toBe(`Integrated design: ${all[name].answer!.marks.map(m => m.text).join(' · ')}${age} ›`)
+      fireEvent.click(line)
+      expect(open).toHaveBeenCalledOnce()
+    })
+
+  it('is absent without a result', async () => {
+    get.mockResolvedValue({ data: all.none })
+    const { container } = withClient(<IntegratedDesignLine open={() => {}} />)
+    await waitFor(() => expect(get).toHaveBeenCalled())
+    expect(container.textContent).toBe('')
+  })
+})
