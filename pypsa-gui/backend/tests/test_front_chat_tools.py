@@ -562,7 +562,11 @@ def test_run_read_and_apply_one_design(chat, client, session_ctx):
     done = chat.apply_front_point(**bound())
     assert done["label"] == row["label"] and done["network_revision"] == rev + 1
     g = session_ctx(client).network.generators
-    assert not g.p_nom_extendable.any()
+    # What the design builds is fixed; what it leaves out is inactive, and the
+    # answer names it.
+    assert done["left_out"] == ["clean"]
+    assert g.p_nom_extendable.to_dict() == {"gas": False, "clean": True}
+    assert g.active.to_dict() == {"gas": True, "clean": False}
 
     # F3: the apply is an edit after the study. The read says the panel's
     # out-of-date text and a second apply is refused by the route's own
