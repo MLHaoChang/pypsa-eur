@@ -24,13 +24,19 @@ Blocked by: 01, 02 (G4), sourced failure data
 8. **A board in two sections with a coupler** (issue 37) is on offer wherever the switchgear line decides (issue 01, condition 9; issue 07, condition 4). Rule, prices of the bays and test cases are there.
 9. **A second kind of engine with its own failure group** (issue 38) is on offer wherever engines carry the site.
 10. **A larger grid connection** (issue 38), for any site whose connection is smaller than its load. Two inputs, both empty by default: the user's own connection cost, and the largest size the grid operator allows. **Offered only when both are typed;** no price or size is assumed. Up to that size the search may choose it. The result says that the operator has to confirm it.
-11. **A second transformer at the grid connection, and a spare on site** (issue 38), for every site with one transformer there. Second: own breaker, own board section, sized to carry the whole connection; price from the library (132/33 kV up to 100 MVA, 110/33 kV after #3127) plus one bay each side. The operator's own charge and a second line are inputs, named as missing while empty. Spare: the time to swap is an input; without it, not offered. Both transformers out together: a share with a source or an input, named when not counted.
+11. **A second transformer at the grid connection** (issue 38; coordinator, 23 December) is a candidate like any other: tried with and without the other measures, for every site whose grid connection joins two voltages, read from the network, never from a template's name.
+    - The standing transformer stays, one is added: own breaker on each side, own board section where the board has two, sized to carry the whole connection.
+    - Price from the library: the smallest unit that carries it at the site's power factor, plus one bay each side. **A part without a price is named and the sum shown as "at least EUR ...";** then the design is not called the cheapest (as in issue 37). While the operator's own charge and a second line are empty, the result names them too, but they do not block the ranking.
+    - Both out together: a share with a source or an input, named when not counted. The common line: named, or counted per km.
+    - A connection at one voltage has no transformer to double; there a second circuit is the measure. Its failure row must not hold a transformer either (issue 30, point 10).
+12. **A spare transformer on site** is offered only when the user has typed the time to swap it.
 
 ## Tests, each with a mutant that fails it
 
 - Every offered unit has a source for each figure that is set.
 - The 2030 candidate costs what the 2030 file says.
 - A changed cost reaches the ranking.
+- Second transformer at the grid connection: offered on a made-up network with two voltages, not offered at one voltage; the standing one is still there afterwards; a missing bay price gives "at least" and never the cheapest. Spare: not offered while the time to swap is empty.
 - Connection cost or allowed size empty: no larger connection is offered. Both typed: never chosen above the allowed size.
 
 ## Templates (ALL-TEMPLATES-1)
@@ -48,6 +54,17 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Hydrogen, staged | the same, per purchase year |
 | Ammonia, staged | wind, solar, battery, electrolyser, store, tank; add second connection |
 | Concentrator, staged | solar, battery, stockpile; add generator, second connection, spare mill; transformer class for the connection missing in the library |
+
+**Second transformer at the grid connection, by template** (built and read on 23 December; prices of the library, 2025 euros):
+
+| Template | Connection | Unit | Price with bays |
+|---|---|---|---|
+| Data centre | 132/33 kV, 40 MW | 50 MVA | 1,960,600 |
+| Data centre, staged | 132/33 kV, 55 MW | 63 MVA | 2,064,800 |
+| Hydrogen, both; ammonia | 220/110 kV, 200 MW | 250 MVA, 5,371,900 | at least 5,715,500: **a 220 kV bay has no price in the library** |
+| Concentrator, staged | 110/33 kV, 35 MW | 40 MVA | 1,866,200, once #3127 (110/33 kV) is on master |
+| Hybrid plant | 110 kV on both sides | does not apply: a second circuit instead | cable class missing in the library |
+| Microgrid, both | sea cable 33/11 kV, normally open, supplies nothing | does not apply | - |
 
 ## Finance gatekeeper: GO WITH CONDITIONS, 22 December. It holds over the text above.
 
