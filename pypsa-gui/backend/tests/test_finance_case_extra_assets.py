@@ -477,7 +477,13 @@ def test_a_transformer_or_cable_beside_an_owned_network_line_may_double_count(re
 
 
 def _drawn(components, extras, cost=100_000.0):
-    """The site's 10 MW transformer in the network, once per component, at ``cost`` EUR/MW."""
+    """The case of :func:`drawn_network` with these study assets."""
+    n, cfg = drawn_network(components, cost)
+    return _build(n, cfg, _fin(cod_by_asset={"pv": COD, "bess": COD, "T: 1": COD}), extras=extras)
+
+
+def drawn_network(components, cost=100_000.0):
+    """Solved: the site's 10 MW transformer in the network, once per component, at ``cost`` EUR/MW."""
     from tests.test_finance_case_storage_and_meters import _commercial, _single_owner, _site
     from tests.test_value_flow_reconciliation import _solve
 
@@ -493,8 +499,7 @@ def _drawn(components, extras, cost=100_000.0):
     vf = copy.deepcopy(_single_owner(n))
     vf["asset_owners"] = [o for o in vf["asset_owners"] if o["asset_id"] != "T: 1"]
     vf["asset_owners"] += [{"asset_id": "T: 1", "component": c, "owner": "site"} for c in components]
-    n, cfg = _solve(n, _commercial(vf))
-    return _build(n, cfg, _fin(cod_by_asset={"pv": COD, "bess": COD, "T: 1": COD}), extras=extras)
+    return _solve(n, _commercial(vf))
 
 
 def _twice(case):
@@ -574,6 +579,9 @@ def test_a_case_without_extras_keeps_its_master_hash_and_extras_enter_the_hash()
     assert finance_case_hash(_hash_fixture()) == "64e7a34307ea1af3"        # master 546f2cb
     with_one = finance_case_hash(_hash_fixture(extra_assets=(_ext(),)))
     assert with_one != "64e7a34307ea1af3"
+    assert with_one == "03e09dc020aa2c04"        # master 6e1e677, before an asset could name a network element (E6-13)
+    named = dataclasses.replace(_ext(), stands_for=("T1",))
+    assert finance_case_hash(_hash_fixture(extra_assets=(named,))) != with_one
     other = finance_case_hash(_hash_fixture(extra_assets=(_ext(source_hash="fedcba9876543210"),)))
     assert other != with_one
     more = finance_case_hash(_hash_fixture(extra_assets=(_ext(quantity=2),)))
