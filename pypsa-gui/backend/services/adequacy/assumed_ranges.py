@@ -55,6 +55,17 @@ class End:
                 f"{f:g} failures a year of {h:g} h each leave no hour of the year running"
             )
 
+    @classmethod
+    def per_running_hours(cls, hours_between: float, hours_to_repair: float) -> End:
+        """The end of a survey that counts running hours: one failure in ``hours_between`` hours of running.
+        A year holds fewer failures than 8,760 h of running would, because the repairs take their share."""
+        cycle = hours_between + hours_to_repair
+        if not (math.isfinite(cycle) and hours_between > 0.0):
+            raise AssumedRangeError(
+                "the running hours between failures must be above 0"
+            )
+        return cls(HOURS_PER_YEAR / cycle, hours_to_repair)
+
     @property
     def out(self) -> float:
         """The share of the year without the unit, repairs only."""

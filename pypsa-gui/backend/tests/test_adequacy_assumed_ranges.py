@@ -68,6 +68,16 @@ def test_an_end_is_the_share_of_the_year_out():
     assert A.End(0.0, 0.0).out == 0.0
 
 
+def test_a_rate_per_running_hour_leaves_room_for_the_repairs():
+    # 6.2 failures in 8,760 h of running with 1,687 h each would be more than a year out.
+    end = A.End.per_running_hours(1417.0, 1687.0)
+    assert end.out == pytest.approx(1687.0 / (1417.0 + 1687.0))
+    assert end.hours_to_repair == 1687.0
+    for wrong in (0.0, -1.0, math.inf):
+        with pytest.raises(A.AssumedRangeError):
+            A.End.per_running_hours(wrong, 10.0)
+
+
 @pytest.mark.parametrize(
     "rate, hours",
     [(-1.0, 5.0), (1.0, -5.0), (math.nan, 5.0), (100.0, 100.0), (1.0, 0.0)],
