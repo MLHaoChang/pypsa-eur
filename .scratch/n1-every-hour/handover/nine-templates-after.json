@@ -1,0 +1,529 @@
+[
+ {
+  "tid": "eh_ammonia_staged",
+  "n1": {
+   "verdict": "fail",
+   "cases": 12,
+   "failures": 3,
+   "bad": [
+    "2027:GRID-HUB-1",
+    "2030:GRID-HUB-1",
+    "2035:GRID-HUB-1"
+   ],
+   "s": 136
+  },
+  "buy": {
+   "bought": [
+    "2027:switchgear HUB=9xSG_110_31p5",
+    "2027:transformer GRID_IMPORT=1xTR_220_110_125"
+   ],
+   "eur_a": 1809292,
+   "checks": {
+    "pcc_reactive": [
+     "pass",
+     "pass"
+    ],
+    "pcc_voltage": [
+     "pass",
+     "pass"
+    ],
+    "campus_voltage": [
+     "pass",
+     "pass"
+    ],
+    "transformer_loading": [
+     "pass",
+     "pass"
+    ],
+    "switchgear": [
+     "not_rated",
+     "not_rated"
+    ],
+    "pcc_q_band": [
+     "unknown",
+     "unknown"
+    ],
+    "pcc_power_factor": [
+     "unknown",
+     "unknown"
+    ],
+    "cable_loading": [
+     "pass",
+     "pass"
+    ]
+   },
+   "unresolved": [],
+   "s": 125
+  }
+ },
+ {
+  "tid": "eh_concentrator_staged",
+  "n1": {
+   "verdict": "fail",
+   "cases": 15,
+   "failures": 3,
+   "bad": [
+    "2027:GRID-SITE-1",
+    "2030:GRID-SITE-1",
+    "2035:GRID-SITE-1"
+   ],
+   "s": 536
+  },
+  "buy": {
+   "bought": [
+    "2027:switchgear GRID=2xSG_110_31p5",
+    "2027:switchgear SITE=12xSG_33_25p0",
+    "2027:transformer GRID_IMPORT=0xNone!"
+   ],
+   "eur_a": 409146,
+   "checks": {
+    "pcc_reactive": [
+     "pass",
+     "pass"
+    ],
+    "pcc_voltage": [
+     "pass",
+     "pass"
+    ],
+    "campus_voltage": [
+     "pass",
+     "pass"
+    ],
+    "transformer_loading": [
+     "pass",
+     "pass"
+    ],
+    "switchgear": [
+     "not_rated",
+     "pass"
+    ],
+    "pcc_q_band": [
+     "unknown",
+     "unknown"
+    ],
+    "pcc_power_factor": [
+     "unknown",
+     "unknown"
+    ],
+    "cable_loading": [
+     "pass",
+     "pass"
+    ]
+   },
+   "unresolved": [
+    "no library transformer at the group's voltages carries 36.7 MVA intact (36.7 MVA with a unit out) in 1 to 3 units with the margin"
+   ],
+   "s": 311
+  }
+ },
+ {
+  "tid": "eh_datacenter",
+  "n1": {
+   "verdict": "fail",
+   "cases": 8,
+   "failures": 3,
+   "bad": [
+    "2030:DC_MV-IT_BUS-1",
+    "2030:GENSET_4",
+    "2030:GRID-DC_MV-1"
+   ],
+   "s": 72
+  },
+  "buy": {
+   "bought": [
+    "2030:switchgear DC_MV=11xSG_33_25p0",
+    "2030:switchgear GRID=2xSG_132_31p5",
+    "2030:switchgear IT_BUS=5xSG_11_25p0",
+    "2030:transformer GRID_IMPORT=1xTR_132_33_63",
+    "2030:transformer SITE_TRANSFO=3xTR_33_11_25"
+   ],
+   "eur_a": 603610,
+   "checks": {
+    "pcc_reactive": [
+     "pass",
+     "pass"
+    ],
+    "pcc_voltage": [
+     "pass",
+     "pass"
+    ],
+    "campus_voltage": [
+     "pass",
+     "pass"
+    ],
+    "transformer_loading": [
+     "pass",
+     "pass"
+    ],
+    "switchgear": [
+     "not_rated",
+     "pass"
+    ],
+    "pcc_q_band": [
+     "unknown",
+     "unknown"
+    ],
+    "pcc_power_factor": [
+     "unknown",
+     "unknown"
+    ],
+    "cable_loading": [
+     "pass",
+     "pass"
+    ]
+   },
+   "unresolved": [],
+   "s": 100
+  }
+ },
+ {
+  "tid": "eh_datacenter_staged",
+  "n1": {
+   "verdict": "fail",
+   "cases": 24,
+   "failures": 6,
+   "bad": [
+    "2027:DC_MV-IT_BUS-1",
+    "2027:GRID-DC_MV-1",
+    "2030:DC_MV-IT_BUS-1",
+    "2030:GRID-DC_MV-1",
+    "2035:DC_MV-IT_BUS-1",
+    "2035:GRID-DC_MV-1"
+   ],
+   "s": 210
+  },
+  "buy": {
+   "bought": [
+    "2027:switchgear DC_MV=11xSG_33_25p0",
+    "2027:switchgear GRID=2xSG_132_31p5",
+    "2027:switchgear IT_BUS=5xSG_11_25p0",
+    "2027:transformer GRID_IMPORT=1xTR_132_33_80",
+    "2027:transformer SITE_TRANSFO=3xTR_33_11_31p5"
+   ],
+   "eur_a": 1903261,
+   "checks": {
+    "pcc_reactive": [
+     "pass",
+     "pass"
+    ],
+    "pcc_voltage": [
+     "pass",
+     "pass"
+    ],
+    "campus_voltage": [
+     "pass",
+     "pass"
+    ],
+    "transformer_loading": [
+     "pass",
+     "pass"
+    ],
+    "switchgear": [
+     "not_rated",
+     "pass"
+    ],
+    "pcc_q_band": [
+     "unknown",
+     "unknown"
+    ],
+    "pcc_power_factor": [
+     "unknown",
+     "unknown"
+    ],
+    "cable_loading": [
+     "pass",
+     "pass"
+    ]
+   },
+   "unresolved": [],
+   "s": 172
+  }
+ },
+ {
+  "tid": "eh_h2_hub",
+  "n1": {
+   "verdict": "fail",
+   "cases": 6,
+   "failures": 1,
+   "bad": [
+    "2030:GRID-HUB-1"
+   ],
+   "s": 65
+  },
+  "buy": {
+   "bought": [
+    "2030:switchgear HUB=8xSG_110_31p5",
+    "2030:transformer GRID_IMPORT=1xTR_220_110_125"
+   ],
+   "eur_a": 572170,
+   "checks": {
+    "pcc_reactive": [
+     "pass",
+     "pass"
+    ],
+    "pcc_voltage": [
+     "pass",
+     "pass"
+    ],
+    "campus_voltage": [
+     "pass",
+     "pass"
+    ],
+    "transformer_loading": [
+     "pass",
+     "pass"
+    ],
+    "switchgear": [
+     "not_rated",
+     "not_rated"
+    ],
+    "pcc_q_band": [
+     "unknown",
+     "unknown"
+    ],
+    "pcc_power_factor": [
+     "unknown",
+     "unknown"
+    ],
+    "cable_loading": [
+     "pass",
+     "pass"
+    ]
+   },
+   "unresolved": [],
+   "s": 82
+  }
+ },
+ {
+  "tid": "eh_h2_hub_staged",
+  "n1": {
+   "verdict": "fail",
+   "cases": 18,
+   "failures": 3,
+   "bad": [
+    "2027:GRID-HUB-1",
+    "2030:GRID-HUB-1",
+    "2035:GRID-HUB-1"
+   ],
+   "s": 185
+  },
+  "buy": {
+   "bought": [
+    "2027:switchgear HUB=9xSG_110_31p5",
+    "2027:transformer GRID_IMPORT=1xTR_220_110_125"
+   ],
+   "eur_a": 1809292,
+   "checks": {
+    "pcc_reactive": [
+     "pass",
+     "pass"
+    ],
+    "pcc_voltage": [
+     "pass",
+     "pass"
+    ],
+    "campus_voltage": [
+     "pass",
+     "pass"
+    ],
+    "transformer_loading": [
+     "pass",
+     "pass"
+    ],
+    "switchgear": [
+     "not_rated",
+     "not_rated"
+    ],
+    "pcc_q_band": [
+     "unknown",
+     "unknown"
+    ],
+    "pcc_power_factor": [
+     "unknown",
+     "unknown"
+    ],
+    "cable_loading": [
+     "pass",
+     "pass"
+    ]
+   },
+   "unresolved": [],
+   "s": 110
+  }
+ },
+ {
+  "tid": "eh_ipp_hybrid",
+  "n1": {
+   "verdict": "fail",
+   "cases": 5,
+   "failures": 4,
+   "bad": [
+    "2030:BESS",
+    "2030:POI-GRID-2",
+    "2030:PV_PLANT",
+    "2030:WIND_FARM"
+   ],
+   "s": 3092
+  },
+  "buy": {
+   "bought": [
+    "2030:cable GRID_IMPORT=0xNone!",
+    "2030:switchgear GRID=3xSG_110_31p5",
+    "2030:switchgear POI=5xSG_110_31p5"
+   ],
+   "eur_a": 247417,
+   "checks": {
+    "pcc_reactive": [
+     "pass",
+     "pass"
+    ],
+    "pcc_voltage": [
+     "pass",
+     "pass"
+    ],
+    "campus_voltage": [
+     "pass",
+     "pass"
+    ],
+    "switchgear": [
+     "not_rated",
+     "pass"
+    ],
+    "pcc_q_band": [
+     "unknown",
+     "unknown"
+    ],
+    "pcc_power_factor": [
+     "unknown",
+     "unknown"
+    ],
+    "cable_loading": [
+     "fail",
+     "fail"
+    ]
+   },
+   "unresolved": [
+    "no library cable at 110 kV carries 0.184 kA in 1 to 3 runs with the margin"
+   ],
+   "s": 1368
+  }
+ },
+ {
+  "tid": "eh_microgrid",
+  "n1": {
+   "verdict": "fail",
+   "cases": 9,
+   "failures": 2,
+   "bad": [
+    "2030:ISLAND-HOSPITAL-1",
+    "2030:MAINLAND-ISLAND-1"
+   ],
+   "s": 91
+  },
+  "buy": {
+   "bought": [
+    "2030:switchgear HOSPITAL=2xSG_11_25p0",
+    "2030:switchgear ISLAND=10xSG_11_25p0",
+    "2030:switchgear MAINLAND=2xSG_33_25p0"
+   ],
+   "eur_a": 55950,
+   "checks": {
+    "pcc_reactive": [
+     "pass",
+     "pass"
+    ],
+    "pcc_voltage": [
+     "pass",
+     "pass"
+    ],
+    "campus_voltage": [
+     "pass",
+     "pass"
+    ],
+    "transformer_loading": [
+     "pass",
+     "pass"
+    ],
+    "switchgear": [
+     "not_rated",
+     "pass"
+    ],
+    "pcc_q_band": [
+     "unknown",
+     "unknown"
+    ],
+    "pcc_power_factor": [
+     "unknown",
+     "unknown"
+    ],
+    "cable_loading": [
+     "pass",
+     "pass"
+    ]
+   },
+   "unresolved": [],
+   "s": 57
+  }
+ },
+ {
+  "tid": "eh_microgrid_staged",
+  "n1": {
+   "verdict": "fail",
+   "cases": 42,
+   "failures": 6,
+   "bad": [
+    "2027:ISLAND-HOSPITAL-1",
+    "2027:MAINLAND-ISLAND-1",
+    "2030:ISLAND-HOSPITAL-1",
+    "2030:MAINLAND-ISLAND-1",
+    "2035:ISLAND-HOSPITAL-1",
+    "2035:MAINLAND-ISLAND-1"
+   ],
+   "s": 336
+  },
+  "buy": {
+   "bought": [
+    "2027:switchgear HOSPITAL=2xSG_11_25p0",
+    "2027:switchgear ISLAND=15xSG_11_25p0",
+    "2027:switchgear MAINLAND=2xSG_33_25p0"
+   ],
+   "eur_a": 222260,
+   "checks": {
+    "pcc_reactive": [
+     "pass",
+     "pass"
+    ],
+    "pcc_voltage": [
+     "pass",
+     "pass"
+    ],
+    "campus_voltage": [
+     "pass",
+     "pass"
+    ],
+    "transformer_loading": [
+     "pass",
+     "pass"
+    ],
+    "switchgear": [
+     "not_rated",
+     "pass"
+    ],
+    "pcc_q_band": [
+     "unknown",
+     "unknown"
+    ],
+    "pcc_power_factor": [
+     "unknown",
+     "unknown"
+    ],
+    "cable_loading": [
+     "pass",
+     "pass"
+    ]
+   },
+   "unresolved": [],
+   "s": 114
+  }
+ }
+]
