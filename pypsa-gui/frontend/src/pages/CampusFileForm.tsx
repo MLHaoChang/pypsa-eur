@@ -36,7 +36,7 @@ function RelaySide({ path, value, onSet, onRemove }: Edit & { path: Path; value:
   const label = 'Side of the transformer where the relay measures'
   const known = value === undefined || String(value) in RELAY_SIDE_WORDS
   return (
-    <label className="flex flex-col gap-0.5 text-[11.5px] text-muted">
+    <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
       <select aria-label={label} className={`${INPUT} w-[160px]`} value={value === undefined ? '' : String(value)}
               onChange={e => (e.target.value ? onSet(path, e.target.value) : onRemove(path))}>
@@ -45,7 +45,7 @@ function RelaySide({ path, value, onSet, onRemove }: Edit & { path: Path; value:
         {Object.entries(RELAY_SIDE_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
       </select>
       {value === undefined && <span>Without it, the relay is not checked.</span>}
-    </label>
+    </div>
   )
 }
 
