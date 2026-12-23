@@ -185,6 +185,7 @@ from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_
 )
 from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
+from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
@@ -1447,7 +1448,7 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     if not_code:
         notes.append(f"the resonance clearance is {cited[0]['source']}, not the grid code's")
     if unseen:
-        notes.append(f"no harmonic spectrum for {', '.join(unseen)}: a resonance is judged on the characteristic "
+        notes.append(f"no harmonic spectrum for {hm.name_list(unseen)}: a resonance is judged on the characteristic "
                      "orders and the known spectra only")
     study = hs.impedance_scan(campus.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
                               limit_h=limit, limit_assumed=not_code, notes=notes)
@@ -2232,7 +2233,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     label = ("TSO list" + (f" {source}" if source else "")) if imported else "campus N-1 (branches and units)"
     out = {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
            "not_converged": not_converged, "unscreened": unscreened, "source": label,
-           "profile": grid_code.get("name"), "notes": notes}
+           "profile": grid_code.get("name"), "notes": notes, "rules": JUDGING_RULES}
     if imported:
         out["unmatched"] = unmatched
     return out
@@ -2546,7 +2547,7 @@ def _with_background(run_dir: Path, pocs: pd.DataFrame, limits, law: str) -> pd.
             notes.append("no background measured at order(s) " + ", ".join(map(str, unmeasured))
                          + ": an unmeasured order blocks a pass")
         if row["no_input_units"]:
-            notes.append("no input for " + ", ".join(map(str, row["no_input_units"]))
+            notes.append("no input for " + hm.name_list(row["no_input_units"])
                          + ": a missing unit blocks a pass")
         if (unmeasured or row["no_input_units"]) and j["verdict"] == "pass":
             j["verdict"] = "unknown"

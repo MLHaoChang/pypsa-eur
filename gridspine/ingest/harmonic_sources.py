@@ -23,7 +23,8 @@ its carrier is a material's, a fuel's or heat's (``NON_ELECTRICAL``), as the
 backend's ``site_peak.electric_bus`` has it.
 
 An element at or below ``P_TOL_MW`` is not built, and one that is switched off
-is not running: neither emits, so neither is listed. ``linear`` is how a user
+is not running: neither emits, so neither is listed. Nor is a generator that
+stands for unserved load (``VIRTUAL``). ``linear`` is how a user
 declares that an element emits none. ``synchronous_generation`` names the built
 generation that needs no harmonic inputs but still sets IEEE 519's strictest row.
 """
@@ -48,6 +49,11 @@ SYNCHRONOUS = (
     GRID_CARRIERS
     | {c for c, kind in CARRIER_KIND.items() if kind == "genset"}
     | {"hydro", "ror", "steam"}
+)
+#: Generators that stand for load that is not served, or not drawn: no equipment (the backend's
+#: ``adequacy/slack.SLACK_CARRIERS``). A solve removes its own, but an older or hand-made file can hold them.
+VIRTUAL = frozenset(
+    {"load_shedding", "voll_slack", "demand_response", "dc_curtailment"}
 )
 #: Bus carriers known to be AC. A Link between two of them is a transformer or a cable.
 AC_CARRIERS = frozenset(
@@ -152,6 +158,14 @@ def _built(n, component: str, df, name) -> bool:
     return (
         not abs(_rating(df, name, size)) <= P_TOL_MW
     )  # a rating that is no number counts as built
+
+
+def _virtual(component: str, df, name) -> bool:
+    return (
+        component == "Generator"
+        and "carrier" in df.columns
+        and _text(df.at[name, "carrier"]).lower() in VIRTUAL
+    )
 
 
 class _Buses:
@@ -265,7 +279,7 @@ def _emits(n, component: str, df, name, used, ac, buses: _Buses) -> bool:
     )
 
 
-def harmonic_units(n, poc: str, process_only: bool = False, ups=()) -> pd.DataFrame:
+def harmonic_units(n, poc: str, ups=()) -> pd.DataFrame:
     """
     The harmonic sources of a project network (``COLUMNS``), all lumped at
     ``poc``. ``component`` and ``unit`` together name one element.
@@ -273,21 +287,17 @@ def harmonic_units(n, poc: str, process_only: bool = False, ups=()) -> pd.DataFr
     ``ups`` (the storage units the island data knows as UPSs), so IEEE 519 holds
     it to its strictest row. ``behind_converter``: a Load on a DC bus that a
     listed Link feeds, so that both are counted and the total is overstated.
-    ``process_only``: the Links alone that are process units or state a source, for
-    the screens whose inputs only those have.
     """
     buses = _Buses(n)
     rows, fed = [], set()
-    for component, attr in _TABLES[:1] if process_only else _TABLES:
+    for component, attr in _TABLES:
         df = getattr(n, attr)
         for name in df.index:
             used, ac = _ports(df, name, buses)
             stated = _stated(df, name)
-            if process_only and not (stated or _is_process(df, name)):
-                continue
             if not (stated or _emits(n, component, df, name, used, ac, buses)):
                 continue
-            if not _built(n, component, df, name):
+            if _virtual(component, df, name) or not _built(n, component, df, name):
                 continue
 
             def field(col):
@@ -314,6 +324,19 @@ def harmonic_units(n, poc: str, process_only: bool = False, ups=()) -> pd.DataFr
                 )
             )
     return pd.DataFrame(rows, columns=list(COLUMNS))
+
+
+def process_units(n, units: pd.DataFrame) -> pd.DataFrame:
+    """
+    The rows of ``harmonic_units`` that are Links and either process units or
+    state a source, for the screens whose inputs only those have.
+    """
+    keep = [
+        rec["component"] == "Link"
+        and (_stated(n.links, rec["unit"]) or _is_process(n.links, rec["unit"]))
+        for rec in units.to_dict("records")
+    ]
+    return units[pd.Series(keep, index=units.index, dtype=bool)].reset_index(drop=True)
 
 
 def synchronous_generation(n) -> tuple:

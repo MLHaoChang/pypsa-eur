@@ -287,6 +287,9 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
         share = (transfer_by_poc or {}).get(poc) or {}
         i_h = {h: v * share.get(h, 1.0) for h, v in i_h.items()}
         i_h_pct = {h: 100.0 * v / i_l for h, v in i_h.items()}
+        if not all(v <= hm.DISTORTION_MAX_PCT for v in i_h_pct.values()):
+            rows.append(_unknown(row, hm.NOT_JUDGED))
+            continue
         j = _judge(i_h_pct, band.odd, band.tdd)
         j |= {"own_row_band": own_band.label, "own_row_verdict": None, "reading_only_orders": []}
         own_text = None
@@ -297,13 +300,13 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
         notes = [f"IEEE 519-2014 {table.name}, Isc/IL {ratio:.4g}, band {band.label}", *j.pop("notes"), *basis]
         if entry["generation"]:
             notes.insert(1, f"limit {band.tdd:g} % because the site has generation: "
-                         + ", ".join(map(str, entry["generation"])) + " (the lowest Isc/IL row, whatever the ratio)")
+                         + hm.name_list(entry["generation"]) + " (the lowest Isc/IL row, whatever the ratio)")
             if own_text:
                 notes[2:2] = [READING, own_text]
         if entry["missing"]:
             if j["verdict"] != "fail":
                 j["verdict"] = "unknown"
-            notes.append("no input for " + ", ".join(map(str, entry["missing"])) + ": a missing unit blocks a pass")
+            notes.append("no input for " + hm.name_list(entry["missing"]) + ": a missing unit blocks a pass")
         if twice.get(poc):
             notes.append(twice[poc])
         if j["own_row_verdict"] is None:
