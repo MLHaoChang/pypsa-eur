@@ -330,12 +330,12 @@ def test_every_surface_says_the_same_sentence():
     )
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (10, True), (11, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (14, True), (15, False)])
 def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
     made_with, old
 ):
     # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 7
-    # (E4-28): neither does what goes back to the hub; revision 11 (E4-34): the
+    # (E4-28): neither does what goes back to the hub; revision 15 (E4-34): the
     # hub supplies what it loses, with storage or without.
     for verdict in ("fail", "inconclusive", None):
         pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}

@@ -33,7 +33,7 @@ when its network has no storage, or none of its hours stand for others.
 Revision 9 (E4-39): outages that rarely come together count in the range. It can
 only take a "pass" away, as revision 3.
 
-Revision 11 (E4-34, E4-36): the hub supplies what the feeders of a must-stay-on
+Revision 15 (E4-34, E4-36): the hub supplies what the feeders of a must-stay-on
 bus lose, and a battery behind a Link in such a hub charges with what the Link
 carries. An older study of a hub with must-stay-on feeders is marked.
 """
@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 11
+ENGINE_REVISION = 15
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -74,7 +74,7 @@ def outdated(record, n=None) -> bool:
     return (
         (made_with < 2 and not _proved(_unaffected, n))
         or (made_with < 9 and _may_have_passed(report))
-        or (made_with < 11 and _has_critical_feeders(report))
+        or (made_with < 15 and _has_critical_feeders(report))
         or (made_with < 8 and not _proved(_no_run_up, n))
     )
 
