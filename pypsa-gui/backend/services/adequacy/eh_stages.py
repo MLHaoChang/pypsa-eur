@@ -186,6 +186,9 @@ class FleetScope:
     critical_feeder_mw: dict = field(default_factory=dict)
     critical_back_mw: dict = field(default_factory=dict)
     critical_net: object | None = None
+    #: E4-29 (``_hub_parts``): ``{"short": [{buses, links, lole_h}],
+    #: "not_checked": why, or None}``; empty with neither.
+    critical_parts: dict = field(default_factory=dict)
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
 
@@ -299,6 +302,8 @@ class FleetScope:
             "grid_areas": list(self.grid_areas),
             "copt_import_model": self.copt_import_model(),
             "copt_import_note": self.copt_import_note(),
+            **({"critical_parts": dict(self.critical_parts)}
+               if self.critical_parts else {}),
             "critical_feeders": [dict(r) for r in self.critical_feeders],
             "note": self.note,
         }
@@ -1225,6 +1230,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             from services.adequacy import critical_feeders as cf
             snap.mc_pockets = cf.mc_pocket_specs(
                 network, scope.critical_feeders, snap.critical_pockets, inputs)
+            snap.critical_pockets += _hub_parts(
+                network, scope, snap.critical_pockets, inputs, cfg=cfg)
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
@@ -1294,23 +1301,36 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
             if r["name"] in p.feeders or r["name"] in p.no_data:
                 r["lole_h"] = hours / years if years > 0 else None
                 r["eue_mwh"] = energy / years if years > 0 else None
-    if scope.critical_net is None or not pockets:
-        return pockets
-    # E4-29: the buses on the way, each a bound of its own on top.
-    from services.adequacy.demand import load_by_bus
-    from services.adequacy.upstream_buses import upstream_pockets
+    return pockets
 
-    found, unknown = upstream_pockets(network, scope.critical_net, pockets, inputs,
-                                      load_by_bus(network, cfg))
-    for r in scope.critical_feeders:
-        on_way = [p for p in found if set(p.upstream_of) & set(r["buses"])]
-        if on_way and years > 0:
-            r["upstream"] = [{"buses": p.buses, "feeders": p.feeders,
-                              "lole_h": cf.pocket_terms([p], w)[0] / years}
-                             for p in on_way]
-        if many := [list(g) for g, goal in unknown if set(goal) & set(r["buses"])]:
-            r["upstream_unknown"] = many
-    return pockets + found
+
+def _hub_parts(network, scope: FleetScope, pockets: list, inputs, *, cfg) -> list:
+    """E4-29: the parts of the hub that the Links inside it can leave short,
+    each a bound on top (``hub_parts``); ``scope.critical_parts`` says them.
+    Not looked for where a must-stay-on bus has no bound anyway: its row
+    withholds the pass."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.demand import load_by_bus
+    from services.adequacy.hub_parts import short_parts
+
+    rows = scope.critical_feeders
+    if scope.critical_net is None or any(
+            r.get("chained") or r.get("too_many") for r in rows):
+        return []
+    firm = {m.name: scope.link_grid[m.name]["delivered"]
+            for m in scope.link_models if m.model == "firm_block"}
+    found, why_not = short_parts(network, scope.critical_net, pockets, inputs,
+                                 load_by_bus(network, cfg), firm=firm)
+    years = float(getattr(inputs, "nyears", 0.0) or 0.0) or 1.0
+    w = np.asarray(inputs.weights, dtype=float)
+    if not found and not why_not:
+        return []
+    scope.critical_parts = {
+        "short": [{"buses": p.buses, "links": p.feeders,
+                   "lole_h": cf.pocket_terms([p], w)[0] / years} for p in found],
+        "not_checked": why_not,
+    }
+    return found
 
 
 def _flatten_mode(row: dict, *, rank: int) -> dict:

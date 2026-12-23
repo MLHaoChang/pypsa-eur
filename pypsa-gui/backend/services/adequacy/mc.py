@@ -1573,7 +1573,8 @@ class _PocketRun:
         self.in_pocket = np.array(
             [[nm in p.stores for nm in names] for p in self.pockets],
             dtype=bool).reshape(len(self.pockets), len(names))
-        # Which row of the charging room each store shares; the last: no limit.
+        # Which row of the charging room and of what may be given back each
+        # store shares; the last: no limit.
         self.room_of = np.where(self.in_pocket.any(axis=0),
                                 self.in_pocket.argmax(axis=0), len(self.pockets))
 

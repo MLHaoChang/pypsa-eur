@@ -702,7 +702,7 @@ def _stage_mc_certify(st: _Study) -> None:
     verdict, note, feeder_bound = cf.bounded_verdict(
         verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
         rows=feeders, weights=inputs.weights, target_h=target_h,
-        years=horizon_years)
+        years=horizon_years, short=scope.get("critical_parts"))
     if verdict != "pass" and confident:
         confident = False
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
@@ -749,7 +749,11 @@ def _stage_mc_certify(st: _Study) -> None:
         "confident": confident,
         "ens_met": st.ens_met,
         "critical_feeders": feeders,
-        "critical_feeder_note": cf.certification_note(feeders),
+        # E4-29: only when a part of the hub can be short or was not checked.
+        **({"critical_parts": dict(scope["critical_parts"])}
+           if scope.get("critical_parts") else {}),
+        "critical_feeder_note": cf.certification_note(
+            feeders, scope.get("critical_parts")),
         # Why a pass was withheld (F6'), or None: read by the review and the
         # Guided headline so they name the feeder, not "more draws".
         "feeder_bound": feeder_bound,
