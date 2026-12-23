@@ -410,13 +410,15 @@ def period_flow(
         supplies = [
             Supply(key, joined.of(bus), mw, weight) for key, bus, mw, weight in members
         ]
-        arcs = [replace(a, a=joined.of(a.a), b=joined.of(a.b)) for a in arcs]
+        if joined.up:
+            arcs = [replace(a, a=joined.of(a.a), b=joined.of(a.b)) for a in arcs]
         arcs = [a for a in arcs if a.a != a.b or a.branch in held]
+        left = {a.branch for a in arcs}
         group = Group(
             tuple(supplies),
             tuple(arcs),
             loads,
-            {b: mw for b, mw in sizes.items() if any(a.branch == b for a in arcs)},
+            {b: mw for b, mw in sizes.items() if b in left},
             ringed,
         )
         total = sum(loads.values())
