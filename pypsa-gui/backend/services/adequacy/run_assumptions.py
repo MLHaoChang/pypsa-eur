@@ -10,7 +10,8 @@ arithmetic, and these rows describe exactly those fallbacks:
 * ``mc_draws`` / ``site_archetype`` — ``reliability_goal.effective_goal``,
   any source but ``stored``;
 * per-carrier outage rate and repair time — ``occurrence.resolve_outage_params``
-  (``carrier_default``, or an asset rate whose repair time is the carrier's);
+  (``carrier_default``, or an asset rate whose repair time is the carrier's;
+  a library rate beside the asset's own repair time names the rate alone);
 * link efficiency — a value ``eh_stages.link_attr_series`` falls back on
   (``LINK_EFFICIENCY_DEFAULT``, lossless), and a conversion Link (its two
   buses carry different carriers) at exactly 1.0: PyPSA fills a blank
@@ -146,6 +147,7 @@ def _outage_rows(n) -> list[dict]:
         carriers = df["carrier"].astype(str).str.strip().str.lower()
         groups: dict[tuple[str, str], list[str]] = {}
         no_basis: list[str] = []
+        unused_basis: list[str] = []
         for name in df.index:
             src = params.at[name, "source"]
             # "Outages already in availability" zeroes the rate the run uses,
@@ -153,7 +155,11 @@ def _outage_rows(n) -> list[dict]:
             if params.at[name, "outages_in_availability"]:
                 continue
             if src == "carrier_default":
-                groups.setdefault(("rate", carriers[name]), []).append(str(name))
+                # The rate alone where the repair time is the asset's own.
+                own = params.at[name, "mttr_source"] == "asset"
+                groups.setdefault(("rate_only" if own else "rate", carriers[name]), []).append(str(name))
+                if "outage_rate_basis" in df.columns and _is_set(df.at[name, "outage_rate_basis"]):
+                    unused_basis.append(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.
             elif (
@@ -176,15 +182,17 @@ def _outage_rows(n) -> list[dict]:
                 f"the typical value for {what.lower()} units, {_plain_source(d.source)}"
             )
             entity = ", ".join(names)
-            if kind == "rate":
+            if kind != "mttr":
+                own = kind == "rate_only"
+                repair = "" if own else f", repair {_number(d.mttr_hours)} h"
                 out.append(
                     _row(
-                        f"outage_rate:{component}:{carrier}",
+                        f"outage_rate:{component}:{carrier}{':own_repair_time' if own else ''}",
                         f"Outage rate of {what.lower()} {noun} ({', '.join(names)})",
                         d.rate,
-                        f"{_number(d.rate * 100)} % {_basis(d.basis)}, repair {_number(d.mttr_hours)} h",
+                        f"{_number(d.rate * 100)} % {_basis(d.basis)}{repair}",
                         "carrier_default",
-                        reason,
+                        f"{reason}; the repair time is the asset's own" if own else reason,
                         ASSET_SECTION,
                         component=component,
                         entity=entity,
@@ -206,6 +214,22 @@ def _outage_rows(n) -> list[dict]:
                         field="mttr_hours",
                     )
                 )
+        if unused_basis:
+            out.append(
+                _row(
+                    f"outage_basis_unused:{component}",
+                    f"Outage rate basis of {noun} ({', '.join(unused_basis)})",
+                    None,
+                    "the library's",
+                    "carrier_default",
+                    "the basis on the asset is not used, because the asset has no outage "
+                    "rate of its own",
+                    ASSET_SECTION,
+                    component=component,
+                    entity=", ".join(unused_basis),
+                    field="outage_rate_basis",
+                )
+            )
         if no_basis:
             # resolve_outage_params reads an asset rate without a basis as FOR.
             out.append(

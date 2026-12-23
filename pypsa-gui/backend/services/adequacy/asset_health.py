@@ -317,16 +317,29 @@ def _differs_sentence(differs: list[dict]) -> str:
     return f"The recorded {recorded} {verb} the study uses ({used})."
 
 
-def _unused(typed: dict, read: dict) -> str | None:
-    """The sentence on values that stand on the asset and that no engine
-    reads: ``resolve_outage_params`` takes the library's rate, basis and
-    repair time together where the asset has no rate of its own."""
-    names = [f for f, v in typed.items() if v is not None]
-    if not names or "outage_rate_value" in names:
+def _unused(typed: dict, resolved) -> list[str]:
+    """The values that stand on the asset and that no engine reads: without a
+    rate of its own the asset runs on the library's rate and basis, and on its
+    own repair time only where the library has a rate for it."""
+    if typed["outage_rate_value"] is not None:
+        return []
+    return [f for f, v in typed.items() if v is not None
+            and not (f == "mttr_hours" and resolved["mttr_source"] == "asset")]
+
+
+def _unused_sentence(names: list[str], resolved) -> str | None:
+    if not names:
         return None
+    if "mttr_hours" in names and resolved["source"] != "missing":
+        # Only a repair time that is no length of time ends here.
+        own = [f for f in names if f != "mttr_hours"]
+        return _sentences(
+            _unused_sentence(own, resolved),
+            "The asset's own repair time is not used, because it is not a length of time above 0 h; the "
+            "library's repair time is used instead.")
     several = len(names) > 1
-    instead = ("the library has none for it either" if read["outage_rate_value"] is None
-               else "the library's values are used instead")
+    instead = ("the library has none for it either" if resolved["source"] == "missing"
+               else f"the library's {_names(names)} {'are' if several else 'is'} used instead")
     return (f"The asset's own {_names(names)} {'are' if several else 'is'} not used, "
             f"because the asset has no outage rate of its own; {instead}. "
             f"To use {'them' if several else 'it'}, enter an outage rate too.")
@@ -378,7 +391,8 @@ def provenance_report(n, entries: list[dict]) -> dict:
             recorded = {f: (entry or {}).get(f) for f in _WORDS}
             typed = {f: _typed(row, f) for f in _WORDS}
             read = _engine_values(resolved.loc[name])
-            unused = _unused(typed, read)
+            not_used = _unused(typed, resolved.loc[name])
+            unused = _unused_sentence(not_used, resolved.loc[name])
 
             unrecorded = {f: v for f, v in typed.items()
                           if v is not None and recorded[f] is None}
@@ -387,7 +401,7 @@ def provenance_report(n, entries: list[dict]) -> dict:
                     **asset,
                     "outage_rate_value": unrecorded.get("outage_rate_value"),
                     "values": unrecorded,
-                    "used": unused is None,
+                    "used": not set(unrecorded) <= set(not_used),
                     "reason": _sentences(
                         f"There is no recorded source for the asset's own {_names(unrecorded)}.",
                         unused),

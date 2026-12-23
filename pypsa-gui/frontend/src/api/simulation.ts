@@ -337,6 +337,7 @@ export interface McResult {
     name: string
     rate_source: string
     library_citation?: string | null
+    mttr_source?: string | null
   }[]
   /** P7: storage rate provenance (missing entries omitted by the engine). */
   storage_provenance?: {

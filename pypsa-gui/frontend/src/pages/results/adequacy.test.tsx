@@ -330,6 +330,15 @@ describe('ramChipText / ramChipTitle', () => {
     expect(ramChipTitle(p, 'not full RAM/CMMS')).toMatch(/not full RAM\/CMMS/)
   })
 
+  it('says when the repair time beside a library rate is your own', () => {
+    const p = { units_provenance: [
+      { name: 'g', rate_source: 'carrier_default', library_citation: 'NERC', mttr_source: 'asset' },
+      { name: 'h', rate_source: 'carrier_default' },
+    ] }
+    expect(ramChipTitle(p)).toBe(
+      'Outage-rate provenance: g: carrier_default (NERC), repair time your own; h: carrier_default')
+  })
+
   it('is empty without provenance lists', () => {
     expect(ramChipText(null)).toBe('')
     expect(ramChipText({})).toBe('')

@@ -169,6 +169,7 @@ def build_copt_payload(
                     name=u.name,
                     rate_source=u.source or "missing",
                     citation=getattr(u, "library_citation", None) or None,
+                    mttr_source=getattr(u, "mttr_source", None),
                 )
                 for u in units
             ],

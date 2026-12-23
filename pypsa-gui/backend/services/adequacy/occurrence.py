@@ -139,13 +139,17 @@ def provenance_entry(
     name: str,
     rate_source: str,
     citation: str | None = None,
+    mttr_source: str | None = None,
 ) -> dict:
-    """Wire shape for COPT/MC rate-source disclosure (P7)."""
+    """Wire shape for COPT/MC rate-source disclosure (P7). ``mttr_source`` only
+    where the repair time is the asset's own beside the library's rate."""
     entry = {"name": str(name), "rate_source": str(rate_source)}
     if rate_source == "carrier_default":
         cite = citation or None
         if cite:
             entry["library_citation"] = cite
+        if mttr_source == "asset":
+            entry["mttr_source"] = mttr_source
     return entry
 
 
@@ -211,25 +215,37 @@ def _as_float(v: object) -> float:
         return float("nan")
 
 
+def is_repair_time(v: object) -> bool:
+    """Whether ``v`` is a positive, finite number of hours."""
+    hours = _as_float(v)
+    return math.isfinite(hours) and hours > 0.0
+
+
 def resolve_outage_params(n, component: str) -> pd.DataFrame:
     """
     Effective per-asset occurrence params for ``getattr(n, component)``
     (e.g. ``"generators"``). Returns a DataFrame indexed like the component
-    frame with columns ``rate`` / ``basis`` / ``mttr_hours`` / ``source``:
+    frame with columns ``rate`` / ``basis`` / ``mttr_hours`` / ``source`` (of
+    the rate) / ``mttr_source``:
 
     * asset ``outage_rate_value`` set → ``source="asset"`` (basis defaults to
       "FOR" when unset; a basis outside ``VALID_BASES`` is kept as
       given and refused by every consumer through ``basis_refusal``; MTTR falls back to the carrier
       default's MTTR when unset, since MTTR is a repair property, not a
       rate-basis property);
-    * unset, carrier in CARRIER_DEFAULTS → ``source="carrier_default"``;
+    * unset, carrier in CARRIER_DEFAULTS → ``source="carrier_default"``: the
+      library's rate with its basis, and the asset's own MTTR when set (E4-30:
+      the rate is the share of time out, the MTTR how long one outage lasts).
+      0 h or less there is not used, and preflight says so.
+      A basis alone is not used: it cannot change what the library's rate means;
     * otherwise → ``source="missing"`` with NaN values — excluded from
       occurrence-based analysis, never guessed.
     """
     df = getattr(n, component)
     out = pd.DataFrame(
         {"rate": float("nan"), "basis": "", "mttr_hours": float("nan"),
-         "source": "missing", "outages_in_availability": False},
+         "source": "missing", "mttr_source": "missing",
+         "outages_in_availability": False},
         index=df.index,
     )
     has_carrier = "carrier" in df.columns
@@ -241,21 +257,25 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
         carrier = str(row["carrier"]).strip().lower() if has_carrier else ""
         default = CARRIER_DEFAULTS.get(carrier)
         rate = row.get("outage_rate_value")
+        mttr = row.get("mttr_hours")
+        # Beside the library's rate only a length of time: 0 h there would let
+        # the unit fail for no time at all.
+        if _is_set(mttr) and (_is_set(rate) or is_repair_time(mttr)):
+            repair = (_as_float(mttr), "asset")
+        elif default is not None:
+            repair = (default.mttr_hours, "carrier_default")
+        else:
+            repair = (float("nan"), "missing")
         if _is_set(rate):
             basis = row.get("outage_rate_basis")
-            mttr = row.get("mttr_hours")
-            out.loc[name, ["rate", "basis", "mttr_hours", "source"]] = [
-                _as_float(rate),
-                str(basis) if _is_set(basis) else "FOR",
-                _as_float(mttr) if _is_set(mttr)
-                else (default.mttr_hours if default else float("nan")),
-                "asset",
-            ]
+            out.loc[name, ["rate", "basis", "source"]] = [
+                _as_float(rate), str(basis) if _is_set(basis) else "FOR", "asset"]
         elif default is not None:
-            out.loc[name, ["rate", "basis", "mttr_hours", "source"]] = [
-                default.rate, default.basis, default.mttr_hours,
-                "carrier_default",
-            ]
+            out.loc[name, ["rate", "basis", "source"]] = [
+                default.rate, default.basis, "carrier_default"]
+        else:
+            continue
+        out.loc[name, ["mttr_hours", "mttr_source"]] = repair
         # Phase 12h. The flag zeroes the rate at this one place, so every
         # consumer — both engines, the margin's derate, the net-load window,
         # the worksheet, the disclosures — stops applying it together, by

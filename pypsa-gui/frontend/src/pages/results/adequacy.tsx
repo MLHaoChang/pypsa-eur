@@ -194,6 +194,8 @@ export interface RateProvenanceEntry {
   name: string
   rate_source: RateSource | string
   library_citation?: string | null
+  /** "asset": your own repair time beside a rate from the library. */
+  mttr_source?: string | null
 }
 
 /** "2 inactive in 2030, 1 partial in 2040" — the chip text for an activity
@@ -295,7 +297,8 @@ export function ramChipTitle(
   const lines: string[] = []
   const fmt = (e: RateProvenanceEntry) => {
     const cite = e.library_citation ? ` (${e.library_citation})` : ''
-    return `${e.name}: ${e.rate_source}${cite}`
+    const own = e.mttr_source === 'asset' ? ', repair time your own' : ''
+    return `${e.name}: ${e.rate_source}${cite}${own}`
   }
   const units = p?.units_provenance ?? []
   if (units.length) {

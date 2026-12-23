@@ -431,3 +431,102 @@ def test_a_typed_q_of_ZERO_gets_no_sampled_outages_disclosure():
     n.generators.at["wind_with_for", "outage_rate_value"] = 0.0
     issues = VS._check_profiled_occurrence_units(n)
     assert "wind_with_for" not in _codes(issues, "profile_and_outage_modelled"), issues
+
+
+# ── E4-30: a repair time without a rate runs with the library's rate ──────
+
+
+def _gas_units(**typed):
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=8760, freq="h"))
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=20.0)
+    n.add("Generator", ["g1", "g2", "g3"], bus="b", carrier="gas", p_nom=10.0)
+    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=12.0, max_hours=4.0,
+          efficiency_store=0.95, efficiency_dispatch=0.95)
+    for field, value in typed.items():
+        n.generators[field] = value
+    return n
+
+
+def test_a_typed_repair_time_is_used_with_the_librarys_rate():
+    d = occurrence.CARRIER_DEFAULTS["gas"]
+    n = _gas_units(mttr_hours=500.0, outage_rate_basis="FOR")
+    row = occurrence.resolve_outage_params(n, "generators").loc["g1"]
+    # The basis on its own is not used: the number is the library's.
+    assert (row["rate"], row["basis"], row["source"]) == (d.rate, d.basis, "carrier_default")
+    assert (row["mttr_hours"], row["mttr_source"]) == (500.0, "asset")
+    n.generators["mttr_hours"] = float("nan")
+    row = occurrence.resolve_outage_params(n, "generators").loc["g1"]
+    assert (row["mttr_hours"], row["mttr_source"]) == (d.mttr_hours, "carrier_default")
+    n.generators["outage_rate_value"] = 0.03
+    row = occurrence.resolve_outage_params(n, "generators").loc["g1"]
+    assert (row["source"], row["mttr_source"]) == ("asset", "carrier_default")
+
+
+def test_a_typed_repair_time_without_any_rate_stays_missing():
+    n = _gas_units(mttr_hours=500.0)
+    n.generators["carrier"] = "no such carrier"
+    row = occurrence.resolve_outage_params(n, "generators").loc["g1"]
+    assert (row["source"], row["mttr_source"]) == ("missing", "missing")
+    assert np.isnan(row["rate"]) and np.isnan(row["mttr_hours"])
+
+
+def test_the_repair_time_sets_the_length_of_an_outage_not_its_share():
+    """Same figures as with the library's rate typed beside it."""
+    from services.adequacy.link_supply import sampled_fleet
+    from services.adequacy.mc import mc_adequacy
+
+    def run(**typed):
+        r = mc_adequacy(sampled_fleet(_gas_units(**typed)), draws=200, seed=1)
+        return r["lole_hours"], r["eue_mwh"]
+
+    library = run()
+    alone = run(mttr_hours=500.0)
+    d = occurrence.CARRIER_DEFAULTS["gas"]
+    both = run(mttr_hours=500.0, outage_rate_value=d.rate, outage_rate_basis=d.basis)
+    assert alone == both
+    assert alone[0] > 1.05 * library[0]  # longer outages empty the battery
+
+
+def test_the_screening_keeps_its_figure_and_says_whose_repair_time_it_is():
+    from services.adequacy import copt
+    from services.adequacy.occurrence import provenance_entry
+
+    short, long = (copt.fleet_and_residual(_gas_units(**t))[0] for t in ({}, {"mttr_hours": 500.0}))
+    assert [u.q for u in short] == [u.q for u in long]
+    u = long[0]
+    entry = provenance_entry(name=u.name, rate_source=u.source, mttr_source=u.mttr_source)
+    assert entry == {"name": "g1", "rate_source": "carrier_default", "mttr_source": "asset"}
+    u = short[0]
+    assert "mttr_source" not in provenance_entry(
+        name=u.name, rate_source=u.source, mttr_source=u.mttr_source)
+
+
+def test_an_implausible_repair_time_is_flagged_without_a_rate_too():
+    from services.validation_service import _check_outage_params
+
+    n = _gas_units(mttr_hours=0.5)
+    assert {i.code for i in _check_outage_params(n)} == {"outage_params_implausible"}
+    n.generators["mttr_hours"] = float("nan")
+    assert _check_outage_params(n) == []
+
+
+@pytest.mark.parametrize("hours", [0.0, -5.0])
+def test_a_repair_time_that_is_no_length_of_time_is_not_used(hours):
+    """0 h with the library's rate gave 1 h of shortfall instead of 56."""
+    from services.adequacy import asset_health
+    from services.validation_service import _check_outage_params
+
+    n = _gas_units(mttr_hours=hours)
+    row = occurrence.resolve_outage_params(n, "generators").loc["g1"]
+    assert (row["mttr_hours"], row["mttr_source"]) == (50.0, "carrier_default")
+    messages = [i.message for i in _check_outage_params(n)]
+    assert messages == [
+        f"'{g}': the repair time is not a length of time above 0 h, so the library's 50 h is used."
+        for g in ("g1", "g2", "g3")]
+    n.generators["outage_rate_basis"] = "FOR"
+    found = asset_health.provenance_report(n, [])["unsourced"][0]
+    assert found["used"] is False
+    assert "own rate basis is not used, because the asset has no outage rate" in found["reason"]
+    assert found["reason"].endswith("; the library's repair time is used instead.")
