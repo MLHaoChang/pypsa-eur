@@ -212,9 +212,10 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
-from gridspine.static.campus_not_costed import NOT_COSTED, not_costed, not_costed_count
+from gridspine.static.campus_not_costed import NOT_COSTED, _bus_reason, not_costed, not_costed_count
 from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
+from gridspine.static.campus_standing import board, stands
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
 from gridspine.templates.grid_codes import load_grid_code
@@ -296,6 +297,9 @@ class Candidate:
     existing: bool = False
     keep: tuple = ()
     note: str = ""
+    #: The board stands (``campus_standing``): ``items`` prices the bays the design adds to it, () when the library has
+    #: no bay for that.
+    standing: bool = False
 
 
 @dataclasses.dataclass
@@ -681,6 +685,16 @@ def _switchgear_candidates(library, kv, ik_ka, ip_ka, f_hz, bays=lambda e: 1):
     return [c for *_, c in sorted(out, key=lambda x: (x[0], x[1] * x[2].annual))]
 
 
+def _standing_candidates(library, kv, rated, ik_ka, ip_ka, f_hz):
+    """Keep the board and add bays to it, the cheapest bay first: one as strong as the board, or, when the file
+    gives the board no rating, one that withstands the fault level. Without such a bay in the library: no price."""
+    out = [Candidate(f"add bays {e['id']}", (("switchgear", e["id"], 1),), annualised_cost(e, library), standing=True)
+           for e in library_entries(library, "switchgear", vn_kv=kv)
+           if (value(e["ik_rated_ka"]) >= rated - 1e-9 if rated is not None
+               else judge(ik_ka, ip_ka, value(e["ik_rated_ka"]), f_hz)[0])]
+    return sorted(out, key=lambda c: c.annual) or [Candidate("keep the board", (), 0.0, standing=True)]
+
+
 def open_candidates(need, library, lib_by_id, criteria, f_hz):
     """Every candidate of ``need`` the library offers, before C8's adequacy
     filters: the same generators with a requirement of zero. Transformers
@@ -700,7 +714,12 @@ def open_candidates(need, library, lib_by_id, criteria, f_hz):
     if need.kind == "cable":
         return _cable_candidates(library, t["kv"], t["length_km"], 0.0, criteria)
     if need.kind == "switchgear":
-        return _switchgear_candidates(library, t["kv"], 0.0, 0.0, f_hz)
+        keep = []
+        if t["standing"]:
+            keep = _standing_candidates(library, t["kv"], t["rated"], 0.0, 0.0, f_hz)
+            keep = keep[:1] if t["rated"] is not None else keep
+        full = [] if t["standing"] and t["rated"] is None else _switchgear_candidates(library, t["kv"], 0.0, 0.0, f_hz)
+        return keep + full
     return []
 
 
@@ -738,12 +757,23 @@ def _cable_need(name, study, library, criteria, spec):
 
 
 def _switchgear_need(bus, study, library, first_period, campus, bays):
+    """The need of the board at ``bus``. One that stands and is strong enough (``campus_standing``) is kept first, with
+    the bays the design adds; the whole boards follow, for a fault level that outgrows it."""
     rows = study.short_circuit[study.short_circuit["bus"] == bus]
     ik, ip, kv = float(rows["ikss_max_ka"].max()), float(rows["ip_max_ka"].max()), float(rows["vn_kv"].iloc[0])
     f_hz = int(round(float(study.campus.net.f_hz)))
-    return Need(f"switchgear {bus}", "switchgear", {"bus": bus, "kv": kv, "ik_ka": ik, "ip_ka": ip},
-                _switchgear_candidates(library, kv, ik, ip, f_hz,
-                                       lambda e: bays.count(campus, bus, e, study.currents)), first_period)
+    given = board(bays.before, bus).get("ik_rated_ka")
+    rated, marked = None if given is None else value(given), stands(bays.before, bus)
+    standing = marked if rated is None else judge(ik, ip, rated, f_hz)[0] is not False
+    failed = (f"rated {rated:g} kA, not enough for Ik'' {ik:.2f} kA and peak {ip:.2f} kA" if rated is not None else "")
+    keep = _standing_candidates(library, kv, rated, ik, ip, f_hz) if standing else []
+    if rated is not None:
+        keep = keep[:1]
+    full = [] if standing and rated is None else _switchgear_candidates(
+        library, kv, ik, ip, f_hz, lambda e: bays.count(campus, bus, e, study.currents))
+    return Need(f"switchgear {bus}", "switchgear",
+                {"bus": bus, "kv": kv, "ik_ka": ik, "ip_ka": ip, "rated": rated, "standing": standing, "marked": marked,
+                 "failed": failed}, keep + full, first_period)
 
 
 def _outage_total(study, members):
@@ -823,7 +853,8 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, bays,
         failing = rows[[str(a).lower() == "false" for a in rows["adequate"]]] if rated else rows.iloc[0:0]
         if rated and len(failing):
             needs.append(_switchgear_need(str(bus), study, library, int(failing["period"].min()), c, bays))
-        elif not rated and library_entries(library, "switchgear", vn_kv=float(rows["vn_kv"].iloc[0])):
+        elif (rated or stands(c, str(bus))
+              or library_entries(library, "switchgear", vn_kv=float(rows["vn_kv"].iloc[0]))):
             needs.append(_switchgear_need(str(bus), study, library, first, c, bays))
     for n in needs:
         if not n.candidates:
@@ -892,7 +923,7 @@ def _apply(spec, needs, lib_by_id):
     added = {}
     for need in needs:
         cand = need.choice
-        if cand is None or not cand.items:
+        if cand is None or not cand.items or cand.standing:
             continue
         t = need.target
         if need.kind == "transformer" and cand.keep:
@@ -961,7 +992,7 @@ def _excursion(compliance):
     return max((abs(float(r.value) - float(r.limit)) for r in rows.itertuples(index=False)), default=0.0)
 
 
-def _failures(study, compliance, needs, req, criteria):
+def _failures(study, compliance, needs, req, criteria, lib_by_id):
     """``[(need key, check, detail, direction)]`` for the re-checked state."""
     out = []
     if not study.converged:
@@ -998,6 +1029,16 @@ def _failures(study, compliance, needs, req, criteria):
         if r.check in ("pcc_voltage", "campus_voltage") and r.status_as_is == "fail":
             out.append(("reactive", r.check, f"{r.value:.4f} pu against {r.limit:g} pu; {r.detail}", 0))
     sc = study.short_circuit
+    for need in needs:                       # a board without a rating: the bays added to it must withstand the fault
+        cand = need.choice
+        if cand is None or not cand.standing or not cand.items or need.target["rated"] is not None:
+            continue
+        rows = sc[sc["bus"] == need.target["bus"]]
+        ik, ip = float(rows["ikss_max_ka"].max()), float(rows["ip_max_ka"].max())
+        rating = value(lib_by_id[cand.items[0][1]]["ik_rated_ka"])
+        if not judge(ik, ip, rating, int(round(float(camp.net.f_hz))))[0]:
+            out.append((need.key, "switchgear", f"{need.target['bus']}: Ik'' {ik:.2f} kA and peak {ip:.2f} kA against "
+                        f"the {rating:g} kA of the added bays", int(rows["period"].min())))
     for bus, rows in sc[sc["rated_ka"].notna()].groupby("bus", sort=False):
         bad = rows[[str(a).lower() == "false" for a in rows["adequate"]]]
         if len(bad):
@@ -1254,6 +1295,23 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
     return out
 
 
+def _board_row(need, campus, study, library, hz):
+    """The row of a board that stays: ``kept`` when the file marks it as existing, else ``not_costed``."""
+    t = need.target
+    row = {"need": need.key, "library_id": None, "kind": "none", "units": 0, "length_km": math.nan,
+           "invest_period": hz.periods[0], **dict.fromkeys(COST_COLUMNS, math.nan), "existing": False,
+           "status": NOT_COSTED, "action": "", "lifetime_a": math.inf}
+    rows = study.short_circuit[study.short_circuit["bus"].astype(str) == t["bus"]]
+    if not t["marked"]:
+        return {**row, "reason": f"{_bus_reason(rows, library)}. The file does not say whether the board exists"}
+    why = "replacement unpriced: the campus file does not name the board's library entry"
+    if t["rated"] is None:
+        why = ("its strength is not checked: the campus file states no short-circuit rating (Ik'' here is up to "
+               f"{float(rows['ikss_max_ka'].max()):.2f} kA); {why}")
+    return {**row, "kind": "keep", "units": 1, "existing": True, "status": "kept", "action": "keep", "purchase": 0,
+            "lineage": f"{need.key}|board", "reason": why}
+
+
 def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, spans=None, span_source=None):
     """The investment table, the cost per period and the horizon's scope
     (module docstring; plan C14 for the purchases)."""
@@ -1277,6 +1335,21 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
         base = {"need": need.key, "existing": False, "status": status, "reason": need.unresolved or "",
                 "length_km": math.nan, "action": ""}
         cand = need.choice
+        if cand is not None and cand.standing:
+            row = _board_row(need, c, study, library, hz)
+            row["reason"] = "; ".join(x for x in (need.unresolved, row["reason"]) if x)
+            rows.append(row)
+            e = lib_by_id[cand.items[0][1]] if cand.items else {}
+            n = bays.count(c, need.target["bus"], e, study.currents, standing=True)
+            if not n:
+                continue
+            note = bays.added_note(c, need.target["bus"], e, study.currents, study.unsolved)
+            base.update(action="add", reason="; ".join(x for x in (need.unresolved, note) if x))
+            if not cand.items:
+                rows.append({**base, "library_id": None, "kind": "switchgear", "units": n, "status": NOT_COSTED,
+                             "invest_period": periods[0], **dict.fromkeys(COST_COLUMNS, math.nan), "lifetime_a": math.inf,
+                             "reason": f"no price: the library has no switchgear bay for this board. {note}"})
+                continue
         if cand is None or not cand.items:
             if cand is not None and cand.existing:
                 members = [(m, trafos[m]) for m in need.target["members"]]
@@ -1298,17 +1371,21 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
                                    lib_by_id, renew=not need.unresolved)
             base["reason"] = "; ".join(x for x in (need.unresolved, cand.note) if x)
         t = need.target
-        base["action"] = ("add" if cand.keep else "replace" if t.get("existing") and need.kind in ("transformer", "cable")
-                          else "buy")
-        if base["action"] == "replace":
+        board_out = need.kind == "switchgear" and t["marked"] and not cand.standing       # it stood, and is not enough
+        base["action"] = ("add" if cand.keep or cand.standing else
+                          "replace" if board_out or t.get("existing") and need.kind in ("transformer", "cable") else "buy")
+        if base["action"] == "replace" and not board_out:
             base["reason"] = "; ".join(x for x in (need.unresolved, _replace_reason(t)) if x)
         names = iter(added.get(need.key, []))
         for kind, lid, n in cand.items:
             e = lib_by_id[lid]
             length = need.target.get("length_km") if kind == "cable" else None
             if kind == "switchgear":
-                n = bays.count(c, t["bus"], e, study.currents)
-                base["reason"] = "; ".join(x for x in (need.unresolved, bays.note(c, t["bus"], e, study.currents, study.unsolved)) if x)
+                n = bays.count(c, t["bus"], e, study.currents, standing=cand.standing)
+                if not cand.standing:
+                    note = bays.note(c, t["bus"], e, study.currents, study.unsolved)
+                    gone = f"replaces the board that stands: {t['failed']}" if board_out else None
+                    base["reason"] = "; ".join(x for x in (need.unresolved, gone, note) if x)
             period = need.first_period
             if need.kind == "reactive":
                 mine = [next(names) for _ in range(n)]
@@ -1450,7 +1527,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     spans, span_source = period_spans(periods, period_years)
     base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False)
     as_is = _compliance(base, req, profile)
-    bays = BayRule(frozenset(ever_built(installed)), criteria.margin, pcc_switchgear, profile)
+    bays = BayRule(frozenset(ever_built(installed)), criteria.margin, pcc_switchgear, profile, campus_spec["campus"])
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, bays, parallel)
     history, last_voltage, stop = [], None, any(n.unresolved for n in needs)
     pcc_reported = {}                                   # need key -> its set-point reason
@@ -1459,7 +1536,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
         study = _study(build_campus(spec), hours, rows_of, installed, req, criteria, recheck=True, profile=profile,
                        pcc_tap_control=pcc_tap_control)
         compliance = _compliance(study, req, profile)
-        fails = _failures(study, compliance, needs, req, criteria)
+        fails = _failures(study, compliance, needs, req, criteria, lib_by_id)
         # owner, 2026-10-13: a PCC voltage is the grid's set-point. It is reported
         # at once, on the reactive need, and never escalated; nothing is bought for it
         for key, check, detail, _ in fails:

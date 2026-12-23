@@ -157,7 +157,7 @@ def feeders(campus: dict, bus: str, built, grid_side: bool = True) -> list:
     return out
 
 
-def _kv(campus: dict, bus: str) -> float:
+def kv_of(campus: dict, bus: str) -> float:
     pcc = campus["pcc"]
     if str(pcc["bus"]) == bus:
         return float(pcc["vn_kv"])
@@ -189,7 +189,7 @@ def rated_currents(campus: dict, bus: str) -> dict:
     for x in campus.get("compensation") or []:
         if str(x["bus"]) == bus:
             mva[str(x["name"])] = value(x["q_mvar"])
-    return {f: s / (math.sqrt(3) * _kv(campus, bus)) for f, s in mva.items()}
+    return {f: s / (math.sqrt(3) * kv_of(campus, bus)) for f, s in mva.items()}
 
 
 def _quoted(feeder: str) -> str:
@@ -216,6 +216,8 @@ class BayRule:
     margin: float
     grid_side: bool = True
     profile: dict | None = None
+    #: The file's own ``campus``, before the design: what stands already (``campus_standing``).
+    before: dict | None = None
 
     def amps(self, campus: dict, bus: str, currents: dict) -> dict:
         """``{feeder: kA}`` at ``bus``, the design current; None where neither a load flow nor a rating gives it."""
@@ -234,8 +236,37 @@ class BayRule:
         amps = self.amps(campus, bus, currents)
         return {f: bays_for(i_ka or 0.0, entry) for f, i_ka in amps.items()}
 
-    def count(self, campus: dict, bus: str, entry: dict, currents: dict) -> int:
+    def added(self, campus: dict, bus: str, entry: dict, currents: dict) -> dict:
+        """``{feeder: bays}`` that the design adds to the board that stands at ``bus`` (``campus_standing``)."""
+        from gridspine.static.campus_standing import added_bays
+
+        bays = self.per_feeder(campus, bus, entry, currents)
+        return added_bays(self.before, campus, bus, bays, entry, self.built)
+
+    def count(
+        self,
+        campus: dict,
+        bus: str,
+        entry: dict,
+        currents: dict,
+        standing: bool = False,
+    ) -> int:
+        """The bays to buy: every bay at ``bus``, or with ``standing`` those the design adds."""
+        if standing:
+            return max(0, sum(self.added(campus, bus, entry, currents).values()))
         return sum(self.per_feeder(campus, bus, entry, currents).values())
+
+    def added_note(
+        self, campus: dict, bus: str, entry: dict, currents: dict, unsolved: int = 0
+    ) -> str:
+        """What the count of the added bays rests on, in words."""
+        from gridspine.static.campus_standing import added_note
+
+        added = self.added(campus, bus, entry, currents)
+        said = added_note(self.before, bus, added, self.built)
+        return ". ".join(
+            x for x in (said, self.note(campus, bus, entry, currents, unsolved)) if x
+        )
 
     def lowest_pu(self, campus: dict, bus: str) -> float:
         """The lowest continuous voltage at ``bus``: the grid code's, else the assumed ``V_MIN_PU``."""
@@ -243,7 +274,7 @@ class BayRule:
         if str(campus["pcc"]["bus"]) != bus and profile.get("campus_voltage"):
             return float(profile["campus_voltage"]["v_min"])
         try:
-            return float(band_for(profile, _kv(campus, bus))["v_min"])
+            return float(band_for(profile, kv_of(campus, bus))["v_min"])
         except (KeyError, ContractError):  # no profile, or no band for this voltage
             return V_MIN_PU
 

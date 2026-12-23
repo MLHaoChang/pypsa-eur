@@ -486,7 +486,7 @@ class _Problem:
             cands = open_candidates(need, self.library, self.lib_by_id, self.criteria, self.f_hz)
             want = c8_choice_items[j]
             self.c8_labels.append(need.choice.label if want is not None else "as described")
-            cur = next((i for i, c in enumerate(cands) if (c.items, c.existing, c.keep) == want), None)
+            cur = next((i for i, c in enumerate(cands) if (c.items, c.existing, c.keep, c.standing) == want), None)
             if cur is None and want is not None:
                 cands = [need.choice, *cands]
                 cur = 0
@@ -518,6 +518,8 @@ class _Problem:
                 kw.update(ind_steps=n, ind_step_mvar=value(e["q_mvar"]))
             elif kind == "switchgear":
                 kw["rating"] = value(e["ik_rated_ka"])
+        if cand.standing and self.needs[j].target["rated"] is not None:
+            kw["rating"] = self.needs[j].target["rated"]         # the board that stays, not the bays added to it
         return Option(j, i, cand, **kw)
 
     # ------------------------------------------------------------------
@@ -574,12 +576,12 @@ class _Problem:
         # the sizing margin is judged on C8's own dispatch (owner, 2026-10-06)
         study.sizing = size_transformers(ref, campus, self.criteria)
         converged = bool(study.converged) and ref_ok
-        g = self._constraints(campus, study, sens if linearise else None, ref) if converged else {}
+        g = self._constraints(campus, study, sens if linearise else None, ref, self._added_rating(point)) if converged else {}
         ref_r = self._ref_r
         if flows_only:
             return _Eval(point, spec, added, study, converged, g, {}, math.nan, None, False, [], ref_r)
         compliance = _compliance(study, self.req, self.profile) if converged else None
-        fails = (_failures(study, compliance, needs, self.req, self.criteria) if converged
+        fails = (_failures(study, compliance, needs, self.req, self.criteria, self.lib_by_id) if converged
                  else [(None, "load_flow", "the re-solve did not converge", 0)])
         return _Eval(point, spec, added, study, converged, g, self._sens if linearise else {},
                      self.cost(point, spec, study), compliance, converged and not fails, fails, ref_r)
@@ -621,8 +623,11 @@ class _Problem:
     def bays_of(self, k, spec, study):
         """The bays of ``spec`` at the switchgear option ``k``'s bus, at the flows of ``study``."""
         o = self.options[k]
+        if not o.cand.items:                                     # a board that stays; the library has no bay for it
+            return 0
         (_, lid, _), = o.cand.items
-        return self.bays.count(spec["campus"], self.needs[o.need].target["bus"], self.lib_by_id[lid], study.currents)
+        return self.bays.count(spec["campus"], self.needs[o.need].target["bus"], self.lib_by_id[lid], study.currents,
+                               standing=o.cand.standing)
 
     def cost(self, point, spec, study):
         total = 0.0
@@ -639,7 +644,14 @@ class _Problem:
     # the constraints of a solved point
     # ------------------------------------------------------------------
 
-    def _constraints(self, campus, study, sens, ref):
+    def _added_rating(self, point):
+        """``{bus: kA}`` of the bays added to a board whose own rating the file does not give: those must withstand
+        the fault level, and nothing is known of the board."""
+        picked = [(self.needs[self.options[k].need], self.options[k]) for k in point.choice]
+        return {n.target["bus"]: o.rating for n, o in picked
+                if n.kind == "switchgear" and o.cand.standing and o.cand.items and n.target["rated"] is None}
+
+    def _constraints(self, campus, study, sens, ref, added_rating):
         """``{key: g}`` with ``self._sens[key] = (hour, {bus: dg/dQ}, V^2 at
         the compensation bus)`` when ``sens`` is given. ``ref`` are the
         flows with C8's dispatch, on which the sizing margin (``ts``) is
@@ -709,11 +721,10 @@ class _Problem:
                             0.01 * cap[cb])
         g.update(self.ts_values(campus, ref))
         pf = PEAK_FACTOR[self.f_hz]
-        sw_buses = {n.target["bus"] for n in self.needs if n.kind == "switchgear"}
         for r in study.short_circuit.itertuples(index=False):
-            if pd.isna(r.rated_ka) and str(r.bus) not in sw_buses:
+            rated = added_rating.get(str(r.bus)) if pd.isna(r.rated_ka) else float(r.rated_ka)
+            if rated is None:
                 continue
-            rated = float(r.rated_ka)
             key = (int(r.period), None)
             put(("ik", key, "sc", str(r.bus), 1), float(r.ikss_max_ka) - rated, 0.0, scale=0.01 * rated)
             put(("ip", key, "sc", str(r.bus), 1), float(r.ip_max_ka) - pf * rated, 0.0, scale=0.01 * pf * rated)
@@ -790,7 +801,7 @@ class _Linear:
     D: np.ndarray                # constraints x options
     disabled: set
     sens: dict
-    bays: dict                   # switchgear bus -> ({rating option: bays now}, {other option: change})
+    bays: dict                   # switchgear bus -> ({rating option: bays now}, {other option: {rating option: change}})
     fd_solves: int
 
 
@@ -863,7 +874,6 @@ def _linearise(prob, ev):
         bus = need.target["bus"]
         # a feeder a trial adds has no current yet and counts one bay; the trial's own re-solve counts exactly
         now = {r: prob.bays_of(r, ev.spec, ev.study) for r in prob.by_need[j]}
-        mine = cur[j]
         change = {}
         for jj, idx in enumerate(prob.by_need):
             if prob.needs[jj].kind == "switchgear":
@@ -873,8 +883,8 @@ def _linearise(prob, ev):
                     continue
                 trial = dataclasses.replace(ev.point, choice=tuple(k if i == jj else c for i, c in enumerate(cur)))
                 _, spec, _ = prob.realise(trial)
-                d = prob.bays_of(mine, spec, ev.study) - now[mine]
-                if d:
+                d = {r: prob.bays_of(r, spec, ev.study) - now[r] for r in prob.by_need[j]}
+                if any(d.values()):
                     change[k] = d
         bays[bus] = (now, change)
     return _Linear(keys, g0, D, disabled, ev.sens, bays, solves)
@@ -1040,7 +1050,7 @@ def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=
         m.add_constraints(w - xr_ - xk_ >= -1)
         m.add_constraints(w - xr_ <= 0)
         m.add_constraints(w - xk_ <= 0)
-        coef = np.outer([prob.options[r].cand.annual for r in rs], [change[k] for k in ks])
+        coef = np.array([[prob.options[r].cand.annual * change[k][r] for k in ks] for r in rs])
         obj.append((xr.DataArray(coef, dims=["r", "q"]) * w).sum())
     obj.append(penalty * sig.sum())
     m.add_objective(sum(obj[1:], obj[0]))
@@ -1171,7 +1181,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     state = c8["state"]
     prob = _Problem(campus_spec, hourly, library, req, criteria, state, pcc_tap_control)
     prob.should_stop = should_stop
-    c8_items = [((n.choice.items, n.choice.existing, n.choice.keep) if n.choice is not None and n.pos >= 0 else None)
+    c8_items = [((n.choice.items, n.choice.existing, n.choice.keep, n.choice.standing) if n.choice is not None and n.pos >= 0 else None)
                 for n in prob.needs]
     inv = c8["investment"]
     c8_cost = ranked_annual(inv)

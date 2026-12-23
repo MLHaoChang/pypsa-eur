@@ -84,6 +84,10 @@ summed beside their 20 degC R in ``r_ohm_per_km``. A transformer, cable or
 compensation entry may carry ``commissioning_year`` (plan C14), tagged, a
 whole year: when it was put in service, so that the investment study can
 replace it at the end of its life. It changes nothing in the net.
+The ``pcc`` or a bus may carry ``existing: true``: its switchgear board
+stands already, so an investment study charges only the bays that the design
+adds to it. ``ik_rated_ka`` alone says how strong a board is, not that it
+stands.
 
 ``compensation`` (optional)
     A list of reactive compensation, each ``{name, bus, kind, q_mvar}`` with
@@ -265,6 +269,9 @@ _PCC_OPTIONAL = ("p_connection_mw", "ik_rated_ka", "x0x_max", "r0x0_max", "x0x_m
                  "sk_normal_mva", "rx_normal")
 #: Optional on any bus: the switchgear's rated short-time current (kA).
 _BUS_OPTIONAL = ("ik_rated_ka",)
+#: Optional on any unit: the part of ``p_mw`` that stands already (tagged, MW, 0 for a unit that is all new). Unstated,
+#: the file does not say, and ``static/campus_bays.py`` takes the unit as new.
+P_EXISTING = "p_existing_mw"
 _TRAFO_FIELDS = ("sn_mva", "vn_hv_kv", "vn_lv_kv", "vk_percent", "vkr_percent", "pfe_kw", "i0_percent")
 _CABLE_FIELDS = ("length_km", "r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "max_i_ka")
 #: A cable's zero sequence (island plan I5b), tagged and optional.
@@ -307,7 +314,7 @@ SERIES_CAP_PROTECTIONS = ("bypassed", "none")
 _SERIES_CAP_COLUMNS = ["name", "from_bus", "to_bus", "xc_ohm", "source", "protection", "pypsa_name"]
 #: Fields that may be zero. Every other tagged field must be strictly positive.
 _MAY_BE_ZERO = frozenset({"pfe_kw", "i0_percent", "c_nf_per_km", "rx_sc", "rx_max", "rx_min", "rx_normal", "c0_nf_per_km",
-                          "r0x0_max", "r0x0_min"})
+                          "r0x0_max", "r0x0_min", P_EXISTING})
 
 CAMPUS_LEDGER = (
     "campus: every generating unit is a PQ injection (sgen) at its dispatched "
@@ -688,7 +695,8 @@ def build_campus(spec) -> Campus:
 
     # buses: the PCC first, then the rest in file order
     pcc = c["pcc"]
-    _fields("pcc", pcc, _PCC_FIELDS + _PCC_OPTIONAL, ("bus", "vn_kv", "pypsa_name", "tie_normally_open", "plant"))
+    _fields("pcc", pcc, _PCC_FIELDS + _PCC_OPTIONAL, ("bus", "vn_kv", "pypsa_name", "tie_normally_open", "plant", "existing"))
+    _flags("pcc", pcc)
     tie_open = pcc.get("tie_normally_open", False)
     if not isinstance(tie_open, bool):
         raise ContractError(f"pcc.tie_normally_open must be true or false, got {tie_open!r}")
@@ -702,7 +710,8 @@ def build_campus(spec) -> Campus:
         if not isinstance(c.get(key) or {}, dict):
             raise ContractError(f"campus.{key} must be a mapping, got {type(c[key]).__name__}")
     for b, bspec in (c.get("buses") or {}).items():
-        _fields(f"buses.{b}", bspec, _BUS_OPTIONAL, ("vn_kv", "pypsa_name"))
+        _fields(f"buses.{b}", bspec, _BUS_OPTIONAL, ("vn_kv", "pypsa_name", "existing"))
+        _flags(f"buses.{b}", bspec)
         if str(b) in buses:
             raise ContractError(f"buses: duplicate bus {b!r}")
         try:
@@ -865,12 +874,14 @@ def build_campus(spec) -> Campus:
             raise ContractError(f"{where}: unknown kind {kind!r}; allowed {list(UNIT_KINDS)}")
         required = _UNIT_FIELDS[kind]
         _fields(where, us, required,
-                ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island",
+                ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island", P_EXISTING,
                  *((TORSIONAL_MODES_KEY,) if kind == "genset" else ())))
         _share(where, us)
         bus = str(us.get("bus"))
         _bus_kv(where, buses, bus)
         v = {f: _tagged(where, f, us, rows) for f in required}
+        if P_EXISTING in us and _tagged(where, P_EXISTING, us, rows) > v["p_mw"] * (1 + SHARE_TOL):
+            raise ContractError(f"{where}: {P_EXISTING} ({us[P_EXISTING]['value']}) is above p_mw ({v['p_mw']})")
         uname = str(uname)
         row = {"unit_id": uname, "kind": kind, "bus": bus, "p_mw": v["p_mw"],
                "s_mva": v.get("s_mva", math.nan), "e_mwh": v.get("e_mwh", math.nan),
