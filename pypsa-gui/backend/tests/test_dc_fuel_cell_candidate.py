@@ -820,8 +820,12 @@ from services.asset_schema.fields import schema_payload
 from tests.test_energy_hub_template_staged import _without_technology
 # DC 21 M1: without the `eh_technology` label, master's export.
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
-print(json.dumps([_h(_heads(X.template_bytes())),
-                  _h(_heads(X._write(n, None, template=False))),
+def before(data):
+    heads = _heads(data)
+    heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
+    return heads
+print(json.dumps([_h(before(X.template_bytes())),
+                  _h(before(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
 """
 
