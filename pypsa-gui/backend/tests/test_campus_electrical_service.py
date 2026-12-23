@@ -204,6 +204,8 @@ def test_a_run_that_judged_the_chosen_hours_only_is_out_of_date(hub, older):
     state = ce.get_state(hub)
     assert state["stale"] is True and state["chosen_hours_only"] is True
     assert state["results"]["compliance"]
+    (record.parent / ce.cs.COMPLIANCE_CSV).unlink()       # a run without checks judged nothing
+    assert not ce._judged_chosen_hours_only(ce.campus_dir(hub))
 
 
 def test_a_stop_between_two_hours_keeps_the_earlier_run(hub):

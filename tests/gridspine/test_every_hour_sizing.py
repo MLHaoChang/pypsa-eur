@@ -16,6 +16,7 @@ from gridspine.drivers import campus_study as cs
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_hours
 from gridspine.static.campus_compliance import count_hours, require_solved
+from gridspine.static.campus_invest import chosen_hours_only
 
 
 def t(value):
@@ -412,6 +413,28 @@ def test_the_power_factor_row_leaves_hours_out_by_its_own_rule():
         row = {"check": check, "status_as_is": "pass", "status_with_measures": "pass", "detail": "",
                "_hours": ({(2030, 0)}, set())}  # fmt: skip
         assert count_hours(row, none, [(2030, 0), (2030, 1)])["status_as_is"] == status
+
+
+@pytest.mark.parametrize(
+    "n, hours_of_run, words",
+    [(3, 12, "Judged at the chosen hours only, 3 of 12."), (12, 12, ""), (3, None, "")],
+)
+def test_a_step_that_judged_every_hour_says_nothing_about_chosen_ones(
+    n, hours_of_run, words
+):
+    assert chosen_hours_only(n, hours_of_run) == words
+
+
+@pytest.mark.parametrize("step", [cs.island_static_campus, cs.island_frequency_campus])
+def test_an_island_step_says_that_it_judged_the_chosen_hours_only(tmp_path, step):
+    from tests.gridspine.test_campus_freq_tie_open import empty_battery_run
+
+    run = empty_battery_run(tmp_path / "run", None)
+    hours = pd.read_csv(run / cs.PCC_CSV)
+    assert step(run)["hours_note"] == "Judged at the chosen hours only, 2 of 3."
+    more = [hours.iloc[[0]].assign(hour=h) for h in (3, 4)]
+    pd.concat([hours, *more]).to_csv(run / cs.PCC_CSV, index=False)
+    assert step(run)["hours_note"] == "Judged at the chosen hours only, 2 of 5."
 
 
 def _dies(context, at):
