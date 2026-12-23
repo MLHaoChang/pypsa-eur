@@ -238,6 +238,9 @@ class Evidence(BaseModel):
     # RELIABILITY-NETWORK-1: section id -> what its result says about the site's
     # internal network. Shown, not hashed, so a report saved before it stays current.
     network_notes: dict[str, str] = Field(default_factory=dict, exclude=True)
+    # `ReportDocument.figures_format` of a report made from this evidence. Not serialised, so it is
+    # in no hash.
+    figures_format: int | None = Field(default=None, exclude=True)
 
 
 # ── sections ─────────────────────────────────────────────────────────────
@@ -1278,7 +1281,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                      load_growth: dict | None = None, study_chain: dict | None = None,
                      study_assumptions: dict | None = None, dc_load: dict | None = None,
                      time_base: dict | None = None, ram: dict | None = None,
-                     bess_record: dict | None = None, ram_record: dict | None = None) -> Evidence:
+                     bess_record: dict | None = None, ram_record: dict | None = None,
+                     figures_format: int | None = None) -> Evidence:
     """
     Union the adequacy write-up, the EH reference design and the worksheet.
 
@@ -1362,6 +1366,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                           has_study=has_study), **_chapter_tables(sections), **harness_tables},
         no_reliability=no_reliability,
         network_notes=network_notes,
+        figures_format=figures_format,
     )
 
 

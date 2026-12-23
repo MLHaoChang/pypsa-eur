@@ -16,6 +16,7 @@ from openpyxl import Workbook
 from services.adequacy import elcc, link_supply
 from services.adequacy import network_note as nn
 from services.adequacy.front_words import describe_front
+from services.adequacy import study_report
 from services.adequacy.study_report import build_study_report
 from services.reports.assemble import evidence_only_document
 from services.reports.chapters import STUDY_RAM_FMECA, study_ram_payload
@@ -500,7 +501,14 @@ def test_the_workbook_names_the_runs_only_when_their_texts_differ():
     assert written("x", "y") == ["base: x", "b: y"]
 
 
+def test_the_write_up_names_the_front_by_its_title():
+    ok = {"status": "ok", "payload": {nn.TEXT_KEY: "x"}}
+    said = study_report._network_lines([{**ok, "id": k} for k in ("frontier", "mc")])
+    front = "Cost-of-reliability frontier (adequacy campaign)"
+    assert said == [f"{front}, Sequential Monte-Carlo LOLE/EUE: x"]
+
+
 def test_the_chat_write_up_requires_each_text_once_with_its_sections():
     lines = _study(nn.serve("mc", MC))["required_disclosures"]
-    assert lines[-1] == f"mc: {NO_FLOW}"
+    assert lines[-1] == f"Sequential Monte-Carlo LOLE/EUE: {NO_FLOW}"
     assert "network_lines" not in _study(MC)

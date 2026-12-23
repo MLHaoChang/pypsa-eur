@@ -637,4 +637,5 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         evidence_hash=collected_hash,
         profile_id=None, model=None, mode="evidence_only",
         sections=sections, tables=tables, figures=figures,
+        figures_format=evidence.figures_format,
     )

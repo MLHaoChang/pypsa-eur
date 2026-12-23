@@ -258,15 +258,21 @@ def _engine_warnings(sections: list[dict]) -> list[str]:
 
 def _network_lines(sections: list[dict]) -> list[str]:
     """What each result says about the site's internal network
-    (``network_note``), each text once with the sections it holds for."""
+    (``network_note``), each text once with the report's titles of the
+    sections it holds for."""
+    # Imported here: the reports read this module.
+    from services.reports.evidence import ADEQUACY_ALIASES, SECTION_TITLES
+
     said: dict[str, list[str]] = {}
     for section in sections:
         if section["status"] != "ok":
             continue
         text = network_note.text_of(section["payload"])
         if text:
-            said.setdefault(text, []).append(section["id"])
-    return [f"{', '.join(ids)}: {text}" for text, ids in said.items()]
+            sid = section["id"]
+            title = SECTION_TITLES[ADEQUACY_ALIASES.get(sid, sid)]
+            said.setdefault(text, []).append(title)
+    return [f"{', '.join(titles)}: {text}" for text, titles in said.items()]
 
 
 _ENGINE_NAMING = (
