@@ -50,6 +50,7 @@ n, c = load("eh_h2_hub")
 r = n.links.loc[lk[0]].dropna().to_dict()
 r["eh_role"] = ""
 n.buses["eh_poc"] = False
+n.buses["eh_critical"] = False  # as a feeder of such loads the link is named for that instead
 n.remove("Link", lk[0])
 n.add("Link", "poc_cable", **r)
 n.add(

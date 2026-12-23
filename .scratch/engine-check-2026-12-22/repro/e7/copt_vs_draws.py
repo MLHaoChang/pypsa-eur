@@ -26,7 +26,7 @@ print("| Template | LOLE, h | Draws | SE | off by | EUE, MWh | Draws | SE | off 
 for path in sorted(Path(sys.argv[1]).glob("*.nc")):
     n, cfg = pypsa.Network(path), pickle.loads(path.with_suffix(".cfg").read_bytes())
     m = copt_endpoint.build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)["metrics"]
-    _scope, inputs, zonal = copt_endpoint.site_view(n, cfg)
+    _scope, inputs, zonal = copt_endpoint.screened_scope(n, cfg)
     engine, what = (mc._simulate_blocks, inputs) if zonal is None else (mc_zonal.simulate_zonal_blocks, zonal)
     lole, eue = [], []
     for k in range(DRAWS // BATCH):
