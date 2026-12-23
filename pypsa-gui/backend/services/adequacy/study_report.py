@@ -302,6 +302,11 @@ def _not_established(sections: list[dict]) -> list[str]:
         f"in this session)"))
 
 
+def _assets(count: int) -> str:
+    return f"{count} asset{'' if count == 1 else 's'}"
+
+
+
 def _evidence_gaps(n, health: dict | None) -> list[dict]:
     """
     Findings that undermine the document itself rather than one section.
@@ -337,27 +342,30 @@ def _evidence_gaps(n, health: dict | None) -> list[dict]:
         if used := counts.get("unsourced", 0) - unused:
             gaps.append({
                 "kind": "provenance", "code": "outage_rate_unsourced",
-                "subject": f"{used} asset(s)",
+                "subject": _assets(used),
                 "detail": (
-                    "carry an outage rate, rate basis or repair time of their "
-                    "own with no recorded source: every reliability number here "
+                    f"{'has' if used == 1 else 'have'} an outage rate, rate basis or "
+                    "repair time of "
+                    f"{'its' if used == 1 else 'their'} own with no recorded source: every reliability number here "
                     "rests on them"),
             })
         if unused:
             gaps.append({
                 "kind": "provenance", "code": "outage_data_not_used",
-                "subject": f"{unused} asset(s)",
+                "subject": _assets(unused),
                 "detail": (
-                    "have a repair time or a rate basis of their own but no "
-                    "outage rate: the carrier library's values are used instead"),
+                    f"{'has' if unused == 1 else 'have'} a repair time or a rate basis "
+                    f"of {'its' if unused == 1 else 'their'} own but no outage rate: the "
+                    "library's values, if it has any, are used instead. To use "
+                    f"{'its' if unused == 1 else 'their'} own, enter an outage rate too."),
             })
-        if counts.get("drifted"):
+        if drifted := counts.get("drifted", 0):
             gaps.append({
                 "kind": "provenance", "code": "outage_rate_drifted",
-                "subject": f"{counts['drifted']} asset(s)",
+                "subject": _assets(drifted),
                 "detail": (
-                    "have a recorded outage rate, rate basis or repair time "
-                    "that is not the value the engines read"),
+                    f"{'has' if drifted == 1 else 'have'} a recorded outage rate, rate "
+                    "basis or repair time that is not the value the study uses"),
             })
     return gaps
 

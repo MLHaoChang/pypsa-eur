@@ -254,9 +254,22 @@ _WORDS = {"outage_rate_value": "outage rate", "outage_rate_basis": "rate basis",
           "mttr_hours": "repair time"}
 
 
+def _shown(field: str, value) -> str:
+    """A value as the user reads it: ``4 %``, ``EFORd``, ``50 h``."""
+    if value is None:
+        return "none"
+    if field == "outage_rate_basis":
+        return str(value)
+    return f"{100 * value:g} %" if field == "outage_rate_value" else f"{value:g} h"
+
+
 def _names(fields) -> str:
     """``outage rate, rate basis and repair time``."""
-    words = [_WORDS[f] for f in fields]
+    return _listed(_WORDS[f] for f in fields)
+
+
+def _listed(words) -> str:
+    words = list(words)
     return " and ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
 
 
@@ -296,15 +309,27 @@ def _engine_values(resolved) -> dict:
     }
 
 
-def _unused(typed: dict) -> str | None:
+def _differs_sentence(differs: list[dict]) -> str:
+    recorded = _listed(f"{_WORDS[d['field']]} ({_shown(d['field'], d['recorded'])})"
+                       for d in differs)
+    used = _listed(_shown(d["field"], d["on_network"]) for d in differs)
+    verb = "are not the ones" if len(differs) > 1 else "is not the one"
+    return f"The recorded {recorded} {verb} the study uses ({used})."
+
+
+def _unused(typed: dict, read: dict) -> str | None:
     """The sentence on values that stand on the asset and that no engine
     reads: ``resolve_outage_params`` takes the library's rate, basis and
     repair time together where the asset has no rate of its own."""
     names = [f for f, v in typed.items() if v is not None]
     if not names or "outage_rate_value" in names:
         return None
-    return (f"The asset's own {_names(names)} {'are' if len(names) > 1 else 'is'} not "
-            "used, because it has no outage rate of its own.")
+    several = len(names) > 1
+    instead = ("the library has none for it either" if read["outage_rate_value"] is None
+               else "the library's values are used instead")
+    return (f"The asset's own {_names(names)} {'are' if several else 'is'} not used, "
+            f"because the asset has no outage rate of its own; {instead}. "
+            f"To use {'them' if several else 'it'}, enter an outage rate too.")
 
 
 def provenance_report(n, entries: list[dict]) -> dict:
@@ -353,7 +378,7 @@ def provenance_report(n, entries: list[dict]) -> dict:
             recorded = {f: (entry or {}).get(f) for f in _WORDS}
             typed = {f: _typed(row, f) for f in _WORDS}
             read = _engine_values(resolved.loc[name])
-            unused = _unused(typed)
+            unused = _unused(typed, read)
 
             unrecorded = {f: v for f, v in typed.items()
                           if v is not None and recorded[f] is None}
@@ -380,8 +405,7 @@ def provenance_report(n, entries: list[dict]) -> dict:
                                    if typed["outage_rate_value"] is not None else None),
                     "differs": differs,
                     "reason": _sentences(
-                        f"The recorded {_names(d['field'] for d in differs)} "
-                        f"{'are' if len(differs) > 1 else 'is'} not what the engines read.",
+                        _differs_sentence(differs),
                         unused),
                 })
             elif entry is not None and not unrecorded:

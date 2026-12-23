@@ -294,7 +294,7 @@ def test_an_unsourced_failure_rate_is_an_evidence_gap():
     health = {"counts": {"unsourced": 3, "drifted": 0}}
     gaps = R.build_study_report(_network(), _empty_read, health=health)["evidence_gaps"]
     gap = next(g for g in gaps if g["code"] == "outage_rate_unsourced")
-    assert "3 asset(s)" in gap["subject"]
+    assert gap["subject"] == "3 assets"
     assert "every reliability number here rests on them" in gap["detail"]
 
 
@@ -311,18 +311,36 @@ def test_an_unsourced_value_no_engine_reads_carries_no_number():
         gaps = R.build_study_report(n, _empty_read, health=health)["evidence_gaps"]
         return {g["code"]: g["subject"] for g in gaps if g["kind"] == "provenance"}
 
-    assert said() == {"outage_data_not_used": f"{count} asset(s)"}
+    assert said() == {"outage_data_not_used": f"{count} asset{'s' * (count > 1)}"}
     health["unsourced"][0]["used"] = True
     health["counts"]["unsourced"] = count = count + 1
     health["unsourced"].append({**health["unsourced"][0], "used": False})
-    assert said() == {"outage_rate_unsourced": "1 asset(s)",
-                      "outage_data_not_used": f"{count - 1} asset(s)"}
+    assert said() == {"outage_rate_unsourced": "1 asset",
+                      "outage_data_not_used": f"{count - 1} asset{'s' * (count > 2)}"}
 
 
 def test_drifted_provenance_is_an_evidence_gap():
     health = {"counts": {"unsourced": 0, "drifted": 2}}
     gaps = R.build_study_report(_network(), _empty_read, health=health)["evidence_gaps"]
     assert any(g["code"] == "outage_rate_drifted" for g in gaps)
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_the_outage_data_gaps_read_as_sentences(count):
+    rows = [{"used": True}] * count + [{"used": False}] * count
+    health = {"counts": {"unsourced": 2 * count, "drifted": count}, "unsourced": rows}
+    gaps = R.build_study_report(_network(), _empty_read, health=health)["evidence_gaps"]
+    said = [f"{g['subject']} {g['detail']}" for g in gaps if g["kind"] == "provenance"]
+    who, own = ("1 asset has", "its") if count == 1 else ("3 assets have", "their")
+    assert said == [
+        f"{who} an outage rate, rate basis or repair time of {own} own with no recorded "
+        "source: every reliability number here rests on them",
+        f"{who} a repair time or a rate basis of {own} own but no outage rate: the "
+        f"library's values, if it has any, are used instead. To use {own} own, enter an "
+        "outage rate too.",
+        f"{who} a recorded outage rate, rate basis or repair time that is not the value "
+        "the study uses",
+    ]
 
 
 def test_a_clean_network_with_no_ledger_has_no_gaps():
