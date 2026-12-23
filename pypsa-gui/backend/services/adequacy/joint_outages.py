@@ -8,7 +8,7 @@ together 0.876 h a year. With repairs of 200 h, 200 simulated years hold about
 1.75 such outages, and one run in six holds none: its range reads 0 to 0.
 ``rare_outages`` looks at one unit at a time, and each of them is drawn often.
 
-So where a run holds fewer than ``MIN_DRAWN`` years with a shortfall, the upper
+So where a run holds ``MIN_DRAWN`` years with a shortfall or fewer, the upper
 end of its range is at least the lower of
 
 * **the figure without storage** (``short_hours``): the chance of every
@@ -18,7 +18,10 @@ end of its range is at least the lower of
 * **what so few years allow** (``unfavourable_end``), at most a chance of
   ``ERROR`` too low, storage included.
 
-What cannot be followed exactly counts on the unfavourable side, so the figure is
+From there to twice as many the difference fades out, so that one draw more does
+not move the range by a jump.
+
+What cannot be followed exactly counts on the unfavourable side and is named, so the figure is
 too high, never too low: with too many units of different size, or with a
 size that changes by the hour, some count with what they surely give; the units
 at a must-stay-on bus count for that bus alone. Like the simulation it knows no
@@ -28,11 +31,12 @@ fuel tank that runs empty.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-#: The chance that ``unfavourable_end`` is too low, over all periods.
+#: The chance that ``unfavourable_end`` is too low, over all periods and all
+#: moments a run may stop at.
 ERROR = 0.025
 #: Outages gone through one by one in each hour: 1,024 combinations.
 MAX_CHAINS = 10
@@ -40,6 +44,8 @@ MAX_CHAINS = 10
 MAX_LEVELS = 20_000
 #: Combinations x hours: a second or two of work.
 MAX_CELLS = 2e7
+#: What ``figures`` names where nothing could be followed.
+EVERYTHING = "the whole site"
 #: MW a comparison may be off by rounding, as ``mc.SHORTFALL_TOL``.
 TOL = 1e-6
 
@@ -55,6 +61,13 @@ def highest_chance(seen: int, years: int, error: float) -> float:
     if seen >= years:
         return 1.0
     return float(beta.ppf(1.0 - error, seen + 1, years - seen))
+
+
+def error_of(looks: int, converged: bool) -> float:
+    """The part of ``ERROR`` for a run that stopped after ``looks`` batches. Half
+    is for a run that went to its last draw; the rest is shared among the batches
+    after which one may stop early, as it looks at its draws before it does."""
+    return ERROR / 2.0 / (looks * (looks + 1) if converged else 1)
 
 
 def unfavourable_end(count: int, years: int, worst: float, error: float) -> float:
@@ -78,6 +91,7 @@ class _Chain:
     left: float  # the share of an outage's excess chance that a step leaves
     mw: np.ndarray | None = None
     members: frozenset = frozenset()
+    name: str = ""
 
     def out(self, lag: int | None) -> float:
         """Its chance to be out, or ``lag`` steps after everything was out."""
@@ -89,9 +103,8 @@ def _chain(x, step_h, mw=None, members=()) -> _Chain:
 
     shortest = {} if step_h is None else {"step_h": float(np.min(step_h))}
     t = transition_probs(float(x.q), x.mttr_hours, name=x.name, **shortest)
-    return _Chain(
-        float(x.q), max(1.0 - t.p_fail - t.p_repair, 0.0), mw, frozenset(members)
-    )
+    left = max(1.0 - t.p_fail - t.p_repair, 0.0)
+    return _Chain(float(x.q), left, mw, frozenset(members), x.name)
 
 
 class _Levels:
@@ -99,6 +112,7 @@ class _Levels:
 
     def __init__(self, chains, lag):
         mw, p = np.zeros(1), np.ones(1)
+        self.left_out = []
         for c in sorted(chains, key=lambda c: -float(c.mw[0])):
             out = c.out(lag)
             more, back = np.unique(
@@ -106,7 +120,8 @@ class _Levels:
                 return_inverse=True,
             )
             if more.size > MAX_LEVELS:
-                continue  # counts as out for good
+                self.left_out.append(c.name)  # counts as out for good
+                continue
             p = np.bincount(back, np.concatenate([p * out, p * (1.0 - out)]))
             mw = more
         self.mw, self.p = mw, p
@@ -141,6 +156,7 @@ class _Side:
     fixed: dict
     varying: list
     sure: np.ndarray
+    roughly: list = field(default_factory=list)
 
 
 def _side(units, mine, hours, span, step_h, planned, room: int) -> _Side:
@@ -164,7 +180,10 @@ def _side(units, mine, hours, span, step_h, planned, room: int) -> _Side:
     side.varying = varying[:room]
     for i, c in varying[room:]:
         # Always there: the least it has in any hour while it is up.
-        side.fixed[i] = _Chain(c.q, c.left, np.full(c.mw.shape, c.mw.min()))
+        side.fixed[i] = replace(
+            c, mw=np.full(c.mw.shape, c.mw.min()), members=frozenset()
+        )
+        side.roughly.append(c.name)
     return side
 
 
@@ -177,8 +196,13 @@ class _Period:
         planned = {int(i): np.asarray(m, dtype=bool) for i, m in planned_out}
         hours = np.asarray(inputs.residual).size
 
+        #: What counts on the unfavourable side.
+        self.roughly = {p.name for p in inputs.pockets}
+
         def side(units, mine, planned, room):
-            return _side(units, mine, hours, span, step_h, planned, room)
+            made = _side(units, mine, hours, span, step_h, planned, room)
+            self.roughly.update(made.roughly)
+            return made
 
         units = inputs.units
         at = {u.name: i for i, u in enumerate(units)}
@@ -198,6 +222,7 @@ class _Period:
         room = MAX_CHAINS
         if len(self.events) > room:
             self.gone = frozenset().union(*(e.members for e in self.events[room:]))
+            self.roughly.update(e.name for e in self.events[room:])
             self.events = self.events[:room]
         room -= len(self.events)
         self.areas = []
@@ -205,6 +230,7 @@ class _Period:
             idx = [int(i) for i in a.import_idx]
             if len(idx) + len(a.common_mode) > room:
                 self.areas.append(None)  # counts as cut off
+                self.roughly.update(units[i].name for i in idx)
                 continue
             exact = side(units, idx, planned, len(idx))
             chains = [(i, c) for i, c in exact.fixed.items()] + exact.varying
@@ -281,6 +307,7 @@ class _Period:
                 kept[key] = _Levels(
                     [c for i, c in side.fixed.items() if i not in down], lag
                 )
+                self.roughly.update(kept[key].left_out)
             return kept[key]
 
         def there(side, up, down):
@@ -364,10 +391,13 @@ def _worst(period, w) -> np.ndarray:
     return best.max(axis=1)
 
 
-def figures(inputs, areas=(), *, counts=None, years: int = 0) -> list[np.ndarray]:
+def figures(
+    inputs, areas=(), *, counts=None, years: int = 0, error=ERROR, roughly=None
+) -> list[np.ndarray]:
     """Per period ``(hours, MWh)`` that the mean over the horizon is surely not
     above: without storage, or by what ``years`` draws with ``counts`` short ones
-    per period allow, whichever is lower."""
+    per period allow, whichever is lower. ``roughly``: a set that takes the names
+    of what counts on the unfavourable side; ``EVERYTHING`` where it is all."""
     states = inputs.planned_states or ((1.0, inputs.planned_out),)
     weights = np.asarray(inputs.weights, dtype=float)
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
@@ -381,17 +411,23 @@ def figures(inputs, areas=(), *, counts=None, years: int = 0) -> list[np.ndarray
             cells = period.cells()
             if cells > MAX_CELLS:
                 exact, worst = whole, whole
+                period.roughly = {EVERYTHING}
+            else:
+                exact = exact + share * (period.short() * w).sum(axis=1)
+            if roughly is not None:
+                roughly |= period.roughly
+            if cells > MAX_CELLS:
                 break
-            exact = exact + share * (period.short() * w).sum(axis=1)
             if counts is None or len(states) > 1 or cells * 30 > MAX_CELLS:
                 worst = whole
             else:
                 worst = _worst(period, w)
         end_ = np.minimum(exact, whole)
         if counts is not None and years > 0:
-            error = ERROR / len(inputs.periods)
             allowed = [
-                unfavourable_end(counts[k], years, float(x), error)
+                unfavourable_end(
+                    counts[k], years, float(x), error / len(inputs.periods)
+                )
                 for x in np.minimum(worst, whole)
             ]
             end_ = np.minimum(end_, allowed)

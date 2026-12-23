@@ -76,12 +76,12 @@ def test_the_line_names_them_and_what_settles_it():
     [line] = out["rare_outages"]
     assert line["name"] == rare_outages.SEVERAL
     assert line["upper_h"] == pytest.approx(0.876)
-    assert line["draws_needed"] == 2000
+    assert line["draws_needed"] == 4000
     assert verdict["held_by"] == [rare_outages.SEVERAL]
-    assert verdict["settle_draws"] == 2000
+    assert verdict["settle_draws"] == 4000
     # A goal above the figure is met, and enough runs need no line.
     assert _judged(site, seed, goal=1.5)[2]["verdict"] == "pass"
-    assert "rare_outages" not in _judged(site, 1, draws=4000)[1]
+    assert "rare_outages" not in _judged(site, 1, draws=9000)[1]
 
 
 def test_one_unit_out_reads_as_before():
@@ -321,13 +321,98 @@ def test_the_worst_start_is_not_exceeded_by_the_simulation():
 
 
 def test_the_end_holds_for_rare_long_and_short_losses():
-    rng = np.random.default_rng(5)
-    chance, mean = 0.004, 50.0
-    low = 0
-    for _ in range(2000):
-        x = np.where(rng.random(300) < chance, rng.exponential(mean, 300), 0.0)
-        low += J.unfavourable_end(int((x > 0).sum()), 300, mean, 0.025) < chance * mean
-    assert low / 2000 < 0.03
+    """How often the end is too low, worked out over every count: at most 2.5 %."""
+    from scipy.stats import binom
+
+    ends = [J.unfavourable_end(k, 300, 50.0, 0.025) for k in range(301)]
+    worst = 0.0
+    for chance in np.linspace(0.0005, 0.2, 400):
+        low = sum(
+            binom.pmf(k, 300, chance) for k in range(301) if ends[k] < chance * 50
+        )
+        worst = max(worst, low)
+    assert 0.02 < worst <= 0.025
+
+
+def test_a_run_that_may_stop_early_pays_for_every_look():
+    early = [J.error_of(k, True) for k in range(1, 200)]
+    assert sum(early) + J.error_of(3, False) <= J.ERROR
+    assert early[0] > early[1] > early[2]
+
+
+def test_the_end_does_not_jump_where_the_line_fades_out():
+    site = _two()
+    ends, least = [], []
+    for count in range(8, 22):
+        ci = {"lole_ci": [0.0, 0.5], "eue_ci": [0.0, 5.0]}
+        res = {
+            **ci,
+            "by_period": {"ALL": ci},
+            "n_samples": 500,
+            "converged": False,
+            "short_draws": {"per_period": [count], "looks": 1},
+        }
+        out = rare_outages._with_joint(res, site, ())
+        assert out["lole_ci"][0] == 0.0
+        ends.append(out["lole_ci"][1])
+        least.append(sum(x["at_least_h"] for x in out.get("rare_outages", ())))
+    assert ends[:3] == [pytest.approx(0.876)] * 3 and ends[-2:] == [0.5, 0.5]
+    assert max(-np.diff(ends)) == pytest.approx(0.0376)
+    assert max(-np.diff(least)) == pytest.approx(0.0876)
+
+
+def test_only_the_upper_end_moves_and_what_is_rough_is_named(monkeypatch):
+    monkeypatch.setattr(J, "MAX_CHAINS", 1)
+    rng = np.random.default_rng(0)
+    units = [
+        _unit(x, 10.0, profile=rng.uniform(0.3, 1.0, 8760)) for x in ("sun", "wind")
+    ]
+    site = _site(units, load=2.0)
+    for seed in range(10):
+        res, out, verdict = _judged(site, seed, draws=60)
+        assert out["lole_ci"][0] == res["lole_ci"][0]
+        assert out["lole_hours"] == res["lole_hours"]
+        assert out["eue_ci"][0] == res["eue_ci"][0]
+        assert verdict["verdict"] != "fail"
+        if out.get("rare_outages"):
+            [line] = out["rare_outages"]
+            assert len(line["roughly"]) == 1 and line["roughly"][0] in ("sun", "wind")
+    monkeypatch.setattr(J, "MAX_CELLS", 10.0)
+    [line] = _judged(site, 0, draws=60)[1]["rare_outages"]
+    assert line["roughly"] == [J.EVERYTHING]
+
+
+def test_a_line_that_is_there_already_is_not_counted_twice():
+    """The connection's own line takes the end to its figure; the units together add
+    only the rest up to theirs."""
+    site = _site([_unit("poc", 10.0, 1e-4), _unit("gen", 5.0)], hours=8760)
+    res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=0)
+    out = rare_outages.against_goal(res, site, None, seed=0)
+    [(exact, _)] = J.figures(site)
+    assert out["lole_ci"][1] == pytest.approx(max(res["lole_ci"][1], exact), rel=0.02)
+
+
+def test_the_words():
+    line = {
+        "name": rare_outages.SEVERAL,
+        "expected_draws": 0.0,
+        "draws_needed": 4000,
+        "upper_h_per_year": 0.876,
+        "roughly": ["sun"],
+    }
+    text = rare_outages.rare_text([line], 200, 20_000)
+    assert text == (
+        "Several units rarely fail together: none of the 200 runs has a shortfall. "
+        "What outages of “sun” do can't be worked out exactly, so they count at their worst. "
+        "The upper end of the range therefore counts what it may add: up to 0.876 h/yr. "
+        "Raise the simulation runs per check to at least 4,000 to settle it."
+    )
+    other = {**line, "name": "poc", "expected_draws": 0.2}
+    text = rare_outages.rare_text([other, {**line, "expected_draws": 3.0}], 200, 2000)
+    assert (
+        "outage of “poc” is so rare" in text and "only 3 of the 200 runs have" in text
+    )
+    assert "Check the outage data of the units" in text
 
 
 def test_all_years_short_leaves_no_doubt():
@@ -339,7 +424,12 @@ def test_a_result_without_counts_or_with_enough_short_years_has_no_line():
     site = _two()
     res = mc.mc_adequacy(site, draws=50, max_draws=50, seed=1)
     assert rare_outages.joint_line({**res, "short_draws": None}, site) is None
-    assert rare_outages.joint_line({**res, "short_draws": [10]}, site) is None
+    assert (
+        rare_outages.joint_line(
+            {**res, "short_draws": {"per_period": [20], "looks": 1}}, site
+        )
+        is None
+    )
     assert rare_outages.joint_line({**res, "lole_ci": None}, site) is None
     assert rare_outages.joint_line({**res, "n_samples": 0}, site) is None
 

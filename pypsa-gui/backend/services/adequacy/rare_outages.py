@@ -50,6 +50,8 @@ __all__ = [
 SEVERAL = "several units at once"
 #: Expected draws that hold an outage, below which a unit counts as too rarely drawn.
 MIN_DRAWN = 10.0
+#: Draws with a shortfall from which ``joint_line`` adds nothing any more.
+FADED = 2.0 * MIN_DRAWN
 
 #: Extra simulations for one result: each costs as much as the one it corrects, on every plan a loop tries.
 MAX_EXTRA_RUNS = 8
@@ -417,42 +419,61 @@ def _at_most(line: RareOutage, ends: tuple) -> RareOutage:
 
 
 def joint_line(res: dict, inputs, areas=()) -> tuple | None:
-    """``(line, hours over the horizon)`` where ``res`` saw fewer than ``MIN_DRAWN`` years with a shortfall in some
-    period (E4-39): what outages that rarely come together may add to its upper end, and what that end then is not
-    below. None where nothing is missing."""
-    from services.adequacy.joint_outages import figures
+    """``(line, what else its entry says)`` where ``res`` saw fewer than ``FADED`` years with a shortfall in some
+    period (E4-39): what outages that rarely come together may add to its upper end. ``at_least_h``: what that end is
+    not below, over the horizon. None where nothing is missing."""
+    from services.adequacy import joint_outages as J  # noqa: N812
 
-    counts, n = res.get("short_draws"), int(res.get("n_samples") or 0)
-    if not counts or n <= 0 or min(counts) >= MIN_DRAWN or not res.get("lole_ci"):
+    few, n = res.get("short_draws"), int(res.get("n_samples") or 0)
+    if not few or n <= 0 or not res.get("lole_ci"):
         return None
-    bounds = figures(inputs, areas, counts=counts, years=n)
-    few = [c < MIN_DRAWN for c in counts]
+    counts = few["per_period"]
+    share = [min(max(2.0 - c / MIN_DRAWN, 0.0), 1.0) for c in counts]
+    if not any(share):
+        return None
+    roughly: set = set()
+    bounds = J.figures(
+        inputs,
+        areas,
+        counts=counts,
+        years=n,
+        error=J.error_of(few["looks"], bool(res.get("converged"))),
+        roughly=roughly,
+    )
     more = [
         [
-            float(b[j]) - end if x and float(b[j]) - end > 1e-9 * end + 1e-12 else 0.0
-            for b, end, x in zip(bounds, ends, few)
+            s * (float(b[j]) - end) if float(b[j]) - end > 1e-9 * end + 1e-12 else 0.0
+            for b, end, s in zip(bounds, ends, share)
         ]
         for j, ends in enumerate(_upper_ends(res, inputs))
     ]
     if not any(more[0]) and not any(more[1]):
         return None
+    held = [c for c, h, m in zip(counts, *more) if h or m]
     chance = tuple(max(c, 1) / n if h or m else 0.0 for c, h, m in zip(counts, *more))
-    needed = math.ceil(MIN_DRAWN / min(x for x in chance if x > 0.0))
+    needed = math.ceil(FADED * n / max(min(held), 1))
     line = RareOutage(
         SEVERAL, "joint outages", chance, *map(tuple, more), needed, counted=chance
     )
-    return line, sum(float(b[0]) if x else 0.0 for b, x in zip(bounds, few))
+    return line, {
+        "expected_draws": float(min(held)),
+        "at_least_h": sum(s * float(b[0]) for b, s in zip(bounds, share)),
+        "roughly": sorted(x.removeprefix("link:") for x in roughly),
+    }
 
 
 def _with_joint(res: dict, inputs, areas) -> dict:
-    """``res`` with ``joint_line`` on top of what is on its range already."""
+    """``res`` with ``joint_line`` on top of what is on its range already: the line holds only the rest up to the
+    figure, so nothing counts twice."""
     found = joint_line(res, inputs, areas)
     if found is None:
         return res
-    line, at_least = found
-    said = res.get("rare_outages") or []
+    line, also = found
     out = raise_upper_end(res, [line], inputs)
-    out["rare_outages"] = [*said, {**out["rare_outages"][0], "at_least_h": at_least}]
+    out["rare_outages"] = [
+        *(res.get("rare_outages") or []),
+        {**out["rare_outages"][0], **also},
+    ]
     return out
 
 
@@ -757,23 +778,45 @@ def quoted(names, most: int = 5) -> str:
 def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     """Why a pass is withheld, in the user's words: which outages the runs hardly hold, what they may add, and what
     settles it (UX (68))."""
-    names = quoted(x["name"] for x in lines)
+    single = [x for x in lines if x["name"] != SEVERAL]
+    joint = [x for x in lines if x["name"] == SEVERAL]
     runs = f"the {n_samples:,} runs"
-    if len(lines) > 1:
-        said = f"Outages of {names} are so rare that {runs} hold too few of them."
-    elif lines[0]["expected_draws"] < 1.0:
-        said = f"An outage of {names} is so rare that, on average, fewer than one of {runs} holds one."
-    else:
-        about = round(lines[0]["expected_draws"])
-        said = f"An outage of {names} is so rare that only about {about} of {runs} {'holds' if about == 1 else 'hold'} one."
+    said = []
+    if single:
+        names = quoted(x["name"] for x in single)
+        if len(single) > 1:
+            said.append(
+                f"Outages of {names} are so rare that {runs} hold too few of them."
+            )
+        elif single[0]["expected_draws"] < 1.0:
+            said.append(
+                f"An outage of {names} is so rare that, on average, fewer than one of {runs} holds one."
+            )
+        else:
+            about = round(single[0]["expected_draws"])
+            said.append(
+                f"An outage of {names} is so rare that only about {about} of {runs} "
+                f"{'holds' if about == 1 else 'hold'} one."
+            )
+    for x in joint:
+        seen = round(x["expected_draws"])
+        said.append(
+            f"Several units rarely fail together: {'none' if not seen else f'only {seen}'} of {runs} "
+            f"{'has' if seen < 2 else 'have'} a shortfall."
+        )
+        if x.get("roughly"):
+            said.append(
+                f"What outages of {quoted(x['roughly'])} do can't be worked out exactly, so they count at their worst."
+            )
     need = max(int(x["draws_needed"]) for x in lines)
+    of = quoted(x["name"] for x in single) if single and not joint else "the units"
     settle = (
         f"Raise the simulation runs per check to at least {need:,} to settle it."
         if need <= max_draws
         else f"More runs can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Check the outage "
-        f"data of {names}, or plan enough supply on the site for such an outage."
+        f"data of {of}, or plan enough supply on the site for such an outage."
     )
     return (
-        f"{said} The upper end of the range therefore counts what {'it' if len(lines) == 1 else 'they'} may add: up "
-        f"to {sum(x['upper_h_per_year'] for x in lines):.3g} h/yr. {settle}"
+        f"{' '.join(said)} The upper end of the range therefore counts what {'it' if len(lines) == 1 else 'they'} "
+        f"may add: up to {sum(x['upper_h_per_year'] for x in lines):.3g} h/yr. {settle}"
     )
