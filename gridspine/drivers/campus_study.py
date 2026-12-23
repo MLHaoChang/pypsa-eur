@@ -184,6 +184,7 @@ from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_
 )
 from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
+from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
@@ -203,7 +204,7 @@ from gridspine.static.campus_reactive import (
     requirement_from,
     size_compensation,
 )
-from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance
+from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_ratings import (
@@ -885,6 +886,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         q_rows.append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
                        "q_final_mvar": r.q_final_mvar, "q_inverters_mvar": r.q_inverters_mvar,
                        "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
+    require_solved(pd.DataFrame(pcc_rows))  # before anything is written
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
     if req.sized_for_demand(campus):
@@ -2244,7 +2246,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     label = ("TSO list" + (f" {source}" if source else "")) if imported else "campus N-1 (branches and units)"
     out = {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
            "not_converged": not_converged, "unscreened": unscreened, "source": label,
-           "profile": grid_code.get("name"), "notes": notes}
+           "profile": grid_code.get("name"), "notes": notes, "rules": JUDGING_RULES}
     if imported:
         out["unmatched"] = unmatched
     return out
