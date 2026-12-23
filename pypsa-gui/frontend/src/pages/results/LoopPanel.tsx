@@ -7,6 +7,7 @@ import type {
   CouplingMcBlock, McStatus,
 } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
+import NetworkNote from '../../components/NetworkNote'
 import { loopStatusWord, NOT_CONFIDENT_KEY } from '../../components/activityWords'
 import { useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
@@ -584,6 +585,7 @@ export function LoopPanel() {
             </div>
           )}
 
+          <NetworkNote text={payload?.network_note} testId="loop-network-note" />
           {payload?.warning && (
             <p
               className="inline-flex items-start gap-1 text-[10px] text-warn border border-warn/40 rounded px-2 py-1"

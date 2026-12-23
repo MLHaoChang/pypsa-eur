@@ -1123,6 +1123,7 @@ def _stage_fmea_top(st: _Study) -> None:
     ``_class_a_block``) — it never decides the section's status.
     """
     from services.adequacy import sweep as sw
+    from services.adequacy.network_note import KINDS_KEY, limited_kinds
 
     top_n = int(getattr(st.pack, "fmea_top_n", FMEA_TOP_N) or FMEA_TOP_N)
 
@@ -1230,6 +1231,7 @@ def _stage_fmea_top(st: _Study) -> None:
         "basis": "pack_applied_ens_plan",
         "solves_charged": charged,
         "class_a": _class_a_block(st, class_b_rows, top_n),
+        KINDS_KEY: limited_kinds(fcopy),
         **named,
     }
     note = "; ".join(notes) + refused_note

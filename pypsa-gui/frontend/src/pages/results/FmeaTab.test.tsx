@@ -99,6 +99,22 @@ it('renders computed and expert rows together with provenance badges', async () 
   expect(expertBadges).toHaveLength(1)
 })
 
+it('shows the network text by class letter above the table, and none without it', async () => {
+  const modes = { per_mode: [COMPUTED], sweep_status: null, sweep_error: null }
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    ...modes, network_note: 'IN-WORDS', network_note_by_class: 'BY-LETTER' })
+  renderTab()
+  const note = await screen.findByTestId('fmea-network-note')
+  expect(note.textContent).toBe('BY-LETTER')
+  expect(note.compareDocumentPosition(screen.getByTestId('fmea-table'))
+    & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  cleanup()
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue(modes)
+  renderTab()
+  await screen.findByText('g1')
+  expect(screen.queryByTestId('fmea-network-note')).toBeNull()
+})
+
 it('persists a computed row edit as an OVERLAY, leaving manual rows intact', async () => {
   const user = userEvent.setup()
   renderTab()

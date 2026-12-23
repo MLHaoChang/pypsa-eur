@@ -530,6 +530,7 @@ def test_mid_run_gets_see_a_consistent_growing_iterations_list(
     final = _poll(client)
     assert final["status"] in ("budget_exhausted", "unreachable")
     assert len(final["iterations"]) >= 2
+    assert final["network_scope"] == {"grid": [0, 0], "feeders": [0, 0]}
 
     # …and not one of the lists a GET captured mid-run has moved since.
     for held, size in captured:

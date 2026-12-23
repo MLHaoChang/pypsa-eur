@@ -11,6 +11,7 @@ import {
 } from 'recharts'
 import { frontApi, type FrontRecord, type FrontSource } from '../../../api/front'
 import { networkApi } from '../../../api/network'
+import NetworkNote from '../../../components/NetworkNote'
 import ResultState, { StateAction, StatePill } from '../../../components/ResultState'
 import AssetName from '../../../components/AssetName'
 import { useUIStore } from '../../../store/uiStore'
@@ -367,6 +368,7 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
             <p key={t} data-testid={`${testId}-notice`}
               className="rounded border border-warn/40 px-2 py-1 text-[10px] text-warn">{t}</p>
           ))}
+          <NetworkNote text={record.result?.network_note} testId={`${testId}-network-note`} />
           {links.map(l => (
             <button key={l.label} type="button" data-testid={`${testId}-fix-${l.target}`}
               onClick={() => openIslandInExpertFrom(guidedBackLabel!)}

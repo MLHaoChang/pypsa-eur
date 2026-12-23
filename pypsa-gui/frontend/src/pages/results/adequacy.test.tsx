@@ -81,6 +81,15 @@ function coptPayload(extra: Partial<CoptPayload> = {}): CoptPayload {
 }
 
 describe('CoptChips — the screening row', () => {
+  it("shows the backend's network text as a visible line under the chips", () => {
+    render(<CoptChips copt={{ ...coptPayload(), network_note: 'NETWORK-WORDS' }} proxyEnsMwh={null} />)
+    const note = screen.getByTestId('copt-network-note')
+    expect(note.textContent).toBe('NETWORK-WORDS')
+    expect(screen.getByTestId('copt-chips').contains(note)).toBe(false)
+    cleanup()
+    render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)
+    expect(screen.queryByTestId('copt-network-note')).toBeNull()
+  })
   it('renders nothing without a payload (endpoint 204)', () => {
     const { container } = render(<CoptChips copt={null} proxyEnsMwh={null} />)
     expect(container.innerHTML).toBe('')

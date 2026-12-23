@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services import figure_words as FW
+from services.adequacy import network_note
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.reports import formatting as F
 
@@ -1368,6 +1369,9 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
         for k in ("maintenance", "maintenance_note"):
             if k in figs:
                 out[k] = figs[k]
+        # The report shows the FMECA without the diagram.
+        if network_note.WORKSHEET_KEY in figs:
+            out[network_note.TEXT_KEY] = figs[network_note.WORKSHEET_KEY]
         return out
     spofs = figs.get("spofs")
     rows = figs.get("rows")

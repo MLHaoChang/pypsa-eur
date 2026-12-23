@@ -2,7 +2,8 @@
 // P28-GO commit's tab — same header, same table, same markup. The snapshot
 // was recorded on `e7f139b84` before any P29 edit (the P23 method). B2 (the
 // Guided variant) must leave it byte-identical; B3's severity-cell `title`
-// on a €0 row is the one justified update (plan, P29 phase note).
+// on a €0 row is the first justified update (plan, P29 phase note). The second:
+// the table's wrapper has `shrink-0`, or a tall FMECA below leaves it no height.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

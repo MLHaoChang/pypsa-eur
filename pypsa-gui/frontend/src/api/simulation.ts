@@ -302,6 +302,8 @@ export interface McGoalVerdict {
 export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' }
 
 export interface McResult {
+  /** What this result says about the site's internal network (`network_note.py`); show it, never rebuild it. */
+  network_note?: string | null
   engine: string
   fidelity: string
   metrics: McMetrics
@@ -495,6 +497,8 @@ export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
 export interface CouplingLoopPayload {
+  /** What this result says about the site's internal network (`network_note.py`); show it, never rebuild it. */
+  network_note?: string | null
   study: 'coupling_loop'
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
@@ -604,6 +608,8 @@ export interface MarginIteration {
 export type MarginLoopStatus = CouplingLoopStatus
 
 export interface MarginLoopPayload {
+  /** What this result says about the site's internal network (`network_note.py`); show it, never rebuild it. */
+  network_note?: string | null
   study: 'margin_loop'
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
@@ -917,6 +923,10 @@ export interface EhFleetScope {
 
 /** `sections.certification.payload` from the mc_certify stage. */
 export interface EhCertificationPayload {
+  /** What this result says about the site's internal network (`network_note.py`); show it, never rebuild it. */
+  network_note?: string | null
+  /** The one line under the Guided verdict; the full text is in its Details. */
+  network_note_short?: string | null
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */

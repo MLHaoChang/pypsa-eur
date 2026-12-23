@@ -649,6 +649,15 @@ describe('LoopPanel verdict', () => {
     expect((await screen.findByTestId('loop-solves-used')).textContent).toMatch(/4/)
   })
 
+  it("shows the backend's network text above the warning", async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, network_note: 'NETWORK-WORDS' })
+    await openPanel()
+    const note = await screen.findByTestId('loop-network-note')
+    expect(note.textContent).toBe('NETWORK-WORDS')
+    expect(note.compareDocumentPosition(screen.getByTestId('loop-warning'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('renders the standing warning FROM THE PAYLOAD', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(
       { ...MET, warning: 'REWORDED-WARNING-V9' })

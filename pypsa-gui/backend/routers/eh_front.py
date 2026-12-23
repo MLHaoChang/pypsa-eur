@@ -23,18 +23,22 @@ def get_eh_front():
     False: the apply route reads only GET /front's study."""
     from routers.simulation import _state
     from services import study_state
+    from services.adequacy.network_note import serve
 
     result = _state.get("eh_front")
     if not result:
         return Response(status_code=204)
     study = _state.get("eh_study") or {}
-    return {
-        "source": "eh_study",
-        "status": "aborted" if result.get("aborted") else "done",
-        "result": result,
-        "error": None,
-        "finished_at": study.get("finished_at"),
-        "edited_since_study": study_state.edited_since(study),
-        **study_state.corrected_since_field(study),
-        "applicable": False,
-    }
+    return serve(
+        "front",
+        {
+            "source": "eh_study",
+            "status": "aborted" if result.get("aborted") else "done",
+            "result": result,
+            "error": None,
+            "finished_at": study.get("finished_at"),
+            "edited_since_study": study_state.edited_since(study),
+            **study_state.corrected_since_field(study),
+            "applicable": False,
+        },
+    )

@@ -355,6 +355,7 @@ def test_the_front_is_monotone_along_each_axis_and_mc_follows_the_fleet():
         mc = p["mc"]
         assert mc["n_samples"] == 100
         assert set(mc) >= {"lole_ci", "eue_ci", "resolution_floor_h", "below_floor"}
+        assert mc["network_scope"] == {"grid": [0, 0], "feeders": [0, 0]}
     assert res["mc_budget"]["draws_per_point"] == 100
     assert res["degenerate"]["all"] is False
 

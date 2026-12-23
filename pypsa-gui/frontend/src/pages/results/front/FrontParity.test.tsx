@@ -124,6 +124,18 @@ describe('front parity', () => {
     expect(expert.notices).toEqual([DEGENERATE_TEXT])
   })
 
+  it('Guided and Expert show the same network text once, under the notices', async () => {
+    const front = degenerateRecord()
+    serve({ ...front, result: { ...front.result!, network_note: 'NETWORK-WORDS' } })
+    for (const [renderIt, id] of [[renderExpert, 'front-view'], [renderGuided, 'hub-front-view']] as const) {
+      await renderIt()
+      const note = screen.getByTestId(`${id}-network-note`)
+      expect(note.textContent).toBe('NETWORK-WORDS')
+      expect(note.previousElementSibling).toBe(screen.getAllByTestId(`${id}-notice`).at(-1))
+      cleanup()
+    }
+  })
+
   it.each([['expert', renderExpert, 'front-view'], ['guided', renderGuided, 'hub-front-view']] as const)(
     '%s: a key for every encoding, units in the headers, LOLE/EUE/CI expanded', async (_m, renderIt, id) => {
       await renderIt()

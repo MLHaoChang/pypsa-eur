@@ -49,7 +49,7 @@ from services.reports.assemble import (
     EXECUTIVE_SUMMARY_ID,
     evidence_only_document,
 )
-from services.reports.evidence import Evidence, flatten_numbers, slice_for
+from services.reports.evidence import Evidence, flatten_numbers, network_lines, slice_for
 from services.reports.generator import (
     SectionDraft,
     SectionFailure,
@@ -266,7 +266,7 @@ def _summary_slice(job: ReportJob, section: Section) -> dict[str, Any]:
         "objective": ev.objective,
         "headline": ev.headline,
         "completeness": {sid: s.status for sid, s in ev.sections.items()},
-        "required_disclosures": list(ev.required_disclosures),
+        "required_disclosures": [*ev.required_disclosures, *network_lines(ev)],
         "evidence_gaps": list(ev.evidence_gaps),
         "not_established": list(ev.not_established),
         "table_ids": [b.table_id for b in section.blocks if b.type == "table_ref"],

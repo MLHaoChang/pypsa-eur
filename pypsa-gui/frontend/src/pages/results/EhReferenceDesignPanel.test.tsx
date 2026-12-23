@@ -682,6 +682,7 @@ describe('EhReferenceDesignPanel', () => {
         fmea_top: {
           status: 'ok' as const, note: 'Link-primary residual risk',
           payload: {
+            network_note: 'IN-WORDS', network_note_by_class: 'BY-LETTER',
             k_links: 3,
             unsolved: [{ id: 'feed2', status: 'infeasible' }],
             rows: [
@@ -700,6 +701,7 @@ describe('EhReferenceDesignPanel', () => {
     expect(fr.textContent).toMatch(/infeasible/)
     expect(screen.getByTestId('eh-frontier-row-1').getAttribute('data-pack-target'))
       .toBe('true')
+    expect(screen.getByTestId('eh-fmea-top-network-note').textContent).toBe('BY-LETTER')
     expect(screen.getByTestId('eh-fmea-top').textContent).toMatch(/feed1/)
     expect(screen.getByTestId('eh-fmea-unsolved').textContent).toMatch(/feed2 \(infeasible\)/)
     // Owner's Q3 rule (2026-09-29): this fixture has only TWO solved points,
@@ -1845,6 +1847,7 @@ describe('import model in the certification (2026-09-27)', () => {
       sections: {
         certification: { status: 'ok' as const, note: 'MC LOLE 585 h > target 3 h',
           payload: cert({ import_model: 'zonal', import_firmness: 'outage_and_grid_sampled',
+            network_note: 'NETWORK-WORDS',
             fleet_scope: scope({ import_model: 'zonal' }) }) },
       },
     }
@@ -1857,6 +1860,10 @@ describe('import model in the certification (2026-09-27)', () => {
     expect(line.textContent).toMatch(/two-area MC/)
     expect(screen.getByTestId('eh-certification-scope-note').textContent)
       .toMatch(/hub side/)
+    // RELIABILITY-NETWORK-1: the backend's network text, directly above the scope note.
+    expect(screen.getByTestId('eh-certification-scope-note').previousElementSibling)
+      .toBe(screen.getByTestId('eh-certification-network-note'))
+    expect(screen.getByTestId('eh-certification-network-note').textContent).toBe('NETWORK-WORDS')
   })
 })
 

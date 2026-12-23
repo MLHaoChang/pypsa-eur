@@ -1303,7 +1303,8 @@ def wire_record(record: dict | None) -> dict | None:
 
 
 # LC-03 slice 2: a study or report run keeps its own section. A study keeps
-# what its status route served when it finished, verbatim (no derived field);
+# what its status route served when it finished, verbatim but for the texts of
+# `network_note` (no derived field);
 # a report run keeps ids and counts only.
 STUDY_SECTION = 'study_result'
 REPORT_SECTION = 'report_output'
@@ -1359,7 +1360,9 @@ def _study_result(study_key: str, record: dict) -> dict | None:
         return None
     if isinstance(out, Response) or not isinstance(out, dict):
         return None
-    return jsonable_encoder(out)
+    from services.adequacy.network_note import without_text
+
+    return jsonable_encoder(without_text(out))
 
 
 def _report_output(record: dict) -> dict:

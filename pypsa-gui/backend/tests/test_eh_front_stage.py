@@ -531,9 +531,12 @@ def test_a_study_without_front_is_masters():
     assert all(r["delta_eue_mwh"] <= r["full_outage_eue_mwh"] for r in b_rows)
     a_rows = fmea["class_a"]["rows"]
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
+    # RELIABILITY-NETWORK-1: the kinds of limit the sweep's solves hold, for the
+    # reader's words. Pinned here by value.
+    assert fmea["network_limited_kinds"] == ["links"]
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
     report.sections["fmea_top"].payload = {
-        **fmea,
+        **{k: v for k, v in fmea.items() if k != "network_limited_kinds"},
         "rows": [
             {
                 **{k: v for k, v in r.items() if k not in c14},

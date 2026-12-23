@@ -17,6 +17,7 @@ import { nk } from '../../utils/queryKeys'
 import { downloadCSV, fmtCurrency } from './shared'
 import { blockerMessage } from './McPanel'
 import StressScenariosPointer from './StressScenariosPointer'
+import NetworkNote from '../../components/NetworkNote'
 import { GuideButton } from '../../components/GuidedTour'
 import { SortHeader, TableSearchBox, useFilterableTable } from './useFilterableTable'
 import { Term, useTerm, type TermKey } from '../hubDesign/shared/Term'
@@ -344,6 +345,8 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             : 'The computed failure modes could not be read. Try again in a moment.'}
         </p>
       )}
+      <NetworkNote testId="fmea-network-note"
+        text={guided ? modesPayload?.network_note : modesPayload?.network_note_by_class} />
       {rows.length === 0 ? (fmeaUnreadable ? null : guided ? (
         <p className="text-[11px] text-muted">
           Nothing to show yet. Rows appear once the site's equipment has outage
@@ -355,7 +358,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           outage data (Properties → Adequacy); expert rows can be added below.
         </p>
       )) : guided ? (
-        <div className="overflow-x-auto">
+        <div className="shrink-0 overflow-x-auto">
           <table className="w-full text-[10.5px]" data-testid="fmea-table" data-guided="1">
             <thead>
               <tr className="text-left text-muted border-b border-border">
@@ -421,7 +424,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           </table>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="shrink-0 overflow-x-auto">
           <table className="w-full text-[10.5px]" data-testid="fmea-table">
             <thead>
               <tr className="text-left text-muted border-b border-border">

@@ -66,6 +66,8 @@ export interface FrontGuidedLink {
 }
 
 export interface FrontResult {
+  /** What this result says about the site's internal network (`network_note.py`); show it, never rebuild it. */
+  network_note?: string | null
   lever: FrontLever
   lever_reason?: string
   levels: number[]

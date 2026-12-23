@@ -678,21 +678,22 @@ def _payload(n, groups=()):
 
 
 def test_fmeca_without_groups_is_unchanged(dc_network):
-    from services.adequacy import rbd
+    from services.adequacy import network_note, rbd
+    from tests import _fmeca_master_pin as pin
+    from tests._outage_data_before import with_former_outage_data
 
-    import hashlib
-    import json
-
-    body = _payload(dc_network)
+    n = with_former_outage_data(dc_network)
+    body = _payload(n)
+    # The network note is new since that recording; everything else is master.
+    assert body.pop("network_note") == network_note.DIAGRAM
+    assert body.pop("network_note_worksheet") == network_note.FMECA
     # Recorded from master 5778188c on this exact call: no groups is master.
-    assert hashlib.sha256(
-        json.dumps(body, sort_keys=True, default=str).encode()
-    ).hexdigest() == (
-        "8c7dc432c468dc8544c13c90d342fd4d9da1d7f8b41148b1718c7b4365e64832"
-    )
-    assert body["system_availability"] == rbd.availability(
-        rbd.template_rbd(dc_network).root
-    )
+    assert pin.digest(body) == pin.MASTER_SHA256
+    # The note names the FMECA's parts on one side and the diagram's on the
+    # other: they are the same parts.
+    parts = rbd.components(rbd.template_rbd(n).root)
+    assert {r["name"] for r in body["rows"]} == {c.name for c in parts}
+    assert body["system_availability"] == rbd.availability(rbd.template_rbd(n).root)
 
 
 def test_fmeca_reads_the_groups(dc_network):

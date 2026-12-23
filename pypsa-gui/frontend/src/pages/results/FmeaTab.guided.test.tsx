@@ -80,6 +80,13 @@ describe('FMEA tab in Guided', () => {
       'and notes are kept with the project.')
   })
 
+  it('the network text names the rows as the Kind column does, not by class letter', async () => {
+    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: ROWS, sweep_status: null,
+      sweep_error: null, network_note: 'IN-WORDS', network_note_by_class: 'BY-LETTER' })
+    await renderTab()
+    expect(screen.getByTestId('fmea-network-note').textContent).toBe('IN-WORDS')
+  })
+
   it('the table keeps its id and is marked Guided', async () => {
     await renderTab()
     expect(screen.getByTestId('fmea-table').getAttribute('data-guided')).toBe('1')

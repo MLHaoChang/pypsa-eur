@@ -13,6 +13,7 @@ import { Term } from '../hubDesign/shared/Term'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { FmecaDownload, useFmeca } from '../../components/downloads/FmecaDownload'
+import NetworkNote from '../../components/NetworkNote'
 import { RamSummary } from './RamSummary'
 import RbdSection from './RbdSection'
 import MaintenanceSection from './MaintenanceSection'
@@ -37,6 +38,8 @@ export interface FmecaRow {
 }
 
 export interface FmecaPayload {
+  /** What this result says about the site's internal network (`network_note.py`); show it, never rebuild it. */
+  network_note?: string | null
   rows: FmecaRow[]
   spofs: string[]
   voll_eur_per_mwh: number | null
@@ -215,7 +218,9 @@ export default function FmecaSection() {
     body = <GuidedSentences rows={rows} />
   } else {
     // Expert shows everything Guided does (the sentences, each with its recommendation), then the table.
-    body = <><GuidedSentences rows={rows} /><div className="mt-2"><ExpertTable data={data as FmecaPayload} /></div></>
+    body = <><GuidedSentences rows={rows} /><div className="mt-2 flex flex-col gap-1">
+      <NetworkNote text={data?.network_note} testId="fmeca-network-note" />
+      <ExpertTable data={data as FmecaPayload} /></div></>
   }
 
   return (

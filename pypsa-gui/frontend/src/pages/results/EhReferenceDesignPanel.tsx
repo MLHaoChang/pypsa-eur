@@ -3,6 +3,7 @@ import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
 import { SizedDesignTable } from './SizedDesignTable'
 import { hasNoVerdict, NoVerdictNote } from '../hubDesign/noVerdict'
+import NetworkNote from '../../components/NetworkNote'
 import { CompletenessChips, statusTone as sharedStatusTone } from '../../components/CompletenessChips'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Hexagon, Square } from 'lucide-react'
@@ -44,7 +45,7 @@ import { downloadCSV, downloadJSON, fmtCurrency, fmtEnergy, fmtMwhNumber, fmtPow
 import { GuideButton, useGuide } from '../../components/GuidedTour'
 import { prepareTaggingTour } from './prepareTaggingTour'
 import { InfoTip } from '../../layout/properties/cardKit'
-import type { ZeroReason } from './fmea'
+import type { ModesPayload, ZeroReason } from './fmea'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { verdictWord } from '../hubDesign/verdictWords'
 import { plainIds } from '../hubDesign/plainWords'
@@ -1899,6 +1900,7 @@ export function EhReferenceDesignPanel() {
                       ))}
                     </ul>
                   )}
+                  <NetworkNote text={certification?.network_note} testId="eh-certification-network-note" />
                   {certification?.fleet_scope?.note && (
                     <p className="text-[10px] text-muted" data-testid="eh-certification-scope-note">
                       {certification.fleet_scope.note}
@@ -2091,6 +2093,8 @@ export function EhReferenceDesignPanel() {
                       criticalities come from different engines.
                     </p>
                   )}
+                  <NetworkNote testId="eh-fmea-top-network-note"
+                    text={(report.sections?.fmea_top?.payload as ModesPayload | null | undefined)?.network_note_by_class} />
                   <div className="overflow-x-auto">
                     <table className="w-full text-[10px]">
                       <thead className="text-muted">

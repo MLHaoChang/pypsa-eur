@@ -74,6 +74,9 @@ RULE_MODULES = {
 CHANGES_NO_FIGURE = {
     "models.schemas": {"FIRM_POWER_K_MAX": "the limit of a sizing setting"},
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
+    "services.adequacy.network_note": {
+        "run_scope": "which parts of the network the note under a result names"
+    },
     "services.adequacy.ram_exchange": {
         "RamExchangeError": "a refusal",
         "floor_row": "the reserve of a sizing run, which no design runs",

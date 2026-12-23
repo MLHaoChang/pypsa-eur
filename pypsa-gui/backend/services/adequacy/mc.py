@@ -167,6 +167,9 @@ class MCInputs:
     # unit is out in the masked hours, its forced chain running on
     # underneath. Empty: the draws exactly as before, bit for bit.
     planned_out: tuple = ()
+    # RELIABILITY-NETWORK-1: which grid connections this fleet draws outages
+    # for (``network_note.run_scope``). Words only: no engine and no key reads it.
+    network_scope: dict | None = field(default=None, compare=False)
     # E4-03: how long each step lasts, ``(H,)`` hours. None: every step is
     # one hour. The outage chains and the stores' energy run on it; the
     # weights stay accounting.

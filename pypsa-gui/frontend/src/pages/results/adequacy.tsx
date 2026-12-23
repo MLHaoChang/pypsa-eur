@@ -1,6 +1,7 @@
 // Adequacy target UI pieces (plan Phase 1 Task 5; design spec §§5.1, 7).
 // Kept as a small standalone module so the warning logic and the chips are
 // unit-testable without mounting SolverSettings or LostLoadTab.
+import NetworkNote from '../../components/NetworkNote'
 import { AlertTriangle, Target } from 'lucide-react'
 import type { ActivitySummary } from '../../api/simulation'
 
@@ -148,6 +149,8 @@ export function AdequacyChips({ report }: { report: AdequacyReportPayload | null
 
 // Payload of GET /results/copt (Phase 2) — the analytic screening engine.
 export interface CoptPayload {
+  /** What this result says about the site's internal network (`network_note.py`); show it, never rebuild it. */
+  network_note?: string | null
   engine: string
   fidelity: string
   metrics: {
@@ -348,7 +351,8 @@ export function CoptChips({ copt, proxyEnsMwh }: {
     proxyEnsMwh != null && proxyEnsMwh >= 0 &&
     copt.metrics.eue_mwh > DIVERGENCE_RATIO * Math.max(proxyEnsMwh, 1e-9)
   return (
-    <div className="flex flex-wrap items-center gap-2 mb-3" data-testid="copt-chips">
+    <div className="mb-3 flex flex-col gap-1">
+    <div className="flex flex-wrap items-center gap-2" data-testid="copt-chips">
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-semibold" title={tip}>
         COPT screening
       </span>
@@ -414,6 +418,8 @@ export function CoptChips({ copt, proxyEnsMwh }: {
           screening ≫ proxy — storage/network carry the adequacy
         </span>
       )}
+    </div>
+    <NetworkNote text={copt.network_note} testId="copt-network-note" />
     </div>
   )
 }
