@@ -131,7 +131,7 @@ def test_a_row_with_an_unknown_status_is_refused_never_bought(hub):  # noqa: F81
     assert err.value.status_code == 422
     assert (
         err.value.detail.startswith(f"{rows[0]['need']}: ")
-        and "not_costed" in err.value.detail
+        and "its status in the investment table" in err.value.detail
     )
 
 

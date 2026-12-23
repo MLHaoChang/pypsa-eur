@@ -1321,14 +1321,14 @@ def test_a_cable_whose_library_entry_has_no_per_km_cost_is_refused(hub):
     fake_investment(hub, [inv_row("cable CBL_1", "TR_132_33_63", "cable", 1, length_km=1.0)])
     with pytest.raises(HTTPException) as exc:
         ce.extra_owner_assets(hub)
-    assert exc.value.status_code == 422 and "capex_eur_per_km" in exc.value.detail
+    assert exc.value.status_code == 422 and "has no price per km" in exc.value.detail
 
 
 def test_a_cable_row_without_a_length_is_refused(hub):
     fake_investment(hub, [inv_row("cable CBL_1", "CB_33_AL240", "cable", 1)])
     with pytest.raises(HTTPException) as exc:
         ce.extra_owner_assets(hub)
-    assert exc.value.status_code == 422 and "length_km" in exc.value.detail
+    assert exc.value.status_code == 422 and "no length" in exc.value.detail
 
 
 def test_the_cost_tag_of_the_library_is_the_provenance_and_assumed_alone_is_illustrative(hub):

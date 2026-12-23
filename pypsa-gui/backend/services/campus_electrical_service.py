@@ -1951,8 +1951,7 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
         if r["status"] not in _INVEST_STATUSES:
             raise HTTPException(
                 status_code=422,
-                detail=f"{r['need']}: the investment table has a row with a status the investment case does not know "
-                       f"(known: {', '.join(_INVEST_STATUSES)})")
+                detail=f"{r['need']}: its status in the investment table is not one the investment case knows")
     bought = [r for r in table_rows
               if not (bool(r["existing"]) or r["status"] == "unresolved" or not isinstance(r["library_id"], str))]
     renewal = [r.get("action") == "renew" for r in bought]
@@ -1961,22 +1960,22 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     names: dict = {}
     for r in rows:
         if r["library_id"] not in priced:
-            raise HTTPException(status_code=422, detail=f"{r['need']}: {r['library_id']} is not in the library the run used")
+            raise HTTPException(status_code=422, detail=f"{r['need']}: its library entry “{r['library_id']}” is not in the library the run used")
         if r["kind"] not in IC_KIND:
             raise HTTPException(
                 status_code=422,
-                detail=f"{r['need']}: the investment table has an item of kind {r['kind']!r}, which the investment "
-                       f"case does not know (known: {', '.join(IC_KIND)})")
+                detail=f"{r['need']}: the investment case does not know equipment of the kind “{r['kind']}”")
         kind = IC_KIND[r["kind"]]
         basis = _BASIS.get(kind, "lump")
         entry, _ = priced[r["library_id"]]
         cost = "capex_eur_per_km" if basis == "per_km" else "capex_eur"
         if cost not in entry:
-            raise HTTPException(status_code=422, detail=f"{r['need']}: {r['library_id']} has no {cost} in the library the run used")
+            raise HTTPException(status_code=422, detail=f"{r['need']}: its library entry “{r['library_id']}” has no price{' per km' if basis == 'per_km' else ''} in "
+                                                        "the library the run used")
         units = int(r["units"])
         length = r["length_km"]
         if basis == "per_km" and (not isinstance(length, (int, float)) or math.isnan(length)):
-            raise HTTPException(status_code=422, detail=f"{r['need']}: a cable row has no length_km")
+            raise HTTPException(status_code=422, detail=f"{r['need']}: the cable has no length in the investment table")
         quantity = units * float(length) if basis == "per_km" else float(units)
         source = entry[cost]["source"]
         seen[r["library_id"]] = seen.get(r["library_id"], 0) + 1
