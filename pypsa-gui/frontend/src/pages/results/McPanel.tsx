@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AssumedDataLines } from './AssumedDataLines'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Dices, Square } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
@@ -690,7 +691,8 @@ export function McPanel() {
               {result?.goal && (
                 <span data-testid="mc-goal-verdict"
                   className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
-                  {mcGoalText(result.goal)}
+                  {result.assumed_ranges?.text
+                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year.` : mcGoalText(result.goal)}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}
@@ -701,6 +703,11 @@ export function McPanel() {
                   {MC_FLEET_NOTE}
                 </span>
               )}
+              {result?.assumed_ranges && (
+                <span data-testid="mc-assumed-figure" className="text-[10px] text-muted self-end">
+                  Shortfall: {result.assumed_ranges.figure}.
+                </span>
+              )}
               {m.converged === false && (
                 <span className="text-[10px] text-warn self-end">
                   draw cap reached before the target coefficient of variation
@@ -708,6 +715,8 @@ export function McPanel() {
               )}
             </div>
           )}
+
+          <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.text} testId="mc-assumed-data" />
 
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">

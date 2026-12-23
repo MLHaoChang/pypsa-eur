@@ -66,6 +66,15 @@ describe('certificationHeadline.next', () => {
     }
   })
 
+  it('assumed failure data → the study\'s own sentence, whatever the verdict', () => {
+    const said = { text: 'Reached even in the bad case.', figure: '8 h a year in the bad case', notes: [] }
+    expect(certificationHeadline(report({ verdict: 'pass', target_lole_h: 13, assumed_ranges: said }))!.next)
+      .toBe('Reached even in the bad case. Shortfall: 8 h a year in the bad case.')
+    for (const bad of [{}, 'x', { text: 3, figure: 'y', notes: [{ a: 1 }] }]) {
+      expect(certificationHeadline(report({ verdict: 'pass', target_lole_h: 13, assumed_ranges: bad }))!.next).toBeNull()
+    }
+  })
+
   it('inconclusive held by a feeder bound → the feeder, not more draws (GK A F6\')', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],

@@ -232,8 +232,10 @@ def start_mc(
         # Units on an assumed range: the same two steps on the fleet at other
         # ends, with the files of this hold.
         from services.adequacy import range_certificate
+        from services.adequacy.range_text import without_data
 
         ranged, alike = range_certificate.fleet_ranges(n, inputs)
+        no_data = without_data(side, storage=inputs.storage)
         fleet_with = _ram_steps(n, project_dir) if ranged else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
@@ -402,6 +404,7 @@ def start_mc(
                     "goal": _with_maintenance(_with_common_cause(
                         goal, common_cause_block), maintenance_block),
                     **({"assumed_ranges": assumed} if assumed else {}),
+                    **({"no_failure_data": no_data} if no_data else {}),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
                     "elcc": rows,

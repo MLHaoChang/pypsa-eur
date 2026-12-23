@@ -15,6 +15,7 @@ import copy
 from dataclasses import replace
 
 from services.adequacy import assumed_ranges as ranges
+from services.adequacy import range_text
 
 #: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
 MAX_TURNED = 12
@@ -200,6 +201,10 @@ def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_eve
         units,
         _figures(good["lole_hours"], good["lole_ci"], years),
         _figures(bad["lole_hours"], bad["lole_ci"], years),
+        verdict={"pass": "pass", "miss": "fail"}.get(goal["verdict"], "inconclusive")
+        if goal
+        else None,
+        shared=bool(inputs.common_cause),
     )
     return found.result, goal, said
 
@@ -279,6 +284,9 @@ def certify(st, once, fixed_plan) -> None:
             units,
             _figures(good["mc_lole_h"], good["lole_ci"], years),
             _figures(payload["mc_lole_h"], found.bad_ci or payload["lole_ci"], years),
+            verdict=verdict,
+            # The certificate counts no stored common-cause group; an import's own event is not one of machines.
+            shared=False,
         ),
     )
     st.mc_lole_h = payload["mc_lole_h"]
@@ -304,9 +312,11 @@ def _figures(lole: float, ci, years: float) -> dict:
     }
 
 
-def _said(found: ranges.Bracket, units: dict, good: dict, bad: dict) -> dict:
+def _said(
+    found: ranges.Bracket, units: dict, good: dict, bad: dict, *, verdict, shared: bool
+) -> dict:
     """What a result says of its assumed ranges, beside the verdict."""
-    return {
+    said = {
         "units": [
             _unit(name, comp, r, key) for (comp, name), (r, key) in units.items()
         ],
@@ -315,6 +325,12 @@ def _said(found: ranges.Bracket, units: dict, good: dict, bad: dict) -> dict:
         "cause": found.cause,
         "deciding": [[name for _c, name in group] for group in found.deciding],
         "every_mix": found.proven,
+    }
+    return {
+        **said,
+        "text": range_text.verdict_text(verdict, said),
+        "figure": range_text.figure(verdict, said),
+        "notes": range_text.notes(verdict, said, shared=shared),
     }
 
 

@@ -767,6 +767,9 @@ def _stage_mc_certify(st: _Study) -> None:
                                     inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
+    from services.adequacy.range_text import without_data
+    no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
+                           links=boundary["import_links"], storage=inputs.storage)
     payload = {
         "metric": "mc_lole",
         "certification_metric": pack.availability.certification_metric,
@@ -810,6 +813,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"no_failure_data": no_data} if no_data else {}),
         "critical_feeders": feeders,
         "critical_feeder_note": cf.certification_note(feeders),
         # Why a pass was withheld (F6'), or None: read by the review and the

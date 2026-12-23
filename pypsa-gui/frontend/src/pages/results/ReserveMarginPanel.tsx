@@ -321,7 +321,7 @@ function DeratingTable({ assets }: { assets: ReserveMarginAsset[] }) {
             </th>
             <th
               className="text-left font-medium py-1 pr-3"
-              title="asset = the outage rate you entered; carrier_default = a class average from the defaults library, which you did not enter and which changes what gets built."
+              title="asset = the outage rate you entered; carrier_default = a class average from the defaults library, which you did not enter and which changes what gets built; assumed_range = the bad case of the assumed failure data chosen on the asset."
             >
               Source
             </th>

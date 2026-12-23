@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AssumedDataLines } from './AssumedDataLines'
+import { readAssumedData } from './assumedData'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
 import { SizedDesignTable } from './SizedDesignTable'
@@ -348,9 +350,11 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
     ? [raw[0] / years, raw[1] / years] as [number, number]
     : null
   const verdict = normalisedVerdict(payload.verdict)
+  const assumed = readAssumedData(payload).said
   // No target (the study reports LOLE but certifies nothing) and the 'none'
   // metric both leave the verdict empty: the next step is to set a target.
-  const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
+  const next = assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.`
+    : verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
@@ -1747,6 +1751,8 @@ export function EhReferenceDesignPanel() {
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
+              <AssumedDataLines {...readAssumedData(report.sections?.certification?.payload as Record<string, unknown>)}
+                testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}
