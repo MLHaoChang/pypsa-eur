@@ -286,6 +286,11 @@ export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'cont
 export interface HistoryRow { iteration: number; need: string; from: string; to: string; check: string; detail: string }
 export interface UnresolvedNeed { need: string; reason: string }
 
+/** An unresolved need of a generating plant that is only one for the reactive limit of demand sites; a reason that
+ *  names a voltage is never only that. The service's `_demand_limit_only`. */
+export const demandLimitOnly = (reason: string) =>
+  reason.includes('Sized for the limit of demand sites, which does not apply to this site.') && !reason.includes('_voltage: ')
+
 /** A tolerance of the parallel rules, tagged as every engine figure is. */
 export interface TaggedRule { value: number; source: string; note?: string }
 
@@ -757,6 +762,8 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
+  /** Of these, the ones only sized for the limit of demand sites, on a site that is a generating plant. */
+  owner_assets_unresolved_demand?: number
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
   /** A study run is going on in the backend now (its own request, another

@@ -978,6 +978,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
           {demandOnly
             ? 'No reactive band at the connection point: the band is a limit for demand sites, and this site is a generating plant.'
             : <>PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause});</>} P_ref {demandOnly && 'is '}{numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
+          {!req.generating_plant && req.site_class && ` Judged as a demand site (${req.site_class}).`}
         </p>
         {rms.length > 0 && (
           <p data-testid="compliance-rms" className="text-[11px] text-muted mt-1">

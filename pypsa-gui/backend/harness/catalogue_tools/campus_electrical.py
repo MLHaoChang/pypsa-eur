@@ -37,6 +37,9 @@ TOOLS = [
         "owner_assets_unresolved is how many needs that same run could not meet; "
         "when it is above 0 they are passed to the investment case as a flag "
         "(the case is not compliant without them): say so. "
+        "owner_assets_unresolved_demand counts those sized for the limit of "
+        "demand sites, which does not apply to a generating plant: the case is "
+        "not non-compliant because of them. "
         "When stale is true the campus or the project changed since the run: say "
         "so before quoting numbers. It is a steady-state study, not a compliance "
         "certificate. 409 for a project of another kind. Safety: read.",

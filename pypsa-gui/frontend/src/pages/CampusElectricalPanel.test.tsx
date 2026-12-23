@@ -373,16 +373,27 @@ describe('CampusElectricalPanel', () => {
     expect(row.textContent).not.toContain('assumed')
   })
 
+  it('names the class of a demand site and the load that decides it, under the table', async () => {
+    const state = sized()
+    state.results!.requirement = { ...state.results!.requirement!, generating_plant: false,
+      site_class: 'calculated: electrical load in the campus file: “HOUSE”' }
+    api.state.mockResolvedValue(state)
+    renderPanel()
+    await screen.findByTestId('compliance-pcc_reactive')
+    expect(screen.getByText(/PCC reactive band/).textContent).toMatch(
+      / Judged as a demand site \(calculated: electrical load in the campus file: “HOUSE”\)\.$/)
+  })
+
   it('shows no reactive band and an unjudged row on a generating plant', async () => {
     const state = sized()
     state.results!.compliance = [{ ...state.results!.compliance[0], status_as_is: 'unknown', status_with_measures: 'unknown',
-      limit: null, clause: '', detail: 'Not judged: this site is a generating plant' } as never]
+      limit: null, clause: '', detail: 'Not checked: this site is a generating plant' } as never]
     state.results!.requirement = { ...state.results!.requirement!, generating_plant: true, pf: null,
       p_ref_from: 'peak export over every hour of the prepared periods' }
     api.state.mockResolvedValue(state)
     renderPanel()
     const row = await screen.findByTestId('compliance-pcc_reactive')
-    expect(row.textContent).toContain('Not judged: this site is a generating plant')
+    expect(row.textContent).toContain('Not checked: this site is a generating plant')
     expect(screen.getByTestId('compliance-limit-pcc_reactive').textContent).toBe('demand sites only')
     expect(row.textContent).toContain('not checked')
     expect(row.textContent).not.toMatch(/pass|fail/i)

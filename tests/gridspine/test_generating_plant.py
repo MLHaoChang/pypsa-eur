@@ -60,22 +60,15 @@ def test_a_site_with_no_load_of_its_own_is_a_generating_plant(units, plant):
     "stated, load, text",
     [
         (None, 0.0, "calculated: no electrical load in the campus file"),
-        (None, 5.0, "calculated: electrical load in the campus file: l"),
+        (None, 5.0, "calculated: electrical load in the campus file: “l”"),
         (True, 0.0, "set in the campus file"),
-        (True, 5.0, "set in the campus file, although it has electrical load: l"),
+        (True, 5.0, "set in the campus file, although it has electrical load: “l”"),
         (False, 0.0, "set in the campus file, although it has no electrical load"),
         (False, 5.0, "set in the campus file"),
     ],
 )
 def test_a_stated_class_names_what_contradicts_it_and_only_that(stated, load, text):
     assert site_class({"w": u("wind"), "l": u("load", load)}, stated).text == text
-
-
-@pytest.mark.parametrize(
-    "count, named", [(5, "l0, l1, l2, l3, l4"), (6, "l0, l1, l2, l3, l4 and 1 more")]
-)
-def test_the_class_names_five_loads_and_counts_the_rest(count, named):
-    assert site_class({f"l{i}": u("load") for i in range(count)}).named == named
 
 
 @pytest.mark.parametrize(
@@ -98,6 +91,19 @@ def test_the_row_names_a_recommended_bank_and_no_other(cap, ind, said):
     assert said is None or said in detail
 
 
+def test_without_a_solved_hour_a_generating_plant_still_gets_no_demand_limit():
+    reactive = inputs()["reactive"].assign(
+        converged=False, q0_mvar=float("nan"), q_final_mvar=float("nan")
+    )
+    req = {**inputs()["requirement"], "generating_plant": True, "site_class": "x"}
+    row = report(reactive=reactive, requirement=req).loc["pcc_reactive"]
+    assert row["status_as_is"] == "unknown" and row["clause"] == ""
+    assert row["detail"].startswith("Not checked: this site is a generating plant (x).")
+    assert "No reactive exchange is known." in row["detail"]
+    stated = report(reactive=reactive, requirement={**req, "pf": 0.95})
+    assert "DCC" in stated.loc["pcc_reactive", "clause"]
+
+
 @pytest.mark.parametrize("bad", ["yes", 1, "false"])
 def test_a_stated_class_that_is_not_true_or_false_is_refused(bad):
     with pytest.raises(ContractError, match="generating_plant"):
@@ -115,7 +121,7 @@ def test_a_generating_plant_neither_passes_nor_fails_the_demand_limit(q):
     assert row["status_as_is"] == row["status_with_measures"] == "unknown"
     assert row["value"] == q and pd.isna(row["limit"]) and "DCC" not in row["clause"]
     assert (
-        row["detail"].startswith("Not judged: this site is a generating plant")
+        row["detail"].startswith("Not checked: this site is a generating plant")
         and "4 Mvar capacitive" in row["detail"]
         and SIZED_FOR_DEMAND in row["detail"]
         and f"a generating plant ({why})." in row["detail"]
@@ -354,7 +360,7 @@ def test_the_class_names_a_few_loads_and_counts_the_rest():
     assert not got.generating_plant and not got.stated
     assert (
         got.reason
-        == "electrical load in the campus file: L1, L2, L3, L4, L5 and 2 more"
+        == "electrical load in the campus file: “L1”, “L2”, “L3”, “L4”, “L5” and 2 more"
     )
 
 

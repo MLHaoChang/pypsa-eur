@@ -408,9 +408,16 @@ def _reactive_row(reactive, comp, requirement, unsolved):
     lim = float(requirement["q_limit_mvar"])
     ok = reactive[reactive["converged"].astype(bool)]
     as_known = reactive[_known(reactive)]
+    plant, why = requirement.get("generating_plant"), requirement.get("site_class")
+    not_checked = plant and requirement.get("pf") is None
+    if not_checked:
+        not_checked = (f"Not checked: this site is a generating plant ({why}). The limit on reactive power exchange is "
+                       f"for demand sites. {RANGE_NOT_CHECKED}")
     if as_known.empty:
-        return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"],
-                        f"No reactive exchange is known. No load-flow solution in {_named(unsolved.after)}.")
+        none = f"No reactive exchange is known. No load-flow solution in {_named(unsolved.after)}."
+        if not_checked:
+            return _unknown("pcc_reactive", "Mvar", "", "assumed", f"{not_checked} {none}")
+        return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"], none)
     i = as_known["q0_mvar"].abs().idxmax()
     as_is = "pass" if as_known["compliant_without"].astype(bool).all() else "fail"
     after = "pass" if (ok["q_final_mvar"].abs() <= lim + Q_TOL).all() else "fail"
@@ -426,13 +433,11 @@ def _reactive_row(reactive, comp, requirement, unsolved):
         detail += (f"; passes within the solver tolerance of {Q_TOL:g} Mvar: {q_edge:.3f} Mvar against the "
                    f"{lim:.3f} Mvar band")
     q0, where = float(as_known.at[i, "q0_mvar"]), (int(as_known.at[i, "period"]), int(as_known.at[i, "hour"]))
-    plant, why = requirement.get("generating_plant"), requirement.get("site_class")
-    if plant and requirement.get("pf") is None:
+    if not_checked:
         sized = (f" Compensation recommended: {cap:g} Mvar capacitive, {ind:g} Mvar inductive. "
                  f"{SIZED_FOR_DEMAND}") if cap > 0 or ind > 0 else ""
         return _row("pcc_reactive", "unknown", "unknown", q0, math.nan, "Mvar", where, "", "assumed",
-                    f"Not judged: this site is a generating plant ({why}). The limit on reactive power exchange is "
-                    f"for demand sites. {RANGE_NOT_CHECKED}{sized}")
+                    f"{not_checked}{sized}")
     if plant:
         detail += (f". Judged against the power factor stated for this site, a generating plant ({why}). "
                    f"{RANGE_NOT_CHECKED}")

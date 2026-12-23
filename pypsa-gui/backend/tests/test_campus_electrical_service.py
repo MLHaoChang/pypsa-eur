@@ -218,6 +218,22 @@ def test_a_run_from_before_the_q_curve_table_says_it_was_not_computed(hub):
     assert ce.get_state(hub)["results"]["ibr_q_curve_not_computed"] is False
 
 
+@pytest.mark.parametrize("plant, pf, stale", [(True, None, True), (False, None, False), (True, 0.95, False)])
+def test_a_run_from_before_the_site_class_is_out_of_date_only_for_a_generating_plant(hub, plant, pf, stale):
+    """Such a run judged every site by the limit for demand sites; a stated power factor holds for both classes."""
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
+    spec["campus"]["pcc"]["generating_plant"] = plant
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    ce.run(hub, {"k": 1, "n_minus_1": False, "pf": pf})
+    assert ce.get_state(hub)["stale"] is False
+    f = ce.campus_dir(hub) / "run" / "campus_requirement.json"
+    req = json.loads(f.read_text())
+    for key in ("generating_plant", "site_class", "site_class_stated"):
+        del req[key]
+    f.write_text(json.dumps(req))
+    assert ce.get_state(hub)["stale"] is stale
+
+
 def test_results_turn_stale_when_the_campus_changes(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     ce.run(hub, {"k": 1})
