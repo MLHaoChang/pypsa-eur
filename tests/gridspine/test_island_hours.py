@@ -174,9 +174,21 @@ def test_the_summary_lands_each_failure_in_its_list():
     assert s["label"] == IH.LABEL and s["ledger"] == [*SC.LEDGER, *SEQ.LEDGER, IH.CASE_NOTE]
 
 
+def test_a_relay_that_could_not_be_calculated_is_listed_and_not_called_blind():
+    relays = pd.DataFrame([{**KEY, "case": "steady", "relay": "R1", "verdict": SC.NOT_CALCULATED}],
+                          columns=list(IH.RELAY_COLUMNS))
+    s = IH.summary(frames(relays=relays), [(2030, 0)])
+    assert s["blind_relay_hours"] == []
+    assert [2030, 0, "steady", "R1"] in s["not_determinable_hours"]
+
+
+def test_the_summary_names_how_the_fault_currents_were_calculated():
+    assert IH.summary(frames(), [])["fault_rule"] == SC.FAULT_RULE
+
+
 def test_an_empty_study_summarises_to_empty_lists():
     s = IH.summary(frames(**{name: pd.DataFrame(columns=list(cols)) for name, cols in IH.TABLES}), [])
-    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models"))
+    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models", "fault_rule"))
 
 
 # ── through the driver ───────────────────────────────────────────────────────
