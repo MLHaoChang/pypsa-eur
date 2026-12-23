@@ -125,6 +125,7 @@ try:
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
     from gridspine.static.every_hour import HOURS_RULE, judged_every_hour
+    from gridspine.static.every_hour import out_of_date as hours_out_of_date
     from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
     from gridspine.static.frequency import out_of_date as frequency_out_of_date
     from gridspine.static.parallel import Stopped
@@ -137,6 +138,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
     RUNNING_RULE = EVENT_RULE = HOURS_RULE = frequency_out_of_date = judged_every_hour = None
+    hours_out_of_date = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1441,12 +1443,10 @@ def _grid_code_changed(project, d: Path) -> bool:
 
 def _judged_chosen_hours_only(d: Path) -> bool:
     """The study's run is from before the sizing judged every hour (E9-01)."""
-    from gridspine.static.every_hour import out_of_date
-
     run = d / "run"
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return False
-    return not (run / cs.HOURS_JSON).is_file() or out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
+    return not (run / cs.HOURS_JSON).is_file() or hours_out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
 
 
 def _stale(project, d: Path) -> bool:
