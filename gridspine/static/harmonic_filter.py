@@ -69,7 +69,7 @@ resonance row and the duty pass at every corner. Each corner value is ``assumed`
 **Branch sets.** A candidate is one branch on each of the n lowest triggered orders (``candidates``).
 The re-scan stamps every branch together, so an anti-resonance between two branches is judged like
 any parallel resonance; each branch's duty takes its own share of every order, the plant's and
-the background's (``branch_currents``; ``branch_shares`` is the plant's share alone).
+the background's (``filter_range.branch_current_parts``; ``branch_shares`` is the plant's share alone).
 
 **Every fault level** (engine checks E6-02, E6-06; ``filter_range``, ``fault_range``). With a filter
 the lowest fault level is not the worst: a stronger grid takes more of the current away from the
@@ -988,19 +988,6 @@ def branch_shares(branches, z_s, hs) -> list:
     return [to_set * np.abs(z_set / b.z(hs)) for b in branches]
 
 
-def branch_currents(branches, z_s, h, vn_kv, i_mva, bg_pct) -> list:
-    """
-    Each branch's current (kA) at order ``h`` (its actual order, h f / f0): the plant's ``i_mva``
-    times the set's divider share, plus the background's ``bg_pct`` % of U over |Z_set + Z_s|,
-    split by ``|Z_set / Z_branch|``.
-    """
-    z_set = set_z(branches, [h])[0]
-    total = z_set + z_s
-    i_set = i_mva * abs(z_s / total) / (math.sqrt(3) * vn_kv)
-    i_set += bg_pct / 100.0 * vn_kv / (math.sqrt(3) * abs(total))
-    return [i_set * abs(z_set / b.z([h])[0]) for b in branches]
-
-
 def _divide_set(branches, z_s, hs):
     """``divide`` for a set of branches in parallel."""
     z_f = set_z(branches, hs)
@@ -1021,7 +1008,9 @@ def grid_transfer(branches, orders, f_factor, vn_kv, sk_mva, z_tr=None) -> dict:
 
 
 #: The basis of the IEEE 519 rows with a set in place: with a filter the lowest fault level is not the worst.
-EACH_LEVEL = "every fault level from the lowest to the highest is held to its own Isc/IL row"
+EACH_LEVEL = (
+    "every fault level from the lowest to the highest is held to its own Isc/IL row"
+)
 #: A fail below the maximum fault level on that level's own row alone.
 LEVEL_READING = (
     "only because each fault level is held to its own Isc/IL row; IEEE 519 takes the row from the maximum "

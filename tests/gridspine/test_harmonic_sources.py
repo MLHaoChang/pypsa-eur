@@ -223,7 +223,7 @@ def test_a_filter_for_the_known_sources_only_is_indicative_and_never_chosen():
     assert known["note"].str.contains(hf.SMALLEST_KNOWN).sum() == 1
     # one that fails for the known sources is still rejected for that reason
     rejects = design.rows[design.rows["verdict"] == "reject"]
-    assert rejects["blocking"].str.contains("IEEE 519 fails at order").any()
+    assert rejects["blocking"].str.contains("IEEE 519 current").any()
 
 
 def test_process_only_keeps_the_links_of_the_screens_that_read_links():

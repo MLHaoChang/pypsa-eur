@@ -11,6 +11,7 @@ import pandapower as pp
 import pytest
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static import filter_range as rg
 from gridspine.static import harmonic_filter as hf
 from gridspine.static import harmonic_scan as hs
 from gridspine.static import harmonics as hm
@@ -553,12 +554,22 @@ def test_each_branchs_current_in_a_two_branch_set_by_hand():
     # + 0.01 * 33 / (sqrt(3) |Z_set + Z_s|); I_b = I_set |Z_set / Z_b|
     b1 = hf.single_tuned("PoC", 33.0, 5.0, 4.7, 40.0, 60.0)
     b2 = hf.single_tuned("PoC", 33.0, 5.0, 6.58, 40.0, 60.0)
-    zs = hf.grid_impedance([5.0], 33.0, 500.0)[0]
-    i1, i2 = hf.branch_currents((b1, b2), zs, 5.0, 33.0, 2.0, 1.0)
+
+    def currents(*branches):
+        z = hf.set_z(branches, [5.0])
+        terms = rg.fr.Terms(z, 0.0, [5.0], 33.0)
+        for b in branches:
+            factor = np.abs(z / b.z([5.0]))
+            parts = rg.branch_current_parts(
+                terms, factor, [5], {5: 2.0}, {5: 1.0}, 33.0
+            )
+            yield rg.largest_currents(parts, 500.0, 500.0)[0]
+
+    i1, i2 = currents(b1, b2)
     assert i1 == pytest.approx(0.04243327340728018, rel=1e-9)
     assert i2 == pytest.approx(0.013794232040145621, rel=1e-9)
     # alone, the 4.7 branch takes less of the 5th than beside the 6.58 branch (their anti-resonance)
-    (alone,) = hf.branch_currents((b1,), zs, 5.0, 33.0, 2.0, 1.0)
+    (alone,) = currents(b1)
     assert alone == pytest.approx(0.03373344571863083, rel=1e-9)
 
 
