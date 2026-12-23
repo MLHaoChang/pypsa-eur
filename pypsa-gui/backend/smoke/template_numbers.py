@@ -54,7 +54,17 @@ _CLOCK = "the time of day it ran"
 #: was seen and explained; a value that carries a result never does. "duration_s", for one, is the length of a
 #: voltage dip, so it is compared. ``compare`` prints how many values it left out.
 VOLATILE_KEYS = {
-    **dict.fromkeys(("started_at", "finished_at", "run_at", "solved_at"), _CLOCK),
+    **dict.fromkeys(
+        (
+            "started_at",
+            "finished_at",
+            "run_at",
+            "solved_at",
+            "network_saved_at",
+            "study_finished_at",
+        ),
+        _CLOCK,
+    ),
     "wall_time_s": "how long it took",
     "run_id": "the id of one run",
     "network_path": "the folder of one project",
@@ -62,6 +72,7 @@ VOLATILE_KEYS = {
     # The figures inside each of these are compared one by one.
     "network_sha256": "the hash of a file whose bytes differ each time it is written",
     "data_sha256": "the hash of a record, which may hold one of the values above",
+    "fmea_modes_sha256": "the hash of a record, which may hold one of the values above",
     "control_strategy_sha256": "the hash of a record, which may hold one of the values above",
 }
 #: How a value starts that a side could not produce: a crash, a time-out, an answer in the 500s. It is not a
