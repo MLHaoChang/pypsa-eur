@@ -495,6 +495,29 @@ def test_a_chain_from_a_known_state_forgets_it_as_a_markov_chain_does():
         assert np.abs(paths.mean(axis=0) - expected).max() < 0.03
 
 
+@pytest.mark.parametrize(
+    "q, repair", [(0.4, 1.0), (0.45, 1.2), (0.01, 1.0), (0.5, 1.0)]
+)
+def test_with_short_repairs_the_worst_start_is_as_bad_as_either(q, repair):
+    """Out now can mean back in the next hour. In every hour the path is out at least as often as from both starts."""
+    from services.adequacy.mc import transition_probs
+
+    unit = SimpleNamespace(name="m", q=q, mttr_hours=repair)
+    odds = transition_probs(q, repair, name="m")
+    keeps = 1.0 - odds.p_fail - odds.p_repair
+    assert keeps < 0.0
+    rng, hour = np.random.default_rng(6), np.arange(30)
+    from_out, from_in = q + (1 - q) * keeps**hour, q - q * keeps**hour
+    worst = np.mean([G._path(rng, unit, 30, True) for _ in range(6000)], axis=0)
+    best = np.mean([G._path(rng, unit, 30, False) for _ in range(6000)], axis=0)
+    assert np.all(worst > np.maximum(from_out, from_in) - 0.025)
+    assert np.all(best < np.minimum(from_out, from_in) + 0.025)
+    if keeps > -0.9:
+        # Once both have met, it is the usual chain again.
+        assert worst[-1] == pytest.approx(q, abs=0.05)
+        assert best[-1] == pytest.approx(q, abs=0.05)
+
+
 def _pair():
     """Two electrolysers of half the size, each enough for half the contract."""
     n = _hub(0.0)

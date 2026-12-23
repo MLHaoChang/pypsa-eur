@@ -270,12 +270,22 @@ def _states(
 
 
 def _path(stream, chain, hours: int, out_at_first: bool) -> np.ndarray:
-    """``(hours,) bool`` of ``chain``, True while out, from a known first state: ``mc.py``'s chain, sojourn by
-    sojourn."""
+    """``(hours,) bool`` of ``chain``, True while out: ``mc.py``'s chain, sojourn by sojourn, from the worst start
+    (``out_at_first``) or the best one.
+
+    With repairs of about an hour, both odds together can pass 1. Then a machine that is out now is likelier in service
+    in the next hour than one that runs. Two such paths with the same random numbers change places every hour until they
+    meet, each hour with a chance of 1 - ``swap``. Up to then the path stays as it begins, so it is at least as bad
+    (or good) as from either start."""
     from services.adequacy.mc import transition_probs
 
     odds = transition_probs(chain.q, chain.mttr_hours, name=chain.name)
     path, at, out = np.zeros(hours, dtype=bool), 0, out_at_first
+    swap = odds.p_fail + odds.p_repair - 1.0
+    if swap > 1e-12:
+        at = int(stream.geometric(1.0 - swap)) if swap < 1.0 else hours
+        path[:at] = out
+        out = swap < 1.0 and stream.random() < (1.0 - odds.p_repair) / (1.0 - swap)
     while at < hours:
         stay = int(stream.geometric(odds.p_repair if out else odds.p_fail))
         path[at : at + stay] = out
