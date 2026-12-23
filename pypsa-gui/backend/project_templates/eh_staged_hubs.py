@@ -246,7 +246,7 @@ def _tariff(planning=None) -> dict:
 
 
 #: The staged H2 hub's island-rows ledger row, measured on the staged plan
-#: with the rows on (2026-10-15, re-measured 2026-10-21 at the GS-2b electrolysis price; live solves); the sidecar and unit-data rows
+#: with the rows on (re-measured 2026-12-22 at the real rate; live solves); the sidecar and unit-data rows
 #: are shared with the single-year hub (``eh_templates.H2_ISLAND_LEDGER``).
 H2_ISLAND_NOTE = ("Island rows are off: the plan is not sized to island; the island checks "
                   "report what islanding would need.")
@@ -254,10 +254,10 @@ H2_ISLAND_ROWS = {
     "item": "island rows", "value": "off (island_constraints false)",
     "source": "assumed",
     "note": "the plan is not sized to island; turn them on to plan for islanding. Measured on "
-            "this plan (electrolysis priced per MW of electrical input, GS-2b, 2026-10-21): at 1 h "
-            "sustained they add about 43 MW of battery in 2027, hold the grid import to about "
-            "3 MW and take the demo NPV from -2.6 M to -30.5 M EUR; at 4 h the NPV is -51.9 M "
-            "EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts "
+            "this plan (sized at the real rate, 2026-12-22): at 1 h "
+            "sustained they add about 45 MW of battery in 2027, hold the grid import to about "
+            "3 MW and take the demo pre-tax NPV from +0.3 M to -42.7 M EUR; at 4 h the NPV is "
+            "-53.1 M EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts "
             "in)"}
 
 
@@ -479,8 +479,10 @@ def _common_ledger(plan: _HubPlan | None = None) -> list[dict]:
     native = plan is None or plan.is_native
     y0, end = (YEARS[0], HORIZON_END) if plan is None else (plan.years[0], plan.end)
     return [
-        {"item": "discount rate", "value": "7 % nominal", "source": "assumed",
-         "note": "the solve discounts each period's costs at it"},
+        {"item": "discount rate", "value": "7 % nominal, 4.90 % real after 2 % inflation",
+         "source": "assumed",
+         "note": "costs are in constant money, so the solve annuitises investments and discounts "
+                 "each period's costs at the real rate"},
         {"item": "money year", "value": "pack prices (2025 EUR) are read as real base-year EUR",
              "source": "assumed",
              "note": "held flat to the base year, then escalated from it at the case's rates; "
@@ -789,12 +791,12 @@ def _mg_meta(T, planning=None) -> dict:
              "value": "on, seamless: the islanding step and the island's own events (the largest "
                       "load step, any one unit's trip, the PV lost)",
              "source": "assumed",
-             "note": _measured("measured 2026-10-16 on this plan: battery 6 (existing) + 6.08 / 6.08 / 3.27 MW "
-                     "built in 2027 / 2030 / 2035, demo pre-tax NPV +43.2 M EUR (+43.9 M EUR when "
-                     "the rows held the islanding step alone); re-checked 2026-11-13 with the "
-                     "retuned grid-forming settings (study-harness 40): the same sizes, and no "
+             "note": _measured("measured 2026-12-22 on this plan, sized at the real rate: battery 6 (existing) + "
+                     "6.39 / 6.39 / 2.65 MW built in 2027 / 2030 / 2035, demo pre-tax NPV "
+                     "+37.6 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
+                     "3.27 MW) with the retuned grid-forming settings: no "
                      "island-hour event (E1, E2, E3, E5) failed the frequency check then (since "
-                     "2026-12-22, with standing diesels left out and every hour judged, 48 hours fail); its bridge "
+                     "2026-12-23, with every hour judged, 37 hours fail); its bridge "
                      "check still fails at 24 hours, where an empty battery is asked for its "
                      "share of the islanding step", plan)},
             {"item": "existing island", "value": ", ".join(a for a in MG_EXISTING)
@@ -807,11 +809,11 @@ def _mg_meta(T, planning=None) -> dict:
             "The island rows hold the steady island: grid-forming battery and diesel droop. They "
             "also keep the headroom the frequency check asks for: the largest load step, any one "
             "unit's trip and the PV lost.",
-            "As shipped, this example currently fails its island frequency check in 48 of its 504 "
-            "hours: the loss of PV in 47 of them and the largest load step in 1. After a loss of PV "
-            "the frequency settles 1.01 to 1.21 Hz off, 1 Hz is allowed; the plan keeps enough power "
+            "As shipped, this example currently fails its island frequency check in 37 of its 504 "
+            "hours, always at the loss of PV: "
+            "the frequency settles 1.00 to 1.20 Hz off, 1 Hz is allowed; the plan keeps enough power "
             "for it, but does not limit the frequency it settles at. Keeping DIESEL_1 running at "
-            "0.9 MW makes 39 of the hours pass; in the other 9 no single diesel is enough.",
+            "0.9 MW makes 32 of the hours pass; in the other 5 no single diesel is enough.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "

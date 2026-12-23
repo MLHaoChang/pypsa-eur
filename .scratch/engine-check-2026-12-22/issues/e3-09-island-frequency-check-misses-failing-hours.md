@@ -20,22 +20,20 @@ Master chooses its hours the same way.
 
 ## Result
 
-Before (critical hours) and after (every hour), each template on its own plan:
+Before (critical hours, #3124 at 5659ab0850) and after (every hour), each template on its own plan, with the sizes since 2026-12-23 (#3116, real rate):
 
 | Template | Hours judged before | Failing hours before | Hours judged after | Failing hours after | Not judged after |
 |---|---|---|---|---|---|
 | `eh_microgrid` | 10 | 3 | 168 of 168 | 16 | 0 |
-| `eh_microgrid_staged` | 33 | 1 | 504 of 504 | 48 | 0 |
+| `eh_microgrid_staged` | 33 | 0 | 504 of 504 | 37 | 0 |
 | `eh_datacenter` | 9 | 0 | 168 of 168 | 0 | 0 |
-| `eh_datacenter_staged` | 36 | 36 | 504 of 504 | 504 | 0 |
-| `eh_h2_hub` | 15 | 7 | 152 of 168 | 152 | 16 |
-| `eh_h2_hub_staged` | 45 | 35 | 476 of 504 | 476 | 28 |
+| `eh_datacenter_staged` | 37 | 37 | 504 of 504 | 504 | 0 |
+| `eh_h2_hub` | 14 | 10 | 96 of 168 | 96 | 72 |
+| `eh_h2_hub_staged` | 45 | 42 | 467 of 504 | 467 | 37 |
 
 `eh_datacenter_staged` fails the start of a dead island (E4) in every hour, as before. The hours not judged in the two hydrogen hubs have no viable island load flow; an hour that fails an event counts as judged, also where its load flow does not hold.
 
-Part of the rise in the hydrogen hubs is not from this change: "before" was run at #3124 (ac98fd6f72). Master has since learned to settle the island load flow on weak buses (a85633d88d), so more of their hours have a result at all.
-
-Time on one processor core, frequency check and search for cuts: 222 s and 3 s, 628 s and 40 s, 57 s and 0 s, 204 s and 0 s, 94 s and 131 s, 373 s and 617 s, in the order of the table. A year of 8,760 different hours of `eh_microgrid`: about 70 minutes and 71 s with three processes on a busy machine; 837 hours fail.
+Time on one processor core, frequency check and search for cuts: 154 s and 2 s, 409 s and 25 s, 51 s and 0 s, 166 s and 0 s, 100 s and 91 s, 266 s and 448 s, in the order of the table. A year of 8,760 different hours of `eh_microgrid`, measured on the earlier sizes: about 70 minutes and 71 s with three processes on a busy machine; 837 hours fail. The longer events of the battery check (E3-02) are not in these times.
 
 ## Why
 

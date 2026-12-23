@@ -705,7 +705,7 @@ export function CampusPsseSection({ name }: { name: string }) {
     <>
       {d.stale && (
         <p data-testid="psse-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-          These cases are out of date: the campus, the project or the checks changed after this run. Run the study again before sending them.
+          These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
       {d.hours_note && <p data-testid="psse-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
@@ -830,7 +830,7 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
     <>
       {d.stale && (
         <p data-testid="pf-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-          These cases are out of date: the campus, the project or the checks changed after this run. Run the study again before sending them.
+          These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
       {d.hours_note && <p data-testid="pf-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
@@ -925,7 +925,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         <p data-testid="campus-results-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
           {state.stale && (state.chosen_hours_only
             ? 'This run judged the chosen hours only, not every hour, so it can miss the worst one. Run the study again before using these numbers.'
-            : 'The campus file or the project has changed since this run. Run the study again before using these numbers.')}
+            : "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers.")}
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
