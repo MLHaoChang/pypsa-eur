@@ -1018,7 +1018,8 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
     rhs0 = sc.pst_rhs_mva(inp.pst_limit, r, inp.sk_mva)
     d_lim_pct = rhs0 / sk_min * 100.0
     # The least step any plan can reach: every marked battery at its largest size, and dynamic reactive power, which
-    # the plan may buy without limit, for the whole reactive swing. Above the limit no cut can help (E6-18).
+    # the plan may buy without limit, for the whole reactive swing. Above the limit no cut can help (E6-18). The row
+    # holds Q_res >= 0, so a STATCOM swinging against the active power is not counted; the note says so.
     reach = smoothing_reach(n)[0] if has_smoothing_battery(n) else 0.0
     least = sc.pst_step_mva(swing, reach, math.inf, tan_phi, inp.xr)
     if least > rhs0 * (1 + 1e-6):
@@ -1026,7 +1027,8 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
                      else _no_smoothing_battery(n))
         return _check("pst", False, lever="none", value=pst, limit=inp.pst_limit,
                       note=f"the load's swing of {swing:.4g} MW leaves a step of {least:.4g} MVA or more, the limit allows "
-                           f"{rhs0:.4g} MVA; {batteries}")
+                           f"{rhs0:.4g} MVA; {batteries}; reactive power that swings against the load to "
+                           "cancel the voltage step is not counted here")
     step_lp = sc.pst_step_mva(swing, sizes["p_sm"], sizes["q_dyn"], tan_phi, inp.xr)
     rhs = sc.tightened_pst_rhs(state["cuts"].get("pst_rhs_mva", rhs0), step_lp_mva=step_lp, d_pct=d_pct,
                                d_lim_pct=d_lim_pct, sk_min_mva=sk_min)

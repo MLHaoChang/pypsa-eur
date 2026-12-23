@@ -174,6 +174,13 @@ def test_a_start_level_inside_the_band_and_a_loss_on_a_battery_that_may_recharge
     _solve(n, power_floor_mw=40.0, energy_floor_mwh=30.0)
 
 
+def test_a_battery_that_may_recharge_starts_where_it_likes():
+    n = _flat()
+    _unit(n, role="both", cyclic_state_of_charge=False)
+    _solve(n, power_floor_mw=40.0, energy_floor_mwh=30.0)
+    assert EF.smoothing_reach(n) == (math.inf, math.inf)
+
+
 def test_the_reach_is_the_largest_size_of_every_marked_battery():
     n = _flat()
     assert EF.smoothing_reach(n) == (0.0, 0.0)
@@ -182,6 +189,8 @@ def test_the_reach_is_the_largest_size_of_every_marked_battery():
     _unit(n, "ups", mark=False, p_nom_extendable=False, p_nom=40.0)
     assert EF.smoothing_reach(n) == (24.0, 29.0)
     n.storage_units.at["new", "p_nom_set"] = 7.0
+    assert EF.smoothing_reach(n) == (12.0, 17.0)
+    n.storage_units.at["there", "p_nom_set"] = 9.0  # read only where the size is open
     assert EF.smoothing_reach(n) == (12.0, 17.0)
     add_split_storage(n, "split", "ac", "high_c_bess", p_nom_max=10.0, hours=(0.5, 1.0))
     EF.tag_store(n, "split", smoothing_tier=True)
@@ -278,6 +287,11 @@ def test_the_template_buys_the_battery_its_load_swing_needs():
     assert first["value"] > 1.0
     assert out["final"]["sizes"]["p_sm"] == pytest.approx(27.0, abs=1e-6)
     assert _check(out, "pst")["value"] <= 1.0 + 1e-6
+    # The battery alone does not pass: 2.7 Mvar of reactive swing is left. The plan buys dynamic
+    # reactive power (the STATCOM slice) for it: 2.7 - 1.752 / sin(atan 4) = 0.894 Mvar or more.
+    q_dyn = out["final"]["sizes"]["q_dyn"]
+    assert 2.7 - 1.7519 / (4 * COS_PSI) == pytest.approx(0.894, abs=1e-3)
+    assert q_dyn >= 0.894 - 1e-3
     # What did not judge is named: the project has no campus model.
     assert out["not_run"] == [
         "campus_flow",
@@ -293,6 +307,10 @@ def test_an_unmarked_battery_is_named_and_no_cut_is_handed_on():
     assert out["status"] == "unresolved" and len(out["rounds"]) == 1
     pst = _check(out, "pst")
     assert pst["lever"] == "none" and not pst.get("cut")
+    # Not met, never "not judged": it fails with its figure and the limit.
+    assert not pst["ok"] and "pst" in out["failing"] and "pst" not in out["not_run"]
+    assert pst["value"] == pytest.approx(5.23, abs=0.01) and pst["limit"] == 1.0
+    assert "swings against the load" in pst["note"] and "is not counted" in pst["note"]
     assert f"{27 * COS_PSI:.4g} MVA" in pst["note"] and "1.752 MVA" in pst["note"]
     for text in (pst["note"], _check(out, "smoothing")["note"], out["verdict"]):
         assert "“bess_smoothing_new”" in text and "not marked" in text

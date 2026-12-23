@@ -137,7 +137,7 @@
       "field": "eh_sk_mva",
       "item": "fault_level",
       "label": "Fault level at the connection point",
-      "note": "assumed: short-circuit power at the PoC (grid); the SCR and rapid-voltage-change screenings read it",
+      "note": "assumed: short-circuit power at the PoC (grid); the SCR and rapid-voltage-change screenings read it. Very weak for 132 kV, and below the 3,000 MVA the app assumes at this voltage when no value is given. The flicker result rests on it: ask the grid operator for the minimum fault level",
       "panel": null,
       "section": "connection",
       "source": "assumed",
