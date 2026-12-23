@@ -20,8 +20,8 @@ export interface CostView {
 }
 
 /** The CO₂ price's cost in one period: its own component (`cost_breakdown.CO2_COMPONENT`). */
-export const co2Cost = (rows: Array<{ component: string; opex: number }>) =>
-  rows.find(r => r.component === 'CO2 price')?.opex ?? 0
+export const co2Cost = (rows: Array<{ component: string; opex: number }> | undefined) =>
+  rows?.find(r => r.component === 'CO2 price')?.opex ?? 0
 
 /** The cost card: `cost_breakdown`'s horizon fields, or the selected period's `by_period` row. */
 export function costView(cost: CostBreakdown | null | undefined, period: Period): CostView | null {

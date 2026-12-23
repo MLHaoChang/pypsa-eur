@@ -553,6 +553,7 @@ it('shows the CO₂ price inside the total and the unserved penalty beside it (C
 })
 
 it('shows neither tile without a CO₂ price and without unserved energy', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
   renderPage()
   await waterfallRows()
   expect(screen.queryByText('Cost of the CO₂ price')).toBeNull()
