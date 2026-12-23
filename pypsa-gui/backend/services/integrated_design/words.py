@@ -143,6 +143,16 @@ KINDS = {
     "others": "Other inputs",
 }
 
+#: Where a figure comes from, by ``Source.kind``.
+SOURCES = {
+    C.ASSUMED: "Assumed",
+    C.CALCULATED: "Calculated",
+    "library": "Library",
+    "user": "Entered by hand",
+    "imported": "From a file",
+    "measured": "Measured",
+}
+
 #: Characters that XML, and so a Word file, cannot hold, with the half surrogates that UTF-8 cannot.
 _ILLEGAL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 
@@ -698,7 +708,7 @@ def _missing(t: _Told) -> list[dict]:
                 "assets",
             )
         )
-    held = (x for i in t.worst if i for x in i.held_back)
+    held = [x for i in t.answer.indices for x in i.held_back]
     for x in (*r.left_out, *held):
         if x.id not in told:
             told.add(x.id)
@@ -711,8 +721,10 @@ def _missing(t: _Told) -> list[dict]:
                 "assets",
             )
         )
-    if not out:
-        out = [_line(x) for x in r.verdict.reasons]
+    # A reason that the records do not give in the same words is never dropped, even where another line says it too.
+    given = {x.text for x in (*r.left_out, *held)}
+    given |= {y for x in r.compliance.checks for y in (x.label, x.detail)}
+    out += [_line(x) for x in r.verdict.reasons if x not in given]
     return _once(out)
 
 
@@ -766,10 +778,8 @@ def _needed(milli: int) -> int:
 
 
 def _source(s: C.Source) -> str:
-    text = _clean(s.text)
-    if s.kind != C.ASSUMED:
-        return _capital(text)
-    return "Assumed" if text.lower() == "assumed" else f"Assumed, {_lower(text)}"
+    word, text = SOURCES.get(s.kind, "Source not recorded"), _clean(s.text)
+    return word if text.lower() == word.lower() else f"{word}, {_lower(text)}"
 
 
 def _and_source(text: str, s: C.Source) -> str:

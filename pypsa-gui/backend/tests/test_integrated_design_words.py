@@ -339,12 +339,28 @@ def test_everything_that_refuses_the_word_is_listed():
         "sun, so the real figures can be better or worse.",
         "These inputs repeat a shorter run over the year: wind.",
         "Faults of the coupler are left out.",
+        "no load flow of the outage states.",
     ]
 
 
-def test_a_design_that_is_not_validated_always_says_why():
-    r = M.valid(verdict=C.Verdict(C.NOT_VALIDATED, ("a reason of the engine",)))
-    assert texts(answer(r)["missing"]) == ["a reason of the engine."]
+def test_a_reason_of_the_engine_is_never_dropped_and_not_said_twice():
+    own, known = "A reason of the engine.", M.NO_LOAD_FLOW.text
+    r = M.valid(verdict=C.Verdict(C.NOT_VALIDATED, (own,)))
+    assert texts(answer(r)["missing"]) == [own]
+    lost = C.LeftOut("coupler", "Faults of the coupler are left out.", C.WORSE)
+    r = M.result(
+        left_out=(M.NO_LOAD_FLOW, M.UNCOVERED, lost),
+        verdict=C.Verdict(C.NOT_VALIDATED, (known, lost.text, own)),
+    )
+    got = texts(answer(r)["missing"])
+    assert got[-1] == own and got.count(lost.text) == 1 and known not in got
+
+
+def test_every_kind_of_source_has_its_word():
+    assert set(W.SOURCES) == set(C.SOURCES)
+    said = [W._source(C.Source(k, "Defaults 2026")) for k in ("library", C.ASSUMED)]
+    assert said == ["Library, defaults 2026", "Assumed, defaults 2026"]
+    assert W._source(C.Source("measured", "measured")) == "Measured"
 
 
 def test_the_lines_no_run_counts_are_the_ones_of_the_record():
@@ -387,7 +403,7 @@ def test_a_long_list_is_cut_and_says_by_how_much():
     out = told(M.result(left_out=(M.NO_LOAD_FLOW, M.UNCOVERED, *many), inputs=inputs))
     a = out["answer"]
     assert len(a["missing"]["rows"]) == W.MOST_ROWS
-    assert a["missing"]["more"] == 2000 + 2 - W.MOST_ROWS
+    assert a["missing"]["more"] == 2000 + 3 - W.MOST_ROWS
     assert a["assumed"]["more"] > 1900
     assert a["assumed"]["kinds"][-1]["count"] > 1900
     assert len(json.dumps(out, ensure_ascii=False).encode()) < 200_000
