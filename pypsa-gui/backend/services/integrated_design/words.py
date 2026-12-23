@@ -332,7 +332,7 @@ class _Told:
         self.answer = r.upgrade.answer
         self.base = r.baseline.result
         self.offered = {c.id: c for c in r.candidates}
-        self._at: dict[tuple[int, int], tuple[C.Evaluated, dict[str, C.Index]]] = {}
+        self._at: dict[tuple[int, int], tuple[tuple, dict[str, C.Index]]] = {}
         self.none = not self.answer.units.counts
         self.goals = [_Of(t, r) for t in r.goal.targets]
         self.many = len(self.goals) > 1
@@ -377,18 +377,21 @@ class _Told:
             return None
         key = id(row), id(g)
         if key not in self._at:
-            # The first of a period, and the row kept, so that its id stays its own.
+            # The first of a period; the row and the goal are kept, so that their ids stay their own.
             of = {i.period: i for i in reversed(self.found(row, g))}
-            self._at[key] = row, of
+            self._at[key] = (row, g), of
         return self._at[key][1].get(period)
 
-    def row_state(self, g: _Of, i: C.Index | None) -> str:
-        """The state of one goal in one period. A site that is not served reaches none, whatever its figure, and one
+    def row_state(
+        self, g: _Of, i: C.Index | None, row: C.Evaluated | None = None
+    ) -> str:
+        """The state of one goal in one period, for the answer or another set (``row``). A site that is not served reaches none, whatever its figure, and one
         of which that is not known is not said to reach it."""
-        if self.answer.dispatch == C.NOT_SERVED:
+        dispatch = (row or self.answer).dispatch
+        if dispatch == C.NOT_SERVED:
             return C.NOT_REACHED
         state = C.target_state(g.target, i) if i else C.NOT_DECIDED
-        known = self.answer.dispatch == C.SERVED or state != C.REACHED
+        known = dispatch == C.SERVED or state != C.REACHED
         return state if known else C.NOT_DECIDED
 
     def label(self, unit: str) -> str:
@@ -409,10 +412,15 @@ class _Told:
         return f" in {_clean(period)}" if self.staged else ""
 
     def units(self, row: C.Evaluated) -> str:
-        counts = row.units.counts.items()
-        return " + ".join(
-            f"{k} × {self.label(c)}" if k > 1 else self.label(c) for c, k in counts
-        )
+        """The units of a set, with the period of the purchase where two of one name differ only in that."""
+        names = [self.label(c) for c in row.units.counts]
+        out = []
+        for name, (c, k) in zip(names, row.units.counts.items()):
+            stage = self.offered[c].stage
+            if stage and names.count(name) > 1:
+                name = f"{name} ({_clean(stage)})"
+            out.append(f"{k} × {name}" if k > 1 else name)
+        return " + ".join(out)
 
     def upgrades(self, row: C.Evaluated) -> str:
         """What a set of units is worth, in words: "€ 10 m of upgrades"."""
@@ -1154,7 +1162,7 @@ def _assumed(t: _Told) -> dict:
 
 def _answer(r: C.Result) -> dict:
     # Here and not above: the tables are made with the names and the notation of this module.
-    from services.integrated_design import tables
+    from services.integrated_design import curve, tables
 
     t = _Told(r)
     validated = r.verdict.state == C.VALIDATED
@@ -1174,6 +1182,7 @@ def _answer(r: C.Result) -> dict:
         "added": _rows(_added(t)),
         "assumed": _assumed(t),
         "tables": tables.tables(t),
+        "curve": curve.curve(t),
     }
 
 

@@ -2411,6 +2411,12 @@ def _closer(row: Evaluated, than: Evaluated, goal: Goal) -> bool:
     return all(a <= b for a, b in gaps) and any(a < b for a, b in gaps)
 
 
+def alike(row: Evaluated, target: Target) -> tuple:
+    """Sets with the same of these can be compared: the prices they lack and what their figure is held back by."""
+    lacks = tuple((c, row.units.counts[c]) for c in row.unpriced)
+    return lacks, _held(row, [target])
+
+
 def curve_of(sets: Iterable[Evaluated], target: Target) -> tuple[int, ...]:
     """The places of the sets no other beats on both cost and the target's index, in the order given (cheapest
     first). The worst period counts. A set without a judged figure in it, or that does not serve its load when nothing
@@ -2419,8 +2425,7 @@ def curve_of(sets: Iterable[Evaluated], target: Target) -> tuple[int, ...]:
     best: dict[tuple, float] = {}
     for k, s in enumerate(sets):
         worst = _worst_value(s, target)
-        lacks = tuple((c, s.units.counts[c]) for c in s.unpriced)
-        like = lacks, _held(s, [target])
+        like = alike(s, target)
         if worst < best.get(like, math.inf):
             best[like] = worst
             out.append(k)

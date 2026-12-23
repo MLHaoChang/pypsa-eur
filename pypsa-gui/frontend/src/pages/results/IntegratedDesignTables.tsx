@@ -38,7 +38,7 @@ function Figure({ of, unit, strong = false }: { of: FigureCell; unit: string; st
 }
 
 /** An amount in the font of figures, "not known" in that of the text. */
-const amount = (x: string) => /\d/.test(x) ? 'font-mono tabular-nums' : ''
+export const amount = (x: string) => /\d/.test(x) ? 'font-mono tabular-nums' : ''
 
 export const figuresTitle = (t: DesignTables) => (t.before ? 'Before and after' : 'Figures and cost')
 
@@ -112,7 +112,9 @@ function Adds({ of: { adds, after }, current }: { of: DesignTables; current: boo
               <Left of={r.without} />
             </li>
           ))}
-          <li className="flex justify-between gap-4 py-1.5 font-semibold"><span>Together</span><span className={amount(adds.total)}>{adds.total}</span></li>
+          {adds.rows.length + adds.more > 1 && (
+            <li className="flex justify-between gap-4 py-1.5 font-semibold"><span>Together</span><span className={amount(adds.total)}>{adds.total}</span></li>
+          )}
         </ul>
       )}
       <More of={adds} what="kinds of units" />
@@ -187,11 +189,13 @@ function Checks({ of: c, current }: { of: DesignTables['checks']; current: boole
   )
 }
 
-export function IntegratedDesignTables({ tables, current }: { tables: DesignTables; current: boolean }) {
+/** `children` stand between what the design adds and the grid checks. */
+export function IntegratedDesignTables({ tables, current, children }: { tables: DesignTables; current: boolean; children?: ReactNode }) {
   return (
     <>
       <BeforeAfter of={tables} current={current} />
       <Adds of={tables} current={current} />
+      {children}
       <Checks of={tables.checks} current={current} />
     </>
   )

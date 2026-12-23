@@ -73,6 +73,61 @@ export interface DesignTables {
     summary: string; reason: string; skipped: Rows<string>; grid_code: string; strategy: string; note: string
   }
 }
+/** One design of the search: its upgrades, their cost, and what of the project's rules it breaks. */
+export interface CurveSet {
+  name: string
+  /** Written on the point: the site without upgrades and the chosen design. */
+  tag: string
+  chosen: boolean
+  /** Null when no part of the cost is known. */
+  amount: number | null
+  cost: string
+  /** A price is missing: it costs more than `amount`. */
+  partial: boolean
+  breaks: boolean
+  /** The project's rules it breaks, and those that were not judged. */
+  rules: string
+}
+/** Its figure for one goal in its worst period. Without one the numbers are null and `value` says why. */
+export interface CurvePoint {
+  at: number | null
+  low: number | null
+  high: number | null
+  value: string
+  range: string
+  period: string | null
+  state: GoalState
+  word: string
+  /** It shows the good case only: something it depends on is not counted. */
+  open: boolean
+  /** The line it stands on; null when another design is better in one of the two and no worse in the other. */
+  line: number | null
+}
+export interface CurveGoal {
+  name: string
+  axis: string
+  unit: string
+  limit: string
+  /** Where the limit is drawn. */
+  at: number
+  lower: boolean
+  /** One for each of `DesignCurve.sets`. */
+  points: CurvePoint[]
+  /** A design that breaks a rule of the project beats one that breaks none. */
+  beaten_by_broken: boolean
+  /** The next clearly better design and what it costs more; empty without one. */
+  better: string
+  /** How many designs stand only in the table; empty when all are drawn. */
+  left_out: string
+}
+export interface DesignCurve {
+  cost: string
+  currency: string
+  count: string
+  sets: CurveSet[]
+  goals: Rows<CurveGoal>
+  notes: string[]
+}
 export interface DesignAnswer {
   marks: { id: MarkId; text: string }[]
   goal: string
@@ -90,6 +145,8 @@ export interface DesignAnswer {
   added: Rows<AddedColumn>
   assumed: AssumedInputs
   tables: DesignTables
+  /** Null without a goal or with one design only. */
+  curve: DesignCurve | null
 }
 export interface IntegratedDesign {
   state: DesignState

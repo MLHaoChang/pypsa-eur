@@ -15,6 +15,7 @@ import ResultState, { StatePill, failedReadState } from '../../components/Result
 import { useNetworkRevisionInvalidation } from '../../hooks/useNetworkRevisionInvalidation'
 import { openReliabilityGoalFrom, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
+import { IntegratedDesignCurve } from './IntegratedDesignCurve'
 import { IntegratedDesignTables, More, figuresTitle } from './IntegratedDesignTables'
 import { runWhen } from './runWhen'
 
@@ -270,7 +271,9 @@ export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
       </p>
       {state !== 'current' && <Changed of={design} />}
       <Answer answer={answer} current={state === 'current'} />
-      <IntegratedDesignTables tables={answer.tables} current={state === 'current'} />
+      <IntegratedDesignTables tables={answer.tables} current={state === 'current'}>
+        {answer.curve && <IntegratedDesignCurve curve={answer.curve} current={state === 'current'} />}
+      </IntegratedDesignTables>
       {when && <p className="text-[11px] text-muted">Run of {when}</p>}
     </>
   )

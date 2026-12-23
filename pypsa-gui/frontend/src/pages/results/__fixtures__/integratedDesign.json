@@ -321,6 +321,166 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -604,6 +764,166 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -885,6 +1205,164 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": true,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": []
    }
   }
  },
@@ -1185,6 +1663,166 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -1575,6 +2213,166 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -1905,6 +2703,167 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0.0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": null,
+      "cost": "not known",
+      "partial": true,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 4.0,
+      "cost": "at least € 4",
+      "partial": true,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": null,
+      "cost": "not known",
+      "partial": true,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "at least € 4",
+      "partial": true,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 1
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 1
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 2
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": "2 designs have no figure or no cost and stand only in the table."
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "Without “Gas engine”: no price yet.",
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -2263,6 +3222,166 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": null,
+         "low": null,
+         "high": null,
+         "value": "not judged",
+         "range": "",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": "1 design has no figure or no cost and stands only in the table."
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -2505,7 +3624,8 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
-   }
+   },
+   "curve": null
   }
  },
  "no_failure_data": {
@@ -2770,7 +3890,8 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
-   }
+   },
+   "curve": null
   }
  },
  "two_goals_staged": {
@@ -3264,7 +4385,8 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
-   }
+   },
+   "curve": null
   }
  },
  "export": {
@@ -3529,7 +4651,8 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
-   }
+   },
+   "curve": null
   }
  },
  "switchgear_decides": {
@@ -3860,6 +4983,164 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 36.6,
+         "low": 34.0,
+         "high": 40.0,
+         "value": "36.6",
+         "range": "34.0 to 40.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 0.04,
+         "low": 0.01,
+         "high": 3.065,
+         "value": "< 0.1",
+         "range": "up to 3.1",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 0.04,
+         "low": 0.01,
+         "high": 3.065,
+         "value": "< 0.1",
+         "range": "up to 3.1",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 0.04,
+         "low": 0.01,
+         "high": 3.065,
+         "value": "< 0.1",
+         "range": "up to 3.1",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 0.04,
+         "low": 0.01,
+         "high": 3.065,
+         "value": "< 0.1",
+         "range": "up to 3.1",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 0.04,
+         "low": 0.01,
+         "high": 3.065,
+         "value": "< 0.1",
+         "range": "up to 3.1",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": []
    }
   }
  },
@@ -4215,6 +5496,249 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": true,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      },
+      {
+       "name": "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and… delivered",
+       "axis": "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and… delivered (%)",
+       "unit": "%",
+       "limit": "at least 99 %",
+       "at": 99.0,
+       "lower": false,
+       "points": [
+        {
+         "at": 99.5,
+         "low": 98.2,
+         "high": 99.9,
+         "value": "99.5",
+         "range": "98.2 to 99.9",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 99.5,
+         "low": 98.2,
+         "high": 99.9,
+         "value": "99.5",
+         "range": "98.2 to 99.9",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 99.5,
+         "low": 98.2,
+         "high": 99.9,
+         "value": "99.5",
+         "range": "98.2 to 99.9",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 99.5,
+         "low": 98.2,
+         "high": 99.9,
+         "value": "99.5",
+         "range": "98.2 to 99.9",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 99.5,
+         "low": 98.2,
+         "high": 99.9,
+         "value": "99.5",
+         "range": "98.2 to 99.9",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 99.5,
+         "low": 98.2,
+         "high": 99.9,
+         "value": "99.5",
+         "range": "98.2 to 99.9",
+         "period": null,
+         "state": "not_decided",
+         "word": "not decided",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": []
    }
   }
  },
@@ -4735,6 +6259,166 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -5033,6 +6717,166 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -5327,6 +7171,166 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -5619,6 +7623,717 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "6 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4.0,
+      "cost": "€ 4",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 10.0,
+      "cost": "€ 10",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14.0,
+      "cost": "€ 14",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 20.0,
+      "cost": "€ 20",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 24.0,
+      "cost": "€ 24",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 9.0,
+         "low": 8.0,
+         "high": 10.0,
+         "value": "9.0",
+         "range": "8.0 to 10.0",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 1.0,
+         "low": 0.5,
+         "high": 2.0,
+         "value": "1.0",
+         "range": "0.5 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
+   }
+  }
+ },
+ "curve": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "reached",
+     "text": "Reliability goal reached"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "€ 8.6 m of upgrades reach the goal",
+   "upgrades": "Upgrades: Diesel generator + Gas engine.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.4 h a year, range 1.1 to 1.8. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "This result rests on assumed failure data for “Diesel generator” and “Gas engine”.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     },
+     {
+      "text": "Without the project’s rule “Island limits”, € 6.2 m of upgrades would reach the goal: Gas engine.",
+      "places": [
+       {
+        "id": "solver",
+        "name": "Solver settings"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "9.0",
+      "after": "1.4",
+      "range": "1.1 to 1.8",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 4
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 4
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "limits",
+      "title": "Limits",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 3
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Gas engine: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Gas engine: price",
+      "value": "€ 6.2 m",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Gas engine: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: price",
+      "value": "€ 2.4 m",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h a year",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "limits",
+      "name": "Island limits",
+      "value": "",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h a year",
+       "before": {
+        "value": "9.0",
+        "range": "8.1 to 10.2",
+        "note": "",
+        "beside": {
+         "rows": [],
+         "more": 0
+        }
+       },
+       "after": {
+        "value": "1.4",
+        "range": "1.1 to 1.8",
+        "note": "",
+        "beside": {
+         "rows": [],
+         "more": 0
+        }
+       },
+       "goal": "at most 3 h a year",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 8.6 m",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 1.8",
+      "after": "€ 860 k",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Diesel generator",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 2.4 m",
+       "without": {
+        "rows": [
+         "Without it, a rule of the project would be broken: “Island limits”.",
+         "Without it: 2.2 h a year instead of 1.4."
+        ],
+        "more": 0
+       }
+      },
+      {
+       "name": "Gas engine",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 6.2 m",
+       "without": {
+        "rows": [
+         "Without it: 5.1 h a year instead of 1.4."
+        ],
+        "more": 0
+       }
+      }
+     ],
+     "more": 0,
+     "total": "€ 8.6 m",
+     "note": "The effect of several units together is not the sum of their single effects."
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
+   },
+   "curve": {
+    "cost": "Investment in upgrades",
+    "currency": "EUR",
+    "count": "9 designs simulated",
+    "sets": [
+     {
+      "name": "As first dimensioned",
+      "tag": "As first dimensioned",
+      "chosen": false,
+      "amount": 0,
+      "cost": "none",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 2400000.0,
+      "cost": "€ 2.4 m",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Diesel generator",
+      "tag": "",
+      "chosen": false,
+      "amount": 4800000.0,
+      "cost": "€ 4.8 m",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 6200000.0,
+      "cost": "€ 6.2 m",
+      "partial": false,
+      "breaks": true,
+      "rules": "breaks “Island limits”"
+     },
+     {
+      "name": "Diesel generator + Gas engine",
+      "tag": "This design",
+      "chosen": true,
+      "amount": 8600000.0,
+      "cost": "€ 8.6 m",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Diesel generator + Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 11000000.0,
+      "cost": "€ 11 m",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 12400000.0,
+      "cost": "€ 12 m",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 14800000.0,
+      "cost": "€ 15 m",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     },
+     {
+      "name": "2 × Diesel generator + 2 × Gas engine",
+      "tag": "",
+      "chosen": false,
+      "amount": 17200000.0,
+      "cost": "€ 17 m",
+      "partial": false,
+      "breaks": false,
+      "rules": ""
+     }
+    ],
+    "goals": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "axis": "Expected shortfall of the critical load (h a year)",
+       "unit": "h a year",
+       "limit": "at most 3 h a year",
+       "at": 3.0,
+       "lower": true,
+       "points": [
+        {
+         "at": 9.0,
+         "low": 8.1,
+         "high": 10.2,
+         "value": "9.0",
+         "range": "8.1 to 10.2",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 5.1,
+         "low": 4.6,
+         "high": 5.7,
+         "value": "5.1",
+         "range": "4.6 to 5.7",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 3.9,
+         "low": 3.5,
+         "high": 4.4,
+         "value": "3.9",
+         "range": "3.5 to 4.4",
+         "period": null,
+         "state": "not_reached",
+         "word": "not reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 2.2,
+         "low": 1.9,
+         "high": 2.6,
+         "value": "2.2",
+         "range": "1.9 to 2.6",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.4,
+         "low": 1.1,
+         "high": 1.8,
+         "value": "1.4",
+         "range": "1.1 to 1.8",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.3,
+         "low": 1.0,
+         "high": 1.7,
+         "value": "1.3",
+         "range": "1.0 to 1.7",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 1.6,
+         "low": 1.3,
+         "high": 2.0,
+         "value": "1.6",
+         "range": "1.3 to 2.0",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": null
+        },
+        {
+         "at": 0.6,
+         "low": 0.4,
+         "high": 0.9,
+         "value": "0.6",
+         "range": "0.4 to 0.9",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        },
+        {
+         "at": 0.5,
+         "low": 0.3,
+         "high": 0.8,
+         "value": "0.5",
+         "range": "0.3 to 0.8",
+         "period": null,
+         "state": "reached",
+         "word": "reached",
+         "open": false,
+         "line": 0
+        }
+       ],
+       "beaten_by_broken": false,
+       "better": "For € 6.2 m more, Diesel generator + 2 × Gas engine would give 0.6 h a year instead of 1.4 h a year.",
+       "left_out": ""
+      }
+     ],
+     "more": 0
+    },
+    "notes": [
+     "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."
+    ]
    }
   }
  },
@@ -5868,7 +8583,8 @@
      "strategy": "follows the grid",
      "note": "Screening only: confirm it in a detailed grid study."
     }
-   }
+   },
+   "curve": null
   }
  }
 }

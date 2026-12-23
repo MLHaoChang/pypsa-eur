@@ -43,6 +43,8 @@ _COUNTS = {
 }
 #: The lists inside a row are shorter than a table, so that the whole answer stays small.
 MOST_BESIDE, MOST_WITHOUT, MOST_ASSUMED = 3, 5, 10
+#: The chosen design is simulated a second time, on fresh draws, and the answer uses that one.
+FIRST = "Both figures are from the first simulation, the table shows the second."
 SCREENING = "Screening only: confirm it in a detailed grid study."
 
 
@@ -301,9 +303,9 @@ def _fewer(t: W._Told, simulated: dict, unit: str, n: int) -> list[str]:
             out.append(W._sentence(f"{start}: not judged{what}{because}"))
             continue
         other = i.state != C.JUDGED or g.show(i.value) != g.show(now.value)
-        search = ", both in the search" if other else ""
+        search = f" {FIRST}" if other else ""
         out.append(
-            f"{start}: {g.show(less.value)} {g.short} instead of {g.show(now.value)}{what}{search}."
+            f"{start}: {g.show(less.value)} {g.short} instead of {g.show(now.value)}{what}.{search}"
         )
     new = [x for x in row.breaks if x not in full.breaks]
     if new:
