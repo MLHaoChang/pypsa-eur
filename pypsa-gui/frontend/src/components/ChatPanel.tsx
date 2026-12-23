@@ -88,6 +88,7 @@ import type { resultsEvidenceApi } from '../api/resultsEvidence'
 import { networkApi } from '../api/network'
 import { useIsCoarsePointer } from '../hooks/useIsCoarsePointer'
 import { useSpeechToText } from '../hooks/useSpeechToText'
+import { useIsSuperAdmin } from '../auth/AuthProvider'
 import { isNearBottom } from '../utils/chatUi'
 import { insertAtCursor } from '../utils/speechToText'
 import ChatMarkdown from './ChatMarkdown'
@@ -980,6 +981,7 @@ function ErrorBanner({
   const streaming = useChatStore((s) => s.streaming)
   const hasQuestion = useChatStore((s) => s.messages.some((m) => m.role === 'user'))
   const startNewChat = useChatStore((s) => s.startNewChat)
+  const isSuperAdmin = useIsSuperAdmin()
   if (!error) return null
 
   // v6-F2 — cold-path activate is NOT an error from the user's POV; the
@@ -1006,6 +1008,8 @@ function ErrorBanner({
     copy?.body ??
     (error.error_kind === 'missing_api_key' && activeProfileLabel
       ? `Currently using the "${activeProfileLabel}" profile.`
+      : error.error_kind === 'active_profile_unusable' && isSuperAdmin
+      ? 'To change it for all chats, open Settings.'
       : undefined)
 
   return (
@@ -2933,6 +2937,16 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         voiceTurnRef.current = false
         const d = _frame_data<{ error_kind: string; message: string }>(frame)
         setError({ error_kind: d.error_kind, message: d.message })
+        if (d.error_kind === 'active_profile_unusable') {
+          // Nothing was sent or stored, so the message goes back to the box
+          // instead of staying in the chat as if somebody had received it.
+          const { messages: shown, setMessages } = useChatStore.getState()
+          const unsent = shown[shown.length - 1]
+          if (unsent?.role === 'user' && unsent.display === undefined) {
+            setMessages(shown.slice(0, -1))
+            setInput((prev) => prev.trim() ? prev : unsent.content)
+          }
+        }
         closeStream()
         break
       }
@@ -3583,12 +3597,18 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     // wearing the same-wire path. Treat "cannot prove it's same-wire" as
     // cross-wire: one extra confirm click costs less than a session
     // continuing under a provider it never agreed to switch to.
-    if (!selectedProfileMeta || selectedProfileMeta.wire !== target.wire) {
+    //
+    // No profile at all, and no answer in the chat: nothing to continue.
+    const nothingAnswered = selectedProfileId === null
+      && !useChatStore.getState().messages.some((m) => m.role === 'assistant' || m.role === 'tool')
+    if (!nothingAnswered && (!selectedProfileMeta || selectedProfileMeta.wire !== target.wire)) {
       setPendingProfilePick({ id: target.id, label: target.label })
       return
     }
     setProfileId(id)
-  }, [chatProfiles, selectedProfileMeta, setProfileId])
+    // The notice asked for this choice.
+    if (useChatStore.getState().error?.error_kind === 'active_profile_unusable') setError(null)
+  }, [chatProfiles, selectedProfileId, selectedProfileMeta, setProfileId, setError])
 
   const confirmProfileSwitch = useCallback(() => {
     if (!pendingProfilePick) return

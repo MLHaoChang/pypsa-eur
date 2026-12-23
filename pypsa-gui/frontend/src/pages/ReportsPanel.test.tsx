@@ -316,7 +316,7 @@ describe('ReportsPanel — generation (WP7b)', () => {
     api.listReports.mockResolvedValue([META_A])
     api.generateReport.mockResolvedValue({
       status: 'done', report_id: ID_B, mode: 'plain',
-      model_problem: 'its saved settings are damaged or come from a newer version',
+      model_problem: 'The chosen model profile “My server” can\'t be used: its saved settings are damaged',
     })
     const user = userEvent.setup()
     renderPanel()
@@ -324,7 +324,7 @@ describe('ReportsPanel — generation (WP7b)', () => {
     await user.click(screen.getByTestId('reports-generate'))
     await user.click(within(await screen.findByRole('dialog')).getByTestId('generate-submit'))
     await waitFor(() => expect(screen.getByTestId('reports-plain-note').textContent).toMatch(
-      /without a written summary: the chosen model profile can’t be used, because its saved settings are damaged/))
+      /without a written summary\. The chosen model profile “My server” can't be used: its saved settings are damaged\. Choose/))
     expect(screen.getByTestId('reports-plain-note').textContent).not.toMatch(/no LLM key needed/)
   })
 

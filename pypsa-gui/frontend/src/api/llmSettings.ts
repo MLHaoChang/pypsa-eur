@@ -94,8 +94,8 @@ export interface PresetOut {
 export interface LLMSettingsPayload {
   profiles: LLMProfileOut[]
   active_profile_id: string | null
-  /** Why the chosen profile can't be used, completing "The chosen model
-   *  profile can't be used: ...". Null when it can; absent from older backends.
+  /** "The chosen model profile “<name>” can't be used: <reason>", without a
+   *  full stop. Null when it can; absent from older backends.
    *  `active_profile_id` is then null. */
   active_profile_problem?: string | null
   /** Optional roles (`memory_analyzer`): the profile a task runs on instead of

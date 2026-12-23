@@ -804,7 +804,68 @@ it('a project switch does not carry the previous project recovery banners over',
 })
 
 // Issue 49: the shared key and model settings are only asked for by a super-admin.
+const asSuperAdmin = vi.hoisted(() => ({ value: true }))
 vi.mock('../auth/AuthProvider', async (orig) => ({
   ...(await orig<typeof import('../auth/AuthProvider')>()),
-  useIsSuperAdmin: () => true,
+  useIsSuperAdmin: () => asSuperAdmin.value,
 }))
+
+// ── the chosen profile cannot be used ──────────────────────────────────────
+
+const UNUSABLE: ChatFrame[] = [
+  { event: 'error', data: {
+    error_kind: 'active_profile_unusable',
+    message: '“My server”: its saved settings are damaged. Your message was not sent.',
+  } } as ChatFrame,
+  { event: 'session_done', data: { reason: 'active_profile_unusable' } } as ChatFrame,
+]
+const noChoice = () => vi.mocked(getChatProfiles).mockResolvedValue(
+  profiles({ active_profile_id: null, active_profile_problem: 'made up' }))
+
+it('puts a message that was not sent back in the box, and out of the chat', async () => {
+  noChoice()
+  renderPanel()
+  await screen.findByRole('option', { name: 'Choose a model' })
+  await scriptFrames(UNUSABLE)
+  expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('hello')
+  expect(useChatStore.getState().messages).toEqual([])
+  expect(screen.getByTestId('chat-error-banner').textContent)
+    .toContain('To change it for all chats, open Settings.')
+})
+
+it('switches at once and keeps the message when no answer is in the chat yet', async () => {
+  noChoice()
+  renderPanel()
+  await screen.findByRole('option', { name: 'Choose a model' })
+  await scriptFrames(UNUSABLE)
+  await userEvent.setup().selectOptions(screen.getByTestId('chat-model-select'), 'openai-main')
+  expect(screen.queryByText(/starts a new chat/)).toBeNull()
+  expect(useChatStore.getState().profileId).toBe('openai-main')
+  expect(useChatStore.getState().newChatSeq).toBe(0)
+  expect(screen.queryByTestId('chat-error-banner')).toBeNull()
+  expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('hello')
+})
+
+it('still asks before switching a chat that has an answer', async () => {
+  noChoice()
+  renderPanel()
+  await screen.findByRole('option', { name: 'Choose a model' })
+  act(() => useChatStore.getState().appendMessage({ role: 'assistant', content: 'an earlier answer' }))
+  await scriptFrames(UNUSABLE)
+  await userEvent.setup().selectOptions(screen.getByTestId('chat-model-select'), 'openai-main')
+  expect(screen.getByText(/Switching to GPT-5 starts a new chat/)).toBeTruthy()
+  expect(useChatStore.getState().profileId).toBeNull()
+})
+
+it('does not name Settings to a user who cannot change them', async () => {
+  asSuperAdmin.value = false
+  try {
+    noChoice()
+    renderPanel()
+    await screen.findByRole('option', { name: 'Choose a model' })
+    await scriptFrames(UNUSABLE)
+    expect(screen.getByTestId('chat-error-banner').textContent).not.toMatch(/Settings/)
+  } finally {
+    asSuperAdmin.value = true
+  }
+})

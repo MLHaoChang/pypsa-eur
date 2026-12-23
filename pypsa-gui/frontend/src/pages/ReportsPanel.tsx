@@ -257,10 +257,9 @@ function ReportsList({ project }: { project: string }) {
       >
         <div role="status" data-testid="reports-plain-note">
           {plainNote && modelProblem && (
-            <p className="mb-3 text-[12px] text-muted">
-              Plain report built from the stored results, without a written summary: the
-              chosen model profile can’t be used, because {modelProblem}. Choose another
-              model in Settings for a written report.
+            <p className="mb-3 text-[12px] text-warn">
+              Plain report built from the stored results, without a written summary.{' '}
+              {modelProblem}. Choose another model in Settings for a written report.
             </p>
           )}
           {plainNote && !modelProblem && (

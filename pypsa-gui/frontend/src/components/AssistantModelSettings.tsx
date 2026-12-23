@@ -656,8 +656,8 @@ export default function AssistantModelSettings() {
 
       {active_profile_problem && (
         <p role="alert" className="text-xs text-warn" data-testid="assistant-model-active-problem">
-          The chosen model profile can’t be used: {active_profile_problem}. The assistant
-          answers nothing until you choose another model below.
+          {active_profile_problem}. New chats get no answer until you choose another
+          model below.
         </p>
       )}
 

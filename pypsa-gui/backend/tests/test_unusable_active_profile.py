@@ -151,6 +151,24 @@ def test_nobody_chose_anything(no_model):
     assert llm_config.active_problem() is None
 
 
+def test_the_profile_is_named_where_its_name_can_be_read(no_model, client):
+    _store(DAMAGED)
+    resp = client.post(
+        "/api/chat/stream", json={"session_id": f"s-{uuid.uuid4()}", "message": "hello"}
+    )
+    (error,) = [p for name, p in _parse_sse(resp.content) if name == "error"]
+    assert error["message"].startswith("“My server”: its saved settings are damaged")
+    assert llm_config.active_problem().startswith(
+        "The chosen model profile “My server” can't be used: its saved settings"
+    )
+
+    for label in (7, " "):
+        _store({**DAMAGED, "profiles": [_entry(wire="newer", label=label)]})
+        assert llm_config.active_problem().startswith(
+            "The chosen model profile can't be used: its saved settings"
+        )
+
+
 def test_the_memory_job_names_the_model_as_the_cause(no_model):
     from harness import dream
 

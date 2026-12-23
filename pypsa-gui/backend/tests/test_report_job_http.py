@@ -323,7 +323,7 @@ def test_an_unusable_model_choice_stops_only_a_report_that_needs_the_model(
     listed = client.get(f"/api/projects/{name}/reports").json()
     if plain:
         assert r.status_code == 200, r.text[:300]
-        assert r.json()["mode"] == "plain" and r.json()["model_problem"] == "made-up reason"
+        assert r.json()["mode"] == "plain" and r.json()["model_problem"].endswith("can't be used: made-up reason")
         assert [m["mode"] for m in listed] == ["evidence_only"]
     else:
         assert r.status_code == 409

@@ -601,11 +601,12 @@ describe('a chosen model that cannot be read', () => {
   it('says why and marks no model as active', async () => {
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({
       active_profile_id: null,
-      active_profile_problem: 'its saved settings are damaged or come from a newer version',
+      active_profile_problem: 'The chosen model profile “My server” can\'t be used: its saved settings are damaged',
     }))
     renderSection()
     const line = await screen.findByTestId('assistant-model-active-problem')
-    expect(line.textContent).toContain('its saved settings are damaged or come from a newer version')
+    expect(line.textContent).toBe('The chosen model profile “My server” can\'t be used: its saved settings are damaged. '
+      + 'New chats get no answer until you choose another model below.')
     for (const radio of screen.getAllByRole('radio')) {
       expect((radio as HTMLInputElement).checked).toBe(false)
     }

@@ -95,16 +95,22 @@ class ProfileNotConfiguredError(ProfileValidationError):
 
 class ActiveProfileUnusableError(ProfileNotConfiguredError):
     """
-    The profile someone chose as active cannot be read. `reason` completes
-    the sentence "The chosen model profile can't be used: ...".
+    The profile someone chose as active cannot be read. `label` is its name,
+    or None when that cannot be read either.
 
     Nothing else may answer instead: the built-in profile is another provider,
     so using it would send the conversation somewhere nobody chose.
     """
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, label: str | None = None):
         super().__init__(f"the active profile cannot be used: {reason}")
-        self.reason = reason
+        name = f" “{label}”" if label else ""
+        #: For a screen that says nothing else about it.
+        self.problem = f"The chosen model profile{name} can't be used: {reason}"
+        #: Under a title that says the first half already.
+        self.detail = (
+            f"“{label}”: {reason}" if label else reason[:1].upper() + reason[1:]
+        )
 
 
 @dataclass(frozen=True)
@@ -694,6 +700,15 @@ def _why_active_is_unusable(active_id: str) -> str | None:
     return "it is no longer in the saved model settings"
 
 
+def _label_of_unusable(active_id: str) -> str | None:
+    entries = (_read_file() or {}).get("profiles")
+    for entry in entries if isinstance(entries, list) else ():
+        if isinstance(entry, dict) and entry.get("id") == active_id:
+            label = entry.get("label")
+            return label.strip()[:80] or None if isinstance(label, str) else None
+    return None
+
+
 def _entries_a_load_would_skip(written_ids: set[str]) -> list:
     """
     Raw file entries `load_profiles` refuses, that this write is not replacing.
@@ -896,7 +911,7 @@ def resolve_profile(profile_id: str | None) -> LLMProfile:
         return by_id[profile_id]
     reason = _why_active_is_unusable(active_id)
     if reason is not None:
-        raise ActiveProfileUnusableError(reason)
+        raise ActiveProfileUnusableError(reason, _label_of_unusable(active_id))
     return by_id[active_id]
 
 
@@ -905,9 +920,13 @@ def resolve_active() -> LLMProfile:
 
 
 def active_problem() -> str | None:
-    """Why the chosen profile cannot be used, for the screens that list the
-    profiles; None when it can."""
-    return _why_active_is_unusable(load_profiles()[1])
+    """That the chosen profile cannot be used and why, for the screens that
+    list the profiles; None when it can."""
+    try:
+        resolve_active()
+    except ActiveProfileUnusableError as exc:
+        return exc.problem
+    return None
 
 
 def resolve_legacy_model(model: str | None) -> LLMProfile:

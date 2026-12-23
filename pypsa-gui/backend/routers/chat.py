@@ -2121,7 +2121,7 @@ async def chat_stream(
         try:
             target_profile = llm_config.resolve_legacy_model(body.model)
         except llm_config.ActiveProfileUnusableError as exc:
-            profile_unusable = exc.reason
+            profile_unusable = exc.detail
 
     # C-8 / C-9 — a BOUND session whose caller named neither `profile_id` nor
     # `model` keeps the binding it already has.
@@ -2191,7 +2191,7 @@ async def chat_stream(
                 chat_service._resolve_turn_profile(session)
             )
         except llm_config.ActiveProfileUnusableError as exc:
-            profile_unusable = exc.reason
+            profile_unusable = exc.detail
             _chat_tools.set_turn_profile(None)
         except llm_config.ProfileNotConfiguredError:
             unknown_profile_id = session.profile_id or "?"

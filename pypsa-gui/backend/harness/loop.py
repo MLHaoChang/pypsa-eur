@@ -1232,7 +1232,7 @@ def _refuse_user_input(
         raise ValueError(reason)
 
 
-def _profile_unusable_frames(reason: str) -> Iterator[tuple[str, dict[str, Any]]]:
+def _profile_unusable_frames(detail: str) -> Iterator[tuple[str, dict[str, Any]]]:
     """The turn is refused, not run on another profile: two frames, nothing
     touched, as for `unknown_profile_id`."""
     yield (
@@ -1240,7 +1240,7 @@ def _profile_unusable_frames(reason: str) -> Iterator[tuple[str, dict[str, Any]]
         {
             "error_kind": "active_profile_unusable",
             "message": (
-                f"{reason[:1].upper()}{reason[1:]}. Your message was not sent. "
+                f"{detail}. Your message was not sent. "
                 "Choose another model from the model menu and send it again."
             ),
         },
@@ -2085,7 +2085,7 @@ def _run_turn_body(
     try:
         profile = _resolve_turn_profile(session)
     except llm_config_module().ActiveProfileUnusableError as exc:
-        yield from _profile_unusable_frames(exc.reason)
+        yield from _profile_unusable_frames(exc.detail)
         return
     except llm_config_module().ProfileNotConfiguredError:
         yield (

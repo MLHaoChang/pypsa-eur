@@ -131,8 +131,8 @@ def _resolve_profile() -> Any:
         raise HTTPException(status_code=409, detail={
             "error_kind": "active_profile_unusable",
             "message": (
-                f"The chosen model profile can't be used: {exc.reason}. Choose "
-                "another model in Settings, then make the report again."
+                f"{exc.problem}. Choose another model in Settings, then make "
+                "the report again."
             ),
         }) from exc
 
@@ -342,7 +342,7 @@ def _plain_report_if_no_llm(project: AuthorizedProject, profile: Any,
     cannot honour, so those keep the 400 naming the missing key. `title`
     carries over.
 
-    `unusable` is the reason the chosen profile cannot be read; there is no
+    `unusable` says that and why the chosen profile cannot be read; there is no
     `profile` then, and the answer carries the reason as `model_problem`."""
     if assistant_strict_active():
         return None
@@ -413,7 +413,7 @@ def generate_report(body: GenerateReportBody,
     except HTTPException as exc:
         # Only a report that needs the model stops here.
         plain = _plain_report_if_no_llm(
-            project, None, body, option_ranking, unusable=exc.__cause__.reason)
+            project, None, body, option_ranking, unusable=exc.__cause__.problem)
         if plain is None:
             raise
         return plain
