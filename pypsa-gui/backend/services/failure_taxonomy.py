@@ -86,7 +86,7 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "capex_budget_exceeded",
         "Investment budget not held",
         "The solve built more new capacity than an investment budget allows, so its plan is not "
-        "shown as a result. The log says what was built and the budget it is above. Run it again; "
+        "shown as a result. The log gives the cost of what was built and the budget. Run it again; "
         "if it happens again, please report it with the log.",
     ),
     (

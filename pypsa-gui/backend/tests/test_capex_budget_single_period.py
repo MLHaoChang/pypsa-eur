@@ -121,7 +121,7 @@ def test_several_budgets_that_leave_an_asset_out_are_refused_by_name():
     n, budget = _net(2030, 2040, None), {"2030": 4e6, "2035": 2e6}
     issue = _codes(n, budget)[UNCLEAR]
     assert issue.severity == "error"
-    assert "Generator new1" in issue.message and "Generator new2" in issue.message
+    assert "generator “new1”" in issue.message and "generator “new2”" in issue.message
     assert "new0" not in issue.message and "2030, 2035" in issue.message
     assert _solve(n, budget) == ("error", "validation_failed")
     # A caller that skips the check gets the same sentence from the solve.
@@ -179,7 +179,7 @@ def test_a_staged_asset_from_before_the_horizon_is_named_as_not_covered():
     n = _net(2028, 2030, 2032, staged=True)
     issue = _codes(n, {"2030": 4e6})[NOT_COVERED]
     assert issue.severity == "warning"
-    assert "new0 (2028)" in issue.message and "new2 (2032)" in issue.message
+    assert "“new0” (2028)" in issue.message and "“new2” (2032)" in issue.message
     assert "new1" not in issue.message
     assert _codes(n, {}) == {}
 
@@ -191,7 +191,7 @@ def test_a_staged_asset_with_an_endless_life_and_no_year_is_named():
     n.generators.loc[["new0", "new1"], "lifetime"] = float("inf")
     n.generators.loc["new0", ["overnight_cost", "capital_cost"]] = [float("nan"), 5e4]
     issue = _codes(n, {"2030": 4e6})[NOT_COVERED]
-    assert "new0 (no build year)" in issue.message and "new1" not in issue.message
+    assert "“new0” (no build year)" in issue.message and "new1" not in issue.message
 
 
 def test_a_staged_asset_with_limits_per_period_is_covered():
@@ -305,7 +305,7 @@ def test_a_cost_per_year_without_an_upfront_figure_is_named():
     cfg.discount_rate = 0.0
     (issue,) = _check_capex_budget(n, cfg)
     assert issue.code == NOT_COVERED and issue.severity == "warning"
-    assert "Generator new1" in issue.message and "new0" not in issue.message
+    assert "generator “new1”" in issue.message and "new0" not in issue.message
     assert capex_budget.without_an_upfront_cost(n, _cfg({})) == []
     n.generators["discount_rate"] = 0.0
     n.optimize.create_model()
@@ -334,9 +334,21 @@ def test_a_staged_line_with_limits_per_period_is_built_in_its_own_year(comp):
     )
     assert _codes(n, {"2030": 4e6}) == {}
     n.meta["vintage_bounds"] = {comp: {"wire": {"2030": {"p_nom_max": 5.0}}}}
-    assert "wire (2028)" in _codes(n, {"2030": 4e6})[NOT_COVERED].message
+    assert "“wire” (2028)" in _codes(n, {"2030": 4e6})[NOT_COVERED].message
     n.meta["vintage_bounds"] = {comp: {"wire": {"2030": {"p_nom_max": None}}}}
     assert _codes(n, {"2030": 4e6}) == {}
+
+
+def test_a_list_of_assets_shows_five_and_counts_the_rest():
+    n = _net(*[2028] * 7, staged=True)
+    n.add("StorageUnit", "bess", bus="b", p_nom_extendable=True, overnight_cost=1e5)
+    n.storage_units[["build_year", "lifetime"]] = [0, float("inf")]
+    names = capex_budget.outside_the_periods(n, _cfg({"2030": 4e6}, n))
+    assert names[-1] == "storage unit “bess” (no build year)"
+    message = capex_budget.outside_the_periods_message(names)
+    assert "“new4” (2028) and 3 more. Their" in message and "new5" not in message
+    message = capex_budget.outside_the_periods_message(names[:5])
+    assert "“new4” (2028). Their" in message
 
 
 # ── fixed sizes build nothing ─────────────────────────────────────────────
@@ -371,12 +383,15 @@ def test_a_run_on_fixed_sizes_has_no_budget():
         state_update=lambda **kw: state.update(kw),
     )
     assert status == "ok", why
-    assert "not applied, sizes are fixed" in state["sizing"]["capex_budget"]
+    assert "not applied: the sizes are fixed" in state["sizing"]["capex_budget"]
     lines = []
     while not log.empty():
         lines.append(str(log.get()))
-    assert any("budget not applied, sizes are fixed" in line for line in lines)
-    assert "Investment budget not applied, sizes are fixed." in _economics_notes(n, cfg)
+    assert any("budget is not applied: the sizes are fixed" in line for line in lines)
+    assert (
+        "The investment budget is not applied: the sizes are fixed."
+        in _economics_notes(n, cfg)
+    )
     sized = _net(2030)
     sized.meta.update(n.meta)
     assert _solve(sized, {"2030": 4e6})[0] == "ok"

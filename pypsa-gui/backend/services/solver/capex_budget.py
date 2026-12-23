@@ -32,7 +32,8 @@ _FRAMES = {comp: attr for comp, attr, _size in CAPACITY_ATTRS}
 _BRANCHES = ("Line", "Transformer")
 
 
-NOT_APPLIED = "Investment budget not applied, sizes are fixed."
+NOT_APPLIED = "The investment budget is not applied: the sizes are fixed."
+_WORDS = {"StorageUnit": "storage unit"}
 #: `meta` key of a solved network whose solve left its budget out (`record`).
 _META_KEY = "capex_budget_not_applied"
 
@@ -141,7 +142,7 @@ def without_a_year(n, cfg) -> list[str]:
     if not held or not single_period(n):
         return []
     return [
-        f"{comp} {name}"
+        _dated(comp, name, year)
         for comp, _size, name, year in extendable(n)
         if year not in held and costs(n, cfg, comp, name)
     ]
@@ -177,7 +178,7 @@ def shrunk(n, cfg) -> list[str]:
             and solved < there - 1e-4
         ):
             if costs(n, cfg, comp, name):
-                out.append(f"{comp} {name}")
+                out.append(_named(comp, name))
     return out
 
 
@@ -186,7 +187,7 @@ def without_an_upfront_cost(n, cfg) -> list[str]:
     if not budgets(cfg):
         return []
     return [
-        f"{comp} {name}"
+        _named(comp, name)
         for comp, _size, name, _year in extendable(n)
         if costs(n, cfg, comp, name) is None
     ]
@@ -227,7 +228,7 @@ def outside_the_periods(n, cfg) -> list[str]:
             life = float(cfg.default_lifetime) if typed else math.inf
         # In no period at all: the solve moves it to the first one (`apply_modelling_assumptions`).
         if any((year or 0) <= p < (year or 0) + life for p in periods):
-            out.append(f"{comp} {name} ({'no build year' if not year else year})")
+            out.append(_dated(comp, name, year))
     return out
 
 
@@ -238,5 +239,16 @@ def outside_the_periods_message(names: list[str]) -> str:
     )
 
 
-def _first(names: list[str], limit: int = 20) -> str:
-    return ", ".join(names[:limit]) + (" …" if len(names) > limit else "")
+def _named(comp: str, name: str) -> str:
+    """The asset as a reader sees it: generator “gas_1”."""
+    return f"{_WORDS.get(comp, comp.lower())} “{name}”"
+
+
+def _dated(comp: str, name: str, year: int | None) -> str:
+    """`_named` with its build year, where that is the reason."""
+    return f"{_named(comp, name)} ({year or 'no build year'})"
+
+
+def _first(names: list[str], limit: int = 5) -> str:
+    more = f" and {len(names) - limit} more" if len(names) > limit else ""
+    return ", ".join(names[:limit]) + more
