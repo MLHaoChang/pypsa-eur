@@ -26,6 +26,8 @@ import sys
 
 import numpy as np
 
+from services.adequacy.assumed_ranges import machines_in
+
 __all__ = [
     "DECIDE_DRAWN",
     "MIN_DRAWN",
@@ -181,7 +183,7 @@ def _period_chances(inputs, chain, members) -> list[float]:
         step_h = None if inputs.step_h is None else inputs.step_h[start:end]
         p = touch_probability(chain.q, chain.mttr_hours, end - start, step_h)
         # Any of a park's k machines: at most k times the chance of one (``mc._park``).
-        out.append(min(1.0, getattr(chain, "machines", 1) * p))
+        out.append(min(1.0, machines_in(chain, start, end) * p))
     return out
 
 
@@ -200,11 +202,11 @@ def rare_outages(
         q = float(chain.q)
         if q <= 0.0:
             continue
-        k = getattr(chain, "machines", 1)
         chance, hours, mwh = [], [], []
         by_period = _period_chances(inputs, chain, members)
         for (_label, start, end), p in zip(inputs.periods, by_period):
             rare = p > 0.0 and n * p < least
+            k = machines_in(chain, start, end)
             per_hour = (p if store else min(1.0, k * q)) if rare else 0.0
             w = weights[start:end]
             chance.append(p if rare else 0.0)

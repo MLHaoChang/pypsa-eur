@@ -103,7 +103,6 @@ _NOT_SHAPE = {
     "basis",
     "source",
     "library_citation",
-    "average_out",
 }
 
 
@@ -143,13 +142,10 @@ def _alike(n, units, sides):
     return {u: key(u) for u in units}.__getitem__
 
 
-def _machines(sides) -> dict[str, tuple[int, bool]]:
-    """``{name: (machines, whether their average share counts)}`` of the parks in ``sides``."""
+def _machines(sides) -> dict[str, int]:
+    """``{name: machines}`` of the parks in ``sides``."""
     return {
-        str(u.name): (u.machines, u.average_out is not None)
-        for side in sides
-        for u in side.units
-        if u.machines > 1
+        str(u.name): u.machines for side in sides for u in side.units if u.machines > 1
     }
 
 
@@ -180,9 +176,12 @@ def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
     return replace(
         inputs,
         units=tuple(
-            u.at_rate(
-                share(e),
-                e.hours_to_repair if e and e.hours_to_repair else u.mttr_hours,
+            replace(
+                u,
+                q=share(e),
+                mttr_hours=e.hours_to_repair
+                if e and e.hours_to_repair
+                else u.mttr_hours,
             )
             if (e := units.get(str(u.name), _KEEP)) is not _KEEP
             else u
@@ -426,11 +425,7 @@ def _said(
     said = {
         "units": [
             _unit(name, comp, r, key)
-            | (
-                {"machines": parks[name][0], "average": parks[name][1]}
-                if name in parks
-                else {}
-            )
+            | ({"machines": parks[name]} if name in parks else {})
             for (comp, name), (r, key) in units.items()
         ],
         "good_case": good,

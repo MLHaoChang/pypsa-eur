@@ -108,14 +108,7 @@ def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
 def _park_notes(units: list[dict]) -> list[str]:
     """What the simulation makes of wind farms and solar parks (GK A2)."""
     parks = [u for u in units if getattr(CLASSES.get(u["class"]), "machine_mw", None)]
-    average = [u["name"] for u in parks if u.get("average")]
     out = []
-    if average:
-        share = "its average share" if len(average) == 1 else "their average shares"
-        out.append(
-            f"{quoted(average)} {'counts' if len(average) == 1 else 'count'} with {share} of machines out of service in "
-            "every hour."
-        )
     if parks:
         out.append(
             "The park's transformer and cable are not counted."

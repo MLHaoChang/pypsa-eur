@@ -125,28 +125,15 @@
     {
       "component": "Link",
       "entity": "hospital_feeder",
-      "field": "outage_rate_value",
-      "item": "hospital_feeder_outage_rate",
-      "label": "Hospital feeder outage rate (1 km of buried cable assumed)",
-      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
+      "field": "outage_range",
+      "item": "hospital_feeder_failure_data",
+      "label": "Hospital feeder failure data (1 km of buried cable assumed)",
+      "note": "Assumed from surveys, not its own record: 1 km of buried cable and two terminations. Good case: one failure in 49.4 years per km, 95.5 h each, and one in 3,300 years per termination, 25 h. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations, so a goal of 3 h/yr is missed above about 1.5 km. Bad case: one failure in 33.4 years per km, 168 h, and one in 1,130 years per termination, 451 h; for another length 5.03 h/yr per km, plus 0.80 h/yr, so 3 h/yr is missed above about 0.4 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 and 1972 IEEE survey for the cable, Tables 42 and 44, pp. 94 and 98; 1972 IEEE survey for the terminations, Table 46, p. 99.",
       "panel": null,
       "section": "assets",
       "source": "assumed",
-      "unit": "p.u. (FOR)",
-      "value": 0.000222365
-    },
-    {
-      "component": "Link",
-      "entity": "hospital_feeder",
-      "field": "mttr_hours",
-      "item": "hospital_feeder_mttr",
-      "label": "Hospital feeder mean time to repair (1 km of buried cable assumed)",
-      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
-      "panel": null,
-      "section": "assets",
-      "source": "assumed",
-      "unit": "h",
-      "value": 93.4506
+      "unit": "",
+      "value": "out 1.9 h/yr in the good case, 5.8 h/yr in the bad case"
     },
     {
       "item": "tax",

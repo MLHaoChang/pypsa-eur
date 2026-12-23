@@ -142,10 +142,6 @@ class MachineClass:
     replaced: Replaced | None = None
 
 
-#: From this many machines on, a park counts at its average share out in every hour: machines that fail one by one hardly
-#: ever leave it far from that share. Below it each machine is simulated.
-PARK_AVERAGE_FROM = 10
-
 #: Beside a case's typed rate, on the copy a case runs on only (``range_certificate.network_at``).
 MACHINE_COL = "_outage_machine_mw"
 
@@ -163,6 +159,14 @@ def machines(capacity_mw: float, machine_mw: float | None) -> int:
     return max(1, math.floor(float(capacity_mw) / machine_mw + 1e-9))
 
 
+def machines_in(chain, start: int, end: int) -> int:
+    """How many machines ``chain`` has in the steps ``start:end`` of one stage."""
+    by_step = getattr(chain, "machines_by_step", None)
+    if by_step is None:
+        return int(getattr(chain, "machines", 1))
+    return int(by_step[start:end].max())
+
+
 _OWN_RECORDS = "If you have records of your own, enter them instead: failures a year and the mean repair time."
 _ENGINE_BAD = (
     "Out 12.3 % of the time when needed: 203 piston engines of power plants, 2010 to 2014 (NERC, Generating Unit Statistical "
@@ -177,8 +181,8 @@ _ENGINE_NOTE = (
 #: its good and its bad end. No count gives the hours of a transformer without a spare: 3,311 h are those that make
 #: the share of hours out from the highest counted rate.
 _SWITCH = End(1 / 48, 15.0), End(1 / 24, 95.0)
-_TRANSFORMER = End(1 / 65, 1178.5), End(0.0283, 3311.0)
-_CONNECTION = Replaced(_TRANSFORMER[0], _TRANSFORMER[1].failures_per_year, _SWITCH)
+TRANSFORMER = End(1 / 65, 1178.5), End(0.0283, 3311.0)
+_CONNECTION = Replaced(TRANSFORMER[0], TRANSFORMER[1].failures_per_year, _SWITCH)
 _SWITCH_GOOD = "Breaker of 110 kV: one failure in 48 years, 15 h (IEEE survey, in EUT report 93-E-276, table 3, p. 7)"
 _SWITCH_BAD = (
     "Breaker of 100 to 200 kV: one failure in 24 years, the rate of minor failures, with the 95 h of major ones (CIGRE 1974 "
@@ -307,7 +311,7 @@ CLASSES: dict[str, MachineClass] = {
     "grid_connection": MachineClass(
         "Grid connection",
         Range(
-            together(_TRANSFORMER[0], _SWITCH[0]), together(_TRANSFORMER[1], _SWITCH[1])
+            together(TRANSFORMER[0], _SWITCH[0]), together(TRANSFORMER[1], _SWITCH[1])
         ),
         "One transformer without a spare: one failure in 65 years, 1,178.5 h (IEEE survey, the same table). "
         + _SWITCH_GOOD,

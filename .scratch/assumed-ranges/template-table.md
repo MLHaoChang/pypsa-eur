@@ -60,10 +60,12 @@ The breaker, cooling and protection lines, same rule: `other-lines.md`. Diesel a
 | Wind, per turbine (hydrogen hub, microgrid, ammonia, hybrid) | 1.9 x 14 | 1.5 x 158 | 27 to 237 | Low: 241 turbines, Germany 1993-2006. High: 92 turbines, Finland 2000-2004 (Faulstich et al., table 2, PDF p. 4) | yes; published for this machine |
 | Hydrogen store with compressor (hydrogen hub, ammonia) | 7.4 x 14 | 2.1 x 1,008 | 104 to 2,117 | Low: compressor and store share of the downtime of 26 filling stations (H2ME D5.38, slides 10, 12), divided over the failures of one test compressor (NREL tv019, slide 7). High: one station out 24 % of its first 12 months (ATCO, PDF p. 6), six weeks for parts per stop (NREL tv019, slide 10) | hours out yes, for the whole station; planned stops may be in them; wait for parts from the test site |
 | Electrolyser (hydrogen hub, ammonia) | 7.3 x 48 | 2 x 1,460 | 350 to 2,920 | Low: the app's own assumption (4 %, 48 h), no source. High: out four months of 2022, two of them for one diode (Jemena, PDF pp. 4, 16, 18) | yes, first year of a pilot |
+| Transformer on the site, no spare (data centres) | 1/65 x 1,178.5 | 0.0283 x 3,311 | 18.1 to 93.7 | As in the grid connection: `grid-connection.md` | yes; the hours are worked out from the share out |
+| Hospital feeder, 1 km of cable and two terminations (microgrids) | 0.0208 x 93.5 | 0.0317 x 183.8 | 1.95 to 5.83 | `other-lines.md`, feeder cable | yes |
 
 The one other electrolyser seen in operation was down 9 % of a year with planned stops in it (SunLine, PDF p. 25). That is no good end: too bad a good end could call a goal missed that is reached.
 
-**Solar parks and wind farms** are one unit in the templates, while the sources count one inverter or turbine. From 10 machines on, the average share out of service comes off the park's output in the reliability run: at the high end 2.7 % less wind and 5.4 % less sun. With fewer machines (the microgrid's wind) each turbine is drawn on its own. The park's own transformer and cable are not counted.
+**Solar parks and wind farms** are one unit in the templates, while the sources count one inverter or turbine. The reliability run draws how many machines of the park are out, hour by hour: each step some of those out are repaired and some of those running fail. That is exact for any number of machines, and the number is taken from the park's size in each stage. On average a park is out 2.7 % (wind) and 5.4 % (sun) at the high end. The capacity table (COPT) keeps a simpler form and says so on the row: ten machines or more at that average share in every hour, fewer as one block. The park's own transformer and cable are not counted.
 
 ## Which of these can change a verdict today
 

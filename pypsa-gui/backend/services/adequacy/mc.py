@@ -59,6 +59,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from services.adequacy.assumed_ranges import machines_in
+
 logger = logging.getLogger(__name__)
 
 # Numerical dust must not count as a loss-of-load hour (spec §2.4 step 5); the
@@ -854,26 +856,37 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
 
 def _park(stream, u, H, draws, blocks, step_h, cap, totals,  # noqa: N803
           shock, out_mask) -> None:
-    """Add a park's equal machines to every array of ``totals``. Each machine
-    has its own stream below the park's, so their number changes no other
-    unit's outages; a common cause and a maintenance window take all of them.
-    With a certain outage of the park it is the first machine's: by symmetry
+    """Add a park's equal machines to every array of ``totals``: the first one
+    by ``_unit_chain`` from the park's own ``stream``, so a stage with one
+    machine is that machine, and of the others how many are out, from a stream
+    below it. That number is a Markov chain itself, so this is exact for any
+    number of machines. A common cause and a maintenance window take all of
+    them. A certain outage of the park is the first machine's: by symmetry
     and the sum over the machines that bounds an outage of any of them."""
-    import copy
-
-    plain = u
-    if getattr(u, "certain_outage", False):
-        plain = copy.copy(u)
-        object.__setattr__(plain, "certain_outage", False)
-    up = np.empty((H, draws), dtype=bool)
-    for j, own in enumerate(stream.spawn(u.machines)):
-        _unit_chain(own, plain if j else u, H, draws, blocks, up, step_h)
-        if shock is not None:
-            up &= shock
-        if out_mask is not None:
-            up[out_mask] = False
-        for total in totals:
-            np.add(total, cap / u.machines, out=total, where=up)
+    first = np.empty((H, draws), dtype=bool)
+    _unit_chain(stream, u, H, draws, blocks, first, step_h)
+    others = stream.spawn(1)[0]
+    q = float(u.q)
+    by_step = {d: transition_probs(q, u.mttr_hours, name=u.name,
+                                   **({} if d is None else {"step_h": d}))
+               for d in ({None} if step_h is None
+                         else {float(d) for d in np.unique(step_h)})}
+    mw = np.broadcast_to(np.asarray(cap, dtype=np.float64).reshape(-1), (H,))
+    for _label, start, end in blocks:
+        k = machines_in(u, start, end)
+        down = others.binomial(k - 1, q, size=draws)
+        for h in range(start, end):
+            if h > start and k > 1:
+                t = by_step[None if step_h is None else float(step_h[h - 1])]
+                repaired = others.binomial(down, t.p_repair)
+                down = down + others.binomial(k - 1 - down, t.p_fail) - repaired
+            if out_mask is not None and out_mask[h]:
+                continue
+            up = first[h] + (k - 1 - down)
+            if shock is not None:
+                up = np.where(shock[h], up, 0)
+            for total in totals:
+                total[h] += mw[h] / k * up
 
 
 def with_certain_outage(chain):

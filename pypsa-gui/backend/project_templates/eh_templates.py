@@ -194,33 +194,50 @@ GRID_CONNECTION_WITHOUT_TRANSFORMER = "grid_connection_without_transformer"
 HOSPITAL_FEEDER_KM = 1.0
 
 
-def site_transformer_outage() -> tuple[float, float]:
-    """The data centre's transformer (80 MW, above 10 MVA), repaired with no spare on site:
-    its unavailability and repair time (h), from the balance-of-plant library."""
-    from services.adequacy.bop import bop_component
+def site_transformer_range():
+    """The data centre's transformer (80 MW, above 10 MVA) with no spare on site: its good and its bad case, those of
+    the transformer in the grid connection (``assumed_ranges``)."""
+    from services.adequacy.assumed_ranges import TRANSFORMER, Range
 
-    c = bop_component("power_transformer_above_10mva", "site_transformer")
-    return round(c.q, 9), c.mttr_hours
-
-
-def hospital_feeder_outage(length_km: float = HOSPITAL_FEEDER_KM) -> tuple[float, float]:
-    """The hospital feeder, a buried cable and its two terminations: its unavailability and
-    repair time (h), from the balance-of-plant library."""
-    from services.adequacy.bop import cable_feeder, unavailability
-
-    rate, repair = cable_feeder(length_km)
-    return round(unavailability(rate, repair), 9), round(repair, 4)
+    return Range(*TRANSFORMER)
 
 
-def _link_outage_rows(link: str, name: str, mark: str, outage: tuple[float, float], section: str,
-                      note: str) -> list[dict]:
-    """The two `assumed` ledger rows of one link's failure data."""
-    def row(item, what, value, unit, field):
-        return {"item": f"{link}_{item}", "label": f"{name} {what} ({mark})", "value": value, "unit": unit,
-                "source": "assumed", "note": note, "section": section, "panel": None, "component": "Link",
-                "entity": link, "field": field}
-    return [row("outage_rate", "outage rate", outage[0], "p.u. (FOR)", "outage_rate_value"),
-            row("mttr", "mean time to repair", outage[1], "h", "mttr_hours")]
+#: The feeder's bad case, as (failures a year, hours): cable per km and one termination
+#: (``.scratch/assumed-ranges/other-lines.md``, chosen by GK A2).
+_FEEDER_CABLE_BAD, _FEEDER_TERMINATION_BAD = (1 / 33.4, 168.0), (1 / 1130, 451.0)
+
+
+def hospital_feeder_range(length_km: float = HOSPITAL_FEEDER_KM):
+    """The hospital feeder, a buried cable and its two terminations: its good case from the balance-of-plant library
+    and its bad case."""
+    from services.adequacy.assumed_ranges import End, Range, together
+    from services.adequacy.bop import cable_feeder
+
+    per_year, hours = _FEEDER_CABLE_BAD
+    end = End(*_FEEDER_TERMINATION_BAD)
+    return Range(End(*cable_feeder(length_km)), together(End(per_year * length_km, hours), end, end))
+
+
+def _enter_range(n, component: str, name: str, found) -> None:
+    """Both cases typed on one asset, so that each of the four numbers can be edited."""
+    from services.adequacy.assumed_ranges import BAD_COLS, GOOD_COLS, OWN
+
+    _assume(n, component, name, OWN)
+    df = getattr(n, component)
+    for cols, end in ((GOOD_COLS, found.good), (BAD_COLS, found.bad)):
+        for col, value in zip(cols, (end.failures_per_year, end.hours_to_repair)):
+            if col not in df.columns:
+                df[col] = float("nan")
+            df.at[name, col] = round(value, 9)
+
+
+def _link_range_row(link: str, name: str, mark: str, found, section: str, note: str) -> list[dict]:
+    """The `assumed` ledger row of one link whose good and bad case are typed on it."""
+    good, bad = (f"{e.failures_per_year * e.hours_to_repair:.1f}" for e in (found.good, found.bad))
+    return [{"item": f"{link}_failure_data", "label": f"{name} failure data ({mark})",
+             "value": f"out {good} h/yr in the good case, {bad} h/yr in the bad case", "unit": "", "source": "assumed",
+             "note": note, "section": section, "panel": None, "component": "Link", "entity": link,
+             "field": "outage_range"}]
 
 
 def grid_connection_ledger(link: str = "grid_import", name: str = "Grid connection",
@@ -248,29 +265,33 @@ _FULL_STORE_NOTE = (
 
 
 def _site_transformer_ledger(template_id: str) -> list[dict]:
-    rate, repair = site_transformer_outage()
-    return _link_outage_rows(
-        "site_transformer", "Site transformer", "survey average, no spare", (rate, repair), "assets",
-        "Assumed for this site from a survey average, not its own record: one failure in 65 years for a "
-        f"transformer above 10 MVA, repaired in {repair:,.1f} h with no spare on site, so "
-        f"{rate * 8760:.1f} h/yr. The survey's range of 35 to 400 years gives about 33.5 to 2.9 h/yr. The "
-        f"{repair:,.1f} h is the survey's estimate for work around the clock, not a measured time; replacing with a "
-        "spare is estimated at 192 h. Source: 1979 IEEE survey, as reported in M.H.J. Bollen, TU Eindhoven report "
-        "93-E-276 (1993), Table 3, p. 7."
+    from services.adequacy.assumed_ranges import CLASSES
+
+    found = site_transformer_range()
+    repair = found.good.hours_to_repair
+    return _link_range_row(
+        "site_transformer", "Site transformer", "survey averages, no spare", found, "assets",
+        "Assumed for this site from surveys, not its own record. Good case: one failure in 65 years for a transformer "
+        f"above 10 MVA, repaired in {repair:,.1f} h with no spare on site. The survey's range of 35 to 400 years gives "
+        f"about 33.5 to 2.9 h/yr. The {repair:,.1f} h is the survey's estimate for work around the clock, not a measured "
+        "time; replacing with a spare is estimated at 192 h. Source: 1979 IEEE survey, as reported in M.H.J. Bollen, TU "
+        "Eindhoven report 93-E-276 (1993), Table 3, p. 7. Bad case: "
+        f"{CLASSES[GRID_CONNECTION].bad_source.split(' Breaker of')[0].removeprefix('One transformer without a spare: ')}"
         + (_FULL_STORE_NOTE if template_id == "eh_datacenter_staged" else ""))
 
 
 def _hospital_feeder_ledger() -> list[dict]:
-    rate, repair = hospital_feeder_outage()
-    return _link_outage_rows(
-        "hospital_feeder", "Hospital feeder", f"{HOSPITAL_FEEDER_KM:g} km of buried cable assumed", (rate, repair),
-        "assets",
-        f"Assumed from survey averages: {HOSPITAL_FEEDER_KM:g} km of buried cable (one failure in 49.4 years per km, "
-        "95.5 h each) and two terminations (one in 3,300 years each, 25 h), together "
-        f"{rate * 8760:.2f} h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal "
-        "of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about "
-        "0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): "
-        "IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.")
+    return _link_range_row(
+        "hospital_feeder", "Hospital feeder", f"{HOSPITAL_FEEDER_KM:g} km of buried cable assumed",
+        hospital_feeder_range(), "assets",
+        f"Assumed from surveys, not its own record: {HOSPITAL_FEEDER_KM:g} km of buried cable and two terminations. Good "
+        "case: one failure in 49.4 years per km, 95.5 h each, and one in 3,300 years per termination, 25 h. For another "
+        "length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations, so a goal of 3 h/yr is missed above about "
+        "1.5 km. Bad case: one failure in 33.4 years per km, 168 h, and one in 1,130 years per termination, 451 h; for "
+        "another length 5.03 h/yr per km, plus 0.80 h/yr, so 3 h/yr is missed above about 0.4 km. The feeder's breakers "
+        "are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU "
+        "Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 and 1972 IEEE survey for the cable, Tables 42 and 44, "
+        "pp. 94 and 98; 1972 IEEE survey for the terminations, Table 46, p. 99.")
 
 
 #: The templates' links to the grid with failure data: template → (link, its name, its section[, its class]).
@@ -849,7 +870,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     _assume(n, "links", "grid_import", GRID_CONNECTION)
     # Site transformer failure islands the IT bus onto its UPS: a Class-B
     # mode fmea_top should rank.
-    _outage(n, "links", "site_transformer", *site_transformer_outage())
+    _enter_range(n, "links", "site_transformer", site_transformer_range())
     if phases is not None:
         n = _staged_datacenter(n, phases, load_spec)
         _dc_backup(n, "eh_datacenter_staged", load_spec, phases.planning)
@@ -1896,7 +1917,7 @@ def build_eh_microgrid(load_spec=None, planning=None) -> pypsa.Network:
     n.links.at["subsea_tie", "eh_role"] = "grid_import"
     # Feeder outage data → a Class-B contingency for fmea_top once the tie
     # is islanded (the tie itself is closed by the pack).
-    _outage(n, "links", "hospital_feeder", *hospital_feeder_outage())
+    _enter_range(n, "links", "hospital_feeder", hospital_feeder_range())
     # The existing island is in service and sunk: a typed overnight cost of 0
     # is an established 0 for the investment case (no capex), and an infinite
     # lifetime keeps it active. Neither row is extendable and 0 annuitises to

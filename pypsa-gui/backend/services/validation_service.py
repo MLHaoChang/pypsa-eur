@@ -2718,9 +2718,10 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
             "(1 - q) x the profile's mean over its peak window, the same "
             "expectation (on a NaN hour the engines count 0 availability "
             "while the margin's mean skips it). "
-            + ("A wind farm or solar park of ten machines or more has its "
-               "average share out of service taken off in every hour instead. "
-               if parks else "")
+            + ("For a wind farm or solar park the simulation draws how many of "
+               "its machines are out; the COPT takes ten machines or more at "
+               "their average share out in every hour, and fewer as one "
+               "block. " if parks else "")
             + "If the profile is a "
             "historical capacity factor that already accounts for outages, "
             "set p_max_pu_includes_outages on the asset so the rate is not "

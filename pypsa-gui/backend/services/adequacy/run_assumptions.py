@@ -127,8 +127,8 @@ def _carrier_label(n, carrier: str) -> str:
     return _plain(carrier) if carrier else "Unnamed carrier"
 
 
-def _range_row(component: str, name: str, found) -> dict:
-    """One unit on an assumed range (ASSUMED-RANGE-1): both cases of it."""
+def _range_row(component: str, name: str, found, *, own: bool) -> dict:
+    """One unit on an assumed range (ASSUMED-RANGE-1): both cases of it. ``own``: they are typed on the asset."""
 
     def case(end) -> str:
         return f"{_number(end.failures_per_year)} failures a year, {_number(end.hours_to_repair)} h to repair each"
@@ -144,7 +144,9 @@ def _range_row(component: str, name: str, found) -> dict:
         None if found is None or found.bad is None else found.bad.out,
         shown,
         RANGE_SOURCE,
-        "no failure data was entered, so both cases are simulated",
+        "a good and a bad case are entered on it, and both are simulated"
+        if own
+        else "no failure data was entered, so both cases are simulated",
         ASSET_SECTION,
         component=component,
         entity=name,
@@ -180,7 +182,10 @@ def _outage_rows(n) -> list[dict]:
             if params.at[name, "outages_in_availability"]:
                 continue
             if src == RANGE_SOURCE:
-                out.append(_range_row(component, str(name), params.at[name, "range"]))
+                own = str(df.at[name, "outage_range"]).strip() == "own"
+                out.append(
+                    _range_row(component, str(name), params.at[name, "range"], own=own)
+                )
             elif src == "carrier_default":
                 groups.setdefault(("rate", carriers[name]), []).append(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at

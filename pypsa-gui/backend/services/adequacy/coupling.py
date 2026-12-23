@@ -622,7 +622,8 @@ def snapshot_hash(mc_inputs) -> str:
              + b"\x1e"
              + (b"" if getattr(u, "capacity_series", None) is None
                 else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes())
-             # A park of k machines draws k chains.
+             # The sampler draws how many of a park's k machines are out; the
+             # capacity series above decides k where the park grows.
              + (b"" if getattr(u, "machines", 1) <= 1
                 else f"\x1emachines={u.machines}".encode()))
             for u in mc_inputs.units):

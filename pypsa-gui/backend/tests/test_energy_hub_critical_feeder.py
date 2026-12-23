@@ -745,9 +745,9 @@ def _dc_pack(target_lole_h: float = 25.0):
 
 def _former_machines(n):
     """The other machines at their former values: these tests are about the feeders, at any number of draws."""
-    from tests._outage_data_before import with_former_outage_data
+    from tests._outage_data_before import PUBLISHED, with_former_outage_data
 
-    return with_former_outage_data(n, links={})
+    return with_former_outage_data(n, links=PUBLISHED)
 
 
 def _dc(rate=None):

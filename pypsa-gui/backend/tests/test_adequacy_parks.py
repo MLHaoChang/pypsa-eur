@@ -13,7 +13,7 @@ from services.adequacy import assumed_ranges as R
 from services.adequacy import mc
 from services.adequacy import range_certificate as C
 from services.adequacy.common_cause import SharedEvent as CommonCauseEvent
-from services.adequacy.copt import CoptUnit, fleet_and_residual, is_typed_zero
+from services.adequacy.copt import CoptUnit, fleet_and_residual
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.rare_outages import rare_outages
 
@@ -68,21 +68,17 @@ def test_the_number_of_machines_rounds_down_and_is_at_least_one():
     assert R.machines(500.0, None) == R.machines(500.0, float("nan")) == 1
 
 
-def test_a_small_park_keeps_its_rate_and_a_large_one_gives_up_the_share():
+def test_a_park_of_any_size_keeps_its_rate_and_its_capacity():
     out = R.CLASSES["wind_farm"].range.bad.out
-    small = _park(_net(20.8))
-    assert (small.machines, small.average_out, small.q) == (4, None, out)
-    assert small.capacity_mw == 20.8
-    large = _park(_net(52.0))
-    assert (large.q, large.average_out) == (0.0, out)
-    assert large.capacity_mw == pytest.approx(52.0 * (1 - 1.5 * 158 / 8760))
-    assert not is_typed_zero(large)
+    for mw, machines in ((20.8, 4), (52.0, 10), (520.0, 100)):
+        park = _park(_net(mw))
+        assert (park.machines, park.q, park.capacity_mw) == (machines, out, mw)
 
 
 def test_an_output_that_holds_its_outages_already_gets_neither():
     for mw in (20.8, 52.0):
         unit = _park(_net(mw, p_max_pu=0.5, p_max_pu_includes_outages=True))
-        assert (unit.machines, unit.average_out, unit.q) == (1, None, 0.0)
+        assert (unit.machines, unit.q) == (1, 0.0)
         assert unit.capacity_mw == mw * 0.5
 
 
@@ -131,26 +127,112 @@ def test_a_common_cause_and_a_maintenance_window_take_every_machine():
     assert (got == 0.0).mean() > 0.25
 
 
-def test_ten_machines_come_close_to_their_average_share():
-    """The mean output of ten machines drawn one by one, beside the share taken off in every hour."""
-    out = R.CLASSES["wind_farm"].range.bad.out
-    n = _net(52.0)
-    inputs = sampled_fleet(n)
-    drawn = dataclasses.replace(
-        inputs,
-        units=tuple(
-            dataclasses.replace(
-                u, q=out, average_out=None, capacity_mw=52.0, machines=10
-            )
-            if u.name == "park"
-            else u
-            for u in inputs.units
-        ),
+def _one_by_one(k, q, mttr, steps, draws, seed):
+    """The number of ``k`` machines that are up, each simulated on its own."""
+    t = mc.transition_probs(q, mttr)
+    rng = np.random.default_rng(seed)
+    up = rng.random((draws, k)) >= q
+    out = np.empty((draws, steps))
+    out[:, 0] = up.sum(axis=1)
+    for h in range(1, steps):
+        x = rng.random((draws, k))
+        up = np.where(up, x >= t.p_fail, x < t.p_repair)
+        out[:, h] = up.sum(axis=1)
+    return out
+
+
+def test_forty_machines_behave_as_forty_simulated_one_by_one():
+    q, mttr, draws = 0.1, 5.0, 6000
+    drawn = mc.sample_capacity(
+        (CoptUnit("p", 40.0, q, mttr_hours=mttr, machines=40),), 24, draws, 4
     )
-    mean = mc.sample_capacity(drawn.units, H, 400, 2).mean()
-    assert mean == pytest.approx(
-        mc.sample_capacity(inputs.units, H, 400, 2).mean(), rel=0.01
+    each = _one_by_one(40, q, mttr, 24, draws, 5)
+    decay = 1 - 1 / mttr - q / (1 - q) / mttr
+    for seen in (drawn, each):
+        at, later = seen[:, 12], seen[:, 16]
+        # Four standard errors of a mean, a variance and a correlation.
+        assert at.mean() == pytest.approx(36.0, abs=4 * math.sqrt(3.6 / draws))
+        assert at.var() == pytest.approx(3.6, abs=4 * 3.6 * math.sqrt(2 / draws))
+        assert np.corrcoef(at, later)[0, 1] == pytest.approx(
+            decay**4, abs=4 / math.sqrt(draws)
+        )
+    for n in range(30, 41):
+        a, b = (drawn == n).mean(), (each == n).mean()
+        assert a == pytest.approx(b, abs=0.01), n
+
+
+def test_a_park_at_constant_output_can_fall_short_where_its_average_never_does():
+    """95 of 100 machines are needed and 98 run on average: only the drawn number shows the short hours."""
+    q, k, draws = 0.02, 100, 4000
+    unit = CoptUnit("p", float(k), q, mttr_hours=50.0, machines=k)
+    short = (mc.sample_capacity((unit,), 24, draws, 6)[:, ::23] < 95 - 1e-6).mean()
+    want = sum(math.comb(k, d) * q**d * (1 - q) ** (k - d) for d in range(6, k + 1))
+    assert want == pytest.approx(0.0155, abs=1e-4)
+    assert short == pytest.approx(want, abs=5 * math.sqrt(want / draws))
+
+
+def test_steps_of_several_lengths_keep_the_share_out_and_the_memory():
+    q, mttr, draws = 0.2, 6.0, 6000
+    step_h = np.array([1.0, 3.0] * 12)
+    got = mc.sample_capacity(
+        (CoptUnit("p", 20.0, q, mttr_hours=mttr, machines=20),),
+        24,
+        draws,
+        7,
+        step_h=step_h,
     )
+    assert got.mean(axis=0) == pytest.approx(
+        np.full(24, 16.0), abs=5 * math.sqrt(3.2 / draws)
+    )
+    for h, hours in ((10, 1.0), (11, 3.0)):
+        t = mc.transition_probs(q, mttr, step_h=hours)
+        assert np.corrcoef(got[:, h], got[:, h + 1])[0, 1] == pytest.approx(
+            1 - t.p_fail - t.p_repair, abs=0.05
+        )
+
+
+def test_a_park_that_grows_has_the_machines_of_each_stage():
+    """One machine in stage 1, eight in stage 2: stage 1 is that single machine, hour by hour."""
+    blocks = ((2030, 0, 100), (2040, 100, 200))
+    size = np.where(np.arange(200) < 100, 5.2, 41.6)
+    by_step = np.where(np.arange(200) < 100, 1, 8)
+    park = CoptUnit(
+        "p",
+        41.6,
+        0.2,
+        mttr_hours=5.0,
+        capacity_series=size,
+        machines=8,
+        machines_by_step=by_step,
+    )
+    single = CoptUnit("p", 5.2, 0.2, mttr_hours=5.0)
+    got = mc.sample_capacity((park,), 200, 3000, 8, periods=blocks)
+    alone = mc.sample_capacity((single,), 200, 3000, 8, periods=blocks)
+    assert np.array_equal(got[:, :100], alone[:, :100])
+    assert set(np.unique(got[:, :100])) == {0.0, 5.2}
+    all_up = (got[:, 100:] > 41.6 - 1e-6).mean()
+    assert all_up == pytest.approx(0.8**8, abs=0.02)
+
+
+def test_the_number_of_machines_is_read_from_each_stages_size():
+    n = _net(41.6)
+    n.set_investment_periods([2030, 2040])
+    n.generators.loc["park", ["p_nom", "build_year", "lifetime"]] = [5.2, 2030, 100]
+    n.add(
+        "Generator",
+        "park 2",
+        bus="b",
+        carrier="y",
+        p_nom=41.6,
+        outage_range="wind_farm",
+        build_year=2040,
+        lifetime=100,
+    )
+    units, _r, _w = fleet_and_residual(n)
+    late = next(u for u in units if u.name == "park 2")
+    assert (late.machines, _park(n).machines) == (8, 1)
+    assert R.machines_in(late, 0, H) == 1
+    assert R.machines_in(late, H, 2 * H) == 8
 
 
 def test_an_outage_of_any_machine_is_bounded_by_the_sum_over_them():
@@ -186,13 +268,12 @@ def test_each_case_of_a_study_keeps_the_park():
     typed = _park(C.network_at(large, {key: good}))
     inputs = C.fleet_at(sampled_fleet(large), {key: good})
     swapped = next(u for u in inputs.units if u.name == "park")
-    assert typed.average_out == swapped.average_out == good.out
-    assert typed.capacity_mw == pytest.approx(52.0 * (1 - good.out))
-    assert swapped.capacity_mw == pytest.approx(typed.capacity_mw)
+    assert (typed.q, typed.machines) == (swapped.q, swapped.machines) == (good.out, 10)
+    assert typed.capacity_mw == swapped.capacity_mw == 52.0
 
 
 def test_the_reserve_margin_and_the_capacity_table_take_the_bad_case_off_once():
-    from services.adequacy.copt import build_copt
+    from services.adequacy.copt import build_copt, split_fleet
     from services.solver.adequacy import firm_walk
 
     out = R.CLASSES["wind_farm"].range.bad.out
@@ -200,7 +281,9 @@ def test_the_reserve_margin_and_the_capacity_table_take_the_bad_case_off_once():
         n = _net(mw)
         row = next(m for m in firm_walk(n, {"b"}) if m["name"] == "park")
         assert (row["p_nom"], row["rate"]) == (mw, out)
-        assert build_copt([_park(n)]).mean() == pytest.approx(mw * (1 - out))
+        assert build_copt(list(split_fleet([_park(n)]).table)).mean() == pytest.approx(
+            mw * (1 - out)
+        )
 
 
 def test_the_check_before_a_run_says_what_an_assumed_range_does_to_an_output_over_time():
@@ -214,4 +297,18 @@ def test_the_check_before_a_run_says_what_an_assumed_range_does_to_an_output_ove
         if i.code == "profile_and_outage_modelled"
     ]
     assert "entered or assumed: park" in said
-    assert "average share out of service taken off in every hour" in said
+    assert "the simulation draws how many of its machines are out" in said
+
+
+def test_the_row_of_the_capacity_table_says_how_it_counts_a_park():
+    from services.adequacy.copt import (
+        AVERAGE_ROW_NOTE,
+        BLOCK_ROW_NOTE,
+        screening_analysis,
+    )
+
+    for mw, note in ((20.8, BLOCK_ROW_NOTE), (52.0, AVERAGE_ROW_NOTE)):
+        units, residual, w = fleet_and_residual(_net(mw))
+        out = screening_analysis(units, residual, weights=w, voll=1.0)
+        row = next(r for r in out["rows"] if r["name"] == "park")
+        assert row["note"] == note

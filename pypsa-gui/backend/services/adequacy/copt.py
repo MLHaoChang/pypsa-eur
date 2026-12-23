@@ -62,7 +62,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pandas as pd
 
-from services.adequacy.assumed_ranges import PARK_AVERAGE_FROM, machines
+from services.adequacy.assumed_ranges import machines
 from services.adequacy.occurrence import (
     OutageRateError,
     _as_float,
@@ -116,23 +116,13 @@ class CoptUnit:
     # the flag only when it is set.
     outages_in_availability: bool = field(default=False, compare=False)
     # A park of ``machines`` equal machines, each failing on its own at ``q``
-    # (``assumed_ranges.machines``); the Monte Carlo draws each, inside this
-    # unit's own stream. The table keeps the park as one block.
+    # (``assumed_ranges.machines``); the Monte Carlo draws them inside this
+    # unit's own stream. The table has a simple form of it (``_table_unit``).
     machines: int = 1
-    # A park of so many that the share counts: the share out already taken off its capacity
-    # in every hour, with ``q`` 0. None: nothing taken off.
-    average_out: float | None = None
-
-    def at_rate(self, q: float, mttr_hours: float) -> CoptUnit:
-        """This unit at another outage rate; a park counted at its average
-        share gives up the new share instead of the old one."""
-        if self.average_out is None:
-            return replace(self, q=q, mttr_hours=mttr_hours)
-        f = (1.0 - q) / (1.0 - self.average_out)
-        cs = self.capacity_series
-        return replace(self, average_out=q, mttr_hours=mttr_hours,
-                       capacity_mw=self.capacity_mw * f,
-                       capacity_series=None if cs is None else cs * f)
+    # Their number per step, where the park grows from stage to stage; None:
+    # ``machines`` throughout. Read with ``machines_in``.
+    machines_by_step: np.ndarray | None = field(default=None, compare=False,
+                                                hash=False, repr=False)
 
 
 #: Exact per-hour mixture for up to this many profiled units (``2^K`` states
@@ -726,6 +716,7 @@ def split_fleet(units, *, k_exact: int = K_EXACT) -> FleetSplit:
     leaving one in the mixture displaces a real unit into the netted
     approximation, 96.828 h against the exact 98.379 h.)
     """
+    units = tuple(_table_unit(u) for u in units)
     table = tuple(u for u in units if u.profile is None)
     profiled = [u for u in units if u.profile is not None]
     deterministic = tuple(u for u in profiled if rate_is_zero(u))
@@ -768,12 +759,13 @@ def fleet_weights(n):
     return _period_utils.snapshot_weights(n, "generators", sns=n.snapshots)
 
 
-def _as_park(unit: CoptUnit, k: int) -> CoptUnit:
-    """``unit`` as a park of ``k`` machines (``assumed_ranges``)."""
-    if k < PARK_AVERAGE_FROM:
-        return unit if k <= 1 else replace(unit, machines=k)
-    start = replace(unit, q=0.0, average_out=0.0, machines=k)
-    return start.at_rate(unit.q, unit.mttr_hours)
+def _as_park(unit: CoptUnit, cap: float, series, machine_mw) -> CoptUnit:
+    """``unit`` as a park of machines of ``machine_mw``: as many as its size
+    ``cap`` holds, or its size in that hour (``series``) where it grows."""
+    if series is None:
+        return replace(unit, machines=machines(cap, machine_mw))
+    by_step = np.array([machines(mw, machine_mw) for mw in series], dtype=np.int64)
+    return replace(unit, machines=int(by_step.max()), machines_by_step=by_step)
 
 
 def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
@@ -861,7 +853,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 outages_in_availability=bool(row.get("outages_in_availability", False)),
             )
             if not unit.outages_in_availability:
-                unit = _as_park(unit, machines(cap, row["machine_mw"]))
+                unit = _as_park(unit, cap, series, row["machine_mw"])
             units.append(unit)
         else:
             # Must-take: available output at its given hourly availability,
@@ -983,25 +975,41 @@ RATE_ZERO_ROW_NOTE = (
     "construction")
 
 
+#: From this many machines on, the table counts a park at its average share
+#: out in every hour; below it, as one block that is out as a whole. The Monte
+#: Carlo needs neither.
+TABLE_AVERAGE_FROM = 10
+
 AVERAGE_ROW_NOTE = (
-    "no sampled outages: this park has many machines, so its average share "
-    "out is taken off its output in every hour instead")
+    "this table takes a park's average share out of service off its output in "
+    "every hour; the simulation draws how many of its machines are out")
+
+BLOCK_ROW_NOTE = (
+    "this table counts the park as one block that is out as a whole; the "
+    "simulation draws how many of its machines are out")
 
 
-def deterministic_row_note(u) -> str:
-    """The note for a unit with no outages to sample — which of the three
-    reasons applies (whole-branch review, M4)."""
-    if getattr(u, "average_out", None) is not None:
+def _table_unit(u: CoptUnit) -> CoptUnit:
+    """A unit as the capacity table counts it (``TABLE_AVERAGE_FROM``)."""
+    if u.machines < TABLE_AVERAGE_FROM or rate_is_zero(u):
+        return u
+    up = 1.0 - float(u.q)
+    cs = u.capacity_series
+    return replace(u, q=0.0, capacity_mw=u.capacity_mw * up,
+                   capacity_series=None if cs is None else cs * up)
+
+
+def row_note(u) -> str | None:
+    """What the row of a table or mixed unit adds, if anything: why it has no
+    outages to sample (whole-branch review, M4), or how the table counts a park."""
+    if u.machines >= TABLE_AVERAGE_FROM:
         return AVERAGE_ROW_NOTE
+    if u.machines > 1:
+        return BLOCK_ROW_NOTE
+    if not rate_is_zero(u):
+        return None
     return (DETERMINISTIC_ROW_NOTE if getattr(u, "outages_in_availability", False)
             else RATE_ZERO_ROW_NOTE)
-
-
-def is_typed_zero(u) -> bool:
-    """Whether the user typed this unit's rate as 0: neither the flag nor a
-    park's average share made it one."""
-    return (rate_is_zero(u) and not is_flag_deterministic(u)
-            and getattr(u, "average_out", None) is None)
 
 
 def is_flag_deterministic(u) -> bool:
@@ -1204,7 +1212,7 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         perfect = _shift_deterministic(without, u.capacity_mw)
         # A table unit at q = 0 has no outages to price either — say why
         # (M5: the flagged static-fold case carried no note).
-        note = deterministic_row_note(u) if rate_is_zero(u) else None
+        note = row_note(u)
         todo.append((u, _eue_binned(perfect, cells) if binned
                      else _eue(perfect, r), note))
     for i, u in enumerate(mixed):
@@ -1233,7 +1241,7 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     for u in deterministic:
         # No outages to price: the residual already nets this unit at its
         # full ``a_{i,h}``, so "perfectly available" is the fleet as-is.
-        todo.append((u, base_eue, deterministic_row_note(u)))
+        todo.append((u, base_eue, row_note(u)))
     for u, eue_perfect, note in todo:
         delta_eue = max(base_eue - eue_perfect, 0.0)
         crit_eur = delta_eue * max(float(voll), 0.0) * scale
