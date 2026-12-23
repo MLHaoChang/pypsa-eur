@@ -23,13 +23,6 @@ export function useStaleRunKinds(): string[] {
   return useRunKindsReading('stale')
 }
 
-/** Whether the optimisation is out of date although nothing was edited: the app's own solve was corrected
- *  since (`results.outdated_by_app`). */
-export function useOutOfDateByApp(): boolean {
-  const { flow } = useProjectFlow()
-  return flow?.sections.find(s => s.section === 'results')?.outdated_by_app === true
-}
-
 /** The run kinds the Run requests whose results were never checked against
  *  the inputs (`uncompared`, PG-04b): results that came with the project, which
  *  no solve here recorded the inputs of. Never counted as current. */

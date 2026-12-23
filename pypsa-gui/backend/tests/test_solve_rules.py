@@ -6,7 +6,6 @@ import types
 import pypsa
 import pytest
 
-from tests.test_project_flow import _flow, _kinds, _put, _wait_idle, site  # noqa: F401
 from services import workflow_tools
 from services.provenance_graph import runs
 from services.solver import solve_rules as R
@@ -93,33 +92,3 @@ def test_the_optimisation_verdict_and_the_figures_guard_follow_the_record(
     }
     workflow_tools._record_solve_inputs(n, cfg)
     assert state() == "fresh" and solve_matches_inputs(ctx)
-
-
-def test_the_flow_says_whether_a_rule_alone_made_the_run_out_of_date(
-    client,
-    site,  # noqa: F811
-    monkeypatch,
-):
-    from tests.test_pg13_edit_keeps_run import _all_components_network
-
-    project = site(_all_components_network(), name="rule_only")
-    assert client.post("/api/simulation/run").status_code == 200
-    assert _wait_idle(client)["status"] == "completed"
-
-    def by_app():
-        body = _flow(client, project)
-        row = next(s for s in body["sections"] if s["section"] == "results")
-        return _kinds(body)["optimisation"], row.get("outdated_by_app")
-
-    assert by_app() == ("fresh", None)
-    monkeypatch.setattr(
-        R, "RULES", {"battery": (1, lambda n, _cfg: len(n.storage_units) > 0)}
-    )
-    runs._cache.clear()  # held per edit; a new app version starts with none
-    assert by_app() == ("stale", True)
-    # The figures stay on screen, and no reader's header says why: the flow does.
-    r = client.get("/api/results/generators")
-    assert r.status_code == 200 and "x-results-state" not in r.headers
-    # An edit is a cause of its own.
-    _put(client, "generators", "g", marginal_cost=25.0)
-    assert by_app() == ("stale", None)
