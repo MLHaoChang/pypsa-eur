@@ -273,6 +273,54 @@ def test_the_storage_cost_fades_its_variable_cost_with_its_discharge():
         )
 
 
+def test_the_storage_cost_fades_a_variable_cost_once_that_already_fades_in_the_cash():
+    om = TemplateLine(
+        "om",
+        "vom",
+        -40_000.0,
+        "opex",
+        source="asset",
+        battery=(BatteryPart("bess", -40_000.0),),
+    )
+    sale = TemplateLine(
+        "sale",
+        "energy_export",
+        500_000.0,
+        "export",
+        battery=(BatteryPart("bess", 500_000.0),),
+    )
+    case = _with_om(om, sale)
+    r, left = run_case(case, layers=LAYER), np.array(_capacity(case))
+    op = np.array(r.tl.years) >= 2031
+    grow = 1.0 + case.inputs.escalation["opex"]
+    faded = 40_000.0 * grow ** (np.array(r.tl.years)[op] - float(case.base_year)) * left
+    assert r.op.lines["om"][op] == pytest.approx(-faded)
+    d = 1.07 ** -(np.array(r.tl.years)[op] - 2030.0)
+    assert r.lcos["assets"]["bess"]["pv_om"] == pytest.approx(
+        float((faded * d).sum()), rel=1e-6
+    )
+
+
+def test_a_line_times_a_factor_takes_the_batterys_part_with_it():
+    """The volume step of the sensitivity and a part of a year written as a whole one."""
+    from services.finance.business_case import _ic_scaled
+
+    ln = TemplateLine(
+        "a",
+        "ppa_settlement",
+        100.0,
+        "contract",
+        price=10.0,
+        price_qty_mwh=8.0,
+        amount_by_year=((2031, 100.0),),
+        battery=(BatteryPart("bess", 40.0, 3.0, ((2031, 40.0),)),),
+    )
+    bill = dataclasses.replace(ln, stream="energy_import")
+    for got in (ln.scaled(1.5), _ic_scaled(bill, 1.5)):
+        assert (got.amount, got.price_qty_mwh) == (150.0, 12.0)
+        assert got.battery == (BatteryPart("bess", 60.0, 4.5, ((2031, 60.0),)),)
+
+
 def test_the_contract_price_that_is_solved_for_scales_the_batterys_part_too():
     from services.finance.engine import _scaled
 
@@ -411,6 +459,43 @@ def test_what_the_connection_cannot_replace_stays_with_its_share_of_the_charge()
     n, cfg = _small([0, 0], [0, 0], [4, 0], [0, 4], limits=(0, 0))
     got, imp, out = _alone(n, cfg)
     assert (imp, out, got.stays["_"]["bess"]) == ([0, 0], [0, 0], 4.0)
+
+
+def test_two_batteries_share_by_what_each_gave():
+    from services.commercial import participants
+    from services.results import battery_fade as B
+
+    n, cfg = _small([2, 0, 0], [0, 0, 0], [0, 0, 8], [3, 3, 0], limits=(4, 10))
+    n.add("StorageUnit", "small", bus="site", p_nom=5.0, max_hours=2.0)
+    for attr, one in (("p_store", 0.0), ("p_dispatch", 1.0), ("p", 1.0)):
+        n.storage_units_t[attr]["small"] = [one, one, 0.0]
+    both = [("StorageUnit", "bess"), ("StorageUnit", "small")]
+    got = B.without(n, cfg, participants.classify_buses(n, cfg), both, B.live)
+    assert got.share["_"] == {"bess": 0.75, "small": 0.25}
+    # The connection has room for 2 in the first hour and for all 4 in the second: 2 of the 8 stay.
+    assert got.stays["_"] == pytest.approx({"bess": 1.5, "small": 0.5})
+
+
+def test_a_tariff_that_gets_cheaper_with_volume_is_named():
+    from models.commercial import CommercialConfig
+    from services.results.battery_fade import falling_tiers
+
+    def item(name, *rates):
+        tiers = [{"threshold": 100.0 * i, "rate": 0.0} for i in range(len(rates))]
+        period = {"name": "all", "rate": rates[0], "tier_rates": list(rates)}
+        kind = {"kind": "energy", "unit": "per_kwh"}
+        return {"id": name, **kind, "tiers": tiers, "periods": [period]}
+
+    com = M._commercial(None)
+    com["import_tariff"]["items"] = [
+        item("falls", 0.2, 0.1),
+        item("rises", 0.1, 0.2),
+        item("late", 0.1, 0.2, 0.15),
+        {**item("flat", 0.1), "tiers": None, "periods": [{"name": "all", "rate": 0.1}]},
+    ]
+    tariff = CommercialConfig.model_validate(com).import_tariff
+    assert falling_tiers(tariff) == ["falls", "late"]
+    assert falling_tiers(None) == []
 
 
 def test_a_flow_or_a_price_that_is_missing_is_named():
@@ -629,6 +714,117 @@ def test_a_battery_the_site_already_has_stays_out(reset_backend):
     )
     worn = {p.asset for ln in case.templates[0].lines for p in ln.battery}
     assert worn == {"bess"}
+
+
+@pytest.mark.live_solve
+def test_the_co2_of_the_energy_a_battery_draws_is_its_part_of_the_co2_line(
+    reset_backend,
+):
+    """No export and hardly a panel: the site buys the load, and what the battery loses on the way."""
+    from services.results.baseline import solve_baseline
+    from services.results.battery_fade import live
+    from services.results.finance_case import baseline_plan, build_finance_case
+
+    n = _day(np.zeros(24), np.full(24, 1.5), panels=0.001)
+    com = _config(n)
+    com["co2_price"] = {
+        "eur_per_t_by_year": {2030: 100.0},
+        "money_year": 2030,
+        "source": "test",
+        "grid_t_per_mwh": 0.4,
+        "grid_source": "test",
+    }
+    n, cfg = M._solve(n, com)
+    case = build_finance_case(
+        n,
+        cfg,
+        M._fin(annualise=True),
+        result_df=live,
+        baseline=solve_baseline(n, cfg, baseline_plan(n, cfg)),
+    )
+    (line,) = [ln for ln in case.templates[0].lines if ln.key == "co2:grid_import"]
+    w = n.snapshot_weightings.objective.to_numpy(float)
+    bought = float((w * n.links_t.p0["import"]).sum())
+    st = n.storage_units_t
+    lost = float((w * (st.p_store["bess"] - st.p_dispatch["bess"])).sum())
+    assert lost > 1.0 and float(n.links_t.p0["export"].abs().max()) < 1e-6
+    (part,) = line.battery
+    year = sum(t for t in w) / 8760.0
+    assert line.amount * year == pytest.approx(-bought * 0.4 * 100.0, rel=1e-6)
+    assert part.amount * year == pytest.approx(-lost * 0.4 * 100.0, rel=1e-6)
+
+
+def _with_service(com, **fee):
+    """`com` with a helper from outside who runs the battery for a fee."""
+    com["contracts"] = [
+        {
+            "type": "eaas",
+            "id": "service",
+            "provider": "helper",
+            "customer": "site",
+            "tenor_years": 10,
+            "asset_ids": ["bess"],
+            **fee,
+        }
+    ]
+    com["value_flows"]["participants"].append(
+        {"id": "helper", "name": "Helper", "role": "developer"}
+    )
+    return com
+
+
+@pytest.mark.live_solve
+def test_the_site_without_the_battery_is_priced_from_its_own_flows(reset_backend):
+    """The solved run is stored: a reader of the store sees the flows with the battery only. And a
+    line that the ledger does not hold, the panels' ageing, is no part of the battery's."""
+    from services.results.finance_case import build_finance_case
+
+    n = _day(
+        np.zeros(24), np.full(24, 1.5), panels=1.0
+    )  # no surplus: all of it is bought
+    n, cfg = M._solve(n, _with_service(_config(n), fee_eur_per_mwh=10.0))
+    stored = {
+        (accessor, attr): frame.copy()
+        for accessor in ("links_t", "generators_t", "storage_units_t", "loads_t")
+        for attr, frame in getattr(n, accessor).items()
+    }
+
+    def from_store(_n, accessor, attr, source="lopf", **_kw):
+        return stored.get((accessor, attr))
+
+    fin = M._fin(annualise=True, degradation_by_asset={"pv": 0.005, "bess": 0.0})
+    case = build_finance_case(n, cfg, fin, result_df=from_store)
+    lines = {ln.key: ln for ln in case.templates[0].lines}
+    # Charged at 60 at night, given at 180 by day.
+    (part,) = next(ln for k, ln in lines.items() if k.startswith("bill:energy")).battery
+    st, w = n.storage_units_t, n.snapshot_weightings.objective.to_numpy(float)
+    price = np.where(HOUR < 6, 60.0, 180.0)
+    saved = float((w * price * (st.p_dispatch["bess"] - st.p_store["bess"])).sum())
+    assert saved > 1_000.0
+    assert part.amount * w.sum() / 8760.0 == pytest.approx(saved, rel=1e-6)
+    # The service is paid 10 for each MWh the battery gives, so without it nothing.
+    (fee,) = [ln for ln in lines.values() if ln.contract_id == "service"]
+    given = float((w * st.p_dispatch["bess"]).sum()) * 8760.0 / w.sum()
+    assert fee.amount == pytest.approx(-10.0 * given, rel=1e-6)
+    assert [p.amount for p in fee.battery] == [pytest.approx(fee.amount)]
+    ageing = [ln for k, ln in lines.items() if "bill_degradation" in k]
+    assert ageing and any(ln.amount for ln in ageing)
+    assert not any(ln.battery for ln in ageing)
+
+
+@pytest.mark.live_solve
+def test_a_fee_and_a_falling_tariff_are_named(reset_backend):
+    n = _day(np.zeros(24), np.full(24, 1.5))
+    com = _with_service(_config(n), fee_eur_per_year=1_000.0)
+    energy = com["import_tariff"]["items"][0]
+    energy["tiers"] = [{"threshold": t, "rate": 0.0} for t in (0.0, 100.0)]
+    for period in energy["periods"]:
+        period["tier_rates"] = [period["rate"], 0.9 * period["rate"]]
+    n, cfg = M._solve(n, com)
+    case = _built(n, cfg, True)
+    assert {"battery_fade_fee_not_faded:bess", "battery_fade_straight_line:energy"} <= {
+        *case.flags
+    }
 
 
 # ── many sites ──────────────────────────────────────────────────────────────

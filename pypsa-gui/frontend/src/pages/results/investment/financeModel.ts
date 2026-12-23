@@ -993,7 +993,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     const years = v.split('+').map(Number)
     const [first, last] = [years[0], years[years.length - 1]]
     const when = first === last ? `In ${first}` : last - first === years.length - 1 ? `From ${first} to ${last}` : `In ${years.join(', ')}`
-    return `${when} the batteries cost this owner more than they bring in, so their wear is not counted there: a smaller battery would lose less.`
+    return `${when} the batteries cost this owner more than they bring in, so their wear is not counted ${years.length === 1 ? 'in that year' : 'in those years'}: a smaller battery would lose less.`
   },
   battery_fade_not_established: v => `The wear of ${assetLabel(v.split(':')[0])} is not counted, because a price or a flow without it is not known, so later years are optimistic.`,
   battery_fade_other_owner: v => `${sentenceStart(assetLabel(v))} belongs to another owner. Its wear is not counted in this owner's figures.`,
@@ -1003,7 +1003,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   },
   battery_fade_straight_line: v => v === 'resale'
     ? 'In some hours the battery turns the site from buying to selling at a price above the import price. There the value of a worn battery is an estimate and can be a little high.'
-    : `Tariff item ${v} gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.`,
+    : `The tariff item “${v}” gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.`,
   battery_fade_fee_not_faded: v => `Fees and reserve payments for ${assetLabel(v)} are not reduced as it loses capacity, so later years are optimistic.`,
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',

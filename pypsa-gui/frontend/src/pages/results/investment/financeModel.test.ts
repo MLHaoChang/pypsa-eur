@@ -502,14 +502,14 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'battery_fade_straight_line:resale',
       'battery_fade_straight_line:energy',
     ])).toEqual([
-      'In 2034 the batteries cost this owner more than they bring in, so their wear is not counted there: a smaller battery would lose less.',
-      'From 2034 to 2036 the batteries cost this owner more than they bring in, so their wear is not counted there: a smaller battery would lose less.',
-      'In 2030, 2034 the batteries cost this owner more than they bring in, so their wear is not counted there: a smaller battery would lose less.',
+      'In 2034 the batteries cost this owner more than they bring in, so their wear is not counted in that year: a smaller battery would lose less.',
+      'From 2034 to 2036 the batteries cost this owner more than they bring in, so their wear is not counted in those years: a smaller battery would lose less.',
+      'In 2030, 2034 the batteries cost this owner more than they bring in, so their wear is not counted in those years: a smaller battery would lose less.',
       'The wear of bess is not counted, because a price or a flow without it is not known, so later years are optimistic.',
       "Bess belongs to another owner. Its wear is not counted in this owner's figures.",
       "The site's connection cannot replace 1.46 GWh a year from bess. That part is not reduced as it loses capacity, so later years are optimistic.",
       'In some hours the battery turns the site from buying to selling at a price above the import price. There the value of a worn battery is an estimate and can be a little high.',
-      'Tariff item energy gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.',
+      'The tariff item “energy” gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.',
     ])
   })
 
