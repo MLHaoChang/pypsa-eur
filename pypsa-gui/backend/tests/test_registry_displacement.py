@@ -140,3 +140,28 @@ def test_reregistering_an_evicted_key_does_not_double_save(cap2, tmp_projects_di
         "otherwise this re-registration silently re-saves the victim's "
         "stale in-memory state over whatever is on disk since the eviction"
     )
+
+
+def test_a_context_replaced_by_the_copy_on_disk_is_not_written_back(tmp_projects_dir):
+    a = _bound_ctx("A", bus="A_BUS")
+    _save_context(a, "A", expect="A")
+    PyPSAService.register("org:A", a)
+    a.network.add("Bus", "DISCARDED_MARKER")
+
+    second = _bound_ctx("A", bus="A_BUS")
+    PyPSAService.register("org:A", second, write_back=False)
+
+    assert PyPSAService.get_context("org:A") is second
+    on_disk = pypsa.Network()
+    on_disk.import_from_netcdf(str(tmp_projects_dir / "A" / "network.nc"))
+    assert "DISCARDED_MARKER" not in on_disk.buses.index
+
+
+def test_an_evicted_project_is_reported_by_its_name(cap2, tmp_projects_dir):
+    for order, name in enumerate("AB", start=1):
+        ctx = _bound_ctx(name)
+        _save_context(ctx, name, expect=name)
+        PyPSAService.register(f"org:{name}", ctx)
+        ctx.last_interacted_at = float(order)
+
+    assert PyPSAService.register("org:C", _bound_ctx("C")) == ["A"]
