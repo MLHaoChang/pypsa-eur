@@ -73,7 +73,7 @@ def test_off_nothing_is_paid():
     cb = _reconciled(n, cfg)
     assert cb["co2_removal_credit"] == 0.0 and co2_removal_items(n, cfg) == []
     assert CO2_REMOVAL_COMPONENT not in [r["component"] for r in cb["by_component"]]
-    assert "not paid for removed CO2: 1 plant(s) earn nothing" in log
+    assert "not paid for removed CO2: 1 plant earns nothing" in log
 
 
 def test_off_a_plant_that_runs_anyway_earns_nothing():
@@ -100,10 +100,70 @@ def test_off_an_hourly_figure_below_0_earns_nothing_either(per_period):
     assert _reconciled(n, cfg)["co2_cost"] > 0
     assert all(v > 0 for _c, _p, v in co2_cost_items(n, cfg))
     assert co2_removal_items(n, cfg) == []
-    assert "not paid for removed CO2: 1 plant(s) earn nothing" in log
+    assert "not paid for removed CO2: 1 plant earns nothing" in log
     cfg, _, _ = _solve(held, co2_price_pays_removal=True, **price)
     assert held.generators_t.p["r"].iloc[0] == pytest.approx(5.0)
     assert _reconciled(held, cfg)["co2_removal_credit"] < 0
+
+
+@pytest.mark.parametrize("per_period", [False, True])
+def test_on_an_hourly_figure_is_paid_without_any_emitting_carrier(per_period):
+    """The solve leaves hourly figures alone when no carrier has one, but not a removal it is to pay."""
+    n = _with_removal((2030, 2035) if per_period else ())
+    n.carriers["co2_emissions"] = 0.0
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame({"r": -0.9}, index=n.snapshots)
+    price = PER_PERIOD if per_period else {"co2_price": 100.0}
+    off, _, _ = _solve(held := n.copy(), **price)
+    assert _energy(held, "r") == pytest.approx(0.0)
+    assert _reconciled(held, off)["co2_removal_credit"] == 0.0
+    cfg, _, log = _solve(n, co2_price_pays_removal=True, **price)
+    assert _energy(n, "r") > 0
+    assert _reconciled(n, cfg)["co2_removal_credit"] < 0
+    assert "paid for removed CO2: 1 plant earns it" in log
+    assert "fossil generator" not in log
+    scalar = {"co2_price": 100.0}
+    assert "co2_price_no_fossil" in _codes(n, **scalar)
+    assert "co2_price_no_fossil" not in _codes(n, co2_price_pays_removal=True, **scalar)
+
+
+def test_a_plan_that_was_paid_by_the_hour_keeps_its_own_figures():
+    """It is out of date, but until it is solved again its total is what its solve paid."""
+    n = _with_removal()
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame(
+        {"r": [-0.9, -0.9, 0.1, 0.0]}, index=n.snapshots
+    )
+    cfg, _, _ = _solve(n, co2_price=100.0, co2_price_pays_removal=True)
+    paid = compute_cost_breakdown(n, cfg)["co2_removal_credit"]
+    assert paid < 0
+    off = SolverConfig(co2_price=100.0)
+    del n.meta[SOLVED_PRICE]["co2_price_pays_removal"]
+    assert compute_cost_breakdown(n, off)["co2_removal_credit"] == pytest.approx(paid)
+    del n.meta[SOLVED_PRICE]
+    old = compute_cost_breakdown(n, off)
+    assert old["co2_removal_credit"] == pytest.approx(paid)
+    assert old["co2_removal_unpaid"] == []
+
+
+def test_stand_by_fuel_that_emits_is_not_netted_with_an_hour_that_removes():
+    n = _with_removal()
+    n.carriers.loc["Biogas", "co2_emissions"] = FUEL_T
+    _curve(n)
+    n.generators.loc["r", "p_min_pu"] = 1.0
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame({"r": -0.9}, index=n.snapshots)
+    cfg, _, _ = _solve(n, co2_price=100.0, co2_price_pays_removal=True)
+    _reconciled(n, cfg)
+    credit = {c: v for c, _p, v in co2_removal_items(n, cfg)}["Biogas"]
+    cost = {c: v for c, _p, v in co2_cost_items(n, cfg)}["Biogas"]
+    assert credit == pytest.approx(-_energy(n, "r") * 0.9 * 100.0)
+    assert cost > 0
+
+
+def test_a_plant_whose_hourly_figures_all_emit_does_not_remove():
+    n = _with_removal()
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame({"r": 0.1}, index=n.snapshots)
+    assert NOT_PAID not in _codes(n, co2_price=100.0)
+    n.generators_t[OVERRIDE_ATTR].iloc[0, 0] = None  # its carrier's figure again
+    assert NOT_PAID in _codes(n, co2_price=100.0)
 
 
 def test_only_a_plan_that_was_paid_by_the_hour_reads_out_of_date():
@@ -145,7 +205,7 @@ def test_on_the_credit_by_hand_beside_the_cost():
     rows = {r["component"]: r["opex"] for r in cb["by_component"]}
     assert rows[CO2_COMPONENT] == cb["co2_cost"]
     assert rows[CO2_REMOVAL_COMPONENT] == cb["co2_removal_credit"]
-    assert "paid for removed CO2: 1 plant(s) earn it" in log
+    assert "paid for removed CO2: 1 plant earns it" in log
     # The price is off the network again.
     assert n.generators.marginal_cost.to_dict() == {"g": 50.0, "r": 100.0}
 
@@ -263,7 +323,7 @@ def test_the_check_names_the_plants_that_earn_nothing():
     n = _with_removal()
     issue = _codes(n, co2_price=100.0)[NOT_PAID]
     assert issue.severity == "warning"
-    assert "r removes CO₂ and earns nothing" in issue.message
+    assert "“r” removes CO₂ and earns nothing" in issue.message
     for i in range(6):
         n.add("Generator", f"r{i}", bus="b", carrier="Biogas", p_nom=1.0)
     message = _codes(n, co2_price=100.0)[NOT_PAID].message
@@ -277,7 +337,7 @@ def test_the_check_names_a_plant_that_removes_by_the_hour():
     n.generators_t[OVERRIDE_ATTR] = pd.DataFrame(
         {"r": [-0.9, 0.0, 0.1, 0.0]}, index=n.snapshots
     )
-    assert "r removes CO₂" in _codes(n, co2_price=100.0)[NOT_PAID].message
+    assert "“r” removes CO₂" in _codes(n, co2_price=100.0)[NOT_PAID].message
 
 
 def test_the_check_is_quiet_without_a_price_a_plant_or_with_the_switch_on():
@@ -298,6 +358,35 @@ def test_a_price_that_only_pays_is_not_called_a_price_on_nothing():
 
 
 # ── where the CO2 cost is shown ───────────────────────────────────────────
+
+
+def test_the_report_and_the_assistant_say_when_removal_earns_nothing():
+    from harness.emissions_calculations import _removal
+    from services.reports.network_chapters import _headline
+
+    n = _with_removal()
+    n.generators.loc["r", "p_min_pu"] = 1.0
+    cfg, _, _ = _solve(n, co2_price=100.0)
+    cb = compute_cost_breakdown(n, cfg)
+    assert _headline({"cost_breakdown": cb}, None)["co2_removal_unpaid"] == "r"
+    assert _removal(n, cfg) == "not_paid"
+    cfg, _, _ = _solve(n, co2_price=100.0, co2_price_pays_removal=True)
+    cb = compute_cost_breakdown(n, cfg)
+    assert "co2_removal_unpaid" not in _headline({"cost_breakdown": cb}, None)
+    assert _removal(n, cfg) == "paid"
+    cfg, _, _ = _solve(n)
+    assert compute_cost_breakdown(n, cfg)["co2_removal_unpaid"] == []
+    assert _removal(n, cfg) is None
+
+
+def test_a_periods_carrier_rows_do_not_net_the_credit():
+    n = _with_removal((2030, 2035))
+    n.generators.loc["r", "p_min_pu"] = 1.0
+    cfg, _, _ = _solve(n, co2_price_pays_removal=True, **PER_PERIOD)
+    for period in compute_cost_breakdown(n, cfg)["by_period"]:
+        rows = {r["carrier"]: r["opex"] for r in period["by_carrier"]}
+        assert rows["biogas"] > 0
+        assert rows[f"biogas ({CO2_REMOVAL_COMPONENT})"] == period["co2_removal_credit"]
 
 
 def test_every_reader_has_the_credit_on_its_own_line():

@@ -789,17 +789,19 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    With `co2_price_pays_removal`, a carrier with negative emissions is
         #    priced the same way: its cost falls by what it removes.
         from services.co2_override import (
-            co2_price_applies, co2_price_series, priced_carriers, priced_intensity, record_price,
-            unpaid_removal)
+            co2_price_applies, co2_price_series, pays_removal, priced_carriers, priced_intensity, prices_anything,
+            record_price, removing_plants)
         record_price(n, cfg)
         co2_priced, has_per_period_price = co2_price_applies(n, cfg)
-        if co2_priced and not n.generators.empty and not n.carriers.empty:
+        if co2_priced and not n.generators.empty:
             co2 = priced_carriers(n, cfg)
-            if removing := [str(g) for g in n.generators.index[n.generators["carrier"].map(co2) < 0]]:
-                phase(f"The CO2 price is paid for removed CO2: {len(removing)} plant(s) earn it.")
-            elif removing := unpaid_removal(n, cfg):
-                phase(f"The CO2 price is not paid for removed CO2: {len(removing)} plant(s) earn nothing for it.")
-            if not co2.empty:
+            paid = pays_removal(cfg)
+            if count := len(removing_plants(n)):
+                who = "1 plant earns" if count == 1 else f"{count} plants earn"
+                phase(f"The CO2 price is {'' if paid else 'not '}paid for removed CO2: "
+                      f"{who} {'it' if paid else 'nothing for it'}.")
+            priced_as = "generator(s)" if paid and count else "fossil generator(s)"
+            if prices_anything(n, cfg):
                 gens = n.generators
                 if has_per_period_price:
                     price_series = co2_price_series(n, cfg)
@@ -861,7 +863,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                         )
                         phase(
                             f"Applied per-period CO2 price ({by_period_msg} EUR/tCO2) to "
-                            f"{len(idx)} fossil generator(s) via time-varying marginal_cost."
+                            f"{len(idx)} {priced_as} via time-varying marginal_cost."
                         )
                     else:
                         # Single-period network OR no per-period dict: uniform price path.
@@ -895,7 +897,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                             undo_actions.append(("t_marginal_cost", saved, added))
                         phase(
                             f"Applied CO2 price {cfg.co2_price:.1f} EUR/tCO2 to {len(idx)} "
-                            f"fossil generator(s) (sum surcharge {add_per_mwh.sum():.2f} EUR/MWh)."
+                            f"{priced_as} (sum surcharge {add_per_mwh.sum():.2f} EUR/MWh)."
                         )
                 # homer-parity 02e: a curve genset's no-load fuel emits too, per committed hour, so its CO2 is
                 # priced on the stand-by term: no_load × p_nom × co2_emissions × price (EUR/h while on). No

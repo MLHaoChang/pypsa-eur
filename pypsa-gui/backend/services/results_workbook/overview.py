@@ -208,7 +208,7 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         *([Line("co2_cost", "  of which CO2 price", "M EUR", cb["co2_cost"] / 1e6,
                 {p: cb_pp[p]["co2_cost"] / 1e6 if p in cb_pp else None for p in periods}, "cost_breakdown.co2_cost", None)]
           if cb.get("co2_cost") else []),
-        *([Line("co2_removal_credit", "  of which paid for removed CO2", "M EUR", cb["co2_removal_credit"] / 1e6,
+        *([Line("co2_removal_credit", "  of which CO2 removal credit", "M EUR", cb["co2_removal_credit"] / 1e6,
                 {p: cb_pp[p]["co2_removal_credit"] / 1e6 if p in cb_pp else None for p in periods},
                 "cost_breakdown.co2_removal_credit", None)]
           if cb.get("co2_removal_credit") else []),

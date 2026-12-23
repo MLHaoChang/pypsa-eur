@@ -87,6 +87,14 @@ def _generator(n, name, index, efficiency):
     }
 
 
+def _removal(n, config):
+    """Whether the solve's CO2 price paid the plants that remove CO2; None without a price or such a plant."""
+    from services.co2_override import solved_removal
+
+    plants, paid = solved_removal(n, config)
+    return ("paid" if paid else "not_paid") if plants else None
+
+
 def source(ctx, entity, network):
     from harness.calculations import _number
     from services import period_utils
@@ -132,7 +140,7 @@ def source(ctx, entity, network):
         "cap": cap,
         "mu": mu,
         "co2_price": _number(getattr(config, "co2_price", 0.0)),
-        "co2_price_pays_removal": bool(getattr(config, "co2_price_pays_removal", False)),
+        "co2_removal": _removal(n, config) if network else None,
         "valid_solve": common.lp_outputs_live(ctx),
     }
 
@@ -196,7 +204,7 @@ def notes(raw, label):
     if raw["entity_id"] == "network" and raw["valid_solve"] and not raw["cap"] and (raw["co2_price"] or 0) > 0:
         price = answer_numbers.figure(raw["co2_price"], "EUR/tCO2")
         lines.append(f"CO2 is priced at {price}, as a price and not as a cap. There is no shadow price.")
-        if any((u["co2"] or 0) < 0 for u in raw["generators"].values()):
-            lines.append("The price is paid for removed CO2 too." if raw.get("co2_price_pays_removal")
-                         else "The price is not paid for removed CO2.")
+    if raw["valid_solve"] and raw.get("co2_removal"):
+        lines.append("The CO2 price is paid for removed CO2 too." if raw["co2_removal"] == "paid"
+                     else "The CO2 price is not paid for removed CO2.")
     return lines

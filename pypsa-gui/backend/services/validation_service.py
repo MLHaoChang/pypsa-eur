@@ -585,10 +585,10 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
     cfg = solver_config
 
     # CO2 price > 0 but no carrier has co2_emissions > 0 → no fossil to charge.
-    from services.co2_override import priced_carriers, unpaid_removal
+    from services.co2_override import prices_anything, unpaid_removal
     if getattr(cfg, "co2_price", 0.0) > 0.0:
         co2 = n.carriers.get("co2_emissions", pd.Series(dtype=float)) if not n.carriers.empty else pd.Series(dtype=float)
-        if (co2.empty or not (co2.fillna(0.0) > 0).any()) and priced_carriers(n, cfg).empty:
+        if (co2.empty or not (co2.fillna(0.0) > 0).any()) and not prices_anything(n, cfg):
             out.append(_warn("co2_price_no_fossil", "", "",
                 f"co2_price={cfg.co2_price} €/tCO2 set, but no carrier has co2_emissions > 0. "
                 "Surcharge applies to nothing."))
@@ -598,7 +598,7 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
         more = f" and {len(names) - 5} more" if len(names) > 5 else ""
         one = len(names) == 1
         out.append(_warn("co2_removal_not_paid", "", "",
-            f"{', '.join(names[:5])}{more} {'removes' if one else 'remove'} CO₂ and {'earns' if one else 'earn'} "
+            f"{', '.join(f'“{g}”' for g in names[:5])}{more} {'removes' if one else 'remove'} CO₂ and {'earns' if one else 'earn'} "
             "nothing for it: the CO₂ price is charged on emissions only. To pay for the removal, turn on "
             "“Pay for removed CO₂ at this price”."))
 

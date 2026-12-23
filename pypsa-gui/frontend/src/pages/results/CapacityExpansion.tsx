@@ -74,16 +74,16 @@ function buildYear(obj: object): number | '' {
 // silently renders whatever `fmtCurrency`'s own non-finite fallback is.
 type CostMode = 'annual' | 'lifetime'
 
-// The per-unit CAPEX column's heading. In annualised mode the cell is the
-// asset's annual fixed cost (annuitised investment + FOM, `costPerUnit`), a
-// per-year figure; in total-investment mode it is the upfront overnight
-// cost (PV), which is not.
 /** The steps of the cost build-up in a sentence: the CO₂ lines only where the solve has them. */
 const stackWords = (cost: { co2_cost?: number; co2_removal_credit?: number } | null | undefined, capex: string, plain: string) => {
   const co2 = [cost?.co2_cost ? 'the CO₂ price' : '', cost?.co2_removal_credit ? 'the CO₂ removal credit' : ''].filter(Boolean)
   return co2.length ? `${capex}, ${co2.join(', ')} and other OPEX` : plain
 }
 
+// The per-unit CAPEX column's heading. In annualised mode the cell is the
+// asset's annual fixed cost (annuitised investment + FOM, `costPerUnit`), a
+// per-year figure; in total-investment mode it is the upfront overnight
+// cost (PV), which is not.
 const perUnitCapexLabel = (mode: CostMode) =>
   mode === 'annual' ? 'CAPEX €/MW/yr' : 'CAPEX €/MW'
 
@@ -802,7 +802,7 @@ export default function CapacityExpansion() {
       ...capexSteps,
       { name: co2 || removal ? 'Other OPEX' : 'OPEX', value: opex - co2 - removal, color: 'var(--color-chart-2)' },
       { name: 'CO₂ price', value: co2, color: 'var(--color-chart-4)' },
-      { name: CO2_REMOVAL_CREDIT, value: removal, color: 'var(--color-chart-key)' },
+      { name: CO2_REMOVAL_CREDIT, value: removal, color: 'var(--color-chart-1)' },
     ]
     let cum = 0
     const rows: Row[] = steps

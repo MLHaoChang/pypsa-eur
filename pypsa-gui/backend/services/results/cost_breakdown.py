@@ -382,7 +382,9 @@ def compute_cost_breakdown(n, cfg):
         # + Link/gas (rare but possible) into a single "gas" row. The
         # frontend already does the same flattening on `cost.by_carrier` for
         # the horizon-wide view.
-        c_bucket = p_entry["by_carrier"].setdefault(carrier or "", {"capex": 0.0, "opex": 0.0, "fom": 0.0})
+        # What the CO2 price pays for removal keeps a row of its own: it never nets the carrier's cost.
+        row = f"{carrier} ({CO2_REMOVAL_COMPONENT})" if comp == CO2_REMOVAL_COMPONENT else carrier or ""
+        c_bucket = p_entry["by_carrier"].setdefault(row, {"capex": 0.0, "opex": 0.0, "fom": 0.0})
         c_bucket["capex"] += capex_v
         c_bucket["opex"]  += opex_v
         c_bucket["fom"]   += fom_v
@@ -467,7 +469,8 @@ def compute_cost_breakdown(n, cfg):
 
     # The CO2 price is taken off the marginal costs after the solve, so `n.statistics()` misses it too
     # (owner decision CO2-TOTAL-1): its own component, by the carrier that emits.
-    from services.co2_override import co2_cost_items, co2_removal_items
+    from services.co2_override import co2_cost_items, co2_removal_items, solved_removal
+    _removing, _removal_paid = solved_removal(n, cfg)
     _co2_totals = {}
     for _component, _items in ((CO2_COMPONENT, co2_cost_items(n, cfg)),
                                (CO2_REMOVAL_COMPONENT, co2_removal_items(n, cfg))):
@@ -749,6 +752,8 @@ def compute_cost_breakdown(n, cfg):
         "co2_cost": _co2_totals[CO2_COMPONENT],
         # What the price pays for removed CO2, 0 or below, inside `opex` and `total` too.
         "co2_removal_credit": _co2_totals[CO2_REMOVAL_COMPONENT],
+        # The plants that remove CO2 and earned nothing for it, though the solve had a CO2 price.
+        "co2_removal_unpaid": [] if _removal_paid else _removing,
         # Renewable-curtailment penalty (Σ curtailment_t × curtailment_cost).
         # Zero unless the user set curtailment_cost > 0 on at least one
         # renewable generator. Already weighted by snapshot × period years.

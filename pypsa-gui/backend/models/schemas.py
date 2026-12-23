@@ -755,7 +755,7 @@ class SolverConfigSchema(BaseModel):
     # networks (warning emitted to the solver log).
     co2_price_per_period: dict[str, float] = {}
     # Pay the CO2 price for removed CO2 too: a generator on a carrier with
-    # negative co2_emissions earns it. Off: its removal earns nothing.
+    # negative co2_emissions, or with an hourly figure below 0, earns it. Off: its removal earns nothing.
     co2_price_pays_removal: bool = False
     voll: float = 0.0
     # Reliability target (adequacy spec §5.1): unserved electrical energy cap

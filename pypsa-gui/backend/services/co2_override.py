@@ -141,40 +141,69 @@ def priced_carriers(n, cfg) -> pd.Series:
     return fuel_t if pays_removal(cfg) else fuel_t[fuel_t > 0]
 
 
-def priced_intensity(cfg, t_per_mwh):
-    """The part of an intensity (a series or one figure) the CO2 price applies to: an hour below 0 costs 0
-    and earns nothing unless the project pays for removal."""
-    if t_per_mwh is None or pays_removal(cfg):
-        return t_per_mwh
+def priced_parts(t_per_mwh, paid: bool):
+    """An intensity (a series or one figure) as ``(charged, credited)``: what the CO2 price is charged on, and
+    what it is paid for, below 0 and only where removal is ``paid``. An hour counts by its own sign."""
     if isinstance(t_per_mwh, pd.Series):
-        return t_per_mwh.clip(lower=0.0)
-    return max(t_per_mwh, 0.0)
+        credited = t_per_mwh.clip(upper=0.0)
+        return t_per_mwh.clip(lower=0.0), credited if paid else credited * 0.0
+    return max(t_per_mwh, 0.0), min(t_per_mwh, 0.0) if paid else 0.0
+
+
+def priced_intensity(cfg, t_per_mwh):
+    """What the solve prices of a generator's hourly intensity: an hour below 0 costs 0 and earns nothing
+    unless the project pays for removal."""
+    if t_per_mwh is None:
+        return None
+    charged, credited = priced_parts(t_per_mwh, pays_removal(cfg))
+    return charged + credited
+
+
+def _active(n) -> pd.Series:
+    if "active" in n.generators.columns:
+        return n.generators["active"].astype(bool)
+    return pd.Series(True, index=n.generators.index)
 
 
 def _removes_by_the_hour(n) -> list[str]:
     """The active generators with an hourly figure below 0 (`OVERRIDE_ATTR`)."""
-    table = n.generators_t.get(OVERRIDE_ATTR)
-    if table is None or table.empty:
-        return []
-    names = [
-        g for g in n.generators.index if g in table.columns and (table[g] < 0).any()
+    active = _active(n)
+    return [
+        g
+        for g in n.generators.index[active]
+        if has_override(n, g) and (n.generators_t[OVERRIDE_ATTR][g] < 0).any()
     ]
-    if "active" in n.generators.columns:
-        names = [g for g in names if bool(n.generators.at[g, "active"])]
-    return names
+
+
+def removing_plants(n) -> list[str]:
+    """The active generators that remove CO2 in some hour: by an hourly figure, else by their carrier."""
+    fuel_t = carrier_factors(n)
+    out = []
+    by_the_hour = set(_removes_by_the_hour(n))
+    for g, carrier in n.generators["carrier"][_active(n)].items():
+        removes = float(fuel_t.get(carrier, 0.0)) < 0
+        if removes and has_override(n, g):
+            # Its carrier's figure only counts in the hours the override leaves empty.
+            hourly = n.generators_t[OVERRIDE_ATTR][g].reindex(n.snapshots)
+            removes = bool(hourly.isna().any())
+        if removes or g in by_the_hour:
+            out.append(str(g))
+    return out
 
 
 def unpaid_removal(n, cfg) -> list[str]:
-    """The active plants that remove CO2, by their carrier or by an hourly figure, and earn nothing under
-    the CO2 price in ``cfg``."""
+    """The plants that remove CO2 and earn nothing under the CO2 price in ``cfg``."""
     if not co2_price_applies(n, cfg)[0] or pays_removal(cfg):
         return []
-    fuel_t = carrier_factors(n)
-    removing = n.generators["carrier"].isin(fuel_t.index[fuel_t < 0])
-    if "active" in n.generators.columns:
-        removing &= n.generators["active"].astype(bool)
-    removing |= n.generators.index.isin(_removes_by_the_hour(n))
-    return [str(g) for g in n.generators.index[removing]]
+    return removing_plants(n)
+
+
+def prices_anything(n, cfg) -> bool:
+    """Whether the CO2 price in ``cfg`` has something to apply to. Without a priced carrier the solve leaves
+    hourly figures alone, but never one whose removal the project pays for."""
+    return not priced_carriers(n, cfg).empty or (
+        pays_removal(cfg) and bool(_removes_by_the_hour(n))
+    )
 
 
 def hourly_removal_was_paid(n, cfg) -> bool:
@@ -215,9 +244,31 @@ def record_price(n, cfg) -> None:
 
 def _solved_price(n, cfg):
     """The price the dispatch of ``n`` was solved with: its record, or ``cfg`` for a network
-    solved before the record existed."""
+    solved before the record existed. Such a solve knew no switch, so the result has none
+    (`_before_the_switch`)."""
     kept = n.meta.get(SOLVED_PRICE)
-    return cfg if kept is None else SimpleNamespace(**kept)
+    if kept is None:
+        kept = {k: getattr(cfg, k, None) for k in _PRICE_FIELDS[:2]}
+    return SimpleNamespace(**kept)
+
+
+def _before_the_switch(price) -> bool:
+    """Whether a recorded price is from a solve that knew no switch. It paid an hourly figure below 0 as it
+    stood and no carrier's removal; its plan is out of date (`hourly_removal_was_paid`), but its figures
+    stay those of that plan."""
+    return not hasattr(price, "co2_price_pays_removal")
+
+
+def solved_removal(n, cfg) -> tuple[list[str], bool]:
+    """(the plants that remove CO2 under the solve's CO2 price, whether it paid them); no plants without a
+    price."""
+    price = _solved_price(n, cfg)
+    if not co2_price_applies(n, price)[0]:
+        return [], False
+    if _before_the_switch(price):
+        paid = set(_removes_by_the_hour(n)) if prices_anything(n, price) else set()
+        return [g for g in removing_plants(n) if g not in paid], False
+    return removing_plants(n), pays_removal(price)
 
 
 def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
@@ -240,15 +291,16 @@ def co2_removal_items(n, cfg) -> list[tuple[str, object, float]]:
 def _co2_items(
     n, cfg
 ) -> tuple[list[tuple[str, object, float]], list[tuple[str, object, float]]]:
-    """(costs, removal credits). Each snapshot counts by its own sign, so a credit never nets a cost."""
+    """(costs, removal credits). Each hour and each fuel counts by its own sign, so a credit never nets a cost."""
     from services import fuel_curve
 
     p, cfg = n.generators_t.p, _solved_price(n, cfg)
     if not co2_price_applies(n, cfg)[0] or p.empty:
         return [], []
-    fuel_t = priced_carriers(n, cfg)
-    if fuel_t.empty:  # the solve prices nothing then, an override included
+    if not prices_anything(n, cfg):  # an override included
         return [], []
+    fuel_t = priced_carriers(n, cfg)
+    paid = pays_removal(cfg) or _before_the_switch(cfg)
     weight = n.snapshot_weightings.objective.reindex(n.snapshots).fillna(0.0)
     periods = (
         n.snapshots.get_level_values(0)
@@ -265,25 +317,19 @@ def _co2_items(
         if g not in p.columns or (per_fuel == 0 and not has_override(n, g)):
             continue
         flat = flat_t_per_mwh(gen, per_fuel)
-        series = priced_intensity(cfg, intensity_series(n, g, per_fuel, flat))
+        series = intensity_series(n, g, per_fuel, flat)
         if series is None and not gen["efficiency"] > 0:
             flat = 0.0  # the solve leaves its energy unpriced too
-        tonnes = p[g].reindex(n.snapshots).fillna(0.0) * (
-            flat if series is None else series
-        )
+        energy = p[g].reindex(n.snapshots).fillna(0.0)
+        charged, credited = priced_parts(flat if series is None else series, paid)
+        charged, credited = energy * charged, energy * credited
         if g in no_load.columns:
-            tonnes = tonnes + no_load[g] * per_fuel
-        eur = tonnes * price * weight
-        split = [(costs, eur)]
-        if pays_removal(cfg):
-            split = [
-                (costs, eur.where(tonnes > 0, 0.0)),
-                (credits, eur.where(tonnes < 0, 0.0)),
-            ]
-        for out, part in split:
-            sums = (
-                {None: part.sum()} if periods is None else part.groupby(periods).sum()
-            )
+            stand_by, removed = priced_parts(per_fuel, paid)
+            charged = charged + no_load[g] * stand_by
+            credited = credited + no_load[g] * removed
+        for out, tonnes in ((costs, charged), (credits, credited)):
+            eur = tonnes * price * weight
+            sums = {None: eur.sum()} if periods is None else eur.groupby(periods).sum()
             for period, v in sums.items():
                 if v:
                     key = (str(carrier), period if period is None else int(period))

@@ -1073,9 +1073,10 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
         pass
 
     from services import fuel_curve as _fuel_curve
-    from services.co2_override import has_override, intensity_series, pays_removal, priced_intensity
+    from services.co2_override import has_override, intensity_series, pays_removal, priced_parts, prices_anything
 
     no_load_t = _fuel_curve.no_load_fuel_t(network)
+    priced = prices_anything(network, cfg)
 
     def _per_period_split(series, weights):
         """Group a per-snapshot series by period, returning {period → sum}."""
@@ -1128,11 +1129,13 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
                 # A per-snapshot intensity (`services.co2_override`) counts each snapshot's own MWh el.
                 ovr = intensity_series(network, g, intensity, out_intensity, p_series.index)
                 rate = out_intensity if ovr is None else ovr
-                co2_series, priced = p_series * rate, p_series * priced_intensity(cfg, rate)
+                co2_series = p_series * rate
+                charged, credited = (p_series * part for part in priced_parts(rate, pays_removal(cfg)))
                 if g in no_load_t.columns:
                     standing = no_load_t[g].reindex(sns).fillna(0.0)
                     co2_series = co2_series + standing * intensity
-                    priced = priced + standing * priced_intensity(cfg, intensity)
+                    stand_by, removed = priced_parts(intensity, pays_removal(cfg))
+                    charged, credited = charged + standing * stand_by, credited + standing * removed
                 tco2_per_period = _per_period_split(co2_series, weights)
                 for p, t_co2 in tco2_per_period.items():
                     period_data[p]["co2_emitted_t"] += t_co2
@@ -1140,9 +1143,7 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
                 pp = getattr(cfg, "co2_price_per_period", None) or {}
                 co2_scalar = getattr(cfg, "co2_price", 0.0) or 0.0
                 # What removed CO2 earns is its own figure, never netted with the surcharge.
-                parts = {"co2_surcharge": priced}
-                if pays_removal(cfg):
-                    parts = {"co2_surcharge": priced.clip(lower=0.0), "co2_removal": priced.clip(upper=0.0)}
+                parts = {"co2_surcharge": charged, "co2_removal": credited} if priced else {}
                 for key, p, t_co2 in [
                     (key, p, t) for key, part in parts.items() for p, t in _per_period_split(part, weights).items()
                 ]:

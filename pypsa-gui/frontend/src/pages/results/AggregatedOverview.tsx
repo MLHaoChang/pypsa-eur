@@ -60,6 +60,9 @@ interface AggregatedOverviewProps {
  * backend emits no `range` key at all. It exists for the day someone converts
  * them, which is the most likely way this design gets broken later.
  */
+/** A component has an OPEX line when it costs something, and the CO₂ removal credit always has its own. */
+const hasOpexRow = (b: { component: string; opex: number }) => b.opex > 0 || b.component === CO2_REMOVAL_CREDIT
+
 export function isPartialPayload(
   payloads: Array<TSPayload | null | undefined>,
 ): boolean {
@@ -587,7 +590,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
             <button
               onClick={() => {
                 const rows = cost.by_component
-                  .filter(b => b.opex > 0 || b.component === CO2_REMOVAL_CREDIT)
+                  .filter(hasOpexRow)
                   .map(b => [b.component, b.opex] as [string, number])
                 if (curtailmentCost > 0) rows.push(['Curtailment penalty', curtailmentCost])
                 downloadCSV('results_opex_by_component.csv',
@@ -604,7 +607,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
               value={fmtCurrency(cost.opex + curtailmentCost)}
               hint={`Dispatch OPEX (${fmtCurrency(cost.opex, 1)}) + curtailment penalty (${fmtCurrency(curtailmentCost, 1)}). Matches the OPEX-side total the LP minimised, including the custom curtailment_cost term injected via extra_functionality.`} />
             <KPI label="Dispatch OPEX" value={fmtCurrency(cost.opex)}
-              hint="Σ marginal_cost × dispatch over horizon (PyPSA n.statistics() 'Operational Expenditure'), plus the cost of a CO₂ price" />
+              hint="Σ marginal_cost × dispatch over horizon (PyPSA n.statistics() 'Operational Expenditure'), plus the cost of a CO₂ price, less what it pays for removed CO₂" />
             <KPI label="Curtailment penalty"
               {...(!hasCurtailmentCost
                 ? { value: fmtCurrency(0), state: 'not_modelled' as const,
@@ -614,7 +617,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                     ...(curtailmentCost > 0 ? {} : { state: 'zero' as const }) })}
               hint="Σ curtailment_t × curtailment_cost over renewable generators that opted in. Set curtailment_cost > 0 on a renewable to start charging the optimiser for spilled energy." />
             {cost.by_component
-              .filter(b => b.opex > 0 || b.component === CO2_REMOVAL_CREDIT)
+              .filter(hasOpexRow)
               .sort((a, b) => b.opex - a.opex)
               .map(b => (
                 <KPI key={b.component} label={b.component} value={fmtCurrency(b.opex)} />
