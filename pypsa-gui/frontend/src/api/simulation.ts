@@ -1494,15 +1494,16 @@ export interface ReserveMarginPayload {
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */
 export interface CurtailmentCauses {
-  export_limit: number
-  negative_price: number
-  both: number
-  other: number
+  export_limit: number | null
+  negative_price: number | null
+  both: number | null
+  other: number | null
 }
 
 export interface CurtailmentByCausePlant {
-  total_mwh: number
-  available_mwh: number
+  /** Null for a plant of unlimited size, which has no figure. */
+  total_mwh: number | null
+  available_mwh: number | null
   /** Absent when the split is not established. */
   by_cause_mwh?: CurtailmentCauses
   by_period?: Record<string, CurtailmentCauses>
@@ -1737,8 +1738,9 @@ export const resultsApi = {
         capacity_mw: number
         energy_mwh: number
         capacity_factor_pct: number
-        curtailment_mwh: number
-        curtailment_pct: number
+        // null where the row has no curtailment (storage, thermal plant, unlimited size).
+        curtailment_mwh: number | null
+        curtailment_pct: number | null
         // null (never 0) on an integer (MIP) solve: priced at bus prices
         // that are not prices — see price_limit.
         market_value_eur_per_mwh: number | null
