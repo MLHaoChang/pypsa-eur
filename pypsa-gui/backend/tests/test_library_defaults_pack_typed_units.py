@@ -480,11 +480,14 @@ def _dump_priced(n):
     return out
 
 
-def test_every_template_and_redundancy_asset_keeps_its_price_but_the_electrolysers():
+def test_every_template_and_redundancy_asset_keeps_its_price_but_the_electrolysers(monkeypatch):
     import project_templates.eh_templates as T
     from services.adequacy.redundancy import apply_redundancy_scenario
     from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch)  # E5-31 moved the gas gensets alone
     before = json.loads((FIXTURES / "template_prices_before_typed_units.json").read_text())
     # The templates the fixture recorded; a template added since (eh_concentrator_staged) has no price before.
     recorded = sorted(k for k in before if not k.startswith("redundancy:"))
