@@ -256,7 +256,8 @@ def _one_window(weeks, mwh):
         (8, 1008.0, 8 * 168 - 504),
         (4, 1008.0, 4 * 168 - 504),
         (3, 1008.0, 0),
-        # 350 h, in the middle of a week.
+        (5, 800.0, 5 * 168 - 400),
+        # 350 h: it is empty in the middle of a week.
         (3, 700.0, 3 * 168 - 350),
     ],
 )
@@ -516,3 +517,77 @@ def test_a_common_event_is_run_up_with_its_units():
     assert (up == 0).mean(axis=0) == pytest.approx(0.1, abs=0.012)
     plain = mc.sample_capacity(units, 24, 20000, 1, **kw)
     assert np.array_equal(up[:, 48:], plain)
+
+
+# ── the steps of the run-up ─────────────────────────────────────────────────
+
+
+def test_every_series_is_repeated_and_only_where_the_hours_are():
+    """Two periods of three steps; the second stands for itself alone."""
+    ramp = np.arange(6.0)
+    size = np.array([5.0] * 3 + [7.0] * 3)  # one per period
+    unit = _unit("a", 9.0)
+    inputs = MCInputs(
+        units=(
+            replace(unit, name="profile", profile=ramp / 10),
+            replace(unit, name="sized", capacity_series=size),
+            unit,
+        ),
+        residual=ramp,
+        weights=np.array([2000.0] * 3 + [1.0] * 3),
+        periods=(("x", 0, 3), ("y", 3, 6)),
+        storage=(
+            replace(_store(5.0, 20.0), capacity_series=size),
+            _store(5.0, 20.0, "plain"),
+        ),
+        planned_out=((2, np.array([True] + [False] * 5)),),
+    )
+    week = np.array([0, 1, 2])
+    index = np.concatenate([week, week, week, [3, 4, 5]])
+    x = run_up.extend(inputs, 2, earlier=[((0, ramp < 1),), ((1, ramp == 2),)])
+    assert x.periods == (("x", 0, 9), ("y", 9, 12)) and x.run_up == (6, 0)
+    assert np.array_equal(x.residual, index)
+    assert np.array_equal(x.weights, [0.0] * 6 + [2000.0] * 3 + [1.0] * 3)
+    assert np.array_equal(run_up.counted(x), x.weights > 0)
+    assert np.array_equal(x.units[0].profile, index / 10)
+    assert np.array_equal(x.units[1].capacity_series, size[index])
+    assert x.units[2] is unit and x.storage[1] is inputs.storage[1]
+    assert np.array_equal(x.storage[0].capacity_series, size[index])
+    # Each repeat has the windows of its own copy, the counted hours theirs.
+    out = {i: np.flatnonzero(m).tolist() for i, m in x.planned_out}
+    assert out == {0: [0], 1: [5], 2: [6]}
+    # A period that stands for itself starts full, whatever the other does.
+    assert run_up.counted(inputs).all()
+    plan = run_up.plan_of(replace(inputs, planned_out=()))
+    assert np.array_equal(plan.start["y"][0], [7 * 4.0, 20.0])
+
+
+def test_the_copies_without_a_place_in_the_year_have_no_windows_before_them():
+    states = ((0.25, ((0, np.ones(168, bool)),)), (0.75, ()))
+    week = replace(CASES["one unit"](), planned_states=states)
+    [a, b] = run_up.copies(week, 2)
+    assert (a[0], b[0]) == (0.25, 0.75) and b[1].planned_out == ()
+    assert a[1].residual.size == b[1].residual.size == 3 * 168
+    assert np.array_equal(a[1].planned_out[0][1], run_up.counted(a[1]))
+
+
+def test_without_its_stores_a_result_has_no_run_up():
+    week = CASES["one unit"]()
+    kw = {"draws": 50, "max_draws": 50, "seed": 1}
+    assert "run_up" in mc.mc_adequacy(week, **kw)
+    assert "run_up" not in mc.mc_adequacy(week, storage_enabled=False, **kw)
+    assert "run_up" not in mc.mc_adequacy(week, exclude_storage={0}, **kw)
+    z = _two_areas()
+    z = replace(z, hub=replace(z.hub, storage=()))
+    assert "run_up" in mc_zonal.zonal_mc_adequacy(z, **kw)
+    off = mc_zonal.zonal_mc_adequacy(z, grid_storage_enabled=False, **kw)
+    assert "run_up" not in off
+
+
+def test_the_line_joins_the_notes_there_are():
+    plan = run_up.Plan(53, {}, False, 8.0)
+    out = run_up.disclosure(plan, {"clock": {"step_h": 3, "notes": ["Steps of 3 h."]}})
+    assert out["clock"] == {
+        "step_h": 3,
+        "notes": ["Steps of 3 h.", run_up.NOT_REFILLED],
+    }
