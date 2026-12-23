@@ -424,6 +424,39 @@ def test_the_note_says_how_a_motor_counts(motor, words):
     assert words in MF.motor_note(_bus(motor))
 
 
+def test_a_drive_has_its_own_ratio_and_a_stated_motor_alone_can_open_the_range():
+    drive = _motor("vfd", motors_total_kw=t(6000.0))
+    assert (
+        MF._rx(_bus(drive).motors["MILL"], 0.4) == 0.10
+    )  # a plain motor at 400 V: 0.42
+    assert MF.has_range(_bus(drive))  # nobody says whether it feeds back
+    assert not MF.has_range(_bus({**drive, "drive_feeds_back": True}))
+    assert not MF.has_range(_bus(_motor(motors_total_kw=t(6000.0))))
+
+
+def test_a_reader_that_wants_the_machines_alone_gets_no_motor_at_either_end():
+    c = _bus(extra=_battery())
+    alone = campus_fault_levels(c, {"MILL"}, motors=False).set_index("bus").loc["A"]
+    assert alone["ikss_max_high_ka"] == alone["ikss_max_ka"]
+    assert alone["ikss_max_ka"] == pytest.approx(GRID_KA, rel=1e-9)
+    stated = machine_net(
+        _bus(_motor(), extra=_battery()), {"BESS"}, island=True, motors=False
+    )
+    assert len(stated.sgen) == len(
+        machine_net(c, {"BESS"}, island=True, motors=False).sgen
+    )
+
+
+def test_a_rating_without_a_value_is_not_a_pass():
+    assert judge_range((9.0, 24.0), (9.0, 24.0), math.nan, 50)[0] is None
+
+
+def test_the_note_leaves_out_the_total_of_a_load_that_is_not_built():
+    c = _bus({"motors_total_kw": t(4000.0)})
+    assert "MILL (4 MW in all" in MF.motor_note(c, {"MILL"})
+    assert "MILL" not in MF.motor_note(c, set())
+
+
 def test_the_note_names_three_loads_and_counts_the_rest():
     more = {
         f"L{i}": {"kind": "load", "bus": "A", "p_mw": t(1.0), "pf": t(0.95)}
@@ -502,6 +535,14 @@ def test_only_a_load_has_a_motor():
         ({"motor_kw": 6000.0, "start_method": ""}, {}),
         ({"motor_kw": 0.0, "start_method": "dol"}, {}),
         ({"motor_kw": math.nan, "start_method": "dol"}, {}),
+        ({"motor_kw": math.inf, "start_method": "dol"}, {}),
+        *(
+            (
+                {"motor_kw": 6000.0, "start_method": "dol", "i_start_pu": own},
+                {"motor_kw": 6000.0, "start_method": "dol"},
+            )
+            for own in (0.0, math.inf)
+        ),
         ({}, {}),
     ],
 )
