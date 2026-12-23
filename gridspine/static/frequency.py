@@ -92,7 +92,8 @@ LEDGER = (
 @dataclasses.dataclass(frozen=True)
 class Unit:
     """One unit of the island, as the frequency model sees it. ``model`` is
-    ``genset``, ``gfm_droop``, ``gfm_vsm``, ``gfl_fw``, ``ups``,
+    ``genset``, ``gfm_droop``, ``gfm_vsm``, ``gfl_fw``, ``ups``, ``fixed``
+    (a battery that keeps its power whatever the frequency, while it has the energy),
     ``inertia`` (H·S alone: no response and no limit; I7's inversion) or
     ``none``. Powers in MW; ``r`` is the droop in pu on P_n; ``h`` H on S_n
     (a genset's H, a VSM's H_v). A genset's ``start_s`` + ``sync_s`` is its
@@ -229,7 +230,7 @@ class _Island:
                                      (u.step_mw, u.ramp_mw_per_s, 0.0 - u.p0, max(0.0, u.p_n - u.p0))))
             elif u.model == "inertia":
                 self.plain.append(("inertia", u.name, 2.0 * u.h * u.s_n / f0, 0.0))
-            elif u.model in ("gfl_fw", "ups"):
+            elif u.model in ("gfl_fw", "ups", "fixed"):
                 self.plain.append(("p", u.name, 0.0, 0.0))
             elif u.model in ("gfm_droop", "gfm_vsm"):
                 self.gfm.append((u.name, _gfm_m(u, f0), u.p_n / (u.r * f0), -u.p_n / (u.r * f0), u.p0, u.hi, u.lo))
@@ -332,14 +333,37 @@ def _genset_bounds(u, t):
 
 def _fw_step(units, x, t, dt):
     for u in units:
+        if u.model == "fixed":
+            x[u.name] = _fixed_dp(u)
         if u.model != "gfl_fw" or t < u.fw["delay_s"]:
             continue
-        f = u.fw
-        excess = max(0.0, abs(x["df"]) - f["deadband_hz"])
-        target = -math.copysign(f["k_mw_per_hz"] * excess, x["df"])
-        target = min(max(target, -f["p_limit_mw"], u.lo - u.p0), f["p_limit_mw"], u.hi - u.p0)
-        step = f["ramp_mw_per_s"] * dt
+        target = min(max(_fw_law(u, x["df"]), u.lo - u.p0), u.hi - u.p0)
+        step = u.fw["ramp_mw_per_s"] * dt
         x[u.name] += min(max(target - x[u.name], -step), step)
+
+
+def _fw_law(u, df):
+    """The ΔP the frequency-watt law of ``u`` asks for at Δf ``df``, before its own limits."""
+    f = u.fw
+    dp = f["k_mw_per_hz"] * max(0.0, abs(df) - f["deadband_hz"])
+    return -math.copysign(min(dp, f["p_limit_mw"]), df)
+
+
+def _fixed_dp(u):
+    """The ΔP of a ``fixed`` battery: 0, or all its power once its energy has ended."""
+    return min(max(0.0, u.lo - u.p0), u.hi - u.p0)
+
+
+def _follower_state(u, df):
+    """``"empty"`` or ``"full"`` where a battery that follows the grid is
+    asked, by its schedule and its law at Δf ``df``, for energy it does not
+    have; else None."""
+    if u.model not in ("gfl_fw", "fixed") or (u.e_out > 0.0 and u.e_in > 0.0):
+        return None
+    p = u.p0 + (_fw_law(u, df) if u.model == "gfl_fw" else 0.0)
+    if u.e_out <= 0.0 and p > 1e-9:
+        return "empty"
+    return "full" if u.e_in <= 0.0 and p < -1e-9 else None
 
 
 def _ups_step(units, x, dt, log, t):
@@ -394,6 +418,8 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
     for u in units:
         if u.model in ("genset", "gfl_fw"):
             x[u.name] = 0.0
+        if u.model == "fixed":
+            x[u.name] = _fixed_dp(u)
         if u.model == "genset" and u.isochronous:
             x[f"{u.name}~i"] = 0.0
         if u.model == "ups":
@@ -441,9 +467,13 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
         for u in units:
             if u.model in ("gfm_droop", "gfm_vsm"):
                 dp[u.name][i] = dps[u.name]
-            elif u.model in ("genset", "gfl_fw", "ups"):
+            elif u.model in ("genset", "gfl_fw", "ups", "fixed"):
                 dp[u.name][i] = x[u.name] if (u.model != "genset" or tt >= u.join_s) else 0.0
         at_a_limit(sat, dps, tt)
+        for u in units if left else ():
+            state = _follower_state(u, x["df"])
+            if state:
+                batteries.setdefault(u.name, (float(tt), state))
         if left and _use_energy(units, left, {u: dp[u][i] for u in left}, dt):
             island = _Island(units, f0)
         crossed = _tripped(floor, x["df"], f0)
@@ -488,8 +518,16 @@ ENERGY_TOL = 1e-3
 HOUR_S = 3600.0
 #: Said beside a result that a battery's energy decided.
 ENERGY_MOMENT = "energy counted at the start or the end of the hour, whichever is less"
-#: What an event's ``note`` says when a battery does not last the hour.
-SHORT_BATTERY = "a battery is empty or full before the hour is over, at the power it settles on"
+#: What an event's ``note`` says when a battery does not last the hour, after its name.
+SHORT_BATTERY = "is {} before the hour is over, at the power it settles on"
+#: The parts of a ``note`` that leave something open; any other note is information beside a result.
+NOT_SIMULATED = "which was not simulated"
+START_NOT_CHECKED = "must have started, which is not checked"
+
+
+def leaves_open(note):
+    """Whether an event's ``note`` names something that was not judged."""
+    return NOT_SIMULATED in note or START_NOT_CHECKED in note
 
 
 def _energy_state(u, dp):
@@ -565,7 +603,7 @@ def battery_must_last(gensets, settled_s=FIRST_HORIZON_S):
         if ready != ready:
             return math.nan, f"genset {name} has no start or synchronising time"
         if ready > seconds:
-            seconds, what = ready, f"genset {name}"
+            seconds, what = ready, f"genset {name} has started and synchronised"
     return seconds, what
 
 
@@ -592,26 +630,26 @@ def settled_run(units, run, t_end=20.0, dt=1e-3) -> Trace:
             settled_s = max(t_end, FIRST_HORIZON_S) if settled_s is None else settled_s
             must, what = _must_last(units, settled_s)
             trace.must_last_s = must
-            ends = _next_end(trace, units, t_end)
+            ends, _ = _next_end(trace, units, t_end)
         if (done and not ends < min(must, EVENT_T_MAX)) or t_end >= EVENT_T_MAX or np.max(np.abs(trace.df)) > RUNAWAY_HZ:
             break
         t_end = min(max(2.0 * t_end, ends + FIRST_HORIZON_S if done else 0.0), EVENT_T_MAX)
         dt = max(dt, EVENT_LONG_DT)
         trace = run(t_end, dt)
     trace.settled = done
-    trace.lasts_min = _lasts_min(trace, units, t_end)
+    trace.lasts_min, first = _lasts_min(trace, units, t_end)
     late = [f"{u.name} joins after {u.join_s:g} s" for u in units if u.model == "genset" and u.join_s > EVENT_T_MAX]
     if late:
-        trace.note = "; ".join(filter(None, [f"judged for the first {t_end:g} s: {', '.join(late)}, which was not simulated",
+        trace.note = "; ".join(filter(None, [f"judged for the first {t_end:g} s: {', '.join(late)}, {NOT_SIMULATED}",
                                              trace.note]))
     if done and trace.lasts_min == trace.lasts_min:
         rests = ends <= HOUR_S                               # else the island held without the one that ended
         gensets = sorted({n for u in units for n in u.site_gensets}) if rests else []
         trace.note = "; ".join(filter(None, [
-            trace.note, SHORT_BATTERY, f"the battery must last {must:g} s: {what}" if rests and must == must else "",
-            f"when it ends, {', '.join(gensets)} must have started, which is not checked" if gensets else ""]))
+            trace.note, first, f"it must last {must:g} s, until {what}" if rests and must == must else "",
+            f"when it ends, {', '.join(gensets)} {START_NOT_CHECKED}" if gensets else ""]))
         if rests and not must <= EVENT_T_MAX:                # the time is not known, or longer than what is simulated
-            trace.open = (f"the battery must last {must:g} s ({what}), longer than the {EVENT_T_MAX:g} s that are simulated"
+            trace.open = (f"the battery must last {must:g} s, until {what}: longer than the {EVENT_T_MAX:g} s that are simulated"
                           if must == must else f"how long the battery must last is not known: {what}")
     return trace
 
@@ -621,11 +659,15 @@ def settled_run(units, run, t_end=20.0, dt=1e-3) -> Trace:
 NOT_CHECKED = "not checked"
 
 
+def _ends(name, state):
+    return f"battery {name} {SHORT_BATTERY.format(state)}"
+
+
 def _next_end(trace, units, t_end):
-    """When, in s after the event, the next battery is empty or full at the
-    power it has at the end of the run; inf where none will be, or the
-    island is lost."""
-    first = math.inf
+    """``(seconds after the event, words)`` of the next battery that is empty
+    or full at the power it has at the end of the run; ``(inf, "")`` where
+    none will be, or the island is lost."""
+    first = math.inf, ""
     if trace.collapse is not None or trace.trip is not None:
         return first
     for u in units:
@@ -633,18 +675,19 @@ def _next_end(trace, units, t_end):
             p, (out, room) = u.p0 + trace.dp[u.name][-1], trace.left[u.name]
             e = out if p > 0.0 else room
             if abs(p) > 1e-6 and 0.0 < e < math.inf:
-                first = min(first, t_end + e / abs(p) * 3600.0)
+                first = min(first, (t_end + e / abs(p) * 3600.0, _ends(u.name, "empty" if p > 0.0 else "full")))
     return first
 
 
 def _lasts_min(trace, units, t_end):
-    """How many minutes after the event the first battery is empty, or full,
-    at the power it settled on; NaN where that is not within the hour
-    (``HOUR_S``) or the island is lost."""
+    """``(minutes, words)``: how long after the event the first battery is
+    empty, or full, at the power it settled on, and which one; ``(NaN, "")``
+    where that is not within the hour (``HOUR_S``) or the island is lost."""
     if trace.collapse is not None or trace.trip is not None:
-        return math.nan
-    first = min([*(t for t, _ in trace.batteries.values()), _next_end(trace, units, t_end)])
-    return first / 60.0 if first <= HOUR_S else math.nan
+        return math.nan, ""
+    first, words = min([*((t, _ends(name, state)) for name, (t, state) in trace.batteries.items()),
+                        _next_end(trace, units, t_end)])
+    return (first / 60.0, words) if first <= HOUR_S else (math.nan, "")
 
 
 def ups_findings(trace):
@@ -888,8 +931,15 @@ def _with_energy(campus, units, urows):
         return units
     by_unit = {r["unit_id"]: r for _, r in urows.iterrows()}
     site = _site_gensets(campus, {u.name for u in units})
-    return [dataclasses.replace(u, **_battery_energy(campus, u.name, by_unit.get(u.name)), site_gensets=site)
-            if campus.units.at[u.name, "kind"] == "bess" else u for u in units]
+    out = []
+    for u in units:
+        if campus.units.at[u.name, "kind"] == "bess":
+            e = _battery_energy(campus, u.name, by_unit.get(u.name))
+            if u.model == "fixed":                       # it only ever gives, or only takes
+                e["e_in" if u.p0 > 0.0 else "e_out"] = math.inf
+            u = dataclasses.replace(u, **e, site_gensets=site)
+        out.append(u)
+    return out
 
 
 def units_from_campus(campus, rows, online=None, cold=(), soc=None):
@@ -937,6 +987,8 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
                             fw={"k_mw_per_hz": v["fw_k_mw_per_hz"], "deadband_hz": v["fw_deadband_hz"],
                                 "delay_s": v["fw_delay_s"], "ramp_mw_per_s": v["fw_ramp_mw_per_s"],
                                 "p_limit_mw": v["fw_p_limit_mw"]}))
+        elif r["kind"] == "bess" and p0:                  # it answers nothing, but its energy can end
+            out.append(Unit(uid, "fixed", p0, p_n, s_n, min(p0, 0.0), max(p0, 0.0)))
     return out
 
 
@@ -1010,7 +1062,7 @@ def _after_trip(units, trip):
 def largest_trip(units, all_run):
     """The ``unit_out`` of ``units`` that loses the most power, the larger
     rating at a tie; None without a source."""
-    trips = [unit_out(u, all_run) for u in units if u.model not in ("ups", "none")]
+    trips = [unit_out(u, all_run) for u in units if u.model not in ("ups", "none", "fixed")]
     return max(trips, key=lambda x: (abs(x.mw), x.rating_mw), default=None)
 
 
@@ -1319,7 +1371,8 @@ LEDGER += (
     "droop gain, the load step and the ramp are those of that many units",
     "frequency: E3 trips the source that loses the most power: one unit of a genset whose unit size (unit_mw) is known, "
     "a whole battery, or the whole genset where no unit size is stated, which the row says. One unit loses its share of "
-    "the output over the fewest units that can carry it; the genset's other units stay",
+    "the output over the fewest units that can carry it; the genset's other units stay. A source on a fixed power (a battery, "
+    "PV or wind that does not answer the frequency) is not tried as the one that trips; E5 covers the PV as a whole",
     f"frequency: an event runs until every UPS has its load back, every genset has joined and the frequency is steady, at "
     f"most {EVENT_T_MAX:g} s; one that has not settled by then is not checked, unless it broke a limit",
     "frequency: a UPS carries its rating at most. An event fails when a UPS on its battery is rated below its IT load "
@@ -1327,7 +1380,7 @@ LEDGER += (
     f"counts; {BATTERY_ETA:g} is assumed where the solve does not record it",
     f"frequency: a battery gives and takes what it has stored at the start or the end of the hour, whichever is less (within {ENERGY_TOL:.1%} of its "
     f"capacity it counts as empty or full). An empty one gives no power, a full one takes none, in the events and in the "
-    f"island dispatch they start from; its scheduled power counts as well. Where the solve does not record its "
+    f"island dispatch they start from; its scheduled power counts as well, whatever its control. Where the solve does not record its "
     f"efficiency and floor, {BATTERY_ETA:g} each way and no floor are assumed, and the energy at the start of the hour counts",
     f"frequency: a battery has to last for the longer of the event's settling time (at least {FIRST_HORIZON_S:g} s) and the start plus "
     "synchronising of the site's slowest genset; one that ends before is run to its end, one that ends later passes and is named "
@@ -1503,8 +1556,9 @@ def _judged(trace, m, limits, f0, eq):
     v = judge(m, limits, f0, eq)
     fails, open_ = ups_findings(trace)
     if fails:
-        return False, "; ".join([v.binding, *fails] if v.binding else fails), v.worst
-    open_ += [f"battery {name}: its stored energy is not known" for name, (out, _) in sorted(trace.left.items()) if out != out]
+        return False, "; ".join([*filter(None, [v.binding]), *fails, *_battery_words(trace)]), v.worst
+    open_ += [f"battery {name}: its stored energy is not known" for name, (out, room) in sorted(trace.left.items())
+              if out != out or room != room]
     if trace.open:
         open_.append(trace.open)
     if not trace.settled and not open_:

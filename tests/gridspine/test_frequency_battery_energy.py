@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 from gridspine.drivers import campus_study as D
+from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import validate_island_unit_hourly
 from gridspine.static import frequency as F
@@ -26,6 +27,7 @@ from tests.gridspine.test_frequency_events import (
     ups_rows,
 )
 from tests.gridspine.test_frequency_ups_verdict import LIMITS, battery, genset
+from tests.gridspine.test_island_schema import t
 from tests.gridspine.test_open_tie_running import HOUR, driver_run, rows_, spec_
 
 
@@ -83,15 +85,16 @@ def test_a_battery_that_has_to_last_longer_than_is_simulated_leaves_the_event_op
     assert r["ok"] is None and r["note"].startswith(
         "judged for the first 20 s: C joins after 700 s"
     )
-    assert F.SHORT_BATTERY in r["note"]
+    assert "battery B is empty before the hour is over" in r["note"]
     assert r["binding"] == (
-        "not checked: the battery must last 700 s (genset C), longer than the 600 s that are simulated"
+        "not checked: the battery must last 700 s, until genset C has started and synchronised: longer than the 600 s that are simulated"
     )
 
 
 # ── how long it has to last (RESERVE-TIME-1) ───────────────────────────────
 
 STEP = 0.1  # s, at 5 MW
+EMPTY = "battery B is empty before the hour is over, at the power it settles on"
 
 
 def outage(seconds, **gensets):
@@ -105,7 +108,11 @@ def outage(seconds, **gensets):
     [
         ({}, 20.0, "the event settles"),
         ({"G1": (5.0, 5.0)}, 20.0, "the event settles"),
-        ({"G1": (10.0, 20.0), "G2": (30.0, 15.0)}, 45.0, "genset G2"),
+        (
+            {"G1": (10.0, 20.0), "G2": (30.0, 15.0)},
+            45.0,
+            "genset G2 has started and synchronised",
+        ),
     ],
 )
 def test_a_battery_has_to_last_until_the_slowest_genset_can_have_started(
@@ -118,7 +125,8 @@ def test_a_battery_has_to_last_until_the_slowest_genset_can_have_started(
     assert good["ok"] is True and good["lasts_min"] == pytest.approx(
         (must + STEP) / 60.0, abs=0.02 / 60.0
     )
-    assert f"the battery must last {must:g} s: {what}" in good["note"]
+    assert f"; it must last {must:g} s, until {what}" in good["note"]
+    assert F.leaves_open(good["note"]) is bool(gensets)
     assert ("must have started, which is not checked" in good["note"]) is bool(gensets)
 
 
@@ -139,7 +147,7 @@ def test_an_event_that_settles_late_asks_for_that_time():
 def test_where_the_island_holds_without_the_battery_nothing_has_to_start():
     unit = dataclasses.replace(held(out=0.002), site_gensets={"G1": (30.0, 15.0)})
     _, r = event([genset(), unit], 3.0)
-    assert r["ok"] is True and r["note"] == F.SHORT_BATTERY
+    assert r["ok"] is True and r["note"] == EMPTY and not F.leaves_open(EMPTY)
 
 
 def test_a_battery_that_runs_empty_stops_holding_the_island():
@@ -215,9 +223,7 @@ def test_minutes_until_the_first_battery_is_empty():
     """5 MW from 2.5 MWh: half an hour."""
     _, r = event([held(out=2.5)], 5.0)
     assert r["ok"] is True and r["lasts_min"] == pytest.approx(30.0, abs=0.05)
-    assert (
-        r["note"] == f"{F.SHORT_BATTERY}; the battery must last 20 s: the event settles"
-    )
+    assert r["note"] == f"{EMPTY}; it must last 20 s, until the event settles"
     for u in (held(), held(out=5.1)):  # no limit, and 5 MW for 61 minutes
         r = event([u], 5.0)[1]
         assert math.isnan(r["lasts_min"]) and r["note"] == ""
@@ -225,9 +231,9 @@ def test_minutes_until_the_first_battery_is_empty():
 
 def test_a_battery_that_charges_lasts_until_it_is_full():
     """5 MW into 2.5 MWh: half an hour."""
-    assert event([held(into=2.5)], -5.0)[1]["lasts_min"] == pytest.approx(
-        30.0, abs=0.05
-    )
+    _, r = event([held(into=2.5)], -5.0)
+    assert r["lasts_min"] == pytest.approx(30.0, abs=0.05)
+    assert r["note"].startswith("battery B is full before the hour is over")
 
 
 def test_a_battery_whose_energy_is_not_known_is_not_checked():
@@ -384,10 +390,10 @@ def test_an_hour_of_charging_gives_back_what_the_efficiency_leaves():
 def test_a_lost_island_names_no_time_until_a_battery_is_empty(lost):
     units = [genset(), held(out=1.0)]
     tr, _ = event(units, 3.0)
-    assert F._lasts_min(tr, units, 20.0) == pytest.approx(41.0, abs=2.0)
+    assert F._lasts_min(tr, units, 20.0)[0] == pytest.approx(41.0, abs=2.0)
     gone = dataclasses.replace(tr, **lost)
-    assert math.isnan(F._lasts_min(gone, units, 20.0))
-    assert F._next_end(gone, units, 20.0) == math.inf
+    assert math.isnan(F._lasts_min(gone, units, 20.0)[0])
+    assert F._next_end(gone, units, 20.0) == (math.inf, "")
 
 
 @pytest.mark.parametrize(
@@ -821,3 +827,141 @@ def test_an_energy_the_results_do_not_hold_is_not_judged_and_never_read_as_empty
     ups = study.bridge[study.bridge["kind"] == "ups"]
     assert len(ups) and ups["ok"].isna().all()
     assert F.energy_assumed(camp, table) == []
+
+
+# ── batteries that follow the grid ─────────────────────────────────────────
+
+
+FW = {
+    "k_mw_per_hz": 5.0,
+    "deadband_hz": 0.1,
+    "delay_s": 0.1,
+    "ramp_mw_per_s": 10.0,
+    "p_limit_mw": 5.0,
+}
+
+
+def follower(p0, model="fixed", out=math.inf, into=math.inf):
+    fw = {"fw": FW} if model == "gfl_fw" else {}
+    lo, hi = (-10.0, 10.0) if fw else (min(p0, 0.0), max(p0, 0.0))
+    return F.Unit("Q", model, p0, 10.0, 11.0, lo, hi, e_out=out, e_in=into, **fw)
+
+
+def pq_campus(control="gfl_pq"):
+    """BESS1 follows the grid; GEN1 alone forms the island."""
+    s = spec_(former=False)
+    if control == "gfl_pf":
+        s["campus"]["units"]["BESS1"]["island"]["control"] = control
+        s["campus"]["units"]["BESS1"]["island"]["cos_phi"] = t(1.0)
+    return build_campus(s)
+
+
+@pytest.mark.parametrize(
+    "p0, kw, state", [(6.0, {"out": 0.02}, "empty"), (-6.0, {"into": 0.02}, "full")]
+)
+def test_a_battery_on_a_fixed_power_stops_when_its_energy_ends(p0, kw, state):
+    """0.02 MWh at 6 MW last 12 s. Then 6 MW are lost on 2 x 5 MW/Hz: 0.6 Hz."""
+    units = [genset(), held(), follower(p0, **kw)]
+    tr, row = event(units, 0.0)
+    at, what = tr.batteries["Q"]
+    assert what == state and at == pytest.approx(12.0, abs=0.01)
+    assert tr.lasts_min == pytest.approx(0.2, abs=0.001)
+    assert tr.dp["Q"][-1] == -p0
+    assert tr.df[-1] == pytest.approx(-math.copysign(0.6, p0), abs=0.01)
+    assert "battery Q" in str(row["note"]) + str(row["binding"])
+
+
+@pytest.mark.parametrize("p0", [6.0, -6.0])
+def test_a_fixed_power_the_energy_covers_changes_nothing(p0):
+    with_, _ = event([genset(), held(), follower(p0, out=50.0, into=50.0)], 1.0)
+    without, _ = event([genset(), held()], 1.0)
+    assert with_.batteries == {} and math.isnan(with_.lasts_min)
+    assert with_.df[-1] == pytest.approx(without.df[-1], abs=1e-12)
+
+
+def test_a_fixed_power_that_ends_within_the_hour_is_named_with_its_minutes():
+    """3 MWh at 6 MW: 30 minutes, after the event has settled."""
+    tr, row = event([genset(), held(), follower(6.0, out=3.0)], 1.0)
+    assert tr.batteries == {} and tr.lasts_min == pytest.approx(30.0, abs=0.1)
+    assert F._ends("Q", "empty") in row["note"]
+
+
+@pytest.mark.parametrize(
+    "p0, kw", [(6.0, {"out": math.nan}), (-6.0, {"into": math.nan})]
+)
+def test_a_fixed_power_of_unknown_energy_is_not_checked(p0, kw):
+    _, row = event([genset(), held(), follower(p0, **kw)], 1.0)
+    assert (
+        row["ok"] is None
+        and "battery Q: its stored energy is not known" in row["binding"]
+    )
+
+
+def test_a_frequency_watt_battery_that_runs_empty_is_named_and_gets_no_cut():
+    """
+    6 MW from 0.02 MWh: under 12 s, since it gives more as the frequency falls.
+    Its 6 MW and the event's 1 MW are more than the genset's 5 MW of room.
+    """
+    tr, row = event([genset(), follower(6.0, "gfl_fw", out=0.02)], 1.0)
+    at, what = tr.batteries["Q"]
+    assert what == "empty" and 5.0 < at < 12.0
+    assert tr.lasts_min == pytest.approx(at / 60.0)
+    assert F.failed(row["ok"]) and "battery Q runs empty" in row["binding"]
+    no_cut, done = F.no_cut_for(tr, "x")
+    assert done and F.ENERGY_NOT_A_CUT in no_cut[0][2]
+
+
+@pytest.mark.parametrize(
+    "dp, kw, state",
+    [
+        (3.0, {"out": 0.0}, "empty"),
+        (-3.0, {"into": 0.0}, "full"),
+        (-3.0, {"out": 0.0}, None),  # it may charge
+        (3.0, {"into": 0.0}, None),  # it may give
+        (0.5, {"out": 0.0}, None),  # 0.05 Hz, within its deadband: not asked
+    ],
+)
+def test_a_frequency_watt_battery_is_named_only_when_asked_for_what_it_lacks(
+    dp, kw, state
+):
+    tr, _ = event([genset(), held(), follower(0.0, "gfl_fw", **kw)], dp)
+    assert tr.batteries.get("Q", (0.0, None))[1] == state
+
+
+@pytest.mark.parametrize("control", ["gfl_pq", "gfl_pf"])
+def test_the_campus_counts_a_battery_on_a_fixed_power(control):
+    """7.5 MW of load, GEN1 at 4 MW, BESS1 at 3.5 MW with 18 s of energy; it must last 20 s."""
+    camp = pq_campus(control)
+    camp.units.at["BESS1", "e_mwh"] = 1.0
+    hourly_ = rows_(load=7.5, pv=0.0, gen=4.0, bess=3.5).assign(period=2030, hour=0)
+    iu = _table(unit_id=["BESS1"], energy_out_mwh=[0.0175], energy_in_mwh=[5.0])
+    rows, urows, units, _ = F._hour_units(camp, hourly_, iu, 2030, 0)
+    u = next(u for u in units if u.name == "BESS1")
+    assert (u.model, u.p0, u.e_out, u.e_in) == ("fixed", 3.5, 0.0175, math.inf)
+    assert "BESS1" in {u.name for u in F._sweep_units(camp, rows, urows)}
+    ev = F.campus_frequency_study(
+        camp, hourly_, [(2030, 0)], island_unit_hourly=iu
+    ).events
+    e2 = ev[ev["event"] == "E2"].iloc[0]
+    assert F.failed(e2["ok"]) and "battery BESS1 runs empty after 18 s" in e2["binding"]
+
+
+def test_a_battery_on_a_fixed_power_that_stands_still_is_no_unit():
+    hourly_ = rows_(load=12.0, pv=6.0, gen=6.0, bess=0.0).assign(period=2030, hour=0)
+    iu = _table(unit_id=["BESS1"], soc_start_mwh=[math.nan])
+    _, _, units, _ = F._hour_units(pq_campus(), hourly_, iu, 2030, 0)
+    assert "BESS1" not in {u.name for u in units}
+
+
+def test_the_island_does_not_start_on_a_fixed_power_an_empty_battery_does_not_have():
+    """GEN1 (10 MW) takes over the 6 MW: 12 MW is more than it has; with energy it carries 6."""
+    camp = pq_campus()
+    rows = rows_(load=12.0, pv=0.0, gen=6.0, bess=6.0)
+    _, _, units, _ = F._hour_units(
+        camp, rows.assign(period=2030, hour=0), None, 2030, 0
+    )
+    assert F._island_start(camp, rows, units, set(), False)[0].viable
+    none = [
+        dataclasses.replace(u, e_out=0.0) if u.name == "BESS1" else u for u in units
+    ]
+    assert not F._island_start(camp, rows, none, set(), False)[0].viable

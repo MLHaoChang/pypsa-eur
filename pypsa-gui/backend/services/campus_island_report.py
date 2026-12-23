@@ -278,10 +278,8 @@ def _plan_reserve_text(held) -> str:
     reserves = f"The plan reserves {losses}{assumed} for the island's losses."
     if held["seconds"] is None:
         return f"{reserves} It has no grid-forming battery to hold energy in."
-    starts = held["for"].startswith("genset ")
-    until = f"{held['for']} can have started" if starts else "the event settles"
     said = (f"Each grid-forming battery can last {held['seconds']:g} s after an outage. It needs {held['needed_s']:g} s, "
-            f"until {until}. {reserves}")
+            f"until {held['for']}. {reserves}")
     if held["seconds"] < held["needed_s"]:
         said += " The time set is shorter than the time needed."
     return said

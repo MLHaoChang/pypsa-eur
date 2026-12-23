@@ -497,6 +497,23 @@ def test_a_site_without_a_battery_is_not_told_that_nothing_is_reserved():
     )
 
 
+def test_the_report_says_until_when_a_battery_must_last():
+    """The words are gridspine's own, so the plan and the check say the same."""
+    from gridspine.static.frequency import battery_must_last
+    from services.campus_island_report import _plan_reserve_text
+
+    for gensets, until in (
+        ({"DIESEL": (45.0, 5.0)}, "genset DIESEL has started and synchronised"),
+        ({}, "the event settles"),
+    ):
+        needed, what = battery_must_last(gensets)
+        held = {"seconds": needed, "needed_s": needed, "for": what}
+        said = _plan_reserve_text(
+            {**held, "loss_mw": {"None": 0.08}, "loss_assumed": False}
+        )
+        assert f"It needs {needed:g} s, until {until}. The plan reserves" in said
+
+
 def test_a_dispatch_with_fixed_sizes_forgets_what_the_sizing_held():
     """It sizes nothing, so it gets no rows and may empty the battery."""
     n = _net(load=8.0)
