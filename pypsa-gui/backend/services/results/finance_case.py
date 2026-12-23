@@ -619,12 +619,13 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, invest_list, *, result_df,
             named = {i: v for (i, q), v in gaps.items() if q == p and v > 0}
             listed = [f"Contract “{i}” sells {v:,.0f} MWh a year" for i, v in sorted(named.items())[:5]]
             if len(named) > 5:
-                listed.append(f"{len(named) - 5} more contracts sell energy")
+                listed.append("1 more contract sells energy" if len(named) == 6
+                              else f"{len(named) - 5} more contracts sell energy")
             raise FinanceRefused(
                 f"ppa_not_matched:{','.join(sorted(named))}",
                 " and ".join(listed)
-                + " that did not leave the site in the same hour, so the case cannot say what that "
-                  "energy earned. Settle the contract as financial, or lower the share of the "
+                + " that did not leave the site in the same hour, or that counts as another owner's "
+                  "export, so the case cannot say what that energy earned. Settle the contract as financial, or lower the share of the "
                   "output it covers")
     growth = fin.escalation.get(REFERENCE_CLASS)
     return {key: {y: None if growth is None or price is None or not math.isfinite(v) else v * (1.0 + growth) ** (y - base_year)
