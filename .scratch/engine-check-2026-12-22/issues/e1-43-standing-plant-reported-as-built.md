@@ -4,7 +4,7 @@
 # E1-43 A plant that stood before is reported as built, although nothing was built
 
 Status: ready-for-agent (session_01G7qCunu65TwcJf3FSH2pXE, right after #3177)
-Rank: A proposed, GK A (74) decides
+Rank: A (GK A)
 Found by: the builder of the cost and power limit fixes, 2026-12-23, on master 616a088a. No shipped template has limits per period.
 
 An asset with an existing size and limits per period. Example: a 10 MW plant serves 8 MW for two periods and may grow by 20 MW in each. The solve builds nothing (cost 640, right). The app then stores 18 MW as the plant's size and "8 MW built in 2030".
