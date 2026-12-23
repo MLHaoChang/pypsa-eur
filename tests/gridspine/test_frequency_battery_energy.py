@@ -532,3 +532,26 @@ def test_the_bridge_row_and_the_run_use_the_same_energy(mwh, ok):
     row = F._gfm_bridge({}, units, tr)[0]
     assert (row["ok"], row["e_mwh"], row["join_s"]) == (ok, mwh, 20.0)
     assert (tr.collapse is None) is ok
+
+
+def test_an_energy_the_results_do_not_hold_is_not_judged_and_never_read_as_empty():
+    camp = ups_campus()
+    table = pd.concat(
+        [
+            _table(unit_id=["BESS1"], soc_start_mwh=[math.nan]),
+            _table(unit_id=["UPS1"], soc_start_mwh=[math.nan], p_ups_it_mw=[25.0]),
+        ],
+        ignore_index=True,
+    ).assign(energy_out_mwh=math.nan, energy_in_mwh=math.nan)
+    study = F.campus_frequency_study(
+        camp, hourly(), [(2030, 0)], island_unit_hourly=table
+    )
+    said = " ".join(study.events["binding"].dropna().astype(str))
+    assert "battery BESS1: its stored energy is not known" in said
+    assert "empty" not in said and "runs out" not in said
+    used = study.ups.set_index("event")
+    assert used["e_mwh"].isna().all()
+    assert used.at["E1", "autonomy_ok"] is None and used.at["E2", "autonomy_ok"]
+    ups = study.bridge[study.bridge["kind"] == "ups"]
+    assert len(ups) and ups["ok"].isna().all()
+    assert F.energy_assumed(camp, table) == []
