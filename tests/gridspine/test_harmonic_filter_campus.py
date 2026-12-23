@@ -258,6 +258,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         ({"spec": {"campus": {"pcc": {"bus": "PoC", "vn_kv": 20.0}}}}, "campus_spec"),
         ({"generation": ({"component": "Generator", "unit": "g"},)}, "generation"),
         ({"sk_max_mva": 900.0}, "sk_max_mva"),
+        ({"sk_typical": True}, "sk_typical"),
         ({"limits": hm.Limits(thd_pct=50.0, orders_pct={5: 2.0})}, "limits"),
         ({"q_band": {**band, "q_max_mvar": 6.0}}, "q_band"),
     ):
@@ -284,6 +285,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         "poc",
         "sk_mva",
         "sk_max_mva",
+        "sk_typical",
         "limits",
         "i_l_mva",
         "vn_kv",

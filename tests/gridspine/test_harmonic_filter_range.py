@@ -223,7 +223,7 @@ def test_the_worst_level_can_lie_strictly_inside_the_range():
     f = rg.current(terms, [5], {5: 1.0}, 40.0, VN, 0.5 * s, 2 * s, strictest=False)
     assert f.verdict == "fail" and f.sk_mva == pytest.approx(s, rel=1e-3)
     u, over = rg.voltage(
-        [("none", terms)],
+        [("none", terms, [np.ones(1)])],
         [5],
         {5: 1.0},
         {},
@@ -252,7 +252,10 @@ def test_each_level_takes_its_own_row_and_an_edge_takes_both():
         crossing.verdict == "fail" and crossing.reading
     )  # the maximum's row passes it
     assert crossing.sk_mva <= 2000.0
-    assert at(1500, 2000).verdict == "fail" and at(2000, 4000).verdict == "pass"
+    assert at(1500, 2000).verdict == "fail" and at(2001, 4000).verdict == "pass"
+    assert (
+        at(2000, 4000).verdict == "fail"
+    )  # the edge itself belongs to the row below too
     generation = at(2100, 4000, True)
     assert generation.verdict == "fail" and generation.reading
 
@@ -262,7 +265,7 @@ def test_the_sites_own_capacitor_bank_is_in_the_voltage():
     site = _site(450, 550, 47, 20, {5: 0.5}, limits=EU, bank=20.0)
     z = rg.SiteImpedance(site.net, site.poc_bus)
     states = z.terms([5.0])
-    assert [s for s, _ in states] == ["C1=0/1", "C1=1/1"]
+    assert [s for s, *_ in states] == ["C1=0/1", "C1=1/1"]
     f, over = rg.voltage(states, [5], {5: 0.1}, {}, EU, "iec", 450, 550)
     assert f.verdict == "fail" and over == [5] and "C1=1/1" in f.text
     plain, _ = rg.voltage(states[:1], [5], {5: 0.1}, {}, EU, "iec", 450, 550)
@@ -310,12 +313,18 @@ def test_a_resonance_that_crosses_an_order_only_inside_the_range_is_flagged():
         (lambda z: {"a": [3.0 + z, 8.0 + 3 * z]}, "flag"),
         (
             lambda z: {"a": [3.0 + z, 40.0]} if z < 0.5 else {"a": [3.0 + z]},
-            "flag",
-        ),  # leaves at the top
+            "clear",
+        ),  # damped out at 40, no order near
         (
             lambda z: {"a": [3.0]} if z < 0.3 else {"a": [3.0, 9.0]},
-            "unknown",
-        ),  # appears from nowhere
+            "clear",
+        ),  # rises out of the damping at 9, no order near
+        (
+            lambda z: {"a": [44.0 + 8 * z] if 44.0 + 8 * z <= 50 else []},
+            "flag",
+        ),  # leaves at the top, over the 49th
+        (lambda z: {"a": [10.0] if z > 0.4 else []}, "clear"),
+        (lambda z: {"a": [10.8] if z > 0.4 else []}, "flag"),
         (
             lambda z: {"a": [3.0 + 6 * z, 7.7 + 6 * z]},
             "flag",
@@ -388,3 +397,125 @@ def test_what_is_too_close_without_a_filter_does_not_hold_a_set_back(monkeypatch
         lambda *a: {**real(*a), "verdict": "unknown", "text": "x"},
     )
     assert hf.design(_site(500, 700, 47, 20)).chosen is not None
+
+
+def _mv_site(**over):
+    """33/11 kV, the filter at 11 kV: a set below its tuning cancels the transformer's reactance."""
+    net = pp.create_empty_network(f_hz=50, sn_mva=100)
+    hv, mv = pp.create_bus(net, 33.0, name="PoC"), pp.create_bus(net, 11.0, name="MV")
+    pp.create_ext_grid(
+        net, hv, s_sc_max_mva=255.3, s_sc_min_mva=236.7, rx_max=0.1, rx_min=0.1
+    )
+    pp.create_transformer_from_parameters(
+        net,
+        hv,
+        mv,
+        sn_mva=57.7,
+        vn_hv_kv=33.0,
+        vn_lv_kv=11.0,
+        vk_percent=12.94,
+        vkr_percent=0.4,
+        pfe_kw=0,
+        i0_percent=0,
+    )
+    z = 0.1294 * 11.0**2 / 57.7
+    r = 0.004 * 11.0**2 / 57.7
+    site = _site(236.7, 255.3, 50, 50, {5: 1.84, 7: 2.11}, limits=EU)
+    return (
+        hf.dataclasses.replace(
+            site,
+            net=net,
+            poc_bus=hv,
+            vn_kv=33.0,
+            buses=[("MV", mv, 11.0, (r, math.sqrt(z * z - r * r)))],
+            **over,
+        ),
+        r,
+        math.sqrt(z * z - r * r),
+    )
+
+
+def test_the_plants_current_behind_the_transformer_is_judged_at_the_connection_point():
+    site, r, x = _mv_site()
+    d = hf.design(site)
+    for k in d.rows["candidate"]:
+        row = d.rows[d.rows["candidate"] == k].iloc[0]
+        b = d.branches[d.branches["candidate"] == k]
+        if (
+            row["verdict"] == "reject"
+            or len(b) != 1
+            or b.iloc[0]["kind"] != "single-tuned"
+        ):
+            continue
+        filt = hf.single_tuned(
+            "MV", 11.0, row["q_mvar"], b.iloc[0]["h_n"], b.iloc[0]["quality"], 50.0
+        )
+        for c, f in hf.CORNERS:
+            for s in np.linspace(236.7, 255.3, 50):
+                for order, pct in {5: 1.84, 7: 2.11}.items():
+                    h = order * f
+                    y_t = 1.0 / (r * math.sqrt(h) + 1j * h * x)
+                    y = np.array(
+                        [
+                            [y_t + s / (1j * h * 11.0**2), -y_t],
+                            [-y_t, y_t + 1.0 / _branch_z(filt.at_corner(c), h)],
+                        ]
+                    )
+                    u = (
+                        pct * 50 / 11.0**2 * np.abs(np.linalg.inv(y)[0])
+                    )  # current at the PoC, at the MV bus
+                    assert max(u) <= EU.orders_pct[order] * (1 + 1e-6), (
+                        row["q_mvar"],
+                        c,
+                        f,
+                        s,
+                        order,
+                    )
+    small = d.rows[
+        (d.rows["q_mvar"].round(3) == 5.0) & (d.rows["kind"] == "single-tuned")
+    ]
+    assert len(small) and (small["voltage_verdict"] == "fail").all()
+
+
+def test_a_minimum_on_a_row_edge_is_held_to_the_row_below():
+    # Isc/IL exactly 20 at 800 MVA: "<= 20" is the row with 5 % TDD
+    rows = hf.design(_site(800, 1500, 40, 20)).rows
+    small = rows[rows["q_mvar"].round(2) == 12.0]
+    assert len(small) and "chosen" not in set(small["verdict"])
+
+
+def test_a_typical_minimum_is_no_level_to_pass_on():
+    clean = _site(500, 900, 47, 20, {5: 0.5, 7: 0.3}, sk_typical=True)
+    row = hf.design(clean).rows.iloc[0]
+    assert row["verdict"] == hf.NOT_EVALUATED and hf.SK_MIN_TYPICAL in row["note"]
+
+
+def test_the_voltage_is_judged_when_no_current_standard_is_named():
+    site = _site(250, 300, 40, 40, {5: 3.9, 7: 2.0}, limits=EU)
+    site.standard = None
+    rows = hf.design(site).rows
+    assert "chosen" not in set(rows["verdict"]) and "fail" in set(
+        rows["voltage_verdict"]
+    )
+    assert (rows.loc[rows["voltage_verdict"] == "fail", "verdict"] == "reject").all()
+    assert set(rows["spectrum"]) == {hf.VENDOR_SPECTRUM}
+
+
+def test_a_plant_over_the_limit_by_itself_is_not_blamed_on_the_background():
+    over = {"limits": EU, "background_pct": {5: 2.1, 7: 0.1}}
+    rows = hf.design(_site(250, 300, 40, 40, {5: 3.9, 7: 0.1}, **over)).rows
+    assert "harmonic voltage over the limit at order 5" in rows.iloc[0]["trigger"]
+
+
+def test_an_order_without_a_planning_level_is_open_and_no_crash():
+    limits = hm.Limits(orders_pct={5: 2.0})
+    row = hf.design(_site(500, 900, 47, 20, {14: 0.1}, limits=limits)).rows.iloc[0]
+    assert row["verdict"] == hf.NOT_EVALUATED
+    assert hf.NO_ORDER_LIMIT.format(orders="14") in row["note"]
+
+
+def test_a_maximum_nobody_stated_fails_nothing():
+    # the scan's max case would put the bank's resonance at h 5.1; at the known 400 MVA it is at 4.47
+    site = _site(400, 572, 47, 20, {5: 0.1}, bank=20.0, stated=False)
+    row = hf.design(site).rows.iloc[0]
+    assert row["verdict"] == hf.NOT_EVALUATED and hf.NO_SK_MAX in row["note"]

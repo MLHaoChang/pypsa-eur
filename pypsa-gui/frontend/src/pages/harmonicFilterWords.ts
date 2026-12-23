@@ -29,6 +29,9 @@ export const FILTER_NO_SK_MAX = 'The highest fault level is not stated. Enter th
 /** What the design could not judge, so that no set can be chosen; matched on the engine's stable words. */
 const NOT_JUDGED_WORDS: ReadonlyArray<[RegExp, string]> = [
   [/highest fault level is not stated/i, FILTER_NO_SK_MAX],
+  [/lowest fault level is a typical value/i, 'The lowest fault level is a typical value for this voltage, not your grid operator\'s. Enter it in the Campus file, under “Minimum short-circuit power (MVA)”.'],
+  [/no harmonic voltage limit for orders/i, 'The grid code states no harmonic voltage limit for some orders that the site emits.'],
+  [/IEEE 519 unknown before the filter/i, 'IEEE 519 is not judged for this site.'],
   [/no harmonic voltage limits/i, 'The grid code states no harmonic voltage limits, so the harmonic voltage is not judged.'],
   [/measured background leaves out orders/i, 'The measured background leaves out orders that the site emits, so the harmonic voltage is not judged.'],
   [/covers the known harmonic sources only|no harmonic source has inputs/i, 'Harmonic sources of the site have no inputs yet.'],

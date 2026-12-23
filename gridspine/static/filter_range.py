@@ -87,6 +87,8 @@ def _describe(orders, limits, total_limit, at, name):
         rss = float(np.sqrt((v**2).sum()))
         if total_limit is not None and (not uses or rss / total_limit >= uses[i]):
             return {"value": rss, "limit": total_limit, "text": f"{name[1]} {rss:.4g} % against {total_limit:g} % at {sk:.4g} MVA"}
+        if not uses or limits[i] is None:
+            return {}  # nothing here has a limit
         h = int(orders[i])
         return {"order": h, "value": float(v[i]), "limit": limits[i],
                 "text": f"{name[0]} {v[i]:.4g} % against {limits[i]:g} % at order {h} and {sk:.4g} MVA"}
@@ -98,7 +100,9 @@ def _segments(sk_min, sk_max, i_l, bounds):
     """``[(S from, S to, row index)]``: the range cut at the Isc/IL rows' edges, each edge in both parts."""
     edges = [b * i_l for b in bounds if sk_min < b * i_l < sk_max]
     cuts = [sk_min, *edges, sk_max]
-    return [(a, b, td.band_index(math.sqrt(a * b) / i_l if a < b else a / i_l, bounds)) for a, b in zip(cuts, cuts[1:])]
+    parts = [(a, b, td.band_index(math.sqrt(a * b) / i_l, bounds)) for a, b in zip(cuts, cuts[1:])]
+    # a minimum on an edge belongs to the row below it too
+    return [(sk_min, sk_min, i) for i, b in enumerate(bounds) if math.isclose(b * i_l, sk_min, rel_tol=1e-9)] + parts
 
 
 def current(terms: fr.Terms, orders, i_h, i_l: float, vn_kv: float, sk_min: float, sk_max: float, strictest: bool) -> Finding:
@@ -133,10 +137,12 @@ class SiteImpedance:
     """
     Everything behind the connection point as one impedance per order: transformers, cables, series capacitors,
     capacitor banks and the set in place, without the grid. One value per capacitor state, as the scan steps them.
+    ``source_buses``: where the plant's current may enter, the connection point and the filter buses.
     """
 
-    def __init__(self, net, poc_bus: int):
+    def __init__(self, net, poc_bus: int, source_buses=()):
         self.net, self.poc_bus = net, poc_bus
+        self.buses = list(dict.fromkeys([poc_bus, *source_buses]))
         self.vn_kv = float(net.bus.at[poc_bus, "vn_kv"])
         self.shunts = hs.switched_shunts(net)
         self.states, _ = hs.cap_states(self.shunts)
@@ -144,50 +150,58 @@ class SiteImpedance:
         self.caps = sc.series_branches(net)
 
     def terms(self, orders, filters=()) -> list:
-        """``[(capacitor state, fr.Terms)]`` at ``orders``, as the impedances see them."""
+        """
+        ``[(capacitor state, fr.Terms, lifts)]`` at ``orders``, as the impedances see them. ``lifts``: per source
+        bus, the voltage at the connection point against the same current entering there, ``|Z_transfer / Z_site|``
+        per order. It is the same at every fault level, since the grid scales both.
+        """
         orders = np.asarray(orders, dtype=float)
         # a 1 MVA grid keeps the network solvable; its own admittance is taken off again
         y_grid = 1.0 / (1j * orders * self.vn_kv**2)
         out = []
         for state in self.states:
             z = hs.z_poc(self.net, self.poc_bus, 1.0, 0.0, state, self.shunts, orders, self.series, "normal",
-                         self.caps, filters)
-            y = 1.0 / z - y_grid
+                         self.caps, filters, read_buses=self.buses)
+            y = 1.0 / z[:, 0] - y_grid
             y = np.where(np.abs(y) < 1e-9 * np.abs(y_grid), 1e-9 * y_grid, y)  # nothing behind the point
-            out.append((hs.state_label(self.shunts, state), fr.Terms(1.0 / y, 0.0, orders, self.vn_kv)))
+            lifts = [np.abs(z[:, k] / z[:, 0]) for k in range(z.shape[1]) if not np.isnan(z[:, k]).any()]
+            out.append((hs.state_label(self.shunts, state), fr.Terms(1.0 / y, 0.0, orders, self.vn_kv), lifts))
         return out
 
 
 def voltage(states, orders, i_h, background: dict, limits: hm.Limits, law: str, sk_min: float, sk_max: float):
     """
     The harmonic voltage at the PoC over the range, the worst of the capacitor ``states``
-    (``SiteImpedance.terms``). ``orders`` holds the plant's and the background's. Returns ``(Finding, over)``:
-    ``over`` are the orders above their limit at the worst level or at either end, in any state.
+    (``SiteImpedance.terms``) and of the buses the plant's current may enter at. ``orders`` holds the plant's and
+    the background's. Returns ``(Finding, over)``: ``over`` are the orders above their limit at the worst level or
+    at either end, in any of them.
     """
     a = np.array([hm.alpha(h, law) for h in orders])
-    plant = np.array([i_h.get(h, 0.0) for h in orders])
+    emitted = np.array([i_h.get(h, 0.0) for h in orders])
     measured = np.array([background.get(h, 0.0) for h in orders])
     order_limits = [(limits.orders_pct or {}).get(h) for h in orders]
     judge = _ratios(order_limits, limits.thd_pct)
     found, over = [], set()
-    for label, terms in states:
+    for label, terms, lifts in states:
         left = measured * np.abs(terms.z_f + terms.z_tr)
+        for lift in lifts:
+            plant = np.where(emitted > 0, emitted * lift, 0.0)
 
-        def total(u_plant, u_bg):
-            return judge((u_plant ** a[:, None] + u_bg ** a[:, None]) ** (1.0 / a[:, None]))
+            def total(u_plant, u_bg):
+                return judge((u_plant ** a[:, None] + u_bg ** a[:, None]) ** (1.0 / a[:, None]))
 
-        def at(sk, terms=terms, left=left):
-            x = 1.0 / sk
-            return ((plant * terms.voltage(x)[:, 0]) ** a + (left * terms.admittance(x)[:, 0]) ** a) ** (1.0 / a)
+            def at(sk, terms=terms, left=left, plant=plant):
+                x = 1.0 / sk
+                return ((plant * terms.voltage(x)[:, 0]) ** a + (left * terms.admittance(x)[:, 0]) ** a) ** (1.0 / a)
 
-        parts = [(terms, "voltage", plant), (terms, "admittance", left)]
-        w = fr.worst(total, parts, sk_min, sk_max, limit=1.0, tolerance=TOL)
-        f = _finding(w, _describe(orders, order_limits, limits.thd_pct, at, ("voltage", "THD")))
-        if label != "none":
-            f = dataclasses.replace(f, text=f"{f.text} (capacitors {label})")
-        found.append(f)
-        for sk in (w.sk_mva, sk_min, sk_max):
-            over |= {h for h, v, lim in zip(orders, at(sk), order_limits) if lim is not None and v > lim * (1 + TOL)}
+            parts = [(terms, "voltage", plant), (terms, "admittance", left)]
+            w = fr.worst(total, parts, sk_min, sk_max, limit=1.0, tolerance=TOL)
+            f = _finding(w, _describe(orders, order_limits, limits.thd_pct, at, ("voltage", "THD")))
+            if label != "none":
+                f = dataclasses.replace(f, text=f"{f.text} (capacitors {label})")
+            found.append(f)
+            for sk in (w.sk_mva, sk_min, sk_max):
+                over |= {h for h, v, lim in zip(orders, at(sk), order_limits) if lim is not None and v > lim * (1 + TOL)}
     return _worse(found), sorted(over)
 
 
@@ -225,8 +239,9 @@ def swept_resonances(scan, orders, f_factor: float, limit_h: float, dh: float, h
 
     ``scan(z)`` returns ``{cap state: [h_r of the parallel resonances, rising]}`` with the grid's impedance at the
     share ``z`` of the way from the weakest grid (0) to the strongest (1). A stronger grid moves every parallel
-    resonance up, so it sweeps the orders between its places at the two ends, and it leaves the scanned band only
-    at the top. Two ends are paired only when no peak can have passed its neighbour; else the step is halved.
+    resonance up, so it sweeps the orders between its places at the two ends. Two ends are paired only when no peak can have
+    passed its neighbour; else the step is halved, so that one leaving at ``h_max``, or lost in the damping, is
+    followed to where it was last seen.
     """
     flagged, lost, seen = [], [], {}
 
@@ -235,31 +250,46 @@ def swept_resonances(scan, orders, f_factor: float, limit_h: float, dh: float, h
             seen[z] = scan(z)
         return seen[z]
 
+    def crossed(state, x, y):
+        near = [o for o in orders if max(x - o * f_factor, o * f_factor - y, 0.0) < limit_h - TOL]
+        return [(state, o, x, y) for o in near]
+
     def paths(a, b):
-        if len(b) > len(a):
-            return None  # one rose out of the damping: where it started is not seen
-        ends = [*b, *([h_max] * (len(a) - len(b)))]
-        if any(y < x - dh for x, y in zip(a, ends)):
+        """The pairs of one step, or None when they cannot be told apart."""
+        if len(a) != len(b) or any(y < x - dh for x, y in zip(a, b)):
             return None
-        if any(b[i] >= a[i + 1] for i in range(min(len(b), len(a) - 1))):
+        if any(b[i] >= a[i + 1] for i in range(len(a) - 1)):
             return None  # far enough to be taken for the next one
-        return list(zip(a, ends))
+        return list(zip(a, b))
+
+    def last_step(a, b):
+        """A step too short to halve: one that comes or goes there does so where it is seen."""
+        rest, out = list(a), []
+        for y in b:
+            below = [x for x in rest if x <= y + dh]
+            if below and y - below[-1] <= 1.0:
+                rest.remove(below[-1])
+                out.append((below[-1], max(y, below[-1])))
+            else:
+                out.append((max(y - dh, 1.0), y))
+        return out + [(x, x + dh) for x in rest] if len(a) != len(b) else None
 
     def walk(state, z0, z1, a, b, left):
         pairs = paths(a, b)
+        if pairs is None and len(b) < len(a) and not b and not crossed(state, min(a), h_max):
+            return  # wherever they went, no order was near
         if pairs is None and left:
             z = 0.5 * (z0 + z1)
             mid = at_share(z).get(state, [])
             walk(state, z0, z, a, mid, left - 1)
             walk(state, z, z1, mid, b, left - 1)
-        elif pairs is None:
+            return
+        pairs = last_step(a, b) if pairs is None else pairs
+        if pairs is None:
             lost.append(state)
-        else:
-            for x, y in pairs:
-                for o in orders:
-                    at = o * f_factor
-                    if max(x - at, at - y, 0.0) < limit_h - TOL:
-                        flagged.append((state, o, x, y))
+            return
+        for x, y in pairs:
+            flagged.extend(crossed(state, x, y))
 
     weak, strong = at_share(0.0), at_share(1.0)
     for state in sorted(set(weak) | set(strong)):

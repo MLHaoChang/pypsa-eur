@@ -1552,6 +1552,7 @@ def _filter_site(run_dir, profile, profile_dirs):
                    basis=(hf.EACH_LEVEL, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {},
                    generation=synchronous_generation(n), sk_max_mva=_stated_sk_max(pcc),
+                   sk_typical=_sk_source(spec, n)[1],
                    limits=hm.limits_from_profile(code)[0])
     return site, code, campus, spec
 
@@ -1605,6 +1606,7 @@ def _filter_basis(site, spec, q_band) -> dict:
     campus_spec = hashlib.sha256(json.dumps(_plain_json(spec), sort_keys=True).encode()).hexdigest()
     return _plain_json({
         "poc": site.poc, "sk_mva": site.sk_mva, "sk_max_mva": site.sk_max_mva,
+        "sk_typical": site.sk_typical,
         "limits": None if site.limits is None else [
             site.limits.thd_pct, {str(h): v for h, v in sorted((site.limits.orders_pct or {}).items())}],
         "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,

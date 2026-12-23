@@ -519,8 +519,9 @@ class Site:
     first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty. ``generation``:
     the site's generation that is no harmonic source (``tdd_table``'s ``generation_by_poc``).
 
-    ``sk_max_mva``: the highest fault level, None when nobody stated it. ``limits``: the grid code's harmonic
-    voltage limits (``harmonics.Limits``). Without either, a set can fail but never pass.
+    ``sk_max_mva``: the highest fault level, None when nobody stated it. ``sk_typical``:
+    ``sk_mva`` is only typical for the voltage. ``limits``: the grid code's harmonic
+    voltage limits (``harmonics.Limits``). With any of them open, a set can fail but never pass.
     """
 
     units: object
@@ -540,6 +541,7 @@ class Site:
     scan_notes: tuple = ()
     generation: tuple = ()
     sk_max_mva: float | None = None
+    sk_typical: bool = False
     limits: object = None
     background_pct: dict = dataclasses.field(default_factory=dict)
 
@@ -637,6 +639,11 @@ NO_SK_MAX = (
     "The highest fault level is not stated. Enter the highest fault level your grid operator states in the Campus "
     "file, under “Maximum short-circuit power (MVA)”, with its source set to Measured or Datasheet."
 )
+SK_MIN_TYPICAL = (
+    "The lowest fault level is a typical value for this voltage, not your grid operator's. Enter it in the Campus "
+    "file, under “Minimum short-circuit power (MVA)”."
+)
+NO_ORDER_LIMIT = "The grid code states no harmonic voltage limit for orders that the site emits ({orders})."
 NO_U_LIMITS = "The grid code states no harmonic voltage limits, so the harmonic voltage is not judged."
 NOT_MEASURED = "The measured background leaves out orders that the site emits ({orders}), so the harmonic voltage is not judged."
 #: What an undecided limit reads, by the limit.
@@ -652,8 +659,14 @@ def _open_points(site, i_h) -> list:
     out = []
     if not _positive(site.sk_max_mva):
         out.append(NO_SK_MAX)
+    if site.sk_typical:
+        out.append(SK_MIN_TYPICAL)
     if not _has_limits(site.limits):
         out.append(NO_U_LIMITS)
+    elif site.limits.orders_pct:
+        bare = sorted(h for h in i_h if h not in site.limits.orders_pct)
+        if bare:
+            out.append(NO_ORDER_LIMIT.format(orders=", ".join(map(str, bare))))
     unmeasured = sorted(h for h in i_h if h not in site.background_pct)
     if site.background_pct and unmeasured:
         out.append(NOT_MEASURED.format(orders=", ".join(map(str, unmeasured))))
@@ -690,8 +703,12 @@ def _voltage_before(site, site_z, i_h, sk_hi) -> dict:
     thd_alone = lim.thd_pct is not None and (
         math.sqrt(sum(v * v for v in bg.values())) > lim.thd_pct
     )
-    trigger = [h for h in over if h not in alone and h in i_h]
-    if u.verdict == "fail" and not over and not thd_alone and i_h:
+    plant, plant_over = rg.voltage(
+        site_z.terms(orders), orders, i_h, {}, lim, site.law, site.sk_mva, sk_hi
+    )
+    trigger = [h for h in over if h in i_h and (h not in alone or h in plant_over)]
+    total_only = u.verdict == "fail" and not over and not thd_alone
+    if not trigger and i_h and (total_only or plant.verdict == "fail"):
         # only the total is over: the plant's largest voltage first
         trigger = [max(i_h, key=lambda h: (h * i_h[h], -h))]
     return {
@@ -807,12 +824,19 @@ def design(site: Site) -> Design:
         notes=site.scan_notes,
     )
     before = tdd()
+    # a maximum nobody stated is no level to fail at
+    cases = {
+        c: v for c, v in site.cases.items() if c != "max" or _positive(site.sk_max_mva)
+    }
+    site = dataclasses.replace(site, cases=cases or site.cases)
     base = hs.impedance_scan(site.net, site.poc_bus, site.cases, **scan_kw)
     triggers = _triggers(before, base.resonance)
     open_points = _open_points(site, i_h)
     close_before = []  # undecided without a filter: a set is judged on its own
     limit = hs.DEFAULT_CLEARANCE_H if site.limit_h is None else float(site.limit_h)
-    site_z = rg.SiteImpedance(site.net, site.poc_bus)
+    site_z = rg.SiteImpedance(
+        site.net, site.poc_bus, [idx for _, idx, _, _ in site.buses]
+    )
     if _positive(site.sk_mva):
         sk_hi = float(site.sk_max_mva) if _positive(site.sk_max_mva) else site.sk_mva
         if sk_hi < site.sk_mva:
@@ -947,7 +971,7 @@ def design(site: Site) -> Design:
             q_pct_of_i_l=100.0 * row["q_mvar"] / site.i_l_mva,
             spectrum=DEMO_SPECTRUM
             if demo
-            else (NO_SPECTRUM if tdd_unknown else VENDOR_SPECTRUM),
+            else (VENDOR_SPECTRUM if i_h else NO_SPECTRUM),
             note="; ".join(notes),
         )
         if row["verdict"] == "pass" and chosen is None:
@@ -1152,7 +1176,7 @@ def _judge(
                 unjudged.append(TOO_CLOSE.format(limit="current limit"))
             use[label] = max(use[label], c.use)
         # the harmonic voltage at the PoC, the plant's and what the set leaves of the background
-        if not tdd_unknown and judge_u and u_orders:
+        if i_h and judge_u:
             seen = site_z.terms(
                 np.array(u_orders, dtype=float) * f, [(idx, b.z) for b in bc]
             )
@@ -1315,7 +1339,7 @@ def _judge(
         and not any(over)
     )
     # what one level alone passes is not a pass over a range nobody stated the end of
-    whole = _positive(site.sk_max_mva)
+    whole = _positive(site.sk_max_mva) and not site.sk_typical
 
     def judged(verdict, limit, *needs):
         """``verdict``, or unknown for a pass that is undecided or lacks what it needs."""
@@ -1348,10 +1372,11 @@ def _judge(
         "voltage_verdict": judged(
             u_verdict,
             "harmonic voltage limit",
-            not tdd_unknown,
+            i_h,
             not partial,
             judge_u,
             not (background and set(i_h) - set(background)),
+            not (judge_u and limits.orders_pct and set(i_h) - set(limits.orders_pct)),
         ),
         "sk_min_mva": site.sk_mva,
         "sk_max_mva": site.sk_max_mva if _positive(site.sk_max_mva) else None,

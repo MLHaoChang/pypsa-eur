@@ -269,12 +269,14 @@ def poc_component(net, poc_bus: int, series, caps) -> tuple[dict, list, list]:
 
 
 def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd.DataFrame,
-          hs: np.ndarray, series=None, case: str = "normal", caps=None, filters=None) -> np.ndarray:
+          hs: np.ndarray, series=None, case: str = "normal", caps=None, filters=None,
+          read_buses=None) -> np.ndarray:
     """Complex Z seen from ``poc_bus`` (ohm at its voltage) at each order in ``hs``, for one grid case
     and one capacitor state. ``series`` is ``branches``'s and ``caps`` ``series_caps.series_branches``'s, when
     already built. ``case`` sets the grid's voltage factor c (``grid_c``). ``filters``: ``[(bus, z)]``,
     each a shunt whose ``z(hs)`` gives its complex impedance in ohm at that bus's voltage
-    (``harmonic_filter.Filter.z``)."""
+    (``harmonic_filter.Filter.z``). ``read_buses``: the transfer impedances from ``poc_bus`` to these buses
+    instead, one column each (NaN for a bus without a path)."""
     if series is None:
         series, _ = branches(net, float(net.f_hz))
     if caps is None:
@@ -329,8 +331,10 @@ def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd
         shunt(int(bus), float(net.bus.at[int(bus), "vn_kv"]) ** 2 / sbase / np.asarray(z_f(hs)))
     e = np.zeros((len(hs), m, 1), dtype=complex)
     e[:, pos[poc_bus], 0] = 1.0
-    z = np.linalg.solve(y, e)[:, pos[poc_bus], 0]
-    return z * float(net.bus.at[poc_bus, "vn_kv"]) ** 2 / sbase
+    z = np.linalg.solve(y, e)[:, :, 0] * float(net.bus.at[poc_bus, "vn_kv"]) ** 2 / sbase
+    if read_buses is None:
+        return z[:, pos[poc_bus]]
+    return np.column_stack([z[:, pos[b]] if b in pos else np.full(len(hs), np.nan) for b in read_buses])
 
 
 def peaks(z: np.ndarray, ratio: float = PEAK_RATIO) -> list:
