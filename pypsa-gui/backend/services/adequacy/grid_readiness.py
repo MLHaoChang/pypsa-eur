@@ -242,14 +242,20 @@ class _Inputs:
     def harmonic_units(self):
         """The site's harmonic sources, None without a network. Several rows read them, and a large network takes
         seconds to go through, so it is done once per answer."""
-        from gridspine.ingest.harmonic_sources import harmonic_units
+        try:
+            from gridspine.ingest.harmonic_sources import harmonic_units
+        except ImportError:  # pragma: no cover - build-shape branch; each row says what it needs first
+            return None
 
         return None if self.n is None else harmonic_units(self.n, "PoC", ups=_ups_names(self.island_raw))
 
     @functools.cached_property
     def process_units(self):
         """The process units among them."""
-        from gridspine.ingest.harmonic_sources import process_units
+        try:
+            from gridspine.ingest.harmonic_sources import process_units
+        except ImportError:  # pragma: no cover - build-shape branch; each row says what it needs first
+            return None
 
         return None if self.n is None else process_units(self.n, self.harmonic_units)
 
