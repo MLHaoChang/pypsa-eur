@@ -3239,12 +3239,39 @@ def test_a_candidate_is_bought_in_a_period_of_the_site():
         result(candidates=(R(OFFER[0], stage="2030"), OFFER[1]))
 
 
+@pytest.mark.parametrize(
+    "by_period, message",
+    [
+        ({}, "names its periods"),
+        ({"2030": float("nan")}, "contract in 2030"),
+        ({"2030": "9"}, "contract in 2030"),
+        ({"2030": 9000.0, "2035": 0.0}, "without a contract in 2035"),
+        ({"": 9000.0}, "a period of a product's contract"),
+    ],
+)
+def test_a_contract_by_period_that_is_refused(by_period, message):
+    with pytest.raises(C.ContractError, match=message):
+        R(H2, contract_by_period=by_period)
+
+
+def test_a_contract_by_period_names_the_sites_periods():
+    given = {"2030": 9000.0, "2035": 12000.0}
+    product = R(H2, contract_by_period=given)
+    given["2035"] = 1.0
+    assert product.contract_by_period["2035"] == 12000.0
+    assert product != H2 and len({product, H2}) == 2
+
+
 # ── one example per shipped template ─────────────────────────────────────────
 
 NH3 = C.Product("nh3", "Ammonia", "t", 50000.0, "t/yr", True, ASSUMED)
 CONC = C.Product("concentrate", "Concentrate", "t", 80000.0, "t/yr", True, ASSUMED)
 NO_TRANSFORMER = C.Absent("transformer", "the electrical model has none")
 NO_ISLAND = C.Absent("island_data", "the project has no island settings")
+
+
+#: Its contract grows with the periods.
+STAGED_H2 = R(H2, contract_by_period={"2027": 9000.0, "2030": 9500.0, "2035": 12000.0})
 
 
 def _sold(product):
@@ -3259,7 +3286,7 @@ EXAMPLES = {
     "eh_microgrid": (C.GRID_ABSENT, (SITE_LOAD, LOLE3), (), ()),
     "eh_microgrid_staged": (C.GRID_ABSENT, (SITE_LOAD, LOLE3), (), ()),
     "eh_h2_hub": (C.GRID_CONNECTED, (_sold(H2),), (H2,), ()),
-    "eh_h2_hub_staged": (C.GRID_CONNECTED, (_sold(H2),), (H2,), ()),
+    "eh_h2_hub_staged": (C.GRID_CONNECTED, (_sold(H2),), (STAGED_H2,), ()),
     "eh_ammonia_staged": (C.GRID_CONNECTED, (_sold(NH3),), (NH3,), (NO_ISLAND,)),
     "eh_concentrator_staged": (
         C.GRID_CONNECTED,
@@ -3333,3 +3360,19 @@ def test_the_records_hold_an_example_of_every_shipped_template(template):
     assert through_json(r) == r
     assert r.upgrade.answer.target_states == (C.REACHED,) * len(targets)
     assert len(figures) == len(targets) * (len(years) or 1)
+    first = periods[0].name
+    for product in products:
+        for bad, message in (
+            ({"1999": product.contract}, "names every period of the site"),
+            (
+                {p.name: product.contract + 1 for p in periods},
+                "the one of the site's first period",
+            ),
+        ):
+            wrong = R(product, contract_by_period=bad)
+            with pytest.raises(C.ContractError, match=message):
+                R(r, goal=R(goal, products=(wrong,)))
+        same = {p.name: product.contract + 1 for p in periods} | {
+            first: product.contract
+        }
+        R(r, goal=R(goal, products=(R(product, contract_by_period=same),)))

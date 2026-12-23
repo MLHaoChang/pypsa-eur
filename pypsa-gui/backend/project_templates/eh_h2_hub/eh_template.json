@@ -133,6 +133,22 @@
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "strong_grid",
   "site": {
+    "goals": [
+      {
+        "index": "lole",
+        "limit": 3.0,
+        "subject": "critical_load",
+        "why": "3 hours a year for the critical load, the app's default"
+      },
+      {
+        "index": "share_delivered",
+        "limit": 0.99,
+        "product": "h2_offtake",
+        "share_of": "contract",
+        "subject": "product",
+        "why": "99 % of the contracted yearly amount, the app's default"
+      }
+    ],
     "loads": [
       {
         "component": "Load",
@@ -143,6 +159,14 @@
         "component": "Link",
         "kind": "electrolysis",
         "name": "electrolyser"
+      }
+    ],
+    "products": [
+      {
+        "label": "Hydrogen",
+        "load": "h2_offtake",
+        "store_may_bridge": true,
+        "unit": "MWh"
       }
     ]
   },

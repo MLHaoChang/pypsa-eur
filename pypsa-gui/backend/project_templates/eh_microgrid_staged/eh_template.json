@@ -156,6 +156,14 @@
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "off_grid",
   "site": {
+    "goals": [
+      {
+        "index": "lole",
+        "limit": 3.0,
+        "subject": "critical_load",
+        "why": "3 hours a year for the critical load, the app's default"
+      }
+    ],
     "loads": [
       {
         "component": "Load",
@@ -167,7 +175,8 @@
         "kind": "hospital",
         "name": "hospital_load"
       }
-    ]
+    ],
+    "products": []
   },
   "stages": null,
   "study_notes": [

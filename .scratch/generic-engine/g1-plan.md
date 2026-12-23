@@ -84,3 +84,11 @@ The order is: the network, then the template's `site` block, else None. A fact i
 - **Not in 1a:** the digest of the facts for stored results (GK app condition 5). It comes with the first stored result that uses a fact.
 - **An electrolyser counts as a load,** also where its hydrogen comes back through a fuel cell. gridspine's rule does the same.
 - **A network without PyPSA's own columns is not handled:** PyPSA always makes them.
+
+## Built in 1b, chosen by me
+
+- **The contract is the yearly amount of the product's Load,** as the mean rate over the modelled hours times 8760. Its source is `calculated`. A number in the `site` block could differ from the network.
+- **A product without an amount in one of the periods is left out,** since `Product` refuses a contract of 0.
+- **The goal for the hours short of all load is never proposed here.** It has a setting (`target_lole_h`) and its own reader.
+- **`site()` is None when the periods have different grids.** `contracts.Site` has one word for the grid.
+- **Not in 1b: whether the site must run as an island.** No engine reads it and `contracts.Site` has no field for it. It comes with its first reader.
