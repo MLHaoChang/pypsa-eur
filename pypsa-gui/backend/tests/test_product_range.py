@@ -230,7 +230,13 @@ def _worst(n, starts=2, runs=3, terms=(), groups=(), **kw):
     chains = chains_of(system.machines, groups)
     seed = np.random.SeedSequence(1)
     return G.worst_years(
-        system, chains, P.Dispatch(system), seed=seed, starts=starts, runs=runs, **kw
+        system,
+        chains,
+        G.here(P.Dispatch(system)),
+        seed=seed,
+        starts=starts,
+        runs=runs,
+        **kw,
     )
 
 
@@ -309,13 +315,6 @@ def test_a_machine_that_works_both_ways_is_tried_both_ways():
             **data,
         )
     assert np.all(_worst(n)["h2"]["in_time"][0] == 1.0)
-
-
-def test_a_stop_ends_the_runs_from_the_worst_state():
-    from services.adequacy.mc import BatchStopped
-
-    with pytest.raises(BatchStopped):
-        _worst(_failing(), stop_event=SimpleNamespace(is_set=lambda: True))
 
 
 def _random_system(rng):

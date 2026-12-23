@@ -30,8 +30,9 @@ from __future__ import annotations
 import itertools
 import math
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 
@@ -43,10 +44,12 @@ __all__ = [
     "chains_of",
     "effects",
     "favourable_end",
+    "here",
     "highest_chance",
     "lowest_chance",
     "product_lines",
     "share_range",
+    "too_rare",
     "unfavourable_end",
     "worst_end",
     "worst_years",
@@ -261,56 +264,63 @@ def _path(stream, chain, hours: int, out_at_first: bool) -> np.ndarray:
     return path
 
 
+def here(dispatch: Dispatch) -> Callable[[Callable, Sequence], list]:
+    """``spread(function, tasks)`` that does the work in this process, one task after the other."""
+    return lambda function, tasks: [function(dispatch, task) for task in tasks]
+
+
+def _worst_year(chains, seed, late: int, dispatch: Dispatch, task: tuple) -> dict:
+    """``{product: (missed, made up)}`` of a year from hour ``begin`` with only ``running`` in service at first."""
+    begin, run, running = task
+    system = dispatch.system
+    size = system.year.size
+    hours = np.resize(np.roll(system.year, -begin), size + late)
+    down: dict = {}
+    for c in chains:
+        key = zlib.crc32(f"{c.kind}:{c.chain.name}".encode())
+        spawn_key = (*seed.spawn_key, _STREAM_KEY, run, key)
+        stream = np.random.default_rng(
+            np.random.SeedSequence(seed.entropy, spawn_key=spawn_key)
+        )
+        # A common cause that also stops a machine meant to run stays off at first.
+        path = _path(stream, c.chain, hours.size, not running & set(c.machines))
+        for m in c.machines:
+            down[m] = down[m] | path if m in down else path
+    account = dispatch.run(down, hours, full=0.0)
+    return {
+        p: (
+            float(account.short[p][:size].sum()),
+            float(account.made_up[p][:size].sum()),
+        )
+        for p in system.products
+    }
+
+
 def worst_years(
     system: ProductSystem,
     chains: Sequence[Chain],
-    dispatch: Dispatch,
+    spread: Callable[[Callable, Sequence], list],
     *,
     seed: np.random.SeedSequence,
     starts: int = STARTS,
     runs: int = RUNS,
-    stop_event=None,
 ) -> dict:
     """Per product the missed shares of years that begin in the worst state, ``(states, runs)``:
-    ``{product: {"in_time": (shares, 0), "with_make_up": (shares, share owed at the start)}}``. A state is a start hour and a version of what runs in it. Every start meets the same outages, so only the hour differs."""
-    from services.adequacy.mc import _check_stop
-
+    ``{product: {"in_time": (shares, 0), "with_make_up": (shares, share owed at the start)}}``. A state is a start
+    hour and a version of what runs in it. Every start meets the same outages, so only the hour differs. ``spread``:
+    as from ``here``."""
     year = system.year
     late = max((t.make_up_hours for _b, t in system.products.values()), default=0)
-    found: dict = {}
-    done: dict = {}
-
-    def year_from(begin: int, run: int, running: frozenset):
-        if (begin, run, running) not in done:
-            _check_stop(stop_event)
-            hours = np.resize(np.roll(year, -begin), year.size + late)
-            down: dict = {}
-            for c in chains:
-                key = zlib.crc32(f"{c.kind}:{c.chain.name}".encode())
-                stream = np.random.default_rng(
-                    np.random.SeedSequence(
-                        seed.entropy, spawn_key=(*seed.spawn_key, _STREAM_KEY, run, key)
-                    )
-                )
-                # A common cause that also stops a machine meant to run stays off at first.
-                path = _path(stream, c.chain, hours.size, not running & set(c.machines))
-                for m in c.machines:
-                    down[m] = down[m] | path if m in down else path
-            account = dispatch.run(down, hours, full=0.0)
-            done[begin, run, running] = {
-                p: (
-                    float(account.short[p][: year.size].sum()),
-                    float(account.made_up[p][: year.size].sum()),
-                )
-                for p in system.products
-            }
-        return done[begin, run, running]
-
     begins = [round(k * year.size / starts) for k in range(starts)]
+    versions_of = {p: _states(system, bus) for p, (bus, _t) in system.products.items()}
+    every = dict.fromkeys(state for x in versions_of.values() for state in x or ())
+    tasks = [(b, r, state) for state in every for b in begins for r in range(runs)]
+    done = dict(zip(tasks, spread(partial(_worst_year, chains, seed, late), tasks)))
+    found: dict = {}
     for p, (bus, terms) in system.products.items():
         contract = system.demand[bus][year]
         total = float(contract.sum())
-        states = _states(system, bus)
+        states = versions_of[p]
         if states is None:
             whole = np.ones((starts, runs))
             found[p] = {"in_time": (whole, 0.0), "with_make_up": (whole, 0.0)}
@@ -324,7 +334,7 @@ def worst_years(
         versions = []
         for state in states:
             pairs = np.array(
-                [[year_from(b, r, state)[p] for r in range(runs)] for b in begins]
+                [[done[b, r, state][p] for r in range(runs)] for b in begins]
             )
             missed, made_up = pairs[..., 0], pairs[..., 1]
             versions.append((missed / total, (missed - made_up) / total))
@@ -333,33 +343,33 @@ def worst_years(
     return found
 
 
-def product_lines(
-    system: ProductSystem,
-    chains: Sequence[Chain],
-    dispatch: Dispatch,
-    *,
-    draws: int,
-    hours: int,
-    seed: np.random.SeedSequence,
-    looks: int = 1,
-    stop_event=None,
-    **kw,
-) -> tuple[dict, list]:
-    """``({product: {share: (W, line of the rare outages)}}, rare)`` for ``draws`` runs of ``hours`` hours.
-    ``looks``: as in ``share_range``.
-    ``rare``: ``[{"name", "chance"}]``, what the runs hold too few outages of."""
+def too_rare(chains: Sequence[Chain], draws: int, hours: int) -> list[float]:
+    """Per chain the chance that a run of ``hours`` hours meets its outage, or 0 when ``draws`` runs hold enough."""
     from services.adequacy.rare_outages import MIN_DRAWN, touch_probability
 
     chance = [touch_probability(c.chain.q, c.chain.mttr_hours, hours) for c in chains]
-    rare = [x * draws < MIN_DRAWN for x in chance]
-    usual = [c for c, r in zip(chains, rare) if not r]
+    return [x if x * draws < MIN_DRAWN else 0.0 for x in chance]
+
+
+def product_lines(
+    system: ProductSystem,
+    chains: Sequence[Chain],
+    rare: Sequence[float],
+    spread: Callable[[Callable, Sequence], list],
+    *,
+    seed: np.random.SeedSequence,
+    looks: int = 1,
+    **kw,
+) -> dict:
+    """``{product: {share: (W, line of the rare outages)}}``. ``rare``: from ``too_rare``. ``looks``: as in
+    ``share_range``."""
+    usual = [c for c, x in zip(chains, rare) if not x]
     # With rare outages the two worst states share W's part.
     error = ERRORS[2] / looks / (2.0 if any(rare) else 1.0)
-    common = {"seed": seed, "stop_event": stop_event, **kw}
-    worst = worst_years(system, usual, dispatch, **common)
-    every = worst_years(system, chains, dispatch, **common) if any(rare) else None
-    total = sum(x for x, r in zip(chance, rare) if r)
-    out = {
+    worst = worst_years(system, usual, spread, seed=seed, **kw)
+    every = worst_years(system, chains, spread, seed=seed, **kw) if any(rare) else None
+    total = sum(rare)
+    return {
         p: {
             share: (
                 worst_end(values, error, owed),
@@ -369,8 +379,3 @@ def product_lines(
         }
         for p, shares in worst.items()
     }
-    return out, [
-        {"name": c.chain.name, "chance": x}
-        for c, x, r in zip(chains, chance, rare)
-        if r
-    ]
