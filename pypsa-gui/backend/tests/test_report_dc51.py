@@ -198,6 +198,38 @@ def test_a_seeded_code_block_or_formula_fails_naming_the_section(text, kind):
     assert "Seeded chapter" in D.refusal_text(found)
 
 
+def test_the_cost_notes_of_a_study_are_words_and_pass(monkeypatch):
+    """The report prints these notes, so a formula in one would refuse every PDF of the study."""
+    from services.adequacy import eh_report
+    from services.results import lcoh
+    from tests.test_energy_hub_lcoa import _hb_network, _tea
+
+    monkeypatch.setattr(eh_report, "has_electrolyser_links", lambda n: True)
+    total = {"lcoh_eur_per_kg_h2": 4.0}
+    row = {"name": "spare", "lcoh_eur_per_mwh_h2": None, "capex_eur": 5.0}  # never run: the note names it
+    monkeypatch.setattr(
+        lcoh, "compute_lcoh", lambda *a, **k: {"total": total, "rows": [row]}
+    )
+    tea = _tea(_hb_network())
+    assert (tea.lcoh_status, tea.lcoa_status) == ("ok", "ok")
+    assert [n.split(":")[0] for n in tea.notes.split("; ")][:3] == [
+        "Cost per MWh served",
+        "LCOH",
+        "Cost of ammonia",
+    ]
+    doc = _doc(_ev())
+    doc.sections.append(
+        Section(
+            section_id="tea",
+            heading="Costs",
+            source="code",
+            status="ok",
+            blocks=[Callout(kind="disclosure", text=tea.notes)],
+        )
+    )
+    assert D.check(doc) == []
+
+
 def test_a_seeded_table_cell_fails_too():
     from models.report import Table, TableRef
 
@@ -232,6 +264,34 @@ def test_an_equation_needs_two_operators_or_one_beside_a_bracket():
     assert D._equation("loss = a - b + c") is not None
     assert D._equation("loss = eff") is None
     assert D._equation("(loss = 1 - eff); losses (a) + (b) are not in it") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Steepest load change 0.08 MW/s = 5 MW/min (the steeper of the load step and the oscillation)",
+        "power factor 0.95, rated MVA = MW / PF (generic engineering)",
+        "events per year = year hours × outage rate / repair time (rate 0.1, repair time 5 h)",
+        "LCOE = cost / served energy (ex-shed cost)",
+    ],
+)
+def test_a_remark_in_brackets_does_not_make_a_formula(text):
+    assert D._equation(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "x = a / b (c + d)",
+        "x = a / (b) (a remark)",
+        "x = a * b + c (a remark)",
+        "x = (a + b) / c (a remark)",
+        "x = max(a) / b",
+        "x = a / b(c)",
+    ],
+)
+def test_a_formula_with_or_without_a_remark_is_still_found(text):
+    assert D._equation(text) is not None
 
 
 def test_a_section_note_is_read_too():

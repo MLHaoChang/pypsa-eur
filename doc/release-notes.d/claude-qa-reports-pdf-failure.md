@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The report of an Energy Hub study can be exported as a PDF. The PDF check took the notes under its cost table for formulas and refused the report; the notes now explain LCOE, LCOH and the cost of ammonia in words, and a remark in brackets behind a simple definition no longer counts as a formula.

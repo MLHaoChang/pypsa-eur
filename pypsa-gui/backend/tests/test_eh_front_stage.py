@@ -521,11 +521,6 @@ def test_a_study_without_front_is_masters():
     }
     assert {k: getattr(report.tea, k) for k in new} == skipped
     assert {k: report.sections["tea"].payload[k] for k in new} == skipped
-    # The note on the cost per MWh is reworded (E1-28): pinned here, then master's goes to the digest.
-    note = "Cost per MWh served = cost at target / electricity served (without the cost of unserved energy)"
-    assert report.tea.notes == report.sections["tea"].payload["notes"] == note
-    note = "LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)"
-    report.tea.notes = report.sections["tea"].payload["notes"] = note
     # The lever table's base cost (template-e2e 22 S3): pinned here by value.
     assert (
         report.sections["levers"].payload["base_cost_eur"] == report.cost_at_target_eur
@@ -556,6 +551,17 @@ def test_a_study_without_front_is_masters():
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
+    # The note on the cost per MWh is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
+    # master's wording.
+    notes = (
+        "Cost per MWh served: the cost at target, without the cost of unserved energy, "
+        "divided by the electricity served"
+    )
+    tea = report.sections["tea"].payload
+    assert (report.tea.notes, tea["notes"]) == (notes, notes)
+    masters = "LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)"
+    report.tea.notes = masters
+    report.sections["tea"].payload = {**tea, "notes": masters}
     assert (
         _digest(
             report.model_dump_json(

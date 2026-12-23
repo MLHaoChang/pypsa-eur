@@ -3784,11 +3784,13 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
 
     if not stored:
         return staleness(None, inputs_raw=None, ic_current=(None, None))
+    finance = getattr(_state["solver_config"], "finance", None)
+    tax_pack = finance.get("tax_pack_id") if isinstance(finance, dict) else None
     if not _state.get("investment_case_report"):
-        return staleness(stored, inputs_raw=_bc_raw(),
+        return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                          ic_current=(None, "investment_case_missing"))
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
-    return staleness(stored, inputs_raw=_bc_raw(),
+    return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                      ic_current=(current[0] if current else None, why))
 
 
@@ -4421,11 +4423,21 @@ def get_eh_redundancy():
 
 @results_router.get("/eh_levers")
 def get_eh_levers():
-    """Last import/storage lever comparison table (Phase 3c). 204 if none."""
+    """
+    Last import/storage lever comparison table (Phase 3c). 204 if none.
+
+    A later solve clears the stored table; the study record's report keeps its
+    copy, which is served with ``stale: true`` (as `/eh_reference_design` does).
+    """
+    from services.adequacy.eh_report import record_report
+
     table = _state.get("eh_lever_comparison")
-    if not table:
-        return Response(status_code=204)
-    return table
+    if table:
+        return table
+    kept = record_report(_state.get("eh_study"))
+    for key in ("sections", "levers", "payload"):      # a stored record: any step may be damaged
+        kept = kept.get(key) if isinstance(kept, dict) else None
+    return {**kept, "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
 
 
 
