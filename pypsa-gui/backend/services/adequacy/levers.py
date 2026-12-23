@@ -396,6 +396,7 @@ def compare_lever_scenarios(
             status, condition = run_simulation(
                 cfg_i, nn, lock, stop_event, log_queue,
                 state_update=lambda **kw: sink.update(kw),
+                uc_check=False,
             )
             # A preflight refusal builds no LP: not a solve (E2E review M2).
             if condition != "validation_failed":

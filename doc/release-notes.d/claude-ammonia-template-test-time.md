@@ -1,0 +1,1 @@
+* Perf(pypsa-gui): An Energy Hub study of a site with a process unit, such as the ammonia plant, takes about half as long. The detailed check of the unit's starts and stops runs once, on the study's main plan, and no longer on the comparison cases, where its result was thrown away.
