@@ -3,7 +3,7 @@
 
 # 37 A switchboard in two sections as a unit on offer
 
-Status: needs-info; first the question to GK A2 below, then a plan
+Status: ready-for-agent; the owner wants it next (BOARD-SPLIT-1, 23 December); plan first
 Size: M
 Review: GK A2, GK GridSpine, finance gatekeeper
 Blocked by: 01 (P0's PR 2), 06
