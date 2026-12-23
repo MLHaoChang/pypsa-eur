@@ -451,6 +451,7 @@ def test_a_load_that_feeds_in_counts_against_the_demand():
     parsed = pypsa.Network()
     io_router._parse_matpower(parsed, text)
     assert _matpower_holds(n, parsed, text) is True
+    assert _matpower_holds(n, parsed, text.replace("%% Snapshot: ", "%% ")) is False
     n.loads.loc["feeds", "sign"] = -1
     assert _matpower_holds(n, parsed, text) is False
 
