@@ -7,7 +7,9 @@ Rank: A. Reviewer's ruling: GK A2 (14), 23 December 2026.
 
 Both sizing loops drew outages 500 times for each plan and held the result against the goal. For a plan close to the
 goal, or one whose hours come from a rare outage, 500 draws are chance. On the shipped hydrogen hub, "met" at a goal of
-2 h/yr rested on two sampled events (1.46 h/yr). It is 2.27 h/yr (1.97 to 2.56).
+2 h/yr rested on two sampled events (1.46 h/yr). It is 2.27 h/yr (1.97 to 2.56). With the sizes of the real rate (#3116) it is
+1.66 h/yr, and the staged hub misses: 38.7 h (37.0 to 40.3) against 36, where
+500 draws gave 32.0 h.
 
 ## What it does now
 
