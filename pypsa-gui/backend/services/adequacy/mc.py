@@ -1917,7 +1917,7 @@ class _PocketRun:
             sink[p.name] = sink.get(p.name, 0) + int(
                 np.count_nonzero(self.cuts[k][on]))
 
-    def _count_states(self, p, sink, load) -> None:
+    def _count_states(self, p, sink, load=None) -> None:
         """E4-06: the cells per combination of feeders out that leaves less
         than the pocket's load, under ``(name, feeders out)``, and their sum
         under the name."""
@@ -1928,7 +1928,7 @@ class _PocketRun:
         n_state = 1 << len(names)
         cells = np.zeros(n_state, dtype=np.int64)
         ever = np.zeros(n_state, dtype=bool)
-        load = np.asarray(load, dtype=float)
+        load = np.asarray(p.load if load is None else load, dtype=float)
         # A block of hours at a time: all of them at once is 2 GB with 12
         # feeders and three years.
         for start in range(0, len(load), 256):
