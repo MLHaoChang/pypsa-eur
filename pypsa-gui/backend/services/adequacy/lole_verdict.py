@@ -56,7 +56,7 @@ __all__ = [
 
 
 #: Why no number of draws settles a plan whose loads lie apart (E4-38).
-APART_REASON = "no open branch joins some of the loads"
+APART_REASON = "some supply can't reach every load"
 
 
 def event_hours(weights, n_samples, draws) -> float | None:
@@ -271,7 +271,7 @@ def not_confident_copy(
 
         names = quoted(goal["held_by"])
         event_clause = (
-            f"no open branch joins {names}, so a surplus in one part may hide a shortfall in another"
+            f"no open connection {' or '.join(goal['held_by'])}, so a surplus in one part may hide a shortfall in another"
             if goal.get("held_apart")
             else f"the draws hold too few outages of {names} to rule them out"
         )
@@ -318,7 +318,7 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
         )
     if goal.get("held_apart"):
         return head + (
-            f"No open branch joins {quoted(goal['held_by'])}, so a surplus in one part may hide a shortfall in "
+            f"No open connection {' or '.join(goal['held_by'])}, so a surplus in one part may hide a shortfall in "
             "another. Join the parts, or study each one on its own. "
         )
     return head + (

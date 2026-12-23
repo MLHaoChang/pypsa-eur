@@ -554,7 +554,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
         if why_not and float(delivered.max(initial=0.0)) > 0.0:
             delivered, sending = delivered * counts, sending * counts
             if counts.any():
-                reach_notes.append(f"import Link {lk}: not counted in {int((~counts).sum())} of {H} time steps — {why_not}")
+                reach_notes.append(f"Import link “{lk}” is not counted in {int((~counts).sum())} of {H} time steps: {why_not}.")
         else:
             why_not = None
         cap_max = float(delivered.max()) if H else 0.0
@@ -888,7 +888,8 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
         try:
             g = snapshot_inputs(_hub_side_copy(
                 network, [b for b in all_buses if b not in keep]), cfg=cfg,
-                ports={lk: scope.link_grid[lk]["bus"] for lk in links})
+                ports={lk: (scope.link_grid[lk]["bus"], scope.link_grid[lk]["sending"])
+                       for lk in links})
             if g.units:
                 grid = g
             else:

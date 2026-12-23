@@ -309,7 +309,7 @@ def review_report(report: dict, record: dict | None = None,
                          f"set simulation runs per check to {need} (was {draws})")]
                 if need and need <= _MC_MAX_DRAWS else [])
         add("certification_inconclusive", "medium",
-            "Certification not decided: no open branch joins some of the loads"
+            "Certification not decided: some supply can't reach every load"
             if rare_held.get("apart") else
             "Certification not decided: the runs hold too few outages"
             + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),

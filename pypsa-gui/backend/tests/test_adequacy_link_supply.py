@@ -104,7 +104,8 @@ def test_a_generator_only_network_gets_snapshot_inputs_unchanged():
         assert nothing_to_sample(b) is None
     # E4-38: without the import Link nothing joins the grid's supply to the load.
     assert mc_adequacy(b, draws=50, max_draws=50)["fleet_notes"] == [
-        "Supply “grid_supply” is not counted in any hour: no branch leads from it to a load."
+        "Supply “grid_supply” is not counted in any time step: no connection leads from it to a load. If it should "
+        "count, connect it to a load."
     ]
 
 

@@ -751,6 +751,7 @@ def fleet_weights(n):
 
 def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                        demand_scaled_in_place: bool = False, seen=None,
+                       netted_mw: dict | None = None,
                        ) -> tuple[list[CoptUnit], pd.Series, pd.Series]:
     """
     Apply the membership rule to a network: returns (COPT units, residual
@@ -777,6 +778,9 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     it to a load (``connected``; ``seen`` is its answer when the caller has
     it). A unit keeps its place and its size, and its availability is 0 in the
     other hours, so every unit draws the outages it always drew.
+
+    ``netted_mw``, when given, receives the MW per hour of each must-take
+    generator taken off the demand.
     """
     from services.adequacy.connected import connected
     from services.adequacy.metrics import electrical_columns
@@ -872,6 +876,8 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
             if when is not None:
                 avail = avail * when
             must_take = must_take.add(avail, fill_value=0.0)
+            if netted_mw is not None:
+                netted_mw[str(g)] = avail.to_numpy(dtype=np.float64)
 
     refuse_bases(refused, "generator(s)")
     if unusable:

@@ -139,8 +139,10 @@ def _stores_alike(stores) -> bool:
             if s.capacity_series is None
             else np.asarray(s.capacity_series).tobytes()
         )
-        when = getattr(s, "connected", None)
-        on = None if when is None else np.asarray(when, dtype=bool).tobytes()
+        on = tuple(
+            None if when is None else np.asarray(when, dtype=bool).tobytes()
+            for when in (getattr(s, "connected", None), getattr(s, "chargeable", None))
+        )
         return s.p_nom_mw, s.e_nom_mwh, s.eff_store, s.eff_dispatch, series, on
 
     return len({shape(s) for s in stores}) <= 1
@@ -328,28 +330,39 @@ def rare_outages(
     return [bound(line) for line in out] + _apart(inputs, areas)
 
 
-def _apart(inputs, areas) -> list[RareOutage]:
-    """Hours in which loads lie in parts that no open branch joins (E4-38). The simulation adds the parts up, so its
-    shortfall is the least there can be: each of these hours may be short as well, and with a store every hour of the
-    period, since energy it lent to the wrong part is missing later."""
-    weights = np.asarray(inputs.weights, dtype=float)
+def _short_at_most(inputs, apart: bool) -> np.ndarray:
+    """The most MW that can be short per hour: demand less the wind and PV,
+    and where loads lie apart all of it, since the wind may serve another part."""
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    return (
+        load if not apart or inputs.demand is None else np.maximum(load, inputs.demand)
+    )
+
+
+def _apart(inputs, areas) -> list[RareOutage]:
+    """Hours in which some supply has more than the loads it reaches can use (``surplus``, E4-38). The simulation
+    gives the rest to the other loads, so its shortfall is the least there can be: each of these hours may be short as
+    well, and with a store every hour of the period, since energy it lent to the wrong part is missing later."""
+    weights = np.asarray(inputs.weights, dtype=float)
+    load = _short_at_most(inputs, True)
     store = bool(_stores(inputs, areas))
     out = []
     for side in (inputs, *(a.grid for a in areas if a.grid is not None)):
-        apart = getattr(side, "separated", None)
-        if apart is None:
+        hidden = getattr(side, "hidden", None)
+        if hidden is None:
             continue
+        # What a grid gives too much is missing in the hub, up to its demand.
+        most = np.minimum(hidden.mw, load) if side is inputs and not store else load
         some, hours, mwh = [], [], []
         for _label, start, end in inputs.periods:
-            on = apart.hours[start:end]
+            on = hidden.hours[start:end]
             w = weights[start:end] * (float(on.any()) if store else on)
             some.append(float(on.any()))
             hours.append(float(w.sum()))
-            mwh.append(float((w * load[start:end]).sum()))
+            mwh.append(float((w * most[start:end]).sum()))
         out.append(
             RareOutage(
-                apart.name, APART, tuple(some), tuple(hours), tuple(mwh), None, ()
+                hidden.phrase, APART, tuple(some), tuple(hours), tuple(mwh), None, ()
             )
         )
     return out
@@ -361,7 +374,7 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
     if not rare:
         return res
     weights = np.asarray(inputs.weights, dtype=float)
-    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    load = _short_at_most(inputs, any(r.kind == APART for r in rare))
     blocks = [(lab, slice(s, e)) for lab, s, e in inputs.periods]
     out = dict(res)
     by_period = dict(res.get("by_period") or {})
@@ -750,9 +763,9 @@ def quoted(names, most: int = 5) -> str:
 
 def _apart_text(lines: list[dict]) -> str:
     return (
-        f"No open branch joins {quoted(x['name'] for x in lines)} in some time steps. The simulation adds up all supply "
-        "as if they were joined, so a surplus in one part may hide a shortfall in another. The upper end of the range "
-        f"therefore counts what that may hide: up to {sum(x['upper_h_per_year'] for x in lines):.3g} h/yr. More runs "
+        f"No open connection {' or '.join(x['name'] for x in lines)} in some time steps. The simulation adds up all supply "
+        "as if there were one, so a surplus in one part may hide a shortfall in another. The upper end of the range "
+        f"therefore counts what that may hide: up to {sum(x['upper_h_per_year'] for x in lines):,.4g} h/yr. More runs "
         "can't settle it: join the parts, or study each one on its own."
     )
 
@@ -765,7 +778,15 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
         rest = [x for x in lines if x.get("kind") != APART]
         said = [
             _apart_text(apart),
-            *([rare_text(rest, n_samples, max_draws)] if rest else []),
+            *(
+                [
+                    rare_text(rest, n_samples, max_draws).replace(
+                        "to settle it.", "to settle that part."
+                    )
+                ]
+                if rest
+                else []
+            ),
         ]
         return " ".join(said)
     names = quoted(x["name"] for x in lines)

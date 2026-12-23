@@ -660,7 +660,7 @@ def _mc_point(
         ):
             rec["rare_outages_left_out"] = True
         if any(
-            getattr(x, "separated", None) is not None
+            getattr(x, "hidden", None) is not None
             for x in (hub, *(a.grid for a in areas))
         ):
             rec["loads_apart"] = True
@@ -1280,7 +1280,7 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
             x
             for x in (
                 result.get("range_note"),
-                f"No open branch joins some of the loads in {', '.join(apart)}, so their shortfall can be higher than shown.",
+                f"Some supply can't reach every load in {', '.join(apart)}, so their shortfall can be higher than shown.",
             )
             if x
         )

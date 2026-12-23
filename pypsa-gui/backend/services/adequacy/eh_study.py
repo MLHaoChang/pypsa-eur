@@ -606,6 +606,9 @@ def _stage_mc_certify(st: _Study) -> None:
         return _not_established(
             frozen.mc_error or "MC inputs unavailable", dict(disclosure))
     inputs = frozen.mc_inputs
+    if getattr(inputs, "reach", ()):
+        # E4-38: the supplies it leaves out and the loads that lie apart.
+        disclosure["supply_reach"] = [list(line) for line in inputs.reach]
     zonal = frozen.zonal_inputs
     sampled = list(inputs.units)
     for area in (getattr(zonal, "areas", None) or ()):

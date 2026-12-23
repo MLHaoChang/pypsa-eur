@@ -311,6 +311,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
         if getattr(st, "connected", None) is not None:  # only then, so every other key stays as it was
             h.update(b"\x1c" + np.asarray(st.connected, dtype=bool).tobytes())
+        if getattr(st, "chargeable", None) is not None:
+            h.update(b"\x1b" + np.asarray(st.chargeable, dtype=bool).tobytes())
         h.update(b"\x1e")
     h.update(b"\x1d")
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())

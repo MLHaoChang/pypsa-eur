@@ -18,7 +18,7 @@ import pytest
 
 from services.adequacy import mc, mc_zonal, rare_outages, run_up
 from services.adequacy.common_cause import SharedEvent
-from services.adequacy.connected import SeparatedLoads
+from services.adequacy.surplus import Hidden
 from services.adequacy.copt import CoptUnit
 from services.adequacy.ram_inputs import window_copies
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
@@ -682,9 +682,14 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
         storage=(
             replace(_store(5.0, 20.0), capacity_series=size),
             _store(5.0, 20.0, "plain"),
-            replace(_store(5.0, 20.0, "cut off"), connected=ramp % 2 == 0),
+            replace(
+                _store(5.0, 20.0, "cut off"),
+                connected=ramp % 2 == 0,
+                chargeable=ramp > 0,
+            ),
         ),
-        separated=SeparatedLoads(ramp == 1, (("a",), ("b",))),
+        hidden=Hidden(ramp == 1, ramp, "joins “a” with “b”"),
+        demand=ramp + 1.0,
         planned_out=((2, np.array([True] + [False] * 5)),),
     )
     week = np.array([0, 1, 2])
@@ -699,7 +704,10 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
     assert x.units[2] is unit and x.storage[1] is inputs.storage[1]
     assert np.array_equal(x.storage[0].capacity_series, size[index])
     assert np.array_equal(x.storage[2].connected, index % 2 == 0)
-    assert np.array_equal(x.separated.hours, index == 1)
+    assert np.array_equal(x.hidden.hours, index == 1)
+    assert np.array_equal(x.hidden.mw, index)
+    assert np.array_equal(x.demand, index + 1.0)
+    assert np.array_equal(x.storage[2].chargeable, index > 0)
     # Each repeat has the windows of its own copy, the counted hours theirs.
     out = {i: np.flatnonzero(m).tolist() for i, m in x.planned_out}
     assert out == {0: [0], 1: [5], 2: [6]}

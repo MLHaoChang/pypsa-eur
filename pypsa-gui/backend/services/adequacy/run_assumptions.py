@@ -293,18 +293,25 @@ def voll_missing_row() -> dict:
     )
 
 
-def supply_reach_row(note: str) -> dict:
-    """A supply the outage figures leave out for want of an open path to a
-    load, or loads they add up although nothing joins them (E4-38)."""
-    return _row(
-        "supply_reach",
-        "Supply and loads that no open branch joins",
-        None,
-        note,
-        "derived",
-        "read from the branches' sizes and limits, hour by hour",
-        ASSET_SECTION,
-    )
+def supply_reach_rows(lines) -> list[dict]:
+    """A row per sentence of ``connected.reach_lines`` (E4-38): a supply the
+    outage figures leave out for want of an open connection to a load, or
+    count for more than its connections carry, or loads added up although
+    nothing joins them."""
+    return [
+        _row(
+            "supply_reach" + (f"/{k}" if k else ""),
+            "Supply larger than its connection"
+            if kind == "larger"
+            else "Supply and loads that no open connection joins",
+            None,
+            note,
+            "derived",
+            "read from the connections' sizes and limits, time step by time step",
+            ASSET_SECTION,
+        )
+        for k, (kind, note) in enumerate(lines)
+    ]
 
 
 def common_cause_row(note: str) -> dict:

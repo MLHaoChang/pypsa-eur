@@ -260,7 +260,7 @@ export interface McMetrics {
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
   /** What outages the draws hardly hold add to the upper ends above; absent without any. The kind
-   *  `separated parts` is no outage: loads that no open branch joins (E4-38). */
+   *  `separated parts` is no outage: loads that no open connection joins (E4-38). */
   rare_outages?: { name: string; kind?: string }[]
 }
 

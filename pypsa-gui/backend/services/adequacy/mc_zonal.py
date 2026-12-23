@@ -63,6 +63,7 @@ from services.adequacy.mc import (
     clock_field,
     mc_adequacy,
     sample_capacity,
+    charge_gate,
     store_power,
 )
 
@@ -282,6 +283,7 @@ class _AreaState:
                                           any_series=self.any_series)
         self.power = store_power(self.stores, self.p_nom, start, end,
                                  any_series=self.any_series)
+        self.gate = charge_gate(self.stores, start, end, any_series=self.any_series)
         level = self.e_nom * self.soc_frac if level is None else level
         self.soc = (np.repeat(level[:, None], self.draws, axis=1)
                     if self.n_s else np.zeros((0, self.draws)))
@@ -344,7 +346,7 @@ class _AreaState:
         left = np.maximum(self.surplus_g - reserved, 0.0)
         if left.any():
             before = self.soc.sum() if self.track else 0.0
-            _charge_only(left, self.soc, self.p_rem, self.e_nom, self.eff_s,
+            _charge_only(left, self.soc, self.gate(h, self.p_rem, -left), self.e_nom, self.eff_s,
                          self.eff_d)
             if self.track:
                 self.charge_mwh += float(self.soc.sum() - before)
@@ -363,8 +365,8 @@ class _AreaState:
         need = self.own + ask
         left = np.maximum(self.surplus_g - (imp / r if r > 0.0 else 0.0), 0.0)
         rest, slope = _fullest_first(
-            np.where(need > 0.0, need, -left), self.soc, self.p_nom[:, None],
-            self.e_nom, self.eff_s, self.eff_d, busy)
+            np.where(need > 0.0, need, -left), self.soc,
+            self.gate(h, self.p_nom[:, None], need), self.e_nom, self.eff_s, self.eff_d, busy)
         given = np.where(need > 0.0, need - rest, 0.0)
         support = np.maximum(given - self.own, 0.0)
         self.now = (given - support, support, np.maximum(slope, 0.0).sum(axis=0))
@@ -546,6 +548,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
         n_store, p_full, e_nom, eff_s, eff_d = block_store_arrays(
             all_stores, first, last, any_series=any_series)
         power = store_power(all_stores, p_full, first, last, any_series=any_series)
+        gate = charge_gate(all_stores, first, last, any_series=any_series)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         lole = np.zeros(draws, dtype=np.float64)
         eue = np.zeros(draws, dtype=np.float64)
@@ -579,7 +582,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 def flows(busy):
                     if run is None:
                         rest, slope = _fullest_first(
-                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
+                            deficit, soc, gate(h, p_nom[:, None], deficit),
+                            e_nom, eff_s, eff_d, busy)
                         own, short = 0.0, False
                     else:
                         rest, slope, own, short = run.flow(
@@ -606,8 +610,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 order = (single_order if n_store == 1
                          else np.argsort(soc, axis=0, kind="stable"))
                 if run is None:
-                    deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s,
-                                        eff_d, order)
+                    deficit = _dispatch(deficit, soc, gate(h, p_nom, deficit),
+                                        e_nom, eff_s, eff_d, order)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
                                            eff_s, eff_d, order)

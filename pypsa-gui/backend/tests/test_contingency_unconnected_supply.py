@@ -88,12 +88,12 @@ def test_critical_loads_apart_are_refused_by_name():
     n = _site(load_at_the_farm=1.0)
     with pytest.raises(
         cd.ContingencyDispatchError,
-        match=r"no open branch joins the critical loads “\w+ / \w+” in 4 of 4",
+        match=r"no open connection joins “\w+” with “\w+” in 4 of 4 time steps",
     ):
         _solve(n, loads=("hall", "camp"))
     _solve(_site(1.0, load_at_the_farm=1.0), loads=("hall", "camp"))
     # the cable is what this scenario loses
-    with pytest.raises(cd.ContingencyDispatchError, match="no open branch joins"):
+    with pytest.raises(cd.ContingencyDispatchError, match="no open connection joins"):
         _solve(
             _site(1.0, load_at_the_farm=1.0),
             (("Line", "cable"),),

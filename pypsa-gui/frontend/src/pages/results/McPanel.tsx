@@ -794,7 +794,7 @@ export function McPanel() {
               </div>
               {m?.rare_outages?.some(r => r.kind === 'separated parts') && (
                 <p className="text-[10px] text-muted" data-testid="elcc-loads-apart">
-                  No open branch joins some of the loads, so the baseline shortfalls of this table can be too low.
+                  Some supply can&apos;t reach every load, so the baseline shortfalls of this table can be too low.
                 </p>
               )}
               {m?.rare_outages?.some(r => r.kind !== 'separated parts') && (

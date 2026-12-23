@@ -346,17 +346,25 @@ def extend(inputs, repeats: int, *, earlier=None):
         step_h=_series(inputs.step_h, index),
         storage=tuple(
             s
-            if s.capacity_series is None and s.connected is None
+            if s.capacity_series is None
+            and s.connected is None
+            and s.chargeable is None
             else replace(
                 s,
                 capacity_series=_series(s.capacity_series, index),
                 connected=_series(s.connected, index),
+                chargeable=_series(s.chargeable, index),
             )
             for s in inputs.storage
         ),
-        separated=None
-        if inputs.separated is None
-        else replace(inputs.separated, hours=_series(inputs.separated.hours, index)),
+        hidden=None
+        if inputs.hidden is None
+        else replace(
+            inputs.hidden,
+            hours=_series(inputs.hidden.hours, index),
+            mw=_series(inputs.hidden.mw, index),
+        ),
+        demand=_series(inputs.demand, index),
         pockets=tuple(
             replace(
                 p,
