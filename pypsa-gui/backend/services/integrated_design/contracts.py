@@ -233,8 +233,8 @@ EFFECTS = (WORSE, BETTER, EITHER)
 #: The outage type of one event that takes several units (``Index.counted``).
 COMMON_CAUSE = "common_cause"
 INDEPENDENT, OTHER_CAUSES = "independent_outages", "other_common_causes"
-#: Lines of ``NOT_MODELLED`` that hold only for some studies: a site with a must-stay-on bus (both lines, in this order),
-#: and maintenance windows on hours that stand for the whole year. The engine names them where they apply.
+#: Lines of ``NOT_MODELLED`` that hold only for some studies: a site with a must-stay-on bus, and
+#: maintenance windows on hours that stand for the whole year. The engine names them where they apply.
 MUST_STAY_ON = ("must_stay_on_return", "must_stay_on_one_way")
 MAINTENANCE_SEASON = "maintenance_season"
 #: What no run counts and has no size for, in the words the user reads. It stands right beside the word "validated"
@@ -249,7 +249,7 @@ NOT_MODELLED = {
     INDEPENDENT: "One cause that takes out several units at the same time: units are taken to fail independently",
     OTHER_CAUSES: "Common causes other than the ones counted in this run",
     "must_stay_on_return": "What a must-stay-on bus sends back to the hub is not limited by the size of its feeders",
-    "must_stay_on_one_way": "In the simulation of such a bus, power can flow both ways through a feeder that runs one way only",
+    "must_stay_on_one_way": "In the simulation, power can flow both ways through a feeder of a must-stay-on bus, even if the feeder runs one way only",
     MAINTENANCE_SEASON: "The modelled hours have no season, so a maintenance window has none either",
 }
 #: ``Sized.id`` of the faults of the switchgear that the units share, which the page names beside the answer.
@@ -2233,11 +2233,6 @@ class Result:
             "a result names what no run counts, by known ids",
         )
         _once(self.not_modelled, "each thing no run counts")
-        _need(
-            tuple(k for k in self.not_modelled if k in MUST_STAY_ON)
-            in ((), MUST_STAY_ON),
-            "the two lines on a must-stay-on bus come together, in their order",
-        )
         _need(
             {INDEPENDENT, OTHER_CAUSES} & set(self.not_modelled)
             == {OTHER_CAUSES if stated else INDEPENDENT},

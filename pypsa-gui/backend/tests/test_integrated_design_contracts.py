@@ -3348,12 +3348,9 @@ def test_the_records_hold_an_example_of_every_shipped_template(template):
 
 def test_the_lines_for_some_studies_are_named_only_where_they_apply():
     assert result().not_modelled == ALWAYS
-    named = result(not_modelled=(*ALWAYS, *SOME_STUDIES))
-    assert C.Result.from_dict(named.to_dict()) == named
-    first, second = C.MUST_STAY_ON
-    for wrong in ((first,), (second,), (second, first)):
-        with refused("come together, in their order"):
-            result(not_modelled=(*ALWAYS, *wrong))
+    for some in (SOME_STUDIES, *((k,) for k in SOME_STUDIES)):
+        named = result(not_modelled=(*ALWAYS, *some))
+        assert C.Result.from_dict(named.to_dict()) == named
 
 
 def test_an_input_names_its_source_or_says_that_it_is_not_known():
@@ -3372,3 +3369,5 @@ def test_the_ids_that_the_pages_read_stay_as_they_are():
         "must_stay_on_one_way",
         "maintenance_season",
     )
+    # Each stands alone: one can go when the engine changes.
+    assert not any("such" in C.NOT_MODELLED[k] for k in SOME_STUDIES)
