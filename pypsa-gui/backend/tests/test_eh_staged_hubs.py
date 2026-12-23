@@ -316,7 +316,9 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     # The demo's NPV, pinned (measured 2026-10-28, live solve): re-derive it if the
     # baseline or the solver changes, never loosen the tolerance.
     # REAL-RATE-1: sized at 4.9 % real; on the nominal basis 7 823 212 comes back exactly, and below 11 440 773.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(6_485_704.0, rel=0.01)
+    # E5-23: 6 485 704 without wear. The new battery saves 359 267 EUR of bought energy a year and loses
+    # 2.13 % of its capacity a year: 316 327 less.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(6_169_378.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -331,7 +333,7 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(10_160_131.0, rel=0.01)
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(9_843_804.0, rel=0.01)  # E5-23: 316 327 less, as above
 
 
 @pytest.mark.live_solve

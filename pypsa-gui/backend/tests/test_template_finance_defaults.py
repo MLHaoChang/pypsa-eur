@@ -506,7 +506,7 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 @pytest.mark.parametrize(
     "tid,basis,npv",
     [
-        ("eh_h2_hub", "real", -3_409_119.11),
+        ("eh_h2_hub", "real", -3_647_604.49),
         # REAL-RATE-1 moved the hub by its rate alone: on the old basis the old figure stands.
         ("eh_h2_hub", "nominal", -1_837_032.50),
         ("eh_microgrid", "real", 1_653_691.12),
@@ -519,7 +519,9 @@ def test_the_single_year_hub_and_island_cases_establish_tax(
     established, and the post-tax NPV is pinned (a regression pin; the data
     centre above carries the hand check of the tax layer). DC chain 45
     (owner decision DC45-DEGR-ON-1): the island's new battery cycles to end of
-    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22)."""
+    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22). E5-23: the
+    hub's new battery saves less as it wears, 238 485.38 after tax (was -3 409 119.11). On the
+    nominal basis the solve builds no new battery, so nothing wears."""
     shipped = T.solver_config
     monkeypatch.setattr(
         T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}
