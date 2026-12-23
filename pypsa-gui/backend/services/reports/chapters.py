@@ -175,8 +175,8 @@ def investment_table(payload: dict, source_path: str):
 def investment_disclosures(payload: dict) -> list[str]:
     out = []
     if payload.get("stale"):
-        out.append("Investment case — the inputs changed since the case ran; its figures are the "
-                   "last run's.")
+        out.append("Investment case — out of date: its inputs or the app's calculation changed since "
+                   "the case ran. Its figures are the last run's. Run the investment case again.")
     out += [f"Investment case: {m}" for m in payload.get("campus_cost_marks") or []]
     if payload.get("compared_with"):
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")

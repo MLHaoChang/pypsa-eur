@@ -87,11 +87,21 @@ class TemplateLine:
     # reference leg) at REFERENCE_CLASS; `solve_ppa` scales the price leg only. None = a
     # line whose whole amount escalates in one class.
     price_qty_mwh: float | None = None
+    # The settlement of output the OWNER SELLS (a PPA it is the seller of, a CfD it is the
+    # generator of), set by the adapter from the contract's parties: revenue in every year, also
+    # one it loses, so never an asset cost in the LCOE (E5-01). A bought PPA has the same stream.
+    sale: bool = False
     # The line's own money year (None = its template's): P2 indexes contract
     # prices to the period year but not tariffs, connection fees, export
     # prices or costs, so a multi-period adapter states those in the base year
     # (WP4.6a review B4). Escalation runs from it.
     money_year: int | None = None
+
+    @property
+    def value_not_cost(self) -> bool:
+        """Its negative years lower the investment's value and are no cost of it: the C5 bill-effect
+        pair and the settlement of a sale. The LCOE and the lifecycle cost both skip it."""
+        return self.source == DEGRADATION_SOURCE or self.sale
 
     @property
     def price_leg(self) -> float | None:

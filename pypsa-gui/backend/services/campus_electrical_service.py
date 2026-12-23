@@ -2866,9 +2866,12 @@ def _recover_run(published: Path) -> None:
         _remove_tree(backup)
 
 
-def _publish_run(work: Path, published: Path) -> None:
-    """Replace ``published`` with ``work``. Both are in one directory, so each
-    rename is atomic. The previous study stays in place until this returns."""
+def _publish_run(work: Path, published: Path, settings: dict) -> None:
+    """Replace ``published`` with ``work`` and save the settings it was made
+    with, both or neither. Both folders are in one directory, so each rename
+    is atomic. The previous study stays in place until this returns."""
+    from services import atomic_io
+
     backup = published.with_name(_RUN_BACKUP)
     _remove_tree(backup)
     moved = False
@@ -2877,8 +2880,10 @@ def _publish_run(work: Path, published: Path) -> None:
         moved = True
     try:
         work.rename(published)
+        atomic_io.atomic_write_text(published.with_name(SETTINGS_FILE), json.dumps(settings))
     except BaseException:
-        if moved and not published.exists() and backup.exists():
+        _remove_tree(published)
+        if moved:
             backup.rename(published)
         raise
     _remove_tree(backup)
@@ -2897,8 +2902,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     after sizing. An abort or a refusal before that leaves the previous study
     byte for byte, so its critical hours are never shown with another run's
     sizing or purchases. A refusal while investing still publishes the new
-    sizing without purchases (``_clear_investment``); a stop, also while
-    investing, leaves the earlier run as it was."""
+    sizing with its settings and without purchases (``_clear_investment``);
+    a stop, also while investing, leaves the earlier run as it was."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     campus = d / CAMPUS_FILE
@@ -2992,12 +2997,11 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                     raise
                 except BaseException as exc:
                     _clear_investment(work)    # never half a purchase beside the new sizing
-                    _publish_run(work, published)
+                    _publish_run(work, published, s)
                     if isinstance(exc, ContractError):
                         raise _unprocessable(exc)
                     raise
-            _publish_run(work, published)
-            (d / SETTINGS_FILE).write_text(json.dumps(s))
+            _publish_run(work, published, s)
         finally:
             # A failure here must not hide the abort or the refusal.
             if work.exists() or work.is_symlink():
