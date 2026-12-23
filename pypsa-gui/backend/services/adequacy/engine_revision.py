@@ -58,9 +58,10 @@ def outdated(record, n=None) -> bool:
     return ends_changed(record) or _calculation_corrected(record, n)
 
 
-def cause_text(record) -> str:
-    """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed."""
-    if ends_changed(record) and not _calculation_corrected(record, None):
+def cause_text(record, n=None) -> str:
+    """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed.
+    ``n`` as in ``outdated``."""
+    if ends_changed(record) and not _calculation_corrected(record, n):
         return RANGE_TEXT
     return CORRECTED_TEXT
 

@@ -461,3 +461,26 @@ def test_the_energy_hub_study_is_the_only_reliability_record_a_project_keeps():
     assert "mc" in STUDY_KEYS
     assert set(STUDY_KEYS) & set(RESULT_STATE_KEYS) == set()
     assert "eh_study_record" in RESULT_STATE_KEYS
+
+
+def test_a_network_that_proves_the_calculation_right_leaves_the_range_as_the_cause(
+    open_project, monkeypatch
+):
+    """A study from before revision 2 on hourly steps and whole MW: only its changed range can matter."""
+    import dataclasses
+
+    from services.adequacy import assumed_ranges as A
+
+    old = {**_ranged(), R.ENGINE_KEY: 1}
+    battery = A.CLASSES["battery"]
+    changed = dataclasses.replace(
+        battery, range=A.Range(A.End(1.0, 5.0), battery.range.bad)
+    )
+    monkeypatch.setitem(A.CLASSES, "battery", changed)
+    ctx = types.SimpleNamespace(network=_net(), storage_dir=None)
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: False)
+    field = study_state.corrected_since_field(old, ctx=ctx)
+    assert field["corrected_since_text"] == R.RANGE_TEXT
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: True)
+    field = study_state.corrected_since_field(old, ctx=ctx)
+    assert field["corrected_since_text"] == R.CORRECTED_TEXT

@@ -138,19 +138,30 @@ def hold_text(names: list[str]) -> str:
     one = len(names) == 1
     return (
         f"Not decided. The goal is reached if {quoted(names)} never {'fails' if one else 'fail'}, but "
-        f"{'it has' if one else 'they have'} no failure data. {_enter(names)}."
+        f"{'it has' if one else 'they have'} no failure data. {_enter(names)}, or choose assumed failure data for "
+        f"{'it' if one else 'them'}."
+    )
+
+
+def missing_note(no_data: dict | None) -> str:
+    """What a loop that sizes the plan says of its supply without failure data; "" without any."""
+    return f" {no_data['text']}" if no_data else ""
+
+
+def met_condition(status: str, no_data: dict | None) -> str:
+    """What a met verdict of a loop that sizes the plan adds when supply without failure data helped to meet it."""
+    if status != "met" or not no_data:
+        return ""
+    names = no_data["names"]
+    one = len(names) == 1
+    return (
+        f" This holds only if {quoted(names)} never {'fails' if one else 'fail'}: {'it has' if one else 'they have'} no "
+        "failure data, so a reliability study of this plan stays not decided."
     )
 
 
 def sizing_note(n, inputs) -> str:
-    """What a loop that sizes the plan says of assumed and of missing failure data; "" without either."""
-    no_data = without_data(n, storage=inputs.storage)
-    said = _bad_case_note(n, inputs)
-    return f"{said} {no_data['text']}" if no_data else said
-
-
-def _bad_case_note(n, inputs) -> str:
-    """The loops sample the bad ends of assumed failure data."""
+    """The loops sample the bad ends of assumed failure data, and say so; "" without any."""
     from services.adequacy.range_certificate import fleet_ranges
 
     units, _alike = fleet_ranges(n, inputs)
@@ -186,6 +197,14 @@ def front_note(units: dict[str, bool]) -> str:
             "shortfall can be higher."
         )
     return ""
+
+
+def front_note_without_data(names: list[str]) -> str:
+    """What the comparison of designs by cost says of the supply without failure data in any of the designs."""
+    return (
+        f"Every design counts {quoted(names)} as never failing, because {'it has' if len(names) == 1 else 'they have'} "
+        "no failure data. The real shortfall can be higher."
+    )
 
 
 def without_data(n, *, buses=None, storage=()) -> dict | None:

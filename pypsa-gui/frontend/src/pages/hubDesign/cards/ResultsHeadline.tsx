@@ -264,7 +264,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
         )}
         {noFailureData && (
           <p data-testid="hub-results-reliability-no-data" className="mt-1 text-[10.5px] text-muted">
-            Supply without failure data is counted as never failing.
+            Supply without failure data is counted as never failing, so the real shortfall can be higher.
           </p>
         )}
         {undecided && assumed != null && assumed.bad == null && (

@@ -1258,8 +1258,10 @@ class CompareStudy(BaseModel):
     ens_cap_permyriad: float | None = None
     #: Expected loss of load, h per year (Monte Carlo).
     mc_lole_h: float | None = None
-    #: True on a pass verdict, False on a fail, None when no goal was set.
+    #: True on a pass verdict, False on any other, None when no goal was set.
     certified: bool | None = None
+    #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
+    verdict: str | None = None
 
 
 class CompareState(BaseModel):
