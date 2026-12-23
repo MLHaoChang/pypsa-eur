@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# P0, PR 1a (records) and the plan for PR 1b (store, readers), 22 December 2026
+# P0, PR 1a (records) and PR 1b (store, readers), 22 December 2026
 
 Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, the reviewers' conditions and the unreviewed search code stay on `claude/integrated-design-p0` @e8eef065; `reliability.py`, `candidates.py` and `search.py` there still use the old names.
 
@@ -90,22 +90,42 @@ Earlier rules and where they are:
 - The baseline row must equal the simulated set without upgrades, so it also carries the limit checks.
 - `cut` trusts its count of cheaper sets; a reader can only check that count against the sets on offer.
 
-**For PR 1b:** a row takes about 1.2 kB in `metadata.json` (indented), so choose the cap from that. Not yet checked: a candidate's `stage` against the site's periods.
+## Done in PR 1b: store, readers, pins
 
-## Next: store and readers, decided but not written
+`services/study_chain/record.py`, `services/study_chain/__init__.py`, `services/integrated_design/store.py`, `services/integrated_design/inputs.py`. Tests: `test_study_chain_design_group.py` (group), `test_integrated_design_store.py` (store), `test_integrated_design_inputs.py` (inputs), `test_integrated_design_routes.py` (routes).
 
-1. **`study_chain/record.py`:** a `StageGroup` (stages, upstream, labels, which read the network). `STUDY` is today's eight and the default argument of `validate`, `validate_attempt`, `build_record`, `record_fingerprint` and `evaluate`; `DESIGN` is baseline, upgrade, compliance, each reading the one before. Two optional maps in `inputs`, for the design group only and stored only when present: `files` (name to sha256) and `pins` (name to fingerprint). In `evaluate` a current value of None reads "unknown", never "fresh".
-2. **Where:** `metadata.json["study_chain"]["design"] = {records, attempts, result}`. Same key, same write, so Save As, copy and export carry it and every other writer keeps it (they all copy the stored value). The eight stages' `records` and `attempts` are not touched. `stored_state` and `chain_state` must read a store with nothing beside `design` (schema version 1, empty `records`) as nothing stored; another schema version or a wrong shape stays unreadable.
-3. **Goal:** pinned through the `availability` criterion on the upgrade stage, in a table of its own beside `basis.STAGE_CRITERIA`, with `judged=` so a goal changed during the run is refused.
-4. **Pins.** Outage inputs per component table: `outage_rate_value`, `outage_rate_basis`, `mttr_hours`, `occurrence.FLAG_COL` (`p_max_pu_includes_outages`), the links' `common_mode_rate`, `common_mode_mttr_hours`, `common_mode_basis`, and `eh_columns.eh_columns_for(class)`; none of the first three is in the network fingerprint, check the others. Files: `solve_capture.sidecars()`, `ram_inputs.CC_FILE`, `ram_inputs.MW_FILE`, `solver_config.json`. Grid code: the id and the content of the profile (`grid_code_setting.resolve_dir`, `basis.load_project_profile`). An absent file is a known state, an unreadable one is unknown.
-5. **Rule stamp.** The reliability engine has none. Decided: a fingerprint of the compiled code of its modules (`mc`, `copt`, `critical_feeders`, `link_supply`, `lole_verdict`, `occurrence`, `common_cause`, `maintenance`, `eh_stages`), from `loader.get_code`, walking `co_code` and `co_consts` (sort frozensets). It works in the packaged app, ignores comments, and needs no one to raise a number. Ask GK A2.
-6. **Capture:** network, settings and files once under the context's lock; hash the bytes that are parsed. Test an edit in the middle.
-7. **Reader:** state none, unreadable, current, out of date or unknown; the run's time; the attempt beside it; what changed as data (id, label, old value from `Result.inputs`, new value), "unknown" when either cannot be read. It never waits on a lock (`study_chain._quiet`, `context_probe`) and is not called by the chain's polls. The result pins the fingerprints of its three records.
-8. **Tests:** the list in `p0-verdict-app.md`, points 1 to 3 (byte-equal pin of a store written by master, invisible design run, save, Save As, copy, export and import: patterns in `tests/test_study_chain_routes.py` from line 537).
+| Condition (`.scratch/handoffs-2026-12-22/p0-verdict-app.md`) | In the code | Test (starts with `test_`) |
+|---|---|---|
+| 1a: a design run is invisible to the eight stages | `study_chain._without_design` | store: `a_design_run_is_invisible_to_the_eight_stages`; routes: `a_design_run_shows_in_no_study_step` |
+| 1b: a group as an argument, the eight by default | `record.StageGroup`, `STUDY`, `DESIGN` | group: `no_stage_is_in_both_groups`, `a_group_refuses_the_stages_of_the_other`; store: `each_group_writes_only_its_own_stages` |
+| 1c: the eight stages' records keep their bytes | `study_chain._write` | store: `the_records_of_the_eight_stages_keep_their_bytes`; group: `the_eight_steps_records_have_the_bytes_that_were_stored_before_the_design` (the digest comes from master's code) |
+| 2a: a later run that failed | `store.store_result` (`made_from`), `store.read` | store: `a_later_run_that_failed_leaves_the_old_result_out_of_date`, `a_result_is_kept_only_beside_the_steps_it_was_made_from` |
+| 2b: one reader, unreadable by name | `store.read`, `Result.from_dict`, `project_meta` | store: `a_design_that_does_not_fit_its_schema_is_unreadable`, `a_file_that_python_refuses_…`, `a_number_that_is_not_finite_raises_nowhere` |
+| 2c: a cap, with the true numbers | `store.MOST_BYTES`, `contracts.cut` | store: `a_long_search_is_cut_and_keeps_its_true_numbers` |
+| 2d: save, Save As, copy, export, import, other writers | same key as the chain | routes: all |
+| 3a: outage inputs | `inputs.outage_inputs` | inputs: `each_outage_input_moves_the_digest` (one case per column) |
+| 3a, second pass (17): the sizes a solve gave | `inputs.solved_sizes` | inputs: `a_solve_after_the_run_leaves_the_design_out_of_date`, `each_solved_size_moves_the_digest` |
+| 3b: grid code, engine version | `inputs.grid_code`, `inputs.rules` | inputs: `the_grid_code_is_pinned_with_its_content`, `the_rules_…` |
+| 3c: what the run read | `inputs.take` | inputs: `everything_is_taken_under_the_lock`, `a_run_has_the_settings_and_the_grid_code_that_are_pinned`, `an_edit_during_the_run_leaves_the_result_out_of_date`, `the_bytes_that_are_pinned_are_the_ones_copied` |
+| 3d: the goal | `basis.DESIGN_CRITERIA`, `judged` | store: `the_goal_is_pinned_and_one_changed_during_the_run_is_refused` |
+| 3e: unknown is never fresh, the read never waits | `record.evaluate`, `store._says_too_little`, `inputs.now` | store: `a_step_that_does_not_say_what_it_read_keeps_no_result`, `an_input_that_no_step_pinned_is_unknown`, `what_cannot_be_read_now_is_unknown_and_never_current`; inputs: `a_busy_project_starts_no_run_and_reads_unknown_at_once` |
+| #3098 note 1: a missing key | `contracts._build` | contracts: `a_stored_result_that_lacks_a_field_is_refused` |
+| note 2: another version first | `Result.from_dict`, `store.read` | contracts: `a_stored_result_of_another_schema_is_refused` |
+| note 3: blank or doubled texts | `contracts._texts` | contracts: `the_texts_of_a_list_are_neither_blank_nor_doubled` |
+| note 4: `stage` against the periods | `Result.__post_init__` | contracts: `a_candidate_is_bought_in_a_period_of_the_site` |
 
-Then: check whether today's `ram` stage has the same gap (failure rate and repair time not in the fingerprint); if so file an issue, do not fix it here. Mutants, mp-code-review, release note, `prepush.sh`, PR.
+**Choices the reviewers should see**
+- Every change of a field raises `SCHEMA_VERSION`: a result is read only with exactly the fields of its version.
+- The rule stamp is a digest of the compiled code of the reliability engine (`inputs.RULE_MODULES`, and `RULE_HELPERS` for what it uses of larger modules). Comments and moved functions change nothing; a docstring or a new Python version does (GK A2 (14): fine). A test reads the engine's imports, so a new module fails it until it is listed, or named with the reason it changes no figure. The modules of PR 2 join the list. The grid-check engine is not in it.
+- The settings are pinned from the open project, without those at their default, not as the file `solver_config.json`: a first save would create that file and change nothing.
+- A blank cell, NaN and False are no input, because saving a network fills columns with them. 0 is one.
+- An input that the result shows with another value than now makes it out of date, also when no pin moved.
+- The cap is 300 kB for the result as it stands in the file, not a number of sets: a row takes 2 to 7 kB. Only simulated sets are cut, never below four, so it is an aim and no hard limit.
+- A project that is not open reads "unknown", or "out of date" when a file or the grid code has changed.
 
-**Size:** the contract and its tests are about 3,800 lines; the store is a PR of its own.
+**For PR 2:** `Now.inputs` (what changed, with the old and the new value) is filled by the engine that chooses which inputs a result shows; `take` and `now` do not know them. A run reads the network, the settings, the grid code and the files of `take` and nothing else of the project. Until PR 2 fills `Now.inputs`, every stored design reads "unknown" at best.
+
+The same gap in today's reliability step is issue 84 of `.scratch/dc-template-study-chain/`.
 
 ## Table for the PR body (ALL-TEMPLATES-1)
 
@@ -123,6 +143,7 @@ Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the na
 ## For PR 3 (page), from UX (67) on 22 December
 
 - `NOT_MODELLED` stands right beside the word "Validated" as visible muted text, not a tooltip and not folded, with the same words in the report. Lead-in: "Not covered by this result:". The items have no full stop.
+- UX (68): the example of a storm is wrong where the entered grid outage rate already includes storms. Use "Events that the failure data do not include, such as a flood on the site", if GK GridSpine agrees. Pictures of the list beside "Validated" in Guided and Expert, one of them dark, and one with a stated common cause.
 - Security is now (15), session_01G7qCujAQDSLirD9kF13t6G; GK GridSpine (10), session_01G7qCukigTbf5qMiHJFbkrA; UX (67), session_01G7qCujmycTjSmrzEcewJDk.
 
 ## For PR 2 (engine, flow, job)
@@ -133,6 +154,15 @@ Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the na
 - The engine holds the battery unless the project states a control, and shows its help as `Beside` (`BATTERY_HELP`).
 - GK A2 (12): an outage already running at the start of a modelled period may not be counted as a new event. The hours are right, the count of outages is not.
 - An effect whose size is known for one figure of the goal needs a size in each; 0 is one.
+- Planning lead (6), 22 December, for the simulation (issue 01, condition 5): PR 2 uses the two-group draws that Failure data (5) builds in `services/adequacy/mc.py` (issue 34, `claude/reliability-network-spec` @f1eb88d6), not the exact share built at e8eef065. the two-group sampling covers the grid connection too, not only the site transformer. With OUTAGE-DATA-4 (0.0362 failures a year, 509 h mean repair) plain draws leave one added generator undecided: 100,000 weeks give 2.5 h/yr (2.0 to 3.0) against a goal of 3; with the rate raised 40 times and the difference divided by 40, 2.4 (2.4 to 2.5). Script: `.scratch/integrated-design/repro/example_grid_connection.py` on `claude/reliability-network-spec` @a74f30aa.
+- Planning lead (6): `Baseline.no_outage_data` leaves out a unit that cannot supply anything in the run: zero availability in every step, or reachable only through such a link, tested from the network and not by name. Test case: `subsea_tie` (normally open) and `mainland_supply` behind it in the microgrid. GK A2 (14) agrees with three limits (issue 01, condition 11, on `claude/reliability-network-spec` @c127b264): read from the size and the availability limits, never from the dispatch; for that run only; the result names the unit as "not in use in this run", and a test shows that it counts again once it gets availability. `Baseline.note` names every such unit; a list per unit can come as a later schema version (planning lead).
+- The shared switchgear, ruled for PR 2 (issue 01, condition 9, on `claude/reliability-network-spec` @d44cd06d; the full text and the test cases are there): one `Sized` line on the upper end, for hours, energy and frequency. Every connection of every board in series, existing units included, x 0.103 h/yr, plus 0.30 h/yr for each breaker that alone feeds a load; counted from the network, never by name; for a goal on the critical load only what lies in its path. Data centre with a second transformer and two generators: 16 and 3, up to 2.84, reached; with one generator 5.19, not decided; microgrid with one diesel and a second feeder: 14 and 2, up to 2.95, reached. "Repair around the clock" stands in the words of the line. When the user's own common cause "shared switchgear" holds these units the line is left out, and `Index.assumed` says so (not `left_out`, which refuses "validated").
+- GK A2 (14): an effect of known size that the site's row has must be named in the answer too, with size 0 where the answer needs none. Example: the line for rare outages, when the answer drew enough of them.
+- GK A2 (14): when the rule stamp is what changed, the words are "The reliability calculation changed with an app update", not that an input changed.
+- GK app (9): `take` compares the context's project with the folder under the lock, so a rename or Save As in between never mixes two projects. A stored result has a fixed size limit with a named refusal; give the size for the largest shipped template.
+- Second pass (17): `DESIGN_CRITERIA["compliance"]` is empty. A limit the compliance step reads from the study basis (frequency band, voltage band, ramp at the connection) belongs in that list, or a change of it leaves the design "current".
+- `services.adequacy.grid_connection` and `battery_relief` (#3126) join `RULE_MODULES`, in the PR that merges second.
+- If the engine sizes the baseline itself and never reads the sizes of the last solve, `take` can drop them and the pin `solved_sizes` goes.
 - PR 2 refuses the goal `lifetime_cost` by name before the run, until an engine fills it.
 - A compliance step that crashes on a usable model is a failed job, not "not run".
 - A share's reference is the failure-free delivery of the baseline as first dimensioned; the record cannot check that.

@@ -838,6 +838,28 @@ def test_an_effect_of_known_size_that_the_site_has_is_also_in_the_answer():
         result(more)
 
 
+def test_an_effect_of_the_site_is_also_in_a_figure_only_the_confirmation_has():
+    late = dict(name="eens", unit="MWh/yr")
+    ranges = (MISS, MISS, HIT, HIT, HIT, HIT)
+    sets = [
+        row(
+            u,
+            index(*r),
+            index(*r, sized=(BREAKER,), **late) if u == NOTHING else not_judged(**late),
+        )
+        for u, r in zip(SETS, ranges)
+    ]
+    up = upgrade(sets, C.PROVEN, 2)
+
+    def confirm(*sized):
+        found = index(*HIT, sized=sized, draws=FRESH, **late)
+        result(up=R(up, confirmed=row(G, up.confirmed.indices[0], found)))
+
+    confirm(BREAKER)
+    with refused("that the site has"):
+        confirm()
+
+
 def test_a_drawn_figure_has_one_confidence_in_every_row():
     sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
     weak = index(*MISS, draws=R(DRAWS, count=1, confidence=0.01))
@@ -3156,25 +3178,65 @@ def test_something_that_is_no_result_is_refused(raw):
 
 
 def test_a_stored_result_of_another_schema_is_refused():
+    """The version is what is wrong, whatever else differs in it."""
     raw = result().to_dict()
-    with refused("schema"):
-        C.Result.from_dict({**raw, "schema_version": 99})
-    # What a later version adds is optional, so what was stored before still reads.
-    small = {k: v for k, v in raw.items() if k not in ("inputs", "currency", "limits")}
-    empty = {**raw["upgrade"]["simulated"][0]["design"], "units": {}}
-    small["upgrade"] = {
-        **raw["upgrade"],
-        "simulated": list(raw["upgrade"]["simulated"]),
-    }
-    small["upgrade"]["simulated"][0] = {
-        **raw["upgrade"]["simulated"][0],
-        "design": empty,
-    }
-    assert C.Result.from_dict(small) == R(result(), inputs=())
-    with refused("missing goal"):
-        C.Result.from_dict({k: v for k, v in raw.items() if k != "goal"})
+    for other in (99, 0, True, 1.0, "1", None):
+        with refused("another schema version"):
+            C.Result.from_dict({**raw, "schema_version": other})
+    with refused("another schema version"):
+        C.Result.from_dict({"schema_version": 99, "extra": 1})
+    with refused("another schema version"):
+        C.Result.from_dict({k: v for k, v in raw.items() if k != "schema_version"})
     with refused("does not know"):
         C.Result.from_dict({**raw, "extra": 1})
+
+
+def test_a_stored_result_that_lacks_a_field_is_refused():
+    """A default could read as the good answer: no ``dispatch`` as served, no ``assumed`` as nothing assumed."""
+
+    def without(raw, *path):
+        raw = json.loads(json.dumps(raw))
+        at = raw
+        for key in path[:-1]:
+            at = at[key]
+        del at[path[-1]]
+        return raw
+
+    raw = result().to_dict()
+    first = ("upgrade", "simulated", 0)
+    for path in (
+        ("goal",),
+        ("currency",),
+        (*first, "dispatch"),
+        (*first, "indices", 0, "assumed"),
+        ("candidates", 0, "stage"),
+    ):
+        with refused(f"missing {path[-1]}"):
+            C.Result.from_dict(without(raw, *path))
+
+
+def test_the_texts_of_a_list_are_neither_blank_nor_doubled():
+    for texts in ((" ",), ("x", "x")):
+        with refused("each critical load"):
+            R(SITE, critical_loads=texts)
+        with refused("each outage type"):
+            index(*HIT, counted=texts)
+        with refused("each assumed input"):
+            index(*HIT, assumed=texts)
+        with refused("each assumed input"):
+            not_judged(assumed=texts)
+        with refused("each of a verdict's reasons"):
+            C.Verdict(C.NOT_VALIDATED, texts)
+    open_ = compliance(design(G), checks=(check(C.OPEN),), status=C.OPEN)
+    with refused("beside a compliance status"):
+        R(open_, reason=" ")
+
+
+def test_a_candidate_is_bought_in_a_period_of_the_site():
+    offer = (R(OFFER[0], stage=C.SINGLE_PERIOD), OFFER[1])
+    assert result(candidates=offer).candidates == offer
+    with refused("a period of the site"):
+        result(candidates=(R(OFFER[0], stage="2030"), OFFER[1]))
 
 
 # ── one example per shipped template ─────────────────────────────────────────
