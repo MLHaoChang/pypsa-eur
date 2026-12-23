@@ -430,7 +430,8 @@ def _ledger() -> list[dict]:
          "source": "demo",
          "note": "own measurement, the Guided study (weak_flexible, the network's 35 MW cap) on 4 cores: "
                  "window cost 174.6 M EUR, PV new 40 / 38.85 / 23.4 MW, BESS new 0 / 10.99 / 0 MW; year "
-                 "179.8 M EUR, PV 40 / 38.58 / 22.71 MW, BESS 0 / 11.2 / 0 MW. The study's first solve took "
+                 "179.8 M EUR, PV 40 / 38.58 / 22.71 MW, BESS 0 / 11.2 / 0 MW. Both at a 7 % real rate, before "
+                 "the solve took the 2 % inflation off; read the difference, not the sizes. The study's first solve took "
                  "42 s on the window and 3,545 s on the year"},
         {"item": "ore feed (mine)", "value": f"{feed} t/h ({' / '.join(map(str, YEARS))})", "source": "demo",
          "note": "about 19–29 kt/d, a mid-size copper concentrator. The mine is an ore Generator whose fixed "
