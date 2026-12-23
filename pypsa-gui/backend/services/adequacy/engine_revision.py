@@ -13,13 +13,17 @@ repairs on the time index's steps. A record from before it is spared only when
 the network it was made on proves both make no difference: every step one hour,
 no Link, and every sampled capacity a fixed whole number of MW. Any doubt marks
 it.
+
+Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
+It can only take a "pass" away, so an older study that says "pass" is marked,
+whatever its network, and any other verdict stands.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 2
+ENGINE_REVISION = 3
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -47,7 +51,9 @@ def outdated(record, n=None) -> bool:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    return not _unaffected(n)
+    if _may_have_passed(record["report"]):
+        return True
+    return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
 
 
 def corrected_fields(payload) -> dict:
@@ -58,16 +64,36 @@ def corrected_fields(payload) -> dict:
 
 
 def _has_mc_figures(report) -> bool:
-    if not isinstance(report, dict):
+    """False only when the report shows that it holds none. A record travels
+    with the project's files, so any part of it may be unreadable; then it may
+    hold some."""
+    if report is None:
         return False
-    if report.get("mc_lole_h") is not None:
+    if not isinstance(report, dict) or report.get("mc_lole_h") is not None:
         return True
-    stages = (report.get("pipeline") or {}).get("stages") or []
-    return any(
-        s.get("stage") in _MC_STAGES and s.get("status") in ("run", "aborted")
+    pipeline = report.get("pipeline")
+    if pipeline is None:
+        return False
+    stages = pipeline.get("stages") if isinstance(pipeline, dict) else pipeline
+    if stages is None:
+        return False
+    return not isinstance(stages, list) or any(
+        not isinstance(s, dict)
+        or (s.get("stage") in _MC_STAGES and s.get("status") in ("run", "aborted"))
         for s in stages
-        if isinstance(s, dict)
     )
+
+
+def _may_have_passed(report) -> bool:
+    """Whether the certification says "pass"; a damaged one that cannot be read may have."""
+    part = report
+    for key in ("sections", "certification", "payload", "verdict"):
+        if part is None:
+            return False
+        if not isinstance(part, dict):
+            return True
+        part = part.get(key)
+    return part == "pass"
 
 
 def _unaffected(n) -> bool:

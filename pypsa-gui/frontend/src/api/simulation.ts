@@ -259,6 +259,8 @@ export interface McMetrics {
   warning?: string
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
+  /** What outages the draws hardly hold add to the upper ends above; absent without any. */
+  rare_outages?: { name: string }[]
 }
 
 /** One ELCC row — nine keys, always all present (spec §3, [v1.2]). */
@@ -770,6 +772,8 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
+  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  unit_costs_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }
@@ -873,6 +877,9 @@ export interface EhCriticalFeeder {
   eue_mwh?: number | null
 }
 
+/** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
+export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
+
 /** Why a pass was withheld by pockets the certification cannot simulate
  *  (GK A F6'); null when it was not. */
 export interface EhFeederBound {
@@ -916,12 +923,16 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
+  /** A repair longer than the hours modelled at a time is cut off; `repair_low` when the shortfall can come out too low. */
+  repair_note?: string
+  repair_low?: boolean
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */
   critical_pocket_bound_h_per_year?: number | null
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
+  rare_outages_held?: EhRareOutagesHeld | null
   metric?: string
   target_lole_h?: number | null
   /** LOLE per YEAR (the report headline). */
@@ -1187,6 +1198,7 @@ export type EhReview =
         certified?: boolean | null
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
+        rare_outages_held?: EhRareOutagesHeld | null
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null
@@ -1310,6 +1322,8 @@ export interface EhLeverTable {
   skipped_kinds?: string[]
   honesty_notes?: string[]
   aborted?: boolean
+  /** True when a later solve cleared the stored table and this is the kept study report's copy. */
+  stale?: boolean
   /** The base design's cost at the same target, on the same basis as each
    *  option's `cost_at_target_eur` (template-e2e 22 S3). */
   base_cost_eur?: number | null
@@ -1632,6 +1646,8 @@ export const resultsApi = {
       // The name predates FOM and is API; `fom_eur_per_year` is the O&M share.
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       h2_produced_mwh: number
@@ -1643,6 +1659,8 @@ export const resultsApi = {
       h2_produced_mwh: number
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       lcoh_eur_per_mwh_h2: number

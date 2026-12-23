@@ -127,6 +127,18 @@ NO_LOAD_FLOW = C.LeftOut("outage_load_flow", "No load flow.", C.WORSE)
 UNCOVERED = C.LeftOut(C.COVERAGE, "The share judged is not worked out.", C.EITHER)
 NO_DATA = C.LeftOut("g", "The generator has no outage data.", C.WORSE)
 OLD = R(NO_DATA, id="old")
+GAS, OIL = C.Machine("gas_1", "Generator"), C.Machine("oil_1", "Generator")
+MORE_GAS = C.Machine("gas_2", "Generator")
+
+
+def ranged(machines, cause=None, deciding=(), good_only=None):
+    """``good_only``: those the cause names, unless told."""
+    if good_only is None:
+        named = (m for group in deciding for m in group)
+        good_only = tuple(named) if cause == C.NO_BAD_CASE else ()
+    return C.AssumedRange(machines, cause, deciding, good_only=good_only)
+
+
 NO_MODEL = C.Absent("electrical_model", "the project has none")
 SHARE_OF_CONTRACT = dict(
     name="share_delivered", subject=C.EXPORT, unit="share", share_of=C.OF_CONTRACT
@@ -134,7 +146,7 @@ SHARE_OF_CONTRACT = dict(
 
 
 def compliance(where, status=C.PASS, **kw):
-    check = C.Check("v", "Voltage", status, "why", "campus study", CALC)
+    check = C.Check("v", "Voltage", status, "why", "campus study", CALC, assumed=())
     base = dict(checks=(check,), grid_code=CODE, strategy=STRATEGY)
     return C.Compliance(where, status, **{**base, **kw})
 
@@ -2761,6 +2773,7 @@ def test_a_site_names_only_known_parts_and_periods_once():
 
 
 def check(status=C.PASS, **kw):
+    kw.setdefault("assumed", ())
     return C.Check(
         "v", "Voltage", status, kw.pop("detail", "why"), "campus study", CALC, **kw
     )
@@ -3025,6 +3038,7 @@ def rich():
         beside=(HELP,),
         battery_matters=True,
         sized=(BREAKER,),
+        assumed_range=ranged((OIL, GAS), C.ONE_ALONE, ((OIL, GAS),), (GAS,)),
     )
     product = C.Target(
         "not_delivered", C.PRODUCT, "<=", 90.0, "t/yr", ASSUMED, product="h2"
@@ -3055,6 +3069,7 @@ def rich():
     ]
     cc = dict(common_cause_group="gas", common_cause_share=0.1, sources=ALL)
     seen = check(value=1.0, low_limit=0.9, high_limit=1.1, unit="pu", remedy="tap")
+    seen = R(seen, assumed=("y",))
     return result(
         sets,
         C.UNDECIDED,
@@ -3371,3 +3386,146 @@ def test_the_ids_that_the_pages_read_stay_as_they_are():
     )
     # Each stands alone: one can go when the engine changes.
     assert not any("such" in C.NOT_MODELLED[k] for k in SOME_STUDIES)
+
+
+def test_a_check_names_its_assumed_inputs_or_says_that_they_are_not_known():
+    with pytest.raises(TypeError, match="assumed"):
+        C.Check("v", "Voltage", C.PASS, "why", "campus study", CALC)
+    for wrong in (("",), ("a", "a")):
+        with refused("each assumed input behind a check"):
+            check(assumed=wrong)
+    said = (("Cable length", "Fault level"), (), None)
+    checks = tuple(R(check(assumed=x), id=str(k)) for k, x in enumerate(said))
+    kept = result(compliance=compliance(design(G), checks=checks))
+    back = C.Result.from_dict(json.loads(json.dumps(kept.to_dict())))
+    assert tuple(x.assumed for x in back.compliance.checks) == said
+
+
+def test_the_causes_are_those_of_the_reliability_engine():
+    assert C.RANGE_CAUSES == ("units", "several", "no_bad_end", "draws", "not_looked")
+
+
+def test_an_assumed_range_names_deciding_machines_exactly_when_they_are_the_cause():
+    three = (GAS, MORE_GAS, OIL)
+    for cause in (C.ONE_ALONE, C.NO_BAD_CASE):
+        ranged(three, cause, ((GAS, MORE_GAS), (OIL,)))
+        with refused("exactly when they are the cause"):
+            ranged(three, cause)
+    for cause in (None, C.SEVERAL_TOGETHER, C.CASE_NOT_DECIDED, C.NOT_ALL_TRIED):
+        ranged(three, cause)
+        with refused("exactly when they are the cause"):
+            ranged(three, cause, ((GAS,),))
+    with refused("why an assumed range"):
+        ranged(three, "something else")
+
+
+def test_an_assumed_range_names_each_machine_once():
+    with refused("names its machines"):
+        ranged(())
+    with refused("each machine with"):
+        ranged((GAS, GAS))
+    for deciding, words in (
+        (((),), "not empty"),
+        (((GAS,), (GAS,)), "each deciding machine"),
+        (((MORE_GAS,),), "one with an assumed range"),
+        # The same name on another component is another machine.
+        (((C.Machine("gas_1", "Link"),),), "one with an assumed range"),
+    ):
+        with refused(words):
+            ranged((GAS, OIL), C.ONE_ALONE, deciding)
+    for wrong in (("",), ("gas_1", "")):
+        with refused("a machine's"):
+            C.Machine(*wrong)
+
+
+def test_a_range_that_leaves_the_answer_open_decides_no_goal():
+    target = GOAL.targets[0]
+    for figure, decided in ((index(*HIT), C.REACHED), (index(*MISS), C.NOT_REACHED)):
+        assert C.target_state(target, figure) == decided
+        agree = R(figure, assumed_range=ranged((GAS,)))
+        assert C.target_state(target, agree) == decided
+        for cause in C.RANGE_CAUSES:
+            named = ((GAS,),) if cause in (C.ONE_ALONE, C.NO_BAD_CASE) else ()
+            open_ = R(figure, assumed_range=ranged((GAS,), cause, named))
+            assert C.target_state(target, open_) == C.NOT_DECIDED
+
+
+def test_a_figure_that_was_not_judged_has_no_assumed_range():
+    with refused("has no value"):
+        not_judged(assumed_range=ranged((GAS,)))
+
+
+def test_an_assumed_range_names_only_units_that_the_set_has():
+    offered = SETS[2]
+    own = C.Machine(next(iter(offered.counts)))
+    absent = C.Machine("not in this set")
+
+    def of(machine):
+        sets = list(rows(MISS, MISS, HIT, HIT, HIT, HIT))
+        both = ranged((GAS, machine))
+        sets[2] = row(offered, index(*HIT, assumed_range=both))
+        return result(sets)
+
+    kept = of(own)
+    assert C.Result.from_dict(json.loads(json.dumps(kept.to_dict()))) == kept
+    with refused("a unit on offer that the set does not have"):
+        of(absent)
+
+
+def _good_case_only(units, machine=GAS, cause=C.NO_BAD_CASE):
+    """3.0, but ``machine`` stands at its good case: no bad one is published."""
+    named = ((machine,),) if cause in (C.ONE_ALONE, C.NO_BAD_CASE) else ()
+    only = ranged((machine,), cause, named, (machine,))
+    return row(units, index(3.0, 2.0, 4.0, assumed_range=only))
+
+
+@pytest.mark.parametrize("cause", [None, *C.RANGE_CAUSES])
+def test_a_figure_without_a_bad_case_drops_no_other_from_the_curve(cause):
+    cheap, dear = SETS[1], SETS[2]
+    honest = row(dear, index(4.0, 3.5, 4.5))
+    assert C.curve_of([row(cheap, index(3.0, 2.0, 4.0)), honest], LOLE3) == (0,)
+    assert C.curve_of([_good_case_only(cheap, cause=cause), honest], LOLE3) == (0, 1)
+    # Two that lack it for the same machine are compared; for different machines not.
+    for machine, places in ((GAS, (0,)), (OIL, (0, 1))):
+        pair = [
+            _good_case_only(cheap, cause=cause),
+            _good_case_only(dear, machine, cause),
+        ]
+        assert C.curve_of(pair, LOLE3) == places
+
+
+@pytest.mark.parametrize("cause", [None, *C.RANGE_CAUSES])
+def test_a_figure_without_a_bad_case_is_not_closer_than_one_that_has_it(cause):
+    goal = C.Goal(C.CAPEX, (R(LOLE3, limit=1.0),))
+    honest = row(SETS[2], index(4.0, 3.5, 4.5))
+    assert C._closer(row(SETS[1], index(3.0, 2.0, 4.0)), honest, goal)
+    good = _good_case_only(SETS[1], cause=cause)
+    assert not C._closer(good, honest, goal)
+    # The other way round it can be: an honest figure below a good case is better.
+    assert C._closer(row(SETS[2], index(2.0, 1.5, 2.5)), good, goal)
+
+
+def test_with_a_bad_case_for_every_machine_the_sets_stay_comparable():
+    honest = row(SETS[2], index(4.0, 3.5, 4.5))
+    for cause in (None, *C.RANGE_CAUSES):
+        if cause != C.NO_BAD_CASE:
+            of = ranged((GAS,), cause, ((GAS,),) if cause == C.ONE_ALONE else ())
+            sets = [row(SETS[1], index(3.0, 2.0, 4.0, assumed_range=of)), honest]
+            assert C.curve_of(sets, LOLE3) == (0,)
+
+
+def test_a_figure_without_a_bad_case_can_miss_a_goal_but_not_reach_it():
+    target, of = GOAL.targets[0], ranged((GAS,), good_only=(GAS,))
+    for figure, state in ((HIT, C.NOT_DECIDED), (MISS, C.NOT_REACHED)):
+        assert C.target_state(target, index(*figure, assumed_range=of)) == state
+
+
+def test_the_machines_without_a_bad_case_are_always_said():
+    with pytest.raises(TypeError, match="good_only"):
+        C.AssumedRange((GAS,))
+    for wrong, words in (((GAS, GAS), "each machine without"), ((OIL,), "is one with")):
+        with refused(words):
+            ranged((GAS,), good_only=wrong)
+    for wrong in ((), (GAS, OIL)):
+        with refused("are the deciding ones"):
+            ranged((GAS, OIL), C.NO_BAD_CASE, ((GAS,),), wrong)
