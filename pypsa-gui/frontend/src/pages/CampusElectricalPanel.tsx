@@ -253,7 +253,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         <div data-testid="campus-intro">
           <PageSection title={PART_TITLE[part]} hint="From the solved hub to its electrical design">
             <p className="text-[12px] text-muted">
-              A steady-state AC load-flow study at the hub's critical hours. It sizes the transformers and the
+              A steady-state AC load-flow study of the hub. It solves every hour, then checks the worst ones in full. It sizes the transformers and the
               reactive compensation, checks short circuit against the switchgear, and checks the PCC against
               the chosen grid code. It is not a dynamic study, and not a compliance certificate.
             </p>
@@ -1072,6 +1072,12 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
       </PageSection>
 
       <PageSection title="Critical hours" count={r.selection.length} hint="selected per investment period">
+        {req.hours_total != null && (
+          <p className="mb-1.5 text-[12px] text-muted" data-testid="hours-checked">
+            {`The load flow was solved for all ${req.hours_total.toLocaleString('en-US')} hours. The hours below `
+              + 'include the worst one for each limit, and these were checked in full.'}
+          </p>
+        )}
         <ul className="text-[12px] space-y-0.5">
           {r.selection.map(s => (
             <li key={`${s.period}-${s.hour}`} className="tabular-nums">

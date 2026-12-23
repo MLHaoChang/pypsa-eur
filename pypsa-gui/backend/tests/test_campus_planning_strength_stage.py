@@ -302,3 +302,19 @@ def test_a_run_whose_planning_screen_used_an_earlier_rule_reads_out_of_date(ran)
     ):  # no summary to compare: the other pins decide
         path.write_text(unreadable)
         assert ce._planning_pins(ce.campus_dir(hub)) == []
+
+
+def test_a_run_that_picked_its_hours_by_mw_alone_reads_out_of_date(ran):
+    """It can have missed the worst reactive hour (engine check E6-17)."""
+    hub, _stages = ran  # noqa: F811 - the hub fixture's value
+    path = ce.campus_dir(hub) / "run" / ce.cs.REQUIREMENT_JSON
+    kept = path.read_text()
+    assert ce.get_state(hub)["stale"] is False
+    path.write_text(
+        json.dumps({k: v for k, v in json.loads(kept).items() if k != "hours_rule"})
+    )
+    assert ce.get_state(hub)["stale"] is True
+    path.write_text("not json")
+    assert ce.pin_stale("t", ce._hours_pins(ce.campus_dir(hub))) is True
+    path.write_text(kept)
+    assert ce.get_state(hub)["stale"] is False

@@ -532,6 +532,20 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getByText(/bess_new: built at 0 MW/)).toBeTruthy()
   })
 
+  it('says how the critical hours were found, and nothing for a run from before', async () => {
+    const st = sized()
+    st.results!.requirement.hours_total = 8760
+    api.state.mockResolvedValue(st)
+    const view = renderPanel()
+    expect((await screen.findByTestId('hours-checked')).textContent).toBe(
+      'The load flow was solved for all 8,760 hours. The hours below include the worst one for each limit, and these were checked in full.')
+    view.unmount()
+    api.state.mockResolvedValue(sized())
+    renderPanel()
+    await screen.findByTestId('trafo-GRID_IMPORT')
+    expect(screen.queryByTestId('hours-checked')).toBeNull()
+  })
+
   it('Short circuit: a bus with no declared rating reads "Not declared", and the switchgear chosen sits under it', async () => {
     const st = sized()
     st.results!.short_circuit = [{ ...st.results!.short_circuit[0], rated_ka: null, adequate: null }]

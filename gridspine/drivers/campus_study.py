@@ -57,7 +57,10 @@ relays as the island forms and once it is steady (``campus_island_sc.csv``,
 ``campus_island_earth*.csv``), with a summary
 (``campus_island_summary.json``) of what fails.
 
-``size_campus`` solves every selected hour, intact and transformer N-1
+``size_campus`` first solves the load flow of every hour and adds to the
+selection the worst hour of each quantity it judges or sizes from (E6-17,
+``gridspine.static.campus_hours``), so its verdicts hold for every hour.
+It then solves every selected hour in full, intact and transformer N-1
 (``gridspine.static.campus_flow``). It writes the per-hour results
 (``campus_lf_trafo.csv``, ``campus_lf_bus.csv`` and ``campus_lf_pcc.csv``,
 with a ``case`` column; ``campus_lf_series_cap.csv`` too when the campus
@@ -195,6 +198,8 @@ from gridspine.static.campus_flow import (
     size_transformers,
     solve_cases,
 )
+from gridspine.static.campus_hours import REASONS as WORST_REASONS
+from gridspine.static.campus_hours import WORST_HOURS_RULE, solve_hours, worst_hours
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
@@ -449,9 +454,26 @@ def rank_campus(run_dir, k: int = DEFAULT_K) -> pd.DataFrame:
         metrics = metrics.join(island_metrics(hourly, *island, spec), how="left").fillna(0.0)
     selection = select_campus_hours(metrics, k=k)
     _write_text_atomic(run_dir / METRICS_CSV, metrics.reset_index().to_csv(index=False))
+    _write_selection(run_dir, selection)
+    return selection
+
+
+def _write_selection(run_dir, selection) -> None:
     _write_text_atomic(run_dir / SELECTED_CSV,
                        selection.assign(reasons=selection["reasons"].map(";".join)).to_csv(index=False))
-    return selection
+
+
+def with_worst_hours(selection: pd.DataFrame, worst: pd.DataFrame) -> pd.DataFrame:
+    """The ranked ``selection`` and the ``worst`` hours of a sizing (``campus_hours.worst_hours``) in one table,
+    in order of time. The reasons of an earlier sizing go: it may have had another limit."""
+    reasons = {}
+    for rows, keep in ((selection, lambda x: x not in WORST_REASONS), (worst, lambda x: True)):
+        for r in rows.itertuples(index=False):
+            found = [x for x in r.reasons if keep(x)]
+            if found:
+                reasons.setdefault((int(r.period), int(r.hour)), []).extend(found)
+    return pd.DataFrame([{"period": p, "hour": h, "reasons": reasons[(p, h)]} for p, h in sorted(reasons)],
+                        columns=["period", "hour", "reasons"])
 
 
 def selected_hours(run_dir) -> pd.DataFrame:
@@ -837,19 +859,22 @@ def _p_ref(campus, pcc: pd.DataFrame):
 
 
 def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
-                pf: float | None = None, profile_dirs=()) -> dict:
-    """Solve the selected hours, size the transformers, and correct each hour
+                pf: float | None = None, profile_dirs=(), k: int = DEFAULT_K) -> dict:
+    """Solve the load flow of every hour, add the worst of them to the stored
+    selection (``static/campus_hours``), solve the selected hours in full, size the transformers, and correct each hour
     into the PCC reactive band. Writes the per-hour tables, the two sizing
     tables and the requirement. Returns ``{"transformers", "compensation",
     "requirement"}``. ``profile`` may name a project profile in
     ``profile_dirs``; its unconfirmed limits reach the report as
-    ``extracted``."""
+    ``extracted``. ``k``: how many of the hours short of the most
+    compensation are selected, per period and direction."""
     run_dir = Path(run_dir)
     code = load_grid_code(profile, extra_dirs=profile_dirs)
     hourly, pcc = campus_tables(run_dir)
-    selection = selected_hours(run_dir)
     campus = load_run_campus(run_dir)
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
+    selection = with_worst_hours(selected_hours(run_dir),
+                                 worst_hours(solve_hours(campus, hourly, req), req, code, p_ref, k))
     flows, reactive, trafo_rows, bus_rows, pcc_rows, q_rows, line_rows = {}, {}, [], [], [], [], []
     cap_rows = []
     for period, hour in selection[["period", "hour"]].itertuples(index=False):
@@ -879,9 +904,12 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         sc_frames.append(campus_fault_levels(campus, installed).assign(period=int(period)))
     short_circuit = pd.concat(sc_frames, ignore_index=True)
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
-                   "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
+                   "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from,
+                   "hours_rule": WORST_HOURS_RULE, "hours_total": len(hourly[["period", "hour"]].drop_duplicates()),
+                   "hours_checked": len(selection)}
     if campus.tie_normally_open:
         requirement["tie_open"] = True
+    _write_selection(run_dir, selection)
     _write_text_atomic(run_dir / LF_TRAFO_CSV, pd.DataFrame(trafo_rows).to_csv(index=False))
     _write_text_atomic(run_dir / LF_BUS_CSV, pd.DataFrame(bus_rows).to_csv(index=False))
     pcc_frame = with_basis(pd.DataFrame(pcc_rows), campus.net)  # LG-05 (GK A R3)

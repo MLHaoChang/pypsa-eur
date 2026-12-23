@@ -109,6 +109,7 @@ try:
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.drivers.freshness import JUDGING_RULES
+    from gridspine.static.campus_hours import WORST_HOURS_RULE
     from gridspine.schema.contracts import ContractError
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
@@ -1444,6 +1445,7 @@ def _stale(project, d: Path) -> bool:
         *_background_pins(project, d),
         *_contingency_pins(project, d),
         *_planning_pins(d),
+        *_hours_pins(d),
         _layout_pin(project, d),
     ])
 
@@ -2846,7 +2848,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 if frequency:
                     _run_cuts(work, should_stop)
                 stage("size")
-                cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)
+                cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs,
+                               k=s["k"])
                 # DC review 09: switchgear and cable ratings chosen from this sizing
                 # ... from a copy of the library kept with the run, so the schedule prices on that one basis
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
@@ -3836,6 +3839,22 @@ def _planning_pins(d: Path) -> list[Pin]:
     except (OSError, ValueError):
         return []
     return [Pin("planning_rules", meta.get("rules"), lambda: JUDGING_RULES)] if isinstance(meta, dict) else []
+
+
+def _hours_pins(d: Path) -> list[Pin]:
+    """The rule by which the run found its hours against this version's: a run that picked them by their MW alone
+    can have missed the worst one, so it reads out of date (E6-17). None for a run without a verdict; a requirement
+    that cannot be read breaks the pin: stale."""
+    if not (d / "run" / cs.COMPLIANCE_CSV).is_file():
+        return []
+
+    def requirement():
+        return dict(json.loads((d / "run" / cs.REQUIREMENT_JSON).read_text()))
+
+    try:
+        return [Pin("hours_rule", requirement().get("hours_rule"), lambda: WORST_HOURS_RULE)]
+    except (OSError, ValueError, TypeError):
+        return [Pin("hours_rule", None, requirement)]
 
 
 def _background_pins(project, d: Path) -> list[Pin]:

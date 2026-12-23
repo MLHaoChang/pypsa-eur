@@ -101,6 +101,10 @@ export interface Requirement {
   pf: number | null
   p_ref_mw: number
   p_ref_from: string
+  /** How many hours the load flow of the site was solved for, and how many of them, the worst ones, were checked
+   *  in full (E6-17); absent in a run from before. */
+  hours_total?: number
+  hours_checked?: number
 }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────
