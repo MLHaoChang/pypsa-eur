@@ -92,7 +92,7 @@ def test_only_assumed_loads_move_and_the_spec_given_stays():
     before = copy.deepcopy(s)
     out, loads = with_load_pf(s, "lower")
     assert s == before
-    assert loads == [{"case": "lower", "unit": "DC_LOAD", "load_kind": "electrolysis", "project_kind": None, "pf": 0.95, "pf_case": 0.82, "basis": "default"}]
+    assert loads == [{"case": "lower", "unit": "DC_LOAD", "load_kind": "electrolysis", "project_kind": None, "pf": 0.95, "pf_case": 0.82, "basis": "simulated"}]
     assert out["campus"]["units"]["GIVEN"] == units["GIVEN"] and out["campus"]["units"]["GEN1"] == units["GEN1"]
     assert with_load_pf(s, "lower", {"ely"}) == (s, [])       # an active front end has no lower value
     assert with_load_pf(s, "unity", {"ely"})[1][0]["pf_case"] == 1.0
@@ -104,7 +104,7 @@ def test_the_projects_kind_now_sets_the_lower_value_and_the_file_keeps_its_numbe
     s = spec(pf=0.98, kind="it")
     assert with_load_pf(s, "lower")[1][0]["pf_case"] == 0.95
     out, (row,) = with_load_pf(s, "lower", project_kinds={"DC_LOAD": "cooling"})
-    assert row == {"case": "lower", "unit": "DC_LOAD", "load_kind": "it", "project_kind": "cooling", "pf": 0.98, "pf_case": 0.90, "basis": "default"}
+    assert row == {"case": "lower", "unit": "DC_LOAD", "load_kind": "it", "project_kind": "cooling", "pf": 0.98, "pf_case": 0.90, "basis": "assumed"}
     assert out["campus"]["units"]["DC_LOAD"]["pf"]["value"] == 0.90
 
 
@@ -298,7 +298,7 @@ def test_a_demand_changed_since_the_draft_is_tried_where_it_is_the_worse():
     (row,) = with_load_pf(s, "lower", demands=demand(pf_lowest=0.82))[1]
     assert (row["pf"], row["pf_case"], row["basis"]) == (0.95, 0.82, "stated")
     (row,) = with_load_pf(s, "lower", demands=demand(pf_lowest=0.93))[1]
-    assert (row["pf_case"], row["basis"]) == (0.90, "default")
+    assert (row["pf_case"], row["basis"]) == (0.90, "assumed")
 
 
 def test_a_pass_that_leaves_a_leading_demand_out_is_not_judged_and_a_fail_stays():
@@ -308,7 +308,7 @@ def test_a_pass_that_leaves_a_leading_demand_out_is_not_judged_and_a_fail_stays(
     out = clp.withhold_leading(table, demand(q_leading_mvar=2.0))
     assert list(out["status_as_is"]) == ["unknown", "fail", "unknown", "unknown", "pass"]
     assert list(out["status_with_measures"]) == ["unknown"] * 4 + ["pass"]
-    said = "Not judged: a leading reactive demand is left out of the campus file: cooling (2 Mvar)."
+    said = "Not judged, because the campus file leaves out a leading reactive demand: cooling (2 Mvar)."
     assert list(out["detail"]) == [f"worst GRID. {said}", f"x. {said}", said, f"y. {said}", "z"]
     for source in ("datasheet", "measured", "assumed"):
         pd.testing.assert_frame_equal(clp.withhold_leading(table, demand(source=source, q_leading_mvar=2.0)), out)
@@ -355,7 +355,7 @@ def test_the_reason_stands_beside_the_verdict_it_changed():
     table = pd.DataFrame({"check": ["campus_voltage"] * 2, "status_as_is": ["fail", "pass"], "detail": ["low", None],
                           "status_with_measures": ["pass", "fail"], "detail_with_measures": [None, "high"]})
     out = clp.withhold_leading(table, demand(q_leading_mvar=2.0))
-    said = "Not judged: a leading reactive demand is left out of the campus file: cooling (2 Mvar)."
+    said = "Not judged, because the campus file leaves out a leading reactive demand: cooling (2 Mvar)."
     assert list(out["detail"]) == ["low", said] and list(out["detail_with_measures"]) == [said, "high"]
 
 

@@ -83,6 +83,18 @@ it.each([
   if (note) expect(note.classList.contains('text-warn')).toBe(!want?.startsWith('Power factor'))
 })
 
+it('marks a typed power factor as entered, so no later pick of a kind replaces it', () => {
+  const load = { kind: 'load', bus: 'MV', pypsa_name: 'dc', p_mw: { value: 14, source: 'assumed' }, pf: { value: 0.98, source: 'assumed' } }
+  const onSet = vi.fn()
+  const { rerender } = render(<CampusFileForm tree={{ campus: { units: { DC: load } } }} onSet={onSet} onRemove={() => {}} />)
+  fireEvent.change(screen.getByLabelText('Power factor'), { target: { value: '0.95' } })
+  const typed = { value: 0.95, source: 'user' }
+  expect(onSet).toHaveBeenLastCalledWith(['campus', 'units', 'DC', 'pf'], typed)
+  rerender(<CampusFileForm tree={{ campus: { units: { DC: { ...load, pf: typed } } } }} onSet={onSet} onRemove={() => {}} />)
+  fireEvent.change(screen.getByLabelText('Load kind'), { target: { value: 'it' } })
+  expect(onSet).toHaveBeenLastCalledWith(['campus', 'units', 'DC', 'load_kind'], { value: 'it', source: 'user' })
+})
+
 it('removes a list row and toggles a flag', () => {
   const onSet = vi.fn()
   const onRemove = vi.fn()

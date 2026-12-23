@@ -6,7 +6,7 @@ import { Trash2 } from 'lucide-react'
 import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
 import type { SiteLoadDemand } from '../api/campusElectrical'
-import { defaultLoadPf, kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
+import { samePf, defaultLoadPf, kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -60,14 +60,17 @@ function Scalar({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 
 function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: { value: unknown; source: unknown } }) {
   // gridspine takes `user` for a load's power factor only
-  const words: Record<string, string> = path[path.length - 1] === 'pf'
+  const isPf = path[path.length - 1] === 'pf'
+  const words: Record<string, string> = isPf
     ? { ...ISLAND_SOURCE_WORDS, user: 'From the project (entered or imported)' } : ISLAND_SOURCE_WORDS
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
       <div className="flex gap-1">
         <NumField label={label} value={value.value} className={`${INPUT} w-[110px]`}
-                  onValue={n => onSet([...path, 'value'], n)} />
+                  // a typed power factor is no assumption any more, so no check varies it and no load kind replaces it
+                  onValue={n => (isPf && value.source === 'assumed' ? onSet(path, { ...value, value: n, source: 'user' })
+                    : onSet([...path, 'value'], n))} />
         <select aria-label={`${label}: source`} className={INPUT} value={String(value.source)}
                 onChange={e => onSet([...path, 'source'], e.target.value)}>
           {!(String(value.source) in words) && <option value={String(value.source)}>Unrecognised source</option>}
@@ -99,7 +102,7 @@ function DemandNote({ pf, demand }: { pf: unknown; demand?: SiteLoadDemand }) {
     )
   }
   if (pf.source === 'measured') return null
-  if (Math.abs(inFile - demand.pf) < 5e-4) {
+  if (samePf(inFile, demand.pf)) {
     return <p data-testid="load-demand-note">Power factor {n(demand.pf)}, from {from}.</p>
   }
   return (
