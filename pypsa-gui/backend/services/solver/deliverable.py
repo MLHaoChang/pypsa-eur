@@ -20,7 +20,7 @@ rates of ordinary branches. The power that hydrogen or heat demand takes from th
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -146,6 +146,8 @@ def firm_capacity(groups: list[Group]) -> dict:
     from scipy.optimize import linprog
     from scipy.sparse import csr_matrix
 
+    whole = groups
+    groups = [_merged(g) for g in groups]
     p = program(groups)
     peak = sum(p.loads.values())
     dark = sorted(b for b in p.loads if not p.arrive.get(b))
@@ -185,13 +187,44 @@ def firm_capacity(groups: list[Group]) -> dict:
     return {
         "firm_mw": factor * peak,
         "factor": factor,
-        "by_supply": _by_supply(groups, p, res.x),
+        "by_supply": _shared_out(whole, _by_supply(groups, p, res.x)),
         "limiting": limiting,
     }
 
 
-def _by_supply(groups: list[Group], p: Program, x: np.ndarray) -> dict[str, float]:
-    """Each supply's part of what arrives: flows mix evenly at every bus and weight."""
+def _merged(group: Group) -> Group:
+    """Supplies at one bus with the same availability as one: the solver could favour any of them."""
+    together: dict[tuple[str, float], float] = {}
+    for s in group.supplies:
+        at = (s.bus, _weight(s.weight))
+        together[at] = together.get(at, 0.0) + s.mw
+    supplies = tuple(
+        Supply(f"{bus} {w}", bus, mw, w) for (bus, w), mw in together.items()
+    )
+    return replace(group, supplies=supplies)
+
+
+def _shared_out(
+    groups: list[Group], got: dict[tuple[int, str], float]
+) -> dict[str, float]:
+    """What the merged supplies deliver, split by size."""
+    out: dict[str, float] = {}
+    for g, group in enumerate(groups):
+        size: dict[str, float] = {}
+        for s in group.supplies:
+            at = f"{s.bus} {_weight(s.weight)}"
+            size[at] = size.get(at, 0.0) + s.mw
+        for s in group.supplies:
+            at = f"{s.bus} {_weight(s.weight)}"
+            part = s.mw / size[at] if 0 < size[at] < np.inf else 0.0
+            out[s.name] = out.get(s.name, 0.0) + part * got.get((g, at), 0.0)
+    return out
+
+
+def _by_supply(
+    groups: list[Group], p: Program, x: np.ndarray
+) -> dict[tuple[int, str], float]:
+    """Each group's supplies' part of what arrives: flows mix evenly at every bus and weight."""
     from scipy.sparse import coo_matrix, identity
     from scipy.sparse.linalg import spsolve
 
@@ -224,12 +257,10 @@ def _by_supply(groups: list[Group], p: Program, x: np.ndarray) -> dict[str, floa
     i, j, v = (np.array(k) for k in zip(*moves)) if moves else (np.zeros(0, int),) * 3
     pass_on = coo_matrix((v / safe[i], (i, j)), shape=(size, size))
     worth = np.atleast_1d(spsolve((identity(size) - pass_on).tocsc(), r))
-    out: dict[str, float] = {}
+    out: dict[tuple[int, str], float] = {}
     for c, col in enumerate(p.columns):
         if col[1] == "supply":
             g, _kind, name = col
             at = nodes.get((g, *bus_of[g][name]))
-            out[name] = out.get(name, 0.0) + (
-                float(x[c]) * float(worth[at]) if at is not None else 0.0
-            )
+            out[g, name] = float(x[c]) * float(worth[at]) if at is not None else 0.0
     return out
