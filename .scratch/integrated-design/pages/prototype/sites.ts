@@ -355,7 +355,7 @@ const concentrator: Site = {
   staleText: 'The ore feed for 2035 changed from 1,200 to 1,300 t an hour after this run. These figures are for 1,200 t.', campus: millCampus, outages: millOutages,
 }
 // ── The one example that may say “Validated” (VALIDATED-1). Set last, so that no other site takes it over. ──
-dc.assumes = [{ kind: 'Failure rates and repair times', label: 'Transformer: failures' }, { kind: 'Failure rates and repair times', label: 'Transformer: repair time' }]
+dc.assumes = [{ kind: 'Failure rates and repair times', label: 'Transformer: failures', value: '0.015 per year', source: 'Published data, 2026' }, { kind: 'Failure rates and repair times', label: 'Transformer: repair time', value: '1178.5 hours', source: 'Published data, 2026' }]
 dc.completeNote = 'This example has failure data for rooftop solar, and switchboards in two sections. As shipped, no template reads “reached”: each has units without failure data.'
 dc.complete = {
   figures: 'An example with made-up additions. The shortfall of each set was calculated on 22 December, without load flow; everything else is invented.', noFailure: undefined,
@@ -366,7 +366,7 @@ dc.exampleNote = 'None of the nine templates gets this word as it is shipped, ma
 dc.example = {
   ...dc.complete, figures: 'An example with made-up additions, to show the word once. No template reaches it as shipped.', time: YEAR, unjudged: undefined,
   open: [{ label: 'Not judged', text: 'none' }, { label: 'Not checked', text: 'none' }],
-  assumes: [...dc.assumes, { kind: 'Load', label: 'Load in every hour of the year' }, { kind: 'Weather', label: 'Sun and temperature in every hour of the year' }],
+  assumes: [...dc.assumes, { kind: 'Load', label: 'Load in every hour of the year', value: '8,760 hours', source: 'Made up for this example' }, { kind: 'Weather', label: 'Sun and temperature in every hour of the year', value: '8,760 hours', source: 'Made up for this example' }],
 }
 export const SITES: Site[] = [dc, dcStaged, microgrid, microgridStaged, hydrogen, hydrogenStaged, hybrid, ammonia, concentrator]
 export const siteById = (id: string) => SITES.find(s => s.id === id) ?? dc

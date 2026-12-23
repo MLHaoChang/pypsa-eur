@@ -5,7 +5,7 @@
 
 Reviewed by UX (68) on 22 December 2026; rule and figures updated on 23 December. No production code yet.
 
-**Open it:** `node .scratch/integrated-design/pages/prototype/build.mjs`, then `prototype/dist/integrated-design-prototype.html`. The dark bar at the bottom switches state, version and site type; Guided/Expert and the theme are in the header. Pictures: `shots/` (`r1-*` first version, `r2-*` full version, `s-*` other site types, `g-*` goal and run).
+**Open it:** `node .scratch/integrated-design/pages/prototype/build.mjs`, then `prototype/dist/integrated-design-prototype.html`. The dark bar at the bottom switches state, version and site type; Guided/Expert and the theme are in the header. Pictures: `shots/` (`r1-*` first version, `r2-*` full version, `s-*` other site types, `g-*` goal and run, `p-*` report part).
 
 **Which figures are real:** the shortfall per set of the data centre, the microgrid and hydrogen (single) is calculated without load flow (`../spec.md` on `claude/reliability-network-spec`); the hospital's own figure is invented. The second transformer's price, about € 1.76 m, is an assumption from `cost-path.md`. The switchgear faults follow issue 01, condition 9. Everything else is invented. The line under the header says so per site.
 
@@ -92,6 +92,16 @@ One set of components. `data.ts`, `goal.tsx`, `result.tsx` and `oneline.tsx` nam
 | Ammonia, staged | share of the contract | bought-in product is not counted |
 | Concentrator, staged | hours, and share of the contract | two goals of different kinds, each with its own list of added effects |
 
+## The report part (`report.tsx`, pictures `p-*`)
+
+One chapter, "Integrated design", in what the app's report writer can do today: headings, paragraphs, bullets, plain tables with a caption, one picture on white. It goes into Word and PDF unchanged.
+
+- **Same sentences as the page.** Both print what `answerOf` and `addedOf` return and write none of their own. In the app that has to be the backend, since the report is written there: the reader of the stored result returns the sentences, and page, report and assistant show them.
+- **Order:** the marks as words, the answer, what it rests on (missing for "validated", not covered, added effects, every assumed input with value and source), what to add, cost against reliability, causes, grid checks, source and time of the run.
+- **What differs from the page:** a link becomes the name of the place in brackets. Every assumed input is listed, with no "and N more". Every period has its row in the goal table. A grid check that says the same in several periods is one row. The diagram of an outage stays out.
+- **No figure without a current result.** Not run, running, cancelled, failed, out of date, only a quick estimate: one sentence, "Not established: …", as in the report's other chapters.
+- Nothing is told by colour alone: the proposed set is black and labelled, a broken rule is a triangle.
+
 ## The shared campus diagram (`oneline.tsx`)
 
 It draws what it is given and derives nothing. States are told by line style and a word, and stand below as a list. It is built once, in slice 8 of the switches builder. Still missing for that slice: two states at once on one element; a switch that is `out`; `above_rating` and `not_judged`, neither of which may look like a pass; a series capacitor; a grid connection that is a normally open tie; names of interlocks.
@@ -111,9 +121,11 @@ It draws what it is given and derives nothing. States are told by line style and
 
 ## For the builders
 
+The PRs and the fields by name are in `build-plan.md`.
+
 - **From the stored result:** per figure the effects of known size with amount and source; the fixed list by id; what the run left out with a kind, not only a text; the hours the model covers and whether they are repeated; the source of every input, so that "Assumed" never reads a text.
 - **Chart:** both axes need `allowDataOverflow`, and the cost axis starts just below 0. Otherwise the whiskers widen the axis, or the point without upgrades is cut in half.
-- **Report and export** use the same constants for the words. Their pictures are not drawn yet.
+- **Report and export** print the page's sentences, see "The report part".
 
 ## Open
 
@@ -125,6 +137,6 @@ It draws what it is given and derives nothing. States are told by line style and
 
 ## Checked and not checked
 
-- `typecheck.sh`; `check.mjs`, about 40 s: click path, nine sites, both versions, every state, the marks, the four parts under them, causes and added effects add up as printed, labels of every diagram, no sideways scrolling at 390, 1024 and 1360 px, no console error, contrast of the answer block and of the disabled Save in both themes. Five planted faults each made it fail: effects not added, kept defaults not counted as assumed, a line missing from the fixed list, a unit without failure data ignored, the switchgear line silent when it decides.
+- `typecheck.sh`; `check.mjs`, about 40 s: click path, nine sites, both versions, every state, the report part against the page sentence by sentence, the marks, the four parts under them, causes and added effects add up as printed, labels of every diagram, no sideways scrolling at 390, 1024 and 1360 px, no console error, contrast of the answer block and of the disabled Save in both themes. Five planted faults each made it fail: effects not added, kept defaults not counted as assumed, a line missing from the fixed list, a unit without failure data ignored, the switchgear line silent when it decides.
 - **Not checked:** a screen reader; other browsers; the shell, which is a stand-in; the invented figures against any run.
 - **Limits of the prototype:** unticking the first goal while another stays ticked leaves the first one on the result page. A run finishes by a button. A goal saved from the "Validated" example is not carried over to the data centre.

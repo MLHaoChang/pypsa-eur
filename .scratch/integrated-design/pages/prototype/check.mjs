@@ -103,6 +103,27 @@ async function word() {
   await p.close()
 }
 
+/** The report part says what the page says: every sentence of the answer, the same figures, and no figure without a current result. */
+async function report(sites) {
+  const p = await open(), flat = t => t.replace(/\s+/g, ' ').trim()
+  for (const site of sites) for (const version of ['first', 'full']) for (const state of ['reached', 'undecided', 'not_reached', 'check_fails', ...(site === 'dc' ? ['goal_reached', 'rule_only', ...(version === 'full' ? ['validated'] : [])] : [])]) {
+    const at = `report ${site} ${version} ${state}`, q = `site=${site}&version=${version}&state=${state}`
+    if (version === 'first' && STAGED.includes(site)) { await view(p, `screen=report&${q}`); assert.match(await p.locator('[data-report]').innerText(), /Not established: the integrated design does not cover projects with investment periods yet\./, at); continue }
+    await view(p, `screen=result&${q}`)
+    const page = await p.evaluate(() => { const v = document.querySelector('[data-block=verdict]'), words = e => { const c = e.cloneNode(true); c.querySelectorAll('button, [aria-hidden]').forEach(b => b.remove()); return c.textContent }
+      return { marks: [...v.querySelectorAll('[data-marks] > span')].map(words), lines: [...v.querySelectorAll(':scope > h2, :scope > p:not([data-example]), [data-basis] > div:first-child > div:first-child li, [data-not-covered] li')].map(words), added: [...v.querySelectorAll('[data-added] ul li')].map(l => [l.firstChild.textContent, l.lastChild.textContent]) } })
+    await view(p, `screen=report&${q}`); const text = flat(await p.locator('[data-report]').innerText())
+    assert.ok(text.includes(`${page.marks.join('. ')}.`), `${at}: the marks`)
+    for (const l of page.lines.map(flat)) assert.ok(text.includes(l), `${at}: the page says “${l}”`)
+    const cells = (await p.locator('[data-report] tr').evaluateAll(r => r.map(x => [...x.cells].map(c => c.textContent)))).map(r => r.join('|')); for (const [a, b] of page.added.filter(x => x[0] !== x[1])) assert.ok(cells.includes(`${a}|${b}`), `${at}: ${a}`)
+    assert.equal(await p.locator('[data-report] button').count(), 0, at)
+  }
+  for (const [state, why] of [['stale', 'the project changed'], ['empty', 'has not run'], ['no_goal', 'no reliability goal'], ['running_old', 'under way'], ['failed', 'the last run failed'], ['quick', 'only a quick estimate']]) {
+    await view(p, `screen=report&version=full&state=${state}`); const t = await p.locator('[data-report]').innerText(); assert.match(t, new RegExp(`Not established: .*${why}`), state); assert.doesNotMatch(t, /[0-9]/, `${state}: no figure`)
+  }
+  await p.close()
+}
+
 /** Every text of the answer block at 4.5 : 1, in both themes. */
 async function contrast() {
   const p = await open()
@@ -171,13 +192,13 @@ const clash = async (p, at) => assert.deepEqual(await p.locator('[data-block=out
 }), [], at)
 async function widths(width) {
   const p = await open(width)
-  for (const site of SITES) for (const q of ['screen=result&version=full', 'screen=result&version=full&mode=expert&state=not_reached', 'screen=result&version=full&state=running_old', 'screen=goal&version=full&mode=expert', 'screen=goal&version=full', 'screen=run&version=full']) {
+  for (const site of SITES) for (const q of ['screen=result&version=full', 'screen=result&version=full&mode=expert&state=not_reached', 'screen=result&version=full&state=running_old', 'screen=goal&version=full&mode=expert', 'screen=goal&version=full', 'screen=run&version=full', 'screen=report&version=full']) {
     await view(p, `${q}&site=${site}`); assert.ok(await sideways(p) <= 0, `${width} px, ${site}, ${q}: scrolls sideways`)
     if (q === 'screen=goal&version=full') for (const i of [1, 2, 3, 4]) { await part(p, i); assert.ok(await sideways(p) <= 0, `${width} px, ${site}, goal part ${i + 1}: scrolls sideways`) }
   }
   await p.close()
 }
-const jobs = [['walk', walk], ['word', word], ['contrast', contrast], ...[390, 1024, 1360].map(w => [`${w} px`, () => widths(w)]), ...SITES.flatMap(s => [[s, async () => { const p = await open(); await states(p, s, 'first'); await diagram(p, s); await p.close() }], [`${s} full`, async () => { const p = await open(); await states(p, s, 'full'); await p.close() }]])]
+const jobs = [['walk', walk], ['word', word], ['contrast', contrast], ['report 1', () => report(SITES.slice(0, 5))], ['report 2', () => report(SITES.slice(5))], ...[390, 1024, 1360].map(w => [`${w} px`, () => widths(w)]), ...SITES.flatMap(s => [[s, async () => { const p = await open(); await states(p, s, 'first'); await diagram(p, s); await p.close() }], [`${s} full`, async () => { const p = await open(); await states(p, s, 'full'); await p.close() }]])]
 const bad = []; let next = 0
 await Promise.all(Array.from({ length: 6 }, async () => { while (next < jobs.length) { const [name, run] = jobs[next++]; await run().catch(e => bad.push(`${name}: ${e.message}`)) } }))
 await browser.close()

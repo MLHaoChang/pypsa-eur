@@ -146,7 +146,7 @@ export interface Site {
   noFailure?: { units: string; one?: boolean }
   sized: Sized[]
   /** Assumed inputs that no field of the goal page holds. */
-  assumes?: { kind: Kind; label: string }[]
+  assumes?: { kind: Kind; label: string; value: string; source: string }[]
   /** What must be different for “Validated”. Shown once, marked as an example. */
   example?: Partial<Site>; exampleNote?: string
   /** What the states need that no template can reach as shipped, because units have no failure data. */
@@ -390,11 +390,14 @@ export const initialGoal = (s: Site): Goal => ({
 })
 export const goalRows = (g: Goal) => [...g.reliability.flatMap(x => x.rows), ...g.sustain, ...g.limits]
 /** Every value whose source is assumed or the library, by kind. A default the user keeps stays assumed. */
-export const assumedBy = (s: Site, g: Goal): { kind: Kind; labels: string[] }[] => {
+const assumedOf = (s: Site, g: Goal) => {
   const rows = [...g.missing, ...g.reliability.flatMap(x => [...x.rows.filter(q => q.on), ...(x.makeUp ? [x.makeUp] : [])])].filter(q => q.source && !q.typed)
-  const all = [...rows.map(q => ({ kind: q.kind ?? 'Goal', label: q.short ?? q.label })), ...(s.assumes ?? [])]
-  return KINDS.map(kind => ({ kind, labels: all.filter(x => x.kind === kind).map(x => x.label) })).filter(x => x.labels.length)
+  const all = [...rows.map(q => ({ kind: q.kind ?? 'Goal', label: q.short ?? q.label, value: q.unit.startsWith('€ m') ? `€ ${q.value} m${q.unit.slice(3)}` : `${q.value} ${q.unit}`, source: q.source })), ...(s.assumes ?? [])]
+  return KINDS.map(kind => ({ kind, rows: all.filter(x => x.kind === kind) })).filter(x => x.rows.length)
 }
+export const assumedBy = (s: Site, g: Goal): { kind: Kind; labels: string[] }[] => assumedOf(s, g).map(k => ({ kind: k.kind, labels: k.rows.map(x => x.label) }))
+/** For the report: input, value, source. */
+export const assumedRows = (s: Site, g: Goal) => assumedOf(s, g).flatMap(k => k.rows.map(x => [x.label, x.value, x.source]))
 
 /** The site with the limits the user typed. A goal that is not ticked is left out; the first one carries the tables and stays. */
 export const withGoal = (s: Site, g: Goal): Site => {

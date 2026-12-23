@@ -42,7 +42,7 @@ function Block({ title, note, source, children, id }: { title: string; note?: Re
   )
 }
 
-const simSource = (run: Run) => run.state === 'quick'
+export const simSource = (run: Run) => run.state === 'quick'
   ? `outage simulation · 500 draws · ${run.site.time.source} · no load flow of the outage states`
   : run.judged ? `outage simulation with AC load flow · 20,000 draws · ${run.site.time.source}`
     : `outage simulation · ${run.site.time.source} · no load flow of the outage states`
@@ -51,7 +51,7 @@ const PILL_TONE: Record<Outcome, keyof typeof TONE> = { reached: 'good', not_rea
 const select = 'rounded-control border border-border-2 bg-bg px-2 py-1 text-[12px] text-text'
 const yearOf = (run: Run, i: number) => (run.staged ? ` · ${run.site.periods[i].year}` : '')
 const NO_PRICE = 'no price yet'
-const lower = (t: string) => t[0].toLowerCase() + t.slice(1), capital = (t: string) => t[0].toUpperCase() + t.slice(1)
+export const lower = (t: string) => t[0].toLowerCase() + t.slice(1), capital = (t: string) => t[0].toUpperCase() + t.slice(1)
 const article = (p: Point) => p.unpriced.map(u => `a ${u.one}`).join(' and ')
 /** "€ 5.8 m of upgrades and a second transformer" */
 const upgradesText = (p: Point) => [p.capex > 0 || !p.unpriced.length ? `${eur(p.capex)} of upgrades` : '', article(p)].filter(Boolean).join(' and ')
@@ -155,8 +155,13 @@ function Result(props: ResultProps & { run: Run }) {
 }
 
 // ── The answer first ──
+export const ALL_RAN = 'The outage simulation with load flow, the grid checks and the control strategy all ran on this design, and all of them pass.'
 const LOAD_FLOW = 'No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.'
-function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Run }) {
+/** A sentence, and the place where it can be put right: a link on the page, its name in the report. */
+export interface Line { text: string; fix?: string; place?: string; to?: 'run' }
+/** Every sentence of the answer. The page and the report print these and write none of their own. */
+export function answerOf(run: Run) {
+  const { state, version } = run
   const { site, shown, base, result, target: t, period, limits } = run
   const c = t.counted, quick = state === 'quick', limit = limits[t.id], many = site.targets.length > 1
   const missed = result === 'not_reached', none = shown === base, checked = site.checks(state, period)
@@ -177,16 +182,16 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
   const sub = none ? `${c.label}: ${text(now)}${year}, range ${rangeText(c, now)}. The goal is ${limitWord(c)} ${plain(limit)}.`
     : missed ? `The closest design leaves ${text(now)}${year}, for ${eur(shown.capex)}: ${unitsText(site, shown)}. As first dimensioned it is ${figText(c, was)}.`
       : `${c.label} ${goes} from ${figText(c, was)}, as first dimensioned, to ${text(now)}${year}, range ${rangeText(c, now)}. The goal is ${limitWord(c)} ${plain(limit)}.`
-  const why: ReactNode[] = quick || result !== 'not_decided' ? [] : [
-    ...(state === 'undecided' && site.unjudged ? [<>Hours with the grid out add {site.unjudged} h/yr to the upper end of the range: the project has no island data, so nobody could judge them. <button type="button" className={link} onClick={opens(say, 'Island data')}>Enter the island data ›</button></>] : []),
-    ...(blind ? [<>{capital(blind.units)} {blind.one ? 'has' : 'have'} no failure data. The goal counts as reached only when every unit has them. <button type="button" className={link} onClick={opens(say, 'Assets & sizing')}>Assets & sizing ›</button></>] : []),
-    ...(!run.free && !(state === 'undecided' && site.unjudged) ? ['The goal counts as reached when the whole likely range is within it.'] : []),
+  const why: Line[] = quick || result !== 'not_decided' ? [] : [
+    ...(state === 'undecided' && site.unjudged ? [{ text: `Hours with the grid out add ${site.unjudged} h/yr to the upper end of the range: the project has no island data, so nobody could judge them.`, fix: 'Enter the island data', place: 'Island data' }] : []),
+    ...(blind ? [{ text: `${capital(blind.units)} ${blind.one ? 'has' : 'have'} no failure data. The goal counts as reached only when every unit has them.`, fix: 'Assets & sizing' }] : []),
+    ...(!run.free && !(state === 'undecided' && site.unjudged) ? [{ text: 'The goal counts as reached when the whole likely range is within it.' }] : []),
   ]
   // The one added effect that can decide the answer by itself, and that no further unit lowers.
   const gear = quick || c.better === 'higher' ? undefined : site.sized.find(x => x.switchgear), gearHours = gear ? amount(t, gear, boughtBy(shown, period)) as number : 0
   const decides = gearHours > 0 && now.hi > limit && now.hi - gearHours <= limit
   const dim = site.dimensioning, notMade = site.periods.flatMap((p, i) => site.checks(state, i).filter(k => k.state === 'not_checked').map(k => ({ ...k, year: p.year }))).reduce<(Check & { years: number[] })[]>((all, k) => { const x = all.find(q => q.name === k.name); if (x) x.years.push(k.year); else all.push({ ...k, years: [k.year] }); return all }, []), unjudged = site.open.filter(o => o.text !== 'none'), higher = c.better === 'lower' ? 'shortfall can be higher' : 'delivery can be lower'
-  const missing: { text: string; fix?: string; to?: 'run' }[] = quick
+  const missing: Line[] = quick
     ? [{ text: 'This is a quick estimate. Only a full run can end as “' + MARK.word + '”.', fix: 'Go to Readiness and run', to: 'run' }]
     : [
       ...(version === 'first' ? [{ text: LOAD_FLOW }] : []),
@@ -198,13 +203,27 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
       ...(site.noFailure ? [{ text: `No failure data for ${blind?.units}. The run takes ${blind?.one ? 'it' : 'them'} as never failing, so the real ${higher}.`, fix: 'Assets & sizing' }] : []),
       ...shown.unpriced.map(u => ({ text: `The ${u.one} has ${NO_PRICE}, so it is not shown that this design is the cheapest.` })),
     ]
+  const marks = [quick ? 'Quick estimate' : `Reliability goal ${OUTCOME[result]}`, ...(fails ? ['1 grid check fails'] : []), validated ? MARK.yes : run.judged ? MARK.no : `${MARK.no}: no load flow of the outage states`]
+  const switchgear = gear && !missed ? `Of the ${tell(now.hi, limit, c.digits)} ${c.unit} at the upper end, ${gearHours.toFixed(1)} are assumed switchgear faults, with repair around the clock.${decides ? ' They decide the answer: more units do not lower them, a switchboard in two sections would.' : ''}` : ''
+  const notCovered = notModelled({ cause: site.causes.some(x => x.common && (run.judged || x.fixed)), mustStay: site.mustStay, season: run.judged && !!site.maintenance && !!site.time.gap })
+  const noPrice = shown.unpriced.map(u => `The ${u.one} has ${NO_PRICE}, so ${eur(shown.capex)} is not the whole sum.`)
+  const firstCost = dim.capex > 0 ? `First dimensioning costs ${eur(dim.capex)} on top: it is needed even when nothing fails. Together ${eur(dim.capex + shown.capex)}.` : ''
+  const ruleLine = rule ? `Without the project’s rule “${site.rule?.words}”, ${blind ? 'a cheaper set has its whole range within the goal: ' : ''}${eur(rule.capex)}${rule.unpriced.length ? ` plus the ${rule.unpriced[0].one}` : ''}${blind ? ', ' : ' would reach the goal: '}${unitsText(site, rule)}.` : ''
+  const unsettled = run.open.length > 0 && !missed ? `Not settled: ${run.open.slice(0, 2).map(p => `${unitsText(site, p)} for ${eur(p.capex)}`).join(' and ')} ${run.open.length > 1 ? 'are' : 'is'} cheaper, and the range still crosses the goal.` : ''
+  const closest = many && missed ? `The closest design is ${unitsText(site, shown)}, for ${eur(shown.capex)}.` : ''
+  const restsOn = site.restsOn && !missed && !none && !have(shown)[site.restsOn.unless] ? site.restsOn.text : '', leftOver = missed && !onlyRule ? site.leftOver : ''
+  return { closest, restsOn, leftOver, quick, many, missed, none, onlyRule, fails, year, note, validated, marks, head, sub, why, switchgear, decides, noPrice, firstCost, ruleLine, unsettled, missing, notCovered, includes }
+}
+
+function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Run }) {
+  const { site, shown, base, result, period, limits } = run
+  const { closest, restsOn, leftOver, quick, many, missed, fails, year, note, validated, marks, head, sub, why, switchgear, decides, noPrice, firstCost, ruleLine, unsettled, missing, notCovered, includes } = answerOf(run)
+  const Fix = ({ m }: { m: Line }) => m.fix ? <button type="button" className={link} onClick={m.to ? () => go('run') : opens(say, m.place ?? m.fix)}>{m.fix} ›</button> : null
   return (
     <section aria-label="Result" data-block="verdict" className="rounded-card border border-border-2 bg-panel px-4 py-3">
       {note && <p data-example className="mb-3 rounded-control border border-dashed border-border-3 px-3 py-2 text-[12px] text-text"><span className="font-semibold">Example. </span>{note}</p>}
       <div className="flex flex-wrap items-center gap-2" data-marks>
-        {quick ? <Pill tone="info">Quick estimate</Pill> : <Pill tone={PILL_TONE[result]}>Reliability goal {OUTCOME[result]}</Pill>}
-        {fails && <Pill tone="bad">1 grid check fails</Pill>}
-        <Pill tone={validated ? 'good' : 'warn'}>{validated ? MARK.yes : run.judged ? MARK.no : `${MARK.no}: no load flow of the outage states`}</Pill>
+        {marks.map((m, i) => <Pill key={m} tone={i === marks.length - 1 ? (validated ? 'good' : 'warn') : i > 0 && fails ? 'bad' : quick ? 'info' : PILL_TONE[result]}>{m}</Pill>)}
       </div>
       <h2 className="mt-2 text-[20px] font-semibold leading-tight text-text">{head}</h2>
       {many ? (
@@ -215,18 +234,15 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
               <td className="pl-5 text-right font-mono font-semibold">{figText(q.counted, shown.figs[q.id][period])}</td><td className="whitespace-nowrap pl-5">{limitWord(q.counted)} {plain(limits[q.id])} {q.counted.unit}</td>
               <td className={`pl-5 font-semibold ${OUTCOME_TONE[o]}`}>{OUTCOME[o]}</td></tr>) })}</tbody></table></div>
       ) : <p className="mt-1 text-[13px] text-text">{sub}</p>}
-      {many && missed && <p className="mt-1 text-[13px] text-text">The closest design is {unitsText(site, shown)}, for {eur(shown.capex)}.</p>}
-      {why.map((x, i) => <p key={i} className="mt-1 text-[12px] text-text">{x}</p>)}
-      {gear && !missed && <p className={`mt-1 text-[12px] ${decides ? 'text-text' : 'text-muted'}`} data-switchgear>Of the {tell(now.hi, limit, c.digits)} {c.unit} at the upper end, {gearHours.toFixed(1)} are assumed switchgear faults, with repair around the clock.{decides && ' They decide the answer: more units do not lower them, a switchboard in two sections would.'}</p>}
-      {shown.unpriced.map(u => <p key={u.id} className="mt-1 text-[12px] text-text">The {u.one} has {NO_PRICE}, so {eur(shown.capex)} is not the whole sum. <button type="button" className={link} onClick={() => go('missing')}>Enter the price ›</button></p>)}
-      {dim.capex > 0 && <p className="mt-1 text-[12px] text-text">First dimensioning costs {eur(dim.capex)} on top: it is needed even when nothing fails. Together {eur(dim.capex + shown.capex)}.</p>}
-      {rule && (
-        <p className="mt-1 text-[12px] text-muted" data-rule>Without the project’s rule “{site.rule?.words}”, {blind ? 'a cheaper set has its whole range within the goal: ' : ''}{eur(rule.capex)}{rule.unpriced.length ? ` plus the ${rule.unpriced[0].one}` : ''}{blind ? ', ' : ' would reach the goal: '}{unitsText(site, rule)}.{' '}
-          <button type="button" className={link} onClick={opens(say, site.rule?.where ?? '')}>{site.rule?.where} ›</button></p>
-      )}
-      {run.open.length > 0 && !missed && <p className="mt-1 text-[12px] text-muted">Not settled: {run.open.slice(0, 2).map(p => `${unitsText(site, p)} for ${eur(p.capex)}`).join(' and ')} {run.open.length > 1 ? 'are' : 'is'} cheaper, and the range still crosses the goal.</p>}
-      {site.restsOn && !missed && !none && !have(shown)[site.restsOn.unless] && <p className="mt-1 text-[12px] text-muted">{site.restsOn.text} <button type="button" className={link} onClick={() => go('missing')}>Change the length ›</button></p>}
-      {missed && !onlyRule && <p className="mt-1 text-[12px] text-muted">{site.leftOver}</p>}
+      {closest && <p className="mt-1 text-[13px] text-text">{closest}</p>}
+      {why.map((x, i) => <p key={i} className="mt-1 text-[12px] text-text">{x.text} <Fix m={x} /></p>)}
+      {switchgear && <p className={`mt-1 text-[12px] ${decides ? 'text-text' : 'text-muted'}`} data-switchgear>{switchgear}</p>}
+      {noPrice.map(x => <p key={x} className="mt-1 text-[12px] text-text">{x} <button type="button" className={link} onClick={() => go('missing')}>Enter the price ›</button></p>)}
+      {firstCost && <p className="mt-1 text-[12px] text-text">{firstCost}</p>}
+      {ruleLine && <p className="mt-1 text-[12px] text-muted" data-rule>{ruleLine} <button type="button" className={link} onClick={opens(say, site.rule?.where ?? '')}>{site.rule?.where} ›</button></p>}
+      {unsettled && <p className="mt-1 text-[12px] text-muted">{unsettled}</p>}
+      {restsOn && <p className="mt-1 text-[12px] text-muted">{restsOn} <button type="button" className={link} onClick={() => go('missing')}>Change the length ›</button></p>}
+      {leftOver && <p className="mt-1 text-[12px] text-muted">{leftOver}</p>}
       {missed && (
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" className={btn} onClick={() => go('goal')}>Change the goal ›</button>
@@ -236,14 +252,14 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
       <div className="mt-3 grid items-start gap-x-8 gap-y-3 border-t border-border pt-2.5 lg:grid-cols-2" data-basis>
         <div className="flex min-w-0 flex-col gap-3">
           {validated
-            ? <div><h3 className={basisHead}>{MARK.yes}</h3><p className={basisText}>The outage simulation with load flow, the grid checks and the control strategy all ran on this design, and all of them pass.</p></div>
+            ? <div><h3 className={basisHead}>{MARK.yes}</h3><p className={basisText}>{ALL_RAN}</p></div>
             : <div><h3 className={basisHead}>Missing for “{MARK.word}”</h3>
-              <Dots rows={missing.map(m => <>{m.text}{' '}{m.fix && <button type="button" className={link} onClick={m.to ? () => go('run') : opens(say, m.fix)}>{m.fix} ›</button>}</>)} /></div>}
+              <Dots rows={missing.map(m => <>{m.text} <Fix m={m} /></>)} /></div>}
           <Assumed site={site} goal={goal} look={() => go('missing')} />
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           {quick ? <p className={basisText.replace('mt-1 ', '')}>Effects of known size, such as a breaker that fails to open, are not added in a quick estimate.</p> : <Added run={run} />}
-          <div data-not-covered><h3 className={basisHead}>{NOT_COVERED_TITLE}</h3><Dots rows={notModelled({ cause: site.causes.some(x => x.common && (run.judged || x.fixed)), mustStay: site.mustStay, season: run.judged && !!site.maintenance && !!site.time.gap })} /></div>
+          <div data-not-covered><h3 className={basisHead}>{NOT_COVERED_TITLE}</h3><Dots rows={notCovered} /></div>
         </div>
       </div>
     </section>
@@ -271,32 +287,38 @@ function Assumed({ site, goal, look }: { site: Site; goal: Goal; look: () => voi
 }
 
 /** What is in the worse end of the range beside the draws, one by one: per kind of figure, since hours and a share cannot be added. */
-function Added({ run }: { run: Run }) {
+export function addedOf(run: Run) {
   const { site, period, shown, target } = run, firsts = [target, ...site.targets.filter(t => t.counted.better !== target.counted.better).slice(0, 1)]
   const share = site.targets.find(t => t.counted.better === 'higher'), only = share ? hoursOnly(site, share) : []
-  const line = 'flex justify-between gap-4', figure = 'whitespace-nowrap font-mono tabular-nums'
+  const parts = firsts.flatMap(q => {
+    const c = q.counted, hours = c.better === 'lower', unit = hours ? c.unit : '%', same = site.targets.filter(t => t.counted.better === c.better)
+    const open = run.judged ? leftOpen(site, q, period) : 0
+    const rows: [string, number][] = [...sizedFor(site, q).map((x): [string, number] => [`${x.label} · ${x.source}`, amount(q, x, boughtBy(shown, period)) as number]),
+      ...(open ? [['Outage states not judged or not checked', open] as [string, number]] : []),
+      ...(run.state === 'undecided' && site.unjudged ? [['Hours with the grid out, no island data', site.unjudged] as [string, number]] : [])]
+    if (!rows.length) return []
+    // Three digits at most, and the same rounding on every line: the column adds up as it is printed.
+    const milli = (x: number) => Math.round(x * 1000), all = rows.reduce((n, [, x]) => n + milli(x), 0), end = (t: Target) => { const f = shown.figs[t.id][period]; return milli(hours ? f.hi : f.lo) }
+    const digits = Math.max(c.digits + 1, ...rows.map(([, x]) => String(milli(x) / 1000).split('.')[1]?.length ?? 0), ...same.map(t => String(end(t) / 1000).split('.')[1]?.length ?? 0))
+    const put = (m: number) => `${(m / 1000).toFixed(digits)} ${unit}`, of = (t: Target) => `${site.targets.length > 1 ? `, ${lower(t.name)}` : ''}${yearOf(run, period)}`, word = hours ? 'Upper' : 'Lower'
+    const seen = same.filter(t => !shown.figs[t.id][period].none)
+    return [{ id: q.id, title: hours ? 'Added to the upper end of the range' : 'Taken off the lower end of the range', first: seen.map(t => [`${word} end of the simulation${of(t)}`, put(end(t) + (hours ? -all : all))]),
+      rows: rows.map(([label, x]) => [label, `${hours ? '+' : '−'} ${put(milli(x))}`]), last: seen.map(t => [`${word} end with these effects${of(t)}`, put(end(t))]) }]
+  })
+  return { parts, hoursOnly: only.length ? `${site.targets.length > 1 && share ? `${share.counted.label}: size known for hours only: ` : 'Size known for hours only: '}${only.map(x => lower(x.label)).join('; ')}.` : '' }
+}
+function Added({ run }: { run: Run }) {
+  const { parts, hoursOnly: only } = addedOf(run), line = 'flex justify-between gap-4', figure = 'whitespace-nowrap font-mono tabular-nums'
   return (
     <div data-added className="flex flex-col gap-3">
-      {firsts.map(q => {
-        const c = q.counted, hours = c.better === 'lower', unit = hours ? c.unit : '%', same = site.targets.filter(t => t.counted.better === c.better)
-        const open = run.judged ? leftOpen(site, q, period) : 0
-        const rows: [string, number][] = [...sizedFor(site, q).map((x): [string, number] => [`${x.label} · ${x.source}`, amount(q, x, boughtBy(shown, period)) as number]),
-          ...(open ? [['Outage states not judged or not checked', open] as [string, number]] : []),
-          ...(run.state === 'undecided' && site.unjudged ? [['Hours with the grid out, no island data', site.unjudged] as [string, number]] : [])]
-        // Three digits at most, and the same rounding on every line: the column adds up as it is printed.
-        const milli = (x: number) => Math.round(x * 1000), all = rows.reduce((n, [, x]) => n + milli(x), 0), end = (t: Target) => { const f = shown.figs[t.id][period]; return milli(hours ? f.hi : f.lo) }
-        const digits = Math.max(c.digits + 1, ...rows.map(([, x]) => String(milli(x) / 1000).split('.')[1]?.length ?? 0), ...same.map(t => String(end(t) / 1000).split('.')[1]?.length ?? 0))
-        const put = (m: number) => `${(m / 1000).toFixed(digits)} ${unit}`, of = (t: Target) => `${site.targets.length > 1 ? `, ${lower(t.name)}` : ''}${yearOf(run, period)}`
-        const seen = same.filter(t => !shown.figs[t.id][period].none)
-        return rows.length > 0 && (
-          <div key={q.id}><h3 className={basisHead}>{hours ? 'Added to the upper end of the range' : 'Taken off the lower end of the range'}</h3>
-            <ul className="mt-1 flex flex-col gap-1 text-[12px] leading-snug text-muted">
-              {seen.map(t => <li key={t.id} className={line}><span className="min-w-0">{hours ? 'Upper' : 'Lower'} end of the simulation{of(t)}</span><span className={figure}>{put(end(t) + (hours ? -all : all))}</span></li>)}
-              {rows.map(([label, x]) => <li key={label} className={line}><span className="min-w-0">{label}</span><span className={figure}>{hours ? '+' : '−'} {put(milli(x))}</span></li>)}
-              {seen.map(t => <li key={t.id} className={`${line} border-t border-border/60 pt-1 text-text`}><span className="min-w-0">{hours ? 'Upper' : 'Lower'} end with these effects{of(t)}</span><span className={`${figure} font-semibold`}>{put(end(t))}</span></li>)}
-              {seen.length === 0 && <li>No loss was seen, so there is no range yet.</li>}
-            </ul></div>) })}
-      {only.length > 0 && <p className="text-[12px] leading-snug text-muted">{site.targets.length > 1 && share ? `${share.counted.label}: size known for hours only: ` : 'Size known for hours only: '}{only.map(x => lower(x.label)).join('; ')}.</p>}
+      {parts.map(p => (
+        <div key={p.id}><h3 className={basisHead}>{p.title}</h3>
+          <ul className="mt-1 flex flex-col gap-1 text-[12px] leading-snug text-muted">
+            {[...p.first, ...p.rows].map(([label, x]) => <li key={label} className={line}><span className="min-w-0">{label}</span><span className={figure}>{x}</span></li>)}
+            {p.last.map(([label, x]) => <li key={label} className={`${line} border-t border-border/60 pt-1 text-text`}><span className="min-w-0">{label}</span><span className={`${figure} font-semibold`}>{x}</span></li>)}
+            {p.last.length === 0 && <li>No loss was seen, so there is no range yet.</li>}
+          </ul></div>))}
+      {only && <p className="text-[12px] leading-snug text-muted">{only}</p>}
     </div>
   )
 }
@@ -458,7 +480,7 @@ function Upgrades({ run, mode, view, picked, say }: { run: Run; mode: Mode; view
 
 // ── Cost against reliability: same axes as the app's front chart (reliability across, cost up) ──
 const steps = (span: number) => { const p = 10 ** Math.floor(Math.log10(span / 4)); return [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k * 5 >= span) as number }
-const axis = (x: number) => { const step = steps(x); return Array.from({ length: Math.ceil(x / step) + 1 }, (_, i) => Math.round(i * step * 100) / 100) }
+export const axis = (x: number) => { const step = steps(x); return Array.from({ length: Math.ceil(x / step) + 1 }, (_, i) => Math.round(i * step * 100) / 100) }
 type Dotted = Point & { x: number; y: number; err: [number, number]; tag: string }
 function Curve({ run, mode, picked, setPicked, say }: { run: Run; mode: Mode; picked: string | null; setPicked: (id: string | null) => void; say: (s: string) => void }) {
   const { site, points: all, shown: chosen, name, limits, staged } = run
@@ -561,12 +583,17 @@ const Dot = ({ fill, hollow, breaks }: { fill?: string; hollow?: boolean; breaks
 )
 
 // ── What causes it: always the first goal, in what is lost ──
-function Causes({ run, known, at }: { run: Run; known: boolean; at: number }) {
+/** The causes as printed: every column adds up. */
+export function causeTable(run: Run, at: number) {
   const { site, base, shown } = run, t: Target = site.targets[0], same = base === shown
   const digits = t.of ? 0 : t.counted.digits, unit = t.of ? `${t.of.unit}/yr` : t.counted.unit
   const lost = (p: Point) => { const x = loss(t.counted, p.figs[t.id][at].v); return t.of ? x / 100 * t.of.amount[at] : x }
   const before = lost(base), after = lost(shown), fig = (v: number) => (v === 0 ? `< ${10 ** -digits}` : v.toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits }))
   const b = split(digits, before, causeWeights(site.causes, have(base), before, 'base')), a = split(digits, after, same ? causeWeights(site.causes, have(base), after, 'base') : causeWeights(site.causes, have(shown), after, 'after')), max = Math.max(...b)
+  return { same, unit, b, a, max, rows: site.causes.map((s, i) => [s.label, ...(same ? [] : [fig(b[i])]), fig(a[i])]), sum: ['Together', ...(same ? [] : [fig(before)]), fig(after)] }
+}
+function Causes({ run, known, at }: { run: Run; known: boolean; at: number }) {
+  const { site, shown } = run, t: Target = site.targets[0], { same, unit, b, a, max, rows, sum } = causeTable(run, at)
   return (
     <Block id="causes" title={`${site.causesTitle}${yearOf(run, at)}`} note={`${unit === 'h/yr' ? 'Hours per year' : `In ${unit}`}. Each hour counts once, under the outages present when the shortfall began. Outages that were present together have a line of their own.`} source="outage simulation with AC load flow">
       {!known ? <p className="text-[12px] text-muted">Only calculated for the {run.name} design and the site as first dimensioned.</p> : (<>
@@ -577,9 +604,9 @@ function Causes({ run, known, at }: { run: Run; known: boolean; at: number }) {
               <th scope="row" className="py-1.5 pr-2 text-left font-normal leading-snug">{s.label}</th>
               <td aria-hidden>{!same && <span className="block h-[7px] rounded-[1px]" style={{ width: `${100 * b[i] / max}%`, background: 'var(--color-chart-4)' }} />}
                 <span className="mt-[2px] block h-[7px] rounded-[1px]" style={{ width: `${100 * a[i] / max}%`, background: 'var(--color-chart-key)' }} /></td>
-              {!same && <td className="whitespace-nowrap text-right font-mono tabular-nums text-muted">{fig(b[i])}</td>}<td className="whitespace-nowrap pl-3 text-right font-mono font-semibold tabular-nums">{fig(a[i])}</td>
+              {!same && <td className="whitespace-nowrap text-right font-mono tabular-nums text-muted">{rows[i][1]}</td>}<td className="whitespace-nowrap pl-3 text-right font-mono font-semibold tabular-nums">{rows[i].at(-1)}</td>
             </tr>))}
-          <tr className="border-t border-border-2"><th scope="row" className="py-1.5 text-left font-semibold">Together</th><td aria-hidden />{!same && <td className="text-right font-mono text-muted">{fig(before)}</td>}<td className="pl-3 text-right font-mono font-semibold">{fig(after)}</td></tr>
+          <tr className="border-t border-border-2"><th scope="row" className="py-1.5 text-left font-semibold">Together</th><td aria-hidden />{!same && <td className="text-right font-mono text-muted">{sum[1]}</td>}<td className="pl-3 text-right font-mono font-semibold">{sum.at(-1)}</td></tr>
           </tbody>
         </table>
         <div className="text-[11.5px] text-muted"><p className="font-semibold text-text">Not in these figures, only in the {t.of ? 'lower' : 'upper'} end of the range</p>
@@ -613,8 +640,9 @@ function Outage({ run, at }: { run: Run; at: number }) {
 }
 
 // ── Grid checks ──
+export const CHECK_WORD: Record<Check['state'], string> = { pass: 'Passes', fail: 'Fails', not_checked: 'Not checked' }
 const CHECK: Record<Check['state'], { word: string; tone: string; Icon: typeof Tick }> = {
-  pass: { word: 'Passes', tone: 'text-success', Icon: Tick }, fail: { word: 'Fails', tone: 'text-danger', Icon: X }, not_checked: { word: 'Not checked', tone: 'text-warn', Icon: Minus },
+  pass: { word: CHECK_WORD.pass, tone: 'text-success', Icon: Tick }, fail: { word: CHECK_WORD.fail, tone: 'text-danger', Icon: X }, not_checked: { word: CHECK_WORD.not_checked, tone: 'text-warn', Icon: Minus },
 }
 function GridChecks({ run, at, mode, picked, say }: { run: Run; at: number; mode: Mode; picked: boolean; say: (s: string) => void }) {
   const { site, state } = run, order = ['fail', 'not_checked', 'pass']

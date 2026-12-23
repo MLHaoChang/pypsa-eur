@@ -31,8 +31,9 @@ const files = (Array.isArray(res) ? res[0] : res).output
 const js = files.filter(f => f.type === 'chunk').map(f => f.code).join('\n').replaceAll('</script', '<\\/script')
 const css = files.filter(f => f.fileName.endsWith('.css')).map(f => f.source).join('\n')
 fs.mkdirSync(path.dirname(out), { recursive: true })
+const about = '<meta name="claude:search" content="Clickable design prototype of an energy planning app: the goal setup, the run, the result page and the report part of a combined cost and reliability design. The reader switches site type, state and version in the bar at the bottom. Most figures are examples; a line under the header says which.">'
 fs.writeFileSync(out, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Integrated design prototype</title><style>${css}</style></head><body><div id="root"></div><script>${js}</script></body></html>`)
+<title>Integrated design prototype</title>${about}<style>${css}</style></head><body><div id="root"></div><script>${js}</script></body></html>`)
 // The same page as an Artifact wants it: content only, no document skeleton.
 fs.writeFileSync(out.replace(/\.html$/, '.artifact.html'), `<title>Integrated design prototype</title><meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="Clickable prototype of two screens of an energy planning tool: the goal setup and the result page of the integrated design. Switch between Guided and Expert, light and dark, and every state of a run. All figures are invented.">

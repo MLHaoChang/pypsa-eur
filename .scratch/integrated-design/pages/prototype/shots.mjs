@@ -33,6 +33,8 @@ const V = {
   'g-1-cost': [G, page, step(0)], 'g-2-reliability': [G, page, step(1)], 'g-3-sustainability-dark': [G + D, page, step(2)], 'g-4-limits': [G, page, step(3)], 'g-5-missing-values': [G, page, step(4)],
   'g-expert': [G + X, page], 'g-expert-microgrid-dark': [`${G}${X}${D}&site=microgrid`, page], 'g-hydrogen-reliability': [`${G}&site=hydrogen`, page, step(1)], 'g-hybrid-reliability': [`${G}&site=hybrid`, page, step(1)], 'g-concentrator-staged-expert': [`${G}${X}&site=concentrator&version=full`, page],
   'g-save-blocked': [G, page, [...step(1), 'input[type=number] >> nth=0=']], 'g-save-makes-out-of-date': [G, page, [...step(1), 'input[type=number] >> nth=0=2']], 'g-phone': [`${G}&site=hydrogen`, page, step(1), 390],
+  // The report part.
+  'p-first': ['screen=report', '[data-report]'], 'p-full': ['screen=report&version=full', '[data-report]'], 'p-validated': ['screen=report&version=full&state=validated', '[data-report]'], 'p-concentrator-staged': ['screen=report&version=full&site=concentrator', '[data-report]'], 'p-microgrid': ['screen=report&version=full&site=microgrid', '[data-report]'], 'p-not-reached': ['screen=report&version=full&state=not_reached', '[data-report]'], 'p-out-of-date': ['screen=report&state=stale', '[data-report]'],
   'g-run-first': ['screen=run', page], 'g-run-full-dark': [`screen=run&version=full${D}`, page], 'g-run-not-covered': ['screen=run&site=ammonia', page],
 }
 const browser = await chromium.launch(), all = Object.entries(V).filter(([n]) => n.includes(only)); let next = 0
