@@ -191,6 +191,21 @@ def test_the_chats_check_sees_one_changed_value(changes):
     assert _check(n, m) is False
 
 
+def test_the_chats_check_reads_a_tap_on_either_side():
+    n = _pair(tap_ratio=0.95, tap_side=1, phase_shift=30.0, g=0.002)
+    m = _read(n)
+    assert _check(n, m) is True
+    m.transformers["phase_shift"] *= -1
+    assert _check(n, m) is False
+
+
+def test_the_chats_check_misses_a_transformer_that_is_gone():
+    n = _voltages()
+    m = _read(n)
+    m.remove("Transformer", m.transformers.index[0])
+    assert _check(n, m) is False
+
+
 def test_the_chats_check_reads_the_bus_type_where_no_generator_is_on():
     n = _voltages()
     text = io_router._matpower_text(n)

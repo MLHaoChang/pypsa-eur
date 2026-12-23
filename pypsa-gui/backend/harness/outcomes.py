@@ -2102,13 +2102,6 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
             read = on.control[on.bus == name[bus]].map(_MATPOWER_BUS_TYPE)
             if max(read, default=1) != kind:
                 return False
-        if not all(
-            rounded(b, a)
-            for a, b in zip(
-                ours.transformers.s_nom, theirs.transformers.s_nom, strict=True
-            )
-        ):
-            return False
         for cls, rows in want_c.items():
             if len(rows) != len(got_c[cls]):
                 return False
@@ -2121,6 +2114,13 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
                     )
                 ):
                     return False
+        if not all(
+            rounded(b, a)
+            for a, b in zip(
+                ours.transformers.s_nom, theirs.transformers.s_nom, strict=True
+            )
+        ):
+            return False
         if not all(
             same(got_e[name[bus]].real, value.real)
             and same(got_e[name[bus]].imag, value.imag)
