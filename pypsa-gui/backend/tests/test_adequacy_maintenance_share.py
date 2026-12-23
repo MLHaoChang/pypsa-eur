@@ -589,10 +589,6 @@ def test_the_note_before_the_run(windows, weight, freq, said):
 
 @pytest.mark.parametrize("stores", [False, True])
 def test_the_editor_says_that_storage_adds_runs(stores):
-    pass
-
-
-def test_storage_filled_again_with_each_repeat_is_said_before_and_after(stores):
     windows = _windows(("a", 160, 200))
     before = R.simulation_note(
         windows, _snaps(), np.full(168, WEEK_W), {"a"}, stores=stores
