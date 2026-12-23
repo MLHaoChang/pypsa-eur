@@ -19,11 +19,11 @@ Measured on 23 December 2026 with the reliability study, "before" on the branch 
 | Concentrator, staged | 3 | 0 / 0 | 0 / 0 | 0 / 0 | reached → reached |
 | Hybrid plant | none | no electricity demand, so no figure | – | – | no goal |
 
-- **What decides "not decided":** on both microgrids the hospital feeder alone. On the staged one its own failure data can settle the goal; on the one-year one the three diesels matter too.
+- **What decides "not decided":** on both microgrids the hospital feeder. On the one-year one the three diesels matter too. On the staged one it is close: with the feeder at its good end and everything else at its bad end, the site is at 2.8 h/yr with the first seed and 3.0 with the second, for a goal of 3. So the result says "That can settle it" with one seed and "That alone may not settle it" with the other.
 - **The bad case of the two microgrids contains the feeder's bad end**, 5.83 h/yr, which already misses the 3 h/yr by itself. The good case is almost only the feeder's good end, 1.95 h/yr.
 - **Worked out by hand, not simulated:** the feeder's 1.95 and 5.83 h/yr. The simulation adds them to its own hours. They rest on 0.0208 failures a year of 93.5 h, and 0.0317 of 183.8 h.
 - **The data centres** miss their goal in the good case too, so no assumed value decides there.
 - **The concentrator's 0** covers its 3 MW of site services only: its solar park (40 MW) and battery (80 MWh) carry them in every draw while the connection is out. Lost production is not worked out. The connection's longest repair (1,396 h) is longer than the 1,030 h simulated at a time, so the 0 can come out too low; the result says so.
-- The two seeds agree within their ranges on every row; more draws would change no verdict.
+- The two seeds give the same verdict on every row, and no range reaches across a goal.
 
 - **An example outside the templates:** the hospital of the site flow's tests (3 MW in 2027, 6 MW in 2030, three 2 MW diesels, goal 2 h/yr): 0.25 h/yr in the good case (0.04 to 0.45), 16.0 in the bad one (12.5 to 19.6), 20,000 draws.
