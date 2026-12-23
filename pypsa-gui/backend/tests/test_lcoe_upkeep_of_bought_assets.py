@@ -108,19 +108,20 @@ def test_only_the_upkeep_the_investment_adds_and_no_shared_bill_is_a_cost(
     assert more == pytest.approx(-0.5 * r.op.lines[bess])
 
 
-def _hand(sets, bought=(), flags=()):
-    """A hand case: 100 a year from sales, and per set its running cost with and without the investment."""
+def _hand(sets, bought=(), flags=(), stream="opex", others=()):
+    """A hand case: 100 a year from sales, and per set its running cost (`stream` "fom": its upkeep) with and
+    without the investment; the sets in `others` belong to someone else."""
     from services.finance.case import AssetFinance, Template, TemplateLine
     from tests.test_finance_engine import LAYER, _case
 
     def line(name, amount):
         return TemplateLine(
-            f"asset:opex:Generator:{name}",
-            "vom",
+            f"asset:{stream}:Generator:{name}",
+            "fom" if stream == "fom" else "vom",
             -amount,
             "opex",
             source="asset",
-            source_id=f"opex:Generator:{name}",
+            source_id=f"{stream}:Generator:{name}",
         )
 
     sale = TemplateLine("sale", "ppa_settlement", 100.0, "opex")
@@ -130,7 +131,9 @@ def _hand(sets, bought=(), flags=()):
         cf=(Template(first_year=2031, lines=cf),),
     )
     old = tuple(
-        AssetFinance(s, "Generator", 50.0 if s in bought else 0.0, 40.0) for s in sets
+        AssetFinance(s, "Generator", 50.0 if s in bought else 0.0, 40.0)
+        for s in sets
+        if s not in others
     )
     case = dataclasses.replace(case, assets=(*case.assets, *old), flags=tuple(flags))
     return run_case(case, layers=LAYER)
@@ -153,6 +156,39 @@ def test_two_equal_existing_sets_that_swap_hours_leave_the_lcoe_unchanged():
     assert lcoe[0] is not None and more[0] is not None
     assert lcoe == pytest.approx([lcoe[0]] * 3, rel=1e-12)
     assert more == pytest.approx([more[0]] * 3, rel=1e-12)
+
+
+def _own_costs(*args, **kw):
+    """The investment's own cost in the second year of operation, as the LCOE reads it (before its tax)."""
+    r = _hand(*args, **kw)
+    return _asset_costs(r.op, r.case, r.op_counterfactual)[2]
+
+
+def test_added_upkeep_counts_also_where_the_asset_grows_at_a_price_of_0():
+    same = _own_costs({"set_1": (10.0, 10.0)}, stream="fom")
+    assert _own_costs({"set_1": (30.0, 10.0)}, stream="fom") - same == pytest.approx(20)
+    # As a running cost of an asset that was not bought it is left out.
+    assert _own_costs({"set_1": (30.0, 10.0)}) == pytest.approx(same)
+
+
+def test_upkeep_that_falls_does_not_lower_the_cost():
+    same = _own_costs({"set_1": (10.0, 10.0)}, stream="fom")
+    assert _own_costs({"set_1": (4.0, 10.0)}, stream="fom") == pytest.approx(same)
+
+
+@pytest.mark.parametrize("stream", ["fom", "opex"])
+def test_a_cost_of_an_asset_that_is_not_the_case_s_own_does_not_count(stream):
+    kw = dict(stream=stream, bought=["set_1", "set_2"])
+    sets = {"set_1": (10.0, 10.0), "set_2": (30.0, 10.0)}
+    alone = _own_costs({"set_1": (10.0, 10.0)}, **kw)
+    assert _own_costs(sets, **kw) == pytest.approx(alone + 20.0)
+    assert _own_costs(sets, **kw, others=["set_2"]) == pytest.approx(alone)
+
+
+def test_the_note_is_only_for_a_running_cost_not_for_upkeep_which_counts():
+    grows = ["baseline_free_capacity:set_1"]
+    r = _hand({"set_1": (30.0, 10.0)}, flags=grows, stream="fom")
+    assert "lcoe_leaves_out_running_cost:set_1" not in r.flags
 
 
 def test_the_case_says_when_the_lcoe_leaves_out_a_running_cost():
@@ -257,3 +293,21 @@ def test_a_running_cost_given_as_a_time_series_marks_the_case(col):
 
 def test_a_network_that_cannot_be_read_is_version_0():
     assert network_rules(None) == {"lcoe_upkeep": 0}
+
+
+def test_a_case_stored_before_the_rule_reads_out_of_date_in_the_app(
+    client, install_network, session_ctx, monkeypatch
+):
+    """Through the route: a report without `case_rules`, then PV that the project buys and maintains."""
+    from tests import test_investment_case_routes as T
+
+    T._fake_build(monkeypatch)
+    n = T._solved(install_network)
+    n.generators["overnight_cost"] = 0.0
+    assert network_rules(n) == {}
+    assert T._put_fin(client, T._s2_inputs()).status_code == 200
+    assert client.post(T.STUDY_URL, json={}).status_code == 200
+    assert T._poll(client)["report"]["stale"] is False
+    n.generators.loc["solar", ["overnight_cost", "fom_cost"]] = [5e5, 9.0]
+    rep = client.get(T.STUDY_URL).json()["report"]
+    assert rep["stale"] is True and rep["changed"] == ["case_rules"]
