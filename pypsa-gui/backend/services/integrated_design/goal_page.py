@@ -124,8 +124,7 @@ class _Row:
     @property
     def held(self) -> str | None:
         """The setting that has its value (``goal.SETTINGS``)."""
-        index, subject, _, duration = self.scope
-        return G.SETTINGS[index, subject][0] if (index, subject) in G.SETTINGS and duration == C.ANY_LENGTH else None  # fmt: skip
+        return G.SETTINGS.get(self.scope[:2], (None,))[0]
 
 
 def _typed(value: float) -> str:
@@ -183,7 +182,7 @@ def _read_rows(config: Mapping, template: Mapping | None, offer: G.Offer, stored
         x, p = entries.get(s), proposed.get(s)
         row = _Row(s, kept=x is not None)
         if row.held is not None:
-            found = settings.get(s[:2]) or (p and (p.limit, p.source))
+            found = settings.get(s[:2])
         elif x is not None:
             found = x["limit"], G.source_of(x.get("source"))
         else:
@@ -215,12 +214,12 @@ def _read_rows(config: Mapping, template: Mapping | None, offer: G.Offer, stored
         )
     # The page has the days once for a product, so a target that is ticked anew takes those of the others.
     own = _days(out)
-    return [r if r.kept or r.make_up is None or (r.on and not listed) else _with_days(r, own[r.scope[2]]) for r in out]  # fmt: skip
+    return [r if r.on or r.make_up is None else _with_days(r, own[r.scope[2]]) for r in out]  # fmt: skip
 
 
-def _days(rows: Iterable[_Row]) -> dict[str | None, _Row]:
+def _days(rows: Iterable[_Row]) -> dict[str, _Row]:
     """The row that speaks for the make-up days of each product: one that counts, else one that is stored."""
-    out: dict[str | None, _Row] = {}
+    out: dict[str, _Row] = {}
     for r in sorted(rows, key=lambda r: (not r.on, not r.kept)):
         if r.make_up is not None:
             out.setdefault(r.scope[2], r)
@@ -263,13 +262,13 @@ def _edited_days(rows: list[_Row], edits: Mapping[str, RowEdit]) -> list[_Row]:
     until it is put right the targets keep the days they had."""
     new = {}
     for product, r in _days(rows).items():
-        e = edits.get(product or "", RowEdit())
+        e = edits.get(product, RowEdit())
         days = None if e.value is None else _parsed(e.value)[0]
         if days is not None and days != r.make_up.days:
             new[product] = dataclasses.replace(r, make_up=C.MakeUp(days, G.BY_USER), make_up_confirmed=False)  # fmt: skip
         elif e.confirmed is not None and r.make_up.source.kind == C.ASSUMED:
             new[product] = dataclasses.replace(r, make_up_confirmed=e.confirmed)
-    return [_with_days(r, new[r.scope[2]]) if r.make_up and r.scope[2] in new else r for r in rows]  # fmt: skip
+    return [_with_days(r, new[r.scope[2]]) if r.scope[2] in new else r for r in rows]  # fmt: skip
 
 
 def _assumed(row: _Row) -> bool:
@@ -360,7 +359,9 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
         sentence = W.goal_sentence(W.Draft(found.goal, periods))
         if wrong:
             sentence += f" Not counted yet: {W._and(told[x].inside for x in wrong)}."
-        notes += [f"The {_setting_name(name)} set in the project is not part of the goal: {why}." for name, why in found.left_out]  # fmt: skip
+        # One with a wrong number is left out for now only, and that is said already.
+        said = {G.SETTINGS[r.scope[:2]][1] for r in rows if r.held and r.id in wrong}
+        notes += [f"The {_setting_name(name)} set in the project is not part of the goal: {why}." for name, why in found.left_out if name not in said]  # fmt: skip
         if patch is not None:
             patch[G.FIELD] = G.validate(patch[G.FIELD])
     except G.GoalError as e:

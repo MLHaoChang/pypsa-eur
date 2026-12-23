@@ -36,6 +36,7 @@ LOAD = G.Offer(frozenset({C.ALL_LOAD, C.WHOLE_SITE}))
 #: A site type with 3 h/yr of its own.
 WEAK = {"site_archetype": "weak_flexible"}
 HOURS, CRITICAL = "lole/all_load//any", "lole/critical_load//any"
+BELOW = "hours_below_contract/product/h2/any"
 ENERGY, SHARE, CO2 = "eens/all_load//any", "share_delivered/product/h2/any", "co2/site//any"  # fmt: skip
 
 
@@ -180,6 +181,16 @@ def test_no_year_has_more_hours_than_a_year():
     assert page({}, LOAD, energy=dict(on=True, value="9000"))["problem"] is None  # fmt: skip
 
 
+def test_the_edges_of_a_value_are_allowed():
+    assert page(WEAK, LOAD, hours=dict(value="0"))["problem"] is None
+    assert page(share=dict(value="100"))["problem"] is None
+
+
+def test_a_wrong_value_is_kept_in_a_field_that_was_empty():
+    v = page({}, LOAD, energy=dict(on=True, value="soon"))
+    assert (row(v, ENERGY)["value"], row(v, ENERGY)["problem"]) == ("soon", "This needs a number of 0 or more.")  # fmt: skip
+
+
 def test_a_limit_is_said_as_it_was_typed():
     assert "at least 99.99999 % of" in page(share=dict(value="99.99999"))["sentence"]
     assert "at most 1,234.56789 h" in page({}, LOAD, hours=dict(on=True, value="1234.56789"))["sentence"]  # fmt: skip
@@ -204,6 +215,10 @@ def test_a_limit_with_a_setting_is_stored_there_and_cleared_there():
     assert gone["patch"]["co2_limit_t_per_yr"] is None
     assert gone["patch"]["design_goal"]["targets"] == []
     assert gone["notes"] == ["Saving removes the CO₂ limit from the project."]
+    # A value of the goal alone, or one still ticked, is not said to go from the project.
+    mwh = {"design_goal": {"targets": [{"index": "eens", "subject": "all_load", "limit": 5.0}]}}  # fmt: skip
+    assert page(mwh, LOAD, energy=dict(on=False, value=""))["notes"] == []
+    assert page({"co2_limit_t_per_yr": 100.0}, co2=dict(value=""))["notes"] == []
     # The site type's own value was never in the project.
     assert page(WEAK, LOAD, hours=dict(on=False, value=""))["notes"] == []
 
@@ -256,9 +271,6 @@ def days_of(v):
     return next((g["make_up"] for g in v["groups"] if g["make_up"]), None)
 
 
-BELOW = "hours_below_contract/product/h2/any"
-
-
 def test_the_days_shown_are_the_days_that_count():
     """One field for a product, whichever of its targets is ticked."""
     edits = {SHARE: P.RowEdit(on=False), BELOW: P.RowEdit(on=True, value="10")}
@@ -285,6 +297,29 @@ def test_the_days_of_a_proposal_are_not_those_of_a_stored_target():
     v = page(stored, offer)
     assert days_of(v)["value"] == "30" and "within 30 days" in v["sentence"]
     assert "within 30 days" in page(stored, offer, energy=dict(on=True, value="5"))["sentence"]  # fmt: skip
+
+
+def test_targets_that_count_keep_the_days_they_have():
+    """An edit elsewhere loses nothing, though the page has one field for a product."""
+    h2 = {"subject": "product", "product": "h2"}
+    share = {**h2, "index": "share_delivered", "share_of": "contract", "limit": 0.99, "make_up_days": 7.0}  # fmt: skip
+    below = {**h2, "index": "hours_below_contract", "limit": 10.0, "make_up_days": 14.0}  # fmt: skip
+    v = page({"design_goal": {"targets": [share, below]}}, energy=dict(on=True, value="5"))  # fmt: skip
+    assert "within 7 or 14 days" in v["sentence"]
+    # One that is off takes the days of the others when it is ticked.
+    v = page({"design_goal": {"targets": [share, {**below, "off": True}]}}, below=dict(on=True))  # fmt: skip
+    assert "within 7 days" in v["sentence"]
+    proposed = (dataclasses.replace(P99, make_up=C.MakeUp(7.0, ASSUMED)), C.Target("hours_below_contract", C.PRODUCT, C.AT_MOST, 10.0, "h/yr", ASSUMED, product="h2", make_up=C.MakeUp(14.0, ASSUMED)))  # fmt: skip
+    assert "within 7 or 14 days" in page(offer=dataclasses.replace(EVERY, proposed=proposed))["sentence"]  # fmt: skip
+
+
+def test_a_target_the_page_would_not_offer_keeps_its_meaning():
+    of_plant = dataclasses.replace(P99, share_of="no_failures")
+    v = page(offer=dataclasses.replace(EVERY, proposed=(of_plant,)), energy=dict(on=True, value="5"))  # fmt: skip
+    assert next(t for t in v["patch"]["design_goal"]["targets"] if t["subject"] == "product")["share_of"] == "no_failures"  # fmt: skip
+    missing = {"index": "not_delivered", "subject": "product", "product": "h2", "limit": 5.0}  # fmt: skip
+    v = page({"design_goal": {"targets": [missing]}})
+    assert row(v, "not_delivered/product/h2/any")["unit"].startswith("t ")
 
 
 def test_the_assumed_days_are_confirmed_and_stay_assumed():
@@ -361,6 +396,8 @@ def test_limits_that_live_elsewhere_are_shown_with_their_place():
     rows = page(config)["elsewhere"]
     assert [x["value"] for x in rows] == ["at least 90 %", "at least 50 %", "€ 80 a tonne", "2030: € 5 m · 2035: € 7 m", ""]  # fmt: skip
     assert [x["place"]["name"] for x in rows] == ["Scenarios & optimisation"] + ["Solver settings"] * 3 + ["Connection & grid"]  # fmt: skip
+    unset = page({"co2_price": None, "co2_price_per_period": None, "capex_budget_per_period": None})  # fmt: skip
+    assert [x["value"] for x in unset["elsewhere"]][2:4] == ["not set", "not set"]
     staged = page({"co2_price": 80.0, "co2_price_per_period": {"2030": 90.0}})
     assert staged["elsewhere"][2]["value"] == "set for each period"
 
