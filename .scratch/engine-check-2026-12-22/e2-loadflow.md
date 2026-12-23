@@ -32,6 +32,7 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-21](issues/e2-21-load-flows-ignore-reactive-limits.md) | Load flows hold a voltage that the machines cannot hold, and do not say so | B, proposed | no PR |
 | [E2-22](issues/e2-22-a-solve-overwrites-two-typed-bus-fields.md) | A solve overwrites two bus fields that the user can type | B | no PR |
 | [E2-23](issues/e2-23-two-typed-values-dropped-with-ok.md) | The API answers "saved" and drops two kinds of value | D | no PR |
+| [E2-24](issues/e2-24-relay-on-a-transformer-has-no-side.md) | A relay on a transformer has no side, and its verdict can be wrong both ways | A, proposed | no PR |
 
 Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11); an hour or outage without a solution read as a pass (#3118, #3125); capacitor banks and reactors missing from the PSS/E file (GC-01k: with a 16 Mvar bank the voltages differ by up to 0.029 pu); five decimals and one reactance for every machine in it (GridSpine coherence 14); the study's reactive setpoints missing from every pack (06); generators written to PowerFactory as converters (07).
 
@@ -57,7 +58,7 @@ Recomputed with an own IEC 60909-0 calculation in ohm (numpy, no pandapower): fa
 | Ik'' max, three-phase | kA | `campus_fault_levels` | 3 buses, 50 and 60 Hz; grid alone, with a genset, with genset, battery and PV | equal, 4 decimals, 18 of 18 |
 | Peak ip | kA | same | same | equal, 18 of 18 |
 | Ik'' min, three-phase | kA | same | same; converters are left out on purpose, as the standard does | equal at 80 °C; the temperature is E2-07 |
-| Ik'' max and min, one-phase to earth and two-phase | kA | `unbalanced_fault_levels` | grid alone, Dyn transformers earthed at 20 kV: PCC, 20 kV bus, end of cable | max equal in 6 of 6; min not recomputed |
+| Ik'' max and min, one-phase to earth and two-phase | kA | `unbalanced_fault_levels` | grid alone, Dyn transformers earthed at 20 kV: PCC, 20 kV bus, end of cable | max equal in 6 of 6; max and min equal in 60 further cases (section below) |
 | Ik'' and S_k'' max and min on the 39-bus case | kA, MVA | `fault_levels` | all 39 buses, 10 machines, 3 converters | min equal (6e-15); max within 1.6e-4, from adding the converter currents by angle |
 | Rated peak factor 2.5 (50 Hz), 2.6 (60 Hz) | - | `PEAK_FACTOR` | IEC 62271-1, time constant 45 ms: from memory, no text here | not checked against the text |
 | Thermal current Ith, m | kA | `campus_ratings.dc_factor_m` | integral of the decaying DC part by hand | same expression |
@@ -69,7 +70,7 @@ Recomputed with an own IEC 60909-0 calculation in ohm (numpy, no pandapower): fa
 | Phase relay currents and verdict | kA | `relay_check` | same | right with one source, else E2-13 |
 | Decay factor mu | - | `island_sc.mu` | the four formulas of IEC 60909-0, from memory; the code marks them as assumed | same |
 | lambda | - | `island_sc.lam` | first pass, stated as assumed | read, not recomputed |
-| Earth-fault relays | kA | `earth_fault_relay_check` | uses the sequence solver with every source | read, not recomputed |
+| Earth-fault relays | kA | `earth_fault_relay_check` | 60 cases, five relays each, solved in the three phases | equal; on a transformer the side is not stated: E2-24 |
 
 ## 3. Outages (`contingency.py`, `lodf.py`, `planning_criteria.py`)
 
@@ -172,12 +173,34 @@ Element by element, for the campus with a tap, transformer clock 11 and a bank:
 | Voltage limits and loading in the outage screens | 0.9 to 1.1 pu, 100 % | `contingency.py` | assumed | in the assumptions list | by profile in the planning screen only |
 | Prices, lifetimes, discount rate | library | `campus_assets.yaml` | citation or assumed, per value | tagged | own library; the project's own rate replaces the 7 % |
 
-Survival of typed values through a new solve, copy, export and import was not checked here.
+### Do typed values survive?
+
+Checked on #3156, which carries the grid study into copies. `repro/e2_typed_values_survive.py` types a new value into every field of the catalogue that a network of ten asset types takes, and into 59 project settings, and reads each back.
+
+| Step | 171 network fields | 59 settings |
+|---|---|---|
+| Save As, a scenario, the project file and back, restoring a snapshot | all kept | all kept |
+| netCDF, CSV and Excel (older layout) and back | all kept | not in these files |
+| A solve, and a solve with the AC power flow (networks that can be solved: 116 and 77 fields) | all kept, except two: E2-22 | not run |
+
+The campus file, its settings and the uploads travel with Save As and a scenario since #3156. The project file leaves out the grid run's settings (margin, N-1, grid code), and a snapshot leaves out the whole grid study: both are filed with #3156 (`.scratch/copies-carry-grid-study/issues/` 01 and 02).
+
+Not tried: 28 settings that hold lists, tables or fixed words, the Excel input workbook that makes a new project, and hourly values.
+
+### One-phase and two-phase faults, and earth-fault relays
+
+`repro/e2_faults_in_phases.py` solves each fault in the three phases a, b and c, in kV and ohm, without sequence networks. The network is a 110 kV grid, a 40 MVA transformer, a ring of three 20 kV cables, a generator set, a battery and a 20/0.4 kV transformer. It runs 60 cases: five kinds of transformer and earthing, three kinds of generator earthing, with and without an earthing transformer, with and without the battery.
+
+4,200 currents were compared: one-phase, two-phase and three-phase, maximum and minimum, on the grid and as an island, and five earth-fault relays in each case. 4,180 agree within 0.01 %. In the other 20 both calculations give zero, apart from rounding.
+
+The current of a relay on a transformer is right for one side only, and the side is not stated: E2-24. The factor for the minimum at low voltage is the one of E2-08, used here too.
+
+Not covered: transformers off their rated ratio, series capacitors, and batteries that feed negative-sequence current.
 
 ## 9. Not checked
 
 - IEC 60909-0 and IEC 62271-1: checked since against published texts, see `e2-iec-factors.md`. The text for m and n is still missing.
 - Generator reactive limits and slack sharing: the flow has neither (see section 1 and GridSpine coherence 11).
-- The remedial walk with redispatch, the angle limit, lambda and the earth-fault relays: read, not recomputed.
+- The remedial walk with redispatch, the angle limit, lambda: read, not recomputed.
 - Harmonics, flicker, voltage stability, ride-through and frequency: not in this area's brief.
 - Three-winding transformers and series capacitors in a load flow or fault: not recomputed.

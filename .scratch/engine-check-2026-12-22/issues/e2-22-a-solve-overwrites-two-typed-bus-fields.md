@@ -16,7 +16,7 @@ Size: S
 
 PyPSA writes both columns itself when it looks for the connected parts of the grid (`determine_network_topology`, `find_bus_controls`). After a solve, clustering by region no longer groups by the user's label. A typed control has no effect at any time: the generators' own control decides.
 
-**Found with.** A probe that types into all 171 fields of the catalogue that a network of ten asset types can hold, then saves, copies, exports, imports and solves. These two are the only typed values that change.
+**Found with.** A probe that types into the 174 fields of the catalogue that a network of ten asset types can hold, then saves, copies, exports, imports and solves. The other 172 keep what was typed, except a generator's marginal cost, which is calculated from its parts as intended.
 
 **Line.** `services/asset_schema/fields.py:645` and `:670`.
 
