@@ -372,6 +372,24 @@ def test_grid_code_of_a_planning_study_reads_capacity_and_connection(net, projec
     assert {f for f, _ in projects.read} == {"get_capacity", "get_connection"}
 
 
+def test_a_row_that_is_not_judged_leaves_no_lowest_capacity(net, projects, monkeypatch):
+    from services import gridspine_service as gs
+    row = {"bus": "b2", "hour": 3, "kind": "load", "capacity_mw": 80.0, "dc_estimate_mw": 95.0,
+           "binding_kind": "v_low_n1", "binding_element": "b2", "binding_contingency": "l1",
+           "binding_preexisting": False, "method": "ac", "not_evaluated": None}
+    monkeypatch.setattr(gs, "get_capacity", lambda p: {"hours": [3, 4], "buses": ["b2"], "rows": [
+        row, {**row, "hour": 4, "capacity_mw": None, "binding_kind": "not_judged", "not_evaluated": "why"}]})
+    monkeypatch.setattr(gs, "get_connection", lambda p: {"rows": [
+        {"assessment_id": "a1", "hour": 3, "bus": "b2", "check": "connection", "status": "not_judged",
+         "value": None, "unit": "violations", "limit": None, "detail": "why", "clause": "", "source": "code"}]})
+    ws = _wb(_build(net, ["grid_code"], project_id="study",
+                    project_for=projects.project_for))[TITLES["grid_code"]]
+    assert _key(ws, "Lowest AC connection capacity — load", HORIZON) == "not_established"
+    assert _key(ws, "Connection checks — not judged", HORIZON) == 1
+    assert "No lowest AC connection capacity for load" in " ".join(
+        str(c.value) for r in ws.iter_rows() for c in r if c.value)
+
+
 def test_electrical_design_costs_per_period_with_the_second_period(net, projects):
     ws = _wb(_build(net, ["electrical_design"], scenarios=_two_runs(net),
                     project_for=projects.project_for))[TITLES["electrical_design"]]
