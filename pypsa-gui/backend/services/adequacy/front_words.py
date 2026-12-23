@@ -186,7 +186,7 @@ def _notices(res: dict) -> list[str]:
     for a in (d.get("axes") or {}).values():
         if isinstance(a, dict) and a.get("text"):
             out.append(a["text"])
-    for k in ("reliability_basis_note", "warning"):
+    for k in ("reliability_basis_note", "warning", "efficiency_note"):
         if res.get(k):
             out.append(res[k])
     return out

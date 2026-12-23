@@ -74,6 +74,8 @@ export interface FrontResult {
   maintenance_note?: string | null
   degenerate?: FrontDegenerate | null
   warning?: string | null
+  /** Units without an efficiency, so the CO₂ axis is too low (E5-34). */
+  efficiency_note?: string | null
   aborted?: boolean
   reference_co2_t_per_yr?: number | null
   /** The case's currency (ISO code): the network's own costs, labelled in it, not converted. */

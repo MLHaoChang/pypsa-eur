@@ -33,6 +33,8 @@ CAPACITY = "capacity"
 DISPATCH = "dispatch"
 PRICES = "prices_costs"
 EMISSIONS = "emissions"
+#: The payload key, printed as the row's label.
+CO2_NOTE = "CO₂ total is too low"
 LOAD_FLOW = "load_flow"
 SECTIONS = (MODEL_SUMMARY, HEADLINE, CAPACITY, DISPATCH, PRICES, EMISSIONS, LOAD_FLOW)
 
@@ -247,6 +249,12 @@ def _model_summary(summary: dict) -> dict:
     }
 
 
+def _co2_note(emissions: dict) -> dict:
+    """The sentence beside a CO2 total that is too low (`fuel_efficiency.emissions_note`), or nothing."""
+    note = emissions.get("efficiency_note")
+    return {CO2_NOTE: note} if note else {}
+
+
 def _headline(results: dict | None, emissions: dict | None) -> dict | None:
     cost = (results or {}).get("cost_breakdown") or {}
     out = {
@@ -254,7 +262,8 @@ def _headline(results: dict | None, emissions: dict | None) -> dict | None:
         for k in ("total", "capex", "opex", "fom")
         if _num(cost.get(k)) is not None
     }
-    total = ((emissions or {}).get("emissions") or {}).get("total_tCO2")
+    co2 = (emissions or {}).get("emissions") or {}
+    total = co2.get("total_tCO2")
     if _num(total) is not None:
         out["emissions_tCO2"] = total
     if not out:
@@ -262,7 +271,9 @@ def _headline(results: dict | None, emissions: dict | None) -> dict | None:
     return {
         "cost_eur": {k: v for k, v in out.items() if k != "emissions_tCO2"},
         **(
-            {"emissions_tCO2": out["emissions_tCO2"]} if "emissions_tCO2" in out else {}
+            {"emissions_tCO2": out["emissions_tCO2"], **_co2_note(co2)}
+            if "emissions_tCO2" in out
+            else {}
         ),
         "basis": "the objective's cost basis over the modelled horizon (cost_breakdown)",
     }
@@ -353,7 +364,7 @@ def _emissions(read: dict | None) -> dict | None:
             if isinstance(r, dict)
         ],
         "cap_active": bool((em.get("cap") or {}).get("active")),
-        "efficiency_note": em.get("efficiency_note"),
+        **_co2_note(em),
     }
 
 

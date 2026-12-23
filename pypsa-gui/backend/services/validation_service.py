@@ -241,7 +241,7 @@ def _check_carrier_emissions(n) -> list[Issue]:
 
 def _check_fuel_efficiency(n) -> list[Issue]:
     """A fuel unit without an efficiency reports too little CO2 (E5-34)."""
-    from services.co2_override import efficiency_note, fuel_units_without_efficiency
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
 
     return [_warn("generator_fuel_no_efficiency", "Generator", name, efficiency_note([name]))
             for name in fuel_units_without_efficiency(n)]
