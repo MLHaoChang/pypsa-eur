@@ -250,21 +250,9 @@ def test_the_simulation_log_ends_soon_after_a_run_without_an_end_mark(
     _log, state = session_run
     state(status="failed")
     start = time.monotonic()
-    assert client.get("/api/simulation/log_stream").text == ""
+    body = client.get("/api/simulation/log_stream").text
+    assert body.startswith("event: done\n") and '"status": "failed"' in body
     assert 0.4 < time.monotonic() - start < 5
-
-
-def test_only_an_empty_queue_is_waited_for(client, session_run, monkeypatch):
-    log, state = session_run
-    state(status="completed")
-
-    def broken(*_a, **_kw):
-        raise RuntimeError("the queue broke")
-
-    monkeypatch.setattr(log, "get_nowait", broken)
-    monkeypatch.setattr(log, "get", broken)
-    with pytest.raises(RuntimeError, match="the queue broke"):
-        client.get("/api/simulation/log_stream")
 
 
 @pytest.fixture

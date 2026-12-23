@@ -129,6 +129,7 @@ class FakeEventSource {
     const ev = { data: JSON.stringify(data) }
     this.listeners.done?.forEach(cb => cb(ev))
   }
+  emitClosed() { this.listeners.closed?.forEach(cb => cb({ data: '{}' })) }
   emitError() { this.onerror?.() }
 }
 
@@ -160,6 +161,26 @@ describe('SolveQueuePanel live log stream', () => {
 
     act(() => { es.emitDone({ status: 'completed' }) })
     expect(es.readyState).toBe(FakeEventSource.CLOSED)
+  })
+
+  it('ends quietly when the server closes the stream', async () => {
+    jobs = [job('running')]
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    renderPanel()
+    await userEvent.click(screen.getByTitle('Show this job’s log'))
+    const es = FakeEventSource.instances[0]
+    act(() => { es.emitMessage('solver: iteration 1') })
+
+    act(() => { es.emitClosed() })
+    expect(es.readyState).toBe(FakeEventSource.CLOSED)
+    now.mockReturnValue(1_000 + 31_000)
+    act(() => { es.emitError() })
+
+    expect(screen.queryByText(/Log stream/)).toBeNull()
+    expect(screen.getByText(/solver: iteration 1/)).toBeTruthy()
+    expect(screen.getByText(/The live log has ended\. Reload the page to continue\./)).toBeTruthy()
+    expect(jobLogHistory).not.toHaveBeenCalled()
+    expect(FakeEventSource.instances).toHaveLength(1)
   })
 
   it('tolerates a transient error while the job is confirmed still running', async () => {

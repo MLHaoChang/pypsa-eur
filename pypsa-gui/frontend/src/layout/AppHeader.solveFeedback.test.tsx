@@ -56,6 +56,26 @@ beforeEach(() => {
   useSimulationStore.setState({ status: 'idle' })
 })
 
+describe('when the server closes the log stream', () => {
+  it('reports neither a failure nor a result, and does not open it again', async () => {
+    const failed = vi.spyOn(toast, 'error')
+    const finished = vi.spyOn(toast, 'success')
+    renderHeader()
+    expect(useSimulationStore.getState().status).toBe('running')
+    const calls = vi.mocked(createLogStream).mock.calls
+    expect(calls).toHaveLength(1)
+
+    act(() => { (calls[0][3] as () => void)() })
+
+    expect(useSimulationStore.getState().status).toBe('idle')
+    expect(useSimulationStore.getState().logLines.at(-1)).toBe(
+      'The live log has ended. Reload the page to continue.')
+    expect(createLogStream).toHaveBeenCalledTimes(1)
+    expect(failed).not.toHaveBeenCalled()
+    expect(finished).not.toHaveBeenCalled()
+  })
+})
+
 describe('after a successful solve', () => {
   it('stops showing Abort the moment the solve says done, before the queue catches up', async () => {
     renderHeader()

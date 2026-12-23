@@ -2279,10 +2279,14 @@ export interface AssetEconomicsPayload {
   reading_notes?: string[]
 }
 
+/** The log's own last line when the server ends a live stream. */
+export const LIVE_LOG_ENDED = 'The live log has ended. Reload the page to continue.'
+
 export function createLogStream(
   onMessage: (line: string) => void,
   onDone: (data: Record<string,unknown>) => void,
   onError?: (reason: string) => void,
+  onClosed?: () => void,
 ): () => void {
   const es = new EventSource('/api/simulation/log_stream')
   let doneReceived = false
@@ -2301,7 +2305,15 @@ export function createLogStream(
     try { onDone(JSON.parse((e as MessageEvent).data)) } catch { onDone({}) }
     es.close()
   })
+  // The server ended the stream itself: no outcome, and no reconnect.
+  let closed = false
+  es.addEventListener('closed', () => {
+    closed = true
+    es.close()
+    onClosed?.()
+  })
   es.onerror = () => {
+    if (closed) return
     if (doneReceived) {
       es.close()
       return
@@ -2319,6 +2331,7 @@ export function createLogStream(
     if (Date.now() - lastEventAt > STALE_MS) {
       simulationApi.getStatus()
         .then(s => {
+          if (closed) return
           if (!s.running) {
             es.close()
             onError?.(`Log stream silent for ${Math.round((Date.now() - lastEventAt) / 1000)}s — solve is no longer running`)
@@ -2327,6 +2340,7 @@ export function createLogStream(
           }
         })
         .catch(() => {
+          if (closed) return
           es.close()
           onError?.('Log stream silent and /status unreachable — connection lost')
         })
