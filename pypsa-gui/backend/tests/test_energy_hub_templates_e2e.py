@@ -73,6 +73,8 @@ def _network_fingerprint():
 LEVERS_TIE: dict[str, str] = {
     "eh_h2_hub": "lever options did not differentiate cost_at_target_eur",
     "eh_h2_hub_staged": "lever options did not differentiate cost_at_target_eur",
+    # The same tie since the plan is sized at the real rate (REAL-RATE-1).
+    "eh_ammonia_staged": "lever options did not differentiate cost_at_target_eur",
 }
 
 

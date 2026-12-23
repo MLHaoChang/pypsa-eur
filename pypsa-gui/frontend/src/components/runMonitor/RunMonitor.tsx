@@ -41,6 +41,9 @@ function errorKind(err: unknown): string | null {
   return isAxiosError(err) ? (err.response?.data as { detail?: { error_kind?: string } })?.detail?.error_kind ?? null : null
 }
 
+/** The facts whose `reason` is written for the reader. The other reasons carry internal words and stay out. */
+const REASON_IN_WORDS = new Set(['process.motor_start'])
+
 /** A gate rule in words; a failing counted rule adds its count:
  *  "Every load is connected · 1 unconnected load group". A passing rule's
  *  name already says its count ("The model has no errors"). */
@@ -87,7 +90,8 @@ function CurrentStage({ stage, view }: { stage: RunStage; view: RunMonitorView }
   return <div className="ml-4 mt-0.5 space-y-0.5 text-muted" data-testid="run-current-stage">
     {(stage.gate ?? []).map((r, i) => <div key={i} data-testid="run-gate-rule" data-verdict={r.verdict}>
       {ruleWords(r)} · <span className={r.verdict === 'pass' ? 'text-text' : 'text-amber-400'}>
-        {r.verdict === 'pass' ? 'pass' : 'fail'}</span>
+        {r.verdict === 'pass' ? 'pass' : r.verdict === 'not_evaluated' ? 'not evaluated' : 'fail'}</span>
+      {r.verdict === 'not_evaluated' && r.reason && REASON_IN_WORDS.has(r.fact) && <span data-testid="run-gate-reason">. {r.reason}</span>}
     </div>)}
     {stage.loop && <div data-testid="run-loop">Round {stage.loop.round} of {stage.loop.of}</div>}
     {(view.monitor.research?.steps ?? []).filter(s => s.stage === stage.stage && RESEARCH_STOP[s.status] && s.gaps.length)

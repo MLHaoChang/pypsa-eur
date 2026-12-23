@@ -167,6 +167,24 @@ describe('Settings button — an OUTAGE must not hide the door (C-11)', () => {
   })
 })
 
+describe('Settings button — keeps its place while loading', () => {
+  it.each([
+    ['desktop', () => vi.mocked(fetchLocalSettings), LOCAL_STATE],
+    ['web super-admin', () => vi.mocked(fetchLLMSettingsOrNull), LLM_PAYLOAD],
+  ])('%s: the same button is there unseen, then shown', async (_who, route, answer) => {
+    vi.mocked(fetchLocalSettings).mockResolvedValue(null)
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(null)
+    let reply: (value: never) => void = () => {}
+    route().mockReturnValue(new Promise(resolve => { reply = resolve }) as never)
+    renderSidebar()
+    await screen.findByText('Solver settings')
+    const place = screen.getByTestId('header-settings')
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
+    reply(answer as never)
+    expect(await screen.findByRole('button', { name: 'Settings' })).toBe(place)
+  })
+})
+
 describe('Q10 — Settings is a header control, not a SIMULATION row', () => {
   it('the sidebar carries no Settings row even when settings are reachable', async () => {
     vi.mocked(fetchLocalSettings).mockResolvedValue(LOCAL_STATE)

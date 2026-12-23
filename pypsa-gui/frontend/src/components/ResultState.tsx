@@ -39,6 +39,8 @@ export type NonValueState = Exclude<ResultStateKind, 'ready' | 'zero'>
 export interface ResultAction {
   label: string
   onClick: () => void
+  /** The accessible name, when the label alone does not say what it acts on. */
+  ariaLabel?: string
   /** Shown greyed and inert; the caller says why beside it (never a silent dead button). */
   disabled?: boolean
 }
@@ -70,6 +72,7 @@ export function StateAction({ action }: { action: ResultAction }) {
     <button
       type="button"
       onClick={action.onClick}
+      aria-label={action.ariaLabel}
       disabled={action.disabled}
       className="self-start rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3 disabled:cursor-not-allowed disabled:opacity-50"
     >

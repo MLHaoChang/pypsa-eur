@@ -135,6 +135,13 @@ STAGE_CRITERIA: dict[str, tuple[str, ...]] = {
     "dynamics": ("frequency_band", "voltage_band", "poc_ramp"),
     "report": tuple(CRITERIA),
 }
+#: The same for the steps of the integrated design (``record.DESIGN``): the
+#: goal the upgrade has to reach.
+DESIGN_CRITERIA: dict[str, tuple[str, ...]] = {
+    "baseline": (),
+    "upgrade": ("availability",),
+    "compliance": (),
+}
 
 #: The criteria the project's settings hold (owner decision, DC 40b option (a):
 #: one source). The Goal card and the finance settings set them; the basis
@@ -342,13 +349,14 @@ def criterion_fingerprint(criterion: Mapping | None) -> str:
 
 
 def limits_for(stage: str, basis: Mapping) -> dict[str, dict]:
-    """The criteria ``stage`` judges (``STAGE_CRITERIA``), read from
+    """The criteria ``stage`` judges (``STAGE_CRITERIA``, or
+    ``DESIGN_CRITERIA`` for a step of the integrated design), read from
     ``basis`` (validated here), each with its label."""
-    _need(stage in STAGE_CRITERIA, "unknown stage")
+    judges = {**STAGE_CRITERIA, **DESIGN_CRITERIA}
+    _need(stage in judges, "unknown stage")
     criteria = validate(basis)["criteria"]
     return {
-        cid: {**criteria[cid], "label": CRITERIA[cid]["label"]}
-        for cid in STAGE_CRITERIA[stage]
+        cid: {**criteria[cid], "label": CRITERIA[cid]["label"]} for cid in judges[stage]
     }
 
 

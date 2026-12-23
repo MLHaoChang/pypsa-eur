@@ -96,6 +96,7 @@ from routers import projects as projects_router
 from routers import simulation as sim_router
 from routers.projects import _RESULTS_STATE_KEYS
 from services import project_registry, undo_service
+from services.project_context import STUDY_KEYS
 from services.pypsa_service import PyPSAService
 from services.solve_queue import solve_queue
 from services.solver_service import SolverConfig
@@ -255,6 +256,8 @@ def _reset_backend_state() -> None:
     _campaign.reset()
     sim_router._state["solver_config"] = SolverConfig()
     sim_router._state_update(**{k: None for k in _RESULTS_STATE_KEYS})
+    # A swap keeps a study that is still running, so the reset above does too.
+    sim_router._state_update(**{k: None for k in STUDY_KEYS})
     sim_router._state_update(status="idle", condition=None, objective=None, solve_time=None)
     # Clear solver-worker handles too, so a FUTURE test that exercises
     # POST /api/simulation/run can't observe a stale in-flight worker via
@@ -591,6 +594,35 @@ def attach_session(test_client, session_local, user_id) -> TestClient:
     test_client.cookies.set(settings.csrf_cookie_name, csrf_token)
     test_client.headers["X-CSRF-Token"] = csrf_token
     return test_client
+
+
+def open_as_project(ctx, session_local, identity) -> None:
+    """
+    Open `ctx` the way the app does, under the project id and name it carries:
+    a project row, and the pointer of the identity's sessions to it. A request
+    reaches a saved project only through that pointer.
+    """
+    import uuid
+    from datetime import UTC, datetime
+
+    from db.models import Project, Session
+    from services.pypsa_service import PyPSAService
+
+    now = datetime.now(UTC)
+    project_id = uuid.UUID(ctx.project_uuid)
+    with session_local() as db:
+        db.add(Project(
+            id=project_id, org_id=identity["org_id"], name=ctx.loaded_project or "Base",
+            created_by=identity["user_id"], storage_path=ctx.project_uuid,
+            created_at=now, updated_at=now,
+        ))
+        db.flush()
+        db.query(Session).filter_by(user_id=identity["user_id"]).update(
+            {"active_project_id": project_id}
+        )
+        db.commit()
+    ctx.org_id = str(identity["org_id"])
+    PyPSAService.register(ctx.registry_key, ctx)
 
 
 @pytest.fixture(autouse=True)

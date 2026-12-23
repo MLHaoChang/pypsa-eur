@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): An integrated design is stored with its project and read back as current, out of date or unknown, with what has changed since the run. It travels with a save, a copy, an export and an import. Nothing in the app runs one yet.

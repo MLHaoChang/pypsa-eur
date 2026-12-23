@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthModeProvider } from './auth/AuthModeProvider'
 import { AuthProvider } from './auth/AuthProvider'
+import { keepBootAnswers, type BootAnswers } from './auth/bootAnswers'
 import AppRoutes from './routes'
 import ToasterHost from './components/ToasterHost'
 import './index.css'
@@ -24,7 +25,7 @@ const queryClient = new QueryClient({
 
 declare global {
   interface Window {
-    __PYPSA_AUTH_BOOT__?: Promise<string>
+    __PYPSA_AUTH_BOOT__?: Promise<BootAnswers>
   }
 }
 
@@ -32,7 +33,7 @@ async function boot(): Promise<void> {
   // Wait for the pre-React gate in index.html. If it already redirected away,
   // this promise may never settle in this document — which is fine.
   if (window.__PYPSA_AUTH_BOOT__) {
-    await window.__PYPSA_AUTH_BOOT__
+    keepBootAnswers(await window.__PYPSA_AUTH_BOOT__)
   }
 
     // Mark the real React app so a static login page can detect a stuck SPA tab.

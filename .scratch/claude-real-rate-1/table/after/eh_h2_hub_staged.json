@@ -1,0 +1,95 @@
+{
+ "tid": "eh_h2_hub_staged",
+ "issues": [],
+ "solve_s": 6.106603622436523,
+ "status": {
+  "status": "completed",
+  "condition": "optimal",
+  "objective": 119132694.48872998
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.02,
+  "annuity_rate_basis": "real",
+  "solver_options": {}
+ },
+ "objective": 119132694.48872998,
+ "sizes": {
+  "generators:wind_new_2027": -0.0,
+  "generators:solar_new_2027": -0.0,
+  "generators:wind_new_2030": 21.314974391611234,
+  "generators:solar_new_2030": 21.284928931587633,
+  "generators:wind_new_2035": 24.92116023850089,
+  "generators:solar_new_2035": 18.443020484351432,
+  "links:electrolyser_new_2027": -0.0,
+  "links:electrolyser_new_2030": 11.193709096070553,
+  "links:electrolyser_new_2035": 14.429982255593007,
+  "storage_units:bess_new_2027": -0.0,
+  "storage_units:bess_new_2030": -0.0,
+  "storage_units:bess_new_2035": -0.0
+ },
+ "build_year": {
+  "generators:wind_new_2027": 2027.0,
+  "generators:solar_new_2027": 2027.0,
+  "generators:wind_new_2030": 2030.0,
+  "generators:solar_new_2030": 2030.0,
+  "generators:wind_new_2035": 2035.0,
+  "generators:solar_new_2035": 2035.0,
+  "links:electrolyser_new_2027": 2027.0,
+  "links:electrolyser_new_2030": 2030.0,
+  "links:electrolyser_new_2035": 2035.0,
+  "storage_units:bess_new_2027": 2027.0,
+  "storage_units:bess_new_2030": 2030.0,
+  "storage_units:bess_new_2035": 2035.0
+ },
+ "overnight": {
+  "generators:wind_new_2027": 1383305.9000000001,
+  "generators:solar_new_2027": 482478.5,
+  "generators:wind_new_2030": 1383305.9000000001,
+  "generators:solar_new_2030": 482478.5,
+  "generators:wind_new_2035": 1383305.9000000001,
+  "generators:solar_new_2035": 482478.5,
+  "links:electrolyser_new_2027": 1886001.9,
+  "links:electrolyser_new_2030": 1886001.9,
+  "links:electrolyser_new_2035": 1886001.9,
+  "storage_units:bess_new_2027": 973371.9,
+  "storage_units:bess_new_2030": 973371.9,
+  "storage_units:bess_new_2035": 973371.9
+ },
+ "unserved_mwh": 0.0,
+ "constant": 0.0,
+ "unserved_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "shortfall_h_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "lost_load": "{'solve_basis': {'discount': {'ref_year': 2027, 'real_rate': 0.0490196078431373, 'factors': {'2027': 3.0, '2030': 4.331309186697936, '2035': 6.8191642719235555}}, 'strategy': 'full'}, 'lost_load_t':                             process_load  h2_offtake\nperiod timestep                                     \n2027   2030-07-01 00:00:00          -0.0        -0.0\n       2030-07-01 01:00:00          -0.0        -0.0\n       2030-07-01 02:00:00          -0.0        -0.0\n       2030-07-01 03:00:00          -0.0        -0.0\n       2030-07-01 04:00:00          -0.0        -0.0\n...                                  ...         ...\n2035   2030-07-07 19:00:00          -0.0        -0.0\n       2030-07-07 20:00:00          -0.0        -0.0\n       2030-07-07 21:00:00          -0.0        -0.0\n       2030-07-07 22:00:00          -0.0        -0.0\n       2030-07-07 23:00:00          -0.0        -0.0\n\n[504 rows x 2 columns], 'lost_load_total_mwh': 0.0, 'lost_load_cost_eur': 0.0, 'lost_load_load_period_mwh':         process_load  h2_offtake\nperiod                          \n2027             0.0         0.0\n2030             0.0         0.0\n2035             0.0         0.0, 'lost_load_bus_period_mwh':          h2  hub\nperiod          \n2027    0.0  0.0\n2030    0.0  0.0\n2035    0.0  0.0, 'shed_hours_electrical': {'total': 0.0, 'by_period': {2027: 0.0, 2030: 0.0, 2035: 0.0}}, 'voll_eur_per_mwh': 5000.0}",
+ "ic_status": {
+  "status": "done",
+  "error": null
+ },
+ "kpis": {
+  "excludes_shed_cost": true,
+  "project_irr_pre_tax": 0.0704070692630209,
+  "project_irr_post_tax": 0.056186822237600284,
+  "npv_at_wacc": -9963473.568989836,
+  "lcoe_finance_consistent_eur_per_mwh": 15.346425919735204
+ },
+ "npv": {
+  "project_pre_tax_npv": 307936.42000310123,
+  "project_post_tax_npv": -9963473.568989836,
+  "equity_post_tax_npv": -9963473.568989836,
+  "lifecycle_npv": -88578034.24438433
+ },
+ "gate_legs": {
+  "discount_rate": "ok",
+  "asset_rates": "ok",
+  "inflation": "ok",
+  "annuity_basis": "ok"
+ }
+}

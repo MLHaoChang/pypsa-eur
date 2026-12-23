@@ -43,7 +43,10 @@ def test_every_staged_template_is_pinned():
 def test_week_template_objective_is_unchanged(tid):
     from services.adequacy.energization import apply_energization
 
-    n = _build(tid)
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
+
+    # REAL-RATE-1 changed only the batteries' yearly cost: at 7 % the pins stand.
+    n = at_the_nominal_rate(_build(tid))
     assert len(n.snapshots) == 3 * T.HOURS
     n.snapshots.name = "snapshot"
     apply_energization(n)

@@ -34,7 +34,7 @@ from gridspine.schema.contingency import NON_CONVERGED_SEVERITY, validate_contin
 from gridspine.schema.contracts import ContractError
 from gridspine.static.contingency import (
     LOADING_MAX_PCT,
-    branch_loading_pct,
+    solved_loading_pct,
     measure_prune_threshold,
     screen_n2,
 )
@@ -112,7 +112,7 @@ def test_case39_hour0_base_case_already_violates_three_line_ratings(snapshot, st
     why the prune threshold is measured against NEW violations."""
     net = copy.deepcopy(snapshot["net"])
     pp.runpp(net)
-    ac = branch_loading_pct(net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values)
+    ac = solved_loading_pct(net)
     ac_over = set(np.where(ac > LOADING_MAX_PCT)[0])
     assert len(ac_over) == 3
     assert set(state.branch_keys.loc[list(ac_over), "element_type"]) == {"line"}
@@ -245,7 +245,7 @@ def test_screen_n2_results_agree_with_the_n1_style_definitions(screened, snapsho
         else:
             net.trafo.at[net.trafo.index[k - nl], "in_service"] = False
     pp.runpp(net)
-    want = branch_loading_pct(net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values).max()
+    want = solved_loading_pct(net).max()
     assert row["max_branch_loading_pct"] == pytest.approx(want, rel=1e-6)
     assert row["min_vm_pu"] == pytest.approx(net.res_bus["vm_pu"].min(), abs=1e-6)
 

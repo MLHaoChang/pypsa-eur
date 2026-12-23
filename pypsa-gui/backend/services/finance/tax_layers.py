@@ -18,6 +18,16 @@ half-year rule or the enhanced first-year allowance by acquisition and
 available-for-use dates — WP4.3b). Every schedule is checked
 (years ≥ 1, 0 < rate ≤ 1, entries ≥ 0, summing to 1 — review B7).
 
+Each purchase takes the write-off open in its OWN year (engine check E5-07). The
+resolver gets the years in which an asset is bought again or, for a later stage,
+bought at all, and works out one schedule per asset and year, dated the COD's month
+of that year. A dated class that is closed then takes the pack's ordinary one, and a
+flag says so: `depreciation_class_closed:<asset>:<when>:<class used>` (German `db_`
+outside the pack's §7 Abs. 2 windows: `afa_` over the same years, also for the first
+build; Canadian Class 43.2 for a later purchase: Class 43.1), or
+`first_year_allowance_closed:<asset>:<when>` (Canada, the class stays). `<when>` is the
+purchase years, joined by commas, or for the first build its acquisition date.
+
 Whenever anything is MISSING the resolver returns NO layers (review B3): a
 partial set (a missing asset's share undepreciated, a missing state layer,
 bonus taken as 0) would look usable and be wrong.
@@ -29,11 +39,12 @@ and its hash covers those. A new jurisdiction (WP4.3b) adds a branch.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from models.finance import FinanceInputs
-from services.finance.packs.base import JurisdictionPack
+from services.finance.packs.base import JurisdictionPack, Rule, RuleLookup
 from services.finance.tax import (
     DepreciationClass, InterestCap, LossRule, TaxLayer, cca_declining, declining_balance,
     normalised, sl_half_year, sl_pro_rata,
@@ -53,6 +64,8 @@ class ResolvedTax:
     flags: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
     sources: dict[str, str] = field(default_factory=dict)
+    # A write-off closed for a purchase: (flag, asset, class used or "") -> its years or date.
+    closed: dict[tuple[str, str, str], set[str]] = field(default_factory=dict)
 
 
 def _sched_dict(v) -> float | dict[int, float]:
@@ -115,7 +128,68 @@ def schedule_for(cls: str, pack: JurisdictionPack, cod: date,
     raise KeyError(f"unknown depreciation class {cls!r}")
 
 
-def _default_class(pack: JurisdictionPack, fin: FinanceInputs, carrier: str,
+#: Canadian class -> the class that takes the property once it has closed (Reg. Schedule II).
+_CCA_ORDINARY = {"43.2": "43.1"}
+
+
+def _open_class(cls: str, pack: JurisdictionPack, acquired: date | None, *, later: bool) -> str:
+    """`cls`, or the pack's ordinary class where `cls` is closed for property acquired on
+    `acquired`. A closed Canadian class is replaced for a later purchase only; for the first
+    build `_cca` refuses it, as the case's own choice."""
+    kind, _, rest = cls.partition("_")
+    if kind == "db":
+        if pack.rule("degressive_afa").status == "ok" and acquired is not None \
+                and _degressive_window(pack, acquired) is None:
+            return f"afa_{rest.partition('_')[2]}"
+    if later and kind == "cca" and rest in _CCA_ORDINARY:
+        classes = pack.rule("cca_classes")
+        ends = classes.value.get(rest, {}).get("acquired_before") if classes.status == "ok" else None
+        if ends is not None and acquired is not None and acquired >= date.fromisoformat(ends):
+            return f"cca_{_CCA_ORDINARY[rest]}"
+    return cls
+
+
+def write_off_words(flag: str) -> str | None:
+    """A flag of a write-off that is closed for a purchase, in words; None for any other flag.
+    The finance page says the same (`financeModel.ts` PROJECT_FLAG_WORDS)."""
+    code, _, rest = flag.partition(":")
+    if code == "first_year_allowance_closed":
+        asset, _, when = rest.rpartition(":")
+        return (f"The first-year tax allowance is not available for “{asset}” in {_years_words(when)}: "
+                "the ordinary half-year rule is used instead.")
+    if code != "depreciation_class_closed":
+        return None
+    asset, when, cls = rest.rsplit(":", 2)
+    if "-" in when:
+        day = date.fromisoformat(when)
+        bought = f"a purchase on {day.day} {day:%B %Y}"
+    else:
+        bought = f"purchases in {_years_words(when)}"
+    kind, _, tail = cls.partition("_")
+    used = f"straight-line over {tail} years" if kind == "afa" else f"Class {tail}"
+    return f"The tax write-off set for “{asset}” is not available for {bought}: {used} is used instead."
+
+
+def _years_words(when: str) -> str:
+    """"2039", "2039 and 2051"; at most five years, then "and N more"."""
+    years = when.split(",")
+    if len(years) > 5:
+        return f"{', '.join(years[:5])} and {len(years) - 5} more"
+    return " and ".join([", ".join(years[:-1]), years[-1]] if len(years) > 1 else years)
+
+
+def _degressive_window(pack: JurisdictionPack, acquired: date) -> Rule | RuleLookup | None:
+    """The §7 Abs. 2 EStG rule open on `acquired`, None between two windows or after the last.
+    Before the first window the pack holds, the law of the day is not in the pack: refused."""
+    windows = [pack.rule("degressive_afa"), *pack.earlier.get("degressive_afa", ())]
+    first = min(w.value["acquired_from"] for w in windows)
+    if acquired < date.fromisoformat(first):
+        raise ValueError(f"the tax pack does not hold the declining-balance rule for property bought before {first}")
+    return next((w for w in windows if date.fromisoformat(w.value["acquired_from"]) <= acquired
+                 <= date.fromisoformat(w.value["acquired_to"])), None)
+
+
+def _default_class(pack: JurisdictionPack, acq: date | None, carrier: str,
                    res: ResolvedTax) -> str | None:
     if pack.jurisdiction != "eu_de":
         return None                 # US: the 2025 act changed energy classes — the case states it
@@ -125,66 +199,143 @@ def _default_class(pack: JurisdictionPack, fin: FinanceInputs, carrier: str,
     res.sources["afa_useful_life_years"] = lives.source
     n = int(lives.value[carrier])
     deg = pack.rule("degressive_afa")
-    acq = fin.acquisition_date
     if deg.status == "ok":
         if acq is None:
             # The date decides linear vs degressive — never assumed (review B2).
             res.missing.append("acquisition_date")
             return None
         res.sources["degressive_afa"] = deg.source
-        if date.fromisoformat(deg.value["acquired_from"]) <= acq <= date.fromisoformat(
-                deg.value["acquired_to"]):
-            rate = min(deg.value["multiple_of_sl"] / n, deg.value["max_rate"])
+        if window := _degressive_window(pack, acq):
+            res.sources["degressive_afa"] = window.source
+            rate = min(window.value["multiple_of_sl"] / n, window.value["max_rate"])
             # Degressive AfA is an election (§7 Abs. 2 "kann"): taken, stated.
             res.flags.append("degressive_afa_elected")
             return f"db_{rate!r}_{n}"
     return f"afa_{n}"
 
 
-def _classes(pack, fin, assets, cod, res: ResolvedTax, *, bonus_macrs: float = 0.0):
+@dataclass(frozen=True)
+class _Purchases:
+    """When the case buys each asset after its first build: `years` by asset name, and the
+    names whose FIRST purchase is one of them (a later stage)."""
+
+    cod: date
+    years: dict[str, tuple[int, ...]] = field(default_factory=dict)
+    staged: frozenset[str] = frozenset()
+
+    def on(self, year: int) -> date:
+        """The date of a purchase in `year`: the COD's month, so a straight-line schedule is
+        the same in every year."""
+        return date(year, self.cod.month, 1)
+
+
+def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
+              bonus: Callable[[date | None, date], float] | None, res: ResolvedTax, *,
+              later: bool, first: DepreciationClass | None = None) -> DepreciationClass | None:
+    """The asset's class for one purchase, with share 1; None (and a `missing` entry) without one.
+    `first` is the class of the asset's first purchase, None when this is that purchase."""
+    typed = fin.depreciation_class_by_asset.get(a.name)
+    try:
+        cls = typed or _default_class(pack, acquired, a.carrier, res)
+    except ValueError as e:
+        res.missing.append(f"depreciation_class:{a.name}:{e}")
+        return None
+    if cls is None:
+        res.missing.append(f"depreciation_class:{a.name}")
+        return None
+    if acquired is None and cls.startswith("db_") and pack.rule("degressive_afa").status == "ok":
+        res.missing.append("acquisition_date")      # the date decides whether it is open
+        return None
+    wanted = typed or (first.name.rsplit(":", 1)[1] if first else cls)
+    try:
+        cls = _open_class(cls, pack, acquired, later=later)
+        sched = schedule_for(cls, pack, in_service, acquired)
+        cap = pack.rule("depreciation_max_rate")
+        if cap.status == "ok" and max(sched) > cap.value + 1e-12:
+            raise ValueError(f"exceeds the {cap.value:.0%} a year cap ({cap.source})")
+        if cls.startswith("macrs_"):
+            res.sources["macrs_half_year_percent"] = pack.rule("macrs_half_year_percent").source
+    except (KeyError, ValueError, ZeroDivisionError) as e:
+        res.missing.append(f"depreciation_class:{a.name}:{e}")
+        return None
+    if cls != wanted and wanted.startswith(("db_", "cca_")):
+        when = str(in_service.year) if later else acquired.isoformat()
+        res.closed.setdefault(("depreciation_class_closed", a.name, cls), set()).add(when)
+    elif later and cls.startswith("cca_"):
+        rest = cls.partition("_")[2]
+        half_year = 0.5 * float(pack.rule("cca_classes").value[rest]["rate"]) + 1e-12
+        # A stage has no earlier purchase to lose the allowance against: said where the class ever had one.
+        had_one = (first.schedule[0] > half_year if first is not None else
+                   any(rest in prog["classes"] for prog in pack.rule("first_year_programs").value or ()))
+        if sched[0] <= half_year and had_one:
+            res.closed.setdefault(("first_year_allowance_closed", a.name, ""), set()).add(str(in_service.year))
+    share = bonus(acquired, in_service) if bonus and cls.startswith("macrs_") else 0.0
+    return DepreciationClass(name=f"{a.name}:{cls}", share=1.0, schedule=sched, bonus=share)
+
+
+def _classes(pack, fin, assets, buys: _Purchases, res: ResolvedTax, *, bonus=None) -> dict:
+    """A layer's `depreciation` (the first build) and `later` (each later purchase)."""
     total = sum(a.basis for a in assets)
-    out = []
+    first: dict[str, DepreciationClass] = {}
     for a in assets:
-        cls = fin.depreciation_class_by_asset.get(a.name) or _default_class(pack, fin, a.carrier,
-                                                                             res)
-        if cls is None:
-            res.missing.append(f"depreciation_class:{a.name}")
-            continue
-        try:
-            sched = schedule_for(cls, pack, cod, fin.acquisition_date)
-            cap = pack.rule("depreciation_max_rate")
-            if cap.status == "ok" and max(sched) > cap.value + 1e-12:
-                raise ValueError(f"exceeds the {cap.value:.0%} a year cap ({cap.source})")
-            if cls.startswith("macrs_"):
-                res.sources["macrs_half_year_percent"] = pack.rule("macrs_half_year_percent").source
-        except (KeyError, ValueError, ZeroDivisionError) as e:
-            res.missing.append(f"depreciation_class:{a.name}:{e}")
-            continue
-        share = a.basis / total if total else 0.0
-        bonus = bonus_macrs if cls.startswith("macrs_") else 0.0
-        out.append(DepreciationClass(name=f"{a.name}:{cls}", share=share, schedule=sched,
-                                     bonus=bonus))
-    return tuple(out)
+        years = buys.years.get(a.name, ())
+        if a.name in buys.staged and years:
+            # Not bought at the case COD: its class is that of its own first year.
+            when = buys.on(min(years))
+            c = _class_at(pack, fin, a, when, when, bonus, res, later=True)
+        else:
+            c = _class_at(pack, fin, a, buys.cod, fin.acquisition_date, bonus, res, later=False)
+        if c is not None:
+            first[a.name] = replace(c, share=a.basis / total if total else 0.0)
+    later = []
+    for name, years in buys.years.items():
+        # A purchase that names no asset of the case is spread over all of them, as the first build is.
+        for a in [a for a in assets if a.name == name] or assets:
+            if a.name not in first:
+                continue
+            share = 1.0 if a.name == name else first[a.name].share
+            for year in sorted(set(years)):
+                when = buys.on(year)
+                c = _class_at(pack, fin, a, when, when, bonus, res, later=True,
+                              first=first[a.name])
+                if c is not None:
+                    later.append((name, year, replace(c, share=share)))
+    for (flag, name, cls), dates in res.closed.items():
+        # The first build has a line of its own, by its date; the later purchases share one by year.
+        for when in (sorted(d for d in dates if "-" in d), sorted(d for d in dates if "-" not in d)):
+            if when:
+                res.flags.append(":".join([flag, name, ",".join(when), *([cls] if cls else [])]))
+    return {"depreciation": tuple(first.values()), "later": tuple(later)}
 
 
-def _us_bonus(pack, fin, cod, res: ResolvedTax) -> float:
+def _us_bonus(pack, fin, res: ResolvedTax) -> Callable[[date | None, date], float]:
+    """The federal bonus share of a purchase, by its acquisition and in-service dates."""
     rule = pack.rule("bonus_depreciation")
     if rule.status != "ok":
         res.missing.append("pack_rule:bonus_depreciation")
-        return 0.0
+        return lambda acquired, in_service: 0.0
     res.sources["bonus_depreciation"] = rule.source
     if fin.acquisition_date is None:
         res.missing.append("acquisition_date")
-        return 0.0
-    if fin.acquisition_date > date.fromisoformat(rule.value["acquired_after"]):
-        return float(rule.value["share"])
-    by_year = rule.value["earlier_by_placed_in_service_year"]
-    return float(by_year.get(str(cod.year), 0.0))
+
+    def share(acquired: date | None, in_service: date) -> float:
+        if acquired is None:
+            return 0.0
+        if acquired > date.fromisoformat(rule.value["acquired_after"]):
+            return float(rule.value["share"])
+        by_year = rule.value["earlier_by_placed_in_service_year"]
+        return float(by_year.get(str(in_service.year), 0.0))
+
+    return share
 
 
 def resolve_tax_layers(pack: JurisdictionPack, fin: FinanceInputs, assets: list[OwnerAsset],
-                       cod: date) -> ResolvedTax:
+                       cod: date, *, purchases: dict[str, tuple[int, ...]] | None = None,
+                       staged: tuple[str, ...] = ()) -> ResolvedTax:
+    """`purchases`: the years after the first build in which each asset is bought (again);
+    `staged`: the assets whose first purchase is one of those."""
     res = ResolvedTax()
+    buys = _Purchases(cod, purchases or {}, frozenset(staged))
     if fin.tax_losses is None:
         res.missing.append("tax_losses")
     carry = fin.tax_losses == "carryforward"
@@ -203,8 +354,8 @@ def resolve_tax_layers(pack: JurisdictionPack, fin: FinanceInputs, assets: list[
         if itc_red is not None and itc_red != 0.5:
             # The tax engine reduces by exactly ½ the credit (SAM, §50(c)(3)).
             res.missing.append(f"pack_rule:itc_basis_reduction:unsupported_share:{itc_red}")
-        bonus = _us_bonus(pack, fin, cod, res)
-        fed_classes = _classes(pack, fin, assets, cod, res, bonus_macrs=bonus)
+        bonus = _us_bonus(pack, fin, res)
+        fed_classes = _classes(pack, fin, assets, buys, res, bonus=bonus)
         cap_obj = None
         if carry and cap is not None:
             if fin.small_business_163j is None:
@@ -218,7 +369,8 @@ def resolve_tax_layers(pack: JurisdictionPack, fin: FinanceInputs, assets: list[
             # State packs are slots: the state layer decouples from bonus (as
             # most states do), follows the federal interest limit and, in
             # carryforward mode, carries losses without a limit — all stated.
-            if bonus > 0:
+            if bonus(fin.acquisition_date, cod) > 0 or any(
+                    c.bonus > 0 for _, _, c in fed_classes["later"]):
                 res.flags.append("state_bonus_decoupled")
             if cap_obj is not None:
                 res.flags.append("state_interest_limit_follows_federal")
@@ -226,14 +378,14 @@ def resolve_tax_layers(pack: JurisdictionPack, fin: FinanceInputs, assets: list[
                 res.flags.append("state_loss_rule_not_modelled")
             layers.append(TaxLayer(
                 name="state", rate=fin.state_rate,
-                depreciation=_classes(pack, fin, assets, cod, ResolvedTax(), bonus_macrs=0.0),
+                **_classes(pack, fin, assets, buys, ResolvedTax()),
                 deductible_in_later_layers=True, loss=LossRule(), interest_cap=cap_obj))
         if rate is not None and nol is not None:
             # The federal basis is reduced by 50 % of an ITC (§50(c)); the
             # state slot is not (a state that conforms is not modelled — WP4.5
             # flags it when an ITC is claimed).
             layers.append(TaxLayer(
-                name="federal", rate=rate, depreciation=fed_classes,
+                name="federal", rate=rate, **fed_classes,
                 itc_basis_reduction=True,
                 loss=LossRule(allowance=nol["allowance"], limit_share=nol["limit_share"],
                               years=nol["years"]),
@@ -245,7 +397,7 @@ def resolve_tax_layers(pack: JurisdictionPack, fin: FinanceInputs, assets: list[
         kst, solz, kst_loss, zins = need("kst_rate"), need("solz_share"), need("kst_loss"), \
             need("zinsschranke")
         deductible = need("gewst_deductible")
-        classes = _classes(pack, fin, assets, cod, res)
+        classes = _classes(pack, fin, assets, buys, res)
         if fin.hebesatz_pct is None:
             res.missing.append("hebesatz_pct")
         elif fin.hebesatz_pct < 200.0:
@@ -258,14 +410,14 @@ def resolve_tax_layers(pack: JurisdictionPack, fin: FinanceInputs, assets: list[
                 and fin.hebesatz_pct is not None:
             res.layers = (
                 TaxLayer(name="gewst", rate=messzahl * fin.hebesatz_pct / 100.0,
-                         depreciation=classes, deductible_in_later_layers=bool(deductible),
+                         **classes, deductible_in_later_layers=bool(deductible),
                          loss=LossRule(allowance=gew_loss["allowance"],
                                        limit_share=_sched_dict(gew_loss["limit_share"]),
                                        years=gew_loss["years"]),
                          interest_addback_share=addback["share"],
                          interest_addback_allowance=addback["allowance"],
                          interest_cap=cap_obj),
-                TaxLayer(name="kst", rate=_sched_dict(kst), depreciation=classes,
+                TaxLayer(name="kst", rate=_sched_dict(kst), **classes,
                          surcharge_share=float(solz),
                          loss=LossRule(allowance=kst_loss["allowance"],
                                        limit_share=_sched_dict(kst_loss["limit_share"]),
@@ -277,12 +429,12 @@ def resolve_tax_layers(pack: JurisdictionPack, fin: FinanceInputs, assets: list[
     elif pack.jurisdiction == "eu_nl":
         brackets, loss, strip = need("vpb_brackets"), need("vpb_loss"), need("earnings_stripping")
         need("depreciation_max_rate")
-        classes = _classes(pack, fin, assets, cod, res)
+        classes = _classes(pack, fin, assets, buys, res)
         if None not in (brackets, loss, strip):
             cap_obj = (InterestCap(share=strip["share"], allowance=strip["allowance"],
                                    carryforward=bool(strip["carryforward"])) if carry else None)
             res.layers = (TaxLayer(
-                name="vpb", rate=float(brackets[-1][1]), depreciation=classes,
+                name="vpb", rate=float(brackets[-1][1]), **classes,
                 brackets=tuple((float(t), float(r)) for t, r in brackets),
                 loss=LossRule(allowance=loss["allowance"], limit_share=loss["limit_share"],
                               years=loss["years"]),
@@ -298,7 +450,7 @@ def resolve_tax_layers(pack: JurisdictionPack, fin: FinanceInputs, assets: list[
         rate, loss, red = need("federal_rate"), need("non_capital_loss"), \
             need("itc_capital_cost_reduction")
         need("cca_classes")
-        classes = _classes(pack, fin, assets, cod, res)
+        classes = _classes(pack, fin, assets, buys, res)
         if fin.state_rate is None:
             res.missing.append("state_rate")          # the provincial rate (0 = none)
         if None not in (rate, loss, red):
@@ -306,11 +458,11 @@ def resolve_tax_layers(pack: JurisdictionPack, fin: FinanceInputs, assets: list[
                           years=loss["years"])
             itc = dict(itc_basis_reduction=True, itc_basis_reduction_share=float(red["share"]),
                        itc_basis_reduction_lag=int(red["lag_years"]))
-            layers = [TaxLayer(name="federal", rate=rate, depreciation=classes,
+            layers = [TaxLayer(name="federal", rate=rate, **classes,
                                deductible_in_later_layers=False, loss=lr, **itc)]
             if fin.state_rate:
                 layers.append(TaxLayer(name="provincial", rate=fin.state_rate,
-                                       depreciation=classes, deductible_in_later_layers=False,
+                                       **classes, deductible_in_later_layers=False,
                                        loss=lr, **itc))
                 res.flags.append("provincial_layer_follows_federal_cca_and_losses")
             res.layers = tuple(layers)

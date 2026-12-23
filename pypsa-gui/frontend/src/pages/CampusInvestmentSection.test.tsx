@@ -201,6 +201,13 @@ describe('investment: the cost basis', () => {
     renderPanel()
     expect((await screen.findByTestId('invest-cost-basis')).textContent)
       .toBe('Annualised at 3.5 % (from project solver config); costs in 2026 money (from project finance inputs).')
+    cleanup()
+    api.state.mockResolvedValue(stateWith(results({ cost_basis: basis({
+      discount_rate: 0.049, inflation_rate: 0.02, discount_rate_from: 'project solver config',
+    }) })))
+    renderPanel()
+    expect((await screen.findByTestId('invest-cost-basis')).textContent)
+      .toContain('Annualised at 4.9 % after 2 % inflation (from project solver config);')
   })
 
   it('warns when the project states another money year, and says no escalation is applied', async () => {

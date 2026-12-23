@@ -56,7 +56,7 @@ def _tl(n):
 def test_f2_germany_by_hand():
     pack = load_pack("eu_de", as_of=date(2030, 6, 1).replace(year=2026))
     fin = FinanceInputs(financial_close=COD, tax_losses="carryforward", hebesatz_pct=400.0,
-                        acquisition_date=date(2024, 6, 1))
+                        acquisition_date=date(2024, 2, 1))      # between two windows: straight line
     res = resolve_tax_layers(pack, fin, [OwnerAsset("pv", "solar", 2_000_000.0)], COD)
     assert res.missing == [] and [l.name for l in res.layers] == ["gewst", "kst"]
     t = compute_tax(_tl(6), res.layers, ebitda=np.array([-3e6, -1e6, 2.5e6, 4e6, 4e6, 4e6]),

@@ -140,6 +140,17 @@ def test_each_source_s_split_ratings_sum_to_the_lumped_load_s_peak():
         assert math.isclose(sum(u["pypsa_share"] for u in split), 1.0, abs_tol=1e-12)
 
 
+def test_the_split_ratings_follow_the_served_power_of_a_grown_load():
+    lumped, grown = du_hub(), du_hub()
+    grown.loads_t.p = grown.get_switchable_as_dense("Load", "p_set") * 1.5
+    total = lambda n: sum(  # noqa: E731
+        u["p_mw"]["value"]
+        for u in draft_campus(n, layout=layout()).spec["campus"]["units"].values()
+        if u["kind"] == "load"
+    )
+    assert total(grown) == pytest.approx(1.5 * total(lumped))
+
+
 def _solved(n):
     h = np.arange(HOURS)
     n.storage_units_t.p = pd.DataFrame(

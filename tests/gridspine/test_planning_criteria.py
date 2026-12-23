@@ -103,7 +103,7 @@ def _rated(net, emergency=True):
     probe = copy.deepcopy(net)
     probe.line.at[1, "in_service"] = False
     pp.runpp(probe)
-    normal = float(probe.res_line.at[0, "i_from_ka"]) / SURVIVOR_LOADING
+    normal = float(probe.res_line.at[0, "i_ka"]) / SURVIVOR_LOADING  # the larger of both ends
     net.line.loc[[0, 1], "max_i_ka"] = normal
     if emergency:
         net.line["max_i_ka_emergency"] = np.nan
@@ -141,12 +141,12 @@ def test_emergency_loading_matches_a_hand_calculation_with_parallel_and_df():
     net.trafo.at[0, "sn_mva_emergency"] = 50.0
     i_from = np.full(len(net.line), 0.5)
     i_hv = np.full(len(net.trafo), 0.2)
-    got = emergency_loading_pct(net, i_from, i_hv)
+    got = emergency_loading_pct(net, i_from, i_hv, 0 * i_from, 0 * i_hv)
     assert got[2] == pytest.approx(0.5 / (1.25 * 0.8 * 2) * 100.0, rel=1e-12)
     nl = len(net.line)
     assert got[nl] == pytest.approx(0.2 * math.sqrt(3) * 110.0 / 50.0 * 100.0, rel=1e-12)
     # none given: the normal rating, exactly as branch_loading_pct
-    normal = branch_loading_pct(net, i_from, i_hv)
+    normal = branch_loading_pct(net, i_from, i_hv, 0 * i_from, 0 * i_hv)
     assert got[0] == pytest.approx(normal[0], rel=1e-12)
     assert got[nl + 1] == pytest.approx(normal[nl + 1], rel=1e-12)
 

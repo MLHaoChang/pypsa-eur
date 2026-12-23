@@ -504,9 +504,10 @@ def _one_engine(sid: str, led, run: dict, findings: dict, case: dict, compiled) 
     EVIDENCE["wacc_gate"] = {"consistent": gate["wacc_vs_discount_rate_consistent"],
                              "legs": gate["legs"]}
     _step("the case's WACC gate is consistent at the centre (discount rate and asset "
-          "rates ok, inflation n/a)",
+          "rates, inflation and annuity basis ok)",
           gate["wacc_vs_discount_rate_consistent"] is True
-          and gate["legs"] == {"discount_rate": "ok", "asset_rates": "ok", "inflation": "n/a"}
+          and gate["legs"] == {"discount_rate": "ok", "asset_rates": "ok", "inflation": "ok",
+                                "annuity_basis": "ok"}
           and abs(bundle.view.kpis.npv - case["kpis"]["npv"]) <= 1e-6 * abs(case["kpis"]["npv"]),
           str(EVIDENCE["wacc_gate"]))
     cost = {o["option_id"]: o.get("system_cost") for o in findings["options"]}

@@ -99,17 +99,17 @@ def build_client():
     SSE frame so the panel renders disabled rather than crashing.
     """
     import os
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
         return None, "missing_api_key"
     try:
         import anthropic  # noqa: PLC0415
     except ImportError:
         return None, "sdk_not_installed"
     try:
-        # SDK reads ANTHROPIC_API_KEY from env by default — we DO NOT pass it
-        # explicitly as a kwarg so the literal value can't accidentally
-        # show up in __repr__ / logs. (v6 plan invariant.)
-        client = anthropic.Anthropic()
+        # The key is passed, so the client sends the configured key and nothing
+        # else, whatever the SDK version. The client's repr does not show it.
+        client = anthropic.Anthropic(api_key=api_key)
     except Exception as exc:  # noqa: BLE001 — surface as typed error frame
         logger.warning("chat: anthropic client init failed: %s", redaction.redact_for_log(exc))
         return None, "unauthorized"

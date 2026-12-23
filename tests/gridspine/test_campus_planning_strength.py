@@ -507,6 +507,7 @@ def test_the_campus_n1_summary_is_unchanged_by_the_tso_list(sized):
         "source",
         "profile",
         "notes",
+        "rules",
     ]
     assert (
         summary["source"] == "campus N-1 (branches and units)"

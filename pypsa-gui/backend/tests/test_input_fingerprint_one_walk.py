@@ -24,6 +24,10 @@ import pytest
 from services import run_envelope, workflow_tools as W
 from services.solver_service import SolverConfig
 from tests.test_energization_per_period import MASTER_FP_EH_DATACENTER, _fp_ctx
+from tests.test_energy_hub_template_staged import (
+    at_the_nominal_rate,
+    config_at_the_nominal_rate,
+)
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND / "project_templates"))
@@ -341,9 +345,14 @@ def full_year_ctx():
     ports = pypsa.Network()
     ports.add("Bus", ["a", "b", "c"])
     ports.add("Link", "port 2", bus0="a", bus1="b", bus2="c")
+    # As before REAL-RATE-1, so the digests are master's.
     return _ctx(
-        C.build_eh_concentrator_staged(T, years=(2027,), time_base="year"),
-        SolverConfig(**T.solver_config("eh_concentrator_staged")),
+        at_the_nominal_rate(
+            C.build_eh_concentrator_staged(T, years=(2027,), time_base="year")
+        ),
+        SolverConfig(
+            **config_at_the_nominal_rate(T.solver_config("eh_concentrator_staged"))
+        ),
     )
 
 
@@ -391,7 +400,7 @@ def test_one_walk_gives_masters_digests(pinned, tmp_path, walks):
         "edge": lambda: (edge_network(tmp_path), MASTER_FP_EDGE),
         "full_year": lambda: (full_year_ctx(), MASTER_FP_FULL_YEAR),
         "eh_datacenter": lambda: (
-            _fp_ctx(T.build_eh_datacenter()),
+            _fp_ctx(at_the_nominal_rate(T.build_eh_datacenter())),
             MASTER_FP_EH_DATACENTER,
         ),
     }[pinned]()

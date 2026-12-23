@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from services.asset_schema.schema import CLASS_ATTR, composite_parts, part_columns
-from services.solver.periodized_costs import _annuity
+from services.solver.periodized_costs import Rates, _annuity
 
 
 def class_label(component_class: str) -> str:
@@ -112,10 +112,13 @@ def split_parts(component_class: str, kwargs: dict) -> tuple[dict, dict]:
     return rest, parts
 
 
-def effective_discount_rate(asset_rate: Any, global_rate: float) -> float:
-    """The asset's own rate when it has one, else the project's."""
+def effective_discount_rate(asset_rate: Any, project: Rates | float) -> float:
+    """The rate that annuitises an asset: its own when it has one, else the project's. `Rates` makes the nominal
+    rate real; a float says both are used as they are (inside a fill, or a study that states a real rate)."""
     r = number(asset_rate)
-    return r if r is not None else float(global_rate)
+    if isinstance(project, Rates):
+        return project.real(r)
+    return r if r is not None else float(project)
 
 
 def apply_parts(n, component_class: str, name: str, parts: Mapping[str, Any], *, discount_rate: float) -> None:

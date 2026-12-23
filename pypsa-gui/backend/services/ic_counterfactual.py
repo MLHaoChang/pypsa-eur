@@ -106,6 +106,8 @@ def reason_words(fact: dict) -> str:
     keys in user-facing copy): known keys by their words, a `case_<status>`
     as not finished, a changed input or a counterfactual blocker with its
     subject in words, anything else (a refusal code) spelled out."""
+    from services.finance.investment_case_runner import changed_words
+
     out = []
     for r in fact.get("reasons") or []:
         r = str(r)
@@ -114,7 +116,7 @@ def reason_words(fact: dict) -> str:
         elif r.startswith(_DROPS):
             out.append(f"the case's baseline drops the owned asset \u201c{r[len(_DROPS):]}\u201d")
         elif r.startswith("changed:"):
-            out.append(f"{_plain(r[len('changed:'):])} changed since the case")
+            out.append(f"{_plain(changed_words(r[len('changed:'):]))} changed since the case")
         elif r.startswith(_BLOCKER):
             out.append(f"the counterfactual is not established ({_plain(r[len(_BLOCKER):])})")
         elif r.startswith("case_"):

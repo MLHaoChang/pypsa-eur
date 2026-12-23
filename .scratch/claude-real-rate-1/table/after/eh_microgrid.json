@@ -1,0 +1,61 @@
+{
+ "tid": "eh_microgrid",
+ "issues": [],
+ "solve_s": 2.6831979751586914,
+ "status": {
+  "status": "completed",
+  "condition": "optimal",
+  "objective": 3363290.9490948757
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.02,
+  "annuity_rate_basis": "real",
+  "solver_options": {}
+ },
+ "objective": 3363290.9490948757,
+ "sizes": {
+  "generators:diesel_new": -0.0,
+  "storage_units:bess_new": 7.519206192033717
+ },
+ "build_year": {
+  "generators:diesel_new": 0.0,
+  "storage_units:bess_new": 0.0
+ },
+ "overnight": {
+  "generators:diesel_new": 458180.5,
+  "storage_units:bess_new": 973371.9
+ },
+ "unserved_mwh": 0.0,
+ "constant": 0.0,
+ "unserved_by_period": {
+  "0": 0.0
+ },
+ "shortfall_h_by_period": {
+  "0": 0.0
+ },
+ "lost_load": "{'solve_basis': {'discount': None, 'strategy': 'full'}, 'lost_load_t':                      residential  hospital_load\nsnapshot                                       \n2030-07-01 00:00:00         -0.0           -0.0\n2030-07-01 01:00:00         -0.0           -0.0\n2030-07-01 02:00:00         -0.0           -0.0\n2030-07-01 03:00:00         -0.0           -0.0\n2030-07-01 04:00:00         -0.0           -0.0\n...                          ...            ...\n2030-07-07 19:00:00         -0.0           -0.0\n2030-07-07 20:00:00         -0.0           -0.0\n2030-07-07 21:00:00         -0.0           -0.0\n2030-07-07 22:00:00         -0.0           -0.0\n2030-07-07 23:00:00         -0.0           -0.0\n\n[168 rows x 2 columns], 'lost_load_total_mwh': 0.0, 'lost_load_cost_eur': 0.0, 'lost_load_load_period_mwh':      residential  hospital_load\nALL          0.0            0.0, 'lost_load_bus_period_mwh':      hospital  island\nALL       0.0     0.0, 'shed_hours_electrical': {'total': 0.0, 'by_period': {'ALL': 0.0}}, 'voll_eur_per_mwh': 5000.0}",
+ "ic_status": {
+  "status": "done",
+  "error": null
+ },
+ "kpis": {
+  "excludes_shed_cost": true,
+  "project_irr_pre_tax": 0.12768280590034822,
+  "project_irr_post_tax": 0.10342650586154932,
+  "npv_at_wacc": 1653691.1206072653,
+  "lcoe_finance_consistent_eur_per_mwh": 18.706964667365185
+ },
+ "npv": {
+  "project_pre_tax_npv": 3034836.303568083,
+  "project_post_tax_npv": 1653691.1206072653,
+  "equity_post_tax_npv": 1653691.1206072653,
+  "lifecycle_npv": -27999236.99703135
+ },
+ "gate_legs": {
+  "discount_rate": "ok",
+  "asset_rates": "ok",
+  "inflation": "ok",
+  "annuity_basis": "ok"
+ }
+}

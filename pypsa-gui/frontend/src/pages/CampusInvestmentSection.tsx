@@ -190,7 +190,8 @@ function CostBasisLine({ basis }: { basis: CostBasis }) {
   return (
     <>
       <p data-testid="invest-cost-basis" className="text-[12px] mb-2">
-        Annualised at {ratePercent(basis.discount_rate)} (from {basis.discount_rate_from}); costs in {year} money
+        Annualised at {ratePercent(basis.discount_rate)}{basis.inflation_rate
+          ? ` after ${ratePercent(basis.inflation_rate)} inflation` : ''} (from {basis.discount_rate_from}); costs in {year} money
         (from {yearFrom}).
       </p>
       {mismatch && (

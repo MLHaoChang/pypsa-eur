@@ -218,16 +218,16 @@ describe('GridReadinessScorecard', () => {
   })
 
   it('words the summary per mode', () => {
-    expect(summaryText(DATA.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · grid checks fill in after the run')
-    expect(summaryText(DATA.count, 'guided')).toBe('2 things to look at · 2 not yet known · grid checks fill in after the run')
+    expect(summaryText(DATA.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · grid study not run yet')
+    expect(summaryText(DATA.count, 'guided')).toBe('2 things to look at · 2 not yet known · grid study not run yet')
   })
 
   // DC 03: the value after the battery/UPS sits beside the before-mitigation verdict.
   const AFTER: GridReadiness = {
     ...DATA,
     summary: { ...DATA.summary, pass_after_mitigation: 1 },
-    count: countFixture({ text: { headline: 'h', guided: '2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid checks fill in after the run',
-      expert: '2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid checks fill in after the run' } }),
+    count: countFixture({ text: { headline: 'h', guided: '2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid study not run yet',
+      expert: '2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid study not run yet' } }),
     rows: DATA.rows.map(r => r.id === 'ramp_rate'
       ? { ...r, after_battery: { value: 4, verdict: 'pass' as const, rule: {}, units: ['ups_battery'],
           note: 'the UPS covers the 23.4 MW step' } }
@@ -263,9 +263,9 @@ describe('GridReadinessScorecard', () => {
     await user.click(screen.getByTestId('gr-ask-ramp_rate'))
     expect(useChatStore.getState().composerSeed)
       .toContain("After battery “UPS battery” it reads 4\u00A0MW/min (pass): explain that number too.")
-    expect(summaryText(AFTER.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid checks fill in after the run')
+    expect(summaryText(AFTER.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid study not run yet')
     expect(summaryText(AFTER.count, 'guided'))
-      .toBe('2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid checks fill in after the run')
+      .toBe('2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid study not run yet')
   })
 
   // DC 03 slice 5: each unit's assumed latency, its name a link to the asset.

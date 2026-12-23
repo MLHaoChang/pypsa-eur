@@ -17,6 +17,7 @@ import {
   refusedRunText, rowReason, series, staleText, stageText, streamGroups, yearReason,
 } from './businessCaseReport'
 import { pctText, VOLUME_LABEL } from './businessCaseModel'
+import { writeOffLines } from './financeModel'
 import { fmtAmount } from './valueFlows'
 
 const words = (id: string) => id.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -142,6 +143,9 @@ function ReportView({ report, breakEvenLine, draftYears, onRemoveYears }: {
   return (
     <div className="space-y-3" data-testid="bc-report">
       {report.basis && <p className="text-muted" data-testid="bc-basis">Basis: {report.basis.label}{ccy && ` · ${ccy}`}</p>}
+      {writeOffLines(report.flags).map(line => (
+        <p key={line} className="text-muted" data-testid="bc-write-off">{line}</p>
+      ))}
       {report.pnl?.volume_factor && (
         <p data-testid="bc-kpi-volume-factor">
           <span className="rounded px-1 bg-warn/15 text-warn">With volume factor (lease-up)</span>{' '}

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render } from '@testing-library/react'
+import { render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
@@ -76,8 +76,7 @@ async function renderSidebar() {
     </QueryClientProvider>,
   )
   // Let the mocked queries settle so the snapshot is of the steady state.
-  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
-  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+  await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 4_000 })
   return utils
 }
 

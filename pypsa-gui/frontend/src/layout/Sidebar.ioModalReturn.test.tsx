@@ -5,7 +5,7 @@
 // mousedown outside it, the sidebar and [data-no-panel-close], and the
 // chooser and the flyout render outside the <aside>.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
@@ -59,7 +59,7 @@ async function renderSidebar() {
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  await act(async () => { await new Promise(r => setTimeout(r, 10)) })
+  await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 4_000 })
   return utils
 }
 
@@ -82,7 +82,7 @@ describe('Export requests open Results › Hand-off › Exports (R6)', () => {
       seed(mode)
       await renderSidebar()
       act(() => { useUIStore.getState().requestIoModal('export', 'workbook') })
-      await act(async () => { await new Promise(r => setTimeout(r, 10)) })
+      await waitFor(() => expect(useUIStore.getState().ioModalRequest).toBeNull())
       expect(screen.queryByTestId('io-modal')).toBeNull()
       const s = useUIStore.getState()
       expect(s.activeSlidePanel).toBe('results')

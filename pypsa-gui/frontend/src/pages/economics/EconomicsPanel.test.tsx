@@ -103,6 +103,46 @@ describe('the Finance tab (7d)', () => {
     expect(sent.inflation_rate).toBeCloseTo(0.02, 12)
   })
 
+  it('offers the real rate only to a project whose annuities leave the inflation out, and sends only that', async () => {
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0.02, annuity_rate_basis: 'real' })
+    expect(screen.queryByTestId('economics-rates-nominal')).toBeNull()
+    expect(screen.getByTestId('economics-rates').textContent).toContain('Sizing takes the inflation rate out')
+    cleanup()
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0, annuity_rate_basis: 'nominal' })
+    expect(screen.queryByTestId('economics-rates-nominal')).toBeNull()
+    cleanup()
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0.02, annuity_rate_basis: 'nominal' })
+    expect(screen.getByTestId('economics-rates-nominal').textContent)
+      .toContain('so the yearly cost of each investment comes out higher than with the new way')
+    // The help says what this project does, like the note under it.
+    const help = screen.getByTestId('economics-rates').textContent!
+    expect(help).toContain('This project sizes with this rate as it is, see the note below.')
+    expect(help).toContain('Used only for the weight of each investment period, see the note below.')
+    expect(help).toContain('Sizing uses 7.00 %.')
+    expect(help).not.toContain('Sizing takes the inflation rate out')
+    expect(help).not.toContain('Takes price rises out')
+    fireEvent.click(screen.getByRole('button', { name: 'Take inflation out of the yearly costs' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ annuity_rate_basis: 'real' }))
+  })
+
+  it('shows the rate the sizing uses for the values in the form', () => {
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0.02 })
+    const rates = screen.getByTestId('economics-rates')
+    expect(rates.textContent).toContain('Sizing uses 4.90 %.')
+    fireEvent.change(screen.getByLabelText(`${RATE_WORDS.inflationLp} (%)`), { target: { value: '0' } })
+    expect(rates.textContent).toContain('Sizing uses 7.00 %.')
+    fireEvent.change(screen.getByLabelText(`${RATE_WORDS.inflationLp} (%)`), { target: { value: '9' } })
+    expect(rates.textContent).not.toContain('Sizing uses')
+  })
+
+  it('says why the server refused a rate', async () => {
+    update.mockRejectedValueOnce({ response: { data: { detail: { message: 'Refused: no usable real rate. Nothing was changed.' } } } })
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0.02 })
+    fireEvent.change(screen.getByLabelText(`${RATE_WORDS.inflationLp} (%)`), { target: { value: '9' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save rates' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('no usable real rate')
+  })
+
   it('cannot save an unchanged or empty rate', () => {
     renderFinance()
     const save = screen.getByRole('button', { name: 'Save rates' }) as HTMLButtonElement
