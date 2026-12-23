@@ -426,7 +426,9 @@ def _no_answer(t: _Told) -> str:
         return "It is not known whether the site serves its load when nothing fails"
     if t.answer.breaks:
         return "A rule of the project is broken"
-    return "It is not known whether the project’s rules hold"
+    if any(x.state == C.NOT_JUDGED for x in t.answer.limits):
+        return "It is not known whether the project’s rules hold"
+    return ""
 
 
 def _verdict(t: _Told) -> str:
@@ -638,12 +640,15 @@ def _beside(t: _Told) -> list[dict]:
         word = "The load is not served" if row.dispatch == C.NOT_SERVED else "It is not known whether the load is served"  # fmt: skip
         why = _clean(row.dispatch_reason, 200)
         out.append(_line(f"{word} when nothing fails: {why}"))
-    if row.breaks:
-        rules = _quoted(t.limits[x] for x in row.breaks)
-        many = "s" if len(row.breaks) > 1 else ""
-        out.append(
-            _line(f"This design breaks the project’s rule{many} {rules}", "solver")
-        )
+    unknown = [x.limit for x in row.limits if x.state == C.NOT_JUDGED]
+    for ids, text in (
+        (row.breaks, "This design breaks the project’s"),
+        (unknown, "It is not known whether this design holds the project’s"),
+    ):
+        if ids:
+            rule = "rule" if len(ids) == 1 else "rules"
+            names = _quoted(t.limits[x] for x in ids)
+            out.append(_line(f"{text} {rule} {names}", "solver"))
     first = [x.capex_eur for x in r.baseline.dimensioned]
     known = math.fsum(x for x in first if x is not None)
     if known:
@@ -683,14 +688,22 @@ def _beside(t: _Told) -> list[dict]:
 
 
 def _cheaper(t: _Told) -> list[dict]:
-    """The sets before the chosen one of which it is not known whether they are an answer."""
-    found = [x for x in t.up.simulated[: t.up.chosen] if x.fits() is None]
+    """The sets that may cost less than the chosen one, and of which it is not known whether they are an answer."""
+    up = t.up
+    # The contract's own list, the one that decides whether the answer is proven.
+    before = C._before(t.r.goal, t.r.candidates, up)
+    found = [x for x in (up.simulated[k] for k in before) if x.fits() is None]
     if not found or t.missed:
         return []
     one = len(found) == 1
     capex = t.r.goal.minimise == C.CAPEX
-    # With a price missing, nobody knows which one is cheaper; and the order of a lifetime goal is not that of the capex.
-    open_ = bool(t.answer.unpriced) or any(x.unpriced for x in found)
+    # With a price missing, or a lifetime cost whose range overlaps, nobody knows which one is cheaper.
+    lows = [x.lifetime_cost_low for x in (up.row, up.answer)]
+    open_ = bool(t.answer.unpriced) or any(
+        x.unpriced
+        or (not capex and None not in lows and x.lifetime_cost_high > min(lows))
+        for x in found
+    )
     some = _and(
         (t.units(x) + (f" for {t.cost(x)}" if capex else ""))
         if x.units.counts
@@ -789,14 +802,14 @@ def _missing(t: _Told) -> list[dict]:
         out.append(_line("The goal is not reached"))
     elif t.state == C.NOT_DECIDED:
         out.append(_line("It is not decided whether the goal is reached"))
-    elif t.fits is not True:
-        out.append(_line(_no_answer(t)))
-    elif t.up.outcome not in (C.PROVEN, C.NOT_NEEDED):
+    elif t.fits is True and t.up.outcome not in (C.PROVEN, C.NOT_NEEDED):
         out.append(
             _line(
                 "It is not shown that this design is the cheapest that reaches the goal"
             )
         )
+    if why := _no_answer(t):
+        out.append(_line(why))
     if r.compliance.status in (C.NOT_RUN, C.DOES_NOT_APPLY):
         word = "were not made" if r.compliance.status == C.NOT_RUN else "do not apply"
         out.append(

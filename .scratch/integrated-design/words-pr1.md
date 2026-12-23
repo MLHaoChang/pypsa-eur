@@ -149,6 +149,7 @@ Then:
 Then:
 
 - **Headline:** The figures are within the goal, but it is not known whether the project’s rules hold
+- **Beside:** It is not known whether this design holds the project’s rule “Island limits”. [Solver settings]
 - **Missing for “validated”:** It is not known whether the project’s rules hold.
 
 ## The goal is missed when the chosen set is simulated again
@@ -173,6 +174,15 @@ Then:
 
 - **Goal:** Lowest lifetime cost with expected shortfall of the critical load of at most 3 h a year.
 - **Beside:** Not settled: Generator has a lower lifetime cost, and it is not decided whether it reaches the goal.
+
+## Lifetime costs whose ranges overlap
+
+- **Beside:** Not settled: Generator + Generator may have a lower lifetime cost, and it is not decided whether it reaches the goal.
+
+## Every set breaks a rule, the figures are not decided
+
+- **Beside:** This design breaks the project’s rule “Island limits”. [Solver settings]
+- **Missing for “validated”:** A rule of the project is broken.
 
 ## A failed grid check beside a missed goal
 

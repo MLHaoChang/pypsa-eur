@@ -904,3 +904,36 @@ def test_the_share_a_load_flow_left_out_is_not_known_without_a_size():
 def test_the_time_of_the_run_is_the_one_that_was_read():
     design = S.Design(S.CURRENT, M.result(), "2026-01-01\ud80010:00:00+00:00")
     assert W.view(design)["stored_at"] == "2026-01-01T10:00:00+00:00"
+
+
+def test_a_later_set_whose_lifetime_cost_overlaps_may_be_the_cheaper_one():
+    costs = tuple((10.0 * k, 10.0 * k - 15, 10.0 * k + 15) for k in range(1, 7))
+    sets = M.living(costs, (MISS, MISS, HIT, UNSURE, HIT, HIT))
+    (line,) = [x for x in texts(answer(M.lifetime(sets, C.UNDECIDED, 2))["beside"]) if x.startswith("Not settled")]  # fmt: skip
+    assert " may have a lower lifetime cost, and" in line
+    sets = M.living(M.APART, (MISS, MISS, HIT, UNSURE, HIT, HIT))
+    assert not any(x.startswith("Not settled") for x in texts(answer(M.lifetime(sets, C.PROVEN, 2))["beside"]))  # fmt: skip
+
+
+@pytest.mark.parametrize("ranges", [[UNSURE] * 6, [MISS] * 6])
+@pytest.mark.parametrize(
+    ("state", "beside", "missing"),
+    [
+        (C.BROKEN, "This design breaks the project’s rule “Island limits”.", "A rule of the project is broken."),
+        (C.NOT_JUDGED, "It is not known whether this design holds the project’s rule “Island limits”.", "It is not known whether the project’s rules hold."),
+    ],
+)  # fmt: skip
+def test_a_rule_is_said_whatever_the_goal_is(ranges, state, beside, missing):
+    # A set that breaks the rule, or misses, is no answer: nothing is open then.
+    done = state == C.BROKEN or ranges[0] == MISS
+    a = under_a_rule(ranges, [state] * 6, C.UNREACHABLE if done else C.UNDECIDED, 0, free=None)  # fmt: skip
+    assert beside in texts(a["beside"]) and missing in texts(a["missing"])
+    if ranges[0] == UNSURE and state == C.BROKEN:
+        assert a["headline"] == "No set of units within the project’s rules reaches the goal"  # fmt: skip
+
+
+def test_an_unserved_load_is_missing_for_the_word_whatever_the_goal_is():
+    for ranges in ([UNSURE] * 6, [MISS] * 6):
+        sets = M.rows(*ranges, dispatch=C.NOT_SERVED, dispatch_reason="8 MW are short")
+        a = answer(M.result(up=M.upgrade(sets, C.UNREACHABLE, 0)))
+        assert "The site cannot serve its load even when nothing fails." in texts(a["missing"])  # fmt: skip
