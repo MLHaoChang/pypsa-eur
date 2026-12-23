@@ -28,9 +28,14 @@ Before (critical hours) and after (every hour), each template on its own plan:
 | `eh_microgrid_staged` | 33 | 1 | 504 of 504 | 48 | 0 |
 | `eh_datacenter` | 9 | 0 | 168 of 168 | 0 | 0 |
 | `eh_datacenter_staged` | 36 | 36 | 504 of 504 | 504 | 0 |
-| `eh_h2_hub` | 15 | 7 | see the note | 69 | 109 without a viable island load flow |
+| `eh_h2_hub` | 15 | 7 | 152 of 168 | 152 | 16 |
+| `eh_h2_hub_staged` | 45 | 35 | 476 of 504 | 476 | 28 |
 
-`eh_datacenter_staged` fails the start of a dead island (E4) and the bridging energy in every hour, as before. In `eh_h2_hub`, 10 of the 109 hours without a load flow fail an event all the same.
+`eh_datacenter_staged` fails the start of a dead island (E4) in every hour, as before. The hours not judged in the two hydrogen hubs have no viable island load flow; an hour that fails an event counts as judged, also where its load flow does not hold.
+
+Part of the rise in the hydrogen hubs is not from this change: "before" was run at #3124 (ac98fd6f72). Master has since learned to settle the island load flow on weak buses (a85633d88d), so more of their hours have a result at all.
+
+Time on one processor core, frequency check and search for cuts: 222 s and 3 s, 628 s and 40 s, 57 s and 0 s, 204 s and 0 s, 94 s and 131 s, 373 s and 617 s, in the order of the table. A year of 8,760 different hours of `eh_microgrid`: about 70 minutes and 71 s with three processes on a busy machine; 837 hours fail.
 
 ## Why
 
