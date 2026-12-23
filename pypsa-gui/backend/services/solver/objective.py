@@ -139,7 +139,7 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
                           f"annualised capital_cost was converted to upfront for the budget.")
                 row = n.c[comp_class].static.loc[name]
                 p_nom_existing = float(row[pnom] or 0.0)
-                may_shrink = p_nom_existing > 0 and float(row[f"{pnom}_min"] or 0.0) < p_nom_existing
+                may_shrink = capex_budget.may_shrink(row, pnom)
                 terms.append((name, coef, p_nom_var.sel(name=name), p_nom_existing, may_shrink))
             if not terms:
                 _emit(

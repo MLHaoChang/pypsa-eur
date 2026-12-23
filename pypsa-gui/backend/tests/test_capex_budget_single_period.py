@@ -235,25 +235,14 @@ def test_the_rule_reaches_only_a_plan_made_without_its_budget(
 def test_making_an_existing_plant_smaller_frees_no_budget(staged):
     """100 MW that stands idle may go. That pays for nothing: the new plant still gets 4 MW."""
     n = _net(2030, staged=staged)
-    n.add(
-        "Generator",
-        "idle",
-        bus="b",
-        p_nom=100.0,
-        p_nom_max=200.0,
-        p_nom_extendable=True,
-        overnight_cost=1e6,
-        lifetime=20.0,
-        build_year=2030,
-        marginal_cost=200.0,
-    )
+    _idle(n)
     assert _solve(n, {"2030": 4e6})[0] == "ok"
     assert float(n.generators.p_nom_opt["new0"]) == pytest.approx(4.0, abs=1e-4)
     assert float(n.generators.p_nom_opt["idle"]) < 100.0
     cfg = _cfg({"2030": 4e6}, n)
     n.meta.pop(solve_rules.META_KEY, None)
     assert "budget_counts_additions" in solve_rules.outdated(n, cfg)
-    n.generators.loc["idle", "p_nom_opt"] = 100.0
+    n.generators.loc["idle", "p_nom_min"] = 100.0
     assert "budget_counts_additions" not in solve_rules.outdated(n, cfg)
 
 
@@ -268,17 +257,48 @@ def test_making_an_existing_plant_smaller_frees_no_budget(staged):
         (False, {}, 2030, False),
     ],
 )
-def test_only_a_smaller_plant_its_budget_covers_is_reached(
+def test_the_rule_reaches_a_plant_that_may_shrink_and_that_a_budget_covers(
     staged, budget, year, covered
 ):
     n = _net(year, staged=staged, existing=5.0)
     cfg = _cfg(budget, n)
-    n.generators["p_nom_opt"] = n.generators["p_nom"]
-    assert capex_budget.shrunk(n, cfg) == []
-    n.generators.loc["new0", "p_nom_opt"] = 3.0
-    assert bool(capex_budget.shrunk(n, cfg)) is covered
+    for solved in (0.0, 5.0, 9.0):  # what the plan made of it does not matter
+        n.generators["p_nom_opt"] = solved
+        assert bool(capex_budget.shrinkable(n, cfg)) is covered
+    n.generators.loc["new0", "p_nom_min"] = 5.0
+    assert capex_budget.shrinkable(n, cfg) == []
+    n.generators.loc["new0", "p_nom_min"] = 4.0
+    assert bool(capex_budget.shrinkable(n, cfg)) is covered
     n.generators.loc["new0", "overnight_cost"] = 0.0
-    assert capex_budget.shrunk(n, cfg) == []
+    assert capex_budget.shrinkable(n, cfg) == []
+
+
+def _idle(n, **limits):
+    n.add(
+        "Generator",
+        "idle",
+        bus="b",
+        p_nom=100.0,
+        p_nom_max=200.0,
+        p_nom_extendable=True,
+        overnight_cost=1e6,
+        lifetime=20.0,
+        build_year=2030,
+        marginal_cost=200.0,
+        **limits,
+    )
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_plant_that_may_not_shrink_leaves_the_budget_to_the_new_one(staged):
+    n = _net(2030, staged=staged)
+    _idle(n, p_nom_min=100.0)
+    assert _solve(n, {"2030": 4e6})[0] == "ok"
+    assert float(n.generators.p_nom_opt["idle"]) == pytest.approx(100.0)
+    assert float(n.generators.p_nom_opt["new0"]) == pytest.approx(4.0, abs=1e-4)
+    assert "budget_counts_additions" not in solve_rules.touching(
+        n, _cfg({"2030": 4e6}, n)
+    )
 
 
 def test_only_an_active_asset_the_solve_can_size_counts():
@@ -306,7 +326,9 @@ def test_a_cost_per_year_without_an_upfront_figure_is_named():
     (issue,) = _check_capex_budget(n, cfg)
     assert issue.code == NOT_COVERED and issue.severity == "warning"
     assert "generator “new1”" in issue.message and "new0" not in issue.message
-    assert capex_budget.without_an_upfront_cost(n, _cfg({})) == []
+    cfg.capex_budget_per_period = {}
+    assert capex_budget.without_an_upfront_cost(n, cfg) == []
+    cfg.capex_budget_per_period = {"2030": 4e6}
     n.generators["discount_rate"] = 0.0
     n.optimize.create_model()
     log = queue.SimpleQueue()
@@ -417,8 +439,11 @@ def test_a_study_on_the_plans_sizes_is_not_stopped_by_the_budget():
 # ── the built plan against the budget ─────────────────────────────────────
 
 
+@pytest.mark.parametrize("beside", [None, _idle])
 @pytest.mark.parametrize("strategy", ["full", "myopic"])
-def test_a_plan_that_costs_more_than_its_budget_is_no_result(monkeypatch, strategy):
+def test_a_plan_that_costs_more_than_its_budget_is_no_result(
+    monkeypatch, strategy, beside
+):
     """The row is taken out of the optimisation: the check after it reads the built sizes, not the row."""
     import linopy
 
@@ -430,6 +455,8 @@ def test_a_plan_that_costs_more_than_its_budget_is_no_result(monkeypatch, strate
         return real(self, *a, name=name, **kw)
 
     n = _net(2030, staged=strategy == "myopic")
+    if beside:
+        beside(n)  # 100 MW that shrinks does not pay for the overrun
     cfg = _cfg({"2030": 4e6}, n)
     cfg.solve_strategy = strategy
     cfg.investment_periods = [int(p) for p in n.investment_periods]

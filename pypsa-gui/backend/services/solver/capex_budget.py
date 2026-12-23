@@ -162,24 +162,23 @@ def unclear_message(names: list[str], cfg) -> str:
     )
 
 
-def shrunk(n, cfg) -> list[str]:
-    """The assets a budget covers that the stored plan made smaller than what is there."""
+def may_shrink(row, size: str) -> bool:
+    """Whether the solve may make the asset smaller than what is there."""
+    there = number(row.get(size)) or 0.0
+    return there > 0 and (number(row.get(f"{size}_min")) or 0.0) < there
+
+
+def shrinkable(n, cfg) -> list[str]:
+    """The assets a budget covers that cost something and that the solve may make smaller."""
     held = budgets(cfg)
-    if not held:
-        return []
     covers_all = single_period(n) and len(held) == 1
-    out = []
-    for comp, size, name, year in extendable(n):
-        row = getattr(n, _FRAMES[comp]).loc[name]
-        there, solved = number(row.get(size)) or 0.0, number(row.get(f"{size}_opt"))
-        if (
-            (covers_all or year in held)
-            and solved is not None
-            and solved < there - 1e-4
-        ):
-            if costs(n, cfg, comp, name):
-                out.append(_named(comp, name))
-    return out
+    return [
+        _named(comp, name)
+        for comp, size, name, year in extendable(n)
+        if (covers_all or year in held)
+        and may_shrink(getattr(n, _FRAMES[comp]).loc[name], size)
+        and costs(n, cfg, comp, name)
+    ]
 
 
 def without_an_upfront_cost(n, cfg) -> list[str]:

@@ -29,10 +29,10 @@ def _budget_single_period(n, cfg) -> bool:
 
 
 def _budget_counts_additions(n, cfg) -> bool:
-    """E1-10: a plan that made an existing asset smaller could spend more than its budget on others."""
-    from services.solver.capex_budget import shrunk
+    """E1-10: a solve that may make an existing asset smaller could spend more than its budget on others."""
+    from services.solver.capex_budget import shrinkable
 
-    return bool(shrunk(n, cfg))
+    return bool(shrinkable(n, cfg))
 
 
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
