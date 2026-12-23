@@ -298,7 +298,7 @@ export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt'
 
 export interface McResult {
   /** The saved maintenance windows and how the run took them; absent without windows. */
-  maintenance?: { summary: string; runs?: number }
+  maintenance?: { summary: string }
   engine: string
   fidelity: string
   metrics: McMetrics

@@ -226,14 +226,8 @@ def start_mc(
         # (the frozen basis): each on a fleet unit is that unit's planned
         # outage; their bytes join the basis only when the file is there.
         inputs, maintenance_block, ram_inputs_basis = _maintenance(
-            n, inputs, project_dir, ram_inputs_basis)
-        if inputs.planned_states and (assets or want_portfolio):
-            raise HTTPException(422, {
-                "error_kind": "mw_firm_credit_needs_full_year",
-                "message": "Firm credit with maintenance windows needs a full "
-                "modelled year. The modelled hours stand for the whole year, so "
-                "a window has no dates in them. Model a full year, or run the "
-                "simulation without firm credit."})
+            n, inputs, project_dir, ram_inputs_basis,
+            capacity_credit=bool(assets) or want_portfolio)
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -455,9 +449,7 @@ def start_mc(
     publish_study("mc", record, t)
     return {"status": "running", "draws": draws, "seed": seed, "goal_sources": goal_sources,
             "cov_target": cov_target, "elcc_assets": len(assets),
-            "elcc_portfolio": want_portfolio,
-            **({"maintenance_runs": maintenance_block["runs"]}
-               if maintenance_block.get("runs") else {})}
+            "elcc_portfolio": want_portfolio}
 
 
 def _with_common_cause(goal: dict | None, block: dict) -> dict | None:
@@ -477,13 +469,14 @@ def _with_maintenance(goal: dict | None, block: dict) -> dict | None:
     return {**goal, "maintenance_modelled": block["summary"]}
 
 
-def _maintenance(n, inputs, project_dir, basis) -> tuple:
+def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tuple:
     """``(inputs, block, basis)``: the fleet with the project's maintenance
     windows as planned outages (``ram_inputs.apply_windows_to_fleet``), the
     result's block, and ``basis`` with the windows file's digest when there
     is one (else ``basis`` as given, byte-identical; GK A (55) M4). A file
     that cannot be read, or a window the network refuses, is its kind's
-    409/422: never a run without the windows."""
+    409/422: never a run without the windows. So is ``capacity_credit``
+    where a window counts by its share of the year (E4-10)."""
     from services.adequacy.maintenance import MaintenanceError
     from services.adequacy.ram_inputs import (
         MW_FILE, RamInputError, apply_windows_to_fleet, load_windows)
@@ -494,6 +487,13 @@ def _maintenance(n, inputs, project_dir, basis) -> tuple:
         stored = load_windows(project_dir)
         inputs, block = apply_windows_to_fleet(
             inputs, stored.windows, n.snapshots, _diagram_names(n))
+        if capacity_credit and inputs.planned_states:
+            raise MaintenanceError(
+                "mw_capacity_credit_needs_full_year",
+                "Capacity credit (ELCC) with maintenance windows needs a full "
+                "modelled year. The modelled hours stand for the whole year, so a "
+                "window has no dates in them. Model a full year, or run the study "
+                "without capacity credit.")
     except RamInputError as exc:
         raise HTTPException(exc.status, exc.detail()) from exc
     except MaintenanceError as exc:

@@ -1534,7 +1534,12 @@ def get_maintenance():
         with PyPSAService.get_lock():
             return member_candidates(
                 rbd.template_rbd(n), for_windows=True
-            ), simulation_note(windows, n.snapshots, n.snapshot_weightings.generators)
+            ), simulation_note(
+                windows,
+                n.snapshots,
+                n.snapshot_weightings.generators,
+                {*n.generators.index, *n.links.index},
+            )
 
     try:
         candidates, note = ctx_read(PyPSAService.get_active_context(), read)

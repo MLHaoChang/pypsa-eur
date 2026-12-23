@@ -142,7 +142,7 @@ def test_a_three_hour_year_is_placed_on_its_dates():
     assert got.planned_states == ()
     ((i, mask),) = got.planned_out
     assert i == 0 and np.flatnonzero(mask).tolist() == list(range(33, 67))
-    assert block["summary"] == "1 of 1 maintenance windows modelled"
+    assert block["summary"] == f"1 of 1 maintenance windows modelled{R.WHOLE_STEPS}"
 
 
 def test_a_window_inside_a_long_step_takes_the_whole_step():
@@ -152,12 +152,63 @@ def test_a_window_inside_a_long_step_takes_the_whole_step():
     assert np.flatnonzero(got.planned_out[0][1]).tolist() == [33]
 
 
+@pytest.mark.parametrize("step", [1, 3])
+def test_a_leap_year_without_29_february_is_on_its_dates(step):
+    """The app's own data drops the leap day; the year is still a full one."""
+    snaps = pd.date_range("2028-01-01", "2028-12-31 23:00", freq=f"{step}h")
+    snaps = snaps[~((snaps.month == 2) & (snaps.day == 29))]
+    n = 8760 // step
+    got, _ = _apply(
+        _inputs(n, step), _windows(("a", 1392, 1440), ("a", 1440, 1464)), snaps
+    )
+    ((_, mask),) = got.planned_out
+    # Hours 1392 to 1464 of the 365-day year: 28 February, 1 and 2 March.
+    assert sorted({t.strftime("%m-%d") for t in snaps[mask]}) == [
+        "02-28",
+        "03-01",
+        "03-02",
+    ]
+    assert mask.sum() * step == 72
+
+
+def test_a_year_whose_last_step_is_cut_short_is_on_its_dates():
+    inputs = _inputs(1252, 7.0)
+    inputs.weights[-1] = 3.0  # 1251 x 7 h + 3 h
+    got, _ = _apply(inputs, _windows(("a", 0, 7)), _snaps(1252, freq="7h"))
+    assert got.planned_states == ()
+    assert np.flatnonzero(got.planned_out[0][1]).tolist() == [0]
+
+
+def test_storage_beside_a_short_window_is_said_to_err_high():
+    from dataclasses import replace
+
+    from services.adequacy.mc import StorageSpec
+
+    _, plain = _apply(_inputs(), _windows(("a", 0, 20)))
+    assert "too high" not in plain["summary"]
+    store = StorageSpec(
+        name="bess", p_nom_mw=10.0, e_nom_mwh=100.0, eff_store=1.0, eff_dispatch=1.0
+    )
+    _, block = _apply(replace(_inputs(), storage=(store,)), _windows(("a", 0, 20)))
+    assert "can read too high" in block["summary"]
+
+
+def test_a_study_of_other_hours_than_the_networks_is_refused():
+    err = _refused(_inputs(168), _windows(("a", 0, 5)), _snaps(100))
+    assert "do not match" in str(err)
+
+
+def test_snapshots_without_dates_are_refused():
+    err = _refused(_inputs(168), _windows(("a", 0, 5)), pd.RangeIndex(168))
+    assert "no dates" in str(err)
+
+
 def test_a_window_outside_the_modelled_hours_is_not_called_modelled():
     """A week that stands for itself: a window in July is not in January."""
     got, block = _apply(_inputs(weight=1.0), _windows(("a", 4000, 4336), ("b", 0, 5)))
     assert [(i, int(m.sum())) for i, m in got.planned_out] == [(0, 0), (1, 5)]
     assert block["summary"].startswith("1 of 2 maintenance windows modelled")
-    assert "outside the modelled hours" in block["summary"]
+    assert block["summary"].endswith("modelled. 1 is outside the modelled hours")
 
 
 def _staged(hours, freq="h", starts=("2030-01-01", "2035-01-01")):
@@ -226,7 +277,7 @@ def project(client, install_network, tmp_path, monkeypatch):
     monkeypatch.setattr(
         runner,
         "_maintenance",
-        lambda n, i, _dir, basis: real(n, i, tmp_path, basis or {}),
+        lambda n, i, _dir, basis, **kw: real(n, i, tmp_path, basis or {}, **kw),
     )
 
     def save(*rows):
@@ -249,7 +300,7 @@ def test_firm_credit_on_a_weighted_week_with_windows_is_refused(client, project)
     got = client.post("/api/results/mc", json={"draws": 20, "elcc_portfolio": True})
     assert got.status_code == 422, got.text
     detail = got.json()["detail"]
-    assert detail["error_kind"] == "mw_firm_credit_needs_full_year"
+    assert detail["error_kind"] == "mw_capacity_credit_needs_full_year"
     assert "Model a full year" in detail["message"]
 
 
@@ -264,7 +315,6 @@ def test_the_editor_says_how_often_the_simulation_runs_and_the_run_does(
     assert "up to 3 times" in note
     got = client.post("/api/results/mc", json={"draws": 20})
     assert got.status_code in (200, 202), got.text
-    assert got.json()["maintenance_runs"] == 3
     deadline = time.time() + 120.0
     while client.get("/api/results/mc").json().get("status") == "running":
         assert time.time() < deadline
@@ -279,26 +329,33 @@ def test_the_editor_says_how_often_the_simulation_runs_and_the_run_does(
     [
         ((), WEEK_W, "h", None),
         ((("a", 0, 5),), 1.0, "h", None),
+        ((("battery", 0, 5),), WEEK_W, "h", None),
+        ((("a", 0, 8760),), WEEK_W, "h", "up to 1 time,"),
         ((("a", 0, 5),), 3.0, "3h", None),
         (tuple(("a", i * 10, i * 10 + 5) for i in range(3)), WEEK_W, "h", "up to 2"),
         (
             tuple((f"u{i}", i * 10, i * 10 + 10) for i in range(12)),
             WEEK_W,
             "h",
-            "make 13 different",
+            "make 13 combinations",
         ),
     ],
 )
 def test_the_note_before_the_run(windows, weight, freq, said):
     note = R.simulation_note(
-        _windows(*windows), _snaps(freq=freq), np.full(168, float(weight))
+        _windows(*windows),
+        _snaps(freq=freq),
+        np.full(168, float(weight)),
+        {"a", *(f"u{i}" for i in range(12))},
     )
     assert note is None if said is None else said in note
 
 
 def test_the_note_gives_the_refusal_of_several_weeks():
     snaps = _snaps(168).append(_snaps(168, "2030-07-01"))
-    note = R.simulation_note(_windows(("a", 0, 5)), snaps, np.full(336, WEEK_W / 2))
+    note = R.simulation_note(
+        _windows(("a", 0, 5)), snaps, np.full(336, WEEK_W / 2), {"a"}
+    )
     assert "several stretches" in note
 
 

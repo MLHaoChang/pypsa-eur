@@ -760,20 +760,24 @@ def _step_starts(snapshots, weights) -> tuple:
     if not isinstance(idx, pd.DatetimeIndex) or not len(idx):
         raise MaintenanceError(
             "mw_horizon_not_hourly",
-            "Maintenance windows: the network's snapshots have no dates, so a "
-            "window's hours cannot be placed on them.",
+            "The network's snapshots have no dates, so a maintenance window's hours "
+            "cannot be placed on them.",
         )
     w = np.asarray(weights, dtype=float)
     step = np.ones(len(idx))
     weighted = np.zeros(len(idx), dtype=bool)
     for _label, start, end in period_blocks(snapshots):
         gap = (idx[start + 1 : end] - idx[start : end - 1]) / pd.Timedelta(hours=1)
-        gap = np.asarray(gap, dtype=float)
+        gap = np.array(gap, dtype=float)
+        # A leap year without its 29 February runs on in the 365-day year.
+        a, b = idx[start : end - 1], idx[start + 1 : end]
+        gap[(a.month == 2) & (a.day == 28) & (b.month == 3) & a.is_leap_year] -= 24.0
         if (
             gap.size
             and (gap > 0).all()
             and np.allclose(w[start : end - 1], gap, rtol=1e-6)
-            and np.isclose(w[end - 1], gap).any()
+            # The last step may be cut short by the end of the year.
+            and 0 < w[end - 1] <= gap.max() * (1 + 1e-6)
         ):
             # On its dates, whether its steps are equally long or not.
             step[start:end] = [*gap, w[end - 1]]
@@ -781,9 +785,9 @@ def _step_starts(snapshots, weights) -> tuple:
         if gap.size and not ((gap > 0).all() and np.allclose(gap, gap[0])):
             raise MaintenanceError(
                 "mw_horizon_not_hourly",
-                "Maintenance windows: the modelled time is several stretches, and "
-                "which part of the year each stands for is not recorded, so a "
-                "window cannot be placed. Model a full year, or one stretch.",
+                "The modelled time is several stretches, and which part of the year "
+                "each stands for is not recorded, so a maintenance window cannot be "
+                "placed on them. Model a full year, or one stretch.",
             )
         step[start:end] = gap[0] if gap.size else 1.0
         weighted[start:end] = not np.allclose(w[start:end], step[start:end], rtol=1e-6)
@@ -795,19 +799,29 @@ def _step_starts(snapshots, weights) -> tuple:
 
 #: Combinations of units out on windows a weighted week is simulated for.
 MAX_STATES = 12
-#: The MC summary's tail when a stage stands for more time than it lasts.
+#: Tails of the MC summary, a sentence each. Hours that stand for more time than
+#: they last:
 BY_SHARE = (
-    "; the modelled hours stand for the whole year, so each window counts by its "
+    ". The modelled hours stand for the whole year, so each window counts by its "
     "share of the year, in no particular season"
 )
-#: The MC summary's tail when a window is on none of the modelled dates.
-OUTSIDE_WINDOWS = "; the rest is outside the modelled hours"
-
-#: The MC summary's tail when a window names an element it does not sample.
-NOT_IN_FLEET_WINDOWS = (
-    "; windows on elements the MC does not sample as units (storage, feeders) "
-    "are not modelled; storage stays fully credited"
+#: the same with storage in the fleet: the unit is out for all modelled hours.
+SHARE_WITH_STORAGE = (
+    ". A window shorter than the modelled hours is simulated as an outage of all of "
+    "them, which storage can carry less easily, so the shortfall can read too high"
 )
+#: Steps longer than an hour:
+WHOLE_STEPS = ". A step that a window touches counts as out in full"
+#: A window on an element the MC does not sample:
+NOT_IN_FLEET_WINDOWS = (
+    ". Windows on elements the MC does not sample as units (storage, feeders) "
+    "are not modelled, and storage stays fully credited"
+)
+
+
+def _outside(n: int) -> str:
+    """The tail for ``n`` windows on none of the modelled dates."""
+    return f". {n} {'is' if n == 1 else 'are'} outside the modelled hours" if n else ""
 
 
 def apply_windows_to_fleet(
@@ -864,8 +878,9 @@ def apply_windows_to_fleet(
         return _by_share(inputs, windows, by_comp, planned, weighted, not_in_fleet)
     n_applied = sum(bool(on_dates([s]).any()) for c in applied for s in by_comp[c])
     summary = f"{n_applied} of {len(windows)} maintenance windows modelled"
-    if n_applied < sum(len(by_comp[c]) for c in applied):
-        summary += OUTSIDE_WINDOWS
+    summary += _outside(sum(len(by_comp[c]) for c in applied) - n_applied)
+    if n_applied and step.max() > 1.0:
+        summary += WHOLE_STEPS
     if not_in_fleet:
         # GK A (56) on 2a: a window on storage is not a unit's planned outage;
         # the storage walk still credits it in full, and the summary says so.
@@ -893,13 +908,23 @@ def window_states(by_comp: dict) -> list:
     ]
 
 
-def simulation_note(windows, snapshots, weights) -> str | None:
+def _too_many(n: int) -> str:
+    return (
+        f"The modelled hours stand for the whole year, so each combination of units "
+        f"out is a simulation of its own. These windows make {n} combinations, and at "
+        f"most {MAX_STATES} are run. Let windows share dates, or model a full year."
+    )
+
+
+def simulation_note(windows, snapshots, weights, may_sample) -> str | None:
     """What the reliability simulation will do with the saved windows, said
     before it starts (E4-10); None where it simply places them on dates.
-    "Up to": a window on a unit the fleet does not sample adds no run."""
+    ``may_sample``: the elements it can sample as units. "Up to": it may
+    sample fewer, and a window on another adds no run."""
     from services.adequacy.maintenance import MaintenanceError
 
-    if not windows:
+    mine = {c: spans for c, spans in windows_map(windows).items() if c in may_sample}
+    if not mine:
         return None
     try:
         weighted = _step_starts(snapshots, weights)[2]
@@ -907,18 +932,13 @@ def simulation_note(windows, snapshots, weights) -> str | None:
         return str(exc)
     if not weighted.any():
         return None
-    n = len(window_states(windows_map(windows)))
+    n = len(window_states(mine))
     if n > MAX_STATES:
-        return (
-            f"The modelled hours stand for the whole year. These windows make {n} "
-            "different combinations of units out, and the reliability simulation "
-            f"runs at most {MAX_STATES}. Let windows share dates, or model a full year."
-        )
+        return _too_many(n)
     return (
-        "The modelled hours stand for the whole year, so each window counts by its "
-        "share of the year, in no particular season. The reliability simulation runs "
-        f"up to {n} times, once for each combination of units out. Firm credit with "
-        "these windows needs a full modelled year."
+        f"{BY_SHARE.removeprefix('. ')}. The reliability simulation runs up to {n} "
+        f"{'time' if n == 1 else 'times'}, once for each combination of units out. "
+        "Capacity credit (ELCC) with these windows needs a full modelled year."
     )
 
 
@@ -935,10 +955,7 @@ def _by_share(inputs, windows, by_comp, dated, weighted, not_in_fleet) -> tuple:
     if len(states) > MAX_STATES:
         raise MaintenanceError(
             "mw_too_many_states",
-            f"Maintenance windows: they make {len(states)} different combinations "
-            "of units out. The modelled hours stand for the whole year, so each "
-            f"combination is a simulation of its own, and at most {MAX_STATES} are "
-            "run. Let windows share dates, or model a full year.",
+            _too_many(len(states)),
         )
     masks = dict(dated)
     planned = tuple(
@@ -954,6 +971,8 @@ def _by_share(inputs, windows, by_comp, dated, weighted, not_in_fleet) -> tuple:
     )
     n = sum(len(spans) for spans in mine.values())
     summary = f"{n} of {len(windows)} maintenance windows modelled{BY_SHARE}"
+    if inputs.storage:
+        summary += SHARE_WITH_STORAGE
     if not_in_fleet:
         summary += NOT_IN_FLEET_WINDOWS
     return replace(inputs, planned_states=planned), {

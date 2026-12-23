@@ -559,8 +559,8 @@ def test_a_window_on_an_element_the_fleet_does_not_sample_is_not_applied():
     assert block["not_in_fleet"] == ["site_transformer"]
     # GK A (56) G4: the clause only with an element the MC does not sample.
     assert block["summary"] == (
-        "1 of 2 maintenance windows modelled; windows on elements the MC does not "
-        "sample as units (storage, feeders) are not modelled; storage stays fully "
+        "1 of 2 maintenance windows modelled. Windows on elements the MC does not "
+        "sample as units (storage, feeders) are not modelled, and storage stays fully "
         "credited"
     )
     from services.adequacy.mc_loop_runner import _with_maintenance
