@@ -28,6 +28,7 @@ Blocked by: 01, 02 (G4), sourced failure data
     - The standing transformer stays, one is added: own breaker on each side, own board section where the board has two, sized to carry the whole connection.
     - Price from the library: the smallest unit that carries it at the site's power factor, plus one bay each side. **A part without a price is named and the sum shown as "at least EUR ...";** then the design is not called the cheapest (as in issue 37). While the operator's own charge and a second line are empty, the result names them too, but they do not block the ranking. Both can be typed and then count in full.
     - **While one is empty, the answer says how far it may go:** "stays cheapest up to EUR x of further connection cost" (coordinator, 23 December). x is the distance, in the cost the ranking uses and shown as a purchase price, to the cheapest design that reaches the goal **without** the added transformer; another design with one carries the same unknown cost and is skipped. If there is no such design: "no other design reaches the goal". Data centre, by hand: 4 + 2 with two transformers against 4 + 3 with one, 5.81 + 0.07 - 1.96 = about EUR 3.9 million before upkeep.
+    - **Finance gatekeeper, 23 December: acceptable on these conditions.** No output says plain "cheapest" while the operator's charge or the line is missing; the sentence with x is a field of the record. The next design and its price stand beside it. x comes from the yearly distance with the same real rate and the stated life, without upkeep of the operator's part, and is rounded down. x of 0 or less: not the cheapest. A design that also lacks an engine field follows the stricter rule and is not ranked as cheapest.
     - Hours (GK A2, final): each circuit 97.7 h/yr, both from one cause 1.5, both by chance the product. The line by its typed length: overhead 0.17 per km, land cable 0.94, sea cable 6.5, double overhead line 0.03 for both at once. No length: "not decided", naming it. Two cables in one trench: never "reached".
     - Both circuits share the connection's limit; two rows do not add up.
     - A connection at one voltage has no transformer to double; there a second circuit is the measure. Its bad end is the breaker's alone (issue 30, point 10).
@@ -38,7 +39,7 @@ Blocked by: 01, 02 (G4), sourced failure data
 - Every offered unit has a source for each figure that is set.
 - The 2030 candidate costs what the 2030 file says.
 - A changed cost reaches the ranking.
-- Second transformer at the grid connection: offered on a made-up network with two voltages, not offered at one voltage; the standing one is still there afterwards; a missing bay price gives "at least" and never the cheapest. Spare: not offered without a time to put it in. The limit x: typed as the cost, it makes the two designs equal, and one euro more changes the cheapest; a mutant that compares with the next design of any kind fails where that one has the added transformer too.
+- Second transformer at the grid connection: offered on a made-up network with two voltages, not offered at one voltage; the standing one is still there afterwards; a missing bay price gives "at least" and never the cheapest. Spare: not offered without a time to put it in. The limit x: typed as the cost, it makes the two designs equal, and one euro more changes the cheapest; a charge just below x keeps the design first; a mutant that compares with the next design of any kind fails where that one has the added transformer too.
 - Connection cost or allowed size empty: no larger connection is offered. Both typed: never chosen above the allowed size.
 
 ## Templates (ALL-TEMPLATES-1)
@@ -63,7 +64,7 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 |---|---|---|---|
 | Data centre | 132/33 kV, 40 MW | 50 MVA | 1,960,600 |
 | Data centre, staged | 132/33 kV, 55 MW | 63 MVA | 2,064,800 |
-| Hydrogen, both; ammonia | 220/110 kV, 200 MW | 250 MVA, 5,371,900 | at least 5,715,500: **a 220 kV bay has no price in the library** |
+| Hydrogen, both; ammonia | 220/110 kV, 200 MW | 250 MVA, 5,371,900 | 6,431,800 with a 220 kV bay of 716,300 (range 610,300 to 1,200,000; finance still reviews it, not in the library yet) |
 | Concentrator, staged | 110/33 kV, 35 MW | 40 MVA | 1,866,200, once #3127 (110/33 kV) is on master |
 | Hybrid plant | 110 kV on both sides | does not apply: a second circuit instead | cable class missing in the library |
 | Microgrid, both | sea cable 33/11 kV, normally open, supplies nothing | does not apply | - |

@@ -119,6 +119,7 @@ Final values of GK A2, 23 December (`grid-connection.md` and `110kv-lines.md`, `
 | GK A2 | 2.3 to 2.4 | 1.0 | 0.6 | |
 
 - **4 + 2 with two transformers carries the goal with room** (GK A2), also with one or two feeder cables at their bad end. It is the cheapest known part so far. Parts without a price: the second type's fuel store and its building, the operator's charge, the second circuit of the line. "At least EUR ..."; not called the cheapest while the store has no price.
+- **The cost column prices every engine as the gas engine it would stand beside.** A second type with its own store is a diesel, for example, and takes the library's diesel row (finance gatekeeper): 4.58 instead of 5.81 million per 10 MW. 4 + 2 with two transformers is then **at least 0.5 million less** than 6 gas engines with one transformer, before the parts without a price. Better prices for engines of this size are being looked up.
 - **With engines of one type: 7 with two transformers.**
 - **One transformer and no spare stated: only 4 + 4 is under 3,** and by the plan's step 4 (half way to 8 of one type: 3.1 to 3.2) not decided. So the data centre as it stands needs a second transformer or a spare first.
 - **A spare counts only when the user has entered or confirmed its time** (GK A2): it is the site's own promise, not a failure figure. Until then the row counts as without one. 192 h (IEEE 1979) is shown as an example, marked as an estimate.

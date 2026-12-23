@@ -3,7 +3,7 @@
 
 # Plan for issue 38: engines of a second type as a unit on offer
 
-Status: for review by GK A2, finance gatekeeper, UX. Decision SECOND-ENGINE-1 (23 December, under the night rule, critical reviewer agreed; **the owner can still reverse it**).
+Status: finance gatekeeper GO with changes, UX GO with changes (23 December, both worked in below); GK A2 still to decide steps 3 and 4. Decision SECOND-ENGINE-1 (23 December, under the night rule, critical reviewer agreed; **the owner can still reverse it**).
 Written by the planning lead, 23 December. Code after issue 37.
 
 The search may add engines of a second type, with their own fuel store, on every site that has engines. Such a design never reads a plain "Reached". Which failures it survives, what it costs and what is missing stand beside it, and so does the best design of one type.
@@ -36,7 +36,7 @@ The search may add engines of a second type, with their own fuel store, on every
 - Each store fails on its own (0.05 a year, 24 h, library, assumed), the gas line once for all engines on it (0.0014 x 72 h = 0.10 h/yr, library, assumed, no bad end yet).
 - A store also has a size. With the grid out for weeks, the design needs deliveries: the result names the days it holds without one.
 
-**4. When it counts as reached.** GK A2 left 3 + 2 on the microgrid undecided, because there is too little room for the assumption. One rule for every site instead of a list of designs, **proposed, GK A2 decides:** each such design is judged twice, with nothing shared between the types (A) and with both types as one failure group (B). It counts only if the point half way, (A + B) / 2, is within the goal. Half is assumed; no record across types is known. It gives every verdict so far:
+**4. When it counts as reached.** GK A2 left 3 + 2 on the microgrid undecided, because there is too little room for the assumption. One rule for every site instead of a list of designs, **proposed, GK A2 decides, the coordinator agrees:** each such design is judged twice, with nothing shared between the types (A) and with both types as one failure group (B). It counts only if the point half way, (A + B) / 2, is within the goal. In numbers: the share of common causes between the types is set to 0.5, where 0 is none and 1 is as within one type. **0.5 is assumed and the user can change it** (a setting with that name and note); no record across types is known. It gives these verdicts:
 
 | Design, goal 3 h/yr | A | B | Half way | Verdict |
 |---|---|---|---|---|
@@ -50,19 +50,35 @@ The search may add engines of a second type, with their own fuel store, on every
 
 The result shows A and B: "if they shared every cause: ... h/yr".
 
-**5. Prices.**
-- The engine takes the first type's price, **marked assumed**, until the user enters one. The yearly upkeep the same.
-- No price today, each with a field of its own, empty: the second fuel store; its building or foundation; the second type's own spare parts and service contract. The fuel price is the project's for that fuel, else a field.
-- While one is empty the sum reads "at least EUR ..., without: ...", names each, and **the design is never called the cheapest.** An entered 0 counts as filled in, as in issue 37. With all filled in it is ranked like any other.
-- "Stays cheapest up to EUR x of missing cost" as in issue 06, condition 11, if it is the cheapest of the known part.
+**5. Prices** (finance gatekeeper, GO with changes; it reviews the PR again).
+- **The right engine first.** If the library has a row for the second type's technology, price, yearly upkeep, cost per MWh and fuel use come from there. A diesel on a gas site takes the diesel row (458 EUR/kW), not the gas engine's (581). Only without a row does the first type stand in, marked assumed, and the result says for which values. Upkeep taken this way does not block the ranking.
+- **Four fields without a price,** empty by default:
 
-**6. The result.**
-- **The condition is a field of the record, not a text on a page:** `Evaluated.condition`. The contract refuses a design with two types whose goal is reached and whose condition is empty, also when an old file is read. So no output can lose it.
-- One function in `words.py` makes the sentence "Reached, if the two types share no cause of failure". Page, tables, curve, report, export, project list and assistant take it from there; none writes the word itself.
-- **The best design of one type stands beside it,** with cost and hours, from the same draws. The search therefore looks for two answers: over all sets, and over the sets of one type. If no design of one type reaches the goal: that, and the closest one.
-- Two undecided or incomplete answers are never put into one sentence as if one were chosen.
+| Field | How it counts |
+|---|---|
+| Second fuel store | purchase of an asset: life, upkeep, renewal, depreciation |
+| Its building or foundation | the same, with a life of its own |
+| First stock of spare parts | purchase once, with the engines; no upkeep, no renewal |
+| Extra service contract: **only what a second supplier costs on top** (in the label) | yearly expense from the year the engines come |
 
-**7. The switch.** One setting, `OFFER_SECOND_ENGINE_TYPE`, read in `candidates.offer` only. Off: no candidate, no sentence, no fields. Results stored before keep their condition and stay readable.
+- **First filling of the store:** size x fuel price, once, with the store. No field; while size or fuel price is missing, it is named as missing.
+- **Fuel price:** the project's for that fuel; missing, it blocks the ranking like the four fields.
+- While one is empty: "At least EUR ..., without: ...", each named, purchase and yearly parts on lines of their own. **The design is never called the cheapest.** An entered 0 counts as filled in. With all filled in it is ranked like any other.
+- Each field exists once, at the unit in "Assets & sizing", marked "not set", with "Enter 0 if it costs nothing". The result links to it and has no second set. The sum changes at once, since the hours stay the same.
+
+**6. The result** (UX, GO with changes).
+- **The condition is a field of the record, not a text on a page:** `Evaluated.condition`. The contract refuses a design with two types whose goal is reached and whose condition is empty, also when an old file is read. **It hangs on the units in the design, not on the offer:** a user's own second type and a site that needs no upgrade carry it too.
+- One function in `words.py` makes the sentence "Reached, if the two types share no cause of failure"; every output takes it from there. **The assistant's tool returns a state of its own,** `reached_with_condition`, with the finished sentence, never `reached` plus a remark.
+- **One design leads:** it alone has the headline, the mark (amber, not green) and the list of upgrades. Below it one table with two columns, "This answer" and "For comparison": units, shortfall with range, goal, upgrades, per year, prices missing, days the fuel store lasts without a delivery. Both from the same draws.
+- **Which one leads:** (a) no design of one type reaches the goal: two types, beside the closest of one type. (b) Both reach it and every price is there: the cheaper one. (c) Both reach it and prices are missing: **the design of one type,** with "Two engine types may cost less: at least EUR ..., some prices are missing." (c) waits for the coordinator.
+- Headline: "At least EUR ... of upgrades reach the goal, if the two types share no cause of failure". A failing grid check is a sentence of its own.
+- The check behind it: "Shortfall ...: A h a year if the two types share no cause of failure, B if they shared every cause. The goal is at most 3. It counts as reached because the middle of the two is within the goal. Taking the middle is an assumption." A and B are both upper ends, and the text says so. If B holds too: "Even if they shared every cause: ...".
+- Undecided by step 4: "Not decided: the goal is reached only if the two types share hardly any cause of failure. If they shared every cause: ... h a year." Plus "One more engine can settle it" only if the search found that design. Never "the simulation cannot decide yet".
+- **Short form for tables, the curve's legend and the project list: "Reached, with a condition",** the full sentence once in the same view; in the project list the row leads to the result. Never only on hover, a star or a colour. The curve gets a mark of its own, not hollow; a design with missing prices is not drawn at its partial sum. Waits for the coordinator, since the decision asks for the full sentence.
+- "What is not covered" no longer says that units fail independently: "One cause that takes out both engine types at the same time".
+- An empty type reads "not set: counts as the same type as the other engines with this fuel".
+
+**7. The switch.** One setting, `OFFER_SECOND_ENGINE_TYPE`, read in `candidates.offer` only. Off: no candidate and no fields; the condition stays wherever a design holds two types. Results stored before keep their condition and stay readable.
 
 **8. Stages.** A type is per unit, so a later stage may bring the other type. Every stage is judged on its own; a unit keeps its board section.
 
@@ -71,8 +87,8 @@ The result shows A and B: "if they shared every cause: ... h/yr".
 | PR | Holds | After |
 |---|---|---|
 | 1 | steps 1 and 3: type, store, groups in the reliability run | #3111, #3136, E4-40, issue 37 |
-| 2 | steps 2, 5, 7 and the search rule | 1 |
-| 3 | steps 4 and 6 in every output | 2, and the pages' PRs of P0 |
+| 2 | steps 2, 5, 7 and the search rule; for finance: microgrid 3 + 3 and data centre 4 + 2, each part with amount, source and whether assumed | 1 |
+| 3 | steps 4 and 6 in every output; pictures for UX: cases (a) and (c) in light and dark, one "not decided", the curve with the new mark | 2, and the pages' PRs of P0 |
 
 Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do not need the second type.
 
@@ -87,7 +103,9 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - A set of more engines that is worse than a smaller one is still found. Mutant: `certain_miss` by `covers`.
 - One price field empty: "at least", named, never the cheapest. All filled in, 0 included: ranked. Mutant: 0 counts as empty.
 - The limit on the number of engines holds for both types together.
-- Switch off: the output equals, byte for byte, the one of a build without the offer.
+- Switch off, one type entered: the output equals, byte for byte, the one of a build without the offer. Switch off, two types entered by the user: the condition is still there. Mutant: the switch removes it.
+- The diesel row is used, not the gas engine's. The service field is not added to a full upkeep twice. Spare parts have no upkeep and no renewal. The first filling counts once.
+- Share of common causes 0, 0.5 and 1 give A, the middle and B.
 
 ## Templates (ALL-TEMPLATES-1)
 
@@ -122,6 +140,5 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 ## Open
 
 1. GK A2: step 4 (half way), the search rule in step 3, the staged table, and a bad end for the gas line.
-2. Finance: the fields in step 5; is a yearly upkeep taken from the first type acceptable?
-3. UX: the sentence, A and B, and how the design of one type stands beside it.
-4. Failure data and prices to look for: fuel store and its building, diesel or two-fuel engines of 10 MW.
+2. Coordinator: who leads in case (c), and the short form.
+3. Failure data and prices to look for: fuel store and its building, diesel or two-fuel engines of 10 MW.
