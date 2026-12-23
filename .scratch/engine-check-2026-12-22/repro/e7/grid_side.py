@@ -22,7 +22,12 @@ LINK, GRID, TOWN = (12.0, 1.0, 0.02), [(30.0, 0.04), (25.0, 0.1)], 35.0
 def turned(p_max_pu):
     """The same link, drawn from the site to the grid."""
     n = _site(DIESELS, link=LINK, supply=GRID, grid_load=TOWN)
-    n.links.loc["tie", ["bus0", "bus1", "p_min_pu", "p_max_pu"]] = ["hub", "grid", -1.0, p_max_pu]
+    n.links.loc["tie", ["bus0", "bus1", "p_min_pu", "p_max_pu"]] = [
+        "hub",
+        "grid",
+        -1.0,
+        p_max_pu,
+    ]
     return n
 
 
@@ -32,7 +37,10 @@ print("COPT screening", [_copt(n)["metrics"][k] for k in ("lole_hours", "eue_mwh
 inputs = sampled_fleet(n, cfg=None)
 inputs = inputs[0] if isinstance(inputs, tuple) else inputs
 m = mc_adequacy(inputs, draws=20000, max_draws=20000, batch=1000, seed=1)
-print("the tab's Monte Carlo", {k: v for k, v in m.items() if k.startswith(("lole", "eue"))})
+print(
+    "the tab's Monte Carlo",
+    {k: v for k, v in m.items() if k.startswith(("lole", "eue"))},
+)
 for way, p_max_pu in (("both ways", 1.0), ("only towards the site", 0.0)):
     n = turned(p_max_pu)
     print(f"drawn from the site, power {way}:", loop_scope(n).mode, [_copt(n)["metrics"][k] for k in ("lole_hours", "eue_mwh")])  # fmt: skip

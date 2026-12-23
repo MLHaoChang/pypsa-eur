@@ -30,15 +30,29 @@ def show(m):
     return f"{m['lole_hours']:.4f} | {m['eue_mwh']:.4f}" if m else "none | none"
 
 
-print("| Template | Before, h | MWh | After, h | MWh | Grid link |\n|---|---|---|---|---|---|")
+print(
+    "| Template | Before, h | MWh | After, h | MWh | Grid link |\n|---|---|---|---|---|---|"
+)
 for tid in EH_TEMPLATES:
     path = Path(sys.argv[1]) / f"{tid}.nc"
     solved = path.exists()
     n = pypsa.Network(path) if solved else T.BUILDERS[tid]()
     cfg = pickle.loads(path.with_suffix(".cfg").read_bytes()) if solved else None
     units, residual, w = copt.fleet_and_residual(n, cfg=cfg)
-    old = copt.screening_analysis(units, residual, weights=w, voll=0.0, delta_mw=1.0)["metrics"] if units else None
+    old = (
+        copt.screening_analysis(units, residual, weights=w, voll=0.0, delta_mw=1.0)[
+            "metrics"
+        ]
+        if units
+        else None
+    )
     new = copt_endpoint.build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)
-    links = [f"{x.name} {x.model} {x.cap_mw_max:g} MW" for x in link_supply.loop_scope(n).link_models]
+    links = [
+        f"{x.name} {x.model} {x.cap_mw_max:g} MW"
+        for x in link_supply.loop_scope(n).link_models
+    ]
     name = tid if solved else f"{tid} (as built)"
-    print(f"| {name} | {show(old)} | {show(new and new['metrics'])} | {', '.join(links)} |", flush=True)
+    print(
+        f"| {name} | {show(old)} | {show(new and new['metrics'])} | {', '.join(links)} |",
+        flush=True,
+    )

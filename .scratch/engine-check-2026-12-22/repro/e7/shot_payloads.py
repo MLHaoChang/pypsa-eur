@@ -3,12 +3,17 @@
 # SPDX-License-Identifier: MIT
 """E7-02: the app's own answers behind the pictures (``shoot.mjs``). Usage: ``shot_payloads.py <folder>``."""
 
-import sys, json, pickle, threading, logging
+import json
+import logging
+import pickle
+import sys
+import threading
 
 sys.path[:0] = [".", "tests"]
 logging.disable(50)
-import tests.conftest, pypsa, pandas as pd
-from services.adequacy import copt_endpoint as C
+import pypsa  # noqa: E402
+import tests.conftest  # noqa: E402, F401  (sets the app's folders)
+from services.adequacy import copt_endpoint as C  # noqa: E402
 
 S = (
     sys.argv[1] + "/"
@@ -20,7 +25,7 @@ def load(t):
 
 
 def both(n, cfg):
-    L = lambda: threading.RLock()
+    L = threading.RLock
     return {
         "copt": C.build_copt_payload(n, cfg, get_lock=L),
         "fmea": C.build_fmea_modes_payload(n, cfg, sweep_record=None, get_lock=L),
@@ -50,7 +55,9 @@ n, c = load("eh_h2_hub")
 r = n.links.loc[lk[0]].dropna().to_dict()
 r["eh_role"] = ""
 n.buses["eh_poc"] = False
-n.buses["eh_critical"] = False  # as a feeder of such loads the link is named for that instead
+n.buses["eh_critical"] = (
+    False  # as a feeder of such loads the link is named for that instead
+)
 n.remove("Link", lk[0])
 n.add("Link", "poc_cable", **r)
 n.add(
@@ -72,7 +79,14 @@ n, c = load("eh_datacenter")
 tie = C.screened_scope(n, c)[0].import_links[0]
 n.add("Bus", "second_grid", carrier="AC")
 n.add("Generator", "second_grid_supply", bus="second_grid", p_nom=500, carrier="grid")
-n.add("Link", "second_cable", bus0="second_grid", bus1=n.links.at[tie, "bus1"], p_nom=40.5, carrier="AC")
+n.add(
+    "Link",
+    "second_cable",
+    bus0="second_grid",
+    bus1=n.links.at[tie, "bus1"],
+    p_nom=40.5,
+    carrier="AC",
+)
 out["longest"] = both(n, c)
 for k, v in out.items():
     m = v["copt"]

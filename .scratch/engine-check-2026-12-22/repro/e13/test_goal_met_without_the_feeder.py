@@ -9,7 +9,6 @@ Copy into pypsa-gui/backend/tests/ and run with ``-s``. It solves the templates 
 """
 
 import pytest
-
 from tests.test_adequacy_mc_endpoint import _poll, _set_goal
 from tests.test_eh_staged_hubs import _solve
 
@@ -22,4 +21,11 @@ def test_run(client, install_network, tid, monkeypatch, tmp_path):
     assert client.post("/api/results/mc", json={"seed": 1}).status_code == 200
     result = _poll(client)["result"]
     metrics = result.get("metrics") or result
-    print("\nRUN", tid, result["goal"]["verdict"], metrics["lole_hours"], metrics["lole_ci"], metrics["n_samples"])
+    print(
+        "\nRUN",
+        tid,
+        result["goal"]["verdict"],
+        metrics["lole_hours"],
+        metrics["lole_ci"],
+        metrics["n_samples"],
+    )

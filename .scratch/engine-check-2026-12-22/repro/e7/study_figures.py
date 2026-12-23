@@ -47,7 +47,9 @@ for tid in sys.argv[1:]:
     live = PyPSAService.get_active_context()
     live.storage_dir = tempfile.mkdtemp()
     if tid in T.ISLAND_CONFIG:
-        Path(live.storage_dir, SIDECAR_NAME).write_text(json.dumps(T.ISLAND_CONFIG[tid]))
+        Path(live.storage_dir, SIDECAR_NAME).write_text(
+            json.dumps(T.ISLAND_CONFIG[tid])
+        )
     try:
         report = run_eh_study(
             PyPSAService.get_network(), PACKS[archetype](), _solver_config_from_dict(T.solver_config(tid)),

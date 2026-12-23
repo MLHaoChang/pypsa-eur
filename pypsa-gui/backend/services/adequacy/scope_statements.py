@@ -191,7 +191,9 @@ def _study(known: set[str]) -> str:
     if "no" in known:
         hours = "they" if known == {"no"} else "some of these hours"
         return f" does not certify the goal while {hours} are not known"
-    return " counts them" if known == {"exact"} else "'s verdict takes them into account"
+    return (
+        " counts them" if known == {"exact"} else "'s verdict takes them into account"
+    )
 
 
 def _feeders(left_out: list[dict]) -> list[dict]:

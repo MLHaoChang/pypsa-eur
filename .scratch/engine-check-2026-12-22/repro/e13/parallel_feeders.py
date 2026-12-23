@@ -27,7 +27,9 @@ def added(size, active=(True, True)):
           outage_rate_value=Q, outage_rate_basis="FOR", mttr_hours=72.0)  # fmt: skip
     n.links["active"] = list(active)
     n.buses["eh_critical"] = [False, True]
-    pockets = _critical_pockets(n, loop_scope(n), inputs := snapshot_inputs(n), cfg=None)
+    pockets = _critical_pockets(
+        n, loop_scope(n), inputs := snapshot_inputs(n), cfg=None
+    )
     return cf.pocket_terms(pockets, inputs.weights)
 
 

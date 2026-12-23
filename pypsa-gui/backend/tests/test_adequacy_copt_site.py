@@ -523,7 +523,10 @@ def test_left_out_feeders_are_named_with_their_hours():
         "goal while some of these hours are not known."
     )
     assert said["names"] == ["t1", "a", "b", "c"]
-    exact, limit = pocket("e", h=2.0, known="exact"), pocket("l", h=2.0, known="at_most")
+    exact, limit = (
+        pocket("e", h=2.0, known="exact"),
+        pocket("l", h=2.0, known="at_most"),
+    )
     for left_out, ends in [
         ([exact], "is higher. The energy hub study counts them."),
         ([limit], "can be higher. The energy hub study's verdict takes them into account."),
@@ -616,7 +619,9 @@ def test_what_is_known_of_a_left_out_feeder(pocket, years, known, hours):
     inputs = SimpleNamespace(nyears=years, weights=[20.0, 20.0])
     entries = cf.left_out_feeders([], [p], inputs)
     assert [(e["known"], e["h_per_year"]) for e in entries] == (
-        [] if known is None else [(known, hours if hours is None else pytest.approx(hours))]
+        []
+        if known is None
+        else [(known, hours if hours is None else pytest.approx(hours))]
     )
 
 
@@ -750,7 +755,9 @@ def test_five_feeders_are_all_named():
 def test_the_report_says_once_what_the_screening_counts():
     from services.adequacy.study_report import _disclosures
 
-    said = [{"id": i, "text": t} for i, t in [("link_counted", "A."), ("storage", "B.")]]
+    said = [
+        {"id": i, "text": t} for i, t in [("link_counted", "A."), ("storage", "B.")]
+    ]
     ok = {"id": "copt", "status": "ok", "payload": {"scope": {"statements": said}}}
 
     def lines(**row):

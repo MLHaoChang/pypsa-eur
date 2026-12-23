@@ -12,7 +12,6 @@ import json
 import time
 
 import pytest
-
 from tests.test_eh_staged_hubs import _solve
 
 
@@ -33,4 +32,12 @@ def test_run(client, install_network, session_ctx, monkeypatch, tmp_path, loop):
     while (got := client.get(url).json())["status"] == "running":
         time.sleep(0.2)
     mc = got["final"]["mc"]
-    print("\nRUN", loop, got["status"], got["confident"], mc["lole_hours"], mc["lole_ci"], mc["goal"]["verdict"])
+    print(
+        "\nRUN",
+        loop,
+        got["status"],
+        got["confident"],
+        mc["lole_hours"],
+        mc["lole_ci"],
+        mc["goal"]["verdict"],
+    )

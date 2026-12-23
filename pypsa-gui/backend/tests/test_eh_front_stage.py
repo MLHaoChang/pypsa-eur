@@ -546,7 +546,9 @@ def test_a_study_without_front_is_masters():
     screening = {
         **{k: ranking.get(k, v) for k, v in metrics.items() if k != "ranking_totals"},
         "import_exact": {
-            k: v for k, v in exact.items() if k not in ("lolp_max", "by_period", "rounded_mw")
+            k: v
+            for k, v in exact.items()
+            if k not in ("lolp_max", "by_period", "rounded_mw")
         },
     }
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
