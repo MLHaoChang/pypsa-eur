@@ -58,6 +58,7 @@ async def log_events(
                 yield CLOSED
                 return
             yield sse_line(line)
+            await asyncio.sleep(0)  # a long replay lets other requests through
 
         quiet_since = None
         while True:
@@ -69,6 +70,7 @@ async def log_events(
             if live:
                 quiet_since = None
                 yield sse_line(live.popleft())
+                await asyncio.sleep(0)
                 continue
             if not has_ended():
                 quiet_since = None

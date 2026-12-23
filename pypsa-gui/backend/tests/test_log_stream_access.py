@@ -7,6 +7,7 @@ Every stream is read over HTTP by a second member of the project, on a thread
 of its own; the test writes the log and changes what the reader may see.
 """
 
+import asyncio
 import json
 import threading
 import time
@@ -25,6 +26,7 @@ from harness.solver_bridge import start_detached_solver_monitor
 from routers.simulation import BufferedLogQueue
 from services import stream_access
 from services.auth_service import create_session
+from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
 from services.solve_queue import SolveJob, solve_queue
 from tests.test_project_access_per_request import (  # noqa: F401 - fixtures
@@ -201,7 +203,7 @@ def test_a_reader_with_access_gets_every_line_and_one_done(run):
     time.sleep(0.3)
     run.status("completed")
     run.queue.put(None)
-    time.sleep(0.2)
+    time.sleep(0.35)
     run.queue.put("the last line")  # arrives after the status
 
     expected = ["one", *(f"line {n}" for n in range(50)), "the last line"]
@@ -312,6 +314,130 @@ def test_done_is_sent_only_for_the_run_whose_log_was_streamed(as_user, shared):
     assert _lines(frames) == ["one"] and _names(frames) == []
 
 
+def test_a_stream_stays_open_while_the_worker_runs(as_user, shared):
+    http = as_user(shared["editor"])
+    _open(http, shared["P1"], "load")
+    run = Run("open project", _context(shared["P1"]), shared["P1"])
+    stop = threading.Event()
+    worker = threading.Thread(target=stop.wait, args=(20,), daemon=True)
+    worker.start()
+    with run.ctx.solver_state_lock:
+        run.ctx.solver_state["thread"] = worker
+    reading = run.read(http)
+    time.sleep(3)  # a long phase without a line
+    run.queue.put("after the quiet phase")
+    run.status("completed", objective=5.0, solve_time=1.5, condition="optimal")
+    stop.set()
+    frames = reading.frames()
+    assert _lines(frames) == ["after the quiet phase"]
+    assert json.loads(frames[-1][1]) == {
+        "status": "completed",
+        "objective": 5.0,
+        "solve_time": 1.5,
+        "condition": "optimal",
+        "failure": None,
+    }
+
+
+def test_an_outcome_written_just_after_the_worker_ended_is_the_one_sent(
+    as_user, shared
+):
+    http = as_user(shared["editor"])
+    _open(http, shared["P1"], "load")
+    run = Run("open project", _context(shared["P1"]), shared["P1"])
+    ended = threading.Thread(target=lambda: None)
+    ended.start()
+    ended.join()
+    with run.ctx.solver_state_lock:
+        run.ctx.solver_state["thread"] = ended
+    reading = run.read(http)
+    time.sleep(1)
+    run.status("completed")
+    assert json.loads(reading.frames()[-1][1])["status"] == "completed"
+
+
+def test_the_project_of_a_stream_is_the_one_it_was_opened_for(as_user, shared):
+    http = as_user(shared["editor"])
+    _open(http, shared["P1"], "load")
+    run = Run("open project", _context(shared["P1"]), shared["P1"])
+    reading = run.read(http)
+    run.ctx.project_uuid = shared["P2"]
+    _revoke_one(shared, "P1")
+    assert _names(reading.frames()) == ["closed"]
+
+
+class _Request:
+    def __init__(self, gone=lambda: False):
+        self.gone = gone
+
+    async def is_disconnected(self):
+        return self.gone()
+
+
+async def _yes():
+    return True
+
+
+def _events(request, queue, has_ended=lambda: True):
+    return log_events(
+        request, queue, may_send=_yes, has_ended=has_ended, done=lambda: "DONE"
+    )
+
+
+@pytest.mark.parametrize("where", ["replay", "live"])
+def test_a_stream_ends_when_its_reader_leaves(where):
+    q = BufferedLogQueue()
+    if where == "replay":
+        q.put("one")
+        q.put("two")
+    got = []
+
+    async def read():
+        async for frame in _events(_Request(lambda: bool(got)), q, lambda: False):
+            got.append(frame)
+
+    async def go():
+        reading = asyncio.create_task(read())
+        await asyncio.sleep(0.05)
+        if where == "live":
+            q.put("one")
+            q.put("two")
+        await asyncio.wait_for(reading, 5)
+
+    asyncio.run(go())
+    assert got == ["data: one\n\n"]
+    assert q._subscribers == {}
+
+
+@pytest.mark.parametrize("where", ["replay", "live"])
+def test_a_long_log_is_sent_in_parts(where):
+    q = BufferedLogQueue()
+    lines = 4000
+    order = []
+
+    async def read():
+        async for _ in _events(_Request(), q, lambda: True):
+            order.append("line")
+
+    async def go():
+        if where == "replay":
+            for n in range(lines):
+                q.put(n)
+        reading = asyncio.create_task(read())
+        await asyncio.sleep(0)
+        if where == "live":
+            for n in range(lines):
+                q.put(n)
+        for _ in range(10):
+            await asyncio.sleep(0)
+        order.append("other request")
+        await reading
+
+    asyncio.run(go())
+    assert order.count("line") == lines + 1
+    assert order.index("other request") < 100
+
+
 def test_a_stream_ends_when_the_worker_died_without_an_outcome(as_user, shared):
     http = as_user(shared["editor"])
     _open(http, shared["P1"], "load")
@@ -354,8 +480,17 @@ def test_a_missing_session_is_no_access_except_in_local_mode(shared):
     assert stream_access.access_holds(reader, may_read) is False
     reader = stream_access.Reader(shared["editor"], None, local=True)
     assert stream_access.access_holds(reader, may_read) is True
+    reader = stream_access.Reader(shared["editor"], uuid.uuid4(), local=False)
+    assert stream_access.access_holds(reader, may_read) is False
     reader = stream_access.Reader(None, None, local=True)
     assert stream_access.access_holds(reader, may_read) is False
+
+
+def test_a_stream_ends_when_its_project_is_deleted(shared):
+    reader = stream_access.Reader(shared["editor"], None, local=True)
+    for project, expected in ((shared["P1"], True), (str(uuid.uuid4()), False)):
+        may_read = stream_access.may_read_project(project)
+        assert stream_access.access_holds(reader, may_read) is expected
 
 
 def test_a_session_of_another_account_is_no_access(shared, seeded_identity):
