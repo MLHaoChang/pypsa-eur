@@ -18,6 +18,10 @@ Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
 
+Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
+MW. The hours themselves change, so an older study with such feeders is marked
+whatever it says.
+
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
 is marked when an update changed one of the ends it used, and only then.
 """
@@ -28,7 +32,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 3
+ENGINE_REVISION = 4
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -58,7 +62,7 @@ def outdated(record, n=None) -> bool:
     made_with = record.get(ENGINE_KEY)
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
         return False
-    if _may_have_passed(record["report"]):
+    if _may_have_passed(record["report"]) or _has_critical_feeders(record["report"]):
         return True
     return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
 
@@ -101,6 +105,15 @@ def _may_have_passed(report) -> bool:
             return True
         part = part.get(key)
     return part == "pass"
+
+
+def _has_critical_feeders(report) -> bool:
+    """Whether the certification lists feeders of a must-stay-on bus; only
+    asked where its payload was readable (``_may_have_passed``)."""
+    part = report
+    for key in ("sections", "certification", "payload"):
+        part = (part or {}).get(key)
+    return bool((part or {}).get("critical_feeders"))
 
 
 def _unaffected(n) -> bool:
