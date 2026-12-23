@@ -60,16 +60,30 @@ describe('the PSS/E case section of the grid-code results', () => {
     expect(screen.getByText(/From the run of 2026-11-24 08:00 UTC/)).toBeTruthy()
   })
 
-  it.each(['guided', 'expert'] as const)('says beside the download that the hour is before reactive correction (%s)', async mode => {
+  it.each(['guided', 'expert'] as const)('says beside the download whether the hour is before or after reactive correction (%s)', async mode => {
     store.uiMode = mode
-    api.psse.mockResolvedValue(listing())
-    renderSection()
-    expect((await screen.findByTestId('psse-uncorrected')).textContent).toMatch(/before reactive correction: the capacitor banks and shunt reactors are switched off/)
+    const [one] = listing().bundles
+    const other = { ...one, name: 'case_p2030_h13', hour: 13 }
+    const after = { state: 'after', text: '' } as const, before = { state: 'before', text: '' } as const
+    const shown = async (bundles: PsseBundles['bundles'], id: string) => {
+      cleanup()
+      api.psse.mockResolvedValue(listing({ bundles }))
+      renderSection()
+      return (await screen.findByTestId(id)).textContent
+    }
+    expect(await shown([one], 'psse-uncorrected')).toMatch(/^Each case holds its hour before reactive correction: .*Run the study again/)
+    expect(await shown([{ ...one, reactive: before }], 'psse-uncorrected')).toMatch(/The README says why/)
+    expect(await shown([{ ...one, reactive: after }], 'psse-corrected')).toMatch(/after reactive correction/)
+    expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+    const mixed = await shown([{ ...one, reactive: after }, { ...other, reactive: before }], 'psse-uncorrected')
+    expect(mixed).toMatch(/^Before reactive correction: Period 2030 · hour 13\. In a case like this the capacitor banks/)
+    expect(mixed).not.toMatch(/hour 12/)
     cleanup()
     api.psse.mockResolvedValue(listing({ bundles: [] }))
     renderSection()
     await screen.findByTestId('psse-skipped')
     expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+    expect(screen.queryByTestId('psse-corrected')).toBeNull()
   })
 
   it('says a bundle from a run older than the last edit is stale', async () => {

@@ -111,7 +111,7 @@ def test_a_sized_run_hands_both_tools_the_corrected_hour(tmp_path):
 
     run, _ = _run(tmp_path, _hub())
     cs.rank_campus(run, k=1)
-    cs.size_campus(run)
+    cs.size_campus(run, pf=0.999)
     checked = pd.read_csv(run / cs.REACTIVE_CSV)
     row = checked[~checked["compliant_without"]].iloc[0]
     where = (int(row["period"]), int(row["hour"]))

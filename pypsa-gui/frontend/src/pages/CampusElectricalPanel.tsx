@@ -39,7 +39,7 @@ import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
   campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, NO_LIMIT_DETAIL,
   type CampusRunJob, type CampusSettings, type CampusState, type CheckStatus, type ComplianceRow,
-  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type TransformerSizing,
+  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type PsseBundle, type TransformerSizing,
 } from '../api/campusElectrical'
 import { solveQueueApi } from '../api/solveQueue'
 import { useUIStore } from '../store/uiStore'
@@ -696,11 +696,13 @@ function PsseReactive({ bundles }: { bundles: PsseBundle[] }) {
       Each case holds its hour after reactive correction: the steps of the capacitor banks and shunt reactors, and the converters' reactive power, are those of the study's reactive check. The README names them.
     </p>
   )
-  const old = before.some(b => !b.reactive)
+  const which = before.length === bundles.length
+    ? 'Each case holds its hour before reactive correction:'
+    : `Before reactive correction: ${before.map(caseWhen).join(', ')}. In a case like this`
   return (
     <p data-testid="psse-uncorrected" className="text-[12px] text-warn mb-2">
-      {before.length === bundles.length ? 'Each case holds its hour' : `${before.map(caseWhen).join(', ')}: this holds the hour`} before reactive correction: the capacitor banks and shunt reactors are switched off, and the converters give no reactive power.
-      {old ? ' Run the study again to get the corrected hour.' : ' The README says why.'}
+      {which} the capacitor banks and shunt reactors are switched off, and the converters give no reactive power.
+      {before.some(b => !b.reactive) ? ' Run the study again to get the corrected hour.' : ' The README says why.'}
     </p>
   )
 }
