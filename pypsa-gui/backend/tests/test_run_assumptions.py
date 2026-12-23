@@ -888,11 +888,21 @@ def test_what_the_study_leaves_out_joins_its_recorded_assumptions():
     """E4-38: a row per sentence, from the finished certification, each with a key of its own."""
     from services.adequacy.eh_study_runner import _with_supply_reach
 
-    lines = [["left_out", "Supply “wind” is not counted."], ["larger", "Supply “pv” is large."]]
+    lines = [
+        ["left_out", "Supply “wind” is not counted."],
+        ["larger", "Supply “pv” is large."],
+    ]
     payload = {"sections": {"certification": {"payload": {"supply_reach": lines}}}}
     rows = _with_supply_reach([{"key": "mc_draws"}], payload)
-    assert [(r["key"], r.get("label"), r.get("shown"), r.get("source")) for r in rows[1:]] == [
-        ("supply_reach", "Supply and loads that no open connection joins", lines[0][1], "derived"),
+    assert [
+        (r["key"], r.get("label"), r.get("shown"), r.get("source")) for r in rows[1:]
+    ] == [
+        (
+            "supply_reach",
+            "Supply and loads that no open connection joins",
+            lines[0][1],
+            "derived",
+        ),
         ("supply_reach/1", "Supply larger than its connection", lines[1][1], "derived"),
     ]
     for none in (None, {}, {"sections": {"certification": {"payload": None}}}):
