@@ -276,6 +276,40 @@ def test_whether_the_saved_file_has_switches(tmp_path, text, yes):
     assert ce.switches_now(tmp_path) is yes
 
 
+def test_a_campus_file_that_cannot_be_read_leaves_the_page_and_the_readiness_open(
+    hub, monkeypatch
+):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    path.write_text(path.read_text() + "\n# interlocks\n")
+
+    def unreadable(spec):
+        raise RuntimeError("this file cannot be read")
+
+    monkeypatch.setattr(ce, "has_switches", unreadable)
+    assert ce.switches_now(path.parent) is True  # the word is in it
+    assert ce.get_state(hub)["campus_yaml"] == path.read_text()
+    assert ce.get_milp(hub)["summary"] is None
+    assert grid_readiness.grid_readiness_for(hub)["rows"]
+
+
+def test_the_campus_file_is_read_once_for_all_who_ask_about_switches(hub, monkeypatch):
+    plain = ce.draft(hub)["campus_yaml"]
+    ce.save_campus(hub, with_a_coupler(hub))
+    ce.run(hub, {"k": 1})
+    asked = []
+    real = ce.has_switches
+    monkeypatch.setattr(ce, "has_switches", lambda spec: asked.append(1) or real(spec))
+    ce._file_has_switches.cache_clear()
+    ce.get_state(hub)
+    grid_readiness.grid_readiness_for(hub)
+    assert len(asked) == 1
+    ce.save_campus(hub, plain)
+    asked.clear()  # a save is noticed at once
+    assert ce.switches_now(ce.campus_dir(hub)) is False and len(asked) <= 1
+
+
 def test_the_page_compares_with_the_sentence_the_engine_writes():
     page = Path(__file__).parents[2] / "frontend/src/api/campusElectrical.ts"
     assert f"NOT_CALCULATED = '{NOT_CALCULATED}'" in page.read_text()

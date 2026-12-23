@@ -74,6 +74,7 @@ unsolved network, a description that does not build, and bad settings are
 """
 import contextlib
 import contextvars
+import functools
 import io
 import hashlib
 import json
@@ -1216,11 +1217,18 @@ def switches_now(d: Path) -> bool:
     path = d / CAMPUS_FILE
     if SWITCH_BLOCKS is None or not path.is_file():
         return False
+    st = path.stat()
+    return _file_has_switches(path, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+@functools.lru_cache(maxsize=64)
+def _file_has_switches(path: Path, *_version) -> bool:
+    """``switches_now``'s answer for one version of the file: one page asks many times, and a save replaces the file."""
     raw = path.read_bytes()
     try:
         spec = yaml.safe_load(raw)
         return has_switches(spec) or any(spec.get(key) for key in SWITCH_BLOCKS)
-    except (yaml.YAMLError, UnicodeDecodeError, AttributeError):
+    except Exception:  # noqa: BLE001  (whatever keeps it from being read: the page must open, to correct it)
         return any(key.encode() in raw for key in SWITCH_BLOCKS)
 
 
