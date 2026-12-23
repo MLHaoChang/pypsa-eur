@@ -1,7 +1,11 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
 # E4-36: a battery behind a Link inside the site charges without the Link's limit
 
 Status: ready-for-agent
 Rank: A (a site can read as passing although it fails)
+Area: E4
 
 ## What happens
 
