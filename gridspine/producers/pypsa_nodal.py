@@ -237,10 +237,21 @@ def add_ac_data(n, net) -> None:
 
     Separate from ``to_pypsa``, so the planning study's network stays as it is: a tap also shifts the flows of a
     linear dispatch a little. The Mvar follow each load's own MW shape. Known edges: a machine that the dispatch
-    switched off still holds its voltage, and no reactive limit is kept, as PyPSA's flow has neither; a net whose
-    buses a closed switch merged is refused by the missing bus name.
+    switched off still holds its voltage, and no reactive limit is kept, as PyPSA's flow has neither.
+
+    What it cannot give is refused by name: a machine or a load on a bus that ``n`` does not have (a closed switch
+    merged it into another), a shunt, and a transformer that shifts the phase.
     """
     name = net.bus["name"]
+    used = pd.concat([t["bus"] for t in (net.gen, net.ext_grid, net.load)]).drop_duplicates()
+    left_out = [
+        f"bus {b} (not in the PyPSA network)" for b in name[used] if b not in n.buses.index
+    ]
+    left_out += [f"shunt at bus {name.at[b]}" for b in net.shunt.loc[net.shunt["in_service"], "bus"]]
+    shift = net.trafo["shift_degree"].fillna(0.0) != 0
+    left_out += [f"phase shift of transformer T_{i:02d}" for i in net.trafo.index[shift]]
+    if left_out:
+        raise ContractError(f"no AC power flow data for: {', '.join(map(str, left_out))}")
     for table, control in ((net.gen, "PV"), (net.ext_grid, "Slack")):
         for _, g in table.iterrows():
             n.generators.at[g["name"], "control"] = control

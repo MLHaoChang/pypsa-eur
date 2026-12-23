@@ -15,6 +15,7 @@ import base64
 import pathlib
 import tempfile
 
+import pandas as pd
 import pytest
 
 from harness import outcomes
@@ -673,25 +674,21 @@ def test_a_matpower_export_is_completed_and_names_what_it_cannot_carry(
     assert out["counts"]["not_carried"] == [
         "Carrier",
         "Link",
-        "ShuntImpedance",
+        "Load",
         "Store",
-        "Transformer",
         "series",
     ]
     assert out["counts"]["not_carried_rows"] == {
         "Carrier": len(live.carriers),
         "Link": 1,
-        "ShuntImpedance": 1,
+        "Load": len(live.loads),
         "Store": 1,
-        "Transformer": len(live.transformers),
         "series": 2,  # the loads' p_set and q_set
     }
     # GK B (74) Q1 (a): the notice names each class and its row count.
     for named in (
         "Link (1)",
-        "ShuntImpedance (1)",
         "Store (1)",
-        f"Transformer ({len(live.transformers)})",
         "series (2)",
         f"Carrier ({len(live.carriers)})",
     ):
@@ -706,8 +703,14 @@ def test_the_matpower_check_is_written_apart_from_the_exporter():
     # GK B (73): the projection never calls the exporter's code.
     import inspect
 
-    src = inspect.getsource(outcomes._matpower_holds) + inspect.getsource(
-        outcomes._matpower_not_carried
+    src = "".join(
+        inspect.getsource(f)
+        for f in (
+            outcomes._matpower_holds,
+            outcomes._matpower_not_carried,
+            outcomes._branch_circuits,
+            outcomes._transformer_without_size,
+        )
     )
     assert "routers" not in src and "_export_matpower" not in src
 
@@ -733,6 +736,19 @@ def test_a_matpower_export_of_a_hub_names_its_links_and_storage(
         ("Line", "b", 1e-4),
         ("Load", "q_set", 0.001),
         ("Generator", "p_min_pu", 0.1),
+        ("Line", "active", -1),
+        ("Transformer", "r", 1e-6),
+        ("Transformer", "x", 1e-6),
+        ("Transformer", "b", 1e-6),
+        ("Transformer", "g", 1e-6),
+        ("Transformer", "s_nom", 1.0),
+        ("Transformer", "tap_ratio", 1e-6),
+        ("Transformer", "tap_side", 1),
+        ("Transformer", "phase_shift", 1e-6),
+        ("Transformer", "active", -1),
+        ("ShuntImpedance", "b", 1e-9),
+        ("ShuntImpedance", "g", 1e-9),
+        ("ShuntImpedance", "active", -1),
     ],
 )
 def test_a_matpower_export_unlike_the_network_reads_uncertain(
@@ -758,6 +774,44 @@ def test_a_matpower_export_unlike_the_network_reads_uncertain(
     monkeypatch.setattr(io_router, "_export_matpower_text", other)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("uncertain", "not_as_network"), edit
+
+
+def test_a_matpower_export_of_all_kinds_of_transformers_is_completed(
+    ieee14_in_project, harness
+):
+    live = ieee14_in_project.network
+    a, b = live.buses.index[:2]
+    common = {"bus0": a, "bus1": b, "x": 0.1, "s_nom": 40.0}
+    live.add(
+        "Transformer",
+        "side 1",
+        tap_side=1,
+        tap_ratio=0.95,
+        phase_shift=30,
+        g=0.002,
+        b=-0.01,
+        **common,
+    )
+    live.add("Transformer", "pi", model="pi", r=0.01, g=0.002, b=-0.01, **common)
+    live.add(
+        "Transformer", "typed", bus0=a, bus1=b, type="40 MVA 110/20 kV", tap_position=3
+    )
+    live.add("Transformer", "off", active=False, g=0.1, **common)
+    live.add("Transformer", "no size", bus0=a, bus1=b, x=0.1, s_nom=0.0)
+    live.add(
+        "Line",
+        "typed",
+        bus0=a,
+        bus1=b,
+        type="Al/St 240/40 4-bundle 380.0",
+        length=10,
+        s_nom=1,
+    )
+    before = live.transformers.copy()
+    out = _stream(harness, "export_matpower", {})["_outcome"]
+    assert out["outcome"] == "completed", out
+    assert out["counts"]["not_carried_rows"]["Transformer"] == 1
+    pd.testing.assert_frame_equal(live.transformers, before)
 
 
 @pytest.mark.parametrize(
@@ -875,7 +929,9 @@ def test_a_matpower_export_with_another_bus_type_reads_uncertain(
 
     live = ieee14_in_project.network
     changed = live.copy()
-    changed.buses.loc[changed.buses.index[0], "control"] = "Slack"
+    gens = changed.generators
+    gens["control"] = "PQ"
+    gens.loc[gens.index[-1], "control"] = "Slack"
     real = io_router._export_matpower_text
 
     def other():
