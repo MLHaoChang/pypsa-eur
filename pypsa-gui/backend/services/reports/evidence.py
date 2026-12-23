@@ -533,6 +533,8 @@ def _t_certification(payload: dict) -> EvidenceTable:
         notes = notes if isinstance(notes, list) else []
         rows.append(("Time steps", F.fmt_text(
             " ".join(x for x in notes if isinstance(x, str)))))
+    if payload.get("repair_note"):
+        rows.append(("Longest repair", F.fmt_text(payload["repair_note"])))
     return _kv("certification", rows,
                "MC LOLE certification of the fixed plan (sampled: the "
                "interval travels with the mean)",
