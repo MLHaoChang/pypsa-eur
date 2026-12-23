@@ -794,8 +794,12 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
 
 
 @pytest.mark.live_solve
-def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage():
-    # The audit's own case: 1,576.8 h over the horizon, every stage at 0.0.
+@pytest.mark.parametrize("former, hours", [(True, 87.6), (False, 1.9479)])
+def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage(
+    former, hours
+):
+    # The audit's own case at the former 1 %: 1,576.8 h over the horizon, every stage at 0.0. And the published feeder
+    # data, as in the test above.
     import sys
     from pathlib import Path
 
@@ -803,11 +807,16 @@ def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage():
     import eh_staged_hubs
     import eh_templates
 
+    from tests._outage_data_before import with_former_outage_data
+
     n = eh_staged_hubs.build_eh_microgrid_staged(eh_templates)
+    if former:
+        n = with_former_outage_data(n)
     pay = _run(n, _pack()).sections["certification"].payload
     stages = {int(k): v["lole_hours"] for k, v in pay["by_period"].items()}
-    # 87.6 h/yr over the stages' 3, 5 and 10 years.
-    assert stages == pytest.approx({2027: 262.8, 2030: 438.0, 2035: 876.0}, rel=0.01)
+    # The hours a year over the stages' 3, 5 and 10 years.
+    years = {2027: 3, 2030: 5, 2035: 10}
+    assert stages == pytest.approx({y: hours * k for y, k in years.items()}, rel=0.01)
     assert pay["lole_h_per_horizon"] == pytest.approx(sum(stages.values()))
 
 
