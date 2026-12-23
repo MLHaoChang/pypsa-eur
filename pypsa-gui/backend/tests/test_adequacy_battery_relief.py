@@ -126,6 +126,16 @@ def test_a_connection_that_never_fails_is_up(states):
     _is(_run(inp), 5.0, 100.0)
 
 
+def test_a_connection_that_never_fails_is_up_only_where_it_has_capacity(states):
+    """The firm block gives nothing in hours 0 to 2: the battery counts there, and is held in hours 3 and 4."""
+    states(g=range(5))
+    mw = np.where(np.arange(H) < 3, 0.0, 60.0)
+    inp = _inputs(
+        [_unit("g", 20.0)], 20.0, [_bat()], imports=(), import_firm=(("tie", mw),)
+    )
+    _is(_run(inp), 2.0, 40.0)
+
+
 # ── B1: the planned part ───────────────────────────────────────────────────
 
 
@@ -637,3 +647,54 @@ def test_a_stop_keeps_the_result_and_drops_what_was_not_finished(zonal):
         assert (stopped["lole_hours"], stopped["eue_mwh"], stopped["n_samples"]) == (
             alone["lole_hours"], alone["eue_mwh"], 8,
         )  # fmt: skip
+
+
+def test_a_run_whose_treatment_changes_nothing_says_so_without_the_run_beside(states):
+    """The connections alone carry the load, so holding the battery costs nothing."""
+    states(a=range(4))
+    use = BatteryUse("bat", "held", "no_control_stated", "No control is stated.")
+    kw = {"draws": 2, "max_draws": 2, "beside": False}
+    for load, matters in ((50.0, False), (80.0, True)):
+        got = M.mc_adequacy(_inputs(TWO, load, [_bat()], battery_uses=(use,)), **kw)
+        assert got["batteries"]["matters"] is matters
+
+
+def test_a_run_with_an_unknown_connection_says_what_its_range_covers(states):
+    states(g=range(5))
+    use = BatteryUse("bat", "held", "no_link", "No link.")
+    inp = _inputs(
+        [_unit("g", 20.0)], 20.0, [_bat()], imports=(),
+        connection_unknown=UNKNOWN, battery_uses=(use,),
+    )  # fmt: skip
+    got = M.mc_adequacy(inp, draws=2, max_draws=2, beside=True)["batteries"]
+    said = [n for n in got["notes"] if n.startswith("The range goes from")]
+    assert got["beside"]["lole_hours"] == 0.0 and len(said) == 1
+
+
+def test_two_level_stores_trade_places_at_a_share_of_the_step():
+    split = type("S", (), {"mixed": np.array([True, False])})()
+    for dt in (0.25, 1.0, 24.0):
+        np.testing.assert_allclose(M._trade(split, dt), [M._TRADE * dt, 0.0])
+    assert M._trade(None, 24.0) == 0.0
+
+
+@pytest.mark.parametrize("kind, words", [
+    ({"profile": [1.0, 0.5]}, "profile"),
+    ({"capacity_series": [60.0, 30.0]}, "capacity series"),
+    ({"profile": [1.0, 0.5], "capacity_series": [60.0, 30.0]}, "profile|capacity series"),
+])  # fmt: skip
+def test_a_units_series_may_be_a_list_and_must_cover_every_hour(kind, words):
+    unit = CoptUnit(name="u", capacity_mw=60.0, q=0.01, mttr_hours=6.0, **kind)
+    both = 0.5 if len(kind) == 2 else 1.0
+    np.testing.assert_allclose(M._unit_capacity(unit, 2), [[60.0], [30.0 * both]])
+    with pytest.raises(ValueError, match=rf"({words}) .*expected \(3,\)"):
+        M._unit_capacity(unit, 3)
+
+
+def test_a_profile_must_cover_every_hour_beside_a_capacity_series_that_does():
+    unit = CoptUnit(
+        name="u", capacity_mw=60.0, q=0.01, mttr_hours=6.0,
+        profile=[1.0, 0.5], capacity_series=[60.0, 60.0, 60.0],
+    )  # fmt: skip
+    with pytest.raises(ValueError, match="profile has shape"):
+        M._unit_capacity(unit, 3)
