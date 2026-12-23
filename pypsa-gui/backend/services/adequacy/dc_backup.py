@@ -424,11 +424,29 @@ def genset_units(n, island: dict | None) -> list[str]:
     return genset_names(n, island)
 
 
+def _powers_a_bus(n, link: str) -> bool:
+    """One of the Link's outputs, each with an efficiency of its own, is electric."""
+    from services.adequacy.site_peak import electric_bus
+
+    for col in n.links.columns:
+        port = col[3:]
+        bus = n.links.at[link, col] if col.startswith("bus") else None
+        if not port.isdigit() or port == "0" or bus not in n.buses.index:
+            continue
+        eff = "efficiency" + ("" if port == "1" else port)
+        series = n.links_t[eff] if eff in n.links_t else {}
+        share = series[link].max() if link in series else n.links.at[link, eff]
+        if electric_bus(n, bus) and float(share) > 0:
+            return True
+    return False
+
+
 def link_gensets(n, island: dict | None, period) -> list[str]:
     """The gensets that are Links from a fuel bus: the sidecar's, and a Link the
     sidecar does not list that can turn a fuel into power in ``period``. This
     module sizes, prices and takes out Generators only, so a proof with one is
     not shown: the Link would run through the outage, its spare included."""
+    from services import dc_cooling_plant
     from services.adequacy.activity import active_mask
     from services.adequacy.site_peak import electric_bus
 
@@ -444,7 +462,8 @@ def link_gensets(n, island: dict | None, period) -> list[str]:
             on
             and not float(links.at[k, size]) <= 1e-3  # an unknown size counts
             and not electric_bus(n, links.at[k, "bus0"])
-            and electric_bus(n, links.at[k, "bus1"])
+            and k != dc_cooling_plant.DISCHARGE  # a cold store burns nothing
+            and _powers_a_bus(n, k)
         ):
             out.append(str(k))
     return out
@@ -1352,6 +1371,13 @@ def _proof(
     }
     if unsized:
         return {**base, "verdict": "not_shown", "reason": unsized}
+    if not crit or not links:
+        missing = (
+            "no critical load is marked in this project's network"
+            if not crit
+            else "the network has no grid import link to cut for the outage"
+        )
+        return {**base, "verdict": "not_shown", "reason": missing}
     linked = link_gensets(nn, island, period)
     if linked:
         return {
@@ -1381,13 +1407,6 @@ def _proof(
             )
             + " to the project's island_config.json: under “units”, with “kind”: “genset”.",
         }
-    if not crit or not links:
-        missing = (
-            "no critical load is marked in this project's network"
-            if not crit
-            else "the network has no grid import link to cut for the outage"
-        )
-        return {**base, "verdict": "not_shown", "reason": missing}
     dtc = DtcConfig(
         critical_load_ids=crit,
         islanding_contingencies=links,

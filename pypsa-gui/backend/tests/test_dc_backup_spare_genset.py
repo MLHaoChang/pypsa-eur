@@ -472,6 +472,11 @@ def test_a_plant_the_island_settings_do_not_list_is_never_a_pass(mode, carrier):
         {"carrier": "ror"},
         {"bus": "grid"},
         {"bus": "fuel"},
+        {
+            "bus": "heat"
+        },  # joined to the site by the electric heater, and still no power
+        {"name": "__voll_crit"},
+        {"carrier": "load_shedding"},
     ],
 )
 def test_what_cannot_carry_the_outage_uncounted_is_not_named(change):
@@ -479,10 +484,11 @@ def test_what_cannot_carry_the_outage_uncounted_is_not_named(change):
     n.links["eh_role"] = ""  # the import is found by its carrier too
     n.links["carrier"] = "AC"
     n.add("Bus", "fuel", carrier="gas")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Link", "heater", bus0="site", bus1="heat", p_nom=5.0)
     n.add(
         "Generator",
-        "x",
-        **{"bus": "site", "p_nom": 100.0, "carrier": "gas", **change},
+        **{"name": "x", "bus": "site", "p_nom": 100.0, "carrier": "gas", **change},
     )
     assert dc_backup.uncounted_plants(n, island, "ALL") == []
 
@@ -501,3 +507,79 @@ def test_a_link_that_burns_a_networks_fuel_is_named_listed_or_not():
     n.links["p_nom_opt"] = n.links.p_nom.where(n.links.index != "new", 30.0)
     n._objective = 0.0  # a solved plan: its sizes are the ones that run
     assert dc_backup.link_gensets(n, island, "ALL") == ["engine", "new"]
+
+
+@pytest.mark.parametrize("ends", [("site", "yard"), ("yard", "site")])
+@pytest.mark.parametrize("branch", ["Line", "Link"])
+def test_a_plant_one_branch_away_from_the_load_is_named(branch, ends):
+    n, island = _site([12.0])
+    n.add("Bus", "yard", carrier="AC")
+    kw = {"s_nom": 50.0, "x": 0.1} if branch == "Line" else {"p_nom": 50.0}
+    n.add(branch, "feeder", bus0=ends[0], bus1=ends[1], **kw)
+    n.add("Generator", "turbine", bus="yard", p_nom=100.0, carrier="gas")
+    assert dc_backup.uncounted_plants(n, island, "ALL") == ["turbine"]
+
+
+def test_a_plant_counts_in_the_period_it_stands_in():
+    n, island = _staged([12.0])
+    n.add("Bus", "fuel", carrier="gas")
+    n.add("Generator", "turbine", bus="site", p_nom=100.0, carrier="gas")
+    n.add("Link", "engine", bus0="fuel", bus1="site", p_nom=50.0, efficiency=0.4)
+    n.generators.loc["turbine", "build_year"] = 2040
+    n.links.loc["engine", "build_year"] = 2040
+    for period, turbine, engine in ((2030, [], []), (2040, ["turbine"], ["engine"])):
+        assert dc_backup.uncounted_plants(n, island, period) == turbine
+        assert dc_backup.link_gensets(n, island, period) == engine
+
+
+@pytest.mark.parametrize(
+    "change,named",
+    [
+        ({}, ["chp"]),
+        ({"active": False}, []),
+        ({"efficiency2": 0.0}, []),
+        ({"efficiency2": 0.0, "bus1": "site"}, ["chp"]),
+    ],
+)
+def test_every_output_of_an_engine_is_read(change, named):
+    """Fuel to heat first, and power on the second output."""
+    n, island = _site([])
+    n.add("Bus", "fuel", carrier="gas")
+    n.add("Bus", "heat", carrier="heat")
+    ports = {"bus0": "fuel", "bus1": "heat", "bus2": "site"}
+    n.add(
+        "Link",
+        "chp",
+        **{**ports, "p_nom": 50.0, "efficiency": 0.5, "efficiency2": 0.4, **change},
+    )
+    assert dc_backup.link_gensets(n, island, "ALL") == named
+
+
+def test_an_efficiency_that_changes_over_time_is_read_too():
+    n, island = _site([])
+    n.add("Bus", "fuel", carrier="gas")
+    n.add("Link", "engine", bus0="fuel", bus1="site", p_nom=50.0, efficiency=0.0)
+    n.links_t.efficiency["engine"] = 0.4
+    assert dc_backup.link_gensets(n, island, "ALL") == ["engine"]
+
+
+def test_the_cold_store_of_the_cooling_plant_is_no_genset():
+    from services import dc_cooling_plant
+    from tests.test_dc_cooling_plant import T, _build, _spec
+
+    n = _build(_spec(cooling={"storage_mwh_th": 20.0}))
+    assert dc_cooling_plant.DISCHARGE in n.links.index
+    island = T.ISLAND_CONFIG["eh_datacenter"]
+    assert dc_backup.link_gensets(n, island, "ALL") == []
+
+
+def test_a_site_without_an_import_link_reads_that_reason_first():
+    """Connected by a line: the grid's own supply is no missing genset."""
+    n, island = _site([12.0])
+    n.remove("Link", list(n.links.index))
+    n.add("Line", "tie", bus0="grid", bus1="site", s_nom=50.0, x=0.1)
+    proof = _proof_of(n, island, "N")
+    assert proof["verdict"] == "not_shown"
+    assert (
+        proof["reason"] == "the network has no grid import link to cut for the outage"
+    )
