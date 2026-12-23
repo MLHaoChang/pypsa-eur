@@ -484,6 +484,24 @@ def test_a_trial_solve_leaves_the_check_out_and_says_so(reset_backend):
 
 
 @pytest.mark.live_solve
+def test_a_trial_solve_plans_by_the_configured_method(reset_backend):
+    """Leaving the check out never changes how the plan is made."""
+    from services.adequacy.sweep import _solve_once
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    n, *_ = _run(_process_net(), process_uc="binary")
+    objective = n.objective
+    for mode in ("auto", "binary"):
+        _solve_once(SolverConfig(process_uc=mode), n, PyPSAService.get_lock(), None, sink := {})
+        u = n.links_t.status[PU.process_committable(n)].to_numpy()
+        whole = bool((abs(u - u.round()) < 1e-6).all())
+        assert sink["_status"] == "ok" and whole is (mode == "binary")
+        assert (sink["last_process_uc_check"] is None) is (mode == "binary")  # exact: nothing to check
+    assert n.objective == pytest.approx(objective)
+
+
+@pytest.mark.live_solve
 def test_a_sweeps_closing_solve_still_runs_the_check(reset_backend):
     from services.adequacy import frontier, sweep
     from services.pypsa_service import PyPSAService
@@ -507,18 +525,24 @@ def test_only_a_studys_trial_solves_leave_the_check_out():
     skips, keeps = set(), set()
     for path in [*(root / "services").rglob("*.py"), *(root / "routers").rglob("*.py")]:
         text = path.read_text(encoding="utf-8")
-        if "run_simulation(" not in text:
+        if "run_simulation" not in text:
             continue
-        for top in ast.parse(text).body:
+        tree = ast.parse(text)
+        names = {"run_simulation"} | {
+            a.asname for i in ast.walk(tree) if isinstance(i, ast.ImportFrom)
+            for a in i.names if a.name == "run_simulation" and a.asname}
+        for top in tree.body:
             for call in ast.walk(top):
                 name = getattr(call, "func", None)
-                if getattr(name, "id", getattr(name, "attr", None)) != "run_simulation":
+                if getattr(name, "id", getattr(name, "attr", None)) not in names:
                     continue
                 kept = not any(k.arg == "uc_check" for k in call.keywords)
                 (keeps if kept else skips).add((path.stem, getattr(top, "name", None)))
     assert skips == {("sweep", "_solve_once"), ("levers", "compare_lever_scenarios"),
                      ("redundancy", "compare_redundancy_scenarios"),
-                     ("dtc", "run_dtc_stress"), ("dtc", "run_dtc_planning")}
+                     ("dtc", "run_dtc_stress"), ("dtc", "run_dtc_planning"),
+                     ("baseline", "solve_baseline"), ("ic_sensitivity", "evaluate"),
+                     ("bundle_chain", "_run_planning")}
     assert {("eh_study", "_stage_ens_solve"), ("frontier", "_restore_base"),
             ("sweep", "_restore_base_guarded")} <= keeps
     assert {"solve_queue", "coupling_loop_runner", "margin_loop_runner"} <= {f for f, _ in keeps}
