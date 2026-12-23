@@ -1371,12 +1371,15 @@ def _proof(
         return {
             **base,
             "verdict": "not_shown",
-            "reason": f"{_names(uncounted)} can run through the outage, but the island "
+            "reason": f"{_names(uncounted)} can run through the outage, but the island settings "
             + (
-                "settings do not list it as a genset, so this test cannot count it"
+                "do not list it as a genset, so this test does not count it. If it is a "
+                "backup genset, add it"
                 if len(uncounted) == 1
-                else "settings do not list them as gensets, so this test cannot count them"
-            ),
+                else "do not list them as gensets, so this test does not count them. If they "
+                "are backup gensets, add them"
+            )
+            + " to the project's island_config.json: under “units”, with “kind”: “genset”.",
         }
     if not crit or not links:
         missing = (

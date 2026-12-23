@@ -454,7 +454,11 @@ def test_a_plant_the_island_settings_do_not_list_is_never_a_pass(mode, carrier):
     n.add("Generator", "turbine", bus="site", p_nom=100.0, carrier=carrier)
     proof = _proof_of(n, island, "N", mode, energy_scale=0.01)
     assert proof["verdict"] == "not_shown"
-    assert proof["reason"].startswith("“turbine” can run through the outage")
+    assert proof["reason"] == (
+        "“turbine” can run through the outage, but the island settings do not list it as a genset, "
+        "so this test does not count it. If it is a backup genset, add it to the project's "
+        "island_config.json: under “units”, with “kind”: “genset”."
+    )
 
 
 @pytest.mark.parametrize(
