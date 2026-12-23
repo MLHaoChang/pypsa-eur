@@ -261,6 +261,7 @@ def assemble_fleet(
     from services.adequacy.connected import connected
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.mc import snapshot_inputs
+    from services.adequacy.start_failures import starts_of
 
     notes: list[str] = []
     imports_out: list[str] = []
@@ -312,8 +313,9 @@ def assemble_fleet(
         demand_scaled_in_place=demand_scaled_in_place,
         beside=_beside(n, scope, side, firm_units),
     )
+    inputs = dataclasses.replace(inputs, starts=starts_of(side, inputs.units))
     if firm is None and not candidates and not firm_cands and not notes:
-        return inputs  # AL-5: byte-equal
+        return inputs  # AL-5: byte-equal but for the sets that must start (E4-40)
     residual = inputs.residual
     if firm is not None:
         residual = np.ascontiguousarray(residual - firm)

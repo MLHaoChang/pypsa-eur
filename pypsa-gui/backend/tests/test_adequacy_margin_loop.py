@@ -217,6 +217,8 @@ def _network(p_nom_max: float = 200.0, firm_mw: float = 60.0) -> pypsa.Network:
           p_nom_extendable=True, p_nom_min=0.0, p_nom_max=p_nom_max,
           capital_cost=400.0, marginal_cost=250.0,
           outage_rate_value=0.1, outage_rate_basis="EFORd", mttr_hours=4.0)
+    # The loop is under test, not how often its sets fail to start (E4-40).
+    n.generators["start_failure_rate"] = 0.0
     return n
 
 
@@ -1610,6 +1612,7 @@ def _undrawn_connection() -> pypsa.Network:
         outage_rate_value=1e-7,
         outage_rate_basis="FOR",
         mttr_hours=5000.0,
+        start_failure_rate=0.0,
     )
     n.loads["p_set"] = 100.0
     return n

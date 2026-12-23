@@ -185,6 +185,8 @@ class Starts:
     groups: tuple = ()
     #: Per set the rate its shared causes while running go by, once ``settled``.
     running: tuple = ()
+    #: The same sets at the worst values measured (``start_failures``), or None.
+    high: object | None = None
     measured: dict = field(default_factory=dict, compare=False, repr=False)
 
 

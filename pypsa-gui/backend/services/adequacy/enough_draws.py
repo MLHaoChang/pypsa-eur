@@ -26,6 +26,7 @@ import numpy as np
 
 from services.adequacy import lole_verdict as lv
 from services.adequacy import rare_outages as ro
+from services.adequacy import start_range
 
 __all__ = ["LOOP_STREAM", "MAX_LOOP_DRAWS", "PlanDraws", "draw_plan", "loop_seed"]
 
@@ -88,6 +89,7 @@ class PlanDraws:
              if p > 0.0 and ro.DECIDE_DRAWN / p <= self.limit), default=0)  # fmt: skip
         self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN)  # fmt: skip
         self.rare_pockets = [p for p in pockets if p.draws_needed > self.limit]
+        self.starts = self._starts_line(None, None)
         self.verdict: str | None = None
         self._sharp = False
         self._at = (0, 0.0, 0.0, None)
@@ -106,7 +108,17 @@ class PlanDraws:
 
     @property
     def lines(self) -> list[ro.RareOutage]:
-        return [*self.rare, *self.rare_pockets]
+        return [*self.rare, *self.rare_pockets, *self.starts]
+
+    def _starts_line(self, before, run) -> list[ro.RareOutage]:
+        """What failed starts too rare for a run of ``RARE_RUN_DRAWS`` may add. They never ask for more draws: a
+        cause that takes four sets would need as many as the limit on every plan."""
+        if self.inputs.starts is None:
+            return []
+        got = start_range.line(
+            self.inputs, before, run, areas=self.areas, least=ro.DECIDE_DRAWN,
+            draws=RARE_RUN_DRAWS, stop_event=self._stop)  # fmt: skip
+        return [] if got is None else [got]
 
     def _decide(self, line_h: float) -> str | None:
         n, mean, sem, event = self._at
@@ -126,12 +138,17 @@ class PlanDraws:
 
     def _sharpen(self) -> None:
         """Only the crude lines hold a pass back: once per plan, simulate with each such outage in every draw."""
-        if self._sharp or not self.rare or self._run is None:
+        if self._sharp or not (self.rare or self.starts) or self._run is None:
             return
         self._sharp = True
         if self._progress is not None:
             self._progress({"rare_runs": True})
-        feeders = sum(sum(p.hours) for p in self.rare_pockets)
+        if self.starts:
+            before = self._run(self.inputs, self.areas, RARE_RUN_DRAWS)
+            self.starts = self._starts_line(before, self._run)
+        if not self.rare:
+            return
+        feeders = sum(sum(p.hours) for p in (*self.rare_pockets, *self.starts))
 
         def passes(res):
             hours = sum(r["upper_h"] for r in res.get("rare_outages") or ())
@@ -233,19 +250,28 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
               progress=None) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. A stop raises ``mc.BatchStopped``: a loop never judges a plan by the
-    draws that a stop left it. ``lole_ci`` is the range that decided the plan (``lole_verdict.deciding_range``)."""
+    draws that a stop left it. ``lole_ci`` is the range that decided the plan (``lole_verdict.deciding_range``).
+
+    Where sets have to start, the plan is judged, and its hours are given, at the worst values measured (E4-40): a loop
+    must not stop at a plan that the study then can't pass. ``usual_starts`` has the hours at the assumed ones."""
     from services.adequacy.mc import BatchStopped
 
     def run(hub, sides, draws):
         return simulate(hub, sides, draws=draws, max_draws=draws, seed=loop_seed(seed),
                         stop_event=stop_event)  # fmt: skip
 
+    usual, inputs = inputs, start_range.worst(inputs) or inputs
     plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress,
                      stop_event=stop_event)  # fmt: skip
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=loop_seed(seed),
                    until=plan, stop_event=stop_event)  # fmt: skip
     if plan.verdict is None and stop_event is not None and stop_event.is_set():
         raise BatchStopped
-    res = ro.raise_upper_end(res, plan.lines, inputs)
+    res = dict(ro.raise_upper_end(res, plan.lines, inputs))
     goal = plan.goal(res)
+    if usual is not inputs:
+        there = run(usual, areas, min(plan.first, int(res["n_samples"])))
+        res["usual_starts"] = {
+            k: there[k] for k in ("lole_hours", "lole_ci", "n_samples")
+        }
     return {**res, "lole_ci": goal["range_h"], "goal": goal}

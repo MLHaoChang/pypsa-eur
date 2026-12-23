@@ -462,7 +462,8 @@ def with_rare_outages(
     thrown away. The lines it would have lowered stay as they are."""
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
-    rare = rare_outages(inputs, n, areas=areas)
+    res, inputs, held = _at_worst_starts(res, inputs, run, areas, stop_event, n)
+    rare = rare_outages(inputs, n, areas=areas) + held
     if not rare:
         return res
     rare = sharpened(
@@ -471,10 +472,40 @@ def with_rare_outages(
     return raise_upper_end(res, rare, inputs)
 
 
+def _at_worst_starts(res: dict, inputs, run, areas, stop_event, n: int) -> tuple:
+    """``(res, inputs, lines)``: how often sets fail to start is an assumption, so the upper end holds for the worst
+    values measured too, and every further line is worked out with them (``start_range``, E4-40)."""
+    from services.adequacy import start_range
+    from services.adequacy.mc import BatchStopped
+
+    worst = start_range.worst(inputs) if n else None
+    if worst is None:
+        return res, inputs, []
+    try:
+        there = run(worst, areas, n)
+        stopped = int(there["n_samples"]) < n
+    except BatchStopped:
+        stopped = True
+    if stopped:
+        return res, inputs, [start_range.unknown(inputs)]
+    more = start_range.line(
+        worst, there, run, areas=areas, least=MIN_DRAWN, stop_event=stop_event
+    )
+    return (
+        start_range.raised_by(res, there, inputs),
+        worst,
+        [] if more is None else [more],
+    )
+
+
 def sharpened(res: dict, rare, inputs, run, **kw) -> list[RareOutage]:
-    """``_sharpened`` for the outages among ``rare``; no run lowers the line of separated parts."""
-    apart = [line for line in rare if line.kind == APART]
-    outages = [line for line in rare if line.kind != APART]
+    """``_sharpened`` for the outages among ``rare``; no run lowers the line of separated parts, and the one for
+    failed starts has had its own (``start_range``)."""
+    from services.adequacy.start_range import STARTS
+
+    fixed = (APART, STARTS)
+    apart = [line for line in rare if line.kind in fixed]
+    outages = [line for line in rare if line.kind not in fixed]
     if not outages:
         return apart
     passes = kw.pop("passes", None)
@@ -518,7 +549,9 @@ def _sharpened(
         return (again, lines) if int(again["n_samples"]) >= draws else None
 
     runs_left = MAX_EXTRA_RUNS
-    if len(rare) > 1 and _stores_alike(_stores(inputs, areas)) and not settled(rare):
+    # One more outage can also make a set run in time that a later hour needs (E4-40).
+    alike = inputs.starts is None and _stores_alike(_stores(inputs, areas))
+    if len(rare) > 1 and alike and not settled(rare):
         together = simulated(*_all_certain(inputs, areas, rare), rare)
         if together is None:
             return rare

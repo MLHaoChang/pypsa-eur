@@ -436,8 +436,8 @@ def settled(z: ZonalInputs, *, stop_event=None) -> ZonalInputs:
         return z
 
     def run(hub, draws, seed, seen):
-        n = max(hub.run_up, default=0)
-        repeats = n // max(1, z.hub.periods[0][2] - z.hub.periods[0][1]) if n else 0
+        repeats = max((d - c) // (b - a) for (_, a, b), (_, c, d)
+                      in zip(z.hub.periods, hub.periods)) - 1
         areas = tuple(run_up.extend_area(a, z.hub, repeats) if repeats else a
                       for a in z.areas)
         _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=seed,
