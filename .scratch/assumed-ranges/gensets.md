@@ -22,7 +22,7 @@ Today, without a source: 5 % and 48 h for each 3 MW diesel engine (both microgri
 
 **Good end: failures and hours from one survey each.** Diesel: the Army survey's packaged engines in continuous use. Gas: the DOE survey's engines of 800 kW to 3 MW.
 
-**A site with its own records should enter its own figure.** NERC's engines ran 7 to 21 % of the time in power plants; a well kept site engine can be much better. That is the way out of "not decided", and the note beside the range in the app has to say so.
+**A site with its own records should enter its own figure.** NERC's engines ran 7 to 21 % of the time in power plants; a well kept site engine can be much better. That is the way out of "not decided", and the note beside the range in the app has to say so: which record to enter (failures a year, mean repair time, failed starts per start), and where typical fleets lie: NERC's latest figure is 6.5 % (2021 to 2025).
 
 ## Decided by GK A2
 
@@ -81,7 +81,7 @@ Today, without a source: 5 % and 48 h for each 3 MW diesel engine (both microgri
 - **Rates per running hour of standby engines** (185 h, 61 h). They cannot be turned into a share of the year without knowing how long the engine runs. Applied to an engine that runs all year they would give a machine that is broken most of the time, which no survey of continuous engines saw. Whoever simulates a long outage on standby engines must look at them again: a poorly kept one then fails after 61 h on average.
 - **Planned maintenance** is in none of the figures of the range. NERC's engines were out for it another 2 to 6 % of the time.
 - **Which size the NERC engines have** is not published. Smaller engines report voluntarily.
-- **The gas turbines and the combined cycle of the data centres** also carry 3 % and 24 h without a source. NERC has separate classes for them. Not part of this table.
+- **The gas turbine and the combined cycle of the data centres** have their own table: `gas-turbines.md`.
 
 ## References
 

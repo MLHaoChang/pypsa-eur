@@ -36,7 +36,7 @@ One rule for every assumed line, machines and electrical parts. It replaces "hig
 
 Left out: a ball mill in Chile with 60 failures (Aballay and Lillo 2020), because its hours are staff estimates; a 1 MW research battery that was out up to 33.8 % of a year, because step 1 already has a source.
 
-The breaker, cooling and protection lines, same rule: `other-lines.md`. Diesel and gas engines, with failed starts and shared failures: `gensets.md`.
+The breaker, cooling and protection lines, same rule: `other-lines.md`. Diesel and gas engines, with failed starts and shared failures: `gensets.md`. Gas turbine and combined cycle: `gas-turbines.md`.
 
 ## A. Already in the app (`assumed_ranges.py`)
 
