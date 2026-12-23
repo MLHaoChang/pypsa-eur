@@ -313,8 +313,10 @@ def harmonic_units(n, poc: str, ups=()) -> pd.DataFrame:
 
 
 def process_units(n, units: pd.DataFrame) -> pd.DataFrame:
-    """The rows of ``harmonic_units`` that are Links and either process units or state a source, for the
-    screens whose inputs only those have."""
+    """
+    The rows of ``harmonic_units`` that are Links and either process units or
+    state a source, for the screens whose inputs only those have.
+    """
     keep = [
         rec["component"] == "Link"
         and (_stated(n.links, rec["unit"]) or _is_process(n.links, rec["unit"]))
