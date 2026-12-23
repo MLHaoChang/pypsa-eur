@@ -148,7 +148,11 @@ def _prm_pin(facts: dict) -> dict:
         "import_group_extendable": facts["import_group_extendable"],
         "import_link_extendable": facts["import_link_extendable"],
         "periods": {
-            P: {k: _plain(v) for k, v in per.items()}
+            P: {
+                k: _plain(v)
+                for k, v in per.items()
+                if k not in ("flow", "largest", "limiting", "import_averaged")
+            }  # test_margin_branch_limits.py holds those
             for P, per in facts["stash"]["periods"].items()
         },
         "assets": [
@@ -195,16 +199,7 @@ PRM_PIN = {
             "profile_kind": "none",
             "nettable": False,
             "peak_hours_reached": 1,
-            "cap": {
-                "links": ["grid_import"],
-                "link_mw": 60.0,
-                "link_availability": 1.0,
-                "group_mw": 100.0,
-                "credited_mw": 57.0,
-                "member_credit_mw": 57.0,
-                "reason": "capped at grid_import grid_import 60 MW × 1; link availability taken as 1: "
-                "no outage data (grid_import)",
-            },
+            "credit_mw": 57.0,
         },
         {
             "name": "genset_fleet",
@@ -220,6 +215,7 @@ PRM_PIN = {
             "profile_kind": "none",
             "nettable": False,
             "peak_hours_reached": 1,
+            "credit_mw": 19.0,
         },
         {
             "name": "ccgt_new",
@@ -265,6 +261,7 @@ PRM_PIN = {
             "profile_kind": "varying",
             "nettable": True,
             "peak_hours_reached": 1,
+            "credit_mw": 12.0,
         },
         {
             "name": "bess_new",

@@ -198,15 +198,14 @@ def firm_capacity(groups: list[Group]) -> dict:
     if any(size is not None for _t, size, _mw in p.limits):
         raise ValueError("a size is still open")
     buses = sorted(p.loads)
-    res = linprog(
-        cost,
-        A_ub=matrix([terms for terms, _s, _mw in p.limits]),
-        b_ub=[mw for _t, _s, mw in p.limits],
-        A_eq=matrix([{**p.arrive[b], f: -p.loads[b]} for b in buses] + p.balance),
-        b_eq=np.zeros(len(buses) + len(p.balance)),
-        bounds=[(0, u) for u in p.upper] + [(0, None)],
-        method="highs-ipm" if f > _LARGE else "highs-ds",
-    )
+    rows = {
+        "A_ub": matrix([terms for terms, _s, _mw in p.limits]),
+        "b_ub": [mw for _t, _s, mw in p.limits],
+        "A_eq": matrix([{**p.arrive[b], f: -p.loads[b]} for b in buses] + p.balance),
+        "b_eq": np.zeros(len(buses) + len(p.balance)),
+        "method": "highs-ipm" if f > _LARGE else "highs-ds",
+    }
+    res = linprog(cost, bounds=[(0, u) for u in p.upper] + [(0, None)], **rows)
     if res.status == 3:
         raise ValueError("a supply or branch has no size limit")
     if res.status != 0:
@@ -214,10 +213,28 @@ def firm_capacity(groups: list[Group]) -> dict:
     factor = float(res.x[f])
     price = np.abs(res.eqlin.marginals[: len(buses)])
     limiting = [b for b, y in zip(buses, price) if y > 1e-3]
+    x = res.x
+    at = {
+        name: k
+        for k, name in enumerate(
+            dict.fromkeys(s.name for g in groups for s in g.supplies)
+        )
+    }
+    if len(at) > 1 and factor > 0 and f <= _LARGE:
+        # Several splits between the supplies can give this figure. The one that takes them in their order
+        # keeps a supply's part from falling when the way of another one shuts.
+        first = cost.copy()
+        for c, col in enumerate(p.columns):
+            if col[1] == "supply":
+                first[c] = -groups[col[0]].hours * (1 - at[col[2]] / len(at))
+        kept = (factor * (1 - 1e-9), factor)
+        ordered = linprog(first, bounds=[(0, u) for u in p.upper] + [kept], **rows)
+        if ordered.status == 0:
+            x = ordered.x
     return {
         "firm_mw": factor * peak,
         "factor": factor,
-        "by_supply": _shared_out(whole, _by_supply(groups, p, res.x)),
+        "by_supply": _shared_out(whole, _by_supply(groups, p, x)),
         "limiting": limiting,
     }
 

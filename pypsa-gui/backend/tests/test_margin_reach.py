@@ -423,12 +423,32 @@ def test_a_supply_that_comes_over_hydrogen_counts_for_what_the_import_passes(
     assert _asset(f, "unit")["credit_mw"] == pytest.approx(firm - SITE)
     assert (f["cut_off"], f["not_counted"], left_out_messages(f)) == ({}, {}, [])
     assert "margin_counts_reach" in solve_rules.touching(n, _cfg())
-    # It counts, so it needs its outage data.
+    # It needs its outage data where it can reach a load.
     n.add("Carrier", "unknown")
     n.generators.loc["unit", "carrier"] = "unknown"
     n.generators.loc["unit", ["outage_rate_value", "mttr_hours"]] = np.nan
     n.generators.loc["unit", "outage_rate_basis"] = ""
-    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["unit"]
+    asked = ["unit"] if import_open or upstream_load else []
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == asked
+
+
+def test_a_second_fuel_cell_straight_to_the_site_adds_its_own_way():
+    n = _over_hydrogen()
+    n.add("Link", "second", bus0="h2", bus1="site", p_nom=100.0, eh_role="")
+    n.links.at["second", "carrier"] = "H2"
+    assert _firm(n) == pytest.approx(SITE + 70 * 0.99)
+    n.links.at["second", "p_nom"] = 10.0
+    assert _firm(n) == pytest.approx(SITE + BEHIND + 10 * 0.99)
+    # The firm-power rule counts it too: it has a way that passes no import.
+    period, left_out = _firm_power(n)
+    assert "unit" in period["fleet"] and "unit" not in left_out
+
+
+def test_the_highest_figure_counts_supply_behind_the_import_only_in_its_hours():
+    n = _site([0.0] * 6 + [1.0] * 18)
+    assert _per(reserve_margin_facts(n, _cfg()))["max_achievable_mw"] == pytest.approx(
+        SITE + BEHIND * 18 / 24
+    )
 
 
 def test_the_losses_on_a_way_over_hydrogen_count():
