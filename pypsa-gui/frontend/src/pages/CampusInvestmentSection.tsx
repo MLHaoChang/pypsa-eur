@@ -477,7 +477,7 @@ function MilpHours({ s }: { s: MilpSummary }) {
       The purchase shown is from the {joint ? 'joint optimisation' : 'least-cost choice'}. It was checked
       at {hoursChecked(s.hours_total, s.hours_judged)}
       {s.rounds !== 0 && ` The joint optimisation chose for ${s.hours_in_set} of these hours, in ${s.rounds} of at most ${
-        s.limit_rounds} rounds${joint ? `, so its cost is optimal for those ${s.hours_in_set} hours only` : ''}.`}
+        s.limit_rounds} rounds${joint ? `, so its cost is optimal for ${s.hours_in_set === 1 ? 'that hour' : `those ${s.hours_in_set} hours`} only` : ''}.`}
     </p>
   )
 }
