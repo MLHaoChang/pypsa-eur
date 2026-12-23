@@ -36,6 +36,9 @@ describe('the cell life note', () => {
     const text = screen.getByTestId('ic-cell-life').textContent
     expect(text).not.toContain('Solve again')
     expect(text).toContain("The sizing cannot count the wear of these cells; see the battery's size in Results.")
+    cleanup()
+    render(<CellLifeNote cells={[cells('bess'), cells('bess_2', { sizing_can_count: false })]} />)
+    expect(screen.getByTestId('ic-cell-life').textContent).toContain('cannot count the wear of “bess_2”; see its size in Results.')
   })
 
   it('shows nothing without a case, or when both lives are the same whole year', () => {

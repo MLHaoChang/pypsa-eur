@@ -24,8 +24,10 @@ export function CellLifeNote({ cells }: { cells: ShortLivedCells[] | null | unde
     + `With this use they last ${yearsText(c.finance_years)} years.`
   const outcome = `${many ? 'These batteries' : 'The battery'} may be too large, and the NPV pays for new cells that the sizing did not count.`
   // A new solve only helps a battery whose wear the sizing can count.
-  const advice = shown.some(c => c.sizing_can_count === false)
-    ? ` The sizing cannot count the wear of these cells; see the battery's size in Results.`
+  const uncounted = shown.filter(c => c.sizing_can_count === false)
+  const advice = uncounted.length > 0
+    ? ` The sizing cannot count the wear of ${uncounted.length === shown.length ? 'these cells'
+      : uncounted.slice(0, LISTED).map(c => `“${c.asset}”`).join(', ')}; see ${uncounted.length > 1 ? 'their sizes' : many ? 'its size' : "the battery's size"} in Results.`
     : shown.every(c => c.part === 'energy') ? ' The sizing now counts the wear of the cells. Solve again to use it.' : ''
   return (
     <div className="space-y-1 text-[11px] text-warn" data-testid="ic-cell-life">

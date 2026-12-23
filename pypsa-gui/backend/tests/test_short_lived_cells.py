@@ -106,6 +106,13 @@ def test_a_battery_sized_with_its_wear_is_not_named(client, session_ctx):
     assert short_lived_cells(n, cfg) == []
     del n.meta[battery_wear.META_KEY]  # the same result, had the sizing not charged it
     (named,) = short_lived_cells(n, cfg)
+    # Named from one year apart: up to that it is the finance step's whole years.
+    for apart, count in ((0.9, 0), (1.5, 1)):
+        n.meta[battery_wear.META_KEY] = {
+            "charged": [{**wear, "life_years": named["finance_years"] + apart}]
+        }
+        assert len(short_lived_cells(n, cfg)) == count
+    del n.meta[battery_wear.META_KEY]
     assert named["sizing_years"] == 25.0
     assert abs(named["finance_years"] - wear["life_years"]) < 2
     assert named["sizing_can_count"] is True

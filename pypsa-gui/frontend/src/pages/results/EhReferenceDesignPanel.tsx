@@ -1674,7 +1674,8 @@ export function EhReferenceDesignPanel() {
                     {report.excludes_shed_cost !== false && (
                       <span className="text-muted"> excl. shed</span>
                     )}
-                    {report.battery_wear_eur ? (
+                    {/* Beside a cost in millions, a wear that would read €0.00m says nothing. */}
+                    {report.battery_wear_eur && (report.cost_at_target_eur < 1e6 || report.battery_wear_eur >= 5e3) ? (
                       <span className="text-muted" data-testid="eh-report-wear">
                         , incl. {report.cost_at_target_eur >= 1e6
                           ? `€${(report.battery_wear_eur / 1e6).toFixed(2)}m` : eur(report.battery_wear_eur)} battery wear, not a payment

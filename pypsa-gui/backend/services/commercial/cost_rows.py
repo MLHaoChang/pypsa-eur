@@ -250,7 +250,10 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
     # undone), so ADDED like the energy rows.
     ppa = n.meta.get(_lp.META_PPA)
     wanted_ppa = _lp.ppa_dispatch_hash(cfg_now) if cfg_now is not None else None
-    if ppa:
+    if ppa and not isinstance(ppa, dict):  # a damaged record, from an imported project
+        block["ppa_settlement"] = None
+        flags.append("ppa_settlement_not_established")
+    elif ppa:
         frame = n.generators_t.get(_lp.PPA_PRICE_ATTR)
         gens = ppa.get("generators") or []
         p = n.generators_t.p

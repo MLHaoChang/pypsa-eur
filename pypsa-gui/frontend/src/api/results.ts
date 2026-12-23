@@ -70,6 +70,8 @@ export interface ObjectiveDecomposition {
   battery_wear?: BatteryWear[]
   /** Batteries whose cells have no price and life of their own: the sizing cannot count their wear. */
   battery_wear_not_charged?: string[]
+  /** The stored record of the wear is damaged: the results leave the wear out. */
+  battery_wear_unreadable?: boolean
   residual_gap_eur: number | null
   /** The auto period discount the solve applied (its stamp); null when it applied none, "unknown" for a
    *  result solved before the stamp. */

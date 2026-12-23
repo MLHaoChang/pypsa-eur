@@ -39,6 +39,11 @@ VARIABLE = "BatteryWear-cost"
 #: The lives (years) whose tangents bound the cell cost; 0.3 % below the true cost at most between them.
 LIVES = (15.0, 10.0, 7.0, 5.0, 3.0)
 HOURS_PER_YEAR = 8760.0
+#: Cell lives (years) and real rates the wear is worked out for; outside them the cells count as not priced.
+CELL_LIFE = (1.0, 200.0)
+RATE = (-0.5, 10.0)
+#: No number of a real plan is larger: bounds what a stored record may put on a page.
+LARGEST = 1e15
 #: A charge this much above the curve's own, cycle by cycle, may make the battery too small: worth saying.
 OVERCHARGE = 1.10
 
@@ -80,11 +85,12 @@ def replaces_worn_cells(cfg) -> bool:
     )
 
 
-def batteries(n, cfg) -> dict[str, dict]:
-    """Every battery whose cells have a price and a life of their own, with its rows."""
+def _cells(n, cfg):
+    """(name, row, price, stated life, real rate) of every battery whose cells have a price and a life of their own.
+    A life or rate the wear can't be worked out for is None."""
     from services.asset_schema.derive import effective_discount_rate, number
     from services.solver.bess_roles import cells_wear
-    from services.solver.periodized_costs import rates_on
+    from services.solver.periodized_costs import UnusableRealRate, rates_on
 
     df = n.storage_units
     if (
@@ -92,26 +98,53 @@ def batteries(n, cfg) -> dict[str, dict]:
         or "inv_energy_overnight" not in df.columns
         or not replaces_worn_cells(cfg)
     ):
-        return {}
-    out = {}
+        return
     for name, row in df.iterrows():
         if not cells_wear("StorageUnit", row.get("carrier")):
             continue
-        price, stated = (
-            number(row.get("inv_energy_overnight")),
-            number(row.get("inv_energy_lifetime")),
-        )
-        if not price or price < 0 or not stated or not math.isfinite(stated):
+        price = number(row.get("inv_energy_overnight"))
+        stated = number(row.get("inv_energy_lifetime"))
+        if not price or not 0 < price <= LARGEST:
             continue
-        rate = effective_discount_rate(row.get("discount_rate"), rates_on(n, cfg))
-        out[str(name)] = {
+        if stated is None or math.isinf(stated):
+            continue
+        try:
+            rate = effective_discount_rate(None, rates_on(n, cfg))
+        except UnusableRealRate:  # the solve refuses it with both inputs named
+            rate = None
+        yield (
+            str(name),
+            row,
+            price,
+            stated if CELL_LIFE[0] <= stated <= CELL_LIFE[1] else None,
+            rate if rate is not None and RATE[0] < rate <= RATE[1] else None,
+        )
+
+
+def batteries(n, cfg) -> dict[str, dict]:
+    """Every battery whose cells have a usable price, life and rate, with its rows."""
+    from services.asset_schema.derive import number
+
+    return {
+        name: {
             "stated_years": stated,
             "price": price,
             "rate": rate,
             "own_cost": number(row.get("marginal_cost")) or 0.0,
             "lines": [list(v) for v in wear_lines(price, rate, stated)],
         }
-    return out
+        for name, row, price, stated, rate in _cells(n, cfg)
+        if stated is not None and rate is not None
+    }
+
+
+def out_of_range(n, cfg) -> dict[str, str]:
+    """The batteries whose cells have a price but a "lifetime" or "discount rate" the wear can't be worked out for."""
+    return {
+        name: "lifetime" if stated is None else "discount rate"
+        for name, _row, _price, stated, rate in _cells(n, cfg)
+        if stated is None or rate is None
+    }
 
 
 def _periods(n, snapshots) -> dict:
@@ -267,11 +300,94 @@ def not_charged(n, cfg) -> list[str]:
 def charged(n) -> list[dict]:
     """What the last solve charged, per battery and period: `eur_per_year` (W), `objective_eur` (as the objective
     carries it), `basis_eur` (W on the basis of a yearly fixed cost), `mwh`, `mwh_per_year`, `life_years` (by the curve at full depth, at most the stated life) and
-    `may_be_too_small` (the charge is well above the curve's own over the solved cycles, depth by depth)."""
-    record = (n.meta or {}).get(META_KEY) if isinstance(n.meta, dict) else None
-    if not record:
+    `may_be_too_small` (the charge is well above the curve's own over the solved cycles, depth by depth).
+    Empty also for a record that is `unreadable`."""
+    return _stored(n) or []
+
+
+def unreadable(n) -> bool:
+    """Whether a wear record is there that is damaged: it travels with an imported project. The pages say so instead
+    of showing no wear."""
+    return _stored(n) is None
+
+
+def _stored(n) -> list[dict] | None:
+    """The record's rows with only the known fields, each checked; None when any of it is not what `_read` writes."""
+    meta = n.meta if isinstance(n.meta, dict) else {}
+    if META_KEY not in meta:
         return []
-    return record["charged"] if "charged" in record else _read(n, record)
+    record = meta[META_KEY]
+    if not isinstance(record, dict):
+        return None
+    periods = (
+        n.snapshots.get_level_values(0).nunique()
+        if isinstance(n.snapshots, pd.MultiIndex)
+        else 1
+    )
+    # A battery has at most one purchase stage a period; 100 more for batteries deleted after the solve.
+    limit = (len(n.storage_units) + 100) * periods**2
+    if "charged" in record:
+        rows = record["charged"]
+    else:
+        found, factor = record.get("batteries"), record.get("factor")
+        if not (
+            isinstance(found, dict)
+            and isinstance(factor, dict)
+            and len(found) * len(factor) <= limit
+        ):
+            return None
+        try:
+            numbers = ("stated_years", "price", "rate", "own_cost")
+            if not all(_number(cells[k]) for cells in found.values() for k in numbers):
+                return None
+            rows = _read(n, record)
+        except (TypeError, ValueError, ArithmeticError, LookupError, AttributeError):
+            return None  # a field missing or of another type
+    if not isinstance(rows, list) or len(rows) > limit:
+        return None
+    return (
+        [{k: row[k] for k in _FIELDS} for row in rows]
+        if all(map(_sound, rows))
+        else None
+    )
+
+
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) <= LARGEST
+
+
+def _name(v) -> bool:
+    try:
+        return isinstance(v, str) and 0 < len(v.encode()) <= 500
+    except UnicodeEncodeError:
+        return False
+
+
+def _or_none(check):
+    return lambda v: v is None or check(v)
+
+
+_FIELDS = {
+    "asset": _name,
+    "stage": _or_none(_name),
+    "period": _or_none(lambda v: isinstance(v, int) and _number(v)),
+    "mwh": _number,
+    "mwh_per_year": _number,
+    "eur_per_year": _number,
+    "objective_eur": _number,
+    "basis_eur": _number,
+    "life_years": _or_none(_number),
+    "stated_years": _number,
+    "own_cost": _number,
+    "may_be_too_small": lambda v: isinstance(v, bool),
+    "before_mw": _or_none(_number),
+}
+
+
+def _sound(row) -> bool:
+    return isinstance(row, dict) and all(
+        k in row and check(row[k]) for k, check in _FIELDS.items()
+    )
 
 
 def by_asset(n) -> dict[str, dict]:
@@ -354,7 +470,7 @@ def _read(n, record) -> list[dict]:
                     "life_years": life,
                     "stated_years": info["stated_years"],
                     "own_cost": info["own_cost"],
-                    "may_be_too_small": high,
+                    "may_be_too_small": bool(high),
                     "before_mw": record.get("before_mw", {}).get(name),
                 }
             )

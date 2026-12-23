@@ -481,6 +481,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
     # p = charge (acts like load). Revenue comes from discharging into the
     # market; cost comes from charging from it.
     su_rows: list[dict] = []
+    wear_lost = False
     try:
         su_p = result_df(n, "storage_units_t", "p", "lopf")
     except Exception:
@@ -495,9 +496,9 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         fom_static_su = fom_per_horizon(n, su_df["fom_cost"]) if "fom_cost" in su_df.columns else _pd.Series(0.0, index=su_df.index)
         max_hours_su = su_df["max_hours"].fillna(0.0) if "max_hours" in su_df.columns else _pd.Series(0.0, index=su_df.index)
 
-        from services.solver.battery_wear import by_asset
+        from services.solver.battery_wear import by_asset, unreadable
 
-        wear_by_asset = by_asset(n)
+        wear_by_asset, wear_lost = by_asset(n), unreadable(n)
         for s in su_p.columns:
             if s not in su_df.index:
                 continue
@@ -999,6 +1000,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         "periods": periods_list,
         "generators": gen_rows,
         "storage_units": su_rows,
+        **({"battery_wear_unreadable": True} if wear_lost else {}),
         "stores": store_rows,
         "links": link_rows,
     }
