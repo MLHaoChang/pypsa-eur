@@ -18,8 +18,10 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 
 from services.adequacy.metrics import HOURS_PER_YEAR
 
@@ -113,8 +115,9 @@ class ProductSystem:
 def _hours(n, start: int, end: int, notes: list) -> tuple[np.ndarray, np.ndarray]:
     """``(steps, year)``: the snapshot behind every modelled hour of the period, and the hours that make up a year.
 
-    A step of several hours becomes that many equal hours. A run of steps with one weight is repeated as often as it
-    stands for, one after the other, so stores and outages go on through the repeats."""
+    A step of several hours becomes that many equal hours. A window is a run of steps with one weight and no jump in
+    the dates. It is repeated as often as it stands for before the next one begins, so stores and outages go on
+    through the repeats."""
     from services.adequacy.activity import period_blocks
     from services.adequacy.mc import step_clock
 
@@ -134,7 +137,14 @@ def _hours(n, start: int, end: int, notes: list) -> tuple[np.ndarray, np.ndarray
         raise SystemRefusal(
             "The product simulation needs a weight above 0 in every time step."
         )
-    cut = np.flatnonzero(~np.isclose(times[1:], times[:-1])) + 1
+    jump = np.zeros(steps.size - 1, dtype=bool)
+    dates = n.snapshots
+    if isinstance(dates, pd.MultiIndex):
+        dates = dates.get_level_values(-1)
+    if isinstance(dates, pd.DatetimeIndex):
+        gap = np.diff(dates[start:end].to_numpy()) / np.timedelta64(1, "h")
+        jump[np.cumsum(whole)[:-1] - 1] = ~np.isclose(gap, whole[:-1])
+    cut = np.flatnonzero(jump | ~np.isclose(times[1:], times[:-1])) + 1
     year, done, left_out = [], 0.0, 0
     for part in np.split(np.arange(steps.size), cut):
         # Rounded on the running total, so that many parts still add up to a year.
@@ -169,7 +179,8 @@ def _hours(n, start: int, end: int, notes: list) -> tuple[np.ndarray, np.ndarray
 
 
 def _joined(n, label, notes: list) -> dict:
-    """``{bus: the bus that stands for it}``: buses joined by lines and transformers of the period are one place."""
+    """``{bus: the bus that stands for it}``: buses joined by lines and transformers of the period with any
+    capacity are one place."""
     from services.adequacy.activity import active_mask
 
     root, joined = {str(b): str(b) for b in n.buses.index}, False
@@ -183,6 +194,9 @@ def _joined(n, label, notes: list) -> dict:
     for component in ("lines", "transformers"):
         frame, there = getattr(n, component), active_mask(n, component, label)
         for x in frame.index[there.reindex(frame.index).to_numpy(dtype=bool)]:
+            built = bool(frame.at[x, "s_nom_extendable"])
+            if not float(frame.at[x, "s_nom_opt" if built else "s_nom"]) > 0.0:
+                continue
             root[find(str(frame.at[x, "bus1"]))] = find(str(frame.at[x, "bus0"]))
             joined = True
     if joined:
@@ -290,7 +304,9 @@ def read_system(
     place = _joined(n, label, notes)
     buses = tuple(dict.fromkeys(place.values()))
     index = {b: buses.index(p) for b, p in place.items()}
-    electric = {index[b] for b in electrical_columns(n, list(n.buses.index))}
+    # By the buses alone: a load may have the name of a bus of another kind.
+    only_buses = SimpleNamespace(buses=n.buses, loads=None)
+    electric = {index[b] for b in electrical_columns(only_buses, list(n.buses.index))}
     params = {
         c: resolve_outage_params(n, c)
         for c in ("generators", "links", "stores", "storage_units")
@@ -312,7 +328,7 @@ def read_system(
         for component, attrs in (
             ("Generator", ("p_max_pu", "p_min_pu")),
             ("Link", ("p_max_pu", "p_min_pu", *(f"efficiency{p}" for p in ports))),
-            ("Store", ("e_max_pu", "e_min_pu")),
+            ("Store", ("e_max_pu", "e_min_pu", "standing_loss")),
             ("StorageUnit", ("p_max_pu", "p_min_pu")),
         )
         for attr in attrs
@@ -324,6 +340,8 @@ def read_system(
                 f"The {what} of “{name}” is not a number in every hour."
             )
         return values
+
+    notes += _limits_of_the_plan(n, cfg)
 
     flows: list[Flow] = []
     stores: list[Store] = []
@@ -410,14 +428,12 @@ def read_system(
     frame = n.stores
     active = ActivityContext(n, "stores", blocks)
     for x in map(str, frame.index):
-        if ("stores", x) in their_rows or not active.is_active(x, label):
+        if ("stores", x) in their_rows:
             continue
         row = frame.loc[x]
-        size = float(
-            row["e_nom_opt"] if bool(row["e_nom_extendable"]) else row["e_nom"]
-        )
-        if not math.isfinite(size):
+        if not math.isfinite(row["e_nom_opt" if row["e_nom_extendable"] else "e_nom"]):
             raise SystemRefusal(f"The size of “{x}” is not a number.")
+        size = float(active.capacity_by_period(x, row)[block])
         if size <= 0.0:
             continue
         bus = index[str(row["bus"])]
@@ -432,6 +448,13 @@ def read_system(
             raise SystemRefusal(
                 f"The lowest level of “{x}” is below 0. The product simulation needs 0 or more."
             )
+        loss = numbers(series("Store", "standing_loss", x), x, "standing loss")
+        if np.ptp(loss) > 0.0:
+            raise SystemRefusal(
+                f"The standing loss of “{x}” changes over time, which the product simulation cannot follow yet."
+            )
+        if float(row["sign"]) != 1.0:
+            raise SystemRefusal(f"“{x}” has a sign other than 1. Set it to 1.")
         machines[name] = _failure(params, "stores", x, name)
         stores.append(
             Store(
@@ -443,7 +466,7 @@ def read_system(
                 power_out=math.inf,
                 eff_in=1.0,
                 eff_out=1.0,
-                keeps=1.0 - float(row["standing_loss"]),
+                keeps=1.0 - float(loss[0]),
             )
         )
 
@@ -460,6 +483,10 @@ def read_system(
         if np.any(mw < 0.0) or not np.all(np.isfinite(mw)):
             raise SystemRefusal(
                 f"The demand of “{x}” has to be 0 or more in every hour."
+            )
+        if mw.any() and float(n.loads.at[x, "sign"]) != -1.0:
+            raise SystemRefusal(
+                f"“{x}” is a load with a sign other than -1. Set it to -1, or enter what it supplies as a generator."
             )
         if mw.any():
             bus = index[str(n.loads.at[x, "bus"])]
@@ -509,38 +536,33 @@ def read_system(
 
 def _batteries(n, cfg, steps, index, electric, params, notes: list) -> tuple[list, set]:
     """``mc.py``'s stores at this period's size, and the rows they are made of."""
-    from services.adequacy.activity import block_capacity
     from services.adequacy.copt import solved_capacity
-    from services.adequacy.mc import snapshot_inputs
+    from services.adequacy.mc import block_store_arrays, snapshot_inputs
     from services.solver.storage_inventory import SPLIT, list_storages
 
     entries = {e.name: e for e in list_storages(n)}
     inputs = snapshot_inputs(n, cfg=cfg)
+    # A split store of a product is read as a product store with its two links.
     rows, of_product = set(), []
     for e in entries.values():
         if e.layout == SPLIT and index[e.bus] in electric:
             rows |= {("stores", e.name), ("links", e.charger), ("links", e.discharger)}
         elif e.layout == SPLIT:
-            of_product.append(
-                f"{e.name}: "
-            )  # read as a product store with its two links
+            of_product.append(f"{e.name}: ")
     said = [x for x in inputs.storage_notes if not x.startswith(tuple(of_product))]
     notes += said
     for x in map(str, n.stores.index):
-        # What mc.py says it leaves out is left out here too, with the links at its bus.
+        # What mc.py says it leaves out is left out here too, with its links if nothing else is at its bus.
         if any(t.startswith(f"{x}: ") and t.endswith("not counted") for t in said):
-            at = n.stores.at[x, "bus"]
-            links = n.links.index[(n.links["bus0"] == at) | (n.links["bus1"] == at)]
-            rows |= {("stores", x), *(("links", str(link)) for link in links)}
+            rows |= {("stores", x), *(("links", str(y)) for y in _links_of_store(n, x))}
     out = []
     first, last = int(steps[0]), int(steps[-1]) + 1
     for s in inputs.storage:
-        power = block_capacity(s.p_nom_mw, s.capacity_series, first, last)
-        if power <= 0.0:
+        kept, power, energy, *_rest = block_store_arrays(
+            [s], first, last, any_series=True
+        )
+        if not kept or not power[0] > 0.0:
             continue
-        up = 1.0 - s.q
-        energy = s.e_nom_mwh * power / s.p_nom_mw * up
-        size = np.full(steps.size, energy)
         row = params[
             "stores" if entries[s.name].layout == SPLIT else "storage_units"
         ].loc[s.name]
@@ -549,9 +571,9 @@ def _batteries(n, cfg, steps, index, electric, params, notes: list) -> tuple[lis
                 machine=None,
                 bus=index[entries[s.name].bus],
                 floor=np.zeros(steps.size),
-                size=size,
-                power_in=power * up,
-                power_out=power * up,
+                size=np.full(steps.size, energy[0]),
+                power_in=float(power[0]),
+                power_out=float(power[0]),
                 eff_in=s.eff_store,
                 eff_out=s.eff_dispatch,
                 keeps=1.0,

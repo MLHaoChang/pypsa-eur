@@ -63,16 +63,42 @@ def test_a_modelled_week_is_repeated_until_it_fills_the_year():
     np.testing.assert_array_equal(system.year[:1344], np.tile(np.arange(672), 2))
 
 
-def test_weeks_of_their_own_weight_follow_each_other():
+@pytest.mark.parametrize("weights", [(26.07, 26.07), (26.0, 26.14), (26.07, 26.0728)])
+@pytest.mark.parametrize("step", [1, 3])
+def test_each_window_is_repeated_before_the_next_one_begins(weights, step):
+    """A winter and a summer week: whether their weights are equal or not does not change the order of the year."""
+    size = 168 // step
+    weeks = [
+        pd.date_range(d, periods=size, freq=f"{step}h")
+        for d in ("2030-01-07", "2030-07-01")
+    ]
     n = _hub()
-    n.set_snapshots(pd.date_range("2030-01-01", periods=48, freq="h"))
-    n.snapshot_weightings["generators"] = np.repeat([100.0, 265.0], 24)
+    n.set_snapshots(weeks[0].append(weeks[1]))
+    n.snapshot_weightings["generators"] = np.repeat(weights, size) * step
     year = read_system(n).year
-    assert (
-        (year < 24).sum() == 2400
-        and np.all(year[:2400] < 24)
-        and np.all(year[2400:] >= 24)
+    first = round(168 * weights[0])
+    assert np.all(year[:first] < 168) and np.all(year[first:] >= 168)
+    np.testing.assert_array_equal(year[:336], np.tile(np.arange(168), 2))
+
+
+def test_a_jump_in_the_second_period_is_seen_too():
+    days = pd.date_range("2030-01-07", periods=24, freq="h").append(
+        pd.date_range("2030-07-01", periods=24, freq="h")
     )
+    n = _hub()
+    n.set_snapshots(pd.MultiIndex.from_product([[2027, 2035], days]))
+    n.investment_periods = [2027, 2035]
+    n.snapshot_weightings["generators"] = YEAR / 48
+    for period in (2027, 2035):
+        year = read_system(n, period=period).year
+        assert np.all(year[: YEAR // 2] < 24) and np.all(year[YEAR // 2 :] >= 24)
+
+
+def test_steps_without_dates_are_one_window():
+    n = _hub()
+    n.set_snapshots(range(48))
+    n.snapshot_weightings["generators"] = YEAR / 48
+    np.testing.assert_array_equal(read_system(n).year[:96], np.tile(np.arange(48), 2))
 
 
 def test_steps_of_three_hours_become_hours():
@@ -620,9 +646,167 @@ def test_a_year_that_is_not_made_of_whole_days_is_not_a_repeat():
     assert not any("modelled hours" in x for x in notes)
 
 
-def test_a_contract_can_pause():
+# ── sizes per stage ───────────────────────────────────────────────────────
+
+
+def test_a_link_and_a_store_built_in_stages_have_the_size_of_the_stage():
+    """10 MW and 4 MWh in 2030, 40 MW and 96 MWh more in 2040, solved and restored as the app does it."""
+    from services.vintage_service import set_bounds_for_asset
+    from tests.test_adequacy_portfolio import _solved
+
+    n = _hub(1.0, contract=5.0)
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030, 2040], pd.date_range("2030-01-01", periods=24, freq="h")]
+        )
+    )
+    n.investment_periods = [2030, 2040]
+    n.snapshot_weightings["generators"] = n.snapshot_weightings["objective"] = 365.0
+    n.links[["p_nom", "p_nom_max", "capital_cost"]] = 0.0, 500.0, 1.0
+    n.stores[["e_nom", "e_nom_max", "capital_cost"]] = 0.0, 500.0, 1.0
+    n.links["p_nom_extendable"] = n.stores["e_nom_extendable"] = True
+    for kind, name, sizes in (
+        ("Link", "electrolyser", (10.0, 40.0)),
+        ("Store", "tank", (4.0, 96.0)),
+    ):
+        each = {"p_nom_min", "p_nom_max"}
+        bounds = {str(y): dict.fromkeys(each, x) for y, x in zip((2030, 2040), sizes)}
+        set_bounds_for_asset(n, kind, name, bounds)
+    _solved(n, multi_investment_periods=True)
+    assert (n.links.p_nom_opt.item(), n.stores.e_nom_opt.item()) == (50.0, 100.0)
+    for period, power, energy in ((2030, 10.0, 4.0), (2040, 50.0, 100.0)):
+        system = read_system(n, period=period)
+        (link,) = (f for f in system.flows if f.machine == "link:electrolyser")
+        assert link.high.max() == pytest.approx(power)
+        assert system.stores[0].size.max() == pytest.approx(energy)
+
+
+# ── what must not pass unseen ─────────────────────────────────────────────
+
+
+def test_a_battery_store_on_the_bus_of_the_site_takes_nothing_with_it():
     n = _hub()
-    pause = np.where(np.arange(24) < 6, 0.0, CONTRACT)
-    n.loads_t.p_set = pd.DataFrame({"offtake": pause}, n.snapshots)
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Link", "import", bus0="grid", bus1="hub", p_nom=5.0)
+    n.add("Store", "cells", bus="hub", e_nom=40.0, carrier="battery")
     system = read_system(n)
-    np.testing.assert_array_equal(system.demand[system.products["h2"][0]], pause)
+    names = {m.name for m in system.machines}
+    assert names == {"supply", "link:electrolyser", "link:import", "store:tank"}
+    assert any(x.startswith("cells: ") for x in system.notes)
+
+
+@pytest.mark.parametrize("what", ["Generator", "Load", "StorageUnit", "Store", "Line"])
+def test_the_links_stay_when_anything_else_is_at_the_bus_of_the_battery(what):
+    n = _hub()
+    n.add("Bus", ["cells", "far"], carrier="AC")
+    n.add("Link", "charge", bus0="hub", bus1="cells", p_nom=10.0)
+    n.add("Link", "discharge", bus0="cells", bus1="hub", p_nom=10.0)
+    n.add("Store", "imported", bus="cells", e_nom=40.0, carrier="battery")
+
+    def links():
+        return {f.machine for f in read_system(n).flows} & {
+            "link:charge",
+            "link:discharge",
+        }
+
+    assert not links()
+    if what == "Line":
+        n.add("Line", "x", bus0="far", bus1="cells", x=0.1, s_nom=5.0)
+    else:
+        n.add(what, "x", bus="cells")
+    assert len(links()) == 2
+
+
+def test_the_links_stay_when_they_lead_on():
+    n = _hub()
+    n.add("Bus", ["cells", "far"], carrier="AC")
+    n.add("Link", "in", bus0="hub", bus1="cells", p_nom=10.0)
+    n.add("Link", "out", bus0="cells", bus1="far", p_nom=10.0)
+    n.add("Store", "imported", bus="cells", e_nom=40.0, carrier="battery")
+    assert {"link:in", "link:out"} <= {f.machine for f in read_system(n).flows}
+
+
+def test_the_loss_of_a_store_comes_from_its_series():
+    n = _hub()
+    n.stores_t["standing_loss"] = pd.DataFrame({"tank": 0.02}, n.snapshots)
+    assert read_system(n).stores[0].keeps == pytest.approx(0.98)
+    n.stores_t["standing_loss"].iloc[3] = 0.05
+    with pytest.raises(SystemRefusal, match="standing loss of “tank” changes"):
+        read_system(n)
+
+
+def test_a_sign_that_turns_supply_and_demand_round_is_refused():
+    n = _hub()
+    n.add("Load", "gives", bus="h2", p_set=5.0, sign=1.0)
+    with pytest.raises(SystemRefusal, match="“gives” is a load with a sign"):
+        read_system(n)
+    n.loads.loc["gives", "p_set"] = 0.0
+    assert read_system(n).demand[read_system(n).products["h2"][0]].max() == CONTRACT
+    n.stores["sign"] = -1.0
+    with pytest.raises(SystemRefusal, match="“tank” has a sign"):
+        read_system(n)
+
+
+def test_a_load_with_the_name_of_a_bus_does_not_change_the_bus():
+    n = _hub()
+    n.add("Load", "h2", bus="hub", p_set=5.0)
+    system = read_system(n)
+    assert list(system.products) == ["h2"]
+    assert [s.machine for s in system.stores] == ["store:tank"]
+
+
+def test_a_line_built_at_nothing_joins_nothing():
+    n = _hub()
+    n.add("Bus", "far", carrier="AC", v_nom=20.0)
+    n.add(
+        "Line",
+        "cable",
+        bus0="hub",
+        bus1="far",
+        x=0.1,
+        s_nom=10.0,
+        s_nom_extendable=True,
+    )
+    n.lines["s_nom_opt"] = 0.0
+    assert len(read_system(n).buses) == 3
+    n.lines["s_nom_opt"] = 5.0
+    assert len(read_system(n).buses) == 2
+    n.lines[["s_nom", "s_nom_extendable"]] = 0.0, False
+    n.lines["s_nom_extendable"] = False
+    assert len(read_system(n).buses) == 3
+
+
+def test_limits_of_the_whole_system_are_named():
+    from services.solver_service import SolverConfig
+
+    n = _hub()
+    assert not any(
+        "whole system" in x for x in read_system(n, cfg=SolverConfig()).notes
+    )
+    goal = SolverConfig(co2_limit_t_per_yr=0.0)
+    assert any("CO2 limit of the goals" in x for x in read_system(n, cfg=goal).notes)
+    n.add("GlobalConstraint", "co2_cap", sense="<=", constant=10.0)
+    assert any("not counted: “co2_cap”." in x for x in read_system(n).notes)
+
+
+@pytest.mark.parametrize(
+    "component, name, attr",
+    [
+        ("generators", "supply", "p_set"),
+        ("links", "electrolyser", "p_set"),
+        ("stores", "tank", "e_set"),
+        ("stores", "tank", "p_set"),
+        ("storage_units", "bess", "p_set"),
+        ("storage_units", "bess", "state_of_charge_set"),
+    ],
+)
+def test_a_fixed_operation_is_named(component, name, attr):
+    n = _hub()
+    n.add("StorageUnit", "bess", bus="hub", p_nom=5.0, max_hours=2.0)
+    assert not any("fixed operation" in x for x in read_system(n).notes)
+    said = f"fixed operation of “{name}” is not counted"
+    getattr(n, component).loc[name, attr] = 1.0
+    assert any(said in x for x in read_system(n).notes)
+    getattr(n, component).loc[name, attr] = np.nan
+    getattr(n, f"{component}_t")[attr] = pd.DataFrame({name: 1.0}, n.snapshots)
+    assert any(said in x for x in read_system(n).notes)
