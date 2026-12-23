@@ -404,6 +404,7 @@ def test_the_words():
     assert text == (
         "Several units rarely fail together: none of the 200 runs has a shortfall. "
         "What outages of “sun” do can't be worked out exactly, so they count at their worst. "
+        "This assumes the fuel lasts through every outage. "
         "The upper end of the range therefore counts what it may add: up to 0.876 h/yr. "
         "Raise the simulation runs per check to at least 4,000 to settle it."
     )

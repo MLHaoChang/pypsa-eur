@@ -808,6 +808,8 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
             said.append(
                 f"What outages of {quoted(x['roughly'])} do can't be worked out exactly, so they count at their worst."
             )
+    if joint:
+        said.append("This assumes the fuel lasts through every outage.")
     need = max(int(x["draws_needed"]) for x in lines)
     of = quoted(x["name"] for x in single) if single and not joint else "the units"
     settle = (
