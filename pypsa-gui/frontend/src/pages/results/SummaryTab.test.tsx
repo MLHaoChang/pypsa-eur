@@ -123,6 +123,13 @@ describe('the Summary tab (M3)', () => {
     expect(within(card).getByText(/binding · €85\.00\/t/)).toBeTruthy()
   })
 
+  it('says beside the CO₂ total that it is too low (E5-34)', async () => {
+    api.getEmissions.mockResolvedValue({ ...EMISSIONS, efficiency_note: 'diesel_1 has no efficiency.' })
+    renderTab()
+    const card = await screen.findByTestId('summary-emissions')
+    expect((await within(card).findByRole('note')).textContent).toBe('diesel_1 has no efficiency.')
+  })
+
   it('shows unserved energy, its cost at VoLL and the shed hours', async () => {
     renderTab()
     const card = await screen.findByTestId('summary-adequacy')
