@@ -461,3 +461,105 @@ def test_a_battery_still_charges_in_an_hour_without_any_demand():
     assert (
         mc_adequacy(sampled_fleet(n), draws=2, max_draws=2, seed=1)["lole_hours"] == 2.0
     )
+
+
+@pytest.mark.parametrize("with_hours, short", [(False, 22.0), (True, 24.0)])
+def test_a_battery_in_the_grid_that_is_cut_off_supports_no_hub(with_hours, short):
+    """The hub lives on an import of 60 MW; its grid has a full battery of two hours and no plant that runs."""
+    from services.adequacy.copt import CoptUnit
+    from services.adequacy.mc import MCInputs, StorageSpec
+    from services.adequacy.mc_zonal import GridArea, ZonalInputs, simulate_zonal_blocks
+
+    def side(units, load, storage=()):
+        return MCInputs(
+            units=units,
+            residual=np.full(HOURS, load),
+            weights=np.ones(HOURS),
+            periods=(("all", 0, HOURS),),
+            storage=storage,
+        )
+
+    def unit(name, mw):
+        return CoptUnit(name=name, capacity_mw=mw, q=0.0, basis="FOR", mttr_hours=24.0)
+
+    battery = StorageSpec(
+        name="battery",
+        p_nom_mw=60.0,
+        e_nom_mwh=120.0,
+        eff_store=1.0,
+        eff_dispatch=1.0,
+        connected=np.zeros(HOURS, dtype=bool) if with_hours else None,
+    )
+    grid = side((unit("idle", 0.0),), 0.0, (battery,))
+    area = GridArea(
+        grid=grid,
+        import_idx=(0,),
+        firm_import_mw=np.zeros(HOURS),
+        delivery_ratio=np.ones(HOURS),
+    )
+    z = ZonalInputs(hub=side((unit("link:import", 60.0),), 60.0), areas=(area,))
+    lole_h, _eue = simulate_zonal_blocks(z, draws=2, seed=1)["all"]
+    assert np.asarray(lole_h).tolist() == [short, short]
+
+
+def test_a_store_s_hours_are_part_of_the_baseline_key():
+    from services.adequacy.elcc import baseline_key
+
+    inputs = sampled_fleet(_with_battery(range(3)))
+    other = dataclasses.replace(
+        inputs, storage=(dataclasses.replace(inputs.storage[0], connected=None),)
+    )
+    kw = dict(draws=10, seed=1, cov_target=0.05, max_draws=10, batch=10)
+    assert baseline_key(inputs, **kw) != baseline_key(other, **kw)
+
+
+def test_an_import_whose_landing_bus_reaches_no_load_does_not_count():
+    """The grid is live; the shut cable lies between the landing bus and the hall."""
+    from services.adequacy.link_supply import reach_matters
+
+    n = hand_case(1.0, role=True)
+    n.add("Bus", "landing", carrier="AC")
+    n.links.at["import", "bus1"] = "landing"
+    n.add(
+        "Link",
+        "last_mile",
+        bus0="landing",
+        bus1="site",
+        p_nom=40.0,
+        p_max_pu=0.0,
+        carrier="AC",
+    )
+    n.links["eh_role"] = n.links["eh_role"].fillna("")
+    assert _lole(n) == 24.0
+    assert "no open path leads from “landing” to a load" in " ".join(
+        sampled_fleet(n).fleet_notes
+    )
+    assert reach_matters(n)
+    n.links.at["last_mile", "p_max_pu"] = 1.0
+    assert _lole(n) < 24.0 and not reach_matters(n)
+
+
+def test_a_backup_link_behind_a_shut_cable_does_not_count():
+    """A fuel cell of 70 MW in place of the wind farm."""
+    n = hand_case(_share(range(6)))
+    n.remove("Generator", "wind")
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Generator", "gas_supply", bus="gas", p_nom=500.0, carrier="gas")
+    n.add(
+        "Link",
+        "fuel_cell",
+        bus0="gas",
+        bus1="windfarm",
+        p_nom=70.0,
+        efficiency=1.0,
+        carrier="fuel_cell",
+        outage_rate_value=0.0,
+        outage_rate_basis="FOR",
+        mttr_hours=24.0,
+    )
+    n.generators["outage_rate_value"] = 0.0
+    n.generators.loc["gas_supply", "outage_rate_value"] = np.nan
+    fleet = sampled_fleet(n)
+    assert any("fuel_cell" in u.name for u in fleet.units)
+    assert _lole(n, 5) == 6.0
+    assert "“fuel_cell” is not counted in 6 of 24" in " ".join(fleet.fleet_notes)

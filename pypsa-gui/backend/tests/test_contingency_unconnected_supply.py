@@ -120,3 +120,27 @@ def test_a_cable_still_to_be_sized_counts_at_its_largest_size():
     )
     s = cd.Scenario("event", "grid_loss", (("Link", "import"),), 1.0, 24.0)
     assert cd.cut_off(n, [s], ["hall"]) == {}
+
+
+def test_a_plant_in_the_grid_reaches_the_site_only_through_the_import():
+    """Joined to the grid, not to the site: its 70 MW are part of what the 40 MW import may bring, not beside it."""
+    n = _site(1.0)
+    n.lines.at["cable", "bus1"] = "grid"
+    assert _solve(n, (("Generator", "diesel"),))["served_share"] == pytest.approx(
+        40 / 60
+    )
+
+
+def test_a_battery_behind_a_shut_cable_serves_nothing():
+    for cable, share in ((0.0, 50 / 60), (1.0, 1.0)):
+        n = _site(cable)
+        n.remove("Generator", "engine")
+        n.add(
+            "StorageUnit",
+            "battery",
+            bus="farm",
+            p_nom=70.0,
+            max_hours=48.0,
+            state_of_charge_initial=3360.0,
+        )
+        assert _solve(n)["served_share"] == pytest.approx(share)
