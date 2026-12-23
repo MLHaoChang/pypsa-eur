@@ -15,26 +15,72 @@ from services.solver import split_storage as S
 from services.vintage_service import set_bounds_for_asset, size_tolerance
 
 CHARGER, DISCHARGER, CELLS = "cells charger", "cells discharger", "cells"
-PARTS = {CHARGER: ("Link", "p_nom"), DISCHARGER: ("Link", "p_nom"), CELLS: ("Store", "e_nom")}
+PARTS = {
+    CHARGER: ("Link", "p_nom"),
+    DISCHARGER: ("Link", "p_nom"),
+    CELLS: ("Store", "e_nom"),
+}
 
 
 def _site(periods=(2030, 2035), loads=(20.0, 50.0), hours=(4.0, 4.0), years=5.0):
     """A site behind an extendable grid link, with dear local supply and a split battery."""
     n = pypsa.Network()
-    n.set_snapshots(pd.MultiIndex.from_product([list(periods), range(24)], names=["period", "timestep"]))
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [list(periods), range(24)], names=["period", "timestep"]
+        )
+    )
     n.investment_periods = list(periods)
     n.investment_period_weightings["years"] = years
     n.investment_period_weightings["objective"] = years
     n.add("Carrier", ["AC", "bess", "gas"])
     n.add("Bus", ["grid", "site"], carrier="AC")
-    n.add("Generator", "market", bus="grid", carrier="gas", p_nom=500.0, marginal_cost=10.0)
-    n.add("Generator", "local", bus="site", carrier="gas", p_nom=500.0, marginal_cost=900.0)
+    n.add(
+        "Generator",
+        "market",
+        bus="grid",
+        carrier="gas",
+        p_nom=500.0,
+        marginal_cost=10.0,
+    )
+    n.add(
+        "Generator",
+        "local",
+        bus="site",
+        carrier="gas",
+        p_nom=500.0,
+        marginal_cost=900.0,
+    )
     shape = [1.3 if 8 <= h <= 19 else 0.7 for h in range(24)]
-    n.add("Load", "load", bus="site", p_set=pd.Series([x * f for x in loads for f in shape], n.snapshots))
-    n.add("Link", "imp", bus0="grid", bus1="site", carrier="AC", p_nom_extendable=True, p_nom_max=300.0,
-          capital_cost=2e5)
-    n.add("StorageUnit", CELLS, bus="site", carrier="bess", p_nom_extendable=True, p_nom_max=300.0, max_hours=4.0,
-          efficiency_store=0.95, efficiency_dispatch=0.95, capital_cost=20.0, cyclic_state_of_charge=True)
+    n.add(
+        "Load",
+        "load",
+        bus="site",
+        p_set=pd.Series([x * f for x in loads for f in shape], n.snapshots),
+    )
+    n.add(
+        "Link",
+        "imp",
+        bus0="grid",
+        bus1="site",
+        carrier="AC",
+        p_nom_extendable=True,
+        p_nom_max=300.0,
+        capital_cost=2e5,
+    )
+    n.add(
+        "StorageUnit",
+        CELLS,
+        bus="site",
+        carrier="bess",
+        p_nom_extendable=True,
+        p_nom_max=300.0,
+        max_hours=4.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        capital_cost=20.0,
+        cyclic_state_of_charge=True,
+    )
     S.migrate_storage_unit(n, CELLS)
     n.links.loc[[CHARGER, DISCHARGER], "p_nom_max"] = 300.0
     n.stores.loc[CELLS, ["e_nom_max", "min_hours", "max_hours"]] = [900.0, *hours]
@@ -44,18 +90,37 @@ def _site(periods=(2030, 2035), loads=(20.0, 50.0), hours=(4.0, 4.0), years=5.0)
 
 def _limit(n, name, *highest, lowest=None):
     cls = "Link" if name in n.links.index else "Store"
-    set_bounds_for_asset(n, cls, name, {
-        str(p): {"p_nom_max": hi, **({"p_nom_min": lowest} if lowest is not None else {})}
-        for p, hi in zip(n.investment_periods, highest) if hi is not None})
+    set_bounds_for_asset(
+        n,
+        cls,
+        name,
+        {
+            str(p): {
+                "p_nom_max": hi,
+                **({"p_nom_min": lowest} if lowest is not None else {}),
+            }
+            for p, hi in zip(n.investment_periods, highest)
+            if hi is not None
+        },
+    )
 
 
 def _solve(n, **cfg):
     PyPSAService.set_network(n)
     log = queue.SimpleQueue()
     status, condition = solver_service.run_simulation(
-        solver_service.SolverConfig(multi_investment_periods=True, investment_periods=list(n.investment_periods),
-                                    voll=0.0, **cfg),
-        n, PyPSAService.get_lock(), threading.Event(), log, state_update=lambda **kw: None)
+        solver_service.SolverConfig(
+            multi_investment_periods=True,
+            investment_periods=list(n.investment_periods),
+            voll=0.0,
+            **cfg,
+        ),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        log,
+        state_update=lambda **kw: None,
+    )
     lines = []
     while not log.empty():
         lines.append(str(log.get()))
@@ -63,8 +128,11 @@ def _solve(n, **cfg):
 
 
 def _issues(n):
-    return {(i.code, i.name): i.message for i in validation_service.validate_for_run(n, solver_service.SolverConfig())
-            if i.code.startswith("split_storage")}
+    return {
+        (i.code, i.name): i.message
+        for i in validation_service.validate_for_run(n, solver_service.SolverConfig())
+        if i.code.startswith("split_storage")
+    }
 
 
 def _standing(n, name, period):
@@ -74,7 +142,11 @@ def _standing(n, name, period):
     staged = (n.meta.get("vintage_results", {}).get(cls) or {}).get(name)
     if not staged or staged.get("source"):
         return float(frame.at[name, f"{nom}_opt"])
-    sizes = [e["p_nom_opt"] for e in staged["periods"] if e["build_year"] <= period < e["build_year"] + e["lifetime"]]
+    sizes = [
+        e["p_nom_opt"]
+        for e in staged["periods"]
+        if e["build_year"] <= period < e["build_year"] + e["lifetime"]
+    ]
     return sum(sizes) + staged["initial_capacity"] if sizes else None
 
 
@@ -89,18 +161,25 @@ def _holds(n, hours=(4.0, 4.0)):
     return out
 
 
-MODES = [{}, {"solve_strategy": "myopic"}, {"solve_strategy": "myopic", "lf_aggregate_future": True}]
+MODES = [
+    {},
+    {"solve_strategy": "myopic"},
+    {"solve_strategy": "myopic", "lf_aggregate_future": True},
+]
 BATTERY = {CHARGER: (12.0, 20.0), DISCHARGER: (12.0, 20.0), CELLS: (40.0, 200.0)}
 
 
 @pytest.mark.parametrize("cfg", MODES)
-@pytest.mark.parametrize("limits", [
-    {"imp": (30.0, 140.0), **BATTERY},
-    {"imp": (19.0, 40.0), **BATTERY},
-    {CELLS: (40.0, 200.0)},
-    {CHARGER: (12.0, 20.0)},
-    {DISCHARGER: (12.0, 20.0)},
-])
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {"imp": (30.0, 140.0), **BATTERY},
+        {"imp": (19.0, 40.0), **BATTERY},
+        {CELLS: (40.0, 200.0)},
+        {CHARGER: (12.0, 20.0)},
+        {DISCHARGER: (12.0, 20.0)},
+    ],
+)
 def test_the_battery_holds_together_in_each_period(limits, cfg):
     n = _site()
     for name, highest in limits.items():
@@ -136,9 +215,14 @@ def test_a_battery_without_limits_per_period_keeps_its_rows():
             _limit(n, "imp", 19.0, 40.0)
         status, condition, _ = _solve(n)
         assert status == "ok", condition
-        seen[staged_import] = {c for c in n.model.constraints if c.startswith("split_storage")}
+        seen[staged_import] = {
+            c for c in n.model.constraints if c.startswith("split_storage")
+        }
         _holds(n)
-    rows = {f"split_storage_{kind}-cells" for kind in ("tie", "min_hours", "max_hours", "c_rate")}
+    rows = {
+        f"split_storage_{kind}-cells"
+        for kind in ("tie", "min_hours", "max_hours", "c_rate")
+    }
     assert seen == {False: rows, True: rows}
 
 
@@ -146,7 +230,11 @@ def test_periods_with_the_same_assets_share_their_rows():
     n = _site()
     _limit(n, CELLS, 40.0, None)
     assert _solve(n)[0] == "ok"
-    assert {c.rsplit("-", 1)[1] for c in n.model.constraints if c.startswith("split_storage")} == {"2030"}
+    assert {
+        c.rsplit("-", 1)[1]
+        for c in n.model.constraints
+        if c.startswith("split_storage")
+    } == {"2030"}
 
 
 # ── parts that end or are not built yet ──────────────────────────────────────
@@ -159,20 +247,41 @@ def test_only_the_cells_that_still_stand_count(cfg):
     n.stores.loc[CELLS, ["build_year", "lifetime"]] = [2030, 5.0]
     _limit(n, CELLS, 200.0, 8.0)
     status, condition, _ = _solve(n, **cfg)
-    if cfg == MODES[1]:   # the converters of 2030 are built by then, and 8 MWh of cells are too few for them
-        assert status == "error" and "in 2035" in condition and "cells hold 0–8 MWh" in condition
+    if (
+        cfg == MODES[1]
+    ):  # the converters of 2030 are built by then, and 8 MWh of cells are too few for them
+        assert (
+            status == "error"
+            and "in 2035" in condition
+            and "cells hold 0–8 MWh" in condition
+        )
         return
     assert status == "ok", condition
     ch, cells = _standing(n, CHARGER, 2035), _standing(n, CELLS, 2035)
     assert cells <= 8.0 + 1e-6 and cells == pytest.approx(4.0 * ch, abs=5e-3)
 
 
-@pytest.mark.parametrize("highest, lifetime, grid, line", [
-    ((200.0, None), 5.0, 22.0, "no storage in 2035: its cells have reached the end of their life"),
-    ((None, 200.0), math.inf, 55.0, "no storage in 2030: its cells are not built yet"),
-])
+@pytest.mark.parametrize(
+    "highest, lifetime, grid, line",
+    [
+        (
+            (200.0, None),
+            5.0,
+            22.0,
+            "no storage in 2035: its cells have reached the end of their life",
+        ),
+        (
+            (None, 200.0),
+            math.inf,
+            55.0,
+            "no storage in 2030: its cells are not built yet",
+        ),
+    ],
+)
 @pytest.mark.parametrize("cfg", MODES)
-def test_a_period_without_cells_is_named_and_the_converters_stay_tied(highest, lifetime, grid, line, cfg):
+def test_a_period_without_cells_is_named_and_the_converters_stay_tied(
+    highest, lifetime, grid, line, cfg
+):
     n = _site()
     n.stores.loc[CELLS, ["build_year", "lifetime"]] = [2030, lifetime]
     n.links.loc["imp", ["p_nom_extendable", "p_nom"]] = [False, grid]
@@ -183,7 +292,9 @@ def test_a_period_without_cells_is_named_and_the_converters_stay_tied(highest, l
     assert any(line in x for x in lines)
     ch, dis = _standing(n, CHARGER, 2030), _standing(n, DISCHARGER, 2030)
     assert ch == pytest.approx(0.95 * dis, abs=2e-3)
-    if highest[0] is not None or not cfg:   # a myopic 2030 without cells has no use for converters
+    if (
+        highest[0] is not None or not cfg
+    ):  # a myopic 2030 without cells has no use for converters
         assert ch > 1.0
 
 
@@ -210,11 +321,18 @@ def test_a_part_that_stands_at_size_0_holds_the_others_at_0():
 # ── sizes that cannot hold ───────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("limits, lowest, why", [
-    ({CHARGER: (12.0, 20.0), CELLS: (10.0, 10.0)}, 5.0, "in 2030 its power is 5–12 MW and its cells hold 5–10 MWh"),
-    ({CHARGER: (5.0, 5.0), CELLS: (900.0, 900.0)}, 0.0, None),
-    ({CHARGER: (12.0, 12.0), DISCHARGER: (1.0, 1.0)}, 10.0, "both must be equal"),
-])
+@pytest.mark.parametrize(
+    "limits, lowest, why",
+    [
+        (
+            {CHARGER: (12.0, 20.0), CELLS: (10.0, 10.0)},
+            5.0,
+            "in 2030 its power is 5–12 MW and its cells hold 5–10 MWh",
+        ),
+        ({CHARGER: (5.0, 5.0), CELLS: (900.0, 900.0)}, 0.0, None),
+        ({CHARGER: (12.0, 12.0), DISCHARGER: (1.0, 1.0)}, 10.0, "both must be equal"),
+    ],
+)
 def test_limits_that_leave_no_size_are_named_before_the_solve(limits, lowest, why):
     n = _site()
     for name, highest in limits.items():
@@ -229,9 +347,13 @@ def test_built_sizes_that_break_a_limit_stop_the_run_by_name():
     _limit(n, CELLS, 10.0, 10.0)
     n.links.loc[CHARGER, ["p_nom_extendable", "p_nom"]] = [False, 28.5]
     n.links.loc[DISCHARGER, ["p_nom_extendable", "p_nom"]] = [False, 30.0]
-    status, condition, _ = _solve(n, )
+    status, condition, _ = _solve(
+        n,
+    )
     assert status == "error"
-    assert "in 2030" in str(_issues(n)[("split_storage_sizes", CELLS)]) and "minimum of 4 h" in str(_issues(n))
+    assert "in 2030" in str(
+        _issues(n)[("split_storage_sizes", CELLS)]
+    ) and "minimum of 4 h" in str(_issues(n))
 
 
 def test_a_chain_of_three_periods_runs_through_on_slightly_different_sizes(monkeypatch):
@@ -248,14 +370,19 @@ def test_a_chain_of_three_periods_runs_through_on_slightly_different_sizes(monke
     monkeypatch.setattr(myopic, "_freeze_period_capacities", off)
     n = _site(periods=(2030, 2035, 2040), loads=(20.0, 35.0, 50.0))
     for name in (CHARGER, DISCHARGER):
-        _limit(n, name, 7.77777, 0.0, 0.0)   # later periods may add nothing: only the built sizes are left
+        _limit(
+            n, name, 7.77777, 0.0, 0.0
+        )  # later periods may add nothing: only the built sizes are left
     _limit(n, CELLS, 200.0, 0.0, 0.0)
     status, condition, lines = _solve(n, solve_strategy="myopic")
     assert status == "ok", (condition, lines[-5:])
     assert _holds(n)[-1] > 1.0
 
 
-@pytest.mark.parametrize("sizes, most", [((100.0,), 1e-3), ((1000.0, 5.0), 1e-2), ((0.0014,), 1.5e-5), ((), 1e-6)])
+@pytest.mark.parametrize(
+    "sizes, most",
+    [((100.0,), 1e-3), ((1000.0, 5.0), 1e-2), ((0.0014,), 1.5e-5), ((), 1e-6)],
+)
 def test_the_tolerance_follows_the_size(sizes, most):
     assert size_tolerance(*sizes) == pytest.approx(most, rel=0.1)
 
@@ -277,7 +404,9 @@ def test_a_stored_plan_that_does_not_hold_together_is_no_result(monkeypatch):
 
     monkeypatch.setattr(S, "_add_stage_rows", without_rows)
     status, condition, _ = _solve(n)
-    assert status == "error" and condition.startswith("split_storage_check: cells: in 2030")
+    assert status == "error" and condition.startswith(
+        "split_storage_check: cells: in 2030"
+    )
 
 
 def _smoothing(n):
@@ -299,11 +428,14 @@ def _grid_forming(n):
     tag_cuts(n, "imp", {"gfm_mva_min": 1.0})
 
 
-@pytest.mark.parametrize("switch, feature", [
-    (_smoothing, "the smoothing or backup reserve"),
-    (_oversize, "the converter's reactive power oversize"),
-    (_grid_forming, "the grid-readiness sizing limits"),
-])
+@pytest.mark.parametrize(
+    "switch, feature",
+    [
+        (_smoothing, "the smoothing or backup reserve"),
+        (_oversize, "the converter's reactive power oversize"),
+        (_grid_forming, "the grid-readiness sizing limits"),
+    ],
+)
 def test_a_feature_that_sizes_one_asset_only_is_named(switch, feature):
     n = _site()
     switch(n)
