@@ -28,6 +28,8 @@ import yaml
 #: Files a run gains with the ratings work; everything else is pinned.
 NEW_FILES = {"campus_lf_line.csv"}
 _VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256")}
+#: Keys a file gained later (issue 26: the site class, next to the limit it decides); the rest stays pinned.
+_NEW_KEYS = {"campus_requirement.json": ("generating_plant", "site_class_stated", "site_class")}
 
 
 def _canon(x):
@@ -48,7 +50,7 @@ def content_hash(path: Path) -> str:
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(
             path.read_text()
         )
-        for key in _VOLATILE.get(path.name, ()):
+        for key in (*_VOLATILE.get(path.name, ()), *_NEW_KEYS.get(path.name, ())):
             data.pop(key, None)
         text = json.dumps(_canon(data), sort_keys=True)
     else:
