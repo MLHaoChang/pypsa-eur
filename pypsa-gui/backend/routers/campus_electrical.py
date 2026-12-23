@@ -562,11 +562,10 @@ def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depe
 
     ctx = PyPSAService.get_active_context()
     net = ctx.network if ctx.loaded_project == proj.name else None
+    tpl = _eh_templates()  # slow to build: not under the lock, or other reads are refused as busy
     try:
         with PyPSAService.get_lock():
-            return read_inputs(
-                project_registry.project_dir(_row(proj, db)), _eh_templates(), net
-            )
+            return read_inputs(project_registry.project_dir(_row(proj, db)), tpl, net)
     except DcBackupError as exc:
         raise HTTPException(status_code=422, detail={
             "error_kind": "dc_load_invalid", "message": str(exc), "field": exc.field}) from exc
@@ -1049,8 +1048,9 @@ CONTROL_APPLY_TOOL = "campus_apply_control_strategy"
 @router.get("/{name}/island/control-strategy")
 def get_control_strategy(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
     """The proposed GFM/GFL control per converter from the last campus run's grid strength
-    (screening; confirm in EMT/RMS): ``{state: not_run|stale|incomplete|ready, reason, label,
-    rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``."""
+    (screening; confirm in EMT/RMS): ``{state: not_run|unknown|stale|not_evaluated|incomplete|ready,
+    reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed,
+    cut_off}``."""
     from services import control_strategy as cst
     return cst.proposal(_row(proj, db))
 

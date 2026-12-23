@@ -17,6 +17,7 @@ import { CONTROL_STRATEGY_KEY } from '../../pages/controlStrategyWords'
 import type { FlowItem, FlowSectionId, ProjectFlow } from '../../api/flow'
 import { isOpenItem } from '../../utils/flowItems'
 import { isAssumedItem } from '../../pages/hubDesign/AssumptionsCard'
+import { busyRetry } from '../BusyRead'
 import { studyChainApi, studyAssumptionsKey, studyStagesApi, studyStagesKey, type AssumptionRow, type StageRow } from '../../api/studyChain'
 
 export type Mode = 'guided' | 'expert'
@@ -197,7 +198,7 @@ export function useStageChain() {
   const assumptions = useQuery({
     queryKey: studyAssumptionsKey(project),
     queryFn: () => studyChainApi.getAssumptions(project as string),
-    enabled: !!project, retry: false,
+    enabled: !!project, ...busyRetry(),
   })
   const assumed = assumedCounts(assumptions.data)
   // Whether this project's tab holds the result, read from what the tab reads: the reliability tab

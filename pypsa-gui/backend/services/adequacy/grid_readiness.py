@@ -1384,6 +1384,16 @@ def _motor_start_rows(inp: _Inputs) -> list[dict]:
             field = "motor_kw" if d is None and _num(rec["motor_kw"]) is None else "start_method"
             target = _target("assets", "Link", name, field)
         notes = [r["note"]]
+        own_k = _num(rec["i_start_pu"])
+        # What a computed value rests on, and what would help a failed start (integrated design, issue 28).
+        rests_on = [] if d is None else ms.assumed_inputs(own_k, limit is not None and lim_assumed, fault_assumed)
+        options = ms.start_method_options(rec, sources["PoC"], q_gfm, limit) if r["verdict"] == "fail" else []
+        remedy = ms.remedy_text(options, limit, own_k)
+        if remedy:
+            # Directly after the result: the table's note goes on with the short-circuit level it used.
+            basis = ms.short_circuit_power(sources["PoC"])[-1]
+            head, _, tail = r["note"].partition(f"; {basis}")
+            notes = [head, remedy, f"Assumed data behind this result: {', '.join(rests_on)}.", basis + tail]
         if d is not None:
             notes += [q_note] if q_note else []
             notes.append(_MOTOR_START_SCREENING)
@@ -1396,6 +1406,7 @@ def _motor_start_rows(inp: _Inputs) -> list[dict]:
         row["motor_start"] = {k: (r[k] if isinstance(r[k], str) or r[k] is None else _num(r[k]))
                               for k in ("motor_kw", "start_method", "start_multiple", "start_pf", "s_start_mva",
                                         "q_gfm_mvar", "sk_mva", "sk_case", "c", "s_sc_mva", "du_pct")}
+        row["motor_start"].update(options=options, remedy=remedy, assumed_inputs=rests_on)
         rows.append(row)
     return rows
 
@@ -2872,21 +2883,6 @@ def _planning_unmatched(ce, meta: dict) -> str:
     return f" Not screened from the list: {' · '.join(words)}{more}."
 
 
-def _islanding(v) -> list:
-    """The islanding outages a strength table cell lists (written as a Python list), else []."""
-    import ast
-
-    if isinstance(v, list):
-        return v
-    if not isinstance(v, str) or not v.strip():
-        return []
-    try:
-        out = ast.literal_eval(v)
-    except (ValueError, SyntaxError):
-        return [v]
-    return list(out) if isinstance(out, (list, tuple)) else [out]
-
-
 def _outage_name(v) -> str | None:
     """An outage cell as text, None when empty (NaN)."""
     return None if v is None or (isinstance(v, float) and math.isnan(v)) else str(v)
@@ -2902,13 +2898,15 @@ def _strength_worst(frame, spec: dict) -> dict | None:
       out of the worst (``static/strength.py``): a ratio under them is not evaluated, never 0.
 
     None when no row is connected."""
+    from services.campus_electrical_service import islanding_outages
+
     worst, gap, islands, connected = None, None, [], False
     for _, r in frame.sort_values(["stage", spec["where"]], kind="mergesort").iterrows():
         p = _num(r.get("p_mw"))
         if p is not None and p == 0:
             continue
         connected = True
-        isl = sorted(map(str, _islanding(r.get("islanding_outages"))))
+        isl = sorted(map(str, islanding_outages(r.get("islanding_outages"))))
         islands += [(o, r) for o in isl]
         v = _num(r.get(spec["value"]))
         if v is None or p is None:
@@ -3270,17 +3268,21 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
-    late = {"not_run": "grid checks fill in after the run",
+    said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
+    if after["judged"] and after["not_checked"]:
+        said += f", {after['not_checked']} not judged"
+    late = {"not_run": "grid study not run yet",
             "unreadable": "grid checks could not be read: run the study again",
-            "stale": f"grid checks after the run (out of date): {after['pass']} of {after['judged']} pass",
-            "ready": f"grid checks after the run: {after['pass']} of {after['judged']} pass"}[after["state"]]
+            "stale": f"grid checks after the run (out of date): {said}",
+            "ready": f"grid checks after the run: {said}"}[after["state"]]
     mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""
     flags = _plural(s["red_flags"], "red flag", "red flags")
     text = {
         "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at · {s['unknown']} not yet known"
                    f"{mitig} · {late}"),
         "expert": f"{flags} · {s['unknown']} unknown · {s['assumed']} assumed{mitig} · {late}",
-        "headline": f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else ""),
+        "headline": (f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else "")
+                     + f" · {late}"),
     }
     return {"before_run": before, "after_run": after, "text": text}
 

@@ -108,6 +108,7 @@ try:
     from gridspine.drivers import campus_study as cs
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
+    from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
@@ -660,6 +661,21 @@ def _strength(run: Path, profile: str, profile_dirs) -> None:
 
     _gc03_screen(run, (cs.STRENGTH_CSV, cs.STRENGTH_GROUPS_CSV, STRENGTH_META, STRENGTH_ERROR), "strength",
                  call, STRENGTH_ERROR, STRENGTH_META)
+
+
+def islanding_outages(v) -> list:
+    """The islanding outages a strength table cell lists (written as a Python list), else []."""
+    import ast
+
+    if isinstance(v, list):
+        return v
+    if not isinstance(v, str) or not v.strip():
+        return []
+    try:
+        out = ast.literal_eval(v)
+    except (ValueError, SyntaxError):
+        return [v]
+    return list(out) if isinstance(out, (list, tuple)) else [out]
 
 
 def _gc03_results(run: Path, meta_file: str, error_file: str, tables: dict) -> dict | None:
@@ -1304,13 +1320,19 @@ def _states_discount_rate(project) -> bool:
 
 
 def _project_rate(cfg) -> float:
+    """The project's rate, made real: the campus library's costs are constant money, like the sizing's."""
+    from services.solver.periodized_costs import rates_in_force
+
     rate = getattr(cfg, "discount_rate", None)
     if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate < 1:
         raise HTTPException(
             status_code=422,
             detail=f"the project's discount rate {rate!r} (solver config) must lie in [0, 1) for the campus "
                    "asset library; change it in the solver settings")
-    return float(rate)
+    try:
+        return rates_in_force(cfg).real()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
 
 
 def _engine_library(project, d: Path) -> tuple:
@@ -1325,6 +1347,8 @@ def _engine_library(project, d: Path) -> tuple:
     it is never used to convert a cost: the library's costs stay in the
     library's price year, with no escalation, and ``price_year_mismatch`` says
     when the two differ. Raises ``ContractError`` when the library does not load."""
+    from services.solver.periodized_costs import rates_in_force
+
     path = _effective_library(d)
     lib = cs.load_asset_library(path)
     cfg = _saved_solver_config(project)
@@ -1343,6 +1367,8 @@ def _engine_library(project, d: Path) -> tuple:
              "library_price_year": library_year,
              "price_year_mismatch": year is not None and year != library_year,
              "currency": lib["currency"]}
+    if overridden and (inflation := rates_in_force(cfg).inflation):
+        basis["inflation_rate"] = inflation
     return text, overridden, basis
 
 
@@ -1417,6 +1443,7 @@ def _stale(project, d: Path) -> bool:
         *_library_pins(project, d),
         *_background_pins(project, d),
         *_contingency_pins(project, d),
+        *_planning_pins(d),
         _layout_pin(project, d),
     ])
 
@@ -2513,6 +2540,7 @@ def run_island_study(project, scenarios=None) -> dict:
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
     from services.solver.island import IslandRefusal, campus_f_hz, island_study
+    from services.solver.periodized_costs import make_rates_real
 
     require_capacity_expansion(project)
     sidecar, study_path = _island_paths(project)
@@ -2530,6 +2558,11 @@ def run_island_study(project, scenarios=None) -> dict:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     with _netcdf_lock():
         n = pypsa.Network(str(nc))
+    try:
+        # The variants are plain solves, without the cost fill of the project's own (REAL-RATE-1).
+        make_rates_real(n, _solver_config(project))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
     try:
         out = island_study(n, island, scenarios=scenarios)
     except IslandRefusal as exc:
@@ -2732,9 +2765,12 @@ def _recover_run(published: Path) -> None:
         _remove_tree(backup)
 
 
-def _publish_run(work: Path, published: Path) -> None:
-    """Replace ``published`` with ``work``. Both are in one directory, so each
-    rename is atomic. The previous study stays in place until this returns."""
+def _publish_run(work: Path, published: Path, settings: dict) -> None:
+    """Replace ``published`` with ``work`` and save the settings it was made
+    with, both or neither. Both folders are in one directory, so each rename
+    is atomic. The previous study stays in place until this returns."""
+    from services import atomic_io
+
     backup = published.with_name(_RUN_BACKUP)
     _remove_tree(backup)
     moved = False
@@ -2743,8 +2779,10 @@ def _publish_run(work: Path, published: Path) -> None:
         moved = True
     try:
         work.rename(published)
+        atomic_io.atomic_write_text(published.with_name(SETTINGS_FILE), json.dumps(settings))
     except BaseException:
-        if moved and not published.exists() and backup.exists():
+        _remove_tree(published)
+        if moved:
             backup.rename(published)
         raise
     _remove_tree(backup)
@@ -2763,7 +2801,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     after sizing. An abort or a refusal before that leaves the previous study
     byte for byte, so its critical hours are never shown with another run's
     sizing or purchases. A refusal while investing still publishes the new
-    sizing and clears the purchases (``_clear_investment``)."""
+    sizing with its settings and clears the purchases (``_clear_investment``)."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     campus = d / CAMPUS_FILE
@@ -2837,7 +2875,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 _strength(work, s["profile"], profile_dirs)
             except ContractError as exc:
                 raise _unprocessable(exc)
-            _publish_run(work, published)
+            _publish_run(work, published, s)
             # The earlier run's purchases belong to its sizing, not this one's.
             _clear_investment(published)
             if s["invest"]:
@@ -2860,7 +2898,6 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 except BaseException:
                     _clear_investment(published)
                     raise
-            (d / SETTINGS_FILE).write_text(json.dumps(s))
         finally:
             # A failure here must not hide the abort or the refusal.
             if work.exists() or work.is_symlink():
@@ -3789,6 +3826,16 @@ def _background_used(run: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return used if isinstance(used, dict) else None
+
+
+def _planning_pins(d: Path) -> list[Pin]:
+    """The rule the run's planning screen judged by against this version's: a run whose screen read the
+    loading at one end only reads out of date. None for a run without a readable planning summary."""
+    try:
+        meta = json.loads((d / "run" / PLANNING_META).read_text())
+    except (OSError, ValueError):
+        return []
+    return [Pin("planning_rules", meta.get("rules"), lambda: JUDGING_RULES)] if isinstance(meta, dict) else []
 
 
 def _background_pins(project, d: Path) -> list[Pin]:
