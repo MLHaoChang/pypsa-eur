@@ -483,14 +483,16 @@ def _dump_priced(n):
 def test_every_template_and_redundancy_asset_keeps_its_price_but_the_electrolysers():
     import project_templates.eh_templates as T
     from services.adequacy.redundancy import apply_redundancy_scenario
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
     before = json.loads((FIXTURES / "template_prices_before_typed_units.json").read_text())
     # The templates the fixture recorded; a template added since (eh_concentrator_staged) has no price before.
     recorded = sorted(k for k in before if not k.startswith("redundancy:"))
     assert set(recorded) <= set(T.BUILDERS)
-    now = {tid: _dump_priced(T.BUILDERS[tid]()) for tid in recorded}
+    # The fixture's prices are from before REAL-RATE-1, at the nominal rate.
+    now = {tid: _dump_priced(at_the_nominal_rate(T.BUILDERS[tid]())) for tid in recorded}
     for sid in ("n1_generation", "n1_conversion", "parallel_storage@2"):
-        n = T.BUILDERS["eh_datacenter"]()
+        n = at_the_nominal_rate(T.BUILDERS["eh_datacenter"]())
         apply_redundancy_scenario(n, sid)
         now[f"redundancy:{sid}"] = _dump_priced(n)
     assert now.keys() == before.keys()
