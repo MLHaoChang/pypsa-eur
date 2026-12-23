@@ -226,10 +226,17 @@ class _Of:
                 else f"the failure-free {export}"
             )
             self.unit, self.long = "%", f"% of {of}"
+            whose = "" if t.subject == C.EXPORT else f" for {_lower(what)}"
         else:
             self.unit = _clean(t.unit, 20)
             self.long = _UNITS.get(t.unit, self.unit)
         self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale)}"
+        #: The target inside the sentence of the goal.
+        self.sentence = (
+            f"{self.limit} {self.long}{whose}"
+            if share
+            else f"{_lower(self.name)} of {self.limit} {self.long}"
+        )
 
     def show(self, value: float) -> str:
         """Never 0 for what is only small, and never the limit for what is beside it."""
@@ -546,16 +553,16 @@ def _beside(t: _Told) -> list[dict]:
             for x in cheaper[:2]
         )
         more = f", and {len(cheaper) - 2} more" if len(cheaper) > 2 else ""
-        are = "is" if len(cheaper) == 1 else "are"
+        are, they = ("is", "it reaches") if len(cheaper) == 1 else ("are", "they reach")
         out.append(
             _line(
-                f"Not settled: {some}{more} {are} cheaper, and it is not decided whether they reach the goal"
+                f"Not settled: {some}{more} {are} cheaper, and it is not decided whether {they} the goal"
             )
         )
-    if up.count < up.of:
+    if up.count < up.of and t.goals:
         out.append(
             _line(
-                f"{up.count:,} of {up.of:,} sets of units were simulated, the cheapest first; more would take too long"
+                f"Simulated: the {up.count:,} cheapest of {up.of:,} sets of units. More would take too long"
             )
         )
     return out
@@ -596,10 +603,11 @@ def goal_sentence(r: C.Result) -> str:
     goals = [_Of(t, r) for t in r.goal.targets]
     if not goals:
         return f"{least}, without a reliability goal."
-    out = f"{least} with {_and(f'{_lower(g.name)} of {g.limit} {g.long}' for g in goals)}."
+    out = f"{least} with {_and(g.sentence for g in goals)}."
     days = sorted({t.make_up.days for t in r.goal.targets if t.make_up})
-    for d in days[:1]:
-        out += f" A missed delivery still counts when it is made up within {_plain(d)} days."
+    if days:
+        d = " or ".join(_plain(x) for x in days)
+        out += f" A missed delivery still counts when it is made up within {d} days."
     if len(r.site.periods) > 1:
         out += f" This holds in each of {_and(_clean(p.name) for p in r.site.periods)}."
     return out

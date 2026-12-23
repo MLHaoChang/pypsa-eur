@@ -160,6 +160,19 @@ def test_without_a_goal_nothing_is_reached():
     assert "No reliability goal is set." in texts(a["missing"])
 
 
+def test_the_goal_is_one_sentence_whatever_it_counts():
+    goal = C.Goal(C.LIFETIME_COST, (M.LOLE3, M._sold(M.H2)), (M.H2,))
+    periods = (C.Period("2030", 5.0), C.Period("2035", 5.0))
+    r = M.result()
+    object.__setattr__(r, "goal", goal)
+    object.__setattr__(r, "site", R(M.SITE, periods=periods))
+    assert W.goal_sentence(r) == (
+        "Lowest lifetime cost with expected shortfall of the critical load of at most 3 h a year and at least 99 % of "
+        "the contract for hydrogen. A missed delivery still counts when it is made up within 30 days. This holds in "
+        "each of 2030 and 2035."
+    )
+
+
 def test_a_failed_grid_check_is_said_in_the_headline_and_in_a_mark():
     fault = C.Check("f", "Fault level", C.FAIL, "too high", "campus study", M.CALC)
     where = M.design(M.G)
@@ -208,6 +221,7 @@ def test_a_unit_without_a_price_is_never_free():
 def test_a_cheaper_set_that_is_open_is_named():
     a = answer(made(MISS, UNSURE, *[HIT] * 4, outcome=C.UNDECIDED))
     assert any(x.startswith("Not settled: Generator for € 4 is cheaper") for x in texts(a["beside"]))  # fmt: skip
+    assert any(x.endswith("whether it reaches the goal.") for x in texts(a["beside"]))
     assert any("not shown that this design is the cheapest" in x for x in texts(a["missing"]))  # fmt: skip
 
 
