@@ -1,7 +1,8 @@
 """Short-circuit levels on the campus, against its switchgear (plan C4c).
 
 ``campus_fault_levels(campus, installed)`` runs IEC 60909 at every bus. The
-max case gives Ik'' and the peak ip; the min case gives Ik''. Every unit in
+max case gives Ik'' and the peak ip; the min case gives Ik'', and on request
+the same with the cables as hot as the fault leaves them. Every unit in
 ``installed`` (those that exist in the period being checked) is energised,
 whatever its dispatch, because a converter or a running genset feeds the
 fault whether or not it is producing. Every other unit is out.

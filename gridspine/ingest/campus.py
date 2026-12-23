@@ -316,8 +316,9 @@ CAMPUS_LEDGER = (
     "with K_G, or K_S / K_SO behind its own unit transformer",
     "campus: the grid at the PCC is the grid operator's Sk''max/min and R/X "
     "(ext_grid); nothing is derived from the machines on the campus",
-    "campus: cable end-of-fault conductor temperature for the IEC 60909 "
-    "minimum case is the study-wide 80 degC (static/shortcircuit.py) (assumed)",
+    "campus: the IEC 60909 minimum case takes each cable at its operating limit "
+    "of 90 degC, and for protection at the temperature the fault leaves it at "
+    "(static/fault_heat.py) (assumed)",
     "campus: a STATCOM is screened for IEC 60909 as a current source of "
     "STATCOM_K = 1.2 times its rated current, the drafted inverter figure "
     "(assumed); capacitor banks and reactors feed no fault current",
