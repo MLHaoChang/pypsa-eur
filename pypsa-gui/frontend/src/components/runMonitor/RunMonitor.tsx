@@ -194,10 +194,14 @@ function ModelStop({ problem, busy, onResume }: { problem: string; busy: boolean
   const profiles = useChatProfiles().data
   const chosen = useChatStore((s) => s.profileId ?? s.boundProfileId) ?? profiles?.active_profile_id
   const next = profiles?.profiles.find(p => p.id === chosen)
+  // A model that can't be used either would only stop the run again: no button for it.
+  const ready = next?.run_ready === true
+  const how = problem.endsWith('It has no key') ? 'Add its key in Settings or choose another model'
+    : next && !ready ? 'Choose another model' : 'Choose a model'
   return <>
     <p className="text-muted" data-testid="run-model-problem">
-      {problem}. No other model was asked. Choose a model in the chat{'\u2019'}s model menu, then resume the run.</p>
-    {next && <Action disabled={busy} onClick={() => onResume(next.id)}>{`Resume with ${next.label}`}</Action>}
+      {`${problem}. No other model was asked. ${how} in the chat\u2019s model menu, then resume the run.`}</p>
+    {next && ready && <Action disabled={busy} onClick={() => onResume(next.id)}>{`Resume with ${next.label}`}</Action>}
   </>
 }
 

@@ -3,8 +3,7 @@
 `run.model` holds that chat's profile id, written when the run starts
 (`record`). Every model call of the run resolves it here: the agent rounds,
 the research and explore turns, the revision drafts and the report. A run
-started without a chat model, or before the field existed, uses the model
-chosen in Settings.
+that names no model uses the one chosen in Settings.
 
 A model that can't be used stops the run before anything is sent
 (`ModelUnusableError`); no other profile answers instead. The run goes on when the

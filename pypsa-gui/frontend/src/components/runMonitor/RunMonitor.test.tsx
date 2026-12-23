@@ -394,7 +394,7 @@ describe('RunMonitor', () => {
   it('a run whose model can\u2019t be used says why and names the model it resumes with', async () => {
     vi.mocked(api.resumeRun).mockResolvedValue(STATES.gate_pass)
     vi.mocked(getChatProfiles).mockResolvedValue({
-      profiles: [{ id: 'other', label: 'Model B', wire: 'openai' }], active_profile_id: 'gone',
+      profiles: [{ id: 'other', label: 'Model B', wire: 'openai', run_ready: true }], active_profile_id: 'gone',
     } as never)
     useChatStore.setState({ profileId: 'gone' })
     try {
@@ -410,6 +410,27 @@ describe('RunMonitor', () => {
     } finally {
       useChatStore.setState({ profileId: null })
     }
+  })
+
+  it.each([
+    ['The app has no price for \u201cModel B\u201d, so it can\u2019t keep the run\u2019s cost limit', 'Choose another model in'],
+    ['\u201cModel B\u201d: It has no key', 'Add its key in Settings or choose another model in'],
+  ])('offers no Resume with a model that would stop the run again: %s', async (model_problem, how) => {
+    const stopped = structuredClone(STATES.model_gone)
+    stopped.run.model_problem = model_problem
+    const listed = (run_ready: boolean) => ({
+      profiles: [{ id: 'b', label: 'Model B', wire: 'openai' as const, chat_ready: true, run_ready }], active_profile_id: 'b' })
+    vi.mocked(api.getRun).mockResolvedValue(stopped)
+    vi.mocked(getChatProfiles).mockResolvedValue(listed(false))
+    const qc = new QueryClient()
+    render(<QueryClientProvider client={qc}>
+      <AssistantResultCard result={START} disabled={false} onRequest={vi.fn()} /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getByTestId('run-model-problem').textContent).toBe(
+      `${model_problem}. No other model was asked. ${how} the chat\u2019s model menu, then resume the run.`))
+    expect(screen.queryByRole('button', { name: /^Resume/ })).toBeNull()
+    vi.mocked(getChatProfiles).mockResolvedValue(listed(true))
+    await act(() => qc.invalidateQueries())
+    expect(await screen.findByRole('button', { name: 'Resume with Model B' })).toBeTruthy()
   })
 
   it('keeps naming what a model without web search left out after its stage', async () => {

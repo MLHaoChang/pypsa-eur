@@ -373,11 +373,11 @@ def _validate_field_types(profile: LLMProfile) -> None:
         _require(name, price, (int, float), "a number or null", optional=True)
         if price is not None and not 0 <= price <= 1_000_000:  # also no NaN
             raise ProfileValidationError(
-                f"profile {profile.id!r}: {name} must be between 0 and 1,000,000"
+                f"{name} must be between 0 and 1,000,000"
             )
     if (prices[0] is None) != (prices[1] is None):
         raise ProfileValidationError(
-            f"profile {profile.id!r}: give both prices, for input and for output, or neither"
+            "give both prices, for input and for output, or neither"
         )
 
 
