@@ -154,12 +154,100 @@ interface ProfileRowProps {
   testState: TestState | undefined
   onTest: () => void
   onDelete: () => void
+  onSavePrice: (price: Price) => void
+}
+
+type Price = Pick<LLMProfileOut, 'input_price_eur' | 'output_price_eur'>
+
+/** Two typed prices as numbers: null when both are blank, undefined when not usable. */
+function readPrice(input: string, output: string): Price | undefined {
+  if (!input.trim() && !output.trim()) return { input_price_eur: null, output_price_eur: null }
+  const [i, o] = [input, output].map(s => (s.trim() ? Number(s.trim().replace(',', '.')) : NaN))
+  return [i, o].every(n => Number.isFinite(n) && n >= 0) ? { input_price_eur: i, output_price_eur: o } : undefined
+}
+
+function PriceFields({ input, output, onInput, onOutput, idPrefix }: {
+  input: string; output: string; onInput: (v: string) => void; onOutput: (v: string) => void; idPrefix: string
+}) {
+  const field = (which: 'input' | 'output', value: string, onChange: (v: string) => void) => (
+    <label className="flex items-center gap-1 text-xs text-muted">
+      {which === 'input' ? 'Input' : 'Output'}
+      <input
+        className="w-20 rounded border border-border bg-bg px-2 py-1 text-xs text-text"
+        inputMode="decimal"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        data-testid={`${idPrefix}-price-${which}`}
+      />
+    </label>
+  )
+  return (
+    <fieldset>
+      <legend className="text-xs text-muted mb-1">Price in EUR per million tokens (0 for a local model)</legend>
+      <div className="flex items-center gap-3">
+        {field('input', input, onInput)}
+        {field('output', output, onOutput)}
+      </div>
+      <p className="mt-1 text-[11px] text-muted">
+        Background runs keep their cost limit with it. Without a price they can&apos;t use this model.
+      </p>
+    </fieldset>
+  )
+}
+
+/** The server's own profiles: it knows their prices and refuses an edit. */
+const BUILT_IN = new Set(['anthropic-sonnet', 'anthropic-opus'])
+
+/** A custom profile's price and its small editor. */
+function PriceRow({ profile, onSave }: { profile: LLMProfileOut; onSave: (price: Price) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [input, setInput] = useState('')
+  const [output, setOutput] = useState('')
+  const own = profile.input_price_eur !== null && profile.output_price_eur !== null
+  const price = readPrice(input, output)
+  if (!editing) {
+    return (
+      <p className={`text-xs ${profile.price_known ? 'text-muted' : 'text-warn'}`} data-testid={`assistant-model-price-${profile.id}`}>
+        {own ? `€${profile.input_price_eur} input, €${profile.output_price_eur} output per million tokens`
+          : profile.price_known ? 'The app knows this model\u2019s price'
+            : 'No price: background runs can\u2019t use this model'}{' '}
+        <button
+          type="button"
+          className="underline text-muted hover:text-text"
+          onClick={() => {
+            setInput(own ? String(profile.input_price_eur) : '')
+            setOutput(own ? String(profile.output_price_eur) : '')
+            setEditing(true)
+          }}
+        >
+          {own ? 'Change price' : 'Set price'}
+        </button>
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-1">
+      <PriceFields input={input} output={output} onInput={setInput} onOutput={setOutput}
+        idPrefix={`assistant-model-${profile.id}`} />
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="rounded border border-border px-2 py-1 text-xs disabled:opacity-50"
+          disabled={!price}
+          onClick={() => { if (price) { onSave(price); setEditing(false) } }}
+        >
+          Save price
+        </button>
+        <button type="button" className="text-xs text-muted underline" onClick={() => setEditing(false)}>Cancel</button>
+      </div>
+    </div>
+  )
 }
 
 function ProfileRow({
   profile, active, onActivate,
   keyDraft, onKeyDraftChange, onSaveKey, onClearKey, savingKey,
-  testState, onTest, onDelete,
+  testState, onTest, onDelete, onSavePrice,
 }: ProfileRowProps) {
   const testing = testState === 'pending'
   return (
@@ -202,6 +290,7 @@ function ProfileRow({
       </div>
 
       <p className="text-xs text-muted">{keyStatusText(profile)}</p>
+      {!BUILT_IN.has(profile.id) && <PriceRow profile={profile} onSave={onSavePrice} />}
 
       {/*
         A8 — a key below the server's redaction floor cannot be blotted out
@@ -303,6 +392,9 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
   const [auth, setAuth] = useState<'bearer' | 'none'>('bearer')
   const [tools, setTools] = useState(true)
   const [vision, setVision] = useState(true)
+  const [inputPrice, setInputPrice] = useState('')
+  const [outputPrice, setOutputPrice] = useState('')
+  const price = readPrice(inputPrice, outputPrice)
 
   const preset = presets.find(p => p.id === presetId) ?? null
   const suggestedModels = preset?.suggested_models ?? []
@@ -331,7 +423,7 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
   function submit() {
     const trimmedLabel = label.trim()
     const trimmedModel = model.trim()
-    if (!trimmedLabel || !trimmedModel) return
+    if (!trimmedLabel || !trimmedModel || !price) return
     const id = uniqueId(slugify(trimmedLabel), takenIds)
     const body: LLMProfileIn = {
       label: trimmedLabel,
@@ -342,6 +434,7 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
       tools,
       vision,
       auth,
+      ...price,
     }
     onSubmit(id, body)
   }
@@ -441,11 +534,14 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
         </label>
       </div>
 
+      <PriceFields input={inputPrice} output={outputPrice} onInput={setInputPrice} onOutput={setOutputPrice}
+        idPrefix="assistant-model-add" />
+
       <div className="flex items-center gap-2">
         <button
           type="button"
           className="rounded border border-border px-2 py-1 text-xs disabled:opacity-50"
-          disabled={pending || !label.trim() || !model.trim()}
+          disabled={pending || !label.trim() || !model.trim() || !price}
           onClick={submit}
           data-testid="assistant-model-add-submit"
         >
@@ -548,6 +644,19 @@ export default function AssistantModelSettings() {
       toast.success('Model added.')
     },
     onError: () => toast.error('Could not save this profile.'),
+  })
+
+  const priceMutation = useMutation({
+    mutationFn: ({ profile: p, price }: { profile: LLMProfileOut; price: Price }) => putLLMProfile(p.id, {
+      label: p.label, preset: p.preset, wire: p.wire, base_url: p.base_url, model: p.model, tools: p.tools,
+      vision: p.vision, auth: p.auth, fallback_model: p.fallback_model, max_output_tokens: p.max_output_tokens,
+      ...price,
+    }),
+    onSuccess: () => {
+      refreshAll()
+      toast.success('Price saved.')
+    },
+    onError: () => toast.error('Could not save this price.'),
   })
 
   async function runTest(id: string) {
@@ -676,6 +785,7 @@ export default function AssistantModelSettings() {
             testState={testResults[p.id]}
             onTest={() => runTest(p.id)}
             onDelete={() => setDeleteTarget(p)}
+            onSavePrice={price => priceMutation.mutate({ profile: p, price })}
           />
         ))}
       </ul>

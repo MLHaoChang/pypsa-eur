@@ -181,14 +181,18 @@ def charge(path, usage, model):
     provider's usage only. An unknown model, a missing or invalid usage count
     or an invalid rate table fails closed: the budget counts as spent. A
     spent budget ends the run `needs_user` and nothing more is dispatched."""
+    from harness import run_model
+
     def change(task):
         budget = _budget(task)
         used = budget["used"]
         try:
-            rate = _rate(model)
+            rate = run_model.rate(task, model)
             counts = {}
             for key in USAGE_KEYS:
                 value = (usage or {}).get(key)
+                if value is None and not any(rate.values()):
+                    value = 0  # a model that costs nothing need not count its tokens
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise ValueError(f"usage {key} is missing or invalid")
                 counts[key] = value

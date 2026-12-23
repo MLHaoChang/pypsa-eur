@@ -392,3 +392,58 @@ def test_the_run_view_and_unattended_go_by_the_runs_model(
     assert seen == ["chat"]
     models.save(_profile("other"))
     assert run_monitor.model_of(task["task_id"]) is None
+
+
+FREE = {"input_price_eur": 0, "output_price_eur": 0}
+
+
+def test_a_run_goes_on_with_a_model_whose_price_is_in_its_profile(
+    session, granted, infeasible, models
+):
+    """The app's own table has no price for it. 1,000 tokens in at 20 and 100
+    out at 60 EUR per million, as the stand-in reports them."""
+    priced = {"input_price_eur": 20.0, "output_price_eur": 60}
+    models.save(_profile("chat", model="unlisted", **priced), _profile("other"))
+    session.profile_id = "chat"
+    task, path, _ = granted()
+    models.scripts["chat"] = Script(
+        cap(55.0), say("Raised it."), say("No case is worth a fork here.")
+    )
+    run = go(harness_runner.Runner("a"), path, task)["run"]
+    used = run["budget"]["used"]
+    assert run.get("reason") is None and used["unmetered"] is False
+    assert len(models.scripts["chat"].requests) == 3
+    assert used["cost_eur"] == pytest.approx(
+        (used["input_tokens"] * 20 + used["cache_read_tokens"] * 20
+         + used["cache_create_tokens"] * 25 + used["output_tokens"] * 60) / 1e6
+    )  # fmt: skip
+    assert used["cost_eur"] > 0
+
+
+@pytest.mark.parametrize("usage", [{}, None, {"output_tokens": 7}])
+def test_a_free_model_that_counts_no_tokens_costs_nothing(granted, models, usage):
+    models.save(_profile("other", model="local", **FREE))
+    _task, path, _ = granted()
+    used = harness_runner.charge(path, usage, "local")["used"]
+    assert (used["cost_eur"], used["unmetered"]) == (0, False)
+    # Another model, or one with a price, still has to count them.
+    assert harness_runner.charge(path, usage, "elsewhere")["used"]["unmetered"] is True
+
+
+def test_a_priced_model_that_counts_no_tokens_uses_the_budget_up(granted, models):
+    models.save(_profile("other", model="paid", input_price_eur=1, output_price_eur=0))
+    _task, path, _ = granted()
+    assert harness_runner.charge(path, {}, "paid")["used"]["unmetered"] is True
+
+
+def test_a_send_is_held_at_the_price_in_the_profile(granted, models):
+    from harness import send_reservation as holds
+
+    models.save(_profile("other", model="paid", input_price_eur=4, output_price_eur=8))
+    task, path, _ = granted()
+    shape = holds.Shape(inputs=1000, output=500, tools=())
+    stored = record_of(path)
+    # Input is held at its dearest: written to the provider's cache.
+    assert holds.amount(shape, "eur", "paid", stored) == pytest.approx(0.009)
+    with pytest.raises(holds.SendRefused):
+        holds.amount(shape, "eur", "paid")

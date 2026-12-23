@@ -39,7 +39,7 @@ from db.models import User
 from db.session import get_db
 from deps import current_session, optional_user, require_user
 from harness import loop as chat_service
-from harness import mcp_client
+from harness import mcp_client, run_model
 from harness.session import refuse_if_lost_on_restart
 from services import app_secrets, llm_config
 from services import shutdown as shutdown_service
@@ -361,6 +361,8 @@ class ProfileIn(BaseModel):
     auth: str
     fallback_model: str | None = None
     max_output_tokens: int | None = None
+    input_price_eur: float | None = None
+    output_price_eur: float | None = None
 
 
 class ProfileKeyRequest(BaseModel):
@@ -436,6 +438,9 @@ def _profile_out(profile: llm_config.LLMProfile) -> dict[str, Any]:
         "auth": profile.auth,
         "fallback_model": profile.fallback_model,
         "max_output_tokens": profile.max_output_tokens,
+        "input_price_eur": profile.input_price_eur,
+        "output_price_eur": profile.output_price_eur,
+        "price_known": run_model.price_known(profile),
         "key_required": profile.auth == "bearer",
         "key_present": key_present,
         "key_hint": key_hint,
@@ -531,6 +536,8 @@ def put_llm_profile(
         auth=body.auth,
         fallback_model=body.fallback_model,
         max_output_tokens=body.max_output_tokens,
+        input_price_eur=body.input_price_eur,
+        output_price_eur=body.output_price_eur,
     )
     problem = llm_config.endpoint_problem(profile)
     if problem is not None:

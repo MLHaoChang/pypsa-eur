@@ -55,7 +55,7 @@ function payload(over: Partial<LLMSettingsPayload> = {}): LLMSettingsPayload {
         tools: true, vision: true, auth: 'bearer', fallback_model: null, max_output_tokens: null,
         key_env: 'ANTHROPIC_API_KEY',
         key_required: true, key_present: true, key_hint: '…wxyz',
-        key_redactable: true,
+        key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
       },
       {
         id: 'ollama-local', label: 'Local Ollama', preset: 'custom',
@@ -63,7 +63,7 @@ function payload(over: Partial<LLMSettingsPayload> = {}): LLMSettingsPayload {
         tools: false, vision: false, auth: 'none', fallback_model: null, max_output_tokens: null,
         key_env: null,
         key_required: false, key_present: false, key_hint: null,
-        key_redactable: null,
+        key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
       },
     ],
     presets: [
@@ -238,7 +238,7 @@ describe('AssistantModelSettings', () => {
           fallback_model: null, max_output_tokens: null,
           key_env: 'ANTHROPIC_API_KEY',
           key_required: true, key_present: true, key_hint: '…wxyz',
-          key_redactable: true,
+          key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
         },
       ],
     }))
@@ -261,7 +261,7 @@ describe('AssistantModelSettings', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__OWN_SLOT',
         key_required: true, key_present: true, key_hint: '…wxyz',
-        key_redactable: true,
+        key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
     }))
     renderSection()
@@ -285,7 +285,7 @@ describe('AssistantModelSettings', () => {
           tools: false, vision: false, auth: 'none',
           fallback_model: null, max_output_tokens: null,
           key_env: null, key_required: false, key_present: false,
-          key_hint: null, key_redactable: null,
+          key_hint: null, key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
         },
         {
           id: 'k2', label: 'Keyless Two', preset: 'ollama', wire: 'openai',
@@ -293,7 +293,7 @@ describe('AssistantModelSettings', () => {
           tools: false, vision: false, auth: 'none',
           fallback_model: null, max_output_tokens: null,
           key_env: null, key_required: false, key_present: false,
-          key_hint: null, key_redactable: null,
+          key_hint: null, key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
         },
       ],
     }))
@@ -370,7 +370,7 @@ describe('AssistantModelSettings', () => {
       auth: 'none', fallback_model: null, max_output_tokens: null,
       key_env: null,
       key_required: false, key_present: false, key_hint: null,
-      key_redactable: null,
+      key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
     })
     renderSection()
     const user = userEvent.setup()
@@ -387,6 +387,31 @@ describe('AssistantModelSettings', () => {
     expect(body.label).toBe('My Endpoint')
     expect(body.model).toBe('llama3')
     expect(body).not.toHaveProperty('key_env')
+  })
+
+  it('says when a custom model has no price, and saves 0 for a local one', async () => {
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ profiles: [builtIn, { ...local, price_known: false }] }))
+    vi.mocked(putLLMProfile).mockResolvedValue(local)
+    renderSection()
+    const user = userEvent.setup()
+
+    expect((await screen.findByTestId('assistant-model-price-ollama-local')).textContent).toContain('No price: background runs can’t use this model')
+    expect(screen.queryByTestId('assistant-model-price-anthropic-sonnet')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Set price' }))
+    await user.type(screen.getByTestId('assistant-model-ollama-local-price-input'), '0')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save price' }).disabled).toBe(true) // both or neither
+    await user.type(screen.getByTestId('assistant-model-ollama-local-price-output'), '0')
+    await user.click(screen.getByRole('button', { name: 'Save price' }))
+
+    await waitFor(() => expect(putLLMProfile).toHaveBeenCalled())
+    const [id, body] = vi.mocked(putLLMProfile).mock.calls[0]
+    expect(id).toBe('ollama-local')
+    expect(body).toEqual({
+      label: local.label, preset: local.preset, wire: local.wire, base_url: local.base_url, model: local.model,
+      tools: local.tools, vision: local.vision, auth: local.auth, fallback_model: null, max_output_tokens: null,
+      input_price_eur: 0, output_price_eur: 0,
+    })
   })
 
   it('scrolls into view and clears the section request when it matches assistant-model', async () => {
@@ -436,7 +461,7 @@ describe('C-7 / W-4 — key status follows key_present', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'ANTHROPIC_API_KEY',
         key_required: true, key_present: false, key_hint: null,
-        key_redactable: null,
+        key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
       presets: [],
     })
@@ -456,7 +481,7 @@ describe('C-7 / W-4 — key status follows key_present', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__CUSTOM_ONE',
         key_required: true, key_present: true, key_hint: null,
-        key_redactable: true,
+        key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
       presets: [],
     })
@@ -483,7 +508,7 @@ describe('A8 — unredactable key disclosure', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__SHORT_KEY',
         key_required: true, key_present: true, key_hint: null,
-        key_redactable: false,
+        key_redactable: false, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
     }))
     renderSection()
@@ -500,7 +525,7 @@ describe('A8 — unredactable key disclosure', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__LONG_KEY',
         key_required: true, key_present: true, key_hint: '…wxyz',
-        key_redactable: true,
+        key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
     }))
     renderSection()
@@ -509,7 +534,7 @@ describe('A8 — unredactable key disclosure', () => {
   })
 
   it('says nothing when no key is set, rather than claiming it is safe', async () => {
-    // ADR-0001 at the render layer: `key_redactable: null` is "no value to
+    // ADR-0001 at the render layer: `key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,` is "no value to
     // describe", and must not render like either answer.
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({
       profiles: [{
@@ -519,7 +544,7 @@ describe('A8 — unredactable key disclosure', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__NO_KEY',
         key_required: true, key_present: false, key_hint: null,
-        key_redactable: null,
+        key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
     }))
     renderSection()

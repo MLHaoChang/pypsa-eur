@@ -1034,6 +1034,36 @@ def test_a_nonsense_output_token_budget_is_refused(super_admin_client, value):
     assert "max_output_tokens" in resp.text
 
 
+@pytest.mark.parametrize(
+    "prices",
+    [
+        {"input_price_eur": 1.0},
+        {"output_price_eur": 1.0},
+        {"input_price_eur": -1, "output_price_eur": 1},
+        {"input_price_eur": 1, "output_price_eur": 10**400},
+        {"input_price_eur": "a lot", "output_price_eur": 1},
+    ],
+)
+def test_an_unusable_price_is_refused(super_admin_client, prices):
+    resp = super_admin_client.put(
+        "/api/chat/settings/llm/profiles/priced",
+        json=_custom_profile_body(**prices),
+    )
+    assert resp.status_code == 422, resp.text
+
+
+def test_a_price_is_kept_and_makes_it_known(super_admin_client):
+    url = "/api/chat/settings/llm/profiles/priced"
+    without = super_admin_client.put(url, json=_custom_profile_body()).json()
+    assert (without["input_price_eur"], without["price_known"]) == (None, False)
+    free = _custom_profile_body(input_price_eur=0, output_price_eur=0)
+    assert super_admin_client.put(url, json=free).status_code == 200
+    listed = super_admin_client.get("/api/chat/settings/llm").json()["profiles"]
+    [stored] = [p for p in listed if p["id"] == "priced"]
+    assert (stored["input_price_eur"], stored["output_price_eur"]) == (0, 0)
+    assert stored["price_known"] is True
+
+
 def test_a_real_output_token_budget_is_still_accepted(super_admin_client):
     resp = super_admin_client.put(
         "/api/chat/settings/llm/profiles/budget",
