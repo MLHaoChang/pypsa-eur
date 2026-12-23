@@ -51,6 +51,8 @@ def certifiable_weak_network() -> pypsa.Network:
           p_nom_extendable=False, p_nom_max=100.0, efficiency=1.0,
           carrier="AC", outage_rate_value=0.03, outage_rate_basis="FOR",
           mttr_hours=48.0)
+    # Failed starts have tests of their own (test_start_failures.py).
+    n.generators["start_failure_rate"] = 0.0
     n.links["eh_role"] = ""
     n.links.at["import_poc", "eh_role"] = "grid_import"
     n.buses["eh_poc"] = False

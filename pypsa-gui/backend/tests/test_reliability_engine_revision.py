@@ -22,7 +22,7 @@ def _net(p_nom=100.0, freq="h", rate=0.05, **gen):
     n.add("Bus", "c", carrier="AC")
     n.add("Load", "l", bus="b", p_set=50.5)
     n.add(
-        "Generator", "g", bus="b", p_nom=p_nom, carrier="genset",
+        "Generator", "g", bus="b", p_nom=p_nom, carrier="none",
         outage_rate_value=rate, outage_rate_basis="FOR", mttr_hours=50.0, **gen,
     )  # fmt: skip
     # A fractional size without outage data was never summed in 32 bit.
@@ -149,7 +149,12 @@ def test_a_study_from_before_the_open_path_rule_is_old_only_where_it_matters(
     made_with,
 ):
     # Revision 6 (E4-38): some supply has no open path to a load, or loads lie apart.
-    from tests.test_supply_connected import hand_case
+    from tests import test_supply_connected
+
+    def hand_case(*a, **kw):
+        n = test_supply_connected.hand_case(*a, **kw)
+        n.generators["start_failure_rate"] = 0.0
+        return n
 
     rec = _record(**{R.ENGINE_KEY: made_with})
     assert R.outdated(rec, hand_case(1.0)) is False
@@ -444,7 +449,7 @@ def test_a_store_alone_is_storage_too():
     assert R.outdated(_record(**{R.ENGINE_KEY: 7}), n)
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (11, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (10, True), (11, False)])
 def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
     # Revision 11 (E4-38): the network behind a shut Link no longer feeds the load.
     n = _net()
@@ -454,3 +459,14 @@ def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
     n.add("Link", "shut", bus0="far", bus1="b", p_nom=20.0, p_max_pu=0.0, carrier="AC")
     n.generators.loc[n.generators.index[0], "bus"] = "far"
     assert R.outdated(rec, n) is old
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (11, True), (12, False)])
+def test_an_older_study_with_a_set_that_has_to_start_is_old(made_with, old):
+    # Revision 12 (E4-40): a generator with a fuel may fail to start.
+    n = _net()
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    n.generators.loc["g", "carrier"] = "diesel"
+    assert R.outdated(rec, n) is old
+    n.generators["start_failure_rate"] = 0.0
+    assert R.outdated(rec, n) is False

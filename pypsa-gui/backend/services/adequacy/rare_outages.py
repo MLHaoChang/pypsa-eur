@@ -10,6 +10,7 @@ worst case goes on the upper end of the range as its own line; the estimate stay
 * A unit is **too rarely drawn** when draws x that chance is below ``MIN_DRAWN`` in a period.
 * Its line, per period: without any store every hour stands alone, so it adds at most its unavailability x the
   hours. With a store the hours after an outage can be short too, so the line is the chance x all hours.
+  So they can with sets that have to start (E4-40).
 * ``with_rare_outages`` sharpens such lines, unless the result is a pass with them: it simulates again with an outage
   of the unit in every draw (``mc._certain_outage_chain``). The chance x the upper end of that run's hours is an
   upper bound whatever the stores do.
@@ -133,6 +134,12 @@ def _stores(inputs, areas) -> list:
         *inputs.storage,
         *(s for a in areas if a.grid is not None for s in a.grid.storage),
     ]
+
+
+def _lasts(inputs, areas) -> bool:
+    """Whether an outage can cost hours after it: a store has given its energy, or a set that had to start for it
+    failed and is under repair (E4-40)."""
+    return inputs.starts is not None or bool(_stores(inputs, areas))
 
 
 def _stores_alike(stores) -> bool:
@@ -397,7 +404,7 @@ def rare_outages(
         return []
     weights = np.asarray(inputs.weights, dtype=float)
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
-    store = bool(_stores(inputs, areas))
+    lasts = _lasts(inputs, areas)
     out = []
     for name, kind, chain, place, members in _chains(inputs, areas):
         q = float(chain.q)
@@ -424,7 +431,7 @@ def rare_outages(
                 )
             )
     plan = None
-    if out and store:
+    if out and lasts:
         # E4-35: with stores an outage before the counted hours can cost some of
         # them, so a line is weighed by the chance of one in the run-up or in
         # them, whose length is that of a simulation that holds such outages.
@@ -433,9 +440,9 @@ def rare_outages(
     out = [_in_run_up(line, inputs, plan) for line in out]
 
     def bound(line):
-        """At most every hour of a draw with an outage, without a store only the outage's own."""
+        """At most every hour of a draw with an outage, only the outage's own where nothing lasts longer."""
         q = float(line.chain.q)
-        per_hour = [p if store or p == 0.0 else q for p in line.chance]
+        per_hour = [p if lasts or p == 0.0 else q for p in line.chance]
         spans = [slice(a, b) for _label, a, b in inputs.periods]
         return dataclasses.replace(
             line,
@@ -465,18 +472,18 @@ def _apart(inputs, areas) -> list[RareOutage]:
 
     weights = np.asarray(inputs.weights, dtype=float)
     load = _short_at_most(inputs, True)
-    store = bool(_stores(inputs, areas))
+    lasts = _lasts(inputs, areas)
     out = []
     for side in (inputs, *(a.grid for a in areas if a.grid is not None)):
         hidden = getattr(side, "hidden", None)
         if hidden is None:
             continue
         # What a grid gives too much is missing in the hub, up to its demand.
-        most = np.minimum(hidden.mw, load) if side is inputs and not store else load
+        most = np.minimum(hidden.mw, load) if side is inputs and not lasts else load
         some, hours, mwh = [], [], []
         for _label, start, end in inputs.periods:
             on = hidden.hours[start:end]
-            w = weights[start:end] * (float(on.any()) if store else on)
+            w = weights[start:end] * (float(on.any()) if lasts else on)
             some.append(float(on.any()))
             hours.append(float(w.sum()))
             mwh.append(float((w * most[start:end]).sum()))
@@ -681,7 +688,7 @@ def _sharpened(
         try:
             plan = (
                 plan_of(hub, sides, stop_event=stop_event)
-                if _stores(inputs, areas)
+                if _lasts(inputs, areas)
                 else None
             )
             lines = [_in_run_up(line, inputs, plan) for line in lines]

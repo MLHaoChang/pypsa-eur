@@ -370,6 +370,7 @@ def _with_backup(n):
         outage_rate_value=1e-9,
         outage_rate_basis="EFORd",
         mttr_hours=1.0,
+        start_failure_rate=0.0,
     )
     return n
 
@@ -680,9 +681,11 @@ def _dc_pack(target_lole_h: float = 25.0):
 
 
 def _dc(rate=None):
+    """The data centre whose generators always start: failed starts have tests of their own below."""
     from project_templates.eh_templates import build_eh_datacenter
 
     n = build_eh_datacenter()
+    n.generators["start_failure_rate"] = 0.0
     if rate is not None:
         n.links.at["site_transformer", "outage_rate_value"] = rate
     return n
@@ -1017,6 +1020,7 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
         }
     )
     n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    n.generators["start_failure_rate"] = 0.0
     report = _run(n, pack)
     pay = report.sections["certification"].payload
     rows = {r["name"]: r["model"] for r in pay["critical_feeders"]}
@@ -1075,6 +1079,7 @@ def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
         }
     )
     n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    n.generators["start_failure_rate"] = 0.0
     pay = _run(n, pack).sections["certification"].payload
     assert pay["lole_h_per_year"] == 0.0
     lines = [x["upper_h_per_year"] for x in pay["rare_outages"]]
@@ -1084,6 +1089,28 @@ def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
         sum(lines), abs=5e-4
     )
     assert pay["verdict"] != "pass"
+
+
+def test_the_generic_site_is_not_certified_where_its_generators_may_not_start():
+    """E4-40: at the assumed chance the 2 h/yr goal holds, at the worst one measured it does not."""
+    from models.energy_hub import default_strong_grid_pack
+    from project_templates import eh_site as site
+
+    base = default_strong_grid_pack()
+    target = {"target_lole_h": 2.0, "certification_metric": "mc_lole"}
+    pack = base.model_copy(
+        update={
+            "availability": base.availability.model_copy(update=target),
+            "mc_draws": 200,
+        }
+    )
+    n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    sec = _run(n, pack).sections["certification"]
+    pay = sec.payload
+    assert pay["verdict"] == "inconclusive"
+    assert pay["worst_starts"]["lole_h_per_year"] < 2.0
+    assert any(x["kind"] == "failed starts" for x in pay["rare_outages"])
+    assert "failures that hit several generators at once" in sec.note
 
 
 def test_the_generic_site_without_its_second_feeder_still_fails_certification():

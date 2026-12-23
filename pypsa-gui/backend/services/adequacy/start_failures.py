@@ -6,7 +6,7 @@ E4-40: which generators of a study can fail to start, and how often.
 
 Every fuel-fired generator with outage data has to start when it is called. How
 often that fails is its ``start_failure_rate``, a chance per start; empty means
-assumed, and 0 leaves the set out. Sets of one carrier can fail together
+assumed, and 0 leaves the set out. A value makes any other generator a set too. Sets of one carrier can fail together
 (``starts.Group``), unless the user's own common-cause groups say how.
 
 The study runs on the assumed value (``START_FAILURE``) and once more on the
@@ -19,6 +19,7 @@ from __future__ import annotations
 import dataclasses
 import math
 
+from services.adequacy.bop import GAS_CARRIERS, OIL_CARRIERS
 from services.adequacy.starts import (
     SHARED_RUNNING,
     SHARED_STARTS,
@@ -51,19 +52,7 @@ START_FAILURE_HIGH = 0.0188
 SOURCE = "Marqusee and Jenket 2020, table 3"
 
 #: What burns a fuel on the site and stands still until it is called.
-CARRIERS = frozenset(
-    {
-        "biogas",
-        "biomass",
-        "ccgt",
-        "coal",
-        "diesel",
-        "gas",
-        "lignite",
-        "ocgt",
-        "oil",
-    }
-)
+CARRIERS = GAS_CARRIERS | OIL_CARRIERS | {"biomass", "coal", "genset", "lignite"}
 
 
 def entered(n, name: str) -> float | None:
@@ -81,17 +70,22 @@ def _carrier(n, name: str) -> str:
     return str(n.generators.at[name, "carrier"]).strip().lower()
 
 
+def _has_to_start(n, name: str) -> bool:
+    """A chance the user entered counts for any generator, 0 for none: it then
+    fails as before, by itself and at any hour."""
+    p = entered(n, name)
+    return p > 0.0 if p is not None else _carrier(n, name) in CARRIERS
+
+
 def _sets(n, units) -> list[tuple[int, str]]:
     """``(place, name)`` of the units that have to start. One without a single
-    outage has no rate that failed starts could be a part of, and a chance of 0
-    leaves one out: it then fails as before, by itself and at any hour."""
+    outage has no rate that failed starts could be a part of."""
     return [
         (i, u.name)
         for i, u in enumerate(units)
         if u.name in n.generators.index
-        and _carrier(n, u.name) in CARRIERS
         and float(u.q) > 0.0
-        and entered(n, u.name) != 0.0
+        and _has_to_start(n, u.name)
     ]
 
 
@@ -104,9 +98,7 @@ def sets_of(n) -> list[str]:
     return [
         name
         for name, _mw, _row in occurrence_units(n)
-        if _carrier(n, name) in CARRIERS
-        and float(q[name]) > 0.0
-        and entered(n, name) != 0.0
+        if float(q[name]) > 0.0 and _has_to_start(n, name)
     ]
 
 

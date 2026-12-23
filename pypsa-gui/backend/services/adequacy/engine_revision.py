@@ -35,13 +35,17 @@ a load, loads that nothing open joins hold a pass back, and stores that reach
 only some loads give no more than those need. An older study is marked when that
 is so for some supply or load of its network
 (``link_supply.reach_matters``), or when that network is not at hand.
+
+Revision 12 (E4-40): a generator that burns a fuel has to start when it is
+called, and may fail to, alone or with others. An older study is spared only
+when its network has none that can.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 11
+ENGINE_REVISION = 12
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -77,7 +81,8 @@ def outdated(record, n=None) -> bool:
             and (_may_have_passed(report) or _has_critical_feeders(report))
         )
         or (made_with < 8 and not _proved(_no_run_up, n))
-        or not _proved(_reach_does_not_matter, n)
+        or (made_with < 11 and not _proved(_reach_does_not_matter, n))
+        or not _proved(_every_set_starts, n)
     )
 
 
@@ -85,6 +90,12 @@ def _reach_does_not_matter(n) -> bool:
     from services.adequacy.link_supply import reach_matters
 
     return not reach_matters(n)
+
+
+def _every_set_starts(n) -> bool:
+    from services.adequacy.start_failures import sets_of
+
+    return not sets_of(n)
 
 
 def corrected_fields(payload) -> dict:

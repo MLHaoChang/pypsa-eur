@@ -51,6 +51,8 @@ def _cert_network(*, hours: int = 168, units: int = 4, unit_mw: float = 40.0,
           p_nom=300.0, marginal_cost=10.0)
     n.add("Link", "import", bus0="grid", bus1="hub", p_nom=100.0,
           p_nom_max=100.0, efficiency=1.0, carrier="AC")
+    # Failed starts have tests of their own (test_start_failures.py).
+    n.generators["start_failure_rate"] = 0.0
     n.links["eh_role"] = ""
     n.buses["eh_poc"] = False
     n.buses["eh_critical"] = False

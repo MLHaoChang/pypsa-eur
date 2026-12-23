@@ -72,6 +72,12 @@ def test_a_value_that_is_no_number_is_an_empty_one(value):
     assert _names(sampled_fleet(n)) == {"one": 0.0013, "two": 0.0013}
 
 
+def test_a_generator_of_another_kind_starts_where_the_user_says_so():
+    n = _net(carrier="hydro", start_failure_rate={"two": 0.02})
+    assert _names(sampled_fleet(n)) == {"two": 0.02} and sf.sets_of(n) == ["two"]
+    assert sampled_fleet(_net(carrier="Fuel oil")).starts is not None
+
+
 def test_sets_switched_off_give_the_same_draws_as_before():
     n = _net(start_failure_rate={"one": 0.0, "two": 0.0})
     off = sampled_fleet(n)

@@ -70,6 +70,8 @@ def two_grid_hub(*, b_sampled: bool = True, b_islanded: bool = False,
         n.add("Link", name, bus0=g, bus1="hub", p_nom=cap, carrier="AC",
               efficiency=eff, outage_rate_value=0.02,
               outage_rate_basis="FOR", mttr_hours=24.0)
+    # Failed starts have tests of their own (test_start_failures.py).
+    n.generators["start_failure_rate"] = 0.0
     if b_islanded:
         n.links.at["poc_b", "p_max_pu"] = 0.0
     n.links["eh_role"] = "grid_import"
