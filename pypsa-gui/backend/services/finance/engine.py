@@ -456,11 +456,13 @@ def _asset_costs(op: Operating, case: FinanceCase, cf_op: Operating | None = Non
     A cost line of one of the case's own assets that the counterfactual books
     too counts for what the investment adds to it: the comparison site books a
     new asset's upkeep at a size near 0, so its key is there without its cost.
+    The running cost counts for a bought asset only: existing sets that share
+    the hours in another way than on today's site are no cost of the investment.
     The adapter's C5 bill-effect pair (`DEGRADATION_SOURCE`) is avoided-bill
     value, not a cost of the investment: skipped (WP4.6a review B1). Without a
     counterfactual, net + these = the operating revenue exactly."""
     shared = {ln.key for t in case.counterfactual for ln in t.lines}
-    names = {a.name for a in case.assets}
+    bought = {a.name: a.overnight_cost != 0.0 for a in case.assets}
     out = np.zeros(op.tl.n)
     for key, arr in op.lines.items():
         meta = op.line_meta.get(key)
@@ -468,8 +470,10 @@ def _asset_costs(op: Operating, case: FinanceCase, cf_op: Operating | None = Non
             continue
         if arr is not None and key not in shared:
             out += np.clip(-arr, 0.0, None)
-        elif arr is not None and cf_op is not None and meta is not None and meta.source == "asset" and \
-                (meta.source_id or "").split(":", 2)[-1] in names:
+        elif arr is not None and cf_op is not None and meta is not None and meta.source == "asset":
+            name = (meta.source_id or "").split(":", 2)[-1]
+            if name not in bought or not (bought[name] or meta.stream == "fom"):
+                continue
             out += np.clip(np.clip(-arr, 0.0, None) - np.clip(-cf_op.lines[key], 0.0, None), 0.0, None)
     return out
 

@@ -6,6 +6,7 @@
 # ruff: noqa: F811 -- imported shared fixtures.
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 
 import numpy as np
@@ -92,11 +93,19 @@ def test_only_the_upkeep_the_investment_adds_and_no_shared_bill_is_a_cost(
     own = _asset_costs(r.op, r.case, r.op_counterfactual)
     added = -(r.op.lines[FOM] - r.op_counterfactual.lines[FOM])
     assert added[1] == pytest.approx(40_000.0)
-    bess = "asset:opex:StorageUnit:bess"
-    more = np.clip(r.op_counterfactual.lines[bess] - r.op.lines[bess], 0.0, None)
     # The bill and the grid supply are on both sides too and stay netted as savings.
     assert r.op.lines["asset:opex:Generator:grid_supply"][1] < 0.0
-    assert own == pytest.approx(added + more, abs=1e-6)
+    assert own == pytest.approx(added, abs=1e-6)
+    # An existing battery that runs more than on today's site is no cost of the investment; a bought one is.
+    bess = "asset:opex:StorageUnit:bess"
+    r.op_counterfactual.lines[bess] = 0.5 * r.op.lines[bess]
+    assert _asset_costs(r.op, r.case, r.op_counterfactual) == pytest.approx(own)
+    assets = tuple(
+        dataclasses.replace(a, overnight_cost=None, parts=()) for a in r.case.assets
+    )
+    all_bought = dataclasses.replace(r.case, assets=assets)
+    more = _asset_costs(r.op, all_bought, r.op_counterfactual) - own
+    assert more == pytest.approx(-0.5 * r.op.lines[bess])
 
 
 @pytest.mark.live_solve
