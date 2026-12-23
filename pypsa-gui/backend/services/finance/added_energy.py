@@ -45,7 +45,8 @@ WORDS = {
     ALMOST_NO_ENERGY: "the investment adds almost no electricity, so a cost per MWh of it says nothing. "
     "Use NPV and IRR instead",
     MAKES_PRODUCT: "part of the investment makes something other than electricity ({units}), so its cost can't be "
-    "put on the electricity alone. Use NPV and IRR instead",
+    "put on the electricity alone. Use the cost per kg or tonne of the product, where the app shows one, or NPV "
+    "and IRR",
     COST_NOT_ADDED: "the investment saves more than it costs, so there is no added cost to divide. "
     "Use NPV and IRR instead",
 }
