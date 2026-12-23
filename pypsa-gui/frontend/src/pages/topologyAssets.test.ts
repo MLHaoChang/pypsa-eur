@@ -97,7 +97,7 @@ describe('buildAssetNodes over the fixture', () => {
 
   it('legend rows: one per type present, in table order, with the shared colour and icon', () => {
     const rows = assetLegend(nodes)
-    expect(rows.map(r => r.id)).toEqual(['pv', 'thermal', 'flywheel', 'h2store', 'bess', 'electrolyser', 'chp', 'offtake', 'load'])
+    expect(rows.map(r => r.id)).toEqual(['pv', 'thermal', 'flywheel', 'h2store', 'bess', 'electrolyser', 'chp', 'offtake', 'dataHall'])
     expect(rows.find(r => r.id === 'thermal')?.label).toBe('Engine gensets (gas)')
     expect(rows.find(r => r.id === 'bess')).toMatchObject({ color: 'var(--color-asset-bess)', icon: 'battery' })
   })

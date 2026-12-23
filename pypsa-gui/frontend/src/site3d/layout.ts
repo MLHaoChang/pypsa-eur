@@ -403,6 +403,9 @@ function candidatesFor(input: SiteInput, ctx: MatchContext, lib: readonly AssetT
   return out
 }
 
+/** The types drawn as a hall, whose roof takes rooftop PV: a data hall, and any other electrical load. */
+const hallTypesOf = (lib: readonly AssetType[]) => new Set(lib.filter(t => t.geometry.template === 'hall').map(t => t.id))
+
 /**
  * Rooftop PV onto the largest data hall of the site (after placements, so it
  * follows a moved hall), re-run on the roof; without a hall it keeps its
@@ -410,7 +413,7 @@ function candidatesFor(input: SiteInput, ctx: MatchContext, lib: readonly AssetT
  */
 function rooftopPass(objects: SiteObject[], candidates: Candidate[], lib: readonly AssetType[], sizing: SizingMode, footprints: Record<string, AssetFootprint>): void {
   const roofTypes = new Set(lib.filter(t => t.zone === 'roof').map(t => t.id))
-  const hallTypes = new Set(lib.filter(t => t.geometry.template === 'hall').map(t => t.id))
+  const hallTypes = hallTypesOf(lib)
   const halls = objects.filter(o => hallTypes.has(o.kind))
   if (!halls.length) return
   const hall = halls.reduce((a, b) => (b.areaM2 > a.areaM2 ? b : a))
@@ -461,8 +464,8 @@ export function buildSiteLayout(input: SiteInput): SiteLayout {
   const ctx: MatchContext = { members, busCarrier: input.busCarrier ?? (() => undefined) }
   const candidates = candidatesFor(input, ctx, lib)
   const roofTypes = new Set(lib.filter(t => t.zone === 'roof').map(t => t.id))
-  const hallType = lib.find(t => t.geometry.template === 'hall')?.id
-  const roofAvailable = candidates.some(c => c.m.type.id === hallType)
+  const hallTypes = hallTypesOf(lib)
+  const roofAvailable = candidates.some(c => hallTypes.has(c.m.type.id))
   const zone = zoneFor(lib, roofAvailable)
   const ruleOf = ruleLookup(lib)
   const placed: string[] = []
