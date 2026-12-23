@@ -153,7 +153,8 @@ def test_a_plan_beyond_its_limits_is_an_error_by_name(monkeypatch):
     status, condition = _run(_site("Generator"))
     assert status == "error"
     assert condition == (
-        "limits_per_period_broken: Generator b: 90 built in 2030, limits 0–10"
+        "limits_per_period_broken: Generator “b”: 90 MW built in 2030, but the limit is "
+        "0 to 10 MW"
     )
 
 
@@ -167,7 +168,7 @@ def test_limits_that_could_not_be_applied_are_an_error_by_name(monkeypatch):
     monkeypatch.setattr(assumptions, "apply_vintage_bounds", fails)
     status, condition = _run(_site("Generator", names=("a",)))
     assert status == "error"
-    assert "Generator a: its limits for 2030 were not applied" in condition
+    assert "Generator “a”: its limits for 2030 were not used" in condition
 
 
 def test_a_size_below_its_lower_limit_is_named_and_rounding_is_not():
@@ -183,7 +184,23 @@ def test_a_size_below_its_lower_limit_is_named_and_rounding_is_not():
         return outside_limits(n)
 
     assert stored(10.0005) == [] and stored(4.9995) == []
-    assert stored(4.9) == ["Generator a: 4.9 built in 2030, limits 5–10"]
+    assert stored(10.05) == [
+        "Generator “a”: 10.05 MW built in 2030, but the limit is 5 to 10 MW"
+    ]
+    assert stored(4.9) == [
+        "Generator “a”: 4.9 MW built in 2030, but the limit is 5 to 10 MW"
+    ]
+
+
+def test_a_store_is_named_in_mwh_and_a_missing_upper_limit_is_no_number():
+    n = _site("Store", names=("a",))
+    set_bounds_for_asset(n, "Store", "a", {"2030": {"p_nom_min": 5.0}})
+    n.meta["vintage_results"] = {
+        "Store": {"a": {"periods": [{"build_year": 2030, "p_nom_opt": 1.0}]}}
+    }
+    assert outside_limits(n) == [
+        "Store “a”: 1 MWh built in 2030, but at least 5 MWh is required"
+    ]
 
 
 # ── which stored plans read out of date ──────────────────────────────────────
@@ -214,7 +231,10 @@ def test_the_rule_reaches_one_asset_with_a_size_already(kind):
     nom = KINDS[kind][1]
     n = _site(kind, names=("a",), **{nom: 60.0})
     assert _reached(n)
+    # Its own growth switched off changes nothing: the old top-up ran all the same.
     n.components[kind].static.loc["a", f"{nom}_extendable"] = False
+    assert _reached(n)
+    n.components[kind].static.loc["a", nom] = 0.0
     assert not _reached(n)
 
 
