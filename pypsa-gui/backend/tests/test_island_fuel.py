@@ -16,7 +16,7 @@ from scipy.optimize import linprog
 from services.adequacy import island_survival as S
 from services.solver import island as I
 from services.solver import island_fuel as F
-from tests.test_island_rows import _BESS, _a, _genset
+from tests.test_island_rows import _BESS, _genset
 from tests.test_island_rows import _island as _sidecar_of
 
 DAY = (np.array([10.0]), np.array([24.0]))
@@ -363,8 +363,9 @@ def test_a_tank_without_a_stated_start_is_taken_as_full_and_says_so():
         out = _survival(n, _island(n))
         assert out["state"] == state, out["reason"]
     n = _net({"e_nom": 600.0, "e_cyclic": False})
-    assert "without a stated start level is taken as full" in I.fuel_notes(
-        _survival(n, _island(n))
+    assert (
+        "“Tank0” is counted as full (assumed): the model states no level for this tank."
+        in I.fuel_notes(_survival(n, _island(n)))
     )
     n = _net(
         {"e_nom": 700.0, "e_cyclic": False, "e_initial": 300.0}
@@ -380,3 +381,17 @@ def test_a_delivery_is_shown_beside_the_hours_and_never_counted():
     assert "A fuel delivery takes 2 h" in I.fuel_notes(
         out
     ) and "not counted" in I.fuel_notes(out)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("level,state", [(590.0, S.FAILS), (601.0, S.SURVIVES)])
+def test_a_level_the_plan_found_counts_instead_of_full(level, state):
+    """No start is stated, but the solved plan never lets the tank fall below ``level``."""
+    n = _net({"e_nom": 1000.0, "e_cyclic": False})
+    assert n.optimize(solver_name="highs") == ("ok", "optimal")
+    n.model.solver_model = None
+    n.stores_t.e["tank0"] = [level + 50.0] * 20 + [level] * 28
+    out = S.survival(n, _island(n))
+    assert out["state"] == state, out["reason"]
+    assert out["fuel"]["buses"]["fuel"]["have_mwh"] == pytest.approx(level)
+    assert "counted as full" not in I.fuel_notes(out)

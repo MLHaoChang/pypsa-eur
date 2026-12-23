@@ -2481,18 +2481,30 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         losses = IF.lost_units(unit_mw, k)
         cases = [{b: max(0.0, power[b] - lost.get(b, 0.0)) for b in buses} for lost in losses]
 
-        tanks, own, var_of, energy = {}, {}, {}, {}
+        tanks, own, var_of, energy, usable = {}, {}, {}, {}, {}
+        full: list[str] = []
         for b in buses:
             stores = on("Store", n.stores.index[n.stores.bus == b].tolist(), period)
             tanks[b] = {s: (_dense(n, "Store", "e_min_pu", sns_p, [s])[s],
                             _dense(n, "Store", "e_max_pu", sns_p, [s])[s]) for s in stores}
             share = {s: IF.usable_share(*levels) for s, levels in tanks[b].items()}
             var_of[b] = {s: _nominal(n, "Store", s, attr="e_nom")[0] for s in stores}
-            fixed = sum(share[s] * _nominal(n, "Store", s, attr="e_nom")[1] for s in stores)
-            own[b] = (sum(share[s] * _solved_nom(n, "Store", s, attr="e_nom") for s in stores) if solved else fixed,
+            # A level the solve found, above nothing in every hour, is known (GK A2): it counts, not the size.
+            lowest = {s: _lowest_solved_level(n, s, sns_p, tanks[b][s][0]) for s in stores
+                      if solved and s not in _levels_modelled(n)}
+            for s in stores:
+                usable[s] = (lowest[s] if lowest.get(s) is not None
+                             else share[s] * _nominal(n, "Store", s, attr="e_nom")[1])
+            full += [s for s in stores if s not in _levels_modelled(n) and lowest.get(s) is None]
+            fixed = sum(usable[s] for s in stores)
+            own[b] = (sum(lowest[s] if lowest.get(s) is not None
+                          else share[s] * _solved_nom(n, "Store", s, attr="e_nom") for s in stores) if solved else fixed,
                       fixed, share)
             energy[b] = (math.inf if any(v is not None for v in var_of[b].values())
                          else max(0.0, fixed - burnt[b]) * eta[b])
+        if full:
+            note(f"{_named(full)} {'is' if len(full) == 1 else 'are'} counted as full (assumed): the model states no "
+                 f"level for {'this tank' if len(full) == 1 else 'these tanks'}.")
         piped = [b for b in buses if not tanks[b] and _has_supply(n, b, period)]
         held = [b for b in buses if _has_supply(n, b, period)] if pipeline_holds else []
         for b in {*piped, *held}:
@@ -2533,11 +2545,9 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                 IF.holds(load, h, c, {**energy, **dict.fromkeys(piped, 0.0)}) for c in cases):
             states.add("pipeline")
         _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}], buses=buses, gens_of=gens_of,
-                   out_mw=out_mw, eta=eta, burnt=burnt, tanks=tanks, unlimited={*piped, *held}, capped=not free,
+                   out_mw=out_mw, eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held}, capped=not free,
                    needs=needs)
         kept.update(b for b in buses if b not in {*piped, *held} and not _levels_modelled(n).isdisjoint(tanks[b]))
-        if any(not _levels_modelled(n).issuperset(tanks[b]) for b in buses):
-            note("A tank without a stated start level is taken as full when the outage starts.")
     if kept:
         out["kept_every_hour"] = sorted(kept)
     if states:
@@ -2551,6 +2561,17 @@ def _levels_modelled(n) -> set[str]:
     """The Stores whose level the solve knows: cyclic, or with a stated start. Any other starts at PyPSA's
     default of nothing, which states no level: it is taken as full when the outage starts."""
     return {s for s in n.stores.index if bool(n.stores.at[s, "e_cyclic"]) or float(n.stores.at[s, "e_initial"]) > 0}
+
+
+def _lowest_solved_level(n, s, sns_p, floor) -> float | None:
+    """The least a Store the model gives no start level held above its floor in the solved plan, MWh; None
+    where the plan leaves it empty in some hour, which says nothing about its level."""
+    if s not in n.stores_t.e.columns:
+        return None
+    level = n.stores_t.e[s].reindex(sns_p)
+    if level.isna().any() or level.min() <= 1e-6:
+        return None
+    return max(0.0, float((level - floor * _solved_nom(n, "Store", s, attr="e_nom")).min()))
 
 
 def _unit_sizes(n, g, per_mw, rating, k) -> list[float]:
@@ -2583,7 +2604,8 @@ def _other_users(n, bus, gensets, critical_here) -> list[str]:
                              *n.loads.index[(n.loads.bus == bus) & ~n.loads.index.isin(list(critical_here))])]
 
 
-def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta, burnt, tanks, unlimited, capped,
+def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta, burnt, tanks, usable, unlimited,
+               capped,
                needs) -> None:
     """The fuel in the solve. Each bus holds a reserve: the need itself where one bus of known gensets carries
     the load, else what a dispatch of the outage draws from it, one per way to lose the spare gensets."""
@@ -2626,7 +2648,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
         for s, (low, high) in tanks[b].items():
             var, val = _nominal(n, "Store", s, attr="e_nom")
             share = IF.usable_share(low, high)
-            fixed_size += share * val
+            fixed_size += usable[s] if var is None else share * val
             if var is not None:
                 size = share * var if size is None else size + share * var
             if s in of_model:
@@ -2636,7 +2658,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
                     stored = stored - var * xr_series(low, coord)
             else:                                      # no stated start: taken as full
                 stored = None if var is None else share * var
-                fixed_level = fixed_level + share * val
+                fixed_level = fixed_level + (usable[s] if var is None else share * val)
             if stored is not None:
                 level = stored if level is None else level + stored
         if not sizes and known:
