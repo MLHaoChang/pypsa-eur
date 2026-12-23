@@ -3,7 +3,7 @@
 // tree back; the caller turns it into YAML text and saves it.
 import { createContext, useContext, useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { campusLabel, isTagged, itemLabel, parseEdit, RELAY_SIDE_WORDS, relayNeedsSide, type FormEdits, type Path, type Tree } from './campusFileForm'
+import { campusLabel, isTagged, itemLabel, parseEdit, RELAY_SIDE_WORDS, relayNeedsSide, relaySideHint, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
@@ -32,19 +32,19 @@ type Edit = FormEdits
 const CampusContext = createContext<unknown>(undefined)
 
 /** Where a relay on a transformer measures. The grid study gives it no verdict until this is stated. */
-function RelaySide({ path, value, onSet, onRemove }: Edit & { path: Path; value: unknown }) {
+function RelaySide({ path, value, hint, onSet, onRemove }: Edit & { path: Path; value: unknown; hint: string }) {
   const label = 'Side of the transformer where the relay measures'
-  const known = value === undefined || String(value) in RELAY_SIDE_WORDS
+  const known = value == null || String(value) in RELAY_SIDE_WORDS
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
-      <select aria-label={label} className={`${INPUT} w-[160px]`} value={value === undefined ? '' : String(value)}
+      <select aria-label={label} className={`${INPUT} w-[160px]`} value={value == null ? '' : String(value)}
               onChange={e => (e.target.value ? onSet(path, e.target.value) : onRemove(path))}>
         <option value="">Not stated</option>
         {!known && <option value={String(value)}>Unrecognised side</option>}
         {Object.entries(RELAY_SIDE_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
       </select>
-      <span>{value === undefined ? 'Not stated: the relay is not judged.' : 'The pickup is the current on this side.'}</span>
+      <span>{hint}</span>
     </div>
   )
 }
@@ -122,7 +122,8 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
           {Object.entries(value).filter(([k]) => !(withSide && k === 'side')).map(([k, v]) => (
             <Node key={k} name={k} path={[...path, k]} value={v} onSet={onSet} onRemove={onRemove} />
           ))}
-          {withSide && <RelaySide path={[...path, 'side']} value={value.side} onSet={onSet} onRemove={onRemove} />}
+          {withSide && <RelaySide path={[...path, 'side']} value={value.side} hint={relaySideHint(campus, value.branch, value.side)}
+                                  onSet={onSet} onRemove={onRemove} />}
         </div>
       </fieldset>
     )

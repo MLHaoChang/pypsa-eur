@@ -195,7 +195,8 @@ FAULT_RULE = "one-solve-relay-side-1"
 METHOD_MIN = "converter-aware (not IEC 60909)"
 NOT_CALCULATED = "not calculated"
 #: A relay on a transformer whose ``side`` the campus file does not give (E2-24).
-NO_SIDE = "state on which side of the transformer this relay measures: high voltage or low voltage"
+NO_SIDE = ("the campus file does not say on which side of the transformer this relay measures. Choose high voltage "
+           "or low voltage in the campus file, then run the study again")
 NOT_JUDGED = "not judged"
 
 

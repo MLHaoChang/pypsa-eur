@@ -56,6 +56,15 @@ export function relayNeedsSide(campus: unknown, path: Path, item: unknown): bool
   return 'side' in item || (isObj(transformers) && String(item.branch) in transformers)
 }
 
+/** What the form says below a relay's side. The file is refused with a side it does not know, or with any side on a cable. */
+export function relaySideHint(campus: unknown, branch: unknown, side: unknown): string {
+  if (side == null) return 'Not stated: the relay is not judged.'
+  const cables = isObj(campus) ? campus.cables : undefined
+  if (isObj(cables) && String(branch) in cables) return 'This relay is on a cable, which has no sides. Choose “Not stated” to remove it.'
+  if (!(String(side) in RELAY_SIDE_WORDS)) return 'Choose high voltage or low voltage: the file cannot be saved with this side.'
+  return 'The pickup is the current on this side.'
+}
+
 /** A `{value, source}` number. */
 export const isTagged = (v: unknown): v is { value: unknown; source: unknown } =>
   isObj(v) && 'value' in v && 'source' in v

@@ -121,9 +121,24 @@ it('writes the side as the file spells it, and takes it out again', () => {
   expect(onRemove).toHaveBeenLastCalledWith(['campus', 'relays', 2, 'side'])
 })
 
-it('a side the file spells wrongly stays visible, so it can be corrected, also on a cable', () => {
-  const relay = { ...RELAYS.campus.relays[1], side: 'top' }
+it('a side the file spells wrongly stays visible, so it can be corrected', () => {
+  const relay = { ...RELAYS.campus.relays[2], side: 'top' }
   render(<CampusFileForm tree={{ campus: { ...RELAYS.campus, relays: [relay] } }} onSet={() => {}} onRemove={() => {}} />)
   const side = screen.getByLabelText(SIDE) as HTMLSelectElement
   expect(side.options[side.selectedIndex].text).toBe('Unrecognised side')
+  screen.getByText('Choose high voltage or low voltage: the file cannot be saved with this side.')
+})
+
+it.each(['hv', 'top'])('a side %s on a relay on a cable says how to remove it', chosen => {
+  const relay = { ...RELAYS.campus.relays[1], side: chosen }
+  render(<CampusFileForm tree={{ campus: { ...RELAYS.campus, relays: [relay] } }} onSet={() => {}} onRemove={() => {}} />)
+  screen.getByText('This relay is on a cable, which has no sides. Choose “Not stated” to remove it.')
+  expect(screen.queryByText('The pickup is the current on this side.')).toBeNull()
+})
+
+it('an empty side in the file reads as not stated', () => {
+  const relay = { ...RELAYS.campus.relays[2], side: null }
+  render(<CampusFileForm tree={{ campus: { ...RELAYS.campus, relays: [relay] } }} onSet={() => {}} onRemove={() => {}} />)
+  expect((screen.getByLabelText(SIDE) as HTMLSelectElement).value).toBe('')
+  screen.getByText('Not stated: the relay is not judged.')
 })
