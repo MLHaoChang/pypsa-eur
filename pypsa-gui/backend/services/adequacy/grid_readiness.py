@@ -2787,19 +2787,17 @@ def _planning_failing(frame) -> str:
     return " ".join(words)
 
 
-def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
+def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
     """(verdict, note) of a planning summary, judged on its own counts: a pass needs the summary's "pass"
     and no failing, non-converged, unscreened or excluded case; a summary whose verdict or counts disagree
-    with themselves or with its table is unreadable (verdict None)."""
+    with themselves or with its table is unreadable (verdict None). ``older``: judged before every hour was."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
     if cases is None or failures is None or not all(isinstance(v, list) for v in lists.values()):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
     due, judged = _count(meta.get("hours_total")), _count(meta.get("hours_judged"))
-    from gridspine.static.every_hour import out_of_date
-
-    if (out_of_date(meta) or due is None or judged is None
+    if (older or due is None or judged is None
             or (cases and frame is not None and not set(_PLANNING_HOURS) <= set(frame.columns))):
         return None, PLANNING_TWO_HOURS
     if nc or failures:
@@ -2860,6 +2858,7 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     try:
         ce, run = _gc03_run(inp)
         from gridspine.drivers.campus_study import CAMPUS_YAML, PLANNING_CSV
+        from gridspine.static.every_hour import out_of_date
     except ImportError as exc:  # pragma: no cover - build-shape branch
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=f"The planning screen needs gridspine ({exc})", **common)]
@@ -2880,7 +2879,7 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
         frame = pd.read_csv(run / PLANNING_CSV)
     except (OSError, ValueError):
         frame = None
-    verdict, note = _planning_counts(meta, frame)
+    verdict, note = _planning_counts(meta, frame, out_of_date(meta))
     if verdict is None:
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=f"{note}. Run the campus study again." if note == PLANNING_TWO_HOURS
