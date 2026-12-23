@@ -42,7 +42,7 @@ All prices are read from the project's own library, where the user can change th
 - **Coupler's current:** the largest transfer between the sections, also with one infeed out.
 - **Feeder cable:** current from the peak in MVA (the load's own power factor) against the cable's derated capacity as the campus study uses it; parallel cables when none carries it alone; each feeder carries the whole load. It must also withstand the short circuit (#3239) and keep the voltage drop.
 - **A load or board at another voltage** needs a second transformer with its bays, not only a cable.
-- **The outage of the feeder cable itself** is not in the hours today, except where the engine draws that feeder (the hospital's). It is named; a common route of two feeders too.
+- **The outage of the feeder cable itself** is not in the hours today, except where the engine draws that feeder (the hospital's). It is named, and a common route of two feeders too. GK A2 is asked whether to count it instead (question 4).
 
 Yearly cost: 1.5 % of the bays and 0.51 % of the cables, 40 years, the project's own rate, all from the library. Not priced, and named: separate rooms or fire walls, automatic transfer, protection that finds the faulted section, and wiring behind the load's terminals.
 
@@ -52,11 +52,13 @@ The split reaches the campus file and the campus investment, or its price is sho
 - It holds only if a fault in one section cannot damage the other.
 - It holds for repair around the clock.
 - The coupler is closed in normal operation. After a section fault the other section stays supplied after a short voltage dip. This needs protection that finds the faulted section and opens the coupler first, such as busbar differential protection.
-- In island operation: "Not checked: whether the other section survives the sudden loss of the first one's units." No "reached" without this sentence.
+- In island operation: "Not checked: whether the other section survives the sudden loss of the first one's units." No "reached" on an island until step 7 is in.
 - The count ends at the load's terminals.
 - No "reached" at a site whose generators start often, until the engine counts failed starts (E4-40).
 
 The switchgear line and a network state of issue 07 never both count.
+
+**7. Later: the island after a section fault.** The loss of a section with its units and loads becomes a case of the island frequency check, after #3197, #3199 and #3212. Input: the elements lost together and the loads that stay, both from the layout. Being agreed with that check's session.
 
 ## Examples
 
@@ -114,6 +116,7 @@ Microgrid, one feeder for the homes, every short hour counted, 650 years, librar
 1. **GK A2:** is dealing the units in turn enough, or must the search try other ways to deal them?
 2. **GK A2:** for the 4 h trip, is the long-run share accepted with the small difference named, or do you want a share per duration?
 3. **Finance:** is one bay for the division acceptable as an assumed price until a quote or a source exists?
+4. **GK A2:** is the outage of a load's only feeder cable counted (failures per km x length x repair), or named with no "reached" at that load?
 
 ## Left out
 
