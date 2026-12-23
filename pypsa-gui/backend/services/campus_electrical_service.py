@@ -1465,12 +1465,19 @@ def _layout_record(path: Path) -> str:
 def _site_class_pins(d: Path) -> list[Pin]:
     """A run from before the site class was kept judged every site by the limit for demand sites (issue 26): it
     reads out of date when its site is a generating plant. None for a run that kept the class, and for one judged
-    by a power factor stated for the site, which holds for both classes. An unreadable campus file: stale."""
-    try:
-        req = json.loads((d / "run" / cs.REQUIREMENT_JSON).read_text())
-    except (OSError, ValueError):
+    by a power factor stated for the site, which holds for both classes. An unreadable requirement or campus file:
+    stale."""
+    if not (d / "run" / cs.COMPLIANCE_CSV).is_file():        # no verdict yet, so none to doubt
         return []
-    if not isinstance(req, dict) or "generating_plant" in req or req.get("pf") is not None:
+
+    def requirement():
+        return dict(json.loads((d / "run" / cs.REQUIREMENT_JSON).read_text()))
+
+    try:
+        req = requirement()
+    except (OSError, ValueError, TypeError):
+        return [Pin("site_class", False, requirement)]       # raises again at the comparison: stale
+    if "generating_plant" in req or req.get("pf") is not None:
         return []
 
     def now():

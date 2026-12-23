@@ -234,6 +234,16 @@ def test_a_run_from_before_the_site_class_is_out_of_date_only_for_a_generating_p
     assert ce.get_state(hub)["stale"] is stale
 
 
+@pytest.mark.parametrize("text", ["{", "[1]", "null", None])
+def test_a_run_whose_requirement_cannot_be_read_is_out_of_date(hub, text):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1, "n_minus_1": False})
+    assert ce.get_state(hub)["stale"] is False
+    f = ce.campus_dir(hub) / "run" / "campus_requirement.json"
+    f.unlink() if text is None else f.write_text(text)
+    assert ce._stale(hub, ce.campus_dir(hub)) is True
+
+
 def test_results_turn_stale_when_the_campus_changes(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     ce.run(hub, {"k": 1})
