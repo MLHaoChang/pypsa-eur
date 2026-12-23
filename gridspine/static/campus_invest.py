@@ -1185,7 +1185,7 @@ def open_misses(study, compliance, fails, needs, req, lib_by_id) -> dict:
 
 def left_worse(mine, pick):
     """The first open need whose own check a design misses by more than the
-    least-cost choice does, or None: an open need has no limit in the joint
+    need-by-need choice does, or None: an open need has no limit in the joint
     choice, so nothing else keeps a cheaper design from loading it more."""
     return next((key for (key, check), miss in mine.items()
                  if miss > pick.get((key, check), -math.inf) + _ALIKE.get(check, WORSE_TOL)), None)

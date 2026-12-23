@@ -48,7 +48,7 @@ def test_every_marker_hits_its_list(name, marker):
         "ALL loads are configured.",
         "Every Load Is Configured.",
         "ＡＬＬ loads are configured.",  # fullwidth ALL, NFKC
-        "It is the least-cost choice.",
+        "It is the need-by-need choice.",
         "That is nobody's input.",
         "The value rises due\nto the input.",
         "The value is driven  by the input.",

@@ -429,17 +429,18 @@ export interface CampusResults {
 }
 
 // ── the joint optimisation (MILP) as a background job (plan C12) ────────────
-// `POST /{name}/milp` starts it (202 with the record), `GET /{name}/milp` is the
+// A finished campus run starts it. `POST /{name}/milp` starts it again (202 with the record), `GET /{name}/milp` is the
 // record (null when no job has run since the backend started), `POST
-// /{name}/milp/cancel` asks it to stop, keeping the least-cost choice.
+// /{name}/milp/cancel` asks it to stop, keeping the need-by-need choice.
 
-export type MilpJobState = 'running' | 'done' | 'cancelled' | 'failed'
+/** `out_of_date`: the campus run changed while the job waited, so it did not run. */
+export type MilpJobState = 'queued' | 'out_of_date' | 'running' | 'done' | 'cancelled' | 'failed'
 /** Why the loop ended (`summary.stop`). */
 export type MilpStop = 'converged' | 'stalled' | 'delta_floor' | 'max_iter' | 'cancelled' | 'limit' | 'not_held' | 'fallback'
 
 /** The job's record (`campus_electrical_service.start_milp_job`). `iteration`,
  *  `max_iter` and `best_cost` are null until the loop's warm start is solved;
- *  `best_cost` is the cheapest AC-feasible point so far, `c8_cost` the least-cost pick's. */
+ *  `best_cost` is the cheapest AC-feasible point so far, `c8_cost` the need-by-need pick's. */
 export interface MilpJobRecord {
   state: MilpJobState
   project: string
@@ -452,6 +453,10 @@ export interface MilpJobRecord {
   stop: MilpStop | null
   error: string | null
   message: string
+  /** Its place in the queue while it waits for another optimisation. */
+  place?: number
+  /** Set on a start's answer when the campus run has to be made first; that run starts the job. */
+  run_job?: CampusRunJob
 }
 
 /** One iteration of the loop (`campus_milp_history.csv`). Iteration 0 is the warm start. */
@@ -471,7 +476,7 @@ export interface MilpHistoryRow {
   hours?: number | null
 }
 
-/** Per need, the least-cost choice against the joint one (`campus_milp_comparison.csv`). */
+/** Per need, the need-by-need choice against the joint one (`campus_milp_comparison.csv`). */
 export interface MilpComparisonRow {
   need: string
   c8_choice: string
@@ -511,7 +516,7 @@ export interface MilpSummary {
 }
 
 /** What the last finished job chose (`run_milp/`). `fallback` is the reason the
- *  least-cost choice was kept, or null. */
+ *  need-by-need choice was kept, or null. */
 export interface MilpResults {
   investment: InvestmentRow[] | null
   cost: CostRow[] | null
@@ -760,7 +765,7 @@ export type DipsRestart =
 export interface CampusMilp {
   status: MilpJobRecord | null
   results: MilpResults | null
-  /** The least-cost run it was made from has changed since. */
+  /** The campus run it was made from has changed since. */
   stale: boolean
 }
 
@@ -779,7 +784,7 @@ export interface CampusState {
   /** How many purchased items the last investment run offers as extra owner assets. */
   owner_assets_count?: number
   /** Which result those owner assets come from (owner decision 2026-10-12): the joint
-   *  optimisation when it is fresh and found its own choice, else the least-cost run;
+   *  optimisation when it is fresh and found its own choice, else the campus run;
    *  null when there are none. */
   owner_assets_method?: 'milp' | 'least_cost' | null
   /** How many needs that same run could not meet; they are passed to the investment case,
@@ -788,7 +793,7 @@ export interface CampusState {
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
   /** A study run is going on in the backend now (its own request, another
-   *  tab's, the copilot's, or the joint optimisation's least-cost run): the
+   *  tab's, the copilot's, or the joint optimisation's campus run): the
    *  results are the previous run's until it ends. Absent from an older backend. */
   run_in_progress?: boolean
   /** The project's latest campus run job (E2E demo plan 2026-10-14, D1): null
@@ -1659,7 +1664,7 @@ export const campusApi = {
   },
 
   /** Start the joint optimisation (MILP, minutes) in the background. The
-   *  least-cost run is made first unless a fresh one with these settings exists.
+   *  campus run is made first unless a fresh one with these settings exists.
    *  409 while a job runs for any project. */
   startMilp: (project: string, settings: CampusSettings) =>
     client.post<MilpJobRecord>(`${base(project)}/milp`, settings, { ...quiet, timeout: CAMPUS_RUN_TIMEOUT_MS })
@@ -1669,7 +1674,7 @@ export const campusApi = {
   milpStatus: (project: string) =>
     client.get<MilpJobRecord | null>(`${base(project)}/milp`, quiet).then(r => r.data ?? null),
 
-  /** Ask the running job to stop; it keeps the least-cost choice. */
+  /** Ask the running job to stop; it keeps the need-by-need choice. */
   cancelMilp: (project: string) =>
     client.post<{ state: MilpJobState; cancelling: boolean }>(`${base(project)}/milp/cancel`, undefined, quiet)
       .then(r => r.data),

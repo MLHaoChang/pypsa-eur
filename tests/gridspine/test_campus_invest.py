@@ -7,7 +7,7 @@ library candidate, re-solves every selected hour and case with the choice in
 place, and escalates a need while a check fails.
 
 The oracles do not run the code under test:
-* the least-cost choice is a brute-force minimum over the candidate set,
+* the need-by-need choice is a brute-force minimum over the candidate set,
   each candidate built directly in pandapower and solved in this file;
 * the escalation and the unresolved cases are built from flows solved
   directly in pandapower here;
@@ -130,7 +130,7 @@ def wide_cable_spec():
 
 
 # --------------------------------------------------------------------------
-# the least-cost choice is the brute-force minimum of the AC-feasible set
+# the need-by-need choice is the brute-force minimum of the AC-feasible set
 # --------------------------------------------------------------------------
 
 SIZES = {"T31": (31.5, 0.80e6), "T40": (40.0, 0.95e6), "T50": (50.0, 1.20e6), "T63": (63.0, 1.40e6),

@@ -162,7 +162,7 @@ def test_the_owner_assets_of_a_project_with_no_run_are_empty_with_no_hash_over_h
 # ── the joint optimisation as a background job (plan C12) ──────────────────
 
 RUNNING = {"state": "running", "iteration": None, "max_iter": None, "best_cost": None, "c8_cost": 1.0,
-           "message": "the least-cost run first"}
+           "message": "the campus run first"}
 
 
 def test_the_milp_routes_answer_202_200_and_200_and_call_their_service_functions(client, hub, monkeypatch):

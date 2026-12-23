@@ -1088,7 +1088,7 @@ export const UNDESCRIBED_FLAG = 'A check with no description yet applies to this
 
 const CAMPUS_METHODS: Record<string, string> = {
   milp: 'joint optimisation',
-  least_cost: 'least cost',
+  least_cost: 'need-by-need',
 }
 
 const BASIS_UNITS: Record<string, [string, string]> = {

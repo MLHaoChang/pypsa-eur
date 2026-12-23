@@ -443,7 +443,7 @@ def test_an_hour_without_a_solution_ends_the_joint_search(run, monkeypatch):
 def _stopped_with_a_design(
     monkeypatch, costs, unmet=(), stop="cancelled", fails=(), worse=None
 ):
-    """A round whose optimisation ends by ``stop`` with a design in hand; ``costs`` are the least-cost choice's and its own."""
+    """A round whose optimisation ends by ``stop`` with a design in hand; ``costs`` are the need-by-need choice's and its own."""
     row = dict.fromkeys(HISTORY_COLUMNS, 0)
     recheck, costs = campus_joint._recheck, iter(costs)
 
@@ -457,7 +457,7 @@ def _stopped_with_a_design(
     def judged(out, *a):
         cand = recheck({}, *a)
         if worse is not None:
-            # the open needs as the least-cost choice leaves them, but for this much more
+            # the open needs as the need-by-need choice leaves them, but for this much more
             misses = {key: miss + worse for key, miss in cand.misses.items()}
             assert misses
             return dataclasses.replace(cand, joint=True, misses=misses)
@@ -508,7 +508,7 @@ def test_a_stopped_design_that_fails_at_an_hour_is_no_result(run, monkeypatch):
 
 
 def test_a_least_cost_choice_that_fails_is_not_compared(run, monkeypatch):
-    """The same design at a higher cost stands, since the least-cost choice passes no longer."""
+    """The same design at a higher cost stands, since the need-by-need choice passes no longer."""
     _stopped_with_a_design(monkeypatch, (100.0, 110.0), stop="converged")
     orig = campus_joint.select_assets
 

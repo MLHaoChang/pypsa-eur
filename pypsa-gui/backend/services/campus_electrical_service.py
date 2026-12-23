@@ -19,7 +19,7 @@ keeps everything under ``<project dir>/campus_electrical/``:
     one. Until then the shipped default is used. Validated by the engine's
     loader before it is kept.
 ``run_milp/``
-    The joint optimisation's run directory (plan C12): the least-cost run's
+    The joint optimisation's run directory (plan C12): the campus run's
     inputs, copied, and the MILP's investment files. The least-cost files in
     ``run/`` are never written by it.
 ``grid_codes/``
@@ -58,7 +58,7 @@ The functions:
   shape (``services/reports/report_job.py``): one job at a time on a daemon
   thread, a ``record`` the status route serves without its ``thread`` and
   ``stop_event``, the stop event honoured between iterations, a slot that
-  refuses a second job. The least-cost run is made first (or reused when it
+  refuses a second job. The campus run is made first (or reused when it
   is fresh), in the request, so the thread never reads the NetCDF; the MILP
   then runs into ``run_milp/``. ``get_state`` carries ``milp``.
 * ``hub_cost``, in ``get_state``: the solved hub's own system cost, from the
@@ -1642,7 +1642,7 @@ def get_state(project) -> dict:
         "milp": _milp_state(project, d),
         # A run answers only when it ends: a client whose request timed out reads here whether the
         # backend is still at it (the run holds this lock throughout, the joint optimisation's
-        # least-cost run too), so it never takes the previous run's results for the new one's.
+        # campus run too), so it never takes the previous run's results for the new one's.
         "run_in_progress": _lock(d / "run").locked(),
         # The run is a solve-queue job: the latest one for this project, with its stage.
         "run_job": run_job_state(project),
@@ -1726,7 +1726,7 @@ OWNER_ASSET_SOURCE = "campus_study"
 
 def _milp_has_own_result(milp_dir: Path) -> bool:
     """The joint optimisation finished (its summary is written last) with a
-    point of its own: not a fallback to the least-cost choice, cancelled or
+    point of its own: not a fallback to the need-by-need choice, cancelled or
     not, and its investment table and the library it bought from are there.
     A summary that cannot be read is no result."""
     try:
@@ -1801,7 +1801,7 @@ def campus_study_hash(project):
     and its bytes, so file boundaries are unambiguous. The campus file is
     hashed when present (a real run always has it). For the joint optimisation
     the digest starts with the method, ``study_method``, a NUL byte and
-    ``milp``; for the least-cost run there is no such prefix, so its hash is
+    ``milp``; for the campus run there is no such prefix, so its hash is
     the one it had before the method was chosen. The same for every entry of a
     run; another study, library, rate or campus gives another one, and so does
     a switch of source (a MILP finishing with its own point, or going stale)."""
@@ -1827,8 +1827,8 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     Which run (owner decision 2026-10-12, "MILP when fresh, else least cost";
     ``_owner_source``): the joint optimisation's ``run_milp/`` when its job
     finished with a point of its own (a cancelled job that had found a cheaper
-    AC-feasible point counts; a fallback to the least-cost choice, cancelled or
-    not, does not, since its choice is the least-cost run's) and it is not stale
+    AC-feasible point counts; a fallback to the need-by-need choice, cancelled or
+    not, does not, since its choice is the campus run's) and it is not stale
     by C12's rule (``get_state.milp.stale``); otherwise the least-cost ``run/``,
     as before. ``meta.study_method`` says which: ``"milp"`` or ``"least_cost"``.
 
@@ -1974,7 +1974,7 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     ``{"assets": extra_owner_assets, "source_hash": campus_study_hash or None,
     "stale": bool, "study_method": "milp" | "least_cost" | None}``. ``stale`` is
     the stale flag of the run the assets come from: the results-stale flag of
-    get_state for the least-cost run (a joint optimisation is used only when it
+    get_state for the campus run (a joint optimisation is used only when it
     is fresh, so it is False then). ``study_method`` is the run's method, None
     when there are no assets. The assets of a stale study are still listed,
     flagged: the IC refuses to build a case on them. ``replacements`` is
@@ -3115,7 +3115,7 @@ def _milp_engine(run_dir, library, **kw):
 
 
 def _milp_inputs() -> tuple:
-    """The least-cost run's files the MILP is made from: the prepared and
+    """The campus run's files the MILP is made from: the prepared and
     ranked campus, the library it bought from and the basis it was costed
     on, and its investment (the comparison is against it)."""
     return (cs.CAMPUS_YAML, cs.CAMPUS_MANIFEST, cs.HOURLY_CSV, cs.PCC_CSV, cs.METRICS_CSV, cs.SELECTED_CSV,
@@ -3148,7 +3148,7 @@ def _milp_open(record) -> bool:
 
 
 def _least_cost_total(run_dir: Path) -> float:
-    """What the least-cost pick ranks on (the MILP's ``c8_cost``): the chosen
+    """What the need-by-need pick ranks on (the MILP's ``c8_cost``): the chosen
     and kept rows' annualised cost, the renewals left out (plan C14: they are
     reported, not ranked)."""
     inv = pd.read_csv(run_dir / cs.INVESTMENT_CSV)
@@ -3159,7 +3159,7 @@ def _least_cost_total(run_dir: Path) -> float:
 
 
 def _least_cost_fresh(project, d: Path, s: dict) -> bool:
-    """A least-cost run the job can stand on: it invested, with these
+    """A campus run the job can stand on: it invested, with these
     settings, and nothing it was made from has changed."""
     run_dir, saved = d / "run", d / SETTINGS_FILE
     if not (run_dir / cs.COMPLIANCE_CSV).is_file() or not (run_dir / cs.INVESTMENT_CSV).is_file():
@@ -3190,8 +3190,8 @@ def _milp_results(milp_dir: Path):
 
 
 def _milp_stale(project, d: Path) -> bool:
-    """Stale when the least-cost run is (campus, network, library, cost
-    basis), or when the least-cost run it was made from has been made again
+    """Stale when the campus run is (campus, network, library, cost
+    basis), or when the campus run it was made from has been made again
     with other settings or other results: the files it copied are compared
     by hash with ``run/`` now. A basis that cannot be read: stale."""
     if _stale(project, d):
@@ -3220,14 +3220,14 @@ def _milp_state(project, d: Path) -> dict:
 
 
 MILP_NOTES = (
-    "The joint optimisation (a MILP) chooses every asset together, starting from the least-cost choice and "
+    "The joint optimisation (a MILP) chooses every asset together, starting from the need-by-need choice and "
     "re-checking each step by AC load flow. It is started and cancelled in the panel; it takes minutes.",
     "The design margin is the owner's rule: it is judged on the least-cost dispatch and is never met by extra "
     "inverter reactive power; inverter Q may serve only the 100 % loading, the PCC band and the voltages.",
     "It chooses for a set of hours only, so its cost is optimal for those hours (summary.hours_in_set). The purchase "
     "is then checked at every hour of the project; a failing hour joins the set and the choice is made again, up to "
     "summary.limit_rounds rounds or summary.limit_seconds.",
-    "When no purchase that holds at every hour is cheaper, or the search ends early, the least-cost choice is kept "
+    "When no purchase that holds at every hour is cheaper, or the search ends early, the need-by-need choice is kept "
     "(fallback, with its reason); so does a cancelled job. That choice is judged at every hour too.",
     INVESTMENT_NOTES[0],
 )
@@ -3237,7 +3237,7 @@ def get_milp(project) -> dict:
     """The joint optimisation, for the copilot: the job's record (None when
     none has run since the backend started), the last finished job's summary,
     why it stopped, its fallback reason, the comparison per need with the
-    least-cost choice, and whether it is stale, with the caveats."""
+    need-by-need choice, and whether it is stale, with the caveats."""
     require_capacity_expansion(project)
     m = _milp_state(project, campus_dir(project))
     res = m["results"] or {}
@@ -3257,7 +3257,7 @@ def milp_job_status(project):
 def cancel_milp_job(project) -> dict:
     """Take a waiting job out of the queue, or ask the running one to stop. The loop ends before its next iteration
     (or between two hours or finite-difference solves) and the job keeps the
-    least-cost choice, which was judged at every hour: state ``cancelled``. Idempotent once the job has ended;
+    need-by-need choice, which was judged at every hour: state ``cancelled``. Idempotent once the job has ended;
     404 when no job has run for the project."""
     require_capacity_expansion(project)
     record = _MILP_JOBS.get(_milp_key(project))
@@ -3294,7 +3294,7 @@ def _supersede_milp(project) -> None:
 
 
 def _prepare_milp_dir(d: Path, s: dict) -> Path:
-    """``run_milp/`` afresh: the least-cost run's inputs copied, and the
+    """``run_milp/`` afresh: the campus run's inputs copied, and the
     basis (their hashes and the settings) the staleness test reads."""
     run_dir, milp_dir = d / "run", d / MILP_SUBDIR
     with _lock(run_dir):
@@ -3339,9 +3339,9 @@ def _end_milp(record: dict, state: str, message: str, **more) -> None:
 
 def _run_milp_job(record: dict) -> None:
     """The worker body, when the record's turn has come: check that the
-    least-cost run it was meant for is still there and fresh, set up
+    campus run it was meant for is still there and fresh, set up
     ``run_milp/`` from it and run the MILP there. It never makes a
-    least-cost run itself: that is the solve queue's. The slot is held until
+    campus run itself: that is the solve queue's. The slot is held until
     this returns, so two jobs never write one ``run_milp/``."""
     project, stop, s = record["target"], record["stop_event"], record["settings"]
     d = project_registry.project_dir(project) / SUBDIR         # not campus_dir: a deleted project stays deleted
@@ -3356,7 +3356,7 @@ def _run_milp_job(record: dict) -> None:
             record.update(iteration=int(iteration), max_iter=int(max_iter), best_cost=summary.get("best_cost"),
                           c8_cost=summary.get("c8_cost"))
             if not stop.is_set():
-                record["message"] = ("the least-cost pick re-solved, the warm start" if iteration == 0
+                record["message"] = ("the need-by-need pick re-solved, the warm start" if iteration == 0
                                      else f"iteration {iteration} of {max_iter}")
                 if summary.get("round"):       # the choice is made for a growing set of hours (E9-01)
                     record["message"] += f", round {summary['round']}, chosen for {summary['hours']} hours"
@@ -3388,14 +3388,14 @@ def _run_milp_job(record: dict) -> None:
         atomic_write_text(milp_dir / MILP_SUMMARY_FILE, json.dumps({"summary": summary, "fallback": out["fallback"]}))
         cancelled = summary["stop"] == "cancelled"
         _end_milp(record, "cancelled" if cancelled else "done",
-                  "cancelled: the least-cost choice is kept" if cancelled else
-                  "done: the least-cost choice is kept" if out["fallback"] else "done",
+                  "cancelled: the need-by-need choice is kept" if cancelled else
+                  "done: the need-by-need choice is kept" if out["fallback"] else "done",
                   stop=summary["stop"], best_cost=summary["milp_cost"], c8_cost=summary["c8_cost"])
     except Exception as exc:                                    # noqa: BLE001 - recorded on the job
         if gone() or not (d / "run").is_dir():
             return _end_milp(record, "cancelled", MILP_GONE, stop="cancelled")
         _clear_milp_results(milp_dir)
-        if isinstance(exc, Stopped):           # before the least-cost choice was there: no result to keep
+        if isinstance(exc, Stopped):           # before the need-by-need choice was there: no result to keep
             return _end_milp(record, "cancelled", "cancelled before there was a result", stop="cancelled")
         logger.exception("campus MILP job failed")
         _end_milp(record, "failed", "failed", error=str(exc) or type(exc).__name__)
@@ -3429,7 +3429,7 @@ def _next_milp() -> None:
             thread = threading.Thread(target=lambda: record["context"].run(_milp_worker, record), daemon=True,
                                       name=THREAD_NAME)
             record.update(state="running", started_at=time.time(), thread=thread,
-                          message="starting: the least-cost pick is re-solved as the warm start")
+                          message="starting: the need-by-need pick is re-solved as the warm start")
             _MILP_SLOT["active"] = record
             try:
                 thread.start()
@@ -3496,7 +3496,7 @@ def start_milp_job(project, settings: dict, user=None) -> dict:
     the slot, ``queued`` with its ``place``.
 
     The settings are checked as ``run`` checks them (and must invest). It
-    needs a least-cost run with these settings that is fresh. Without one,
+    needs a campus run with these settings that is fresh. Without one,
     the campus study is queued (``enqueue_run``), which starts the joint
     optimisation when it is done; the answer is then ``queued`` with
     ``run_job``, and there is no record yet."""

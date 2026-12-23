@@ -272,7 +272,7 @@ describe('CampusElectricalPanel', () => {
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     api.run.mockResolvedValue(sized())
     renderPanel()
-    const box = (await screen.findByLabelText('Buy assets from the library (least cost, AC-checked)')) as HTMLInputElement
+    const box = (await screen.findByLabelText('Buy assets from the library (AC-checked)')) as HTMLInputElement
     expect(box.checked).toBe(true)
     await userEvent.click(box)
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
@@ -329,7 +329,7 @@ describe('CampusElectricalPanel', () => {
       settings: { k: 3, pf: null, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true, invest: false, pcc_switchgear_by_operator: true },
     })
     const first = renderPanel()
-    expect(((await screen.findByLabelText('Buy assets from the library (least cost, AC-checked)')) as HTMLInputElement).checked).toBe(false)
+    expect(((await screen.findByLabelText('Buy assets from the library (AC-checked)')) as HTMLInputElement).checked).toBe(false)
     expect((screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)') as HTMLInputElement).checked).toBe(true)
     first.unmount()
     useCampusSettingsDraft.setState({ drafts: {} })
@@ -338,7 +338,7 @@ describe('CampusElectricalPanel', () => {
       settings: { k: 3, pf: null, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true } as never,
     })
     renderPanel()
-    expect(((await screen.findByLabelText('Buy assets from the library (least cost, AC-checked)')) as HTMLInputElement).checked).toBe(true)
+    expect(((await screen.findByLabelText('Buy assets from the library (AC-checked)')) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)') as HTMLInputElement).checked).toBe(false)
   })
 
@@ -747,7 +747,7 @@ describe('CampusElectricalPanel', () => {
   })
 
   describe('the joint optimisation (MILP) job', () => {
-    const MILP = 'Joint optimisation (MILP, slow — minutes)'
+    const MILP = 'Joint optimisation again'
     const bought: InvestmentRow = {
       need: 'transformer GRID_IMPORT', library_id: 'TR63', kind: 'transformer', units: 1, length_km: null,
       invest_period: 2030, capex_eur: 2e6, opex_eur_per_a: 3e4, annualised_eur_per_a: 95_000, existing: false,
@@ -762,19 +762,19 @@ describe('CampusElectricalPanel', () => {
       best_cost: 80_000, c8_cost: 95_000, stop: null, error: null, message: 'iteration 2 of 20', ...over,
     })
 
-    it('is disabled until a least-cost run has bought assets, and says why', async () => {
+    it('is disabled until a campus run has bought assets, and says why', async () => {
       api.state.mockResolvedValue(sized())
       renderPanel()
       const btn = (await screen.findByRole('button', { name: MILP })) as HTMLButtonElement
       expect(btn.disabled).toBe(true)
-      expect(screen.getByText(/needs a least-cost run first/)).toBeTruthy()
-      expect(screen.getByText(/takes minutes/)).toBeTruthy()
+      expect(btn.title).toBe('Run the study with assets bought from the library first')
+      expect(screen.getByText(/joint optimisation then starts by itself/)).toBeTruthy()
     })
 
     it('starts with the run settings, then shows the iteration and the best cost against the least cost', async () => {
       api.state.mockResolvedValue(leastCost())
       api.startMilp.mockResolvedValue(record({ iteration: null, max_iter: null, best_cost: null,
-                                               message: 'the least-cost run first' }))
+                                               message: 'the campus run first' }))
       api.milpStatus.mockResolvedValue(null)
       renderPanel()
       const btn = (await screen.findByRole('button', { name: MILP })) as HTMLButtonElement
@@ -786,21 +786,59 @@ describe('CampusElectricalPanel', () => {
         pcc_switchgear_by_operator: false, pcc_tap_control: 'campus',
       }))
       const line = await screen.findByTestId('milp-progress')
-      await waitFor(() => expect(line.textContent).toContain('Iteration 2 of 20 · best €80,000/a vs least cost €95,000/a'))
+      await waitFor(() => expect(line.textContent).toContain('Iteration 2 of 20 · best €80,000/a vs €95,000/a need by need'))
       expect((screen.getByRole('button', { name: MILP }) as HTMLButtonElement).disabled).toBe(true)
-      expect((screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement).disabled).toBe(true)
+      expect((screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement).disabled).toBe(false)
     })
+
+    it('shows its place while it waits, polls on, and can be taken out of the queue', async () => {
+      api.state.mockResolvedValue(leastCost())
+      api.milpStatus.mockResolvedValue(record({ state: 'queued', iteration: null, max_iter: null, best_cost: null, place: 1,
+                                                message: 'waiting for another optimisation, place 1 in the queue' }))
+      api.cancelMilp.mockResolvedValue({ state: 'cancelled', cancelling: false })
+      renderPanel()
+      const line = await screen.findByTestId('milp-progress')
+      expect(line.textContent).toContain('Joint optimisation: waiting for another optimisation, place 1 in the queue')
+      expect((screen.getByRole('button', { name: MILP }) as HTMLButtonElement).disabled).toBe(true)
+      await userEvent.click(within(line).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(api.cancelMilp).toHaveBeenCalledWith('Hub A'))
+      api.milpStatus.mockResolvedValue(record())
+      await waitFor(() => expect(screen.getByTestId('milp-progress').textContent).toContain('Iteration 2 of 20'), { timeout: 4000 })
+    })
+
+    it('says that one whose campus study changed while it waited did not start', async () => {
+      api.state.mockResolvedValue(leastCost())
+      api.milpStatus.mockResolvedValue(record({ state: 'out_of_date', finished_at: 2 }))
+      renderPanel()
+      expect((await screen.findByTestId('milp-progress')).textContent)
+        .toBe('The joint optimisation did not start: the campus study it waited for has changed. Run the study again.')
+      expect((screen.getByRole('button', { name: MILP }) as HTMLButtonElement).disabled).toBe(false)
+    })
+
+    it('shows the one that a finished campus run has started', async () => {
+      const run = (status: 'running' | 'completed') => ({ ...leastCost(), run_job: {
+        id: 'j1', kind: 'campus', status, position: null, error: null, enqueued_at: 1, started_at: 1, finished_at: null,
+        stage: 'invest', stage_done: 4, stage_total: 5 } as CampusRunJob })
+      api.state.mockResolvedValue(run('running'))
+      api.milpStatus.mockResolvedValue(null)
+      renderPanel()
+      await screen.findByTestId('campus-run-status')
+      expect(screen.queryByTestId('milp-progress')).toBeNull()
+      api.milpStatus.mockResolvedValue(record())
+      api.state.mockResolvedValue(run('completed'))
+      expect((await screen.findByTestId('milp-progress', {}, { timeout: 8000 })).textContent).toContain('Iteration 2 of 20')
+    }, 12_000)
 
     it('names the warm start rather than counting it as iteration 0', async () => {
       api.state.mockResolvedValue(leastCost())
       api.milpStatus.mockResolvedValue(record({ iteration: 0, best_cost: 95_000 }))
       renderPanel()
       const line = await screen.findByTestId('milp-progress')
-      expect(line.textContent).toContain('Warm start solved, 0 of 20 iterations · best €95,000/a vs least cost €95,000/a')
+      expect(line.textContent).toContain('Warm start solved, 0 of 20 iterations · best €95,000/a vs €95,000/a need by need')
       expect(line.textContent).not.toContain('Iteration 0')
     })
 
-    it('says a finished result is out of date once the least-cost run it came from has changed', async () => {
+    it('says a finished result is out of date once the campus run it came from has changed', async () => {
       const s = leastCost()
       for (const [state, stop] of [['done', 'converged'], ['cancelled', 'cancelled']] as const) {
         api.state.mockResolvedValue({ ...s, milp: { status: null, results: null, stale: true } })
@@ -823,9 +861,9 @@ describe('CampusElectricalPanel', () => {
     it('says what it is doing before the first iteration', async () => {
       api.state.mockResolvedValue(leastCost())
       api.milpStatus.mockResolvedValue(record({ iteration: null, max_iter: null, best_cost: null,
-                                                message: 'the least-cost run first' }))
+                                                message: 'the campus run first' }))
       renderPanel()
-      expect((await screen.findByTestId('milp-progress')).textContent).toContain('the least-cost run first')
+      expect((await screen.findByTestId('milp-progress')).textContent).toContain('the campus run first')
     })
 
     it('cancels through the API and says it is cancelling', async () => {
@@ -862,12 +900,12 @@ describe('CampusElectricalPanel', () => {
       const btn = await screen.findByRole('button', { name: MILP })
       const reads = { state: api.state.mock.calls.length, milp: api.milpStatus.mock.calls.length }
       api.milpStatus.mockResolvedValue(record({ iteration: null, max_iter: null, best_cost: null,
-                                                message: 'the least-cost run first' }))
+                                                message: 'the campus run first' }))
       await userEvent.click(btn)
       expect(await screen.findByText(/no answer from the backend to the start of the joint optimisation/i)).toBeTruthy()
       await waitFor(() => expect(api.milpStatus.mock.calls.length).toBeGreaterThan(reads.milp))
       await waitFor(() => expect(api.state.mock.calls.length).toBeGreaterThan(reads.state))
-      expect((await screen.findByTestId('milp-progress')).textContent).toContain('the least-cost run first')
+      expect((await screen.findByTestId('milp-progress')).textContent).toContain('the campus run first')
     })
 
     it('shows a failed job with its reason and a refused start inline', async () => {

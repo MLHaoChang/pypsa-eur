@@ -17,7 +17,7 @@ What is checked here:
 * a failed job leaves no results and frees the slot.
 
 Most tests replace the engine (``ce._milp_engine``) by a fake that runs the
-real least-cost pick and calls ``progress`` and ``should_stop`` like the
+real need-by-need pick and calls ``progress`` and ``should_stop`` like the
 loop, so they run in seconds. One test runs the real MILP on the mini hub.
 """
 import hashlib
@@ -76,13 +76,13 @@ def _clean_slot():
 
 
 class FakeEngine:
-    """The MILP loop's contract, fast: the real least-cost pick writes C8's
+    """The MILP loop's contract, fast: the real need-by-need pick writes C8's
     files, then ``iterations`` rows of history are reported, one per
     ``step`` the test releases. ``should_stop`` is asked before each
     iteration after the warm start, as the loop asks it."""
 
     def __init__(self, iterations=3, fail=False, pick=True):
-        self.iterations, self.fail, self.pick = iterations, fail, pick      # pick=False: no least-cost pick, only the loop
+        self.iterations, self.fail, self.pick = iterations, fail, pick      # pick=False: no need-by-need pick, only the loop
         self.step = threading.Semaphore(0)
         self.calls = []
         self.netcdf_free = None
@@ -395,7 +395,7 @@ def test_a_failed_least_cost_run_frees_the_slot_and_leaves_no_record(hub, monkey
     assert ce.milp_job_status(hub) is None and ce._MILP_SLOT["active"] is None
 
 
-# ── the least-cost run first, then a separate run directory ─────────────────
+# ── the campus run first, then a separate run directory ─────────────────
 
 def test_the_least_cost_run_is_made_first_when_there_is_none(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
@@ -443,7 +443,7 @@ def test_a_fresh_least_cost_run_with_the_same_settings_is_reused_and_otherwise_r
         start(hub, settings)
         finish(hub, engine)
         assert len(runs) == expect, settings
-    # a stale least-cost run is run again, even with the same settings
+    # a stale campus run is run again, even with the same settings
     spec = yaml.safe_load(ce.get_state(hub)["campus_yaml"])
     spec["campus"]["pcc"]["sk_max_mva"]["value"] = 2500.0
     ce.save_campus(hub, yaml.safe_dump(spec))
@@ -469,7 +469,7 @@ def test_the_job_writes_into_run_milp_and_never_touches_the_least_cost_files(hub
     for name in (cs.INVESTMENT_CSV, cs.COST_CSV, cs.COMPLIANCE_INVESTED_CSV, cs.MILP_HISTORY_CSV,
                  cs.MILP_COMPARISON_CSV, ce.MILP_SUMMARY_FILE):
         assert (milp / name).is_file(), name
-    # the MILP buys from the library the least-cost run used, with its settings
+    # the MILP buys from the library the campus run used, with its settings
     assert engine.calls[0]["library"] == milp / ce.USED_LIBRARY_FILE
     assert (milp / ce.USED_LIBRARY_FILE).read_bytes() == (run / ce.USED_LIBRARY_FILE).read_bytes()
     kw = engine.calls[0]
@@ -576,7 +576,7 @@ def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(hub, monk
     assert res["comparison"][0]["milp_choice"] == "1 x B"
     assert res["fallback"] is None and res["stop"] == "converged"
     assert res["summary"]["milp_cost"] == pytest.approx(res["summary"]["c8_cost"] - 2)
-    # the least-cost results are still the least-cost run's
+    # the least-cost results are still the campus run's
     assert state["results"]["investment"] == ce._read_csv(ce.campus_dir(hub) / "run" / "campus_investment.csv")
 
 
@@ -624,7 +624,7 @@ def test_the_milp_stays_fresh_when_the_least_cost_run_is_made_again_alike(milp_d
 
 
 def test_the_milp_turns_stale_when_the_least_cost_run_is_made_again_alike_on_another_library(milp_done):
-    """The least-cost run is fresh again (made on the new library) and its
+    """The campus run is fresh again (made on the new library) and its
     settings are the job's: only the files the job was made from tell that
     the MILP bought from another library."""
     from tests.test_campus_electrical_service import library_with, scaled_capex

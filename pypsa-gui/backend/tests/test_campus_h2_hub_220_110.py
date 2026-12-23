@@ -2,7 +2,7 @@
 Campus-library-gaps 01 (`.scratch/campus-library-gaps/issues/01-h2-hub-220-110kv-transformer.md`, owner Q-CL-1):
 the H2 hub's PCC transformer `GRID_IMPORT` is 220/110 kV. Before the shipped campus library had a unit at that
 pair, `invest_campus(method="milp")` failed ("transformer GRID_IMPORT: no candidate in the library") and the
-least-cost pick left the need unresolved ("no library transformer at the group's voltages carries 104.5 MVA
+need-by-need pick left the need unresolved ("no library transformer at the group's voltages carries 104.5 MVA
 intact (104.5 MVA with a unit out) ..." on `eh_h2_hub`, 27.3 MVA on `eh_h2_hub_staged`).
 
 The library's 220/110 kV units are R10 sizes, 125, 160, 200, 250 and 315 MVA. Both methods now complete on
@@ -37,7 +37,7 @@ import eh_templates as T  # noqa: E402
 from gridspine.drivers import campus_study as cs  # noqa: E402
 from gridspine.static.campus_flow import SizingCriteria  # noqa: E402
 
-#: hub -> (the need the least-cost pick reported unresolved on master 103ef4969, intact and with a unit out,
+#: hub -> (the need the need-by-need pick reported unresolved on master 103ef4969, intact and with a unit out,
 #: the unit bought, its MVA)
 HUBS = {
     "eh_h2_hub": (104.5, "TR_220_110_160", 160.0),

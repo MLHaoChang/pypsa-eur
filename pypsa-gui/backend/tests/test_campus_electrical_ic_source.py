@@ -4,15 +4,15 @@
 (``extra_owner_assets``), their ``source_hash`` (``campus_study_hash``) and
 the route's body (``owner_assets_response``) come from the joint optimisation
 in ``run_milp/`` when it has a result of its own that is not stale, and from
-the least-cost run in ``run/`` otherwise, exactly as before. Which one is
+the campus run in ``run/`` otherwise, exactly as before. Which one is
 said: ``meta.study_method`` on every entry, ``study_method`` in the body and
 ``owner_assets_method`` in the state.
 
-A MILP result that kept the least-cost choice (a fallback, cancelled or not)
-is not a result of its own: the least-cost run is the source, and its hash is
+A MILP result that kept the need-by-need choice (a fallback, cancelled or not)
+is not a result of its own: the campus run is the source, and its hash is
 unchanged. A cancelled job that had found a cheaper AC-feasible point is.
 
-The jobs run on the fake engine of the C12 tests (the real least-cost pick
+The jobs run on the fake engine of the C12 tests (the real need-by-need pick
 plus a scripted loop), which writes, here, a hand-made MILP table when it has
 a result of its own, so its rows are told apart from the least-cost ones.
 """
@@ -144,7 +144,7 @@ def test_the_milp_hash_is_the_method_then_the_milp_runs_files_and_differs_from_t
     assert digest == milp_hash_by_the_contract(milp_dir(hub)) and len(digest) == 16
     assert digest != least_cost and digest != hash_by_the_contract(milp_dir(hub))
     assert ce.campus_study_hash(hub) == digest                      # stable while nothing changes
-    ce.run(hub, SETTINGS)                                            # the least-cost run again, alike
+    ce.run(hub, SETTINGS)                                            # the campus run again, alike
     assert ce.get_state(hub)["milp"]["stale"] is False and ce.campus_study_hash(hub) == digest
 
 

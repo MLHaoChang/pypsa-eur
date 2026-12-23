@@ -56,7 +56,7 @@ TOOLS = [
     ),
     _t(
         "campus_milp_status",
-        "The joint optimisation (MILP) background job of a hub project's campus study, as the panel polls it: {job: {state queued|running|done|cancelled|failed|out_of_date, place (in the queue while queued), iteration, max_iter, best_cost and c8_cost (EUR per year; c8_cost is the preliminary least-cost pick), message, error}, or null when no job ran since the backend started}. A finished campus run starts this job itself. out_of_date: the campus run changed while the job waited, so it did not run; run the campus study again. Until it is done, call any purchase cost preliminary. campus_get_milp reads the result. Safety: read.",
+        "The joint optimisation (MILP) background job of a hub project's campus study, as the panel polls it: {job: {state queued|running|done|cancelled|failed|out_of_date, place (in the queue while queued), iteration, max_iter, best_cost and c8_cost (EUR per year; c8_cost is the preliminary need-by-need pick), message, error}, or null when no job ran since the backend started}. A finished campus run starts this job itself. out_of_date: the campus run changed while the job waited, so it did not run; run the campus study again. Until it is done, call any purchase cost preliminary. campus_get_milp reads the result. Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],
     ),
@@ -78,7 +78,7 @@ TOOLS = [
     ),
     _t(
         "campus_cancel_milp",
-        "Take a hub project's waiting joint optimisation (MILP) out of the queue, or ask the running one to stop; the least-cost choice is kept. Returns {state, cancelling}; 404 when no job ran since the backend started. Safety: write.",
+        "Take a hub project's waiting joint optimisation (MILP) out of the queue, or ask the running one to stop; the need-by-need choice is kept. Returns {state, cancelling}; 404 when no job ran since the backend started. Safety: write.",
         {"project_id": {"type": "string"}},
         ["project_id"],
     ),

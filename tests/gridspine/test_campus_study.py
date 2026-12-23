@@ -430,7 +430,7 @@ def test_who_moves_the_pcc_taps_is_a_study_setting_and_the_taps_are_written(tmp_
 def test_investing_by_milp_writes_c8s_files_and_the_milp_history(tmp_path, project):
     """The hub end to end with ``method="milp"``: the investment files are
     the same set as C8's, plus the iteration history and the comparison
-    with C8. The default stays the least-cost pick."""
+    with C8. The default stays the need-by-need pick."""
     import inspect
     import pandas as pd
     from gridspine.drivers.campus_study import MILP_COMPARISON_CSV, MILP_HISTORY_CSV

@@ -137,10 +137,10 @@ files. It writes:
 
 ``invest_campus(..., method="milp")`` chooses the assets jointly instead
 (plan C11, ``gridspine.static.campus_milp``), warm-started from the
-least-cost pick, and writes the same files, plus those below. It optimises
+need-by-need pick, and writes the same files, plus those below. It optimises
 over some of the hours and checks its choice at every one; the worst failing
 hours join and it chooses again (``gridspine.static.campus_joint``). Where no
-round holds at every hour, the least-cost choice is kept.
+round holds at every hour, the need-by-need choice is kept.
 
 ``campus_milp_history.csv``
     One row per iteration of the loop: cost, AC feasibility, worst
@@ -1022,7 +1022,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
 
     ``method="milp"`` chooses jointly (plan C11, ``campus_joint``) over a set
     of hours, starting from the selected ones, until the purchase holds at
-    every hour or ``limit`` is reached; then the least-cost choice stands. It
+    every hour or ``limit`` is reached; then the need-by-need choice stands. It
     also writes ``campus_milp_history.csv`` and ``campus_milp_comparison.csv``;
     its result adds ``milp_history``, ``comparison``, ``summary`` and
     ``fallback``. ``progress`` is told once per iteration of its loop.
@@ -1048,7 +1048,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     if method not in METHODS:
         raise ContractError(f"unknown investment method {method!r}; allowed {list(METHODS)}")
     if method != "milp" and progress is not None:
-        raise ContractError("progress belongs to method='milp'; the least-cost pick has no iterations to tell")
+        raise ContractError("progress belongs to method='milp'; the need-by-need pick has no iterations to tell")
     run_dir = Path(run_dir)
     hourly, pcc = campus_tables(run_dir)
     selection = selected_hours(run_dir)

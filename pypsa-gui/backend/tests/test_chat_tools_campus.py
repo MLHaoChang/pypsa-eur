@@ -224,7 +224,7 @@ def test_the_copilot_quotes_a_re_checked_value_with_its_own_hour_and_case():
 
 def test_the_copilot_says_least_cost_choice_rather_than_the_plans_step_name():
     desc = {t["name"]: t["description"] for t in TOOLS}["campus_get_milp"]
-    assert "call it the least-cost choice, not C8" in desc
+    assert "call it the need-by-need choice, not C8" in desc
     assert "after the warm start" in desc
 
 

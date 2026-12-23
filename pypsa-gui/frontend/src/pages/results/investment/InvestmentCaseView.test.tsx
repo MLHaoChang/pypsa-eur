@@ -539,7 +539,7 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
   })
 
   it.each([['milp', "From the grid study's joint optimisation result."],
-           ['least_cost', "From the grid study's least cost result."]])(
+           ['least_cost', "From the grid study's need-by-need result."]])(
     'states the campus result the case took (%s)', async (method, words) => {
       await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
                            campus_study: { study_method: method, unresolved: [] } })

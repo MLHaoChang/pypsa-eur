@@ -253,7 +253,7 @@ def cancel_milp(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Take a waiting job out of the queue, or ask the running one to stop; the least-cost choice is kept."""
+    """Take a waiting job out of the queue, or ask the running one to stop; the need-by-need choice is kept."""
     _check_lock(proj, db, user)
     return ce.cancel_milp_job(_row(proj, db))
 

@@ -9,7 +9,7 @@ over a small set of hours. What it chooses is then re-checked by AC load flow
 at every hour. The worst failing hour of each check joins the set and the
 choice is made again, until the purchase holds at every hour or the search
 ends: at ``JointLimit``, at an hour without a load flow solution, or when an
-hour of the set fails again. Then the least-cost choice, itself judged at
+hour of the set fails again. Then the need-by-need choice, itself judged at
 every hour, stands. So the purchase returned holds at every hour, and is the
 cheapest found for the hours in the set only.
 
@@ -234,7 +234,7 @@ def _joins(cand: _Candidate, chosen: list, before: set) -> tuple:
 
 
 def _comparison(c8, needs, investment) -> pd.DataFrame:
-    """Per need, the least-cost choice over every hour against the purchase returned."""
+    """Per need, the need-by-need choice over every hour against the purchase returned."""
 
     def side(choices, inv):
         inv = inv[inv["action"] != "renew"]  # plan C14: not ranked
@@ -297,13 +297,13 @@ def select_joint(
     ``limit_seconds``, ``plant_from`` (``joint`` or ``least_cost``),
     ``finished`` (the search ended by itself with a purchase that holds),
     ``complete`` (no need is left open), ``unmet``, ``[{need, reason}]``, and
-    ``comparable`` (the least-cost choice passes every other check and leaves
+    ``comparable`` (the need-by-need choice passes every other check and leaves
     the same needs open, so the two costs can be set side by side).
-    ``reason`` says why the least-cost choice stands, or ``STOPPED_EARLY``
+    ``reason`` says why the need-by-need choice stands, or ``STOPPED_EARLY``
     for a joint purchase of a search that did not finish.
     ``stop`` is that of the last round's loop, or ``limit``, ``cancelled`` or
-    ``not_held``. A stop before the least-cost choice is there raises
-    ``parallel.Stopped``; a later one returns the least-cost choice.
+    ``not_held``. A stop before the need-by-need choice is there raises
+    ``parallel.Stopped``; a later one returns the need-by-need choice.
     """
 
     def table(some):
@@ -431,14 +431,14 @@ def select_joint(
         mine = ranked_annual(inv)
         open_needs = {u["need"] for u in held.unmet}
         if state.holds and open_needs == state.unmet and mine >= cost - COST_TOL:
-            why = f"no purchase that holds at every hour is cheaper than the least-cost choice ({cost:,.0f} EUR per year)"
+            why = f"no purchase that holds at every hour is cheaper than the need-by-need choice ({cost:,.0f} EUR per year)"
             why = why if finished else f"stopped early: up to then {why}"
             held = None
         elif state.holds and len(open_needs) > len(state.unmet):
-            why = "the least-cost choice leaves fewer needs open"
+            why = "the need-by-need choice leaves fewer needs open"
             held = None
         elif state.holds and (worse := left_worse(held.misses, state.misses)):
-            why = f"the least-cost choice comes closer to what {worse} needs, which nothing in the library meets"
+            why = f"the need-by-need choice comes closer to what {worse} needs, which nothing in the library meets"
             held = None
         else:
             unmet = held.unmet

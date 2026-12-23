@@ -35,7 +35,7 @@ describe('campusApi: the long calls carry their own timeout', () => {
     expect(CAMPUS_RUN_TIMEOUT_MS).toBeGreaterThanOrEqual(10 * 60_000)      // the MILP start still makes a run
   })
 
-  it('starts the joint optimisation with the same timeout: it makes the least-cost run first', async () => {
+  it('starts the joint optimisation with the same timeout: it makes the campus run first', async () => {
     await campusApi.startMilp('Hub A', SETTINGS)
     expect(post.mock.calls[0][2]).toEqual(expect.objectContaining({ timeout: CAMPUS_RUN_TIMEOUT_MS }))
   })

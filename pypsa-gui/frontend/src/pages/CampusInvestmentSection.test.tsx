@@ -448,7 +448,7 @@ describe('the hours the purchases were checked at', () => {
   })
 })
 
-describe('the joint optimisation beside the least-cost choice', () => {
+describe('the joint optimisation beside the need-by-need choice', () => {
   const milpResults = (over: Partial<MilpResults> = {}): MilpResults => ({
     investment: [row({ library_id: 'TR_110_20_50', capex_eur: 1_800_000, annualised_eur_per_a: 150_000 }),
                  row({ need: 'reactive', library_id: null, kind: 'none', units: 0, capex_eur: 0,
@@ -457,7 +457,7 @@ describe('the joint optimisation beside the least-cost choice', () => {
     compliance_invested: [],
     history: [
       { iteration: 0, cost: 261_526.96, feasible: true, accepted: true, choice: 'transformer GRID_IMPORT: 1 x TR63',
-        note: 'the least-cost choice, re-solved as the warm start' },
+        note: 'the need-by-need choice, re-solved as the warm start' },
       { iteration: 1, cost: 150_000, feasible: true, accepted: true, choice: 'transformer GRID_IMPORT: 1 x TR50', note: '' },
     ],
     comparison: [
@@ -487,7 +487,7 @@ describe('the joint optimisation beside the least-cost choice', () => {
     renderPanel()
     const block = await screen.findByTestId('campus-milp')
     expect(within(block).getByTestId('milp-summary').textContent)
-      .toMatch(/Joint optimisation €150,000\/a against least cost €261,527\/a, €111,527\/a less\. 1 iteration after the warm start, converged/)
+      .toMatch(/Joint optimisation €150,000\/a against €261,527\/a chosen need by need, €111,527\/a less\. 1 iteration after the warm start, converged/)
     const t = within(block).getByTestId('milp-compare-transformer GRID_IMPORT').textContent!
     expect(t).toContain('1 x TR_110_20_63')
     expect(t).toContain('€193,520')
@@ -531,13 +531,13 @@ describe('the joint optimisation beside the least-cost choice', () => {
     expect(screen.getByTestId('milp-compare-cable SITE').textContent).toContain('as described')
   })
 
-  it('names the least-cost choice when it stands, without a claim on its cost', async () => {
+  it('names the need-by-need choice when it stands, without a claim on its cost', async () => {
     const summary = { ...milpResults().summary, hours_total: 168, hours_in_set: 15, rounds: 1, limit_rounds: 5,
                       plant_from: 'least_cost' as const, stop: 'limit' as const }
     api.state.mockResolvedValue(withMilp({ results: milpResults({ summary, stop: 'limit' }) }))
     renderPanel()
     const text = (await screen.findByTestId('milp-hours')).textContent!
-    expect(text).toContain('is from the least-cost choice')
+    expect(text).toContain('is from the need-by-need choice')
     expect(text).toMatch(/in 1 of at most 5 rounds\.$/)
     expect(screen.getByTestId('milp-summary').textContent).toContain('stopped at the search limit')
   })
@@ -564,16 +564,16 @@ describe('the joint optimisation beside the least-cost choice', () => {
     expect(block.textContent).toMatch(/reference values, not quotes/)
   })
 
-  it('labels a fallback to the least-cost choice with its reason', async () => {
-    const reason = 'no AC-feasible point is cheaper than the least-cost choice (261,527 against 261,527 EUR per year)'
+  it('labels a fallback to the need-by-need choice with its reason', async () => {
+    const reason = 'no AC-feasible point is cheaper than the need-by-need choice (261,527 against 261,527 EUR per year)'
     api.state.mockResolvedValue(withMilp({ results: milpResults({
       fallback: reason, summary: { ...milpResults().summary, fallback: true, milp_cost: 261_526.96 } }) }))
     renderPanel()
     const fb = await screen.findByTestId('milp-fallback')
-    expect(fb.textContent).toContain('least-cost choice kept')
+    expect(fb.textContent).toContain('need-by-need choice kept')
     expect(fb.textContent).toContain(reason)
     expect(screen.getByTestId('milp-summary').textContent).toMatch(
-      /^The least-cost choice stands at €261,527\/a\. \d+ iterations? after the warm start, /)
+      /^The need-by-need choice stands at €261,527\/a\. \d+ iterations? after the warm start, /)
   })
 
   it('labels a cancelled job, with the best choice found or the least-cost one kept', async () => {
@@ -586,7 +586,7 @@ describe('the joint optimisation beside the least-cost choice', () => {
     api.state.mockResolvedValue(withMilp({ results: milpResults({ stop: 'cancelled', fallback: 'cancelled after 0 iteration(s)',
       summary: { ...milpResults().summary, stop: 'cancelled', fallback: true } }) }))
     renderPanel()
-    expect((await screen.findByTestId('milp-cancelled')).textContent).toMatch(/least-cost choice is kept/)
+    expect((await screen.findByTestId('milp-cancelled')).textContent).toMatch(/need-by-need choice is kept/)
   })
 
   it('keeps the iteration history collapsed, with its count, until opened', async () => {
@@ -615,7 +615,7 @@ describe('the joint optimisation beside the least-cost choice', () => {
     expect(block.textContent).not.toMatch(/\bC(8|11|12)\b/)
   })
 
-  it('warns when the least-cost run it was based on has changed', async () => {
+  it('warns when the campus run it was based on has changed', async () => {
     const summary = { ...milpResults().summary, hours_total: 168, hours_in_set: 19 }
     api.state.mockResolvedValue(withMilp({ results: milpResults({ summary }), stale: true }))
     renderPanel()
@@ -871,7 +871,7 @@ describe('investment: replacement at the end of life (plan C14)', () => {
 })
 
 // Owner decision 2026-10-12: the investment case takes the joint optimisation when it is
-// fresh and found its own choice, else the least-cost run. The switch is never silent.
+// fresh and found its own choice, else the campus run. The switch is never silent.
 describe('wide tables scroll sideways instead of being clipped', () => {
   // A page section clips its overflow (rounded corners): at 1440 px with the
   // assistant open the investment table (about 880 px) sat in a 714 px section
@@ -924,7 +924,7 @@ describe('which result feeds the investment case', () => {
     api.state.mockResolvedValue(stateWith(results(), { owner_assets_count: 2, owner_assets_method: 'least_cost' }))
     renderPanel()
     const line = await screen.findByTestId('invest-ic-source')
-    expect(line.textContent).toMatch(/^Investment case uses: least cost\.$/)
+    expect(line.textContent).toMatch(/^Investment case uses: need-by-need choice\.$/)
   })
 
   it('says why the least cost feeds it when a joint optimisation is stale', async () => {
@@ -932,16 +932,30 @@ describe('which result feeds the investment case', () => {
       owner_assets_count: 2, owner_assets_method: 'least_cost', milp: { status: null, stale: true, results: milpOf() } }))
     renderPanel()
     expect((await screen.findByTestId('invest-ic-source')).textContent)
-      .toBe('Investment case uses: least cost. The joint optimisation is out of date; run it again to use it.')
+      .toBe('Investment case uses: need-by-need choice. The joint optimisation is out of date; run it again to use it.')
   })
 
-  it('says why the least cost feeds it when the joint optimisation kept the least-cost choice', async () => {
+  it('says why the least cost feeds it when the joint optimisation kept the need-by-need choice', async () => {
     api.state.mockResolvedValue(stateWith(results(), {
       owner_assets_count: 2, owner_assets_method: 'least_cost',
       milp: { status: null, stale: false, results: milpOf({ fallback: 'no AC-feasible point is cheaper' }) } }))
     renderPanel()
     expect((await screen.findByTestId('invest-ic-source')).textContent)
-      .toBe('Investment case uses: least cost. The joint optimisation kept the least-cost choice.')
+      .toBe('Investment case uses: need-by-need choice. The joint optimisation kept it.')
+  })
+
+  it('says the joint optimisation confirmed the choice when its search ended by itself with every need met', async () => {
+    const kept = milpOf({ fallback: 'no purchase that holds at every hour is cheaper' })
+    for (const [over, words] of [[{ finished: true }, 'confirmed'], [{ finished: false }, 'kept'],
+                                 [{ finished: true, unmet: [{ need: 'cable C', reason: 'none' }] }, 'kept']] as const) {
+      api.state.mockResolvedValue(stateWith(results(), {
+        owner_assets_count: 2, owner_assets_method: 'least_cost',
+        milp: { status: null, stale: false, results: { ...kept, summary: { ...kept.summary, ...over, unmet: [...('unmet' in over ? over.unmet : [])] } } } }))
+      const view = renderPanel()
+      expect((await screen.findByTestId('invest-ic-source')).textContent).toContain(`The joint optimisation ${words} it.`)
+      expect(screen.getByTestId('milp-fallback').textContent).toContain(`need-by-need choice ${words}`)
+      view.unmount()
+    }
   })
 
   it('shows no line when there is nothing for the investment case', async () => {
@@ -961,7 +975,7 @@ describe('unresolved needs passed to the investment case', () => {
     renderPanel()
     expect((await screen.findByTestId('invest-ic-unresolved')).textContent)
       .toBe('2 unresolved needs are passed to the investment case as a flag: the case is not compliant without them.')
-    expect(screen.getByTestId('invest-ic-source').textContent).toBe('Investment case uses: least cost.')
+    expect(screen.getByTestId('invest-ic-source').textContent).toBe('Investment case uses: need-by-need choice.')
   })
 
   it('says it in the singular for one', async () => {

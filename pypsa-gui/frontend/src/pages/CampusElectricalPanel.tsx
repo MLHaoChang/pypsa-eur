@@ -488,7 +488,12 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
       : errorText(e)))
   }
   const cancelMilp = () => { milp.cancel().catch(e => setRefusal(errorText(e))) }
-  const busy = run.isPending || milp.isStarting || milp.isRunning || pending
+  // A campus run that has just ended may have started the next joint optimisation.
+  const jobStatus = job?.status
+  const refreshMilp = milp.refresh
+  useEffect(() => { refreshMilp() }, [jobStatus, refreshMilp])
+  // A new run may start beside the joint optimisation: its results end that one.
+  const busy = run.isPending || milp.isStarting || pending
 
   return (
     <PageSection panelSection="study_settings" title="Study settings" hint="Applies to the next run">
@@ -502,8 +507,8 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         <Field label="Transformer N-1" row>
           <input type="checkbox" aria-label="Transformer N-1" checked={n1} onChange={e => patch({ n1: e.target.checked })} />
         </Field>
-        <Field label="Buy assets from the library (least cost, AC-checked)" row>
-          <input type="checkbox" aria-label="Buy assets from the library (least cost, AC-checked)" checked={invest}
+        <Field label="Buy assets from the library (AC-checked)" row>
+          <input type="checkbox" aria-label="Buy assets from the library (AC-checked)" checked={invest}
                  onChange={e => patch({ invest: e.target.checked })} />
         </Field>
         <Btn variant="primary" onClick={() => run.mutate(settings())} disabled={busy}>
@@ -511,18 +516,18 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         </Btn>
         <Btn
           onClick={startMilp}
-          disabled={!hasLeastCost || busy}
+          disabled={!hasLeastCost || busy || milp.isRunning}
           title={hasLeastCost ? undefined : 'Run the study with assets bought from the library first'}
         >
-          <Workflow size={13} /> {milp.isStarting ? 'Starting…' : 'Joint optimisation (MILP, slow — minutes)'}
+          <Workflow size={13} /> {milp.isStarting ? 'Starting…' : 'Joint optimisation again'}
         </Btn>
       </div>
       {job != null && <RunJobStatus job={job} onAbort={() => abortRun.mutate(job.id)} aborting={abortRun.isPending} />}
       <p className="text-[11.5px] text-muted mt-2">
-        The joint optimisation chooses every asset together instead of one need at a time, starting from the
-        least-cost choice and re-checking each step by AC load flow. It takes minutes on a real site and runs in the
-        background; if you cancel it, the least-cost choice is kept.
-        {!hasLeastCost && ' It needs a least-cost run first: run the study with assets bought from the library.'}
+        The study first chooses the assets need by need. The joint optimisation then starts by itself: it chooses
+        every asset together, starting from that choice, and re-checks each step by AC load flow. It runs in the
+        background for minutes, on a large project for hours. If you cancel it, the need-by-need choice is kept and
+        its cost stays preliminary. Running the study again ends it and starts a new one.
       </p>
       {milp.record && (
         <MilpProgress record={milp.record} cancelling={milp.cancelling} onCancel={cancelMilp}
@@ -542,16 +547,16 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
 
 /** The job's line: while it runs, its iteration and best cost against the
  *  least-cost one, with Cancel; once ended, how it ended, or that its result is
- *  stale. Iteration 0 is the warm start (the least-cost choice re-solved), so it
+ *  stale. Iteration 0 is the warm start (the need-by-need choice re-solved), so it
  *  is named, not counted: the counts agree with the summary and the history. */
 function MilpProgress({ record, cancelling, onCancel, stale }: {
   record: MilpJobRecord; cancelling: boolean; onCancel: () => void
-  /** The least-cost run the finished result came from has changed since. */
+  /** The campus run the finished result came from has changed since. */
   stale: boolean
 }) {
   if (record.state === 'running') {
     const started = record.iteration != null && record.max_iter != null
-    const best = `best ${formatEur(record.best_cost)}/a vs least cost ${formatEur(record.c8_cost)}/a`
+    const best = `best ${formatEur(record.best_cost)}/a vs ${formatEur(record.c8_cost)}/a need by need`
     return (
       <div data-testid="milp-progress" className="flex items-center gap-3 mt-2 text-[12px]">
         <span className="tabular-nums">
@@ -564,6 +569,21 @@ function MilpProgress({ record, cancelling, onCancel, stale }: {
         </span>
         <Btn onClick={onCancel} disabled={cancelling}><Square size={12} /> Cancel</Btn>
       </div>
+    )
+  }
+  if (record.state === 'queued') {
+    return (
+      <div data-testid="milp-progress" className="flex items-center gap-3 mt-2 text-[12px]">
+        <span>Joint optimisation: {record.message}</span>
+        <Btn onClick={onCancel}><Square size={12} /> Cancel</Btn>
+      </div>
+    )
+  }
+  if (record.state === 'out_of_date') {
+    return (
+      <p data-testid="milp-progress" className="text-[12px] text-warn mt-2">
+        The joint optimisation did not start: the campus study it waited for has changed. Run the study again.
+      </p>
     )
   }
   if (record.state === 'failed') {
@@ -579,7 +599,7 @@ function MilpProgress({ record, cancelling, onCancel, stale }: {
       {stale
         ? `${ended}, but its result is out of date. Run it again before using it.`
         : record.state === 'cancelled'
-          ? `${ended}; the least-cost choice is kept.`
+          ? `${ended}; the need-by-need choice is kept.`
           : `${ended}; its choice is shown under Joint optimisation.`}
     </p>
   )

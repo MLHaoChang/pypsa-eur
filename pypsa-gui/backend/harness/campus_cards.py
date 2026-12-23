@@ -221,7 +221,7 @@ def _milp_preview(args: dict) -> list[dict]:
             _note(name, 0, f"Settings: {_milp_settings_text(settings)}."),
             _note(name, 1, "Runs in the background for minutes, on a large project for hours. It starts from the last "
                            "campus run; when that one is missing or out of date, the campus study runs first. It waits "
-                           "while another optimisation runs. Cancelling keeps the least-cost choice.")]
+                           "while another optimisation runs. Cancelling keeps the need-by-need choice.")]
 
 
 def _run_job_settings(project, job_id: str) -> dict:

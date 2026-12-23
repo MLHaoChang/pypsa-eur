@@ -4,7 +4,7 @@
 ``owner_assets_response`` gains, additively, a top-level ``unresolved``: a list
 of ``{"need", "reason"}`` read from the investment table of the run the owner
 assets come from (``_owner_source``: the joint optimisation when it is fresh
-with a point of its own, else the least-cost run), one per distinct need and
+with a point of its own, else the campus run), one per distinct need and
 reason of its ``status == "unresolved"`` rows, in table order; ``[]`` when
 there are none and when that run has no investment. Every other key keeps its
 meaning. ``get_state`` carries the count, ``owner_assets_unresolved``, beside
@@ -128,7 +128,7 @@ def test_a_milp_made_stale_gives_way_to_the_least_cost_table_and_its_unresolved_
     df = pd.read_csv(path)
     df.loc[0, ["status", "reason"]] = ["unresolved", "least cost could not"]
     df.to_csv(path, index=False)
-    # the least-cost table changed, so the MILP made from it is stale: the least-cost run is the source
+    # the least-cost table changed, so the MILP made from it is stale: the campus run is the source
     out = ce.owner_assets_response(hub)
     assert out["study_method"] == "least_cost"
     assert out["unresolved"] == [{"need": df.loc[0, "need"], "reason": "least cost could not"}]
@@ -144,7 +144,7 @@ def test_a_fresh_milp_with_an_unresolved_row_reports_it(hub, monkeypatch):
 
 
 def test_a_fresh_milp_without_unresolved_rows_reports_none_while_the_least_cost_run_has_some(hub, monkeypatch):
-    """The least-cost run had an unresolved need when the MILP was made from it
+    """The campus run had an unresolved need when the MILP was made from it
     (its basis records that table), and the MILP met it."""
     run_milp(hub, monkeypatch)
     path = run_dir(hub) / ce.cs.INVESTMENT_CSV

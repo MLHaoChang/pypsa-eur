@@ -288,7 +288,7 @@ def test_an_open_need_is_worse_when_its_own_check_is_missed_by_more():
     pick = {cable: 1.8, band: 3.0}
     assert left_worse({cable: 1.8005, band: 2.0}, pick) is None
     assert left_worse({cable: 1.81}, pick) == "cable C"
-    assert left_worse({cable: 1.1}, {band: 3.0}) == "cable C"           # met by the least-cost choice
+    assert left_worse({cable: 1.1}, {band: 3.0}) == "cable C"           # met by the need-by-need choice
     study = SimpleNamespace(converged=True, campus={}, sizing=pd.DataFrame({"group": []}), short_circuit=pd.DataFrame(
         {"bus": ["B", "B", "X"], "ikss_max_ka": [25.0, 30.0, 90.0], "rated_ka": [20.0, 20.0, 20.0]}))
     import gridspine.static.campus_invest as ci
@@ -399,7 +399,7 @@ def test_the_milp_finds_the_joint_optimum_that_c8s_greedy_choice_misses(tmp_path
     assert out["cost"]["annualised_eur_per_a"].sum() == pytest.approx(best[0])
     assert_judged_rows_pass(out["compliance"])
     h = out["milp_history"]
-    assert h.iloc[0]["note"].startswith("the least-cost choice") and h.iloc[0]["cost"] == pytest.approx(c8_cost)
+    assert h.iloc[0]["note"].startswith("the need-by-need choice") and h.iloc[0]["cost"] == pytest.approx(c8_cost)
     assert bool(h["feasible"].iloc[-1]) and h["cost"].iloc[-1] == pytest.approx(best[0])
     # one discrete change (the transformer) and one switched step out: the
     # linear model predicted the AC flows to within a scale unit. Not the
@@ -636,7 +636,7 @@ def test_when_the_milp_cannot_beat_c8_c8s_choice_is_returned_and_flagged(tmp_pat
     lib["transformers"] = [e for e in lib["transformers"] if e["id"] == "T_A"]
     c8 = select_assets(spec, table, sel, lib, req, PROFILE)
     out = select_assets_milp(spec, table, sel, lib, req, PROFILE, c8=c8)
-    assert out["fallback"].startswith("no AC-feasible point is cheaper than the least-cost choice (")
+    assert out["fallback"].startswith("no AC-feasible point is cheaper than the need-by-need choice (")
     assert "C8" not in out["fallback"]                                   # plain words, not the plan's names
     assert out["summary"]["fallback"] is True
     pd_testing = pytest.importorskip("pandas").testing
@@ -1035,9 +1035,9 @@ def test_the_joint_choices_with_measures_values_carry_their_own_hour_and_case(tm
 
 
 def test_the_warm_start_is_named_in_plain_words(tmp_path):
-    """The history's first row is the least-cost choice re-solved, said
+    """The history's first row is the need-by-need choice re-solved, said
     without the plan's step names."""
     from gridspine.static.campus_milp import select_assets_milp
     spec, table, sel, lib, crit = outage_case(tmp_path)
     h = select_assets_milp(spec, table, sel, lib, WIDE, PROFILE, crit)["milp_history"]
-    assert h.iloc[0]["iteration"] == 0 and h.iloc[0]["note"] == "the least-cost choice, re-solved as the warm start"
+    assert h.iloc[0]["iteration"] == 0 and h.iloc[0]["note"] == "the need-by-need choice, re-solved as the warm start"

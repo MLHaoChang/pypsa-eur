@@ -22,8 +22,8 @@
 // transformer's, and the positions used in a collapsed table.
 //
 // The joint optimisation (plan C12) is a block of its own beside it, when a job
-// has finished: what it buys and its cost against the least-cost choice, need by
-// need, whether it kept the least-cost choice or was cancelled, and its
+// has finished: what it buys and its cost against the need-by-need choice, need by
+// need, whether it kept the need-by-need choice or was cancelled, and its
 // iteration history.
 //
 // One line under Investment says which of the two feeds the investment case
@@ -32,7 +32,7 @@
 import { assetLabel } from './results/investment/financeModel'
 import {
   type CampusMilp, type CampusState, type CostBasis, type CostRow, type HistoryRow, type HorizonScope, type HubCost,
-  type InvestmentRow, type InvestStatus, type MilpHistoryRow, type MilpStop, type MilpSummary, type ParallelScope, type PccTapControl,
+  type InvestmentRow, type InvestStatus, type MilpHistoryRow, type MilpResults, type MilpStop, type MilpSummary, type ParallelScope, type PccTapControl,
   type TapRow,
 } from '../api/campusElectrical'
 import type { ReactNode } from 'react'
@@ -215,11 +215,13 @@ function IcSourceLine({ state }: { state: CampusState }) {
   let why = ''
   if (method === 'least_cost' && milp) {
     if (milp.stale) why = ' The joint optimisation is out of date; run it again to use it.'
-    else if (milp.results!.fallback != null) why = ' The joint optimisation kept the least-cost choice.'
+    else if (milp.results!.fallback != null) {
+      why = confirmed(milp.results!) ? ' The joint optimisation confirmed it.' : ' The joint optimisation kept it.'
+    }
   }
   return (
     <p data-testid="invest-ic-source" className="text-[12px] mb-2">
-      Investment case uses: {method === 'milp' ? 'joint optimisation (MILP)' : 'least cost'}.{why}
+      Investment case uses: {method === 'milp' ? 'joint optimisation (MILP)' : 'need-by-need choice'}.{why}
     </p>
   )
 }
@@ -257,7 +259,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
     <div data-testid="campus-investment" className="space-y-4">
       <PageSection
         title="Investment"
-        hint="what the study buys, at least cost, re-checked by AC load flow"
+        hint="chosen need by need, re-checked by AC load flow; the joint optimisation then chooses all assets together"
       >
         {r.investment_out_of_date && (
           <p data-testid="invest-out-of-date" role="status"
@@ -359,9 +361,13 @@ export function iterationsText(n: number): string {
   return n === 1 ? '1 iteration' : `${n} iterations`
 }
 
+/** Its search ended by itself and no other design came out ahead, so the need-by-need choice is its result too. */
+const confirmed = (m: MilpResults) =>
+  m.fallback != null && m.summary.finished === true && (m.summary.unmet ?? []).length === 0
+
 /** The joint optimisation's choice beside the least-cost one. Its counts agree:
  *  the engine's `iterations` (and the job's `iteration`) count the steps after
- *  the warm start, which is the least-cost choice re-solved and the history's
+ *  the warm start, which is the need-by-need choice re-solved and the history's
  *  row 0, so the warm start is named beside them rather than counted. */
 function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number }) {
   const m = milp.results!
@@ -373,21 +379,21 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
   const notMet = (need: string, choice: string) => open.has(need) && choice === 'as described'
   return (
     <div data-testid="campus-milp">
-      <PageSection title="Joint optimisation" hint="every asset chosen together (MILP), beside the least-cost choice">
+      <PageSection title="Joint optimisation" hint="every asset chosen together (MILP), beside the need-by-need choice">
         {milp.stale && s.hours_total != null && (
           <p data-testid="milp-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-            The least-cost run this was based on has changed since. Run the joint optimisation again before using
+            The campus study this was based on has changed since. Run the study again before using
             these numbers.
           </p>
         )}
         <p data-testid="milp-summary" className="text-[12px] mb-1">
           {m.fallback != null
-            ? `The least-cost choice stands at ${formatEur(s.c8_cost)}/a`
+            ? `The need-by-need choice stands at ${formatEur(s.c8_cost)}/a`
             : `Joint optimisation ${formatEur(s.milp_cost)}/a${
               s.finished === false ? ' (stopped early, not proven cheapest)' : ''}${
               s.comparable === false
                 ? '. The two choices do not pass the same checks, so their costs are not compared'
-                : ` against least cost ${formatEur(s.c8_cost)}/a${saving > 1 ? `, ${formatEur(saving)}/a less` : ''}`}`}
+                : ` against ${formatEur(s.c8_cost)}/a chosen need by need${saving > 1 ? `, ${formatEur(saving)}/a less` : ''}`}`}
           {'. '}{iterationsText(s.iterations)} after the warm start,{' '}
           {STOP_TEXT[m.stop] ?? m.stop}.
         </p>
@@ -395,7 +401,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
           <p data-testid="milp-cancelled" className="text-[12px] text-warn mb-1">
             Cancelled before it finished: {m.fallback == null
               ? 'the best choice found so far is shown, AC-checked.'
-              : 'the least-cost choice is kept.'}
+              : 'the need-by-need choice is kept.'}
           </p>
         )}
         {s.unmet != null && s.unmet.length > 0 && (
@@ -409,7 +415,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
         <MilpHours s={s} />
         {m.fallback != null && (
           <p data-testid="milp-fallback" className="text-[12px] mb-1">
-            <Tag tone="neutral">least-cost choice kept</Tag> {m.fallback}
+            <Tag tone="neutral">need-by-need choice {confirmed(m) ? 'confirmed' : 'kept'}</Tag> {m.fallback}
           </p>
         )}
         <p className="text-[11.5px] text-muted mb-2">
@@ -422,7 +428,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
             <thead>
               <tr className="text-left text-muted">
                 <th className="font-normal pr-3">Need</th>
-                <th className="font-normal pr-3">Least cost</th><th className="font-normal pr-3 text-right">€/a</th>
+                <th className="font-normal pr-3">Need by need</th><th className="font-normal pr-3 text-right">€/a</th>
                 <th className="font-normal pr-3">Joint</th><th className="font-normal text-right">€/a</th>
               </tr>
             </thead>
@@ -472,7 +478,7 @@ function MilpHours({ s }: { s: MilpSummary }) {
   const joint = s.plant_from === 'joint'
   return (
     <p data-testid="milp-hours" className="text-[12px] mb-1">
-      The purchase shown is from the {joint ? 'joint optimisation' : 'least-cost choice'}. It was checked
+      The purchase shown is from the {joint ? 'joint optimisation' : 'need-by-need choice'}. It was checked
       at {hoursChecked(s.hours_total, s.hours_judged)}
       {s.rounds !== 0 && ` The joint optimisation chose for ${s.hours_in_set} of these hours, in ${s.rounds} of at most ${
         s.limit_rounds} rounds${joint && s.finished !== false ? `, so its cost is optimal for those ${s.hours_in_set} hours only` : ''}.`}
