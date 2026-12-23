@@ -355,9 +355,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
             raise ValueError(scenarios)
         judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
         whole = judged_every_hour(summary)
+        short = [str(s["text"]) for s in summary["reserve_short"]]
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         gaps.append("the summary of the frequency check is missing or cannot be read")
         scenarios, judged, total, whole = set(SCENARIOS), 0, 0, True  # the gap says it
+        short = []
     seamless = "seamless" in scenarios
 
     def table(name, title, columns, expected=True):
@@ -543,6 +545,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
         )
         if not results:
             gaps = [NO_EVENT]
+        # the check counted losses, or a time a battery must last, the plan never held
+        gaps += [f"the plan reserves too little: {text}" for text in short]
 
     notes = (
         [

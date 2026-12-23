@@ -451,3 +451,98 @@ def test_the_bridge_row_and_the_run_use_the_same_energy(mwh, ok):
     row = F._gfm_bridge({}, units, tr)[0]
     assert (row["ok"], row["e_mwh"], row["join_s"]) == (ok, mwh, 20.0)
     assert (tr.collapse is None) is ok
+
+
+# ── what the plan held against what the check needs (E3-10) ─────────────────
+
+
+@pytest.mark.parametrize("settles_s", [20.0, 40.0])
+def test_a_row_records_how_long_its_battery_must_last(monkeypatch, settles_s):
+    """An event that is steady only in the run of 40 s asks the battery for 40 s."""
+    real = F._settled
+    monkeypatch.setattr(
+        F, "_settled", lambda tr, us: tr.t[-1] >= settles_s - 1e-6 and real(tr, us)
+    )
+    r = event([held(out=100.0)], 5.0)[1]
+    assert r["ok"] is True and r["must_last_s"] == settles_s
+
+
+def _found(losses, times):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        losses=pd.DataFrame(losses, columns=["period", "hour", "losses_mw"]),
+        events=pd.DataFrame(times, columns=["event", "i_max_pu", "must_last_s"]),
+    )
+
+
+HELD = {"seconds": 20.0, "loss_mw": {"None": 0.02}}
+
+
+def test_a_plan_that_held_enough_is_short_of_nothing():
+    found = _found([(2030, 0, 0.02), (2030, 1, math.nan)], [("E1", math.nan, 20.0)])
+    assert F.reserve_short(HELD, found) == []
+    assert F.reserve_short(None, _found([(2030, 0, 9.0)], [])) == []
+
+
+def test_the_largest_losses_of_any_hour_are_what_the_plan_must_hold():
+    """Rounded up to two figures, so the next run does not miss by a hair."""
+    found = _found([(2030, 0, 0.0201), (2030, 7, 0.02412), (2030, 9, 0.01)], [])
+    (short,) = F.reserve_short(HELD, found)
+    assert (short["what"], short["held"], short["enter"]) == (
+        "island_loss_mw",
+        0.02,
+        0.025,
+    )
+    assert short["text"] == (
+        "the island's losses reach 0.0241 MW at hour 7 of 2030, the plan held 0.02 MW: "
+        "enter 0.025 MW and solve again"
+    )
+
+
+def test_the_longest_time_of_any_event_is_what_a_battery_must_hold():
+    """The reruns at another current limit decide nothing, here neither."""
+    found = _found(
+        [], [("E1", math.nan, 20.0), ("E5", math.nan, 40.0), ("E2", 1.2, 80.0)]
+    )
+    (short,) = F.reserve_short(HELD, found)
+    assert (short["what"], short["needs"], short["enter"]) == (
+        "battery_reserve_s",
+        40.0,
+        40.0,
+    )
+    assert "the plan held 20 s: enter 40 s and solve again" in short["text"]
+
+
+@pytest.mark.parametrize("per", [{"2030": 0.03, "2040": 0.01}])
+def test_each_period_is_compared_with_its_own_losses(per):
+    held_ = {"seconds": 20.0, "loss_mw": per}
+    found = _found([(2030, 0, 0.02), (2040, 3, 0.02)], [])
+    assert [s["text"][:55] for s in F.reserve_short(held_, found)] == [
+        "the island's losses reach 0.02 MW at hour 3 of 2040, th"
+    ]
+
+
+@pytest.mark.parametrize("x, up", [(0.02, 0.02), (0.0201, 0.021), (1.0, 1.0), (13.2, 14.0)])
+def test_the_value_to_enter_is_never_below_the_need(x, up):
+    assert F._enter(x) == up
+
+
+def test_the_run_compares_the_plan_and_refuses_a_file_it_cannot_read(tmp_path):
+    from gridspine.schema.contracts import ContractError
+    from gridspine.schema.island import ISLAND_RESERVE_JSON
+
+    run = driver_run(tmp_path / "run", spec_(), rows_())
+    held_ = {**HELD, "needed_s": 20.0, "for": "the event settles", "loss_assumed": True}
+    held_["loss_mw"] = {"None": 0.0}
+    (run / ISLAND_RESERVE_JSON).write_text(json.dumps(held_))
+    said = D.island_frequency_campus(run)
+    assert said["plan_reserve"] == held_
+    assert "island_loss_mw" in {s["what"] for s in said["reserve_short"]}
+    for bad in ("{", "[]", '{"seconds": NaN, "needed_s": 1, "for": "", "loss_mw": {}}'):
+        (run / ISLAND_RESERVE_JSON).write_text(bad)
+        with pytest.raises(ContractError, match="cannot be read"):
+            D.island_frequency_campus(run)
+    (run / ISLAND_RESERVE_JSON).unlink()
+    said = D.island_frequency_campus(run)
+    assert said["plan_reserve"] is None and said["reserve_short"] == []

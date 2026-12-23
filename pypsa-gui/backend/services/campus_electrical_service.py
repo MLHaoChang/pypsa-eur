@@ -2629,13 +2629,14 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
     tables are removed, so nothing stale is read as this run's."""
     from services.adequacy.island_config import (
         ISLAND_HOURLY_CSV,
+        ISLAND_RESERVE_JSON,
         ISLAND_UNIT_HOURLY_CSV,
         SIDECAR_NAME,
         load_island_config,
     )
-    from services.solver.island import IslandRefusal, campus_f_hz, island_hourly
+    from services.solver.island import RESERVE_META, IslandRefusal, campus_f_hz, island_hourly
 
-    paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV)
+    paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV, run_dir / ISLAND_RESERVE_JSON)
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     if island is None:
         for path in paths:
@@ -2644,11 +2645,17 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
     ids = cs.units_by_pypsa_name((spec.get("campus") or {}).get("units", {}))
     try:
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
-        tables = island_hourly(cs.load_solved_network(nc), island, unit_ids=ids)
+        n = cs.load_solved_network(nc)
+        tables = island_hourly(n, island, unit_ids=ids)
     except IslandRefusal as exc:
         raise ContractError(str(exc)) from exc
     for path, df in zip(paths, tables):
         path.write_text(df.to_csv(index=False))
+    held = n.meta.get(RESERVE_META)
+    if held is None:
+        paths[2].unlink(missing_ok=True)
+    else:
+        paths[2].write_text(json.dumps(held))
 
 
 def _island_hours_files() -> tuple:

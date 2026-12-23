@@ -68,7 +68,7 @@ RUNNING_RULE = "running-gensets-1"
 #: change over any window of the event (E3-01), the event run until it has
 #: settled (E3-04), what each UPS did in it (E3-03, E3-08), and the energy
 #: each battery holds (E3-02).
-EVENT_RULE = "settled-event-with-ups-and-battery-energy-3"
+EVENT_RULE = "settled-event-with-ups-and-battery-energy-4"
 
 
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
@@ -162,6 +162,7 @@ class Trace:
     open: str = ""               # why the event is not judged to its end, though it has settled
     batteries: dict = dataclasses.field(default_factory=dict)  # battery -> (t, "empty" | "full"): asked for more
     left: dict = dataclasses.field(default_factory=dict)       # battery -> (e_out, e_in) at the end, MWh
+    must_last_s: float = math.nan  # how long a battery has to last (``battery_must_last``); NaN: not settled, or unknown
     lasts_min: float = math.nan  # until the first battery is empty or full (``_lasts_min``)
 
 
@@ -588,6 +589,7 @@ def settled_run(units, run, t_end=20.0, dt=1e-3) -> Trace:
         if done:
             settled_s = max(t_end, FIRST_HORIZON_S) if settled_s is None else settled_s
             must, what = _must_last(units, settled_s)
+            trace.must_last_s = must
             ends = _next_end(trace, units, t_end)
         if (done and not ends < min(must, EVENT_T_MAX)) or t_end >= EVENT_T_MAX or np.max(np.abs(trace.df)) > RUNAWAY_HZ:
             break
@@ -1517,13 +1519,15 @@ def _event_row(key, event, dp_mw, trace, limits, window_ms, eq, f0, emt=None, **
             "rocof_window_hz_per_s": m.rocof_window_hz_per_s, "nadir_hz": m.nadir_hz, "t_nadir_s": m.t_nadir_s,
             "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s, "saturated": ", ".join(sorted(m.saturated)),
             "collapse_s": m.collapse, "trip_s": m.trip[0] if m.trip else None, "ok": ok, "binding": binding,
-            "worst": worst, "emt": "; ".join(flags), "lasts_min": trace.lasts_min, "note": trace.note}
+            "worst": worst, "emt": "; ".join(flags), "must_last_s": trace.must_last_s,
+            "lasts_min": trace.lasts_min, "note": trace.note}
 
 
 #: The fixed columns of the sweep and the study tables (plan I6c): a table
 #: carries every column whatever events ran, empty where one does not apply.
 _METRIC_COLUMNS = ("dp_mw", "rocof0_hz_per_s", "rocof_window_hz_per_s", "nadir_hz", "t_nadir_s", "df_qss_hz",
-                   "t_return_s", "saturated", "collapse_s", "trip_s", "ok", "binding", "worst", "emt", "lasts_min", "note")
+                   "t_return_s", "saturated", "collapse_s", "trip_s", "ok", "binding", "worst", "emt", "must_last_s",
+                   "lasts_min", "note")
 E1_HOURLY_COLUMNS = ("period", "hour", "scenario", "event", "direction", "dp_source", "ups_drops", *_METRIC_COLUMNS)
 #: ``unit``: the source E3 trips, ``trips``: how much of a genset (``UnitTrip``);
 #: ``i_max_pu``: a Q8 rerun; ``block``, ``t_block_s``: an E4 block.
@@ -2041,6 +2045,38 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
             "kw": {"t_end": t_end, "dt": dt, "f0": f0, "floor": floor},
             "tie_open": frozenset(tie_open), "rerun_hours": rerun_hours,
             "e4_cache": {}}                       # hours with the same fleet share one E4 pickup
+
+
+def _enter(x) -> float:
+    """``x`` rounded up to two figures, a value to enter that covers it."""
+    step = 10.0 ** (math.floor(math.log10(x)) - 1)
+    return float(f"{math.ceil(x / step - 1e-9) * step:.6g}")
+
+
+def reserve_short(held, study) -> list:
+    """What the check found the island to need beyond what its plan held
+    (E3-10): ``[{what, needs, held, enter, text}]``. ``held`` is the plan's
+    ``ISLAND_RESERVE_JSON``; None, a plan that held nothing and says so
+    elsewhere, compares nothing. The losses are the largest of any hour, the
+    time the longest of any event that settled."""
+    if held is None:
+        return []
+    short = []
+    of = held["loss_mw"]
+    for period, rows in study.losses[study.losses["losses_mw"].notna()].groupby("period"):
+        worst = rows.loc[rows["losses_mw"].idxmax()]
+        needs, had = float(worst["losses_mw"]), float(of.get(str(int(period)), of.get("None", 0.0)))
+        if needs > had + 1e-9:
+            short.append({"what": "island_loss_mw", "needs": needs, "held": had, "enter": _enter(needs),
+                          "text": f"the island's losses reach {needs:.3g} MW at hour {int(worst['hour'])} of {int(period)}, "
+                                  f"the plan held {had:.3g} MW: enter {_enter(needs):g} MW and solve again"})
+    times = study.events[study.events["i_max_pu"].isna() & study.events["event"].isin(["E1", "E2", "E3", "E5"])]
+    needs, had = times["must_last_s"].astype(float).max(), float(held["seconds"])
+    if needs > had + 1e-9:
+        short.append({"what": "battery_reserve_s", "needs": float(needs), "held": had, "enter": float(math.ceil(needs)),
+                      "text": f"a battery must last {needs:g} s until the event settles or the gensets have started, "
+                              f"the plan held {had:g} s: enter {math.ceil(needs)} s and solve again"})
+    return short
 
 
 def out_of_date(summary) -> bool:

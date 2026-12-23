@@ -843,11 +843,12 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         l_c = (_dense(n, "Load", "p_set", sns_p, critical).sum(axis=1)
                if critical else pd.Series(0.0, index=sns_p))
 
-        # (a) the deficit d(τ) ≥ L_c(τ) − G(τ), as d + Σ avail·P_var ≥ L_c + kU − Σ avail·P_fixed.
+        # (a) the deficit d(τ) ≥ L_c(τ) − G(τ), as d + Σ avail·P_var ≥ L_c + kU − Σ avail·P_fixed,
+        # the island's losses in L_c.
         coord = _snapshot_coord(m, sns_p)
         d = m.add_variables(lower=0.0, coords=[coord], name=f"Island-deficit{tag}")
         lhs = d.to_linexpr()
-        rhs = l_c + k * u_max
+        rhs = l_c + _loss_mw(n, sns_p, req) + k * u_max
         for g in g_p:
             comp = genset_comp(g)
             avail = _dense(n, comp, "p_max_pu", sns_p, [g])[g]
@@ -1262,8 +1263,12 @@ FULL_RATING_S = 60.0
 LOSS_SHARE = 0.01
 
 
-def _loss_mw(n, sns_p, vals) -> float:
-    """The power the island's losses take, MW: the solve itself has none."""
+def _loss_mw(n, sns_p, req) -> float:
+    """The power the island's losses take, MW: the solve itself has none.
+    Only a site that opens the tie without warning holds it."""
+    vals = req["values"]
+    if "seamless" not in req["scenarios"]:
+        return 0.0
     if vals.get("island_loss_mw") is not None:
         return float(vals["island_loss_mw"])
     loads = _dense(n, "Load", "p_set", sns_p, list(n.loads.index)).sum(axis=1)
@@ -1502,7 +1507,7 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
         _add_nominal(mva_steady, n, "StorageUnit", s, 1.0 / spec(s)["pf_rated"])
     for g in gensets:
         nom_out(mva_steady, g, 1.0 / spec(g)["cos_phi_r"])
-    loss_mw = _loss_mw(n, sns_p, vals)
+    loss_mw = _loss_mw(n, sns_p, req)
     _row(m, mva_steady, _Lin(sns_p).plus(margin * (l_c + loss_mw)), f"Island-mva-steady{tag}", coord,
          refuse="grid-forming MVA in the steady island (GFM storage and gensets) below "
                 "(1 + gfm_margin) × the critical load", facts=facts)

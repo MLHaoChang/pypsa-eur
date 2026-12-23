@@ -319,6 +319,7 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_rule", "hours_total",
                      "hours_judged", "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
                      "tie_open_hours", "e1_bridge_note", "running_rule", "event_rule", "energy_assumed",
+                     "plan_reserve", "reserve_short",
                      "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
@@ -402,8 +403,8 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     _write_text_atomic(run_dir / CAMPUS_MANIFEST, json.dumps(manifest, indent=2))
     # The island tables (plan I3a) belong to the solve the run was prepared
     # from; whoever writes them does so after this, so an earlier run's go.
-    from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
-    for name in (ISLAND_UNIT_HOURLY_CSV, ISLAND_HOURLY_CSV):
+    from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_RESERVE_JSON, ISLAND_UNIT_HOURLY_CSV
+    for name in (ISLAND_UNIT_HOURLY_CSV, ISLAND_HOURLY_CSV, ISLAND_RESERVE_JSON):
         (run_dir / name).unlink(missing_ok=True)
     return {"periods": periods, "units": manifest["units"], "hours_per_period": manifest["hours_per_period"]}
 
@@ -431,6 +432,26 @@ def _run_campus_spec(run_dir):
 def load_run_campus(run_dir) -> Campus:
     """The campus of a prepared run, built from its stored ``campus.yaml``."""
     return build_campus(_run_campus_spec(run_dir))
+
+
+def _plan_reserve(run_dir: Path) -> dict | None:
+    """The run's ``ISLAND_RESERVE_JSON``, checked, else None. A file that
+    cannot be read is refused: "nothing held" would hide what is short."""
+    from gridspine.schema.island import ISLAND_RESERVE_JSON
+
+    path = run_dir / ISLAND_RESERVE_JSON
+    if not path.is_file():
+        return None
+    try:
+        held = json.loads(path.read_text())
+        numbers = [held["seconds"], held["needed_s"], *held["loss_mw"].values()]
+        if not all(math.isfinite(float(x)) and float(x) >= 0.0 for x in numbers):
+            raise ValueError(numbers)
+        return {"seconds": float(held["seconds"]), "needed_s": float(held["needed_s"]), "for": str(held["for"]),
+                "loss_mw": {str(p): float(x) for p, x in held["loss_mw"].items()},
+                "loss_assumed": held["loss_assumed"] is True}
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise ContractError(f"{ISLAND_RESERVE_JSON} of the run cannot be read; prepare the run again") from exc
 
 
 def _island_tables(run_dir: Path):
@@ -622,6 +643,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
                      (FREQ_WHOLE_GENSET_CSV, study.whole_genset)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
 
+    reserve = _plan_reserve(run_dir)
     fails, not_judged = F.hour_verdicts(study, plan, scenarios, tie_open)
     not_judged = {**not_judged, **no_row}
     open_hours = [h for h in hours if h in tie_open]
@@ -646,6 +668,9 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
         "event_rule": F.EVENT_RULE,
         # batteries whose efficiency and floor the solve did not record
         "energy_assumed": F.energy_assumed(campus, unit),
+        # what the plan held for the losses and in each battery (null: nothing), and what the check needs beyond it
+        "plan_reserve": reserve,
+        "reserve_short": F.reserve_short(reserve, study),
         # open-tie hours whose running units cannot form the island: failing, with the reason
         "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
             study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])

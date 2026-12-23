@@ -267,6 +267,26 @@ def _not_judged_text(entries) -> str:
     return _entries(said)
 
 
+def _plan_reserve_text(held) -> str:
+    """What the plan held (E3-10), or that it held nothing."""
+    if held is None:
+        return "The plan reserves nothing for the island's losses and no energy in its batteries for an outage."
+    losses = ", ".join(f"{mw:.3g} MW" + ("" if period == "None" else f" in {period}")
+                       for period, mw in held["loss_mw"].items())
+    assumed = " (assumed: 1 % of the largest load)" if held["loss_assumed"] else ""
+    starts = held["for"].startswith("genset ")
+    until = f"{held['for']} can have started" if starts else "the event settles"
+    said = (f"Each grid-forming battery can last {held['seconds']:g} s after an outage. It needs {held['needed_s']:g} s, "
+            f"until {until}. The plan reserves {losses}{assumed} for the island's losses.")
+    if held["seconds"] < held["needed_s"]:
+        said += " The time set is shorter than the time needed."
+    return said
+
+
+def _reserve_short_text(short) -> str:
+    return _entries([str(s["text"]) for s in short])
+
+
 def _keep_text(entries) -> str:
     """``[period, hour, genset, units, MW, note]``: what would help at each failing hour with the tie open."""
     from services.campus_island_verdict import F
@@ -291,7 +311,8 @@ KEEP_NOTE = "Only this check was run again with these units."
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
     "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "hours_rule": _hours_rule_text,
-                  "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
+                  "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text,
+                  "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text},
     "static": {"running_rule": _static_rule_text},
 }
 
@@ -333,6 +354,7 @@ _LATER_COLUMNS = {
     "note": "what the simulated time does not show",
     "rating_mw": "the ratings of the UPSs",
     "it_mw": "the loads of the UPSs",
+    "must_last_s": "how long a battery must last",
     "lasts_min": "how long the batteries last",
     "pickup_complete": "whether the start from a dead bus settled after its last block",
 }

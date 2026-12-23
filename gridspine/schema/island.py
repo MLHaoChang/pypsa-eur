@@ -825,6 +825,9 @@ ISLAND_HOURLY_COLUMNS = ("period", "hour", "scenario", "dp_up_mw", "dp_down_mw",
                          "inertia_mws", "k_mw_per_hz", "critical_load_mw")
 ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"
 ISLAND_HOURLY_CSV = "island_hourly.csv"
+#: What the plan held for the losses and in each battery, beside the hourly tables:
+#: ``{seconds, needed_s, for, loss_mw: {period: MW}, loss_assumed}``; no file where it held nothing.
+ISLAND_RESERVE_JSON = "island_reserve.json"
 
 
 def _empty(v) -> bool:
