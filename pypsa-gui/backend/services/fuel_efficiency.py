@@ -63,12 +63,13 @@ def efficiency_note(names: list[str]) -> str | None:
         return None
     if len(names) == 1:
         return (
-            f"{names[0]} has no efficiency (100 % is assumed). Its CO₂ is counted as if all of the fuel's energy became "
+            f"“{names[0]}” has no efficiency (100 % is assumed). Its CO₂ is counted as if all of the fuel's energy became "
             "electricity, so it is too low. Enter its efficiency."
         )
-    more = f" ({len(names) - SHOWN} more)" if len(names) > SHOWN else ""
+    more = f" and {len(names) - SHOWN} more" if len(names) > SHOWN else ""
+    shown = ", ".join(f"“{name}”" for name in names[:SHOWN])
     return (
-        f"These units have no efficiency (100 % is assumed): {', '.join(names[:SHOWN])}{more}. Their CO₂ is counted as "
+        f"These units have no efficiency (100 % is assumed): {shown}{more}. Their CO₂ is counted as "
         "if all of the fuel's energy became electricity, so it is too low. Enter the efficiency of each."
     )
 

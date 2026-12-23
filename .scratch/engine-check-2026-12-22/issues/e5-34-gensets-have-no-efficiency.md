@@ -3,7 +3,7 @@
 
 # E5-34 Gensets without an efficiency, so their CO2 is too low
 
-Status: ready-for-agent
+Status: done (#3275)
 Rank: A (finance gatekeeper)
 Found by: the builder of E5-31
 

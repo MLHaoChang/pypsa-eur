@@ -155,7 +155,7 @@ def test_a_stated_co2_figure_is_an_answer():
 def test_every_co2_total_names_the_unit_and_the_check_before_a_run_too():
     n = _run_at_full_load(_net())
     said = efficiency_note(["unit"])
-    assert said.startswith("unit has no efficiency") and "too low" in said
+    assert said.startswith("“unit” has no efficiency") and "too low" in said
     assert _emissions(n)["efficiency_note"] == said
     assert _compute_emissions_summary(n, [], False, True).efficiency_note == said
     (issue,) = _check_fuel_efficiency(n)
@@ -172,7 +172,7 @@ def test_every_co2_total_names_the_unit_and_the_check_before_a_run_too():
 
 def test_a_long_list_is_cut_and_counted():
     said = efficiency_note([f"g{i}" for i in range(7)])
-    assert "g0, g1, g2, g3, g4 (2 more)." in said and "g5" not in said
+    assert "“g0”, “g1”, “g2”, “g3”, “g4” and 2 more." in said and "g5" not in said
 
 
 HOURS = pd.date_range("2030-01-01", periods=2, freq="h")
@@ -225,7 +225,9 @@ def test_a_fuel_without_co2_is_not_named():
 
 
 def test_five_names_are_said_whole():
-    assert "g0, g1, g2, g3, g4. Their" in efficiency_note([f"g{i}" for i in range(5)])
+    assert "“g0”, “g1”, “g2”, “g3”, “g4”. Their" in efficiency_note(
+        [f"g{i}" for i in range(5)]
+    )
 
 
 def test_a_unit_that_did_not_run_leaves_the_total_right():
