@@ -255,6 +255,32 @@ beforeEach(() => {
   mockBothSides(1, 1)  // default: A/A identity payload
 })
 
+describe('a plan from before a corrected solve rule', () => {
+  const outdated = (...names: string[]) =>
+    vi.mocked(projectsApi.resultsSummary).mockImplementation(async (name: string) =>
+      ({ ...summary(name, 1), solve_outdated: names.includes(name) }) as never)
+
+  it.each(['overview', 'capacity', 'economics'] as const)('names the project above the %s tab', async tab => {
+    seedPicker(tab)
+    outdated('B')
+    renderCompare()
+    const said = (await screen.findByTestId('compare-outdated-solves')).textContent
+    expect(said).toContain('The app now solves “B” more accurately. Open the project, run it again and save it')
+  })
+
+  it('names both, and says nothing when neither is', async () => {
+    seedPicker('capacity')
+    outdated('A', 'B')
+    const { unmount } = renderCompare()
+    expect((await screen.findByTestId('compare-outdated-solves')).textContent).toContain('“A” and “B”')
+    unmount()
+    outdated()
+    renderCompare()
+    await waitFor(() => expect(projectsApi.resultsSummary).toHaveBeenCalled())
+    expect(screen.queryByTestId('compare-outdated-solves')).toBeNull()
+  })
+})
+
 // ── Task 17: A/A identity ────────────────────────────────────────────────
 
 // A fixture-specific string that must appear on screen before we trust a

@@ -2,10 +2,12 @@
 
 # ruff: noqa: F811 -- imported shared fixtures.
 import pytest
+from fastapi import HTTPException
 
 from harness import branch_calculations, calculations, navigation_join
 from routers import operational_gap
 from services import (
+    assistant_tools,
     energy_flows_read,
     load_shape_read,
     loadflow_summary,
@@ -60,8 +62,18 @@ def _shape(_ctx, _monkeypatch):
     return load_shape_read._inputs_changed() is False
 
 
+def _chart(_ctx, _monkeypatch):
+    """The chat's chart of a result; its refusal names the rule and not an input."""
+    try:
+        assistant_tools.create_chart("Line", "p0", ["L12"], "result")
+    except HTTPException as exc:
+        assert "more accurately" in str(exc.detail)
+        return False
+    return True
+
+
 @pytest.mark.parametrize(
-    "says_current", [_branch, _checked, _loadflow, _gap, _run, _energy, _shape]
+    "says_current", [_branch, _checked, _loadflow, _gap, _run, _energy, _shape, _chart]
 )
 def test_a_corrected_rule_makes_every_reader_say_not_current(
     client, ctx, monkeypatch, says_current

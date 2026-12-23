@@ -735,6 +735,7 @@ const STALE_PART_LABELS: Record<string, string> = {
   owner_assets: "the owner assets' investment columns",
   // The app's own rules, not an input (`case_rules` in investment_case_runner.py).
   case_rules: 'how the app works out this case',
+  solve_rules: 'how the app solves this project',
 }
 
 /** A `changed` part of the report's staleness block, in words. */
