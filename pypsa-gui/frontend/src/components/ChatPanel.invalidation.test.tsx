@@ -152,3 +152,29 @@ describe('chat tool mutations invalidate the component caches', () => {
     expect(invalidatedRoots(spy)).toContain('generators')
   })
 })
+
+describe('a refusal because the open project was replaced', () => {
+  const refusal = { error_kind: 'project_context_replaced', message: 'Reload to continue.' }
+
+  it.each([
+    ['a tool', [
+      { event: 'tool_request', data: { tool_name: 'update_component', tool_use_id: 'tu9', safety_tier: 'write' } },
+      { event: 'tool_error', data: { tool_name: 'update_component', tool_use_id: 'tu9', ...refusal } },
+      { event: 'turn_done', data: {} },
+    ]],
+    ['the message itself', [{ event: 'error', data: refusal }]],
+  ])('of %s shows the reload banner', async (_what, frames) => {
+    useUIStore.setState({ projectReplaced: null })
+    renderWithSpy()
+    await sendFrames([{ event: 'session_init', data: { session_id: 's9' } }, ...frames])
+    expect(useUIStore.getState().projectReplaced).toBe('Demo')
+    expect(screen.getByText('Reload needed')).toBeTruthy()
+  })
+
+  it('any other error leaves the banner away', async () => {
+    useUIStore.setState({ projectReplaced: null })
+    renderWithSpy()
+    await sendFrames([{ event: 'error', data: { error_kind: 'internal_error', message: 'x' } }])
+    expect(useUIStore.getState().projectReplaced).toBeNull()
+  })
+})

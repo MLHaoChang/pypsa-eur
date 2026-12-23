@@ -84,6 +84,7 @@ import { WorkbookDownloadCard } from './workbook/WorkbookChatCard'
 import { LiveFetchResultSlot } from './LiveFetchCards'
 import * as speechOut from '../utils/speechOut'
 import { useUIStore, type UiMode } from '../store/uiStore'
+import { PROJECT_REPLACED, RELOAD_NEEDED } from '../utils/projectReplaced'
 import type { resultsEvidenceApi } from '../api/resultsEvidence'
 import { networkApi } from '../api/network'
 import { useIsCoarsePointer } from '../hooks/useIsCoarsePointer'
@@ -850,6 +851,7 @@ export const KIND_COPY: Record<
   chat_server_busy: { title: 'Your message was not sent' },
   chat_access_ended: { title: 'This turn has stopped' },
   project_switched_mid_turn: { title: 'The active project changed mid-turn' },
+  [PROJECT_REPLACED]: { title: RELOAD_NEEDED },
   unknown_session: { title: 'That chat session is no longer known' },
   sdk_not_installed: { title: 'Provider SDK is not installed' },
   solver_in_flight: { title: 'Solver in flight' },
@@ -929,6 +931,13 @@ export const KIND_COPY: Record<
  * or a stale rename fails loudly instead of silently falling through to
  * the raw kind.
  */
+/** Shows the app's banner with the Reload when the open project was replaced. */
+function showIfReplaced(kind: string) {
+  if (kind !== PROJECT_REPLACED) return
+  const ui = useUIStore.getState()
+  ui.setProjectReplaced(ui.currentProject)
+}
+
 /** Banner kinds whose banner only repeats a denied line's reason (issue 04 S4a). */
 const DENIED_LINE_ONLY_KINDS: ReadonlySet<string> = new Set(['confirmation_expired', 'approval_unavailable', 'user_restriction'])
 
@@ -939,6 +948,7 @@ export const TOOL_ERROR_BANNER_KINDS = new Set([
   'unauthorized', 'missing_api_key',
   'inactive_acting_user',
   'solver_in_flight', 'parallel_destructive_not_allowed',
+  PROJECT_REPLACED,
   'tool_call_cap_exceeded',
   'assurance_unavailable', 'assurance_context_changed', 'assurance_context_persistence_failed', 'assurance_publication_failed',
   'assurance_access_revoked', 'assurance_project_deleted',
@@ -2666,6 +2676,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
             invalidateAssetQueries(qc, useUIStore.getState().currentProject)
           }
         }
+        showIfReplaced(d.error_kind)
         // v4-MAJOR-1 / v4-MINOR-1 / v6-F1 + Phase D upload errors — route
         // structured error_kinds into the ErrorBanner so the user sees a
         // typed banner instead of a gray tool-line buried in the message list.
@@ -2955,6 +2966,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           project: null, completed: true }
         voiceTurnRef.current = false
         const d = _frame_data<{ error_kind: string; message: string }>(frame)
+        showIfReplaced(d.error_kind)
         setError({ error_kind: d.error_kind, message: d.message })
         if (d.error_kind === 'active_profile_unusable' || d.error_kind === 'unknown_profile_id') {
           // Nothing was sent or stored, so the message goes back to the box

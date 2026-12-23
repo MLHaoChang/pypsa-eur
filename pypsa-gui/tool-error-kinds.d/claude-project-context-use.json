@@ -2,7 +2,7 @@
     "kinds": {
         "project_context_replaced": {
             "surface": "banner",
-            "why": "The open project was replaced on the server. The app shows ProjectReplacedBanner with a Reload; in a chat turn the tool's error tells the model."
+            "why": "The open project was replaced on the server. The app shows ProjectReplacedBanner with a Reload, also when a tool in a chat turn was refused."
         }
     }
 }
