@@ -45,6 +45,15 @@ def _many_inputs() -> C.Result:
     return M.result(inputs=inputs)
 
 
+def _told(r: C.Result, *args, **kw) -> dict:
+    """In words, with a name of its own for each unit on offer."""
+    names = {"g": "Gas engine", "b": "Diesel generator"}
+    named = (
+        dataclasses.replace(c, label=names.get(c.id, c.label)) for c in r.candidates
+    )
+    return X.told(dataclasses.replace(r, candidates=tuple(named)), *args, **kw)
+
+
 def examples(monkeypatch) -> dict:
     def template(name):
         with monkeypatch.context() as m:
@@ -70,27 +79,27 @@ def examples(monkeypatch) -> dict:
         "other_version": W.view(
             S.Design(S.UNREADABLE, problem=S.STORED_BY_ANOTHER_VERSION)
         ),
-        "reached": X.told(M.result()),
-        "validated": X.told(M.valid()),
-        "not_reached": X.told(missed),
-        "check_fails": X.told(M.result(compliance=failed)),
-        "no_upgrade": X.told(template("eh_datacenter")),
-        "no_failure_data": X.told(X.held_back(template("eh_datacenter"))),
-        "two_goals_staged": X.told(X.held_back(template("eh_concentrator_staged"))),
-        "export": X.told(X.held_back(template("eh_ipp_hybrid"))),
-        "switchgear_decides": X.told(_switchgear_decides()),
-        "long_name": X.told(X.of_a_product(LONG, 0.982, (fault,))),
-        "many_inputs": X.told(_many_inputs()),
-        "out_of_date": X.told(
+        "reached": _told(M.result()),
+        "validated": _told(M.valid()),
+        "not_reached": _told(missed),
+        "check_fails": _told(M.result(compliance=failed)),
+        "no_upgrade": _told(template("eh_datacenter")),
+        "no_failure_data": _told(X.held_back(template("eh_datacenter"))),
+        "two_goals_staged": _told(X.held_back(template("eh_concentrator_staged"))),
+        "export": _told(X.held_back(template("eh_ipp_hybrid"))),
+        "switchgear_decides": _told(_switchgear_decides()),
+        "long_name": _told(X.of_a_product(LONG, 0.982, (fault,))),
+        "many_inputs": _told(_many_inputs()),
+        "out_of_date": _told(
             M.result(), S.OUT_OF_DATE, because=("input:load.it_load",), changed=changed
         ),
-        "app_updated": X.told(M.result(), S.OUT_OF_DATE, because=(f"pin:{I.RULES}",)),
-        "unknown": X.told(M.result(), S.UNKNOWN),
+        "app_updated": _told(M.result(), S.OUT_OF_DATE, because=(f"pin:{I.RULES}",)),
+        "unknown": _told(M.result(), S.UNKNOWN),
     }
     goal = C.Goal(C.CAPEX)
     sets = (M.row(M.NOTHING, M.index(*X.MISS), goal=goal),)
     up = M.upgrade(sets, C.NO_GOAL, 0, goal, limit=C.SearchLimit(1, "10 s a set"))
-    out["no_goal"] = X.told(M.result(up=up, goal=goal))
+    out["no_goal"] = _told(M.result(up=up, goal=goal))
     return out
 
 

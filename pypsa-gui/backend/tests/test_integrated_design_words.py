@@ -6,6 +6,7 @@ import dataclasses
 import json
 import pathlib
 import re
+import time
 
 import pytest
 
@@ -117,6 +118,25 @@ def test_a_reached_goal_stands_beside_not_validated():
         "Lowest investment with expected shortfall of the critical load of at most 3 h a year."
     )
     assert (a["why"]["rows"], a["validated"]) == ([], "")
+
+
+def test_the_upgrades_are_named_with_every_answer_that_has_some():
+    assert answer(M.result())["upgrades"] == "Upgrades: Generator."
+    undecided = made(*UNDECIDED, outcome=C.UNDECIDED, chosen=2)
+    assert answer(undecided)["upgrades"] == "Upgrades: Generator."
+    # A missed goal names them once, as the closest design.
+    missed = made(*[MISS] * 5, (8.0, 7.0, 9.0), outcome=C.UNREACHABLE, chosen=5)
+    a = answer(missed)
+    assert a["upgrades"] == "" and "Generator + 2 × Generator" in a["text"]
+    none = made(*[HIT] * 6, outcome=C.NOT_NEEDED, chosen=0)
+    assert answer(none)["upgrades"] == ""
+
+
+def test_a_check_that_fails_is_the_first_thing_missing():
+    bad = C.Check("v", "Voltage", C.FAIL, "why", "campus study", M.CALC, assumed=())
+    a = answer(M.result(compliance=M.compliance(M.design(M.G), C.FAIL, checks=(bad,))))
+    first, second, *_ = texts(a["missing"])
+    assert first == "A grid check fails: Voltage." and "No load flow" in second
 
 
 def test_a_validated_design_says_what_ran_and_misses_nothing():
@@ -1129,6 +1149,17 @@ def test_a_machine_without_a_bad_case_is_not_said_to_stand_at_it():
     assert bad in said(both, C.ONE_ALONE, one, good_only=(M.GAS,))
     assert bad in said(both, C.SEVERAL_TOGETHER, good_only=(M.OIL,))
     assert bad not in said(both, C.SEVERAL_TOGETHER, good_only=both)
+
+
+def test_thousands_of_machines_without_a_bad_case_are_put_into_words_at_once():
+    many = tuple(C.Machine(f"m{i}", "Generator") for i in range(6000))
+    figure = C.AssumedRange(many, C.SEVERAL_TOGETHER, good_only=many)
+    t = W._Told(M.result())
+    start = time.perf_counter()
+    first, second = W._range_causes(t, figure)
+    # Each machine looked up in the whole list took about five seconds.
+    assert time.perf_counter() - start < 1
+    assert "5995 more" in first["text"] and "5995 more" in second["text"]
 
 
 def test_a_figure_that_may_be_too_good_says_so_whatever_the_goal_is():

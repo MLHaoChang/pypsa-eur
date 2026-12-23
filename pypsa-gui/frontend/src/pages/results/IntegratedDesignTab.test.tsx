@@ -104,6 +104,22 @@ describe('IntegratedDesignView', () => {
     expect(within(table).getAllByText('not judged')).toHaveLength(2 * goals.length)
   })
 
+  it('names the upgrades under the headline, and none where there are none', () => {
+    show('reached')
+    expect(screen.getByTestId('design-upgrades').textContent).toBe(all.reached.answer!.upgrades)
+    expect(all.reached.answer!.upgrades).toMatch(/^Upgrades: .+\.$/)
+    cleanup()
+    show('no_upgrade')
+    expect(screen.queryByTestId('design-upgrades')).toBeNull()
+  })
+
+  it.each([['reached', 'Goal: ', 'Change the goal ›'], ['out_of_date', 'Goal of this run: ', 'Change the goal ›'],
+    ['unknown', 'Goal of this run: ', 'Change the goal ›'], ['no_goal', 'Goal: ', 'Set a goal ›']])(
+    'says whose goal it is and what to do about it: %s', (name, start, button) => {
+      show(name)
+      expect(screen.getByTestId('design-goal').textContent).toBe(`${start}${all[name].answer!.goal}${button}`)
+    })
+
   it('stresses the switchgear line only where it decides the answer', () => {
     show('switchgear_decides')
     expect(screen.getByTestId('design-switchgear').className).toContain('text-text')
@@ -123,10 +139,12 @@ describe('IntegratedDesignView', () => {
     const named = kinds.reduce((n, k) => n + Math.min(5, rows.filter(r => r.kind === k.kind).length), 0)
     expect(named + left()).toBe(total)
     fireEvent.click(within(box).getByRole('button', { name: 'Show values and sources' }))
-    expect(rows.length + left()).toBe(total)
-    expect(box.textContent).toContain(`${rows[0].name} ${rows[0].value} (${rows[0].source})`)
+    // Opened: a line of its own for each input that was sent, and once how many there are.
+    const lines = [...box.querySelectorAll('dd')].map(x => [...x.children].map(c => c.textContent))
+    expect(lines).toEqual(rows.map(r => [r.name, r.value, r.source]))
+    expect(box.textContent).toContain(`The first ${rows.length} of ${total} assumed inputs are listed.`)
     fireEvent.click(within(box).getByRole('button', { name: 'Show fewer' }))
-    expect(box.textContent).not.toContain(`(${rows[0].source})`)
+    expect(box.textContent).not.toContain('are listed.')
   })
 
   it('says how many lines were left out of a list', () => {
@@ -195,13 +213,13 @@ describe('IntegratedDesignTab', () => {
 })
 
 describe('IntegratedDesignLine', () => {
-  it.each([['reached', ''], ['out_of_date', ' · out of date'], ['unknown', ' · not known to be current']])(
+  it.each([['reached', ''], ['out_of_date', ' (out of date)'], ['unknown', ' (not known to be current)']])(
     'is one line of marks with a link: %s', async (name, age) => {
       get.mockResolvedValue({ data: all[name] })
       const open = vi.fn()
       withClient(<IntegratedDesignLine open={open} />)
       const line = await screen.findByTestId('design-summary-line')
-      expect(line.textContent).toBe(`Integrated design: ${all[name].answer!.marks.map(m => m.text).join(' · ')}${age} ›`)
+      expect(line.textContent).toBe(`Integrated design${age}: ${all[name].answer!.marks.map(m => m.text).join(' · ')} ›`)
       fireEvent.click(line)
       expect(open).toHaveBeenCalledOnce()
     })

@@ -57,14 +57,16 @@ try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) break } catch {} await new Promise(r => setTimeout(r, 500)) }
   await fs.mkdir(OUT, { recursive: true })
   const browser = await chromium.launch()
-  const shots = [...states.map(s => ['light', s, '']), ['dark', 'switchgear_decides', ''], ['dark', 'long_name', ''], ['light', 'out_of_date', '&line']]
+  const shots = [...states.map(s => ['light', s, '']), ['dark', 'switchgear_decides', ''], ['dark', 'long_name', ''], ['light', 'out_of_date', '&line'], ['light', 'many_inputs', '&open']]
   for (const [theme, st, line] of shots) {
     const ctx = await browser.newContext({ viewport: { width: 1180, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
     const p = await ctx.newPage()
     p.on('pageerror', e => problems.push(`${theme}/${st}: ${e.message}`))
     await p.goto(`${url}?theme=${theme}&s=${st}${line}`)
     await p.getByTestId('harness').waitFor(); await p.waitForTimeout(500)
-    await p.getByTestId('harness').screenshot({ path: path.join(OUT, `design-${theme}-${st}${line ? '-line' : ''}.png`) })
+    if (line === '&open') await p.getByRole('button', { name: 'Show values and sources' }).click()
+    // The opened list is long: only its first screen, so that the small copy can still be read.
+    await (line === '&open' ? p : p.getByTestId('harness')).screenshot({ path: path.join(OUT, `design-${theme}-${st}${line.replace('&', '-')}.png`) })
     await ctx.close()
   }
   await browser.close()

@@ -139,19 +139,34 @@ function Assumed({ of }: { of: AssumedInputs }) {
       <dl className={`mt-1 flex flex-col gap-1 ${body}`}>
         {of.kinds.map(k => {
           const rows = of.rows.filter(r => r.kind === k.kind)
-          const shown = all ? rows : rows.slice(0, SHOWN)
+          const shown = rows.slice(0, SHOWN)
           const rest = k.count - shown.length
+          if (all) {
+            return rows.length > 0 && (
+              <div key={k.kind}>
+                <dt className="pt-1 font-semibold text-text">{k.title}</dt>
+                {rows.map((r, i) => (
+                  <dd key={i} className="m-0 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.5fr)] gap-x-3 border-t border-border/60 py-0.5">
+                    <span className="text-text">{r.name}</span><span className="text-right font-mono tabular-nums">{r.value}</span><span>{r.source}</span>
+                  </dd>
+                ))}
+              </div>
+            )
+          }
           return (
             <div key={k.kind}>
               <dt className="inline text-text">{k.title}: </dt>
               <dd className="m-0 inline">
-                {shown.map(r => (all ? `${r.name}${r.value ? ` ${r.value}` : ''} (${r.source})` : r.name)).join(' · ')}
+                {shown.map(r => r.name).join(' · ')}
                 {rest > 0 && `${shown.length ? ' · and ' : ''}${rest.toLocaleString('en-US')} more`}
               </dd>
             </div>
           )
         })}
       </dl>
+      {all && of.more > 0 && (
+        <p className={`mt-1 ${body}`}>The first {of.rows.length} of {(of.rows.length + of.more).toLocaleString('en-US')} assumed inputs are listed.</p>
+      )}
       <button type="button" aria-expanded={all} className={`mt-1 ${link}`} onClick={() => setAll(v => !v)}>
         {all ? 'Show fewer' : 'Show values and sources'}
       </button>
@@ -189,6 +204,7 @@ function Answer({ answer: a, current }: { answer: DesignAnswer; current: boolean
         ))}
       </div>
       <h2 className={`mt-2 text-[20px] font-semibold leading-tight ${text}`}>{a.headline}</h2>
+      {a.upgrades && <p data-testid="design-upgrades" className={`mt-1 text-[13px] font-semibold leading-snug ${text}`}>{a.upgrades}</p>}
       {a.text && <p className={`mt-1 text-[13px] leading-snug ${text}`}>{a.text}</p>}
       {a.goals.rows.length > 1 && <Goals of={a.goals} current={current} />}
       <Paragraphs of={a.why} strong={current} testId="design-why" />
@@ -243,11 +259,12 @@ export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
       : <ResultState state="read_failed" reason={text} />
   }
   const when = runWhen(design.stored_at)
+  const noGoal = answer.marks.some(m => m.id === 'no_goal')
   return (
     <>
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] text-text" data-testid="design-goal">
-        <span><span className="font-semibold">Goal: </span>{answer.goal}</span>
-        <button type="button" className={link} onClick={OPEN.goal}>Change the goal ›</button>
+        <span><span className="font-semibold">{state === 'current' ? 'Goal' : 'Goal of this run'}: </span>{answer.goal}</span>
+        <button type="button" className={link} onClick={OPEN.goal}>{noGoal ? 'Set a goal' : 'Change the goal'} ›</button>
       </p>
       {state !== 'current' && <Changed of={design} />}
       <Answer answer={answer} current={state === 'current'} />
@@ -273,10 +290,10 @@ export function IntegratedDesignLine({ open }: { open: () => void }) {
   const { data, isError } = useIntegratedDesign()
   if (isError || !data?.answer) return null
   const marks = data.answer.marks.map(m => m.text).join(' · ')
-  const age = data.state === 'out_of_date' ? ' · out of date' : data.state === 'unknown' ? ' · not known to be current' : ''
+  const age = data.state === 'out_of_date' ? ' (out of date)' : data.state === 'unknown' ? ' (not known to be current)' : ''
   return (
     <button type="button" data-testid="design-summary-line" className="self-start text-left text-[12px] text-link underline underline-offset-2" onClick={open}>
-      {INTEGRATED_DESIGN_TITLE}: {marks}{age} ›
+      {INTEGRATED_DESIGN_TITLE}{age}: {marks} ›
     </button>
   )
 }

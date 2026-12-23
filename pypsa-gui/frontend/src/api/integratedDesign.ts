@@ -37,6 +37,8 @@ export interface DesignAnswer {
   marks: { id: MarkId; text: string }[]
   goal: string
   headline: string
+  /** The units the headline speaks of, in one sentence; empty without upgrades. */
+  upgrades: string
   text: string
   why: Rows<DesignLine>
   switchgear: Rows<DesignLine & { decides: boolean }>
