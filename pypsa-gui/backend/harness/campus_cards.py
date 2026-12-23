@@ -169,7 +169,7 @@ MILP_LABELS = {
     "k": "Hours per criterion", "pf": "Connection-agreement power factor", "profile": "Grid code",
     "margin": "Design margin", "n_minus_1": "Transformer N-1",
     "invest": "Buy assets from the library (least cost, AC-checked)",
-    "pcc_switchgear_by_operator": "PCC switchgear owned by the grid operator (not costed)",
+    "pcc_switchgear_by_operator": "Grid operator pays the bay of the grid connection (not costed)",
     "pcc_tap_control": "PCC transformer taps held by",
 }
 

@@ -162,6 +162,15 @@ def _run(tmp_path, rated=True, **spec_kw):
         [(2030, 7, "intact", "CB1", 0.40), (2040, 19, "N-1:TR1", "CB1", 0.62)],
         columns=["period", "hour", "case", "cable", "i_ka"],
     ).to_csv(run / cs.LF_LINE_CSV, index=False)
+    amps = {
+        "PCC": {"TR1": 137, "TR2": 137, "grid connection": 241},
+        "MV1": {"TR1": 716, "TR2": 716, "CB1": 620, "BESS1": 300},
+        "MV2": {"CB1": 620, "DC_LOAD": 1500, "GEN1": 360},
+    }
+    pd.DataFrame(
+        [(b, f, a / 1e3) for b, at in amps.items() for f, a in at.items()],
+        columns=["bus", "feeder", "i_ka"],
+    ).to_csv(run / cs.FEEDER_CSV, index=False)
     if rated:
         cs.rate_campus(run, criteria=SizingCriteria(margin=0.2))
     return run
@@ -248,8 +257,15 @@ def test_every_kind_with_rating_source_and_criterion(tmp_path):
         mv1["governing"]
         == "Thermal short-circuit current 21.36 kA, period 2040. Fault duration 1 s · rated duration 1 s."
     )
-    # MV1: TR1, TR2 lv ends, two cable runs, BESS1 = 5 bays (one per connection)
-    assert mv1["quantity"] == 5
+    # MV1: TR1, TR2 lv ends, the cable with its two runs, BESS1 = 4 bays (one per feeder)
+    assert mv1["quantity"] == 4
+    # MV2: the cable, the genset and the load; 1500 A with the 20 % margin need two bays of 1250 A
+    assert sg["MV2 switchgear"]["quantity"] == 4
+    assert sg["MV2 switchgear"]["governing"].endswith(
+        " DC_LOAD has 2 bays: 1500 A with the 20 % margin is above the 1250 A of one."
+    )
+    # PCC: TR1, TR2 and the grid connection
+    assert sg["PCC switchgear"]["quantity"] == 3
     assert mv1["library_id"] == "SG_20_31p5"
     assert (
         sg["MV2 switchgear"]["flag"] is None
@@ -289,7 +305,52 @@ def test_switchgear_capex_is_bays_times_the_library_price(tmp_path):
     mv1 = next(
         r for r in es.build(_run(tmp_path))["rows"] if r["asset"] == "MV1 switchgear"
     )
-    assert mv1["capex_eur"] == pytest.approx(5 * value(lib["SG_20_31p5"]["capex_eur"]))
+    assert mv1["capex_eur"] == pytest.approx(4 * value(lib["SG_20_31p5"]["capex_eur"]))
+
+
+def _pcc(run):
+    return next(r for r in es.build(run)["rows"] if r["asset"] == "PCC switchgear")
+
+
+@pytest.mark.parametrize("owner, bays", [("campus", 3), ("grid_operator", 2)])
+def test_the_grid_side_bay_is_priced_unless_the_grid_operator_pays_it(
+    tmp_path, owner, bays
+):
+    run = _run(tmp_path)
+    one = _pcc(run)["capex_eur"] / 3
+    (run / cs.INVEST_SCOPE_JSON).write_text(json.dumps({"pcc_switchgear": owner}))
+    row = _pcc(run)
+    assert (row["quantity"], row["capex_eur"]) == (bays, pytest.approx(bays * one))
+    said = "The grid operator pays the bay of the grid connection."
+    assert (said in row["governing"]) is (owner == "grid_operator")
+
+
+def test_a_run_rated_before_the_bay_rule_has_no_count_and_no_price(tmp_path):
+    run = _run(tmp_path)
+    sg = pd.read_csv(run / cs.SWITCHGEAR_RATING_CSV, dtype={"bus": str})
+    sg.drop(columns=["bays", "grid_side_bays", "bays_note"]).to_csv(
+        run / cs.SWITCHGEAR_RATING_CSV, index=False
+    )
+    row = _pcc(run)
+    assert row["quantity"] is None and row["capex_eur"] is None and row["rating"]
+    assert "Bays not counted: run the DC Grid study again." in row["governing"]
+
+
+def test_a_library_without_a_rated_current_says_that_the_bays_are_not_checked(
+    tmp_path,
+):
+    from gridspine.templates.campus_assets import DEFAULT_PATH
+
+    run = _run(tmp_path)
+    lib = yaml.safe_load(DEFAULT_PATH.read_text())
+    for e in lib["switchgear"]:
+        del e["i_rated_ka"]
+    path = tmp_path / "lib.yaml"
+    path.write_text(yaml.safe_dump(lib))
+    cs.rate_campus(run, library=path, criteria=SizingCriteria(margin=0.2))
+    row = _pcc(run)
+    assert row["quantity"] == 3
+    assert "Bay current not checked: the library gives no rated" in row["governing"]
 
 
 def test_a_declared_cable_below_the_chosen_is_flagged_and_kept(tmp_path):
@@ -518,6 +579,7 @@ def test_a_unit_in_service_in_no_period_has_no_bay_and_says_so(tmp_path):
         for p, s in ((2030, 0), (2040, int(u != units[0])))
     ]
     pd.DataFrame(rows).to_csv(run / cs.HOURLY_CSV, index=False)
+    cs.rate_campus(run, criteria=SizingCriteria(margin=0.2))
     after = es.build(run)["rows"]
 
     def bays(rows, at):
@@ -537,7 +599,7 @@ def test_a_unit_in_service_in_no_period_has_no_bay_and_says_so(tmp_path):
 
 def test_empty_sections_of_the_campus_file_give_no_rows():
     spec = {"transformers": None, "cables": None, "units": None}
-    assert es._bays(spec) == {} and es._units(spec) == []
+    assert es._units(spec) == []
 
 
 @pytest.mark.parametrize("keep", [cs.SWITCHGEAR_RATING_CSV, cs.CABLE_RATING_CSV])

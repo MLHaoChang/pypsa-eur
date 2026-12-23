@@ -1402,11 +1402,10 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     (the invested campus file), ``history`` and ``unresolved``, and the
     re-solved ``pcc`` flows (per hour and case) and ``short_circuit``.
 
-    ``pcc_switchgear`` says who buys the PCC's switchgear (owner decision,
-    2026-10-05: a study setting, costed to the campus by default). False
-    means the grid operator owns it: the PCC bus is never a need, and its
-    switchgear row reports what it finds without buying anything. The
-    choice is returned as ``scope``, with ``parallel``, the rules for adding
+    ``pcc_switchgear`` says who pays the bay of the grid connection (owner
+    decisions, 2026-10-05 and BAY-GRID-1: a study setting, costed to the
+    campus by default). False leaves that one bay to the grid operator; the
+    site still buys its own bays at the PCC. The choice is returned as ``scope``, with ``parallel``, the rules for adding
     units next to existing ones (``ParallelRules.scope``),
     ``pcc_tap_control`` and ``horizon``.
 

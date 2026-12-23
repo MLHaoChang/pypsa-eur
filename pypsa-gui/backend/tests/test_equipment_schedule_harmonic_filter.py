@@ -212,3 +212,24 @@ def test_a_run_from_before_the_design_says_to_run_again(tmp_path):
         "not sized",
         0,
     )
+
+
+def test_each_filter_branch_has_a_bay_at_its_bus(tmp_path):
+    """E6-10: the run's own MV1 board has four feeders; two filter branches make six, at the price of a bay."""
+
+    def board(filters):
+        rows = es._switchgear(run, {"buses": {}, "pcc": {}}, filters)
+        return next(r for r in rows if r["asset"] == "MV1 switchgear")
+
+    run = _run(tmp_path)
+    branch = {"rating": 5.0, "location": "MV1"}
+    before = board([])
+    after = board(
+        [branch, branch, {**branch, "location": "PCC"}, {**branch, "rating": None}]
+    )
+    assert (before["quantity"], after["quantity"]) == (4, 6)
+    assert after["capex_eur"] == pytest.approx(before["capex_eur"] * 6 / 4)
+    assert (
+        "2 of the bays are for the harmonic filter, bay current not checked."
+        in after["governing"]
+    )

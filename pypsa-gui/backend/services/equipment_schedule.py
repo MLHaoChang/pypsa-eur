@@ -8,8 +8,7 @@ its capex:
   by ``size_campus``; switchgear and cables by ``rate_campus``);
 * ``declared``: typed into the campus file (gensets, BESS, UPS, PV, wind,
   fuel cells);
-* ``assumed``: a quantity the study does not know (switchgear bays: one per
-  connection at the bus);
+* ``assumed``: a price the study does not know (a harmonic filter's);
 * ``not sized``: an asset the study did not size (a harmonic filter design
   that is not evaluated, finds no passing set or did not run, DC review 08).
   Only a chosen filter set builds: an indicative set has no row.
@@ -73,11 +72,11 @@ KINDS = (
     "pv",
     "wind",
 )
-#: The quantity of every switchgear row (``_bays``), with the capex it multiplies.
+#: The quantity of every switchgear row (``gridspine.static.campus_bays``), with the capex it multiplies.
 BAYS_ASSUMPTION = {
     "applies_to": "switchgear",
     "name": "bays",
-    "value": "one per connection at the bus",
+    "value": "one per feeder, more where its current is above the bay's rated current",
     "unit": "",
     "source": "assumed",
 }
@@ -93,6 +92,8 @@ def _num(x):
 
 
 NOT_EVALUATED = "not evaluated"
+#: A run rated before the bays were counted by one rule.
+NO_BAYS = "bays not counted: run the DC Grid study again"
 
 # ── the one word map: the table, the switchgear sub-table and the .xlsx read these ──
 
@@ -474,28 +475,6 @@ def _out_of_service(run: Path) -> set:
     return set(in_service.index[in_service == 0])
 
 
-def _bays(spec: dict, out_of_service=frozenset()) -> dict:
-    """Connections per bus: one switchgear bay each (assumed), none for a unit
-    that is not built."""
-    n: dict = {}
-
-    def add(bus, k=1):
-        if bus is not None:
-            n[str(bus)] = n.get(str(bus), 0) + k
-
-    for t in (spec.get("transformers") or {}).values():
-        add(t.get("hv_bus"))
-        add(t.get("lv_bus"))
-    for c in (spec.get("cables") or {}).values():
-        k = int(c.get("parallel", 1))
-        add(c.get("from_bus"), k)
-        add(c.get("to_bus"), k)
-    for name, u in (spec.get("units") or {}).items():
-        if str(name) not in out_of_service:
-            add(u.get("bus"))
-    return n
-
-
 def _bus_kv(spec: dict) -> dict:
     """Each bus's voltage from the campus file, keyed by ``str(bus)``.
 
@@ -520,10 +499,20 @@ def _no_fault_level(periods: str) -> str:
     return f"{word} {periods} had no fault level."
 
 
-def _switchgear(run: Path, spec: dict, out_of_service=frozenset()) -> list:
+def _operator_pays(run: Path) -> bool:
+    """The study leaves the grid-side bay at the PCC to the grid operator."""
+    path = run / cs.INVEST_SCOPE_JSON
+    return (
+        path.is_file()
+        and json.loads(path.read_text()).get("pcc_switchgear") == "grid_operator"
+    )
+
+
+def _switchgear(run: Path, spec: dict, filters=()) -> list:
+    """One row per bus. ``filters`` are the schedule's filter rows: each chosen branch is one more feeder at its bus."""
     sg = _read(
         run / cs.SWITCHGEAR_RATING_CSV,
-        ("bus", "chosen_id", "governing", "flag", "skipped_periods"),
+        ("bus", "chosen_id", "governing", "flag", "skipped_periods", "bays_note"),
         (
             "vn_kv",
             "chosen_ka",
@@ -532,13 +521,31 @@ def _switchgear(run: Path, spec: dict, out_of_service=frozenset()) -> list:
             "tk_s",
             "tkr_s",
             "declared_ka",
+            "bays",
+            "grid_side_bays",
         ),
     )
-    bays = _bays(spec, out_of_service)
+    operator = _operator_pays(run)
     bus_kv = _bus_kv(spec)
     rows = []
     for r in sg.itertuples(index=False):
-        n = max(1, bays.get(str(r.bus), 1))
+        n, grid_side = _num(r.bays), _num(r.grid_side_bays) or 0
+        said = [_text(r.bays_note)]
+        if n is None:  # rated before the one bay rule
+            said = [NO_BAYS]
+        elif operator and grid_side:
+            n -= grid_side
+            said.append("The grid operator pays the bay of the grid connection")
+        branches = sum(
+            f["rating"] is not None and f["location"] == r.bus for f in filters
+        )
+        if n is not None and branches:
+            n += branches
+            said.append(
+                f"{branches} of the bays {'is' if branches == 1 else 'are'} for the harmonic filter, "
+                "bay current not checked"
+            )
+        n = None if n is None else int(n)
         rated = _num(r.chosen_ka)
         capex = _num(r.capex_eur) if rated is not None else None
         skipped = _text(r.skipped_periods) and _text(r.flag) != "not_evaluated"
@@ -568,6 +575,7 @@ def _switchgear(run: Path, spec: dict, out_of_service=frozenset()) -> list:
                     )
                     if rated is not None
                     else "",
+                    *(f"{s[0].upper()}{s[1:]}." for s in said if s),
                 )
                 if s
             ),
@@ -576,7 +584,7 @@ def _switchgear(run: Path, spec: dict, out_of_service=frozenset()) -> list:
             declared_unit="kA" if _num(r.declared_ka) is not None else None,
             flag=_text(r.flag),
             library_id=_text(r.chosen_id) if rated is not None else None,
-            capex_eur=n * capex if capex is not None else None,
+            capex_eur=n * capex if None not in (n, capex) else None,
         )
         row["rated_peak_ka"] = (
             _num(r.chosen_ip_ka) if rated is not None else None
@@ -820,7 +828,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     if (run / cs.SWITCHGEAR_RATING_CSV).is_file() and (
         run / cs.CABLE_RATING_CSV
     ).is_file():
-        rows += _switchgear(run, spec, out_of_service) + _cables(run)
+        rows += _switchgear(run, spec, filters) + _cables(run)
     else:
         missing.append("switchgear and cable ratings: run the DC Grid study again")
     rows += _units(spec, out_of_service)

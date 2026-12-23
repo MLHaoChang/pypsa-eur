@@ -1216,7 +1216,7 @@ def _results(run: Path):
         # group, tap_pos, ratio_pct, moved_by), and how many hours moved one. None when the run did not invest.
         "taps": taps,
         "tap_hours_moved": _tap_hours_moved(taps),
-        # Who buys the PCC switchgear: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
+        # Who pays the bay of the grid connection: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
         "scope": (json.loads((run / cs.INVEST_SCOPE_JSON).read_text())
                   if investment is not None and (run / cs.INVEST_SCOPE_JSON).is_file() else None),
@@ -1485,6 +1485,12 @@ def _counted_unbuilt(run: Path) -> bool:
     return all(f.is_file() for f in files) and _unbuilt_in_run(run, *map(_file_digest, files))
 
 
+def _old_bays(run: Path) -> bool:
+    """The run was rated before the switchgear bays were counted by one rule (one per feeder, the grid's included)."""
+    rated = run / cs.SWITCHGEAR_RATING_CSV
+    return rated.is_file() and "bays_note" not in pd.read_csv(rated, nrows=0).columns
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1504,7 +1510,7 @@ def _stale(project, d: Path) -> bool:
         *_background_pins(project, d),
         *_contingency_pins(project, d),
         _layout_pin(project, d),
-    ]) or unstated_not_recorded(manifest.parent) or _counted_unbuilt(manifest.parent)
+    ]) or unstated_not_recorded(manifest.parent) or _counted_unbuilt(manifest.parent) or _old_bays(manifest.parent)
 
 
 def _layout_record(path: Path) -> str:
@@ -1894,9 +1900,9 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     units, cable length and investment period) and ``campus_assets_used.yaml``
     (the library the run bought from, kept beside the results: its costs,
     lifetimes, fixed-O&M shares and cost tags are the run's, not those of a
-    library saved since). Who owns the PCC switchgear
-    (``campus_invest_scope.json``) is already settled in the table: when the
-    grid operator owns it the engine writes no row for it, so none appears here.
+    library saved since). Who pays the bay of the grid
+    connection (``campus_invest_scope.json``) is already settled in the table: the
+    engine leaves that bay out of the PCC's row when the grid operator pays it.
     The IC route refuses a stale study (``owner_assets_response``'s ``stale``)."""
     require_capacity_expansion(project)
     return _owner_assets(*_owner_source(project), replacements=replacements)

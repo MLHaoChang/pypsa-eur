@@ -22,7 +22,7 @@ export interface CampusSettings {
   n_minus_1: boolean
   /** Buy the electrical assets from the library after sizing (plan C9). */
   invest: boolean
-  /** The grid operator owns the PCC switchgear: it is not bought or costed. */
+  /** The grid operator pays the bay of the grid connection: it is not bought or costed; the site's own bays are. */
   pcc_switchgear_by_operator: boolean
   /** Who moves the PCC transformer's on-load taps (plan C15); absent in a run
    *  saved before it existed, which means the campus. */
@@ -293,7 +293,7 @@ export interface ParallelScope {
   rating_ratio: string
 }
 
-/** Who buys the PCC switchgear, and (plan C13; absent in older runs) the rules
+/** Who pays the bay of the grid connection, and (plan C13; absent in older runs) the rules
  *  for adding units in parallel, (plan C15; absent in older runs) who moves
  *  the PCC transformer's taps, and (plan C14; absent in older runs) the study
  *  horizon. */

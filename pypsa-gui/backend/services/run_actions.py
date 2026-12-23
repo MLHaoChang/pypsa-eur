@@ -453,7 +453,7 @@ SETTING_WORDS = {
     "k": "Contingency depth (k)",
     "pf": "Power factor",
     "margin": "Sizing margin",
-    "pcc_switchgear_by_operator": "PCC switchgear owned by the operator",
+    "pcc_switchgear_by_operator": "Grid operator pays the bay of the grid connection",
     "pcc_tap_control": "PCC transformer taps moved by",
 }
 

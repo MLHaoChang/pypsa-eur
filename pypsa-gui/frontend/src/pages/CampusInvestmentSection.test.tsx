@@ -5,7 +5,7 @@
 // - the escalation history, collapsed until opened;
 // - the electrical cost per period beside the hub's own system cost, their sum and
 //   the electrical share, or the electrical cost alone when the hub's cannot be had;
-// - who owns the PCC switchgear;
+// - who pays the bay of the grid connection;
 // - the compliance table re-checked with the assets replacing "not re-checked";
 // - nothing at all when the run did not invest.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -149,16 +149,16 @@ describe('investment: what was bought', () => {
     expect(section.textContent).toMatch(/not quotes/i)
   })
 
-  it('says who owns the PCC switchgear: the campus', async () => {
+  it('says who pays the bay of the grid connection: the campus', async () => {
     renderPanel()
-    expect((await screen.findByTestId('invest-scope')).textContent).toBe('PCC switchgear: costed to the campus')
+    expect((await screen.findByTestId('invest-scope')).textContent).toBe('Bay of the grid connection: costed to the campus')
   })
 
-  it('says who owns the PCC switchgear: the grid operator', async () => {
+  it('says who pays the bay of the grid connection: the grid operator', async () => {
     api.state.mockResolvedValue(stateWith(results({ scope: { pcc_switchgear: 'grid_operator' } })))
     renderPanel()
     expect((await screen.findByTestId('invest-scope')).textContent)
-      .toBe('PCC switchgear: owned by the grid operator, not costed')
+      .toBe('Bay of the grid connection: paid by the grid operator, not costed')
   })
 
   it('shows no scope line when the backend reports none', async () => {

@@ -514,12 +514,23 @@ def test_the_pcc_switchgear_is_costed_to_the_campus_unless_the_operator_owns_it(
         return {k: v for k, v in res["results"]["scope"].items() if k != "horizon"}
     assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus"}
     assert mine["settings"]["pcc_switchgear_by_operator"] is False
-    assert [r["status"] for r in pcc_switchgear_rows(mine["results"])] == ["chosen"]
+    assert [(r["status"], r["units"]) for r in pcc_switchgear_rows(mine["results"])] == [("chosen", 2)]
     theirs = ce.run(hub, {"k": 1, "pf": 0.95, "pcc_switchgear_by_operator": True})
     assert scope(theirs) == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus"}
     assert theirs["settings"]["pcc_switchgear_by_operator"] is True
-    assert not [r for r in pcc_switchgear_rows(theirs["results"]) if r["status"] == "chosen"]
+    # the grid operator pays its own bay, never the site's transformer's
+    assert [(r["status"], r["units"]) for r in pcc_switchgear_rows(theirs["results"])] == [("chosen", 1)]
     assert theirs["results"]["cost"][0]["capex_eur"] < mine["results"]["cost"][0]["capex_eur"]
+
+
+def test_a_study_from_before_the_bay_rule_reads_out_of_date(hub):
+    """Its bays were counted by the old rules, so its switchgear is priced wrongly (E6-10)."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1, "pf": 0.95})
+    assert ce.get_state(hub)["stale"] is False
+    rated = ce.campus_dir(hub) / "run" / ce.cs.SWITCHGEAR_RATING_CSV
+    pd.read_csv(rated).drop(columns="bays_note").to_csv(rated, index=False)
+    assert ce.get_state(hub)["stale"] is True
 
 
 def test_the_engine_is_told_who_buys_the_pcc_switchgear(hub, monkeypatch):
@@ -1401,13 +1412,14 @@ def test_a_real_run_gives_owner_assets_that_add_up_to_its_cost_table(hub):
                                            "switchgear"}
 
 
-def test_the_pcc_switchgear_the_operator_owns_is_not_an_owner_asset(hub):
+def test_the_bay_the_grid_operator_pays_is_not_an_owner_asset(hub):
     ce.draft(hub)
     mine = ce.run(hub, {"k": 1, "pf": 0.95})
-    assert "switchgear GRID" in [a["meta"]["need"] for a in ce.extra_owner_assets(hub)]
+    bays = lambda: [a["quantity"] for a in ce.extra_owner_assets(hub) if a["meta"]["need"] == "switchgear GRID"]
+    assert bays() == [2.0]
     theirs = ce.run(hub, {"k": 1, "pf": 0.95, "pcc_switchgear_by_operator": True})
-    assert not [a for a in ce.extra_owner_assets(hub) if a["meta"]["need"] == "switchgear GRID"]
-    assert theirs["owner_assets_count"] == mine["owner_assets_count"] - 1
+    assert bays() == [1.0]
+    assert theirs["owner_assets_count"] == mine["owner_assets_count"]
 
 
 def test_the_state_counts_the_owner_assets(hub):

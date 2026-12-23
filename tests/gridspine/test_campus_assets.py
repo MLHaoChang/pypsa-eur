@@ -83,10 +83,10 @@ def test_every_entry_carries_every_field_tagged():
                 assert set(e[f]) >= {"value", "source"}, (e["id"], f)
 
 
-#: sha256 of the shipped library: the defaults pack 2026-12-19 manifest pins the same bytes
+#: sha256 of the shipped library: the defaults pack 2026-12-23 manifest pins the same bytes
 #: (2026-10-23 .. 2026-10-30 pinned the library before the 220/110 kV units, 2026-11-06 .. 2026-11-10
-#: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2).
-SHIPPED_SHA256 = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
+#: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the bays' rated current, E6-10).
+SHIPPED_SHA256 = "ed9ca10e8e534dc64652ab3121e2eba57ee07385f6e1adcab95ddb3391d77139"
 #: How many cost fields of each kind are cited reference values (tag literature).
 LITERATURE_COUNTS = {
     ("transformers", "capex_eur"): 29,
@@ -783,8 +783,47 @@ R_BASIS_LINE = ('    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per
                 'circuit at 20 °C"}\n')
 
 
+#: The library's sha256 as the defaults pack 2026-12-19 pins it, before the bays' rated current (E6-10).
+PRE_BAY_CURRENT_SHA256 = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
+
+
+def _without_bay_current(text):
+    """The library text with E6-10's rated currents and their two sources taken out."""
+    src = text.index("#   [GE-GL31XS]")
+    text = text[:src] + text[text.index("#   [EI-NVL]", src):]
+    lines = text.splitlines(keepends=True)
+    assert sum(x.startswith("    i_rated_ka: ") for x in lines) == 13
+    return "".join(x for x in lines if not x.startswith("    i_rated_ka: "))
+
+
+def test_the_library_differs_from_the_2026_12_19_pin_only_in_the_bays_rated_current_and_its_citations():
+    text = _without_bay_current(DEFAULT_PATH.read_text(encoding="utf-8"))
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == PRE_BAY_CURRENT_SHA256
+
+
+def test_a_bays_rated_current_is_a_cited_datasheet_value_or_says_that_it_is_assumed():
+    for e in LIB["switchgear"]:
+        i, high = e["i_rated_ka"], value(e["vn_kv"]) > 36
+        assert (value(i), i["source"]) == ((3.15, "datasheet") if high else (1.25, "assumed")), e["id"]
+        assert ("[GE-GL31XS]" if high else "[ABB-UG]") in i["note"] and "gives no rated current" in i["note"]
+
+
+@pytest.mark.parametrize("bad", [0, -1.0, float("nan"), "2 kA"])
+def test_a_bays_rated_current_must_be_a_positive_number(tmp_path, bad):
+    data = yaml.safe_load(DEFAULT_PATH.read_text(encoding="utf-8"))
+    data["switchgear"][0]["i_rated_ka"]["value"] = bad
+    path = tmp_path / "lib.yaml"
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(ContractError, match="i_rated_ka"):
+        load_asset_library(path)
+    del data["switchgear"][0]["i_rated_ka"]                  # a library of its own may leave it out
+    path.write_text(yaml.safe_dump(data))
+    load_asset_library(path)
+
+
 def _without_r_basis(text):
-    """The library text with LG-05 PR2's additions taken out."""
+    """The library text with E6-10's and LG-05 PR2's additions taken out."""
+    text = _without_bay_current(text)
     start = text.index(R_BASIS_PARAGRAPH)
     text = text[:start] + text[text.index("\n#\n", start) + 3:]
     src = text.index("#   [NBS-109]")

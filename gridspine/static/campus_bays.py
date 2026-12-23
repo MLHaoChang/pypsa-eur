@@ -46,9 +46,7 @@ def feeder_currents(net) -> pd.DataFrame:
         t, res = net[table], net[f"res_{table}"]
         s_mva = (res["p_mw"] ** 2 + res["q_mvar"] ** 2) ** 0.5
         kv = t["bus"].map(net.bus["vn_kv"]) * t["bus"].map(net.res_bus["vm_pu"])
-        names = (
-            [GRID_FEEDER] * len(t) if table == "ext_grid" else t["name"].astype(str)
-        )
+        names = [GRID_FEEDER] * len(t) if table == "ext_grid" else t["name"].astype(str)
         out += zip(t["bus"].map(bus), names, s_mva / (math.sqrt(3) * kv))
     return pd.DataFrame(out, columns=FEEDER_COLUMNS).fillna({"i_ka": 0.0})
 
@@ -89,9 +87,7 @@ def feeders(campus: dict, bus: str, built, grid_side: bool = True) -> list:
         if str(u["bus"]) == bus and str(k) in built
     ]
     out += [
-        str(x["name"])
-        for x in campus.get("compensation") or []
-        if str(x["bus"]) == bus
+        str(x["name"]) for x in campus.get("compensation") or [] if str(x["bus"]) == bus
     ]
     if grid_side and str(campus["pcc"]["bus"]) == bus:
         out.append(GRID_FEEDER)
@@ -128,8 +124,19 @@ class BayRule:
     def note(self, campus: dict, bus: str, entry: dict, currents: dict) -> str:
         """What the count rests on, in words; "" when every feeder has one checked bay."""
         if "i_rated_ka" not in entry:
-            return f"{NOT_CHECKED}: the library gives no rated current for {entry['id']}"
+            return (
+                f"{NOT_CHECKED}: the library gives no rated current for {entry['id']}"
+            )
         amps = value(entry["i_rated_ka"]) * 1e3
+        unknown = [
+            f
+            for f in feeders(campus, bus, self.built, self.grid_side)
+            if (bus, f) not in currents
+        ]
+        if unknown:
+            return (
+                f"{NOT_CHECKED}: no load flow gives the current of {', '.join(unknown)}"
+            )
         return "; ".join(
             f"{f} has {n} bays: {currents[bus, f] * 1e3:.0f} A with the {self.margin * 100:g} % margin is above "
             f"the {amps:.0f} A of one"

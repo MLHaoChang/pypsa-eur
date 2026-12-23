@@ -277,7 +277,7 @@ describe('CampusElectricalPanel', () => {
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     api.run.mockResolvedValue(sized())
     renderPanel()
-    const box = (await screen.findByLabelText('PCC switchgear owned by the grid operator (not costed)')) as HTMLInputElement
+    const box = (await screen.findByLabelText('Grid operator pays the bay of the grid connection (not costed)')) as HTMLInputElement
     expect(box.checked).toBe(false)
     await userEvent.click(box)
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
@@ -324,7 +324,7 @@ describe('CampusElectricalPanel', () => {
     })
     const first = renderPanel()
     expect(((await screen.findByLabelText('Buy assets from the library (least cost, AC-checked)')) as HTMLInputElement).checked).toBe(false)
-    expect((screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText('Grid operator pays the bay of the grid connection (not costed)') as HTMLInputElement).checked).toBe(true)
     first.unmount()
     useCampusSettingsDraft.setState({ drafts: {} })
     api.state.mockResolvedValue({
@@ -333,7 +333,7 @@ describe('CampusElectricalPanel', () => {
     })
     renderPanel()
     expect(((await screen.findByLabelText('Buy assets from the library (least cost, AC-checked)')) as HTMLInputElement).checked).toBe(true)
-    expect((screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)') as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByLabelText('Grid operator pays the bay of the grid connection (not costed)') as HTMLInputElement).checked).toBe(false)
   })
 
   it('shows the library section between the grid codes and the settings', async () => {
@@ -916,7 +916,7 @@ describe('the study split over three panels (3 → 8 → 10)', () => {
     renderPanel(OnePart)
     expect(await screen.findByLabelText('Grid code')).toBeTruthy()
     expect(screen.getByLabelText('Connection-agreement power factor')).toBeTruthy()
-    expect(screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)')).toBeTruthy()
+    expect(screen.getByLabelText('Grid operator pays the bay of the grid connection (not costed)')).toBeTruthy()
     expect(screen.queryByLabelText('Hours per criterion')).toBeNull()
     expect(screen.queryByRole('button', { name: /Run study/ })).toBeNull()
   })

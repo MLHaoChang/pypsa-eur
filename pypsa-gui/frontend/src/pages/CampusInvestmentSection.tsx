@@ -66,8 +66,8 @@ function percent(share: number): string {
 }
 
 const SCOPE_TEXT = {
-  campus: 'PCC switchgear: costed to the campus',
-  grid_operator: 'PCC switchgear: owned by the grid operator, not costed',
+  campus: 'Bay of the grid connection: costed to the campus',
+  grid_operator: 'Bay of the grid connection: paid by the grid operator, not costed',
 } as const
 
 const TAP_SCOPE_TEXT: Record<PccTapControl, string> = {

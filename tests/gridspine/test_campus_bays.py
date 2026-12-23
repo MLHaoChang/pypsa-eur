@@ -80,7 +80,10 @@ def test_the_worst_hour_and_case_decide():
             for u, mw in {"DC_LOAD": -p, "BESS1": 0.0, "PV1": 0.0, "GEN1": 0.0}.items()
         ]
     )
-    flows = {(2030, 1): solve_cases(campus, rows(20.0)), (2030, 2): solve_cases(campus, rows(40.0))}
+    flows = {
+        (2030, 1): solve_cases(campus, rows(20.0)),
+        (2030, 2): solve_cases(campus, rows(40.0)),
+    }
     apply_hour(campus, rows(40.0))
     net = campus.net
     out = net.trafo.index[net.trafo["name"] == "TR1"]
@@ -88,7 +91,13 @@ def test_the_worst_hour_and_case_decide():
     alone = solved(net)
     worst = worst_currents(flows)
     assert worst["MV1", "TR2"] == pytest.approx(alone["MV1", "TR2"], rel=1e-6)
-    assert worst["MV1", "TR2"] > 1.9 * flows[2030, 2]["intact"].feeders.set_index(["bus", "feeder"])["i_ka"]["MV1", "TR2"]
+    assert (
+        worst["MV1", "TR2"]
+        > 1.9
+        * flows[2030, 2]["intact"].feeders.set_index(["bus", "feeder"])["i_ka"][
+            "MV1", "TR2"
+        ]
+    )
 
 
 @pytest.mark.parametrize(

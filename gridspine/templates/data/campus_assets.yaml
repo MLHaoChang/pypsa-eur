@@ -36,6 +36,15 @@
 #               resistance at 20 °C, EC-H19 (61 % IACS), 0.00403 per °C. US
 #               government work. sha256 7a4610fd…2edc02bd.
 #               https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook109.pdf
+#   [GE-GL31XS] GE Vernova, "GL 310 S, GL 311 S & GL 312 S", catalogue page of
+#               live-tank circuit breakers: rated normal current 3150 A at 100,
+#               123 and 145 kV. Read on 2026-12-23.
+#               https://www.gevernova.com/grid-solutions/hvmv_equipment/catalog/GL310-311-312s.htm
+#   [ABB-UG]    ABB, "UniGear" technical guide, 1VLM000005 Rev. 4, section 6.3:
+#               12 kV circuit-breakers VD4/P 12 with rated normal currents of
+#               630, 1250, 1600, 2000, 2500, 3150 and 4000 A at 40 °C. Read on
+#               2026-12-23.
+#               https://library.e.abb.com/public/40813c97d07812bdc1257b13005735d2/Guide_UNIGEAR(en)_1VLM000005%20Rev4.pdf
 #   [EI-NVL]    Energimarknadsinspektionen (Swedish Energy Markets Inspectorate),
 #               "Normvärdeslista elnät 2024-2027", xlsx, sheet "NVL RP4", column
 #               "Normvärde 2022 [SEK]" (2023-10-13). Installed costs of grid
@@ -812,6 +821,7 @@ switchgear:
     vn_kv: {value: 132.0, source: assumed}
     ik_rated_ka: {value: 31.5, source: assumed}
     ip_rated_ka: {value: 78.75, source: assumed, note: "2.5 x ik_rated_ka, the 50 Hz ratio in static/campus_sc.py"}
+    i_rated_ka: {value: 3.15, source: datasheet, note: "rated normal current of a 123/145 kV circuit breaker, [GE-GL31XS]; [EI-NVL] gives no rated current for the bay it prices"}
     capex_eur: {value: 343600, source: literature, note: "[EI-NVL] R-NR-SF-8-5 breaker feeder bay 3077299 SEK + R-NR-KF-2-1 its control equipment 233524 SEK = 3310823 SEK per bay (2022) -> EUR 2025; Ei does not price by short-circuit rating"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -819,6 +829,7 @@ switchgear:
     vn_kv: {value: 132.0, source: assumed}
     ik_rated_ka: {value: 40.0, source: assumed}
     ip_rated_ka: {value: 100.0, source: assumed}
+    i_rated_ka: {value: 3.15, source: datasheet, note: "rated normal current of a 123/145 kV circuit breaker, [GE-GL31XS]; [EI-NVL] gives no rated current for the bay it prices"}
     capex_eur: {value: 394800, source: assumed, note: "the 31.5 kA bay's cited cost x the library's earlier 40/31.5 kA ratio 1.1489 (an assumption: Ei does not price by short-circuit rating)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -826,6 +837,7 @@ switchgear:
     vn_kv: {value: 110.0, source: assumed}
     ik_rated_ka: {value: 31.5, source: assumed}
     ip_rated_ka: {value: 78.75, source: assumed}
+    i_rated_ka: {value: 3.15, source: datasheet, note: "rated normal current of a 123/145 kV circuit breaker, [GE-GL31XS]; [EI-NVL] gives no rated current for the bay it prices"}
     capex_eur: {value: 343600, source: literature, note: "[EI-NVL] R-NR-SF-7-5 breaker feeder bay 3077299 SEK + R-NR-KF-2-1 its control equipment 233524 SEK = 3310823 SEK per bay (2022) -> EUR 2025; Ei does not price by short-circuit rating"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -833,6 +845,7 @@ switchgear:
     vn_kv: {value: 110.0, source: assumed}
     ik_rated_ka: {value: 40.0, source: assumed}
     ip_rated_ka: {value: 100.0, source: assumed}
+    i_rated_ka: {value: 3.15, source: datasheet, note: "rated normal current of a 123/145 kV circuit breaker, [GE-GL31XS]; [EI-NVL] gives no rated current for the bay it prices"}
     capex_eur: {value: 395100, source: assumed, note: "the 31.5 kA bay's cited cost x the library's earlier 40/31.5 kA ratio 1.1500 (an assumption: Ei does not price by short-circuit rating)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -840,6 +853,7 @@ switchgear:
     vn_kv: {value: 33.0, source: assumed}
     ik_rated_ka: {value: 25.0, source: assumed}
     ip_rated_ka: {value: 62.5, source: assumed}
+    i_rated_ka: {value: 1.25, source: assumed, note: "[EI-NVL] gives no rated current for the bay it prices; 1250 A is a standard circuit-breaker rating in [ABB-UG], whose series goes from 630 to 4000 A"}
     capex_eur: {value: 69000, source: literature, note: "[EI-NVL] R-NR-SF-3-3 breaker feeder bay 431735 SEK + R-NR-KF-2-1 its control equipment 233524 SEK = 665259 SEK per bay (2022) -> EUR 2025; Ei does not price by short-circuit rating"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -847,6 +861,7 @@ switchgear:
     vn_kv: {value: 33.0, source: assumed}
     ik_rated_ka: {value: 31.5, source: assumed}
     ip_rated_ka: {value: 78.75, source: assumed}
+    i_rated_ka: {value: 1.25, source: assumed, note: "[EI-NVL] gives no rated current for the bay it prices; 1250 A is a standard circuit-breaker rating in [ABB-UG], whose series goes from 630 to 4000 A"}
     capex_eur: {value: 76700, source: assumed, note: "the 25 kA bay's cited cost x the library's earlier 31.5/25 kA ratio 1.1111 (an assumption: Ei does not price by short-circuit rating)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -854,6 +869,7 @@ switchgear:
     vn_kv: {value: 33.0, source: assumed}
     ik_rated_ka: {value: 40.0, source: assumed}
     ip_rated_ka: {value: 100.0, source: assumed}
+    i_rated_ka: {value: 1.25, source: assumed, note: "[EI-NVL] gives no rated current for the bay it prices; 1250 A is a standard circuit-breaker rating in [ABB-UG], whose series goes from 630 to 4000 A"}
     capex_eur: {value: 87700, source: assumed, note: "the 25 kA bay's cited cost x the library's earlier 40/25 kA ratio 1.2716 (an assumption: Ei does not price by short-circuit rating)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -861,6 +877,7 @@ switchgear:
     vn_kv: {value: 20.0, source: assumed}
     ik_rated_ka: {value: 25.0, source: assumed}
     ip_rated_ka: {value: 62.5, source: assumed}
+    i_rated_ka: {value: 1.25, source: assumed, note: "[EI-NVL] gives no rated current for the bay it prices; 1250 A is a standard circuit-breaker rating in [ABB-UG], whose series goes from 630 to 4000 A"}
     capex_eur: {value: 45800, source: literature, note: "[EI-NVL] R-NR-SF-2-3 breaker feeder bay 365156 SEK + R-NR-KF-1-1 its control equipment 76187 SEK = 441343 SEK per bay (2022) -> EUR 2025; Ei does not price by short-circuit rating"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -868,6 +885,7 @@ switchgear:
     vn_kv: {value: 20.0, source: assumed}
     ik_rated_ka: {value: 31.5, source: assumed}
     ip_rated_ka: {value: 78.75, source: assumed}
+    i_rated_ka: {value: 1.25, source: assumed, note: "[EI-NVL] gives no rated current for the bay it prices; 1250 A is a standard circuit-breaker rating in [ABB-UG], whose series goes from 630 to 4000 A"}
     capex_eur: {value: 50900, source: assumed, note: "the 25 kA bay's cited cost x the library's earlier 31.5/25 kA ratio 1.1111 (an assumption: Ei does not price by short-circuit rating)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -875,6 +893,7 @@ switchgear:
     vn_kv: {value: 20.0, source: assumed}
     ik_rated_ka: {value: 40.0, source: assumed}
     ip_rated_ka: {value: 100.0, source: assumed}
+    i_rated_ka: {value: 1.25, source: assumed, note: "[EI-NVL] gives no rated current for the bay it prices; 1250 A is a standard circuit-breaker rating in [ABB-UG], whose series goes from 630 to 4000 A"}
     capex_eur: {value: 58500, source: assumed, note: "the 25 kA bay's cited cost x the library's earlier 40/25 kA ratio 1.2778 (an assumption: Ei does not price by short-circuit rating)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -882,6 +901,7 @@ switchgear:
     vn_kv: {value: 11.0, source: assumed}
     ik_rated_ka: {value: 25.0, source: assumed}
     ip_rated_ka: {value: 62.5, source: assumed}
+    i_rated_ka: {value: 1.25, source: assumed, note: "[EI-NVL] gives no rated current for the bay it prices; 1250 A is a standard circuit-breaker rating in [ABB-UG], whose series goes from 630 to 4000 A"}
     capex_eur: {value: 40300, source: literature, note: "[EI-NVL] R-NR-SF-1-3 breaker feeder bay 311894 SEK + R-NR-KF-1-1 its control equipment 76187 SEK = 388081 SEK per bay (2022) -> EUR 2025; Ei does not price by short-circuit rating"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -889,6 +909,7 @@ switchgear:
     vn_kv: {value: 11.0, source: assumed}
     ik_rated_ka: {value: 31.5, source: assumed}
     ip_rated_ka: {value: 78.75, source: assumed}
+    i_rated_ka: {value: 1.25, source: assumed, note: "[EI-NVL] gives no rated current for the bay it prices; 1250 A is a standard circuit-breaker rating in [ABB-UG], whose series goes from 630 to 4000 A"}
     capex_eur: {value: 45300, source: assumed, note: "the 25 kA bay's cited cost x the library's earlier 31.5/25 kA ratio 1.1250 (an assumption: Ei does not price by short-circuit rating)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
@@ -896,6 +917,7 @@ switchgear:
     vn_kv: {value: 11.0, source: assumed}
     ik_rated_ka: {value: 40.0, source: assumed}
     ip_rated_ka: {value: 100.0, source: assumed}
+    i_rated_ka: {value: 1.25, source: assumed, note: "[EI-NVL] gives no rated current for the bay it prices; 1250 A is a standard circuit-breaker rating in [ABB-UG], whose series goes from 630 to 4000 A"}
     capex_eur: {value: 52400, source: assumed, note: "the 25 kA bay's cited cost x the library's earlier 40/25 kA ratio 1.3000 (an assumption: Ei does not price by short-circuit rating)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}

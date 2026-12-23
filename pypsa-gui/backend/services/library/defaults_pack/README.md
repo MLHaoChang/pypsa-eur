@@ -78,6 +78,9 @@ two faces" §3 rule 4). The pack holds:
 - from version 2026-12-19, the campus library pinned again after each cable gained `r_basis` (LG-05 PR2: the
   stored R is the 20 °C DC value, which load flow converts to the 90 °C AC operating value): the pack carries no
   cable R, so every 2026-12-18 row is unchanged and only the manifest's campus sha256 moves;
+- from version 2026-12-23, the campus library pinned again after each switchgear bay gained its rated current
+  (`i_rated_ka`, finding E6-10): no price changes and every 2026-12-19 row is unchanged. The build script is
+  `.scratch/integrated-design/campus-bays/make_pack_2026-12-23.py`;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;

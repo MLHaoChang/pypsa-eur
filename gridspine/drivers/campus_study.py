@@ -114,7 +114,7 @@ files. It writes:
 ``campus_invest_dispatch.csv``
     The reactive dispatch per selected hour: inverters, STATCOMs, steps.
 ``campus_invest_scope.json``
-    Who buys the PCC switchgear (``pcc_switchgear``), the rules a unit
+    Who pays the bay of the grid connection (``pcc_switchgear``), the rules a unit
     added next to existing transformers had to meet (``parallel``,
     ``ParallelRules.scope``: tolerances tagged assumed), who moves the
     PCC transformer's taps (``pcc_tap_control``, plan C15), and the study
@@ -195,6 +195,7 @@ from gridspine.static.campus_flow import (
     solve_cases,
 )
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
+from gridspine.static.campus_bays import FEEDER_COLUMNS, BayRule, worst_currents
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
 from gridspine.static.campus_milp import select_assets_milp
@@ -242,6 +243,8 @@ LF_TRAFO_CSV = "campus_lf_trafo.csv"
 LF_BUS_CSV = "campus_lf_bus.csv"
 LF_PCC_CSV = "campus_lf_pcc.csv"
 LF_LINE_CSV = "campus_lf_line.csv"
+#: Every feeder's largest current at its bus (``static/campus_bays``), for the switchgear bays.
+FEEDER_CSV = "campus_feeder_currents.csv"
 #: Each series capacitor's current per hour and case (GC-01f); written only for a campus with one.
 LF_SERIES_CAP_CSV = "campus_lf_series_cap.csv"
 SWITCHGEAR_RATING_CSV = "campus_switchgear_rating.csv"
@@ -971,6 +974,9 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     _write_text_atomic(run_dir / LF_PCC_CSV, pcc_frame.to_csv(index=False))
     _write_text_atomic(run_dir / LF_LINE_CSV,
                        pd.DataFrame(line_rows, columns=["period", "hour", "case", "cable", "i_ka"]).to_csv(index=False))
+    worst = worst_currents(flows)
+    _write_text_atomic(run_dir / FEEDER_CSV, pd.DataFrame([(*k, i_ka) for k, i_ka in worst.items()], columns=FEEDER_COLUMNS)
+                       .to_csv(index=False))
     if campus.series_capacitors.empty:  # GC-01f: no file for a campus without one, and none left from before
         (run_dir / LF_SERIES_CAP_CSV).unlink(missing_ok=True)
     else:
@@ -1010,6 +1016,27 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             "ibr_q_curve": curve, "reported_requirements": reported}
 
 
+def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float) -> pd.DataFrame:
+    """The switchgear ratings with each bus's ``bays`` by the investment's rule (``static/campus_bays``), how many of
+    them are the grid operator's side (``grid_side_bays``) and what the count rests on (``bays_note``)."""
+    c = _run_campus_spec(run_dir)["campus"]
+    if (run_dir / HOURLY_CSV).is_file():
+        hourly = pd.read_csv(run_dir / HOURLY_CSV, dtype={"unit_id": str})
+        built = frozenset(hourly.loc[hourly["status"] == 1, "unit_id"])
+    else:
+        built = frozenset(map(str, c.get("units") or {}))
+    rows = pd.read_csv(run_dir / FEEDER_CSV, dtype={"bus": str, "feeder": str}) if (run_dir / FEEDER_CSV).is_file() else None
+    currents = {} if rows is None else {(r.bus, r.feeder): r.i_ka for r in rows.itertuples(index=False)}
+    by_id = {e["id"]: e for e in lib["switchgear"]}
+    rule, site = BayRule(built, margin), BayRule(built, margin, grid_side=False)
+    out = []
+    for bus, chosen in zip(sg["bus"].astype(str), sg["chosen_id"]):
+        e = by_id.get(chosen, {})                      # no rating chosen: one bay a feeder, and nothing is priced
+        n = rule.count(c, bus, e, currents)
+        out.append((n, n - site.count(c, bus, e, currents), rule.note(c, bus, e, currents) if e else ""))
+    return sg.assign(**dict(zip(("bays", "grid_side_bays", "bays_note"), zip(*out)))) if out else sg
+
+
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),
                 switchgear: SwitchgearAssumptions = SwitchgearAssumptions(),
                 cables: CableAssumptions = CableAssumptions()) -> dict:
@@ -1028,6 +1055,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     f_hz = int(round(float(net.f_hz)))
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
+    sg = _with_bays(run_dir, sg, lib, criteria.margin)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent
     for r in short_circuit.itertuples(index=False):
@@ -1083,8 +1111,8 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     """Least-cost electrical assets for a ranked run, AC-checked (module
     docstring). ``library`` is a path, or None for the shipped library;
     ``profile`` may be a project profile in ``profile_dirs``, as for
-    ``size_campus``. ``pcc_switchgear`` False leaves the PCC's switchgear to
-    the grid operator (``select_assets``); the choice is written with the
+    ``size_campus``. ``pcc_switchgear`` False leaves the bay of the grid
+    connection to the grid operator (``select_assets``); the choice is written with the
     results.
     Writes the investment files and returns ``{"investment", "cost",
     "compliance", "history", "dispatch", "spec", "unresolved", "scope"}``.
