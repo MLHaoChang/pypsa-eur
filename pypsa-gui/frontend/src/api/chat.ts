@@ -730,6 +730,9 @@ export interface ChatHistory {
   // on it when the request names none); null with no turns or when that
   // profile is no longer configured. Optional: older backends omit it.
   bound_profile_id?: string | null
+  /** The chat's profile when it can't be used: `/stream` refuses it until
+   *  the user picks another. `bound_profile_id` is then null. */
+  unusable_profile_id?: string | null
 }
 
 export async function getChatHistory(limit = 200): Promise<ChatHistory> {

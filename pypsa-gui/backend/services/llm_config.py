@@ -93,6 +93,10 @@ class ProfileNotConfiguredError(ProfileValidationError):
     """An explicitly-named profile id does not exist in the current store."""
 
 
+class ChoiceUnreadableError(ProfileValidationError):
+    """A save refused because the stored choice of profile can't be read."""
+
+
 class ActiveProfileUnusableError(ProfileNotConfiguredError):
     """
     The profile someone chose as active cannot be read. `label` is its name,
@@ -618,7 +622,7 @@ def _read_file() -> dict | None:
 
     try:
         data = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         logger.warning("llm profiles: %s is not valid JSON; ignoring it", path)
         return None
     if not isinstance(data, dict):
@@ -681,18 +685,29 @@ def load_profiles() -> tuple[list[LLMProfile], str]:
     return profiles, active_id
 
 
+def _why_choice_is_unreadable() -> str | None:
+    """Why the file does not say which profile was chosen, or None when it
+    does, or when nobody chose one."""
+    data = _read_file()
+    if data is None:
+        exists = profiles_path().exists()
+        return "the saved model settings can't be read" if exists else None
+    if not isinstance(data.get("profiles"), list):
+        return "the saved model settings can't be read"
+    if not isinstance(data.get("active_profile_id"), str | None):
+        return "the saved choice can't be read"
+    return None
+
+
 def _why_active_is_unusable(active_id: str) -> str | None:
     """Why the chosen profile does not load, or None when nobody chose one.
     Called with an `active_id` that is among the loaded profiles, or not."""
+    reason = _why_choice_is_unreadable()
+    if reason is not None:
+        return reason
     data = _read_file()
     if data is None:
-        if profiles_path().exists():
-            return "the saved model settings can't be read"
         return None
-    if not isinstance(data.get("profiles"), list):
-        return "the saved model settings can't be read"
-    if not isinstance(data.get("active_profile_id", active_id), str | None):
-        return "the saved choice can't be read"
     if active_id in {p.id for p in load_profiles()[0]}:
         return None
     if any(isinstance(e, dict) and e.get("id") == active_id for e in data["profiles"]):
@@ -762,7 +777,8 @@ def _entries_a_load_would_skip(written_ids: set[str]) -> list:
 
 
 def save_profiles(
-    profiles: list[LLMProfile], active_id: str, roles: dict[str, str] | None = None
+    profiles: list[LLMProfile], active_id: str, roles: dict[str, str] | None = None,
+    *, choosing: bool = False,
 ) -> None:
     """
     Validate every profile, then write `llm-profiles.json` at 0600.
@@ -778,6 +794,14 @@ def save_profiles(
     look like a built-in came from the file, which is exactly the ambiguity
     Task 1 promises callers cannot happen.
     """
+    # `load_profiles` gave the default id then, which nobody chose. Only
+    # `set_active` (`choosing`) may write one.
+    unreadable = None if choosing else _why_choice_is_unreadable()
+    if unreadable is not None:
+        raise ChoiceUnreadableError(
+            f"Nothing was saved: {unreadable}. Choose a model first"
+        )
+
     seen_ids: set[str] = set()
     for profile in profiles:
         if profile.id in _BUILTIN_IDS:
@@ -962,7 +986,7 @@ def set_active(profile_id: str) -> None:
     if profile_id not in by_id:
         raise ProfileValidationError(f"unknown profile id {profile_id!r}")
     file_profiles = [p for p in profiles if p.id not in _BUILTIN_IDS]
-    save_profiles(file_profiles, profile_id)
+    save_profiles(file_profiles, profile_id, choosing=True)
 
 
 # Optional profile roles: a task that may run on a profile other than the

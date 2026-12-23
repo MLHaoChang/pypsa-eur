@@ -804,7 +804,7 @@ export const KIND_COPY: Record<
   // 403 maps to null in `fetchLLMSettingsOrNull`), so the button opened an
   // empty panel — and both server emitters already say "Pick a profile from
   // the model menu", which is the member-visible chat-header dropdown.
-  unknown_profile_id: { title: 'That model profile no longer exists' },
+  unknown_profile_id: { title: "This chat's model profile can't be used" },
   active_profile_unusable: { title: "The chosen model profile can't be used" },
   not_authorized: { title: 'Not allowed for your account' },
   tool_not_offered: { title: 'The model asked for a tool it was not offered' },
@@ -1871,7 +1871,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       }
       // P28 A3 — the resumed session's binding; the Send gate, the dropdown
       // and the key offer follow it while nothing is picked.
-      useChatStore.getState().setBoundProfileId(h.bound_profile_id ?? null)
+      useChatStore.getState().setBoundProfileId(h.bound_profile_id ?? h.unusable_profile_id ?? null)
       // #20 — the backend detects both of these and reports them exactly
       // once. Dropping them here would make that whole recovery path
       // invisible: the user would see a shorter conversation than they had,
@@ -2937,7 +2937,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         voiceTurnRef.current = false
         const d = _frame_data<{ error_kind: string; message: string }>(frame)
         setError({ error_kind: d.error_kind, message: d.message })
-        if (d.error_kind === 'active_profile_unusable') {
+        if (d.error_kind === 'active_profile_unusable' || d.error_kind === 'unknown_profile_id') {
           // Nothing was sent or stored, so the message goes back to the box
           // instead of staying in the chat as if somebody had received it.
           const { messages: shown, setMessages } = useChatStore.getState()

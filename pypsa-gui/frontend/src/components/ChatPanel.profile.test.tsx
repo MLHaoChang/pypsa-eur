@@ -672,7 +672,7 @@ it('unknown_profile_id renders real copy, and no dead-end Settings button', asyn
 
   const banner = await screen.findByTestId('chat-error-banner')
   expect(banner.textContent).not.toContain('unknown_profile_id')
-  expect(banner.textContent).toContain('That model profile no longer exists')
+  expect(banner.textContent).toContain("This chat's model profile can't be used")
   // CORRECTED: the first version of this test asserted an 'open-settings'
   // action. That button was a dead end — `fetchLLMSettingsOrNull` maps the
   // 403 an ordinary member gets to `null`, and the target section renders
@@ -831,6 +831,25 @@ it('puts a message that was not sent back in the box, and out of the chat', asyn
   expect(useChatStore.getState().messages).toEqual([])
   expect(screen.getByTestId('chat-error-banner').textContent)
     .toContain('To change it for all chats, open Settings.')
+})
+
+it('a reopened chat whose model cannot be used asks for one and keeps the message', async () => {
+  vi.mocked(getChatHistory).mockResolvedValueOnce({
+    turns: [{ ts: 1, session_id: 's-old', user: 'before', assistant: [{ type: 'text', text: 'an answer' }], usage: {} }],
+    last_session_id: 's-old', bound_project: 'TestProject', history_gap: 0, pending_turn: null,
+    bound_profile_id: null, unusable_profile_id: 'gone',
+  } as never)
+  renderPanel()
+  await screen.findByRole('option', { name: 'Choose a model' })
+  await scriptFrames([{ event: 'error', data: {
+    error_kind: 'unknown_profile_id', message: 'made up',
+  } } as ChatFrame])
+  expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('hello')
+  expect(screen.getByTestId('chat-error-banner').textContent).toContain("This chat's model profile can't be used")
+  // Another model never continues this conversation without the question.
+  await userEvent.setup().selectOptions(screen.getByTestId('chat-model-select'), 'openai-main')
+  expect(await screen.findByText(/starts a new chat/)).toBeTruthy()
+  expect(useChatStore.getState().profileId).toBeNull()
 })
 
 it('switches at once and keeps the message when no answer is in the chat yet', async () => {

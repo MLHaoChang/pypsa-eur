@@ -2501,8 +2501,8 @@ def test_others_that_sort_but_cannot_be_joined_still_leave_the_block_intact(
 # `bound_profile_id`: the profile the session a reload resumes is bound to,
 # so the panel gates Send on the profile the next turn actually runs on
 # (`/stream` keeps a bound session's binding when the request names none).
-# Null with no turns, and null when the recorded profile has been deleted
-# (the C-4 path: the FE falls back to the active profile).
+# Null with no turns, and null when the recorded profile can't be used
+# (`unusable_profile_id` names it then).
 # ─────────────────────────────────────────────────────────────────────────
 
 
@@ -2549,33 +2549,79 @@ def test_history_bound_profile_is_null_with_no_turns(
     assert body["bound_profile_id"] is None
 
 
-def test_history_reports_the_fallback_binding_when_the_recorded_profile_was_deleted(
-    appdata, openai_profile, tmp_projects_dir, install_network, client, monkeypatch,
+@pytest.mark.parametrize("entry", ["deleted", "damaged"])
+@pytest.mark.parametrize("model", [chat_service.DEFAULT_MODEL, "other-model", None])
+def test_a_reopened_chat_whose_model_cannot_be_used_asks_you_to_choose(
+    entry, model, appdata, openai_profile, tmp_projects_dir, install_network, client,
+    monkeypatch,
 ):
-    """C-4 (P28 gate N-c, adopted from the reviewer's repro): the profile the
-    last turn ran under was deleted. `/history` still binds the freshly
-    minted session — to the legacy translation of the turn's `model` — and a
-    `/stream` naming no profile keeps that binding. So `bound_profile_id`
-    reports THAT profile (configured by construction), not null: null made
-    the panel follow the ACTIVE profile while the next turn ran on another."""
+    """The chat waits for the user's choice."""
+    from harness import loop
+    from services import llm_config
+    from routers import projects as projects_router
+    monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
+    built = []
+
+    def refuse(profile, client=None):
+        built.append(profile.id)
+        return None, "internal_error"
+
+    monkeypatch.setattr(loop, "_provider_for_profile", refuse)
+    import pypsa
+    n = pypsa.Network()
+    n.add("Bus", "B1")
+    install_network(n, name="GoneProfProj")
+    llm_config.set_active(openai_profile.id)
+    if entry == "damaged":
+        path = llm_config.profiles_path()
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        stored["profiles"].append({"id": "own-profile", "wire": "newer"})
+        path.write_text(json.dumps(stored), encoding="utf-8")
+    record = _one_turn("sess-gone", "own-profile", model)
+    if model is None:
+        del record["model"]
+    _write_chat_jsonl(tmp_projects_dir, "GoneProfProj", [record])
+
+    for _ in range(2):  # once made by this read, once already there
+        body = client.get("/api/chat/history").json()
+        assert body["last_session_id"] == "sess-gone"
+        assert body["bound_profile_id"] is None
+        assert body["unusable_profile_id"] == "own-profile"
+
+    def send(**extra):
+        resp = client.post(
+            "/api/chat/stream", json={"session_id": "sess-gone", "message": "next", **extra})
+        return [p["error_kind"] for name, p in _parse_sse(resp.content) if name == "error"]
+
+    assert send() == ["unknown_profile_id"]
+    assert built == []
+    # The user's own choice is followed, on either kind of connection.
+    send(profile_id=llm_config.BUILTIN_SONNET_ID)
+    assert built == [llm_config.BUILTIN_SONNET_ID]
+
+
+def test_a_reopened_old_chat_without_a_profile_waits_for_a_usable_choice(
+    appdata, tmp_projects_dir, install_network, client, monkeypatch,
+):
+    """A record from before profiles, with no model name either: it follows the
+    active profile, and that one can't be used."""
     from services import llm_config
     from routers import projects as projects_router
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     import pypsa
     n = pypsa.Network()
     n.add("Bus", "B1")
-    install_network(n, name="GoneProfProj")
-    # Active: the local openai profile. The transcript's profile is gone and
-    # its model is the Sonnet literal, so the legacy translation is Sonnet.
-    llm_config.set_active(openai_profile.id)
-    _write_chat_jsonl(tmp_projects_dir, "GoneProfProj",
-                      [_one_turn("sess-gone", "deleted-profile", chat_service.DEFAULT_MODEL)])
-    body = client.get("/api/chat/history").json()
-    sess = chat_service.get_session("sess-gone")
-    assert body["last_session_id"] == "sess-gone"
-    assert sess.profile_id == llm_config.BUILTIN_SONNET_ID
-    assert sess.profile_id != llm_config.resolve_active().id
-    assert body["bound_profile_id"] == sess.profile_id
+    install_network(n, name="OldProj")
+    path = llm_config.profiles_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"active_profile_id": "gone", "profiles": []}), encoding="utf-8")
+    record = _one_turn("sess-old", None, "")
+    del record["model"]
+    _write_chat_jsonl(tmp_projects_dir, "OldProj", [record])
+    assert client.get("/api/chat/history").json()["bound_profile_id"] is None
+    resp = client.post("/api/chat/stream", json={"session_id": "sess-old", "message": "next"})
+    kinds = [p["error_kind"] for name, p in _parse_sse(resp.content) if name == "error"]
+    assert kinds == ["active_profile_unusable"]
 
 
 def test_history_bound_profile_is_null_when_a_live_binding_names_a_deleted_profile(

@@ -15,6 +15,7 @@ import pytest
 from harness import loop
 from services import llm_config
 from tests.test_chat_profile_binding import _parse_sse
+from tests.test_llm_settings_api import super_admin_client  # noqa: F401
 
 
 def _entry(**overrides) -> dict:
@@ -129,19 +130,61 @@ def test_a_chat_that_already_has_a_model_keeps_it(no_model, client):
     assert not [p for name, p in _parse_sse(resp.content) if name == "error"]
 
 
-def test_saving_something_else_keeps_the_choice(no_model):
-    _store(DAMAGED)
-    llm_config.set_role("memory_analyzer", "anthropic-opus")
-    stored = json.loads(llm_config.profiles_path().read_text(encoding="utf-8"))
-    assert stored["active_profile_id"] == "my-server"
-    assert stored["profiles"] == DAMAGED["profiles"]
-    with pytest.raises(llm_config.ActiveProfileUnusableError):
-        llm_config.resolve_active()
+def _save_a_role(client):
+    return client.post(
+        "/api/chat/settings/llm/roles",
+        json={"role": "memory_analyzer", "profile_id": "anthropic-opus"},
+    )
+
+
+def _save_a_profile(client):
+    body = {k: v for k, v in _entry(label="Another").items() if k != "id"}
+    return client.put("/api/chat/settings/llm/profiles/another", json=body)
+
+
+def _delete_a_profile(client):
+    return client.delete("/api/chat/settings/llm/profiles/other")
+
+
+@pytest.mark.parametrize("save", [_save_a_role, _save_a_profile, _delete_a_profile])
+@UNUSABLE
+def test_saving_something_else_keeps_the_choice(
+    stored, reason, save, no_model, super_admin_client  # noqa: F811
+):
+    listed = isinstance(stored, dict) and isinstance(stored["profiles"], list)
+    if listed:
+        stored = {**stored, "profiles": [*stored["profiles"], _entry(id="other")]}
+    _store(stored)
+    before = llm_config.profiles_path().read_bytes()
+    resp = save(super_admin_client)
+    after = llm_config.profiles_path().read_bytes()
+
+    if listed and isinstance(stored["active_profile_id"], str):
+        assert resp.status_code == 200, resp.text
+        assert json.loads(after)["active_profile_id"] == stored["active_profile_id"]
+        damaged = [e for e in stored["profiles"] if e["id"] == "my-server"]
+        assert [e for e in json.loads(after)["profiles"] if e["id"] == "my-server"] == damaged
+    else:
+        # The file doesn't say what was chosen, so nothing is written over it.
+        assert after == before
+        if save is _delete_a_profile and not listed:
+            assert resp.status_code == 404
+        else:
+            assert resp.status_code == 409
+            assert "Choose a model first" in resp.json()["detail"]
+    assert reason in llm_config.active_problem()
     with pytest.raises(llm_config.ActiveProfileUnusableError):
         llm_config.resolve_legacy_model("a-model-of-that-profile")
 
+    # Only choosing a model replaces the choice.
     llm_config.set_active("anthropic-opus")
+    save(super_admin_client)
     assert llm_config.resolve_active().id == "anthropic-opus"
+
+
+def test_settings_nested_too_deeply_to_read(no_model, client):
+    _store("[" * 200_000)
+    assert "can't be read" in client.get("/api/chat/profiles").json()["active_profile_problem"]
 
 
 def test_nobody_chose_anything(no_model):

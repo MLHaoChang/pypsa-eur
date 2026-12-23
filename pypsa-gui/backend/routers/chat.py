@@ -540,6 +540,8 @@ def put_llm_profile(
     file_profiles.append(profile)
     try:
         llm_config.save_profiles(file_profiles, active_id)
+    except llm_config.ChoiceUnreadableError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc}.") from exc
     except llm_config.ProfileValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     # C-13 — this edit may have moved the profile OFF its private slot, to
@@ -600,7 +602,10 @@ def delete_llm_profile(
     new_active = (
         active_id if active_id != profile_id else llm_config.BUILTIN_SONNET_ID
     )
-    llm_config.save_profiles(file_profiles, new_active)
+    try:
+        llm_config.save_profiles(file_profiles, new_active)
+    except llm_config.ChoiceUnreadableError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc}.") from exc
     _clear_namespaced_slot(profile_id)
     return {"ok": True, "active_profile_id": new_active}
 
@@ -684,6 +689,8 @@ def post_llm_role(
     _require_super_admin(user)
     try:
         roles = llm_config.set_role(body.role, body.profile_id)
+    except llm_config.ChoiceUnreadableError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc}.") from exc
     except llm_config.ProfileValidationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"roles": roles}
@@ -1221,9 +1228,7 @@ def _legacy_profile_or_none(record: dict[str, Any]) -> llm_config.LLMProfile | N
     """The profile an old record's `model` stands for, or None when that is the
     active one and it cannot be used."""
     try:
-        return llm_config.resolve_legacy_model(
-            record.get("model") or chat_service.DEFAULT_MODEL
-        )
+        return llm_config.resolve_legacy_model(record.get("model"))
     except llm_config.ActiveProfileUnusableError:
         return None
 
@@ -1256,10 +1261,10 @@ def chat_history(limit: int = 200,
       * `bound_profile_id` (P28 A3, D-3): the profile the resumed session is
         bound to — the one its next turn runs on when the request names none
         (`/stream` keeps a bound session's binding). A freshly minted session
-        reports the profile it adopted here — on the C-4 path (recorded
-        profile deleted) that is the legacy translation it was bound to; an
-        already-live one reports the binding `/stream` gave it, or None when
-        that names a profile no longer configured (`/stream` refuses it).
+        reports the profile it adopted here; an already-live one reports the
+        binding `/stream` gave it. None when that names a profile that can't
+        be used; `unusable_profile_id` is then its id, and `/stream` refuses
+        until the user picks one.
         None with no turns. Reading it changes no binding.
     """
     from services.pypsa_service import PyPSAService
@@ -1285,7 +1290,8 @@ def chat_history(limit: int = 200,
                 "pending_turn": pending_turn,
                 "workflow": None,
                 "goal": None,
-                "bound_profile_id": None}
+                "bound_profile_id": None,
+                "unusable_profile_id": None}
     # CH-6 — the CALLER's last turn, not the file's. The transcript is shared
     # by everyone on the project; a session is one user's. Searched over the
     # whole transcript, before `limit` trims it, so a user whose last turn is
@@ -1309,6 +1315,7 @@ def chat_history(limit: int = 200,
     goal_state = None
     # P28 A3 — the profile the resumed session is bound to (see the docstring).
     bound_profile_id: str | None = None
+    unusable_profile_id: str | None = None
     if own_turns:
         last_rec = own_turns[-1]
         last_session_id = last_rec.get("session_id")
@@ -1325,17 +1332,10 @@ def chat_history(limit: int = 200,
                         recorded_profile_id
                     )
                 except llm_config.ProfileNotConfiguredError:
-                    # C-4 — the profile that turn ran under has since been
-                    # deleted. This is a READ of past turns, not a turn, so
-                    # there is nothing to refuse: fall back to exactly what a
-                    # record with no `profile_id` gets. The next `/stream`
-                    # re-binds and, if the client still names the dead id,
-                    # refuses it there — where a prompt would actually be sent.
-                    logger.info(
-                        "chat history: recorded profile is no longer "
-                        "configured; falling back to the legacy translation"
-                    )
-                    resolved_profile = _legacy_profile_or_none(last_rec)
+                    # Its entry is gone or can't be read. `/stream` refuses the
+                    # id until the user picks a profile.
+                    unusable_profile_id = recorded_profile_id
+                    resolved_profile = None
             else:
                 resolved_profile = _legacy_profile_or_none(last_rec)
             # Fix round 2 — existence-check and creation happen under ONE
@@ -1387,17 +1387,16 @@ def chat_history(limit: int = 200,
                 last_session_id = None
                 sess = None
             if sess is not None and session_was_freshly_minted and resolved_profile is None:
-                # Left unbound: the next `/stream` refuses until a profile is
-                # chosen, rather than binding one nobody chose.
-                pass
+                # The next `/stream` refuses until a profile is chosen: by this
+                # id, or unbound because the active profile can't be used.
+                sess.profile_id = unusable_profile_id
             elif sess is not None and session_was_freshly_minted:
                 sess.profile_id = resolved_profile.id
                 sess.bound_wire = resolved_profile.wire
                 sess.model = resolved_profile.model
-                # The binding this read just gave the session — also on the
-                # C-4 path, where it is the legacy translation (configured by
-                # construction): `/stream` with no profile keeps it, so the
-                # panel must gate on it, not on the active one (P28 gate N-c).
+                # The binding this read just gave the session: `/stream` with
+                # no profile keeps it, so the panel must gate on it, not on the
+                # active one (P28 gate N-c).
                 bound_profile_id = resolved_profile.id
             elif sess is not None:
                 # An already-live session keeps what `/stream` bound; report
@@ -1406,6 +1405,7 @@ def chat_history(limit: int = 200,
                 live_id = sess.profile_id
                 configured = {p.id for p in llm_config.load_profiles()[0]}
                 bound_profile_id = live_id if live_id in configured else None
+                unusable_profile_id = None if live_id in configured else live_id
             workflow_state = chat_service._workflow_state_payload(sess)["workflow"]
             from harness import goals as harness_goals
             goal_state = harness_goals.payload(sess)["goal"]
@@ -1516,6 +1516,7 @@ def chat_history(limit: int = 200,
         "workflow": workflow_state,
         "goal": goal_state,
         "bound_profile_id": bound_profile_id,
+        "unusable_profile_id": unusable_profile_id,
     }
 
 
@@ -2152,8 +2153,10 @@ async def chat_stream(
         pass
     elif session.profile_id is not None and not caller_named_a_target:
         pass
-    elif session.profile_id is None or session.bound_wire == target_profile.wire:
+    elif session.profile_id is None or session.bound_wire in (None, target_profile.wire):
         # Unbound session (first turn) or a same-wire rebind — both allowed.
+        # `bound_wire` is None when `/history` reopened a chat whose profile
+        # can't be used: it kept only blocks that any wire can replay.
         # Messages are model-agnostic WITHIN a wire, so switching models
         # across turns on the same wire (this used to be the `if body.model:`
         # line below, now subsumed) stays safe; this also updates `model` on
