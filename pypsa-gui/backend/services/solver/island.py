@@ -848,7 +848,7 @@ def fuel_notes(facts) -> str:
         return ""
     held = [bus for bus, b in (fuel.get("buses") or {}).items() if b.get("status") == "pipeline held"]
     hours = f"{fuel['hours']:g} hours" if _number(fuel.get("hours")) else "hours"
-    basis = (f"the {hours} in which the critical load needs the most energy" if fuel.get("basis") == "window"
+    basis = (f"the {hours} of the year that are hardest on the tanks and gensets" if fuel.get("basis") == "window"
              else f"the peak of the critical load for all {hours}")
     said = [f"Counted: {basis}, and the site's own losses, at the one efficiency entered for each genset. "
             "Gensets burn more at part load, which is not counted, so the fuel can last less long. Sun, wind and "
@@ -1395,10 +1395,10 @@ def _snapshot_coord(m, sns_p):
     raise IslandRefusal("island constraints need a model with snapshot variables")
 
 
-def xr_series(s: pd.Series, coord):
-    """A Series on the period's snapshots as a DataArray on ``coord``."""
+def xr_series(s: pd.Series, coord, dim="snapshot"):
+    """A Series on the period's snapshots as a DataArray on ``coord``; steps of anything else name their ``dim``."""
     import xarray as xr
-    return xr.DataArray(s.to_numpy(dtype=float), coords=[coord], dims=["snapshot"])
+    return xr.DataArray(s.to_numpy(dtype=float), coords=[coord], dims=[dim])
 
 
 class _Lin:
@@ -2462,6 +2462,12 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         out["notes"].append(f"A fuel delivery takes {delivery[0]:g} h ({source}); "
                             "it is shown for comparison and not counted.")
     states, lasts, kept = set(), [], set()
+    try:
+        steps_of = [sns_p for _, sns_p in _periods(sns)]
+        IF.check_work(len({n.links.at[g, "bus0"] for g in fed}), k, max(map(len, steps_of)), _step_hours(steps_of[0]),
+                      float(hours), len(steps_of))
+    except ValueError as exc:
+        raise IslandRefusal(str(exc)) from None
 
     def keep(bus, entry):
         """One entry a bus: its worst period (a shortfall, then the greater need)."""
@@ -2486,7 +2492,8 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         on_fuel = {c: b for c in critical if (b := str(n.loads.at[c, "bus"])) in gens_of}
         need = _dense(n, "Load", "p_set", sns_p, [c for c in critical if c not in on_fuel]).sum(axis=1)
         step_h = _step_hours(sns_p)
-        load, h, basis = IF.outage_window(need + _site_loss_mw(n, sns_p, vals), step_h, float(hours))
+        on_site = need + _site_loss_mw(n, sns_p, vals)
+        load, h, basis = IF.outage_window(on_site, step_h, float(hours))
         burnt = dict.fromkeys(buses, 0.0)              # what the critical loads on the fuel bus itself draw, MWh
         for c, b in on_fuel.items():
             mw, hh, _ = IF.outage_window(_dense(n, "Load", "p_set", sns_p, [c])[c], step_h, float(hours))
@@ -2573,7 +2580,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             fails, out["gensets_short"] = True, True   # full tanks, and too little power to burn them
         if fails:
             states.add("fail")
-            lasts.append(min(IF.lasts_h(load, h, c, energy) for c in cases))
+            lasts.append(IF.lasts_h(on_site, step_h, float(hours), cases, energy))
             continue                                   # a row on it would only make the solve infeasible
         if piped and not pipeline_holds and not all(
                 IF.holds(load, h, c, {**energy, **dict.fromkeys(piped, 0.0)}) for c in cases):
@@ -2655,7 +2662,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
         steps = pd.RangeIndex(len(load), name="outage_step")
         for i, lost in enumerate(losses):
             use = {b: m.add_variables(lower=0.0, coords=[steps], name=f"Island-fuel-use-{b}-{i}{tag}") for b in buses}
-            m.add_constraints(sum(use.values()) >= xr_series(pd.Series(load, steps), steps),
+            m.add_constraints(sum(use.values()) >= xr_series(pd.Series(load, steps), steps, steps.name),
                               name=f"Island-fuel-load-{i}{tag}")
             for b in buses:
                 if capped:
@@ -2667,7 +2674,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
                             lhs = lhs - out_mw[g] * var
                     m.add_constraints(lhs <= fixed, name=f"Island-fuel-gensets-{b}-{i}{tag}")
                 if b in reserve:
-                    drawn = (use[b] * xr_series(pd.Series(h, steps), steps)).sum() / eta[b]
+                    drawn = (use[b] * xr_series(pd.Series(h, steps), steps, steps.name)).sum() / eta[b]
                     m.add_constraints(reserve[b] - drawn >= burnt[b], name=f"Island-fuel-energy-{b}-{i}{tag}")
     of_model = _levels_modelled(n)
     for b, held in reserve.items():

@@ -39,7 +39,9 @@ def test_usable_fuel_is_between_the_tightest_levels(low, high, share):
     "energy,hours", [(240.0, 24.0), (216.0, 21.6), (24.0, 2.4), (0.0, 0.0)]
 )
 def test_one_tank_lasts_its_energy_over_the_load(energy, hours):
-    assert F.lasts_h(*DAY, {"a": 12.0}, {"a": energy}) == pytest.approx(hours, abs=1e-6)
+    load = np.full(48, 10.0)
+    lasts = F.lasts_h(load, 1.0, 24.0, [{"a": 12.0}], {"a": energy})
+    assert lasts == pytest.approx(hours, abs=1e-6)
     assert F.holds(*DAY, {"a": 12.0}, {"a": energy}) is (hours == 24.0)
 
 
@@ -99,9 +101,57 @@ def test_a_year_counts_its_worst_window_and_a_week_its_peak():
     mw, h, basis = F.outage_window(load, 1.0, 24.0)
     assert basis == "window" and mw @ h == pytest.approx(144.0)
     mw, h, basis = F.outage_window(load, 1.0, 1.5)
-    assert mw @ h == pytest.approx(12.0) and len(mw) == 2
+    assert mw @ h == pytest.approx(
+        4.0 * 0.5 + 10.0
+    )  # the peak hour and half of the one beside it
     mw, h, basis = F.outage_window(load[:168], 1.0, 24.0)
     assert basis == "peak" and mw @ h == pytest.approx(240.0)
+
+
+YEAR = np.full(8760, 4.0)
+FLAT = YEAR.copy()
+FLAT[2400:2424] = 8.0  # 192 MWh: the day with the most energy
+PEAKS = YEAR.copy()
+PEAKS[4800:4824] = [7.0] * 18 + [10.0] * 6  # 186 MWh, and 10 MW for six hours
+
+
+def test_a_day_with_peaks_counts_beside_a_flat_day_with_more_energy():
+    """GK A2: two gensets of 8 MW, tanks of 1,000 and 1 MWh. Above 8 MW only b helps: 6 h x 2 MW = 12 MWh."""
+    power, energy = {"a": 8.0, "b": 8.0}, {"a": 1000.0, "b": 1.0}
+    both = np.maximum(FLAT, PEAKS)
+    for load, short in ((FLAT, 0.0), (PEAKS, 11.0), (both, 11.0)):
+        mw, h, _ = F.outage_window(load, 1.0, 24.0)
+        assert F.shortage(mw, h, power, energy) == pytest.approx(short)
+    assert mw @ h == pytest.approx(192.0) and h.sum() == pytest.approx(24.0)
+    # half an hour of the peaks is all that b's 1 MWh carries
+    assert F.lasts_h(both, 1.0, 24.0, [power], energy) == pytest.approx(0.5, abs=1e-6)
+
+
+@pytest.mark.parametrize("step_h", [1.0, 3.0])
+def test_the_outage_is_as_hard_as_the_hardest_of_all(
+    step_h, rng=np.random.default_rng(1)
+):
+    """Against every outage of that length, tried one by one from every start and to every end of a step."""
+    for _ in range(12):
+        load = rng.uniform(0, 4, round(8760 / step_h))
+        at = rng.integers(0, len(load) - 60, 40)
+        load[at] = rng.uniform(4, 10, 40)  # sparse peaks
+        hours = float(rng.choice([0.7, 1.0, 5.0, 7.3, 24.0]))
+        steps = int(np.ceil(hours / step_h - 1e-9))
+        part = hours - (steps - 1) * step_h
+        power = dict(enumerate(rng.uniform(0, 8, 2)))
+        energy = dict(enumerate(rng.uniform(0, 60, 2) * rng.integers(0, 2, 2)))
+        windows = np.lib.stride_tricks.sliding_window_view(load, steps)
+        by_hand = 0.0
+        for h in ([step_h] * (steps - 1) + [part], [part] + [step_h] * (steps - 1)):
+            total = windows @ h
+            for held in ((), (0,), (1,), (0, 1)):
+                others = sum(e for b, e in energy.items() if b not in held)
+                burnt = np.minimum(sum(power[b] for b in held), windows) @ h
+                by_hand = max(by_hand, float((total - others - burnt).max()))
+        mw, h, basis = F.outage_window(load, step_h, hours)
+        assert basis == "window" and h.sum() == pytest.approx(hours)
+        assert F.shortage(mw, h, power, energy) == pytest.approx(by_hand, abs=1e-6)
 
 
 def test_the_gensets_that_can_be_out_on_every_bus():
@@ -111,10 +161,31 @@ def test_the_gensets_that_can_be_out_on_every_bus():
     assert F.lost_units(units, 2) == [{"a": 8.0}, {"a": 5.0, "b": 4.0}, {"b": 4.0}]
 
 
-def test_more_buses_than_the_rule_can_read_are_refused():
-    many = dict.fromkeys(range(F.MOST_BUSES + 1), 1.0)
-    with pytest.raises(ValueError, match="at most 12 fuel buses"):
-        F.shortage(*DAY, many, many)
+def test_a_check_of_minutes_is_refused_before_it_starts():
+    F.check_work(12, 1, 8760, 1.0, 24.0, 5)
+    F.check_work(2, 2, 8760, 1.0, 720.0, 5)
+    with pytest.raises(ValueError, match="at most 12 fuel buses, this site has 13"):
+        F.check_work(13, 0, 48, 1.0, 24.0, 1)
+    with pytest.raises(
+        ValueError, match="1,365 ways for 4 spare gensets on 12 fuel buses"
+    ):
+        F.check_work(12, 4, 8760, 1.0, 24.0, 1)
+    with pytest.raises(ValueError, match="at most 50,000,000 are allowed"):
+        F.check_work(12, 500, 8760, 1.0, 24.0, 1)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "buses, k, said",
+    [(13, 1, "at most 12 fuel buses"), (12, 6, "6 spare gensets on 12 fuel buses")],
+)
+def test_a_site_with_too_much_to_check_is_refused_in_words(buses, k, said):
+    n = _net({"e_nom": 600.0}, eta=(0.4,) * buses, hours=24)
+    for i in range(1, buses):
+        n.add("Bus", f"f{i}", carrier="diesel")
+        n.links.loc[f"g{i}", "bus0"] = f"f{i}"
+    out = _survival(n, _island(n, k=k))
+    assert out["state"] == S.NOT_EVALUATED and said in out["reason"], out
 
 
 # ── the island check on a network (the table of issue E4-19) ───────────────
@@ -291,6 +362,79 @@ def test_two_tanks_to_size_share_the_load_as_their_gensets_allow():
     )
 
 
+def _year(*tanks, days=((12.0, 10.0, 10.0, 8.0),), **kw):
+    """``_net`` with a full year in steps of 6 h: 4 MW, and each of ``days`` once."""
+    load = np.full(1460, 4.0)
+    for i, day in enumerate(days):
+        load[400 + 200 * i : 404 + 200 * i] = day
+    n = _net(*tanks, **kw)
+    n.set_snapshots(pd.date_range("2030-01-01", periods=1460, freq="6h"))
+    n.snapshot_weightings.loc[:, :] = 6.0
+    n.loads_t.p_set["crit"] = load
+    return n
+
+
+def _second_bus(n, **tank):
+    n.add("Bus", "fuel2", carrier="diesel")
+    n.links.loc["g1", "bus0"] = "fuel2"
+    n.add("Store", "t2", bus="fuel2", e_cyclic=True, **tank)
+    return n
+
+
+@pytest.mark.live_solve
+def test_two_tanks_to_size_hold_the_worst_day_of_a_year_once():
+    """Above the 6 MW of the cheap bus: 6 h x (6 + 4 + 4 + 2) MW = 96 MWh, 240 of fuel; the cheap one 360."""
+    sized = {"e_nom_extendable": True, "capital_cost": 1.0}
+    n = _year(sized, eta=(0.4, 0.4), mw=6.0, supply=50.0)
+    _second_bus(n, **{**sized, "capital_cost": 5.0})
+    n.add("Generator", "delivery2", bus="fuel2", p_nom=50.0)
+    fuel = _planned(n, _island(n, sustained_h=6.0))
+    assert fuel["status"] == "row" and fuel["basis"] == "window"
+    assert n.stores.e_nom_opt.tolist() == pytest.approx([360.0, 240.0], abs=1e-2)
+
+
+@pytest.mark.live_solve
+def test_a_tank_beside_a_genset_to_size_holds_the_worst_day_of_a_year_once():
+    """240 MWh of load at 40 %: 600 MWh of fuel."""
+    n = _year({"e_nom_extendable": True, "capital_cost": 1.0}, supply=50.0)
+    n.links.loc["g0", ["p_nom_extendable", "capital_cost"]] = True, 1.0
+    island = _island(n, sustained_h=6.0)
+    island["units"]["g0"]["values"]["unit_mw"] = 12.0
+    assert _planned(n, island)["status"] == "row"
+    assert n.stores.at["tank0", "e_nom_opt"] == pytest.approx(600.0, abs=1e-2)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "tanks, days, state, said",
+    [
+        # 240 MWh of load on the worst day: 600 of fuel, in both tanks together
+        ((1000.0, 1000.0), ((12.0, 10.0, 10.0, 8.0),), S.SURVIVES, None),
+        # a flat day of 8 MW has the most energy, and the first tank carries it alone
+        ((1000.0, 1.0), ((8.0,) * 4,), S.SURVIVES, None),
+        # 6 h at 10 MW need 12 MWh of the second genset, 30 of fuel, whatever other days there are
+        (
+            (1000.0, 1.0),
+            ((10.0, 7.0, 7.0, 7.0),),
+            S.FAILS,
+            "needs 30 MWh and holds 1 MWh",
+        ),
+        (
+            (1000.0, 1.0),
+            ((8.0,) * 4, (10.0, 7.0, 7.0, 7.0)),
+            S.FAILS,
+            "needs 30 MWh and holds 1 MWh",
+        ),
+    ],
+)
+def test_two_fixed_tanks_over_a_year(tanks, days, state, said):
+    n = _year({"e_nom": tanks[0]}, days=days, eta=(0.4, 0.4), mw=8.0)
+    _second_bus(n, e_nom=tanks[1])
+    out = _survival(n, _island(n, sustained_h=6.0))
+    assert out["state"] == state, out["reason"]
+    assert said is None or said in out["reason"]
+
+
 @pytest.mark.live_solve
 def test_a_genset_that_can_be_out_takes_its_bus_with_it():
     """N+1 with one genset of 12 MW on each of two buses: either tank alone has to carry the load."""
@@ -318,15 +462,29 @@ def test_a_pipeline_is_neither_a_pass_nor_a_fail_until_the_user_says_it_holds():
 
 
 def test_hours_that_round_to_the_goal_are_shown_apart_from_it():
-    short = {"status": "fail", "hours": 24.0, "buses": {"f": {"status": "no store", "need_mwh": 600.0}}}
-    for lasts, said in ((23.96, "23.96"), (23.9996, "23.9996"), (2.4, "2.4"), (0.0, "0")):
-        assert f"lasts {said} h of the 24 h asked for" in I.fuel_shortfall({"fuel": {**short, "lasts_h": lasts}})
+    short = {
+        "status": "fail",
+        "hours": 24.0,
+        "buses": {"f": {"status": "no store", "need_mwh": 600.0}},
+    }
+    for lasts, said in (
+        (23.96, "23.96"),
+        (23.9996, "23.9996"),
+        (2.4, "2.4"),
+        (0.0, "0"),
+    ):
+        assert f"lasts {said} h of the 24 h asked for" in I.fuel_shortfall(
+            {"fuel": {**short, "lasts_h": lasts}}
+        )
 
 
 @pytest.mark.parametrize(
     "basis, counted",
     [
-        ("window", "the 24 hours in which the critical load needs the most energy"),
+        (
+            "window",
+            "the 24 hours of the year that are hardest on the tanks and gensets",
+        ),
         ("peak", "the peak of the critical load for all 24 hours"),
     ],
 )
