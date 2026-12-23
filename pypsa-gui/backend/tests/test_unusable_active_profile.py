@@ -252,6 +252,7 @@ def test_a_run_can_be_looked_at_without_a_usable_model(no_model, monkeypatch):
     from services import run_monitor
 
     _store(DAMAGED)
+    monkeypatch.setattr(run_monitor, "_task", lambda task_id: (None, {"run": {}}))
     monkeypatch.setattr(
         run_monitor, "view", lambda task_id, provider_ready: [task_id, provider_ready]
     )
