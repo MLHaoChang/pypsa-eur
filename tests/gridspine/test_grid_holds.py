@@ -59,17 +59,39 @@ def test_the_grid_is_left_as_it_was():
     assert net.res_bus.equals(before[2])
 
 
-def test_generation_is_raised_with_the_load_and_a_unit_can_be_the_outage():
-    net = _weak(load=170.0)
-    b = net.bus.index[net.bus["name"] == "B"][0]
-    pp.create_gen(net, b, 60.0, vm_pu=1.0, name="G1", min_p_mw=0.0, max_p_mw=80.0)
-    pp.create_sgen(net, b, 40.0, 0.0, name="S1")
-    unit = _branch_set(net).iloc[0].copy()
-    unit["contingency_id"], unit["kind"], unit["element_ids"] = "G1", "unit", ("G1",)
+def _with_units(load):
+    """One line left, and at the load's bus a static generator S1 (40 MW, 30 Mvar)."""
+    net = _weak(load)
     net.line.loc[net.line["name"] == "W2", "in_service"] = False
-    share, _, bus = grid_holds(net, unit)
-    k, _ = _limit_of_one_line(170.0 - 40.0, 10.0)
-    assert share == math.floor(100 * min(k, 1.0)) and bus == "B"
+    b = net.bus.index[net.bus["name"] == "B"][0]
+    pp.create_sgen(net, b, 40.0, 30.0, name="S1")
+    return net, b
+
+
+def _unit(net, name):
+    unit = _branch_set(net).iloc[0].copy()
+    unit["contingency_id"], unit["kind"], unit["element_ids"] = name, "unit", (name,)
+    return unit
+
+
+def test_a_static_generator_is_scaled_with_the_load_and_can_be_the_outage():
+    net, b = _with_units(270.0)
+    pp.create_gen(net, b, 60.0, vm_pu=1.0, name="G1", min_p_mw=0.0, max_p_mw=80.0)
+    k, _ = _limit_of_one_line(270.0 - 40.0, 10.0 - 30.0)
+    assert k < 1 and grid_holds(net, _unit(net, "G1"))[0] == math.floor(100 * k)
+    net, _ = _with_units(230.0)
+    k, _ = _limit_of_one_line(230.0, 10.0)
+    assert grid_holds(net, _unit(net, "S1"))[0] == math.floor(100 * k)
+
+
+def test_a_generator_that_stays_in_service_is_scaled_with_the_load():
+    """It holds the voltage at 1 pu, so the line's limit is that between two fixed voltages."""
+    net, b = _with_units(500.0)
+    pp.create_gen(net, b, 80.0, vm_pu=1.0, name="G1", min_p_mw=0.0, max_p_mw=90.0)
+    z = (0.06 + 0.35j) * 80
+    most = 110**2 / abs(z) * (1 - z.real / abs(z))
+    share, vm, _ = grid_holds(net, _unit(net, "S1"))
+    assert share == math.floor(100 * most / (500.0 - 80.0)) and vm == pytest.approx(1.0)
 
 
 def test_without_a_solution_at_any_load_there_is_no_share():
