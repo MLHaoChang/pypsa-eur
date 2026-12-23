@@ -615,7 +615,9 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
     rows = []
     for r in sg.itertuples(index=False):
         n, grid_side = _num(r.bays), _num(r.grid_side_bays) or 0
-        to_buy = _num(r.added_bays)  # None: the whole board, or a run from before the count
+        to_buy = _num(
+            r.added_bays
+        )  # None: the whole board, or a run from before the count
         rated = _num(r.chosen_ka)
         said = [_text(r.bays_note)]
         if n is None:  # rated before the one bay rule

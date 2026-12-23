@@ -1108,3 +1108,28 @@ def test_an_assumption_unit_writes_mm_squared(tmp_path):
     out = es.build(_run(tmp_path))
     units = [a["unit"] for a in out["assumptions"] if isinstance(a.get("unit"), str)]
     assert any("mm²" in u for u in units) and not any("mm2" in u for u in units)
+
+
+@pytest.mark.parametrize("weak, priced", [(False, 1), (True, None)])
+def test_a_board_whose_rating_is_enough_is_priced_for_the_added_bays_only(
+    tmp_path, weak, priced
+):
+    """MV1 is rated 20 kA against 21 kA: too weak, so the whole board is priced. At 25 kA it is enough. Its
+    transformers, cable and battery stand; the compensation of this schedule is new."""
+    run = _run(tmp_path, mv1_rated=20.0 if weak else 25.0)
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    c = spec["campus"]
+    for x in (*c["transformers"].values(), *c["cables"].values()):
+        x["existing"] = True
+    for u in c["units"].values():
+        u["p_existing_mw"] = dict(u["p_mw"])
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    cs.rate_campus(run)
+    row = next(r for r in es.build(run)["rows"] if r["asset"] == "MV1 switchgear")
+    lib = cs.load_asset_library(None)["switchgear"]
+    one = next(e for e in lib if e["id"] == row["library_id"])["capex_eur"]["value"]
+    assert row["quantity"] == 5
+    assert row["capex_eur"] == pytest.approx((priced or 5) * one)
+    assert ("only the bays the design adds are priced: 1 of 5" in row["governing"]) == (
+        not weak
+    )

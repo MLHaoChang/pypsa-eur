@@ -193,9 +193,7 @@ def test_the_joint_optimisation_counts_the_added_bays_too(tmp_path):
     )
     pd.testing.assert_frame_equal(a, b)
     c = joint["comparison"].set_index("need").loc[f"switchgear {_bus(spec)}"]
-    assert c["milp_annualised_eur_per_a"] == pytest.approx(
-        c["c8_annualised_eur_per_a"]
-    )
+    assert c["milp_annualised_eur_per_a"] == pytest.approx(c["c8_annualised_eur_per_a"])
 
 
 @pytest.mark.parametrize(

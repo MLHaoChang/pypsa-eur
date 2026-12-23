@@ -209,11 +209,11 @@ from gridspine.static.campus_ratings import (
     join_flags,
     thermal_current,
 )
-from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.static.campus_standing import board, stands
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
-from gridspine.templates.campus_assets import load_asset_library
+from gridspine.templates.campus_assets import load_asset_library, value
 from gridspine.templates.grid_codes import (  # noqa: F401  (re-exported: the backend's seam)
     PROFILE_ID,
     SOURCES as GRID_CODE_SOURCES,
@@ -1018,7 +1018,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
 
 
 def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profile: dict | None,
-               short_circuit: pd.DataFrame) -> pd.DataFrame:
+               short_circuit: pd.DataFrame, f_hz: int) -> pd.DataFrame:
     """The switchgear ratings with each bus's ``bays`` by the investment's rule (``static/campus_bays``), how many of
     them are the grid operator's side (``grid_side_bays``) and what the count rests on (``bays_note``). ``added_bays``:
     those the design adds to a board that stands or whose stated rating is enough (``static/campus_standing``), empty
@@ -1035,14 +1035,21 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profil
         unsolved = int((pd.read_csv(run_dir / LF_PCC_CSV)["converged"].astype(str) != "True").sum())
     by_id = {e["id"]: e for e in lib["switchgear"]}
     rule = BayRule(built, margin, profile=profile, before=c)
-    enough = short_circuit.assign(ok=short_circuit["adequate"].astype(str) == "True").groupby("bus")["ok"].all()
+
+    def keeps(bus):
+        given = board(c, bus).get("ik_rated_ka")
+        if given is None:
+            return stands(c, bus)
+        rows = short_circuit.loc[short_circuit["bus"] == bus, ["ikss_max_ka", "ip_max_ka"]].astype(float)
+        return bool(len(rows) and rows.notna().all(axis=None)
+                    and all(judge(ik, ip, value(given), f_hz)[0] for ik, ip in rows.to_numpy()))
+
     site = dataclasses.replace(rule, grid_side=False)
     out = []
     for bus, chosen in zip(sg["bus"].astype(str), sg["chosen_id"]):
         e = by_id.get(chosen, {})                      # no rating chosen: one bay a feeder, not checked
         n = rule.count(c, bus, e, currents)
-        keeps = bool(enough.get(bus, False)) if "ik_rated_ka" in board(c, bus) else stands(c, bus)
-        added = rule.count(c, bus, e, currents, standing=True) if keeps else math.nan
+        added = rule.count(c, bus, e, currents, standing=True) if keeps(bus) else math.nan
         out.append((n, n - site.count(c, bus, e, currents), added, rule.note(c, bus, e, currents, unsolved)))
     return sg.assign(**dict(zip(("bays", "grid_side_bays", "added_bays", "bays_note"), zip(*out)))) if out else sg
 
@@ -1068,7 +1075,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     code = None if profile is None else load_grid_code(profile, extra_dirs=profile_dirs)
-    sg = _with_bays(run_dir, sg, lib, criteria.margin, code, short_circuit)
+    sg = _with_bays(run_dir, sg, lib, criteria.margin, code, short_circuit, f_hz)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent
     for r in short_circuit.itertuples(index=False):
