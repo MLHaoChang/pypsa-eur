@@ -929,6 +929,7 @@ def _publish_step(
     error: dict | None = None,
     metrics: dict | None = None,
     sections: dict | None = None,
+    warnings: list[str] | None = None,
 ):
     """The outcome row. Best effort, as every publisher: a failure is logged."""
     from services import run_evidence as RE
@@ -948,6 +949,7 @@ def _publish_step(
             error=error,
             metrics=metrics,
             sections=sections,
+            warnings=warnings,
         )
     except Exception:  # noqa: BLE001 - the outcome stays unpublished, never invented
         logger.exception(
@@ -1125,8 +1127,6 @@ def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str
     metrics = {"npv": {"value": vals["npv"], "unit": token.get("currency") or ""}}
     if vals.get("irr") is not None:
         metrics["irr"] = {"value": vals["irr"], "unit": "fraction"}
-        if vals.get("irr_note"):
-            metrics["irr"]["note"] = vals["irr_note"]
     step = {
         "driver": d.key,
         "side": side,
@@ -1142,7 +1142,13 @@ def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str
         "flags": [str(f) for f in vals.get("flags") or []][:20],
     }
     if (
-        _publish_step(token, "completed", metrics=metrics, sections={"step": step})
+        _publish_step(
+            token,
+            "completed",
+            metrics=metrics,
+            sections={"step": step},
+            warnings=[f"IRR: {vals['irr_note']}"] if vals.get("irr_note") else None,
+        )
         is None
     ):
         # The values could not be kept: the attempt still gets its outcome row.

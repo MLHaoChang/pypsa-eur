@@ -373,7 +373,7 @@ def _view(record, data):
         case_effects_reserved=any(a["tool"] == TOOL for a in data["attempts"]),
         note="Execute next_call through ordinary harness admission; the step shows its own confirmation card. "
         "Cancel stops advancement, not its job. The NPV and IRR are this step's absolute values, "
-        "never the base case's.",
+        "never the base case's. An IRR that hangs on its early income has a warning in its run evidence.",
     )
     if data["status"] == "completed":
         out.update(

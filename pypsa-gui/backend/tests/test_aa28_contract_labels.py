@@ -322,6 +322,22 @@ def test_investment_case_3_carries_the_investment_disclosure_and_notes():
     )
 
 
+def test_an_irr_that_hangs_on_its_early_income_has_its_note_in_the_card():
+    from harness import investment_calculations as inv
+
+    raw = {
+        "profile": "investment-case/3",
+        "index": ["2026"],
+        "basis_statement": "nominal basis",
+        "rates": {"cost_of_equity": 0.10, "wacc_nominal": 0.07},
+    }
+    plain = inv.notes(raw, str)
+    raw["irr_notes"] = {"project_post_tax": "why", "project_pre_tax": "not on the card"}
+    assert inv.notes(raw, str) == [*plain, "Project IRR: why"]
+    raw["irr_notes"] = {"equity_post_tax": "why"}
+    assert inv.notes(raw, str) == [*plain, "Equity IRR: why"]
+
+
 def test_an_investment_request_in_chat_yields_investment_case_3():
     from harness.assurance_scope import from_message
 

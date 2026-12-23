@@ -159,3 +159,53 @@ def test_the_words_travel_in_the_flags():
     # An NPV that is not established is no guide.
     metrics["project_pre_tax_npv"] = None
     assert notes(flags, metrics) == {"project_pre_tax": words}
+
+
+def test_each_irr_is_tested_on_its_own_cash_and_the_note_reaches_the_figures(
+    monkeypatch,
+):
+    """The project pays the whole investment, equity pays it less the loan."""
+    from services.finance import engine
+    from services.finance.business_case import kpis, pnl
+    from services.finance.report import _project_payload
+    from tests import test_business_case_engine as B
+
+    found = {
+        "first_payment_share": 0.03,
+        "irr_without_early_income": None,
+        "large_later": True,
+    }
+    asked = []
+
+    def spy(cash, investment, value):
+        asked.append((cash, investment, value))
+        return found
+
+    monkeypatch.setattr(engine, "early_income_irr", spy)
+    loan = B.DebtTranche(
+        kind="term_loan",
+        amount=300.0,
+        rate=0.05,
+        tenor_years=4,
+        upfront_fee=0.0,
+        dsra_months=0,
+        grace_years=0,
+        commitment_fee=0.0,
+    )
+    bc, r = B._run(
+        B._inputs(B._line(price=200.0), B._capex(refresh_years=2.0)), B._ic(debt=[loan])
+    )
+    capex = r.op.capex + r.op.stage_capex  # the refresh is a replacement
+    series = ("project_post_tax", "project_pre_tax", "equity_post_tax", "equity_pre_tax")
+    assert len(asked) == 4
+    for (cash, paid, value), key in zip(asked, series):
+        assert cash is r.cash[key] and value == r.metrics[f"{key}_irr"]
+        assert paid.sum() == pytest.approx(
+            capex.sum() - (300.0 if key.startswith("equity") else 0.0)
+        )
+    said = _project_payload(r, bc.case)["irr_notes"]
+    assert set(said) == set(series)
+    k = kpis(r, pnl(r))
+    assert k["project_irr"].status == "ok" and k["project_irr"].value is not None
+    assert k["project_irr"].reason == said["project_post_tax"]
+    assert k["equity_irr"].reason == said["equity_post_tax"]

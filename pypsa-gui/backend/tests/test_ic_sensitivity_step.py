@@ -401,6 +401,17 @@ def queued(env):
     return env, env.q.jobs[0], got["run_id"]
 
 
+@pytest.mark.parametrize("note, said", [("why", ["IRR: why"]), (None, [])])
+def test_a_step_whose_irr_hangs_on_its_early_income_warns(
+    queued, monkeypatch, note, said
+):
+    env, job, run_id = queued
+    vals = {"npv": 90.0, "irr": 0.07, "flags": [], "assets": [], "irr_note": note}
+    monkeypatch.setattr(ics, "evaluate", lambda *a, **k: vals)
+    assert ics.run_queued(job, threading.Event()) == "completed"
+    assert RE._load_run(env.root, "p-1", run_id)["warnings"] == said
+
+
 def test_a_finished_step_publishes_its_values_and_digests(queued, monkeypatch):
     env, job, run_id = queued
     seen = {}

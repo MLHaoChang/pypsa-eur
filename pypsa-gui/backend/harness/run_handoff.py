@@ -218,7 +218,9 @@ def _ic_kpi(kpi: dict, facts: dict, gap: str | None = None) -> dict:
     currency = (fact.get("returns") or {}).get("currency")
     if kpi["unit"] != "fraction" and currency is not None and currency != kpi["unit"]:
         return {**row, "status": "unreadable", "reasons": ["currency_mismatch"]}
-    return {**row, "value": _number(value), "status": "read"}
+    # An IRR that hangs on its early income keeps its note beside it (IRR-NOTE-1).
+    note = (fact.get("returns") or fact).get("irr_note") if path[-1] == "irr" else None
+    return {**row, "value": _number(value), "status": "read", **({"note": note} if note else {})}
 
 
 def kpis_read(task: dict, profile: dict) -> bool | None:
