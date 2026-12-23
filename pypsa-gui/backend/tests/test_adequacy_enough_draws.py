@@ -122,6 +122,75 @@ def test_the_limit_ends_undecided_and_says_what_it_would_take(monkeypatch):
     assert "after 2,000 draws" in text and f"{goal['settle_draws']:,} draws" in text
 
 
+def test_the_looks_need_not_be_whole_batches():
+    """The first look at 600 draws, although draws come in batches of 250."""
+    far = _draw(_plan(), 0.2 * EXACT, first=600)
+    assert far["n_samples"] == 600
+
+
+@pytest.mark.parametrize(
+    "at, line_h, need, want",
+    [
+        # Above the goal of 10 h: until the range no longer holds it.
+        ((1000, 12.0, 2.0, 1.0), 0.0, 0, 1000 * (WIDTH * 2.0 / 2.0) ** 2),
+        # Below: the error taken as at the goal, x √(10/8).
+        ((1000, 8.0, 2.0, 0.1), 0.0, 0, 1000 * (WIDTH * 2.0 / 2.0) ** 2 * 10 / 8),
+        ((1000, 8.0, 2.0, 0.1), 0.5, 0, 1000 * (WIDTH * 2.0 / 1.5) ** 2 * 10 / 8),
+        # Rare outages wider than the gap: what the range alone would take.
+        ((1000, 8.0, 2.0, 0.1), 2.0, 0, 1000 * (WIDTH * 2.0 / 2.0) ** 2 * 10 / 8),
+        # One heavy draw decides: it must weigh no more than the gap.
+        ((1000, 8.0, 0.01, 50.0), 0.0, 0, 1000 * 50.0 / 2.0),
+        # Only the outages are missing.
+        ((1000, 0.0, 0.0, 0.0), 0.0, 7777, 7777),
+        ((1000, 10.0, 1.0, 0.1), 0.0, 0, None),
+    ],
+)
+def test_the_draws_it_would_take(at, line_h, need, want):
+    plan = E.PlanDraws(_plan(feeders=()), 10.0)
+    plan._at, plan.need = at, need
+    plan.rare = [ro.RareOutage("r", "unit", (1e-9,), (line_h,), (0.0,), 1)]
+    assert plan.needed() == (None if want is None else math.ceil(want))
+
+
+def test_exactly_enough_draws_are_enough():
+    plan = E.PlanDraws(_plan(feeders=()), 10.0)
+    plan._at = (plan.need, 0.0, 0.0, 0.0)
+    assert plan._decide(0.0) == "pass"
+    plan._at = (plan.need - 1, 0.0, 0.0, 0.0)
+    assert plan._decide(0.0) is None
+
+
+def test_a_reached_goal_is_confident_only_with_its_range_below():
+    plan = E.PlanDraws(_plan(feeders=()), 10.0)
+    for verdict, upper, confident in (("pass", 9.0, True), ("pass", 11.0, False), ("miss", 9.0, False)):  # fmt: skip
+        plan.verdict = verdict
+        assert plan.goal({"lole_ci": (0.0, upper)})["confident"] is confident
+
+
+def test_no_one_need_listen_to_the_progress():
+    plan = E.PlanDraws(_plan(), 1.0)
+    plan._told -= 10.0
+    plan.drew(500)
+
+
+def test_a_stop_after_the_decision_keeps_the_plan():
+    stop = threading.Event()
+
+    def simulate(hub, _areas, **sampling):
+        res = mc.mc_adequacy(hub, **sampling)
+        stop.set()
+        return res
+
+    assert E.draw_plan(simulate, _plan(), 0.2 * EXACT, stop_event=stop)["goal"]["verdict"] == "miss"  # fmt: skip
+
+    def undecided(hub, _areas, *, until, **sampling):
+        return mc.mc_adequacy(hub, **{**sampling, "max_draws": 500})
+
+    for unset in (None, threading.Event()):
+        got = E.draw_plan(undecided, _plan(), 0.2 * EXACT, stop_event=unset)
+        assert got["goal"]["verdict"] == "not_confident"
+
+
 def test_a_stop_reaches_into_the_draws():
     stop = threading.Event()
 
@@ -205,6 +274,33 @@ def test_a_crude_line_is_sharpened_before_it_holds_a_plan_back():
     assert got["goal"]["verdict"] == "pass"
 
 
+@pytest.mark.parametrize("goal, runs", [(1e-9, 0), (100.0, 0), (None, 1)])
+def test_an_extra_run_is_made_only_when_the_crude_lines_decide(goal, runs):
+    """None for a plan already missed or reached; never the same run twice."""
+    inputs, asked = _with_store(), []
+
+    def run(hub, _areas, draws):
+        asked.append(draws)
+        res = mc.mc_adequacy(hub, draws=draws, max_draws=draws, seed=1)
+        # As if the store were empty: the line stays, and the plan is undecided.
+        ends = {k: {**v, "lole_ci": [0.0, 168.0]} for k, v in res["by_period"].items()}
+        return {**res, "by_period": ends}
+
+    crude = E.PlanDraws(inputs, 1.0).line_h
+    plan = E.PlanDraws(inputs, goal or 0.9 * crude, run=run)
+    zeros = np.zeros(E.MAX_LOOP_DRAWS)
+    lole = zeros + 5.0 if goal == 1e-9 else zeros
+    for _ in range(2):
+        plan(lole)
+    assert asked == [E.RARE_RUN_DRAWS] * runs
+
+
+def test_feeders_too_rare_to_draw_bring_their_energy_too():
+    feeders = (("a", 1e-4, 24.0), ("b", 1e-4, 24.0))
+    (line,) = E.PlanDraws(_plan(feeders=feeders), 1.0).rare_pockets
+    assert sum(line.mwh) == pytest.approx(1e-8 * 168 * 5.0)
+
+
 def test_a_stop_during_the_extra_runs_ends_the_plan():
     """Its line stays; the plan is not judged, and no other extra run starts."""
     inputs = _with_store()
@@ -236,12 +332,12 @@ def test_an_outage_that_decides_and_cannot_be_drawn_is_named(monkeypatch):
 # ── The controller ────────────────────────────────────────────────────────
 
 
-def _loop(metrics, **kw):
+def _loop(metrics, cap_mwh=100.0, **kw):
     from services.adequacy.coupling import run_coupling_loop
 
     def solve(eps):
         return {"status": "ok", "condition": "optimal", "cost_eur": 100.0 / eps,
-                "ens_mwh": 40.0, "cap_mwh": 100.0, "binding": "system_cap"}  # fmt: skip
+                "ens_mwh": 40.0, "cap_mwh": cap_mwh, "binding": "system_cap"}  # fmt: skip
 
     def evaluate():
         got = metrics()
@@ -270,6 +366,16 @@ def test_the_nearest_plan_is_one_below_the_goal():
     seq = iter([_metrics(1.5, "not_confident"), _metrics(0.9, "not_confident"), _metrics(0.8, "not_confident")])  # fmt: skip
     out = _loop(lambda: next(seq))
     assert out["nearest"]["mc"]["lole_hours"] == 0.9
+
+
+def test_one_undecided_plan_leaves_unreachable_unproved():
+    """The first cap allows no energy short, so no other can be tighter."""
+    assert _loop(lambda: _metrics(1.5, "miss"), cap_mwh=0.0)["status"] == "unreachable"
+    out = _loop(lambda: _metrics(1.5, "not_confident"), cap_mwh=0.0)
+    assert out["status"] == "not_confident"
+    assert out["nearest"]["mc"]["lole_hours"] == 1.5
+    # On the goal itself counts as at the goal.
+    assert _loop(lambda: _metrics(1.0, "not_confident"))["status"] == "not_confident"
 
 
 def test_a_stop_while_drawing_ends_the_loop_as_stopped():
