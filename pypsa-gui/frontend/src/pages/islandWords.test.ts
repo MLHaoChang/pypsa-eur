@@ -34,10 +34,10 @@ describe('island word map parity', () => {
 describe('the plan\'s reserve', () => {
   it('names each row by its battery, whatever else the row is called after', () => {
     for (const row of ['energy-b1', 'energy-start-b1', 'e1-up-end-b1', 'e2-up-start-b1', 'n1-up-start-b1',
-      'n1-up-end-end-b1', 'steady-up-start-b1']) {
+      'n1-up-end-end-b1', 'e5-up-start-b1']) {
       expect(limitWords(`Island-reserve-${row}`)).toMatch(/^Island: energy kept in .*b1.* for an outage$/i)
     }
-    for (const row of ['room-b1', 'room-start-b1', 'e1-down-end-b1', 'n1-down-b1-end-b1', 'steady-down-start-b1']) {
+    for (const row of ['room-b1', 'room-start-b1', 'e1-down-end-b1', 'e1-down-start-b1']) {
       expect(limitWords(`Island-reserve-${row}`)).toMatch(/^Island: room kept in .*b1.* for an outage$/i)
     }
   })

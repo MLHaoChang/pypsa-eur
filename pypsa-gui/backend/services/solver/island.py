@@ -1326,11 +1326,17 @@ def _battery_reserve_rows(n, m, sns, sns_p, coord, tag, gfm, seconds):
     for s in gfm:
         size, eta_out = float(su.at[s, "max_hours"]), float(su.at[s, "efficiency_dispatch"])
         # per MW of rating, in stored MWh
-        least = _e_min_pu(n, s) * size + (hours / eta_out if eta_out > 0.0 else math.inf)
-        most = size - hours * float(su.at[s, "efficiency_store"])
+        if not eta_out > 0.0:
+            raise IslandRefusal(f"battery {s} cannot deliver (efficiency_dispatch {eta_out:g})")
+        floor, give, take = _e_min_pu(n, s), hours / eta_out, hours * float(su.at[s, "efficiency_store"])
+        least, most = floor * size + give, size - take
         if least > most:
+            from gridspine.static.frequency import _enter
+
+            # the floor grows with the size, so the hours it needs do too
             raise IslandRefusal(f"battery {s} stores {size:g} h of its rating, too little to hold it for "
-                                f"{seconds:g} s both ways above its floor; it needs {size + least - most:.3g} h")
+                                f"{seconds:g} s both ways above its floor; it needs "
+                                f"{_enter((give + take) / (1.0 - floor)):g} h")
         for sign, per_mw, name in ((1.0, least, "energy"), (-1.0, most, "room")):
             lhs = _Lin(sns_p).var(soc.sel(snapshot=sns_p, name=s), sign)
             _add_nominal(lhs, n, "StorageUnit", s, -sign * per_mw)
@@ -1347,7 +1353,9 @@ def _event_reserve_rows(n, m, sns, sns_p, coord, tag, s, p_store, seconds, steps
     """The one grid-forming battery ``s`` carries each event for ``seconds``
     from the start and from the end of every hour: its planned output p plus
     the whole step (what a running genset takes of it is not credited).
-    ``steps``: ``(row, up or down, ΔP)``, the site's losses included.
+    ``steps``: ``(row, up or down, ΔP)``, the site's losses included. An hour
+    without an event has no row: E2 always asks for more output, and a battery
+    that charges from the tie stops when the tie opens (E1).
 
         up:   η_out·(e − e_min) ≥ (p + ΔP)·T/3600
         down: e_nom − e ≥ η_in·(ΔP − p)·T/3600"""
@@ -1356,8 +1364,6 @@ def _event_reserve_rows(n, m, sns, sns_p, coord, tag, s, p_store, seconds, steps
     if not eta_out > 0.0:
         raise IslandRefusal(f"battery {s} cannot deliver (efficiency_dispatch {eta_out:g})")
     soc = m.variables["StorageUnit-state_of_charge"]
-    # no event at all: it goes on giving, or taking, what it does
-    steps = [("steady-up", "up", _Lin(sns_p)), ("steady-down", "down", _Lin(sns_p)), *steps]
     for row, side, dp in steps:
         up = side == "up"
         sign, eta = (1.0, 1.0 / eta_out) if up else (-1.0, float(su.at[s, "efficiency_store"]))
@@ -1855,9 +1861,9 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
     if not gfm:
         return steps             # no former at all: the MVA row refuses (c)
 
-    def event(lhs, taken, name, side="up"):
+    def event(lhs, taken, name):
         taken = taken.scaled(1.0).plus(loss_mw)
-        steps.append((name.removeprefix("Island-").removesuffix(tag), side, taken))
+        steps.append((name.removeprefix("Island-").removesuffix(tag), "up", taken))
         _row(m, lhs, taken, name, coord, facts=facts)
 
     loads = list(n.loads.index)          # the campus is drafted from every load of the network
@@ -1924,7 +1930,8 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
             p_out(p_u, u, 1.0)
         event(headroom_up(u), p_u, f"Island-n1-up-{u}{tag}")
         if comp == "StorageUnit":
-            event(headroom_down(u), p_u.scaled(-1.0), f"Island-n1-down-{u}{tag}", "down")
+            # no step to hold energy for: with one battery there is no row, with several each holds its rating
+            _row(m, headroom_down(u), p_u.scaled(-1.0).plus(loss_mw), f"Island-n1-down-{u}{tag}", coord, facts=facts)
     # E5
     if pv:
         lost = _Lin(sns_p)
