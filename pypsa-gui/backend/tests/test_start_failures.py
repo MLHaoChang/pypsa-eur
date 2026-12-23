@@ -1,0 +1,248 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-40: which generators of a network can fail to start, and what the rare ones do to a result's upper end."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+
+from services.adequacy import rare_outages as ro
+from services.adequacy import start_failures as sf
+from services.adequacy import start_range, starts
+from services.adequacy.link_supply import sampled_fleet
+from services.adequacy.mc import mc_adequacy, simulate
+from services.adequacy.run_assumptions import start_rows
+from tests.test_mc_set_starts import YEAR, _evening, _set, _site
+
+HOURS = 48
+
+
+def _net(
+    sets=("one", "two"), *, load=6.0, mw=10.0, rate=0.05, carrier="diesel", **columns
+):
+    n = pypsa.Network(snapshots=pd.date_range("2030-01-01", periods=HOURS, freq="h"))
+    n.add("Bus", "site", carrier="AC")
+    n.add("Load", "load", bus="site", p_set=load)
+    for name in sets:
+        n.add("Generator", name, bus="site", p_nom=mw, carrier=carrier)
+    n.add("Generator", "sun", bus="site", p_nom=1.0, carrier="solar")
+    n.generators["outage_rate_value"] = rate
+    n.generators["outage_rate_basis"] = "FOR"
+    n.generators["mttr_hours"] = 24.0
+    for name, values in columns.items():
+        n.generators[name] = pd.Series(values).reindex(n.generators.index)
+    return n
+
+
+def _names(fleet):
+    return {fleet.units[i].name: p for i, p in fleet.starts.sets}
+
+
+# ── which sets, and how often ───────────────────────────────────────────────
+
+
+def test_every_generator_that_burns_a_fuel_has_to_start():
+    fleet = sampled_fleet(_net())
+    assert _names(fleet) == {"one": 0.0013, "two": 0.0013}
+    worst = start_range.worst(fleet)
+    assert _names(worst) == {"one": 0.0188, "two": 0.0188} and worst.starts.high is None
+    assert [g.members for g in fleet.starts.groups] == [(0, 1)]
+    assert sf.sets_of(_net()) == ["one", "two"]
+
+
+def test_an_entered_value_counts_at_both_ends():
+    n = _net(start_failure_rate={"one": 0.01})
+    fleet = sampled_fleet(n)
+    assert _names(fleet) == {"one": 0.01, "two": 0.0013}
+    assert _names(start_range.worst(fleet)) == {"one": 0.01, "two": 0.0188}
+
+
+@pytest.mark.parametrize("value", ["", None, float("nan"), "often", float("inf")])
+def test_a_value_that_is_no_number_is_an_empty_one(value):
+    n = _net()
+    n.generators["start_failure_rate"] = pd.Series(
+        {"one": value}, dtype=object
+    ).reindex(n.generators.index)
+    assert _names(sampled_fleet(n)) == {"one": 0.0013, "two": 0.0013}
+
+
+def test_sets_switched_off_give_the_same_draws_as_before():
+    n = _net(start_failure_rate={"one": 0.0, "two": 0.0})
+    off = sampled_fleet(n)
+    assert off.starts is None and start_range.worst(off) is None and sf.sets_of(n) == []
+    plain = sampled_fleet(_net(carrier="solar"))
+    for a, b in zip(
+        simulate(off, draws=400, seed=1), simulate(plain, draws=400, seed=1)
+    ):
+        assert np.array_equal(a, b)
+    assert start_rows(n) == []
+
+
+def test_a_set_without_a_single_outage_has_no_failed_starts():
+    assert sampled_fleet(_net(rate=0.0)).starts is None
+
+
+def test_sets_of_one_fuel_share_causes_and_others_do_not():
+    n = _net(("one", "two", "turbine"))
+    n.generators.loc["turbine", "carrier"] = "gas"
+    assert [g.members for g in sampled_fleet(n).starts.groups] == [(0, 1)]
+    n.generators.loc["one", "carrier"] = " Diesel "
+    assert [g.members for g in sampled_fleet(n).starts.groups] == [(0, 1)]
+
+
+def test_the_users_own_group_replaces_the_assumed_one():
+    model = sampled_fleet(_net(("a", "b", "c", "d"))).starts
+    three = sf.without_groups_of(model, {1})
+    [group] = three.groups
+    assert group.members == (0, 2, 3)
+    assert group.starts == starts.shares(starts.SHARED_STARTS, 3, high=False)
+    assert three.high.groups[0].starts == starts.shares(
+        starts.SHARED_STARTS, 3, high=True
+    )
+    assert sf.without_groups_of(model, {0, 1, 2}).groups == ()
+    assert sf.without_groups_of(model, set()) == model
+    assert sf.without_groups_of(None, {1}) is None
+
+
+def test_the_assumed_values_are_listed():
+    chance, shared = start_rows(_net())
+    assert "0.13 % per start; a pass must also hold at 1.88 %" in chance["shown"]
+    assert chance["field"] == "start_failure_rate" and "one, two" in chance["label"]
+    assert "of the failed starts" in shared["shown"]
+    [only] = start_rows(_net(("one",)))
+    assert only["field"] == "start_failure_rate"
+    [left] = start_rows(_net(start_failure_rate={"one": 0.01, "two": 0.02}))
+    assert left["key"].startswith("shared_failures")
+
+
+# ── the upper end ───────────────────────────────────────────────────────────
+
+
+def _run(hub, areas, draws, seed=1):
+    return mc_adequacy(hub, draws=draws, max_draws=draws, seed=seed)
+
+
+def _with_line(site, draws, seed=1):
+    return ro.with_rare_outages(
+        _run(site, (), draws, seed), site, lambda a, b, d: _run(a, b, d, seed)
+    )
+
+
+def _trio(chance=0.0013):
+    """Three sets, two of which carry the load; only a cause that takes two or all of them hurts."""
+    units = [_set(x, 6.0, 0.02, 24.0) for x in "abc"]
+    group = starts.Group(
+        (0, 1, 2), starts=((2, 0.05), (3, 0.05)), running=((2, 0.03), (3, 0.01))
+    )
+    site = _site(units, _evening(7, 5.0), chance, weight=YEAR / 168, groups=[group])
+    return replace(site, starts=replace(site.starts, high=site.starts))
+
+
+def test_the_upper_end_covers_what_many_more_draws_find():
+    site = _trio()
+    few = _with_line(site, 500)
+    [line] = [x for x in few["rare_outages"] if x["kind"] == start_range.STARTS]
+    long, _ = simulate(site, draws=60000, seed=99)
+    assert few["lole_ci"][1] > long.mean() + 2 * long.std() / 60000**0.5
+    # And not by the crude bound, every hour of a draw that holds one.
+    rough = start_range.line(site, few, None, least=ro.MIN_DRAWN, draws=500)
+    assert line["upper_h_per_year"] < sum(rough.hours)
+
+
+def test_a_result_at_the_worst_values_raises_only_the_upper_end():
+    n = _net(load=16.0)
+    fleet = sampled_fleet(n)
+    own = _run(fleet, (), 2000)
+    out = ro.with_rare_outages(own, fleet, _run)
+    there = _run(start_range.worst(fleet), (), 2000)
+    assert (
+        out["lole_hours"] == own["lole_hours"]
+        and out["lole_ci"][0] == own["lole_ci"][0]
+    )
+    assert out["worst_starts"]["lole_hours"] == there["lole_hours"]
+    assert out["lole_ci"][1] >= there["lole_ci"][1]
+    assert "1.88 % of the starts" in out["worst_starts"]["text"]
+
+
+def test_a_stop_leaves_the_whole_range_open():
+    from services.adequacy.mc import BatchStopped
+
+    fleet = sampled_fleet(_net())
+    own = _run(fleet, (), 200)
+
+    def stopped(*_a):
+        raise BatchStopped
+
+    out = ro.with_rare_outages(own, fleet, stopped)
+    assert out["lole_ci"][1] >= HOURS
+
+
+def test_a_set_called_once_a_year():
+    """GK A2: a backup set that hardly ever runs is missing for its repair with the chance of its start."""
+    load = np.zeros(YEAR)
+    load[4000:4100] = 5.0
+    site = _site([_set("a", 10.0, 1e-9, 24.0)], load, 0.02)
+    lole, _ = simulate(site, draws=20000, seed=1)
+    lasts = 1 / (1 / 24)
+    assert lole.mean() == pytest.approx(0.02 * lasts, rel=0.12)
+
+
+@pytest.mark.parametrize("draws", [500, 4000])
+def test_the_line_is_divided_by_one_less_than_the_factor(draws):
+    """GK A2: a kind made twice as frequent adds itself once more to the run before, not half of it."""
+    site = _trio(0.02)
+    known = starts.settled(site)
+    few = start_range.events(known)
+    more, factor = start_range.raised(known, few)
+    assert min(factor.values()) >= 1.0
+    seen, _more, by, _draws = start_range._enough(known, few, draws)
+    if seen:
+        real = [factor[(e.group, e.alone, e.size, e.running)] for e in seen]
+        assert by >= 1.0 / (min(real) - 1.0) - 1e-12 or len(seen) < len(few)
+
+
+def test_the_raised_run_really_has_that_many_more():
+    """The factor of each kind against the draws: starts that find a shared cause, per draw."""
+    site = _trio(0.02)
+    known = starts.settled(site)
+    few = [e for e in start_range.events(known) if e.size == 3 and not e.running]
+    more, factor = start_range.raised(known, few)
+    [f] = factor.values()
+    assert f > 1.5
+    # One set carries the load, so an hour is short only when all three are out.
+    was, _ = simulate(replace(site, starts=known.starts), draws=40000, seed=5)
+    now, _ = simulate(replace(site, starts=more.starts), draws=20000, seed=6)
+    own = replace(
+        known.starts,
+        groups=tuple(
+            replace(g, starts=((2, dict(g.starts)[2]),)) for g in known.starts.groups
+        ),
+    )
+    rest, _ = simulate(replace(site, starts=own), draws=40000, seed=7)
+    adds = was.mean() - rest.mean()
+    noise = 3 * np.hypot(was.std(), rest.std()) / 200
+    grown = now.mean() - rest.mean()
+    # At least ``1 - OVERLAP`` of what the factor says, or the line would be too low.
+    assert grown > f * (adds - noise) * (1 - 2 * start_range.OVERLAP)
+    assert grown < f * (adds + noise) * 1.2
+
+
+def test_a_kind_at_the_cap_is_left_to_the_bound():
+    """A set that fails to start every second time can't be made to fail twice as often."""
+    units = [_set("a", 10.0, 0.6, 24.0)]
+    site = _site(units, _evening(7), 0.45, weight=YEAR / 168)
+    known = starts.settled(site)
+    seen, *_ = start_range._enough(known, start_range.events(known), 10)
+    assert seen == []
+
+
+def test_without_sets_nothing_changes_with_or_without_the_module():
+    fleet = sampled_fleet(_net(carrier="solar"))
+    own = _run(fleet, (), 300, 7)
+    assert "worst_starts" not in ro.with_rare_outages(own, fleet, _run)
