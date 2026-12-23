@@ -82,17 +82,17 @@ def _two_links(feeder_mw, back_mw, **kw):
     [
         # Load and charging take 10 MW, the store can send 5 MW.
         ((10.0, 10.0), (0.0, 0.0), {}, ["f and g"]),
-        ((10.0, 9.0), (0.0, 0.0), {}, ["f"]),
-        ((9.0, 9.0), (0.0, 0.0), {}, ["f", "g"]),
+        ((10.0, 9.0), (0.0, 0.0), {}, ["f", "f and g"]),
+        ((9.0, 9.0), (0.0, 0.0), {}, ["f", "g", "f and g"]),
         ((10.0, 10.0), (5.0, 5.0), {}, ["f and g"]),
-        ((10.0, 10.0), (5.0, 0.0), {}, ["f"]),
-        ((10.0, 10.0), (3.0, 0.0), {}, ["f"]),
-        # Unlike losses: the other one is no full stand-in.
+        ((10.0, 10.0), (5.0, 0.0), {}, ["f", "f and g"]),
+        ((10.0, 10.0), (3.0, 0.0), {}, ["f", "f and g"]),
+        # Unlike losses: the one that loses more is no full stand-in.
         (
             (10.0, 10.0),
             (5.0, 5.0),
             {"back_eff": (np.full(H, 0.9), np.ones(H))},
-            ["f", "g"],
+            ["g", "f and g"],
         ),
     ],
 )
@@ -102,7 +102,9 @@ def test_a_feeder_beside_one_as_large_counts_only_with_it(into, back, kw, names)
     assert [line[0] for line in lines] == names
 
 
-@pytest.mark.parametrize("eff, names", [(1.0, ["f", "g"]), (0.5, ["f and g"])])
+@pytest.mark.parametrize(
+    "eff, names", [(1.0, ["f", "g", "f and g"]), (0.5, ["f and g"])]
+)
 def test_a_store_sends_no_more_than_it_holds_after_its_losses(eff, names):
     # 5 MW and 6 MWh: 5 MW without losses, 3 MW at half.
     inputs = _two_links((20.0, 20.0), (3.5, 3.5))
@@ -124,8 +126,8 @@ def test_sizes_over_time_and_equal_losses_leave_the_feeders_alike():
     cuts = rare_outages._feeder_cuts(small, inputs)
     assert [some for some, _ in cuts] == [(0,), (1,), (0, 1)]
     assert np.array_equal(cuts[0][1], np.where(half > 0, 1.0, 0.0))
-    # Where one of them costs something, both together are not listed again.
-    assert np.array_equal(cuts[2][1], np.where(half > 0, 0.0, 5.0))
+    # Both together cost more than either alone, in every hour.
+    assert np.array_equal(cuts[2][1], np.where(half > 0, 10.0, 5.0))
 
 
 @pytest.mark.parametrize("n, listed", [(10, 1), (11, 11)])
@@ -141,7 +143,9 @@ def test_many_feeders_are_listed_one_by_one(n, listed):
     assert len(rare_outages._feeder_cuts(pocket, inputs)) == listed
 
 
-@pytest.mark.parametrize("step, names", [(1.0, ["f and g"]), (0.25, ["f", "g"])])
+@pytest.mark.parametrize(
+    "step, names", [(1.0, ["f and g"]), (0.25, ["f", "g", "f and g"])]
+)
 def test_a_small_store_takes_no_more_than_it_holds(step, names):
     # 5 MW and 1 MWh beside a load of 5 MW, on two feeders of 6 MW.
     inputs = _two_links((6.0, 6.0), (0.0, 0.0))
@@ -229,3 +233,57 @@ def test_three_hour_steps_charge_a_battery_with_what_the_feeder_has_left():
     )
     lole, eue = mc.simulate(inputs, draws=2, seed=0)
     assert lole == pytest.approx([1.5, 1.5]) and eue == pytest.approx([6.0, 6.0])
+
+
+def test_a_set_that_costs_no_more_than_one_of_it_is_not_listed():
+    # "f" is the only way out and in; "g" carries nothing.
+    inputs = _two_links((10.0, 0.0), (5.0, 0.0))
+    [(some, lost)] = rare_outages._feeder_cuts(inputs.pockets[0], inputs)
+    assert some == (0,) and (lost == 10.0).all()
+
+
+def test_what_the_hub_gets_over_links_with_unlike_losses():
+    """4 MW sent over 3 MW at 0.8 and 2 MW at 0.5; what comes in has no loss."""
+    inputs = _two_links(
+        (20.0, 20.0), (3.0, 2.0), back_eff=(np.full(H, 0.8), np.full(H, 0.5))
+    )
+    inputs = replace(inputs, storage=(_bat("b", 4.0, 20.0),))
+    cuts = rare_outages._feeder_cuts(inputs.pockets[0], inputs)
+    got = {some: float(lost[0]) for some, lost in cuts}
+    # Both: 3 x 0.8 + 1 x 0.5 = 2.9; "g" alone 1.0, "f" alone 2.4. Both out: the
+    # 9 MW of load and charging.
+    assert got == pytest.approx({(0,): 1.9, (1,): 0.5, (0, 1): 9.0})
+
+
+@pytest.mark.parametrize("eff", [None, (0.99, 0.98, 0.97)])
+def test_two_feeders_out_count_though_one_alone_costs_something(eff):
+    """Second pass (18) on #3270: 60 MW behind three feeders of 20 MW for 50 MW with
+    20 MW of its own. One out is fine and drawn often; two out leave 10 MW short,
+    2.61 h/yr, and most runs hold none of it."""
+    hours = 8760
+    pocket = PocketSpec(
+        name="p",
+        feeders=tuple((f, 0.01, 3000.0) for f in "fgh"),
+        load=np.full(hours, 10.0),
+        units=("big",),
+        feeder_mw=(np.full(hours, 20.0),) * 3,
+        back_mw=(np.full(hours, 20.0),) * 3,
+        back_eff=() if eff is None else tuple(np.full(hours, x) for x in eff),
+    )
+    inputs = MCInputs(
+        units=(
+            CoptUnit(name="big", capacity_mw=60.0, q=0.0, mttr_hours=8.0),
+            CoptUnit(name="own", capacity_mw=20.0, q=0.0, mttr_hours=8.0),
+        ),
+        residual=np.full(hours, 60.0),
+        weights=np.ones(hours),
+        periods=(("ALL", 0, hours),),
+        pockets=(pocket,),
+    )
+    blind = 0
+    for seed in range(1, 7):
+        res = mc.mc_adequacy(inputs, draws=500, max_draws=500, seed=seed)
+        out = rare_outages.against_goal(res, inputs, 2.0, seed=seed)
+        blind += res["lole_ci"][1] < 2.0
+        assert out["lole_ci"][1] > 2.0
+    assert blind

@@ -159,7 +159,7 @@ def test_a_battery_its_links_charge_too_slowly_gives_no_pass():
     assert (
         "the batteries at “side” can be emptier than the simulation takes them to be. "
         "It charges them with up to 10 MW from the rest of the hub, but over "
-        "“side_link” only 1 MW reach them"
+        "“side_link” only 1 MW reach them. Larger Links would settle it"
     ) in note
     assert _held(_night_shift(20.0))[1]["verdict"] == "pass"
 
@@ -176,7 +176,9 @@ def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
     n.links.at["yard_link", "p_min_pu"] = back
     _, payload, note = _held(n)
     assert payload["verdict"] == verdict
-    assert ("without a Link that leads there only 0 MW reach" in note) is (back == 0.0)
+    assert ("no Link leads there. A Link to “yard” would settle it" in note) is (
+        back == 0.0
+    )
 
 
 @pytest.mark.parametrize("name", ["local", "before"])
@@ -213,6 +215,7 @@ def test_hours_too_few_to_name_still_count_towards_the_goal():
     _, payload, note = _held(n, target=1.754)  # 1.752 + 0.0035
     assert payload["verdict"] == "inconclusive"
     assert "Parts of the hub can lack supply for up to 0.0035 h/yr together" in note
+    assert "The largest is “crit” and “mid” together" in note
 
 
 def test_a_link_without_outage_data_is_said_to_be_taken_as_out():
@@ -306,14 +309,16 @@ def test_too_many_elements_give_no_pass(monkeypatch):
     monkeypatch.setattr(hp, "MAX_FEEDERS", 1)
     ways, payload, note = _held(_on_the_way(10.0))
     assert ways == {} and payload["verdict"] == "inconclusive"
-    assert "more than 1 units and Links that can fail decide it" in note
+    assert "more than 1 units and Links inside the hub can fail and matter here" in note
+    assert "Fewer of them would settle it" in note
 
 
 def test_too_much_work_gives_no_pass(monkeypatch):
     monkeypatch.setattr(hp, "MAX_CELLS", 100)
     ways, payload, note = _held(_on_the_way(10.0))
     assert ways == {} and payload["verdict"] == "inconclusive"
-    assert "too many parts" in note
+    assert "too many parts of the hub can be short" in note
+    assert "Fewer Links between its buses would settle it" in note
 
 
 def _yard(*, link, rate, second=0.0, back=0.0):
@@ -558,6 +563,7 @@ def test_links_on_the_way_that_fail_together_give_no_pass():
     ways, payload, note = _held(n)
     assert ways == {} and payload["verdict"] == "inconclusive"
     assert "“before” and “before2” can fail together" in note
+    assert "Links inside the hub. Links without a shared cause would settle it" in note
 
 
 def test_links_that_fail_together_elsewhere_do_not_matter():
@@ -969,7 +975,10 @@ def test_too_many_groups_of_buses_give_no_figure():
         units=(), residual=np.zeros(1), weights=np.ones(1), periods=(("ALL", 0, 1),)
     )
     found, why_not = hp.short_parts(n, _net(n, links), [], inputs, {})
-    assert found == [] and f"more than {hp.MAX_GROUPS} groups of buses" in why_not
+    assert (
+        found == []
+        and f"the hub has more than {hp.MAX_GROUPS} groups of buses joined" in why_not
+    )
     n.remove("Bus", f"b{hp.MAX_GROUPS}")
     del links[f"l{hp.MAX_GROUPS}"]
     assert hp.short_parts(n, _net(n, links), [], inputs, {}) == ([], None)
