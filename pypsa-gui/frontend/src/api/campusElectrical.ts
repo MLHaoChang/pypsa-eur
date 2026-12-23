@@ -105,6 +105,8 @@ export interface Requirement {
    *  in full (E6-17); absent in a run from before. */
   hours_total?: number
   hours_checked?: number
+  /** Hours without a load flow solution, in any case or after the reactive correction. */
+  hours_unsolved?: number
 }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────

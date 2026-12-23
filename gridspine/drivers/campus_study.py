@@ -873,8 +873,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     hourly, pcc = campus_tables(run_dir)
     campus = load_run_campus(run_dir)
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
-    selection = with_worst_hours(selected_hours(run_dir),
-                                 worst_hours(solve_hours(campus, hourly, req), req, code, p_ref, k))
+    every = solve_hours(campus, hourly, req)
+    selection = with_worst_hours(selected_hours(run_dir), worst_hours(every, req, code, p_ref, k))
     flows, reactive, trafo_rows, bus_rows, pcc_rows, q_rows, line_rows = {}, {}, [], [], [], [], []
     cap_rows = []
     for period, hour in selection[["period", "hour"]].itertuples(index=False):
@@ -905,8 +905,9 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     short_circuit = pd.concat(sc_frames, ignore_index=True)
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from,
-                   "hours_rule": WORST_HOURS_RULE, "hours_total": len(hourly[["period", "hour"]].drop_duplicates()),
-                   "hours_checked": len(selection)}
+                   "hours_rule": WORST_HOURS_RULE, "hours_total": len(every.at),
+                   "hours_checked": len(selection),
+                   "hours_unsolved": int(sum(every.unsolved.values()).astype(bool).sum())}
     if campus.tie_normally_open:
         requirement["tie_open"] = True
     _write_selection(run_dir, selection)

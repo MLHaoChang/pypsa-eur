@@ -156,6 +156,9 @@ class CampusHours:
     """
 
     at: pd.DataFrame  # period, hour
+    need_mw: (
+        np.ndarray
+    )  # drawn from the grid, losses left out: known without a solution
     p_mw: np.ndarray  # drawn from the grid, losses included
     q0_mvar: np.ndarray  # drawn from the grid with every inverter at Q = 0
     q_own_mvar: np.ndarray  # after the campus's own equipment has corrected it
@@ -165,6 +168,16 @@ class CampusHours:
     highest_pu: dict  # {case: [per hour]}, one per voltage level and one for the PCC
     lowest_pu: dict
     loading: dict  # {case: [per hour]}: MVA of a transformer or a group, else a current in per unit
+
+    @property
+    def unsolved(self) -> dict:
+        """
+        ``{case: per hour}``: no load-flow solution; "correction": none
+        once the campus's own equipment or the compensation has acted.
+        """
+        out = {case: np.isnan(v[0]) for case, v in self.highest_pu.items()}
+        after = np.isnan(self.q_own_mvar) | np.isnan(self.q_comp_mvar)
+        return {**out, "correction": after & ~out["intact"]}
 
 
 def solve_hours(
@@ -269,6 +282,7 @@ def solve_hours(
     bought[np.isnan(q0)] = inverters[np.isnan(q0)] = np.nan
     return CampusHours(
         wide.index.to_frame(index=False),
+        -s.real.sum(axis=1),
         grid.real,
         q0,
         own,
@@ -418,7 +432,6 @@ def worst_hours(
 
     p, q0, own = hours.p_mw, hours.q0_mvar, hours.q_own_mvar
     after = np.clip(own, -lim, lim)  # what is still missing is bought, up to the edge
-    unsolved = np.isnan(own) | np.isnan(hours.q_comp_mvar)
     with np.errstate(invalid="ignore", divide="ignore"):
         for side in (p >= 0, p < 0):
             for reason, sign in ((DRAW, 1.0), (FEED, -1.0)):
@@ -458,9 +471,8 @@ def worst_hours(
                 pick(-value, LOW)
             for value in hours.loading[case]:
                 pick(value, LOADING, value > 0)
-            unsolved |= np.isnan(highest[0])
-    for i in np.flatnonzero(unsolved):
-        note(i, NO_SOLUTION)
+    for unsolved in hours.unsolved.values():
+        pick(np.abs(hours.need_mw), NO_SOLUTION, unsolved, k)
     return pd.DataFrame(
         [
             {"period": a, "hour": b, "reasons": reasons[(a, b)]}

@@ -1075,7 +1075,8 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         {req.hours_total != null && (
           <p className="mb-1.5 text-[12px] text-muted" data-testid="hours-checked">
             {`The load flow was solved for all ${req.hours_total.toLocaleString('en-US')} hours. The hours below `
-              + 'include the worst one for each limit, and these were checked in full.'}
+              + 'include the worst one for each limit, and these were checked in full.'
+              + (req.hours_unsolved ? ` Hours with a case that has no solution: ${req.hours_unsolved.toLocaleString('en-US')}.` : '')}
           </p>
         )}
         <ul className="text-[12px] space-y-0.5">

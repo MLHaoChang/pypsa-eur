@@ -1,6 +1,7 @@
 """Every hour of a campus at once (``campus_hours``) against the hour-by-hour correction of the study."""
 
 import copy
+import json
 
 import numpy as np
 import pandas as pd
@@ -96,7 +97,7 @@ def test_every_hour_at_once_is_the_studys_own_correction_hour_by_hour(cable, com
 
 
 def test_every_hour_at_once_is_the_studys_own_load_flow_in_every_case():
-    camp, hours = _campus((BANK,), cable=True), _hours()
+    camp, hours = _campus((BANK,), True), _hours()
     got = solve_hours(
         camp, pd.concat(hours, ignore_index=True), ReactiveRequirement(5.0, "c", "code")
     )
@@ -231,6 +232,7 @@ def test_an_hour_without_a_solution_is_picked_so_the_study_says_so(tmp_path):
     run = _run(tmp_path / "run", _spec(), hours, ranked)
     out = cs.size_campus(run)["compliance"].set_index("check")
     assert cs.selected_hours(run).set_index("hour").at[4, "reasons"] == [NO_SOLUTION]
+    assert json.loads((run / cs.REQUIREMENT_JSON).read_text())["hours_unsolved"] == 1
     assert out.at["pcc_reactive", "status_with_measures"] != "pass"
     assert out.at["transformer_loading", "status_as_is"] != "pass"
 
@@ -245,3 +247,21 @@ def test_sizing_again_with_another_limit_forgets_the_hours_of_the_first(tmp_path
     pd.testing.assert_frame_equal(cs.selected_hours(run), first)
     mw = {(r.period, r.hour) for r in ranked.itertuples()}
     assert mw < {(r.period, r.hour) for r in first.itertuples()}
+
+
+def test_of_many_hours_without_a_solution_a_few_are_picked_and_all_are_counted(
+    tmp_path,
+):
+    hours = [
+        rows(hour={**HOUR, "DC_LOAD": -900.0 - h}, period=2030, h=h) for h in range(12)
+    ]
+    hours += [rows(hour=HOUR, period=2030, h=12)]
+    run = _run(
+        tmp_path / "run",
+        _spec(),
+        hours,
+        pd.DataFrame([(2030, 12, ["x"])], columns=["period", "hour", "reasons"]),
+    )
+    out = cs.size_campus(run)
+    assert set(cs.selected_hours(run)["hour"]) == {9, 10, 11, 12}
+    assert out["requirement"]["hours_unsolved"] == 12

@@ -540,6 +540,10 @@ describe('CampusElectricalPanel', () => {
     expect((await screen.findByTestId('hours-checked')).textContent).toBe(
       'The load flow was solved for all 8,760 hours. The hours below include the worst one for each limit, and these were checked in full.')
     view.unmount()
+    st.results!.requirement.hours_unsolved = 1200
+    const unsolved = renderPanel()
+    expect((await screen.findByTestId('hours-checked')).textContent).toMatch(/ Hours with a case that has no solution: 1,200\.$/)
+    unsolved.unmount()
     api.state.mockResolvedValue(sized())
     renderPanel()
     await screen.findByTestId('trafo-GRID_IMPORT')
