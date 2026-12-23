@@ -1,4 +1,5 @@
-"""The campus PSS/E handoff, I8 PSS/E path (plan 2026-10-07-campus-island-operation).
+"""
+The campus PSS/E handoff, I8 PSS/E path (plan 2026-10-07-campus-island-operation).
 
 Oracles:
 * identity: every .dyr record and every gfm_models.csv row attaches to a
@@ -396,8 +397,10 @@ def test_a_bundle_given_the_plant_and_model_set_writes_repca1_scripts_and_the_ci
 
 
 def test_the_bundles_pack_manifest_is_the_one_write_psse_pack_writes(tmp_path):
-    """The writer -> bundle contract: the same plant and model set given to
-    ``write_psse_pack`` directly yield the same manifest."""
+    """
+    The writer -> bundle contract: the same plant and model set given to
+    ``write_psse_pack`` directly yield the same manifest.
+    """
     from gridspine.handoff.hour_reactive import HourReactive, reactive_manifest
     from gridspine.handoff.psse_pack import write_psse_pack
     from tests.gridspine.test_psse_pack import _hour_campus
