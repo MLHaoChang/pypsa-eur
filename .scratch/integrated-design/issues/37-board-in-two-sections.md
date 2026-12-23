@@ -10,7 +10,7 @@ Blocked by: 01 (P0's PR 2), 06
 
 **Goal:** The search can choose and price a board in two sections with a coupler, at any site and for any board.
 
-**Why:** with every effect of known size counted (issue 01, condition 12), adding generators never brings the upper end under 3 h/yr on the data centre or the microgrid, since each one adds its own connection. P0 can only name the remedy, not offer it.
+**Why:** with every effect of known size counted (issue 01, condition 12), adding generators never brings the upper end under 3 h/yr on the data centre, since each one adds its own connection (a 4th generator raises the assumed faults from 2.97 to 3.07). On the microgrid a second diesel gives 2.75 at one board fault in 890 years, but 3.29 at 650, so it isn't decided either. P0 can only name the remedy, not offer it.
 
 ## Conditions
 
@@ -20,11 +20,37 @@ Blocked by: 01 (P0's PR 2), 06
 4. Price per part, bays, coupler and second feeders, with sources; assumed where none is found.
 5. In the first slice's method it changes the switchgear line; with issue 07 it is a real network state. Never both.
 
-## Question to GK A2
+## The rule (GK A2, 23 December)
 
-How much of the line does it take away, first with single-fed loads, then with loads fed from both sections, and which published coupler data hold?
+Upper end, read from the network:
 
-## What makes up the upper end (for the owner; GK A2 has yet to confirm the sums)
+1. **Section fault:** each section has its own connections x the value per connection. It takes out everything fed only from that section, and the units on it.
+2. **Coupler:** one more connection, which takes out both sections. On the safe side; no published coupler figures were found.
+3. **Load fed from one section:** its own section and the coupler count. If the goal covers loads on both sections, both count, and the hours rise by the coupler.
+4. **Load fed from both:** a section fault counts only for the hours in which the other section can't carry the load with its own units and feeders. The coupler always counts. The two feeders' own breakers no longer count alone.
+5. **The load's own board stays**, in full, plus one connection for each second feeder.
+6. **Protection that trips without a fault** counts per section, by the same rule.
+7. A transfer with an interruption makes each section fault one more outage in the frequency goal.
+8. It holds only if a fault in one section can't damage the other (separate compartments).
+
+**The range takes the bad end of the source:** one fault in 650 years, 0.139 instead of 0.103 h/yr per connection ("certify only if proven", ASSUMED-RANGE-1). With it, no set below without two sections reads "reached". The other assumed lines (breaker that alone feeds a load 0.30, cooling 0.20, protection 0.10) have no bad end yet; until they do, "reached" names them as assumed.
+
+**Test cases,** calculated by hand by GK A2, goal 3 h/yr. The low end stays the simulated one.
+
+| Case | Low | High at 890 years | High at 650 years | Bays, source end only |
+|---|---|---|---|---|
+| Data centre, one feed per load, cooling and offices both on the grid's section | 0.26 | 2.75 | 3.18 | 1, EUR 69,000 |
+| Same, but on different sections | 0.26 | 3.27 | 3.88 | 1, EUR 69,000 |
+| Data centre, two feeds for cooling and offices | 0.26 | 2.15 | 2.58 | 3, EUR 207,000 |
+| Microgrid, one feed for the homes | 0.7 | about 2.8 | about 3.2 | 1, EUR 40,300 |
+| Microgrid, two feeds for the homes | 0.7 | about 2.1 | about 2.3 | 2, EUR 80,600 |
+
+- **Data centre:** 12 connections count: 7 on the grid's section, the coupler, 4 on the IT board. It can't lose the section with the grid connection: the other has 30 MW of generators, and the site always needs 43 to 52 MW.
+- **Microgrid:** 2 diesels per section, solar on one, wind on the other. After losing a section the site is short in about 26 % of the hours of the one modelled week, battery not counted. If every such hour counted, GK A2 gives the highs as 3.26 and 3.06 (which row and which rate each belongs to is asked), so the microgrid would miss the goal: a simulation has to confirm these rows.
+- Not priced: cables, the board's own division, breakers at the load.
+- All of it rests on prototype runs of one repeated week, without load flow, with units that always start.
+
+## What makes up the upper end (sums confirmed by GK A2)
 
 | Part, h/yr | Data centre, 2nd transformer, 2 generators | Microgrid, 1 diesel, 2nd feeder |
 |---|---|---|
