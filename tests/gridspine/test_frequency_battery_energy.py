@@ -10,6 +10,7 @@ import dataclasses
 import json
 import math
 import sys
+import types
 
 import pandas as pd
 import pytest
@@ -389,6 +390,39 @@ def test_a_lost_island_names_no_time_until_a_battery_is_empty(lost):
     assert F._next_end(gone, units, 20.0) == math.inf
 
 
+@pytest.mark.parametrize(
+    "limit, viable", [({}, True), ({"e_in": 0.0}, True), ({"e_out": 0.0}, False)]
+)
+def test_the_island_does_not_start_on_power_an_empty_battery_does_not_have(
+    limit, viable
+):
+    """25 MW of load on 10 MW of PV and a 10 MW genset: the rest is the battery's."""
+    camp = ups_campus()
+    rows, _, units, _ = F._hour_units(camp, hourly(), None, 2030, 0)
+    units = [dataclasses.replace(u, **limit) if u.name == "BESS1" else u for u in units]
+    i4, start = F._island_start(camp, rows, units, set(), False)
+    assert i4.viable is viable
+    assert viable or start == []
+
+
+@pytest.mark.parametrize(
+    "out, into, fails",
+    [(5.0, 5.0, False), (0.0, 5.0, True), (5.0, 0.0, True)],
+)
+def test_an_hour_that_cannot_start_for_lack_of_energy_fails_and_is_no_gap(
+    monkeypatch, out, into, fails
+):
+    lost = types.SimpleNamespace(viable=False, reason="no former")
+    monkeypatch.setattr(F, "_island_start", lambda *a, **kw: (lost, []))
+    table = _table(unit_id=["BESS1"], energy_out_mwh=[out], energy_in_mwh=[into])
+    events = F.campus_frequency_study(
+        ups_campus(), hourly(), [(2030, 0)], island_unit_hourly=table
+    ).events
+    lost_rows = events[events["event"].isin(["E2", "E3", "E5"])]
+    assert set(lost_rows["event"]) == ({"E2", "E3", "E5"} if fails else set())
+    assert all(F.failed(ok) for ok in lost_rows["ok"])
+
+
 @pytest.mark.parametrize("source", ["I3a lossless", "island table"])
 def test_a_cut_is_tried_on_the_schedule_the_opening_was_judged_on(monkeypatch, source):
     seen, real = [], F._on_schedule
@@ -577,7 +611,9 @@ def test_each_period_is_compared_with_its_own_losses(per):
     ]
 
 
-@pytest.mark.parametrize("x, up", [(0.02, 0.02), (0.0201, 0.021), (1.0, 1.0), (13.2, 14.0)])
+@pytest.mark.parametrize(
+    "x, up", [(0.02, 0.02), (0.0201, 0.021), (1.0, 1.0), (13.2, 14.0)]
+)
 def test_the_value_to_enter_is_never_below_the_need(x, up):
     assert F._enter(x) == up
 
@@ -605,10 +641,16 @@ def test_the_run_compares_the_plan_and_refuses_a_file_it_cannot_read(tmp_path):
 def _site(gensets, k=0, control="gfl_fw"):
     from types import SimpleNamespace
 
-    units = {"L": {"kind": "load", "critical": True}, "other": {"kind": "load", "critical": False}}
+    units = {
+        "L": {"kind": "load", "critical": True},
+        "other": {"kind": "load", "critical": False},
+    }
     units["PV"] = {"kind": "pv", "control": control}
     for name, (_, unit_mw) in gensets.items():
-        units[name] = {"kind": "genset", "values": {"unit_mw": unit_mw} if unit_mw else {}}
+        units[name] = {
+            "kind": "genset",
+            "values": {"unit_mw": unit_mw} if unit_mw else {},
+        }
     table = pd.DataFrame(
         {"p_mw": {name: p for name, (p, _) in gensets.items()}}, dtype=float
     )
@@ -616,7 +658,9 @@ def _site(gensets, k=0, control="gfl_fw"):
     rows = [(2030, h, "L", -p, 1) for h, p in enumerate((4.0, 5.0, 6.0))]
     rows += [(2030, h, "other", -9.0, 1) for h in range(3)]
     rows += [(2030, h, g, 0.0, 0) for h in range(3) for g in gensets]
-    hourly_ = pd.DataFrame(rows, columns=["period", "hour", "unit_id", "p_mw", "status"])
+    hourly_ = pd.DataFrame(
+        rows, columns=["period", "hour", "unit_id", "p_mw", "status"]
+    )
     return SimpleNamespace(units=table, island=island), hourly_
 
 
@@ -626,8 +670,16 @@ def _site(gensets, k=0, control="gfl_fw"):
         ({"G": (6.02, None)}, 0, []),  # 6 MW and 0.02 MW of losses
         ({"G": (6.0, None)}, 0, ["1 hour, because the gensets do not carry"]),
         ({"G": (8.04, 2.01)}, 1, []),
-        ({"G": (6.02, 3.01)}, 1, ["3 hours, because the gensets without the largest unit"]),
-        ({"G": (9.0, None)}, 1, ["3 hours, because the gensets without the largest unit"]),
+        (
+            {"G": (6.02, 3.01)},
+            1,
+            ["3 hours, because the gensets without the largest unit"],
+        ),
+        (
+            {"G": (9.0, None)},
+            1,
+            ["3 hours, because the gensets without the largest unit"],
+        ),
         ({}, 0, ["3 hours, because the site has no genset"]),
     ],
 )
@@ -645,3 +697,26 @@ def test_a_site_where_nothing_takes_a_surplus_away_says_so(monkeypatch):
     (said,) = F.after_the_battery(*_site({"G": (9.0, None)}, control="gfl"), HELD)
     assert "the surplus must be switched off within the 20 s" in said
     assert F.after_the_battery(*_site({}), None) == []
+
+
+def test_an_energy_the_results_do_not_hold_is_not_judged_and_never_read_as_empty():
+    camp = ups_campus()
+    table = pd.concat(
+        [
+            _table(unit_id=["BESS1"], soc_start_mwh=[math.nan]),
+            _table(unit_id=["UPS1"], soc_start_mwh=[math.nan], p_ups_it_mw=[25.0]),
+        ],
+        ignore_index=True,
+    ).assign(energy_out_mwh=math.nan, energy_in_mwh=math.nan)
+    study = F.campus_frequency_study(
+        camp, hourly(), [(2030, 0)], island_unit_hourly=table
+    )
+    said = " ".join(study.events["binding"].dropna().astype(str))
+    assert "battery BESS1: its stored energy is not known" in said
+    assert "empty" not in said and "runs out" not in said
+    used = study.ups.set_index("event")
+    assert used["e_mwh"].isna().all()
+    assert used.at["E1", "autonomy_ok"] is None and used.at["E2", "autonomy_ok"]
+    ups = study.bridge[study.bridge["kind"] == "ups"]
+    assert len(ups) and ups["ok"].isna().all()
+    assert F.energy_assumed(camp, table) == []

@@ -181,7 +181,9 @@ class UpsLog:
     @property
     def autonomy_ok(self):
         """The battery held out, and the load is back on the island."""
-        return self.t_online_s is not None and self.energy_mwh <= self.e_mwh + 1e-12
+        if self.energy_mwh > 0.0 and self.e_mwh != self.e_mwh:
+            return None                                  # its stored energy is not known
+        return self.t_online_s is not None and not self.energy_mwh > self.e_mwh + 1e-12
 
 
 def ups_mw(u):
@@ -867,7 +869,7 @@ def energy_assumed(campus, island_unit_hourly) -> list:
     efficiency, the island table does not give, so they are assumed
     (``_battery_energy``, ``units_from_campus``)."""
     stores = {str(u) for u in campus.units.index[campus.units["kind"].isin(["bess", "ups"])]}
-    lacks = island_unit_hourly[island_unit_hourly["energy_out_mwh"].isna()]
+    lacks = island_unit_hourly[island_unit_hourly["energy_out_mwh"].isna() & island_unit_hourly["soc_start_mwh"].notna()]
     return sorted(stores & set(lacks["unit_id"].astype(str)))
 
 
@@ -1030,7 +1032,7 @@ class Bridge:
     e_mwh: float
     autonomy_s: float
     needed_s: float
-    ok: bool
+    ok: bool | None              # None: its stored energy is not known
     rating_mw: float = math.inf
 
 
@@ -1173,7 +1175,8 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
         autonomy = e * 3600.0 / it if it > 0 else math.inf
         needed = max(bridge_s, last_pickup)
         rating = rated[0] if rated else math.inf
-        bridge.append(Bridge(name, it, e, autonomy, needed, autonomy >= needed and not overloaded(it, rating), rating))
+        ok = None if autonomy != autonomy and not overloaded(it, rating) else autonomy >= needed and not overloaded(it, rating)
+        bridge.append(Bridge(name, it, e, autonomy, needed, ok, rating))
     return BridgedStart(trace, ready, times, per, complete, bridge, dropped)
 
 
@@ -1837,8 +1840,8 @@ def _units_at(campus, rows, urows, cold):
                 soc[r["unit_id"]] = r["soc_start_mwh"]
             if r["p_ups_it_mw"] == r["p_ups_it_mw"]:
                 ups[r["unit_id"]] = {"it_mw": r["p_ups_it_mw"]}
-                if r["energy_out_mwh"] == r["energy_out_mwh"]:
-                    ups[r["unit_id"]]["e_mwh"] = r["energy_out_mwh"]
+                if r["energy_out_mwh"] == r["energy_out_mwh"] or r["unit_id"] not in soc:
+                    ups[r["unit_id"]]["e_mwh"] = r["energy_out_mwh"]    # NaN: the results do not say
     units = units_from_campus(campus, rows, online=built(rows), cold=cold, soc=soc)
     units = [dataclasses.replace(u, ups={**u.ups, **ups[u.name]}) if u.name in ups else u for u in units]
     return _with_energy(campus, units, urows), soc
@@ -2624,6 +2627,19 @@ def _batteries_at_a_limit(units):
             if u.e_out <= 0.0 or u.e_in <= 0.0]
 
 
+def no_cut_for(trace, failed):
+    """``([(binding, derivation, note)], done)``: what failed in an event that
+    no cut can mend, a UPS (E3-03) or a battery's energy (E3-02);
+    ``done``: nothing is left to ask a cut for. ``failed``: the event's binding."""
+    ups_fails = ups_findings(trace)[0]
+    out = [(fail, "what the UPS was asked for",
+            "the UPS itself needs a larger rating or more energy, not a cut on the island's total") for fail in ups_fails]
+    if trace.batteries:                                  # a cut counts a battery's rated power, not what it has stored
+        return [*out, (failed, "what the batteries were asked for",
+                       f"{', '.join(_battery_words(trace))}: {ENERGY_NOT_A_CUT}")], True
+    return out, bool(ups_fails) and failed == "; ".join(ups_fails)      # the UPS is all that failed: no limit to invert
+
+
 def _event_cuts(c, r):
     """``propose_cuts``' rows for one failing event row ``r``."""
     campus, hourly, ih, iu, f0, ctx = c["campus"], c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
@@ -2646,15 +2662,10 @@ def _event_cuts(c, r):
     binding_ = r.get("binding")
     failed = str(binding_) if binding_ == binding_ and binding_ is not None else "failing in the study"
     trace = run(units, t_end)
-    ups_fails = ups_findings(trace)[0]
-    out = [not_fixable(fail, "what the UPS was asked for",
-                       "the UPS itself needs a larger rating or more energy, not a cut on the island's total")
-           for fail in ups_fails]
-    if trace.batteries:                                  # a cut counts a battery's rated power, not what it has stored
-        return [*out, not_fixable(failed, "what the batteries were asked for",
-                                  f"{', '.join(_battery_words(trace))}: {ENERGY_NOT_A_CUT}")]
-    if ups_fails and failed == "; ".join(ups_fails):
-        return out                                       # the UPS is all that failed: no limit to invert
+    no_cut, done = no_cut_for(trace, failed)
+    out = [not_fixable(*row) for row in no_cut]
+    if done:
+        return out
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
     ih_row = None
     if ih is not None:
