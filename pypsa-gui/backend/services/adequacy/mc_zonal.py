@@ -411,6 +411,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     """
     from services.adequacy import run_up
 
+    z = settled(z, stop_event=stop_event)
     kw = {"storage_enabled": storage_enabled,
           "grid_storage_enabled": grid_storage_enabled}
     plan = run_up_plan(z, from_level=initial_soc_frac, stop_event=stop_event, **kw)
@@ -424,10 +425,33 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
         initial_soc_frac=1.0 if initial_soc_frac is None else initial_soc_frac, **kw)
 
 
+def settled(z: ZonalInputs, *, stop_event=None) -> ZonalInputs:
+    """``starts.settled`` on the zonal simulation: the grid's surplus bounds the
+    import, and so says how often the hub's sets are called."""
+    from services.adequacy import run_up, starts
+
+    if z.hub.starts is None:
+        return z
+
+    def run(hub, draws, seed, seen):
+        n = max(hub.run_up, default=0)
+        repeats = n // max(1, z.hub.periods[0][2] - z.hub.periods[0][1]) if n else 0
+        areas = tuple(run_up.extend_area(a, z.hub, repeats) if repeats else a
+                      for a in z.areas)
+        _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=seed,
+                   storage_enabled=False, grid_storage_enabled=False,
+                   starts_seen=seen, stop_event=stop_event)
+
+    hub = starts.settled(z.hub, run, key=("areas", *map(id, z.areas)))
+    return z if hub is z.hub else ZonalInputs(hub=hub, areas=z.areas)
+
+
 def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True,
                 grid_storage_enabled: bool = True, stop_event=None):
     """``run_up.make_plan`` on the zonal simulation."""
     from services.adequacy.run_up import kept, make_plan
+
+    z = settled(z, stop_event=stop_event)
 
     def run(hub, areas, start, end, sizes, draws):
         return _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=0,
@@ -436,7 +460,7 @@ def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True
                           grid_storage_enabled=grid_storage_enabled,
                           stop_event=stop_event)
 
-    if not (_active_storage(z.hub, storage_enabled, ()) or (
+    if z.hub.starts is None and not (_active_storage(z.hub, storage_enabled, ()) or (
             grid_storage_enabled
             and any(a.grid is not None and a.grid.storage for a in z.areas))):
         return None
@@ -451,9 +475,10 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                grid_storage_enabled: bool = True, initial_soc_frac: float = 1.0,
                trace: dict | None = None, pocket_drawn: dict | None = None,
                stop_event=None, start: dict | None = None, end: dict | None = None,
-               sizes: dict | None = None) -> dict:
+               sizes: dict | None = None, starts_seen: dict | None = None) -> dict:
     """``simulate_zonal_blocks`` on the steps as they are; ``start``, ``end``
     and ``sizes``: as ``mc._run_blocks``'s, the hub first, then each area."""
+    from services.adequacy import starts as _starts
     from services.adequacy.run_up import counted
 
     is_counted = counted(z.hub)
@@ -477,11 +502,14 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     # placeholders they keep their slots without generating their paths twice.
     hub_units = tuple(_placeholder(u) if i in all_imp else u
                       for i, u in enumerate(units))
+    sets = getattr(hub, "starts", None)
+    states = None if sets is None else {i: None for i, _p in sets.sets}
+    seen = {"states": states} if states else {}
     pockets = tuple(getattr(hub, "pockets", ()) or ())
     if not pockets:
         hub_t = np.ascontiguousarray(sample_capacity(
             hub_units, H, draws, _fresh(ss), exclude=all_imp,
-            periods=hub.periods, **_step_kw(hub)).T)
+            periods=hub.periods, **_step_kw(hub), **seen).T)
         run = None
     else:
         # DC COH 28: the same hub paths, plus each must-stay-on pocket's own
@@ -489,7 +517,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
         hub_t, run = _PocketRun.sample(pockets, hub_units, H, draws,
                                        _fresh(ss), exclude=all_imp,
                                        periods=hub.periods,
-                                       **_step_kw(hub))
+                                       **_step_kw(hub), **seen)
         run.count_drawn(pocket_drawn, is_counted)  # DC COH 29b, as ``_simulate_blocks``
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
                         initial_soc_frac, track=trace is not None)
@@ -504,13 +532,17 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
         firm_total = firm_total + a.firm
     residual_raw = residual + firm_total
 
+    calls = _starts.Run(hub, states, draws, seed, pockets=run) if states else None
+
     all_stores = _active_storage(hub, storage_enabled, ())
     any_series = any(getattr(s, "capacity_series", None) is not None
                      for s in all_stores)
 
     by_time = hub.step_h is not None  # as ``mc._simulate_blocks``
     out: dict = {}
-    for label, first, last in hub.periods:
+    for b, (label, first, last) in enumerate(hub.periods):
+        if calls is not None:
+            calls.start_block(first, last, hub.run_up[b] if hub.run_up else 0)
         n_store, p_full, e_nom, eff_s, eff_d = block_store_arrays(
             all_stores, first, last, any_series=any_series)
         power = store_power(all_stores, p_full, first, last, any_series=any_series)
@@ -536,6 +568,10 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             for k in add_order:
                 cap = cap + offers[k][1]
             deficit = residual_raw[h] - cap
+            if calls is not None:
+                deficit = calls.step(h, deficit)
+                if starts_seen is not None and is_counted[h]:
+                    calls.count(starts_seen, float(weights[h]))
             if run is not None:
                 deficit = run.split(h, deficit)
             w_h = weights[h]

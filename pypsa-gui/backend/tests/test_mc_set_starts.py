@@ -1,0 +1,214 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-40: a genset that is called can fail to start (``services.adequacy.starts``)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from services.adequacy import mc, starts
+from services.adequacy.copt import CoptUnit
+from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
+
+DAY = np.arange(24)
+YEAR = 8760
+
+
+def _set(name, mw=10.0, q=0.0, mttr=1.0):
+    return CoptUnit(name=name, capacity_mw=mw, q=q, mttr_hours=mttr)
+
+
+def _site(units, load, p, *, weight=1.0, storage=(), **kw):
+    """``p``: chance per start of every unit, or one per unit (None: not a set)."""
+    load = np.asarray(load, dtype=float)
+    chances = p if isinstance(p, (list, tuple)) else [p] * len(units)
+    model = starts.Starts(tuple((i, x) for i, x in enumerate(chances) if x is not None))
+    return MCInputs(
+        units=tuple(units),
+        residual=load,
+        weights=np.full(load.size, weight),
+        periods=(("ALL", 0, load.size),),
+        storage=tuple(storage),
+        starts=model if model.sets else None,
+        **kw,
+    )
+
+
+def _evening(days, mw=10.0):
+    """Needed for one hour a day, never in the first hour."""
+    return np.tile(np.where(DAY == 18, mw, 0.0), days)
+
+
+def _near(values, exact, k=4.0):
+    assert abs(values.mean() - exact) < k * values.std() / values.size**0.5 + 1e-12
+
+
+# ── by hand ─────────────────────────────────────────────────────────────────
+
+
+def test_one_set_called_once_a_day_is_missing_in_p_of_the_calls():
+    lole, eue = simulate(_site([_set("a")], _evening(50), 0.1), draws=4000, seed=1)
+    _near(lole, 50 * 0.1)
+    assert eue == pytest.approx(10 * lole)
+
+
+def test_the_next_set_is_tried_in_the_same_hour():
+    site = _site([_set("a"), _set("b")], _evening(50), 0.2)
+    lole, _ = simulate(site, draws=4000, seed=1)
+    _near(lole, 50 * 0.2**2)
+
+
+def test_two_sets_needed_at_once():
+    site = _site([_set("a"), _set("b")], _evening(50, 20.0), 0.2)
+    lole, eue = simulate(site, draws=4000, seed=1)
+    _near(lole, 50 * (1 - 0.8**2))
+    _near(eue, 50 * 2 * 0.2 * 10)
+
+
+def test_a_set_that_runs_on_does_not_start_again():
+    load = np.where(np.arange(240) >= 5, 10.0, 0.0)
+    lole, _ = simulate(_site([_set("a", mttr=1e-9)], load, 0.3), draws=4000, seed=1)
+    # Repaired after an hour and called again: hours lost until one start holds.
+    _near(lole, 0.3 / 0.7)
+
+
+def test_a_failed_set_is_repaired_like_after_any_outage():
+    load = np.where(np.arange(4000) >= 5, 10.0, 0.0)
+    lole, _ = simulate(_site([_set("a", mttr=20.0)], load, 0.3), draws=4000, seed=1)
+    _near(lole, 20 * 0.3 / 0.7)
+
+
+def test_what_does_not_start_is_used_first():
+    """The import covers the load, so the set is never called."""
+    site = _site([_set("a"), _set("import", 10.0)], _evening(50), [0.9, None])
+    assert simulate(site, draws=200, seed=1)[0].max() == 0.0
+
+
+def test_a_battery_gives_last_and_covers_a_failed_start():
+    bat = StorageSpec("bat", 10.0, 10.0, 1.0, 1.0)
+    site = _site([_set("a")], _evening(50), 0.3, storage=[bat])
+    # Full before the first call, refilled by the set over night (Q3a).
+    assert simulate(site, draws=500, seed=1)[0].max() == 0.0
+
+
+def test_an_import_outage_calls_the_set():
+    load = np.full(2000, 10.0)
+    link = _set("import", 10.0, 0.05, 10.0)
+    lole, _ = simulate(_site([_set("a"), link], load, [0.25, None]), draws=2000, seed=3)
+    # Failures of the Link per hour; each start fails until one holds (repair 1 h).
+    fails = 0.95 * mc.transition_probs(0.05, 10.0).p_fail
+    # The Link may be back before the set has started.
+    back = 0.1
+    lost = 0.25 / (1 - 0.25 * (1 - back))
+    _near(lole, 1999 * fails * lost)
+
+
+def test_a_set_out_for_maintenance_is_not_called():
+    site = _site([_set("a"), _set("b")], _evening(10), [1e-12, 0.5])
+    out = replace(site, planned_out=((0, np.ones(240, bool)),))
+    lole, _ = simulate(out, draws=4000, seed=1)
+    _near(lole, 10 * 0.5)
+
+
+def test_steps_of_three_hours():
+    load = np.tile([0.0, 0.0, 10.0, 0.0], 20)
+    site = _site([_set("a", mttr=3.0)], load, 0.2, weight=3.0, step_h=np.full(80, 3.0))
+    lole, _ = simulate(site, draws=4000, seed=1)
+    _near(lole, 20 * 3 * 0.2)
+
+
+# ── off, and the total ──────────────────────────────────────────────────────
+
+
+def test_a_chance_of_zero_leaves_every_draw_as_it_was():
+    units = [_set("a", 8.0, 0.05, 40.0), _set("b", 8.0, 0.1, 20.0)]
+    load = 9 + 4 * np.sin(np.arange(168) / 4)
+    bat = StorageSpec("bat", 3.0, 12.0, 0.9, 0.9)
+    plain = _site(units, load, None, weight=YEAR / 168, storage=[bat])
+    off = _site(units, load, 0.0, weight=YEAR / 168, storage=[bat])
+    for a, b in zip(
+        simulate(plain, draws=500, seed=4), simulate(off, draws=500, seed=4)
+    ):
+        assert np.array_equal(a, b)
+
+
+def _shares(site, draws=15000, seed=7):
+    """Per set the share of the time it is not to be had, and failed starts alone."""
+    seen: dict = {}
+    mc._simulate_blocks(starts.settled(site), draws=draws, seed=seed, starts_seen=seen)
+    return seen["down"] / seen["hours"], seen["blocked"] / seen["hours"]
+
+
+@pytest.mark.parametrize("p", [0.0013, 0.01, 0.0188])
+def test_the_total_outage_rate_stays_the_stated_one(p):
+    units = [_set(x, 3.0, 0.05, 50.0) for x in "abcd"]
+    load = np.tile(np.interp(DAY, [0, 6, 18, 23], [2, 4, 9.5, 2]), 7)
+    site = _site(units, load, p, weight=YEAR / 168)
+    down, blocked = _shares(site)
+    assert down == pytest.approx([0.05] * 4, rel=0.08)
+    # The first set runs through most of the week, the others stop every night.
+    assert 0 < blocked[0] < blocked[1:].min()
+
+
+def test_failed_starts_alone_above_the_stated_rate_are_said():
+    site = _site([_set("a", 10.0, 0.01, 60.0)], _evening(60), 0.2)
+    settled = starts.settled(site)
+    assert settled.units[0].q == 0.0
+    down, blocked = _shares(site)
+    assert down[0] == blocked[0] > 0.01
+    assert "“a”" in starts.notes(site)[0]
+
+
+def test_a_set_that_is_hardly_ever_called_keeps_its_rate_for_outages():
+    """Condition 4: its failed starts come practically on top."""
+    load = np.zeros(YEAR)
+    load[5000] = 10.0
+    site = _site([_set("a", 10.0, 0.02, 50.0)], load, 0.1)
+    assert starts.settled(site).units[0].q == pytest.approx(0.02, rel=0.1)
+    lole, _ = simulate(site, draws=6000, seed=2)
+    _near(lole, 1 - 0.98 * 0.9)
+
+
+# ── with everything else the simulation does ────────────────────────────────
+
+
+def test_a_week_costs_what_52_weeks_in_a_row_cost():
+    units = [_set("a", 6.0, 0.04, 48.0), _set("b", 6.0, 0.04, 48.0)]
+    load = np.tile(np.where((DAY >= 8) & (DAY < 20), 9.0, 2.0), 7)
+    week = _site(units, load, 0.03, weight=YEAR / 168)
+    n = 62 * 168
+    year = replace(
+        week,
+        residual=np.resize(load, n),
+        weights=np.where(np.arange(n) < 10 * 168, 0.0, YEAR / 8736),
+        periods=(("ALL", 0, n),),
+        starts=starts.Starts(week.starts.sets),
+    )
+    one, _ = simulate(week, draws=20000, seed=1)
+    row, _ = simulate(year, draws=600, seed=2)
+    noise = np.hypot(one.std() / 20000**0.5, row.std() / 600**0.5)
+    assert abs(one.mean() - row.mean()) < 3.5 * noise
+
+
+def test_a_set_behind_a_must_stay_on_bus_starts_for_its_own_load():
+    """The bus loses its only feeder in every hour a while; the hub needs nothing."""
+    load = np.full(2000, 5.0)
+    units = [_set("hub", 100.0), _set("own", 5.0)]
+    pocket = PocketSpec("hall", (("f", 0.05, 10.0),), load, units=("own",))
+    site = _site(units, load, [None, 0.25], pockets=(pocket,))
+    lole, _ = simulate(site, draws=2000, seed=3)
+    fails = 0.95 * mc.transition_probs(0.05, 10.0).p_fail
+    _near(lole, 1999 * fails * 0.25 / (1 - 0.25 * 0.9))
+
+
+def test_a_taken_out_set_leaves_the_others_draws_alone():
+    """ELCC compares fleets on the same random numbers."""
+    units = [_set(x, 10.0, 0.05, 20.0) for x in "ab"]
+    site = _site(units, _evening(100), [0.1, 0.1])
+    with_b, _ = simulate(site, draws=800, seed=5)
+    without, _ = simulate(site, draws=800, seed=5, exclude=frozenset({1}))
+    assert (without >= with_b).all() and without.mean() > with_b.mean()

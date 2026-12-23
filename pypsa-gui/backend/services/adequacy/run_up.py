@@ -119,6 +119,7 @@ def _quiet(inputs):
         planned_out=(),
         planned_states=(),
         pockets=pockets,
+        starts=None,
     )
 
 
@@ -192,6 +193,8 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     (None: full) and puts those it ends with in ``end`` and the stores' sizes in
     ``sizes``. ``from_level``: start at this share of the stores' size instead
     (tests)."""
+    from services.adequacy.starts import without_stores
+
     which = repeated(inputs)
     if not any(which):
         return None
@@ -205,7 +208,11 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     end: dict = {}
     run(quiet, calm, None, end, full, 1)
     if not any(x.size for levels in full.values() for x in levels):
-        return None
+        if inputs.starts is None:
+            return None
+        # E4-40: no storage, but sets that may still be under repair.
+        n = without_stores(inputs)
+        return Plan(n, full, True, _longest_repair(inputs, areas))
 
     def same(a: dict, b: dict) -> bool:
         return all(

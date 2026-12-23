@@ -193,6 +193,8 @@ class MCInputs:
     planned_states: tuple = ()
     # E4-35: each copy's place in ``planned_states``, in the order of the year.
     planned_year: tuple = ()
+    # E4-40: the sets that can fail to start (``starts.Starts``), or None.
+    starts: object | None = field(default=None, compare=False)
     # E4-35: the steps at each period's start that are its run-up, simulated
     # and not counted. Set by ``run_up.extend`` alone.
     run_up: tuple = ()
@@ -1051,7 +1053,7 @@ def _shock_paths(rng, units, common_cause, H, draws, blocks,  # noqa: N803
 
 def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
                     periods=None, common_cause=(), planned_out=(),
-                    step_h=None, run_up=()) -> np.ndarray:
+                    step_h=None, run_up=(), states=None) -> np.ndarray:
     """
     Available capacity, ``(draws, H)`` float64, summed over the fleet.
     ``_sample_capacity`` does the work; see it for the stream contract.
@@ -1059,13 +1061,13 @@ def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
     acc, _ = _sample_capacity(units, H, draws, seed, exclude=exclude,
                               periods=periods, common_cause=common_cause,
                               planned_out=planned_out, step_h=step_h,
-                              run_up=run_up)
+                              run_up=run_up, states=states)
     return np.ascontiguousarray(acc.T)
 
 
 def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
                      periods=None, common_cause=(), groups=(),
-                     planned_out=(), step_h=None, run_up=()) -> tuple:
+                     planned_out=(), step_h=None, run_up=(), states=None) -> tuple:
     """
     ``(acc, parts)``, both hour-major ``(H, draws)`` float64: the fleet's
     available capacity, and per entry of ``groups`` (a set of unit
@@ -1170,6 +1172,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         out_mask = planned.get(i)
         if q <= 0.0 and event is None and out_mask is None:
             # Deterministically up; children[i] is never advanced (see above).
+            if states is not None and i in states:
+                states[i] = np.ones((H, draws), dtype=bool)
             if included:
                 acc += cap
                 for k in mine:
@@ -1189,6 +1193,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         if out_mask is not None:
             # Out for maintenance in its windows (DC chain 72 PR 2a).
             state_path[out_mask] = False
+        if states is not None and i in states:
+            states[i] = state_path.copy()
         if included:
             np.add(acc, cap, out=acc, where=state_path)
             for k in mine:
@@ -1754,6 +1760,11 @@ class _PocketRun:
             self.export.append((np.where(whole, 0.0, back - sent), arrives))
         return deficit
 
+    def lacks(self, k: int, h: int):
+        """MW the pocket's units have to give at least for its own load."""
+        return (float(self.pockets[k].load[h]) - self._carried(k, h)
+                - self.own_t[k][h].astype(np.float64))
+
     def _mine(self) -> list:
         """Per pocket, ``(S, draws)`` bool: its stores, where it lacks
         something or loses a surplus and they serve it first."""
@@ -1940,7 +1951,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                      exclude_storage=frozenset(),
                      initial_soc_frac: float | None = None,
                      pocket_drawn: dict | None = None,
-                     stop_event=None) -> dict:
+                     stop_event=None, starts_seen: dict | None = None) -> dict:
     """Per-period per-draw (lole_h, eue_mwh). ``simulate`` sums the blocks;
     ``mc_adequacy`` also needs them split, and computing them twice is the one
     place the total and the split could drift. ``pocket_drawn`` (DC COH
@@ -1950,14 +1961,16 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     each draw has a run-up (``run_up``); ``initial_soc_frac``: the share of
     their size the stores start with, None the level that repeats itself."""
     from services.adequacy import run_up
+    from services.adequacy.starts import settled
 
+    inputs = settled(inputs, stop_event=stop_event)
     kw = {"exclude": exclude, "extra_firm_mw": extra_firm_mw,
           "storage_enabled": storage_enabled, "exclude_storage": exclude_storage}
     plan = run_up_plan(inputs, from_level=initial_soc_frac, stop_event=stop_event,
                        **kw)
     kw |= {"start": None if plan is None else plan.start,
            "initial_soc_frac": 1.0 if initial_soc_frac is None else initial_soc_frac,
-           "stop_event": stop_event, "draws": draws}
+           "stop_event": stop_event, "draws": draws, "starts_seen": starts_seen}
     runs = run_up.copies(inputs, 0 if plan is None else plan.repeats)
     if not inputs.planned_states:
         return _run_blocks(runs[0][1], seed=seed, pocket_drawn=pocket_drawn, **kw)
@@ -1969,6 +1982,9 @@ def run_up_plan(inputs: MCInputs, *, from_level=None, storage_enabled: bool = Tr
     """``run_up.make_plan`` on this module's simulation. ``stop_event``: as
     ``_simulate_blocks``'s."""
     from services.adequacy.run_up import kept, make_plan
+    from services.adequacy.starts import settled
+
+    inputs = settled(inputs, stop_event=stop_event)
 
     def run(x, _areas, start, end, sizes, draws):
         return _run_blocks(x, draws=draws, seed=0, start=start, end=end, sizes=sizes,
@@ -1976,7 +1992,8 @@ def run_up_plan(inputs: MCInputs, *, from_level=None, storage_enabled: bool = Tr
                            exclude_storage=exclude_storage,
                            stop_event=stop_event, **kw)
 
-    if not _active_storage(inputs, storage_enabled, exclude_storage):
+    if inputs.starts is None and not _active_storage(
+            inputs, storage_enabled, exclude_storage):
         return None
     key = (from_level, storage_enabled, frozenset(exclude_storage),
            frozenset(kw.get("exclude", ())), float(kw.get("extra_firm_mw", 0.0)))
@@ -1988,11 +2005,13 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                 exclude_storage=frozenset(), initial_soc_frac: float = 1.0,
                 pocket_drawn: dict | None = None, stop_event=None,
                 start: dict | None = None, end: dict | None = None,
-                sizes: dict | None = None) -> dict:
+                sizes: dict | None = None, starts_seen: dict | None = None) -> dict:
     """``_simulate_blocks`` on the steps as they are, a run-up among them
     included. ``start``: per period the MWh in the stores to begin with, else
     ``initial_soc_frac`` of their size; ``end`` and ``sizes``: sinks for what
-    is in them at the end and for their size."""
+    is in them at the end and for their size; ``starts_seen``:
+    ``starts.Run.count``'s."""
+    from services.adequacy import starts as _starts
     from services.adequacy.run_up import counted
 
     residual = inputs.residual
@@ -2010,6 +2029,10 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
         shared["step_h"] = inputs.step_h
     if inputs.run_up:
         shared["run_up"] = inputs.run_up
+    sets = getattr(inputs, "starts", None)
+    states = None if sets is None else {i: None for i, _p in sets.sets}
+    if states:
+        shared["states"] = states
     pockets = tuple(getattr(inputs, "pockets", ()) or ())
     if not pockets:
         capacity = sample_capacity(inputs.units, H, draws, seed,
@@ -2024,6 +2047,10 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                                        **shared)
         run.count_drawn(pocket_drawn, counted(inputs))
 
+    calls = _starts.Run(inputs, states, draws, seed, exclude=exclude,
+                        pockets=run) if states else None
+    is_counted = counted(inputs)
+
     all_stores = _active_storage(inputs, storage_enabled, exclude_storage)
     firm = float(extra_firm_mw)
     any_series = any(getattr(s, "capacity_series", None) is not None
@@ -2037,7 +2064,9 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
         return block_store_arrays(all_stores, start, end, any_series=any_series)
 
     out: dict = {}
-    for label, first, last in inputs.periods:
+    for k, (label, first, last) in enumerate(inputs.periods):
+        if calls is not None:
+            calls.start_block(first, last, inputs.run_up[k] if inputs.run_up else 0)
         n_store, p_full, e_nom, eff_s, eff_d = _store_arrays(first, last)
         power = store_power(all_stores, p_full, first, last, any_series=any_series)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
@@ -2060,6 +2089,10 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
             _check_stop(stop_event)
             p_nom = power(h)
             deficit = residual[h] - cap_t[h] - firm
+            if calls is not None:
+                deficit = calls.step(h, deficit)
+                if starts_seen is not None and is_counted[h]:
+                    calls.count(starts_seen, float(weights[h]))
             if run is not None:
                 deficit = run.split(h, deficit)
             w_h = weights[h]
