@@ -429,7 +429,7 @@ def joint_line(res: dict, inputs, areas=()) -> tuple | None:
     few = [c < MIN_DRAWN for c in counts]
     more = [
         [
-            max(0.0, float(b[j]) - end) if x else 0.0
+            float(b[j]) - end if x and float(b[j]) - end > 1e-9 * end + 1e-12 else 0.0
             for b, end, x in zip(bounds, ends, few)
         ]
         for j, ends in enumerate(_upper_ends(res, inputs))

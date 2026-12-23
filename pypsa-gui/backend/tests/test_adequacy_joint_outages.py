@@ -84,6 +84,15 @@ def test_the_line_names_them_and_what_settles_it():
     assert "rare_outages" not in _judged(site, 1, draws=4000)[1]
 
 
+def test_one_unit_out_reads_as_before():
+    """``rare_outages`` has the exact figure of a single unit already."""
+    site = _site([_unit("poc", 10.0, 1e-4)], hours=168, weight=8760 / 168)
+    res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=0)
+    out = rare_outages.against_goal(res, site, None, seed=0)
+    assert [x["name"] for x in out["rare_outages"]] == ["poc"]
+    assert out["lole_ci"][1] == pytest.approx(0.876)
+
+
 def test_any_two_of_three():
     # Any one carries the load: short with all three out.
     three = _site([_unit(x, 5.0) for x in "abc"], load=5.0)

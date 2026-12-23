@@ -2361,6 +2361,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     nyears = float(inputs.nyears)
     from services.adequacy.demand import with_loads_off
     from services.adequacy.lole_verdict import event_hours
+    from services.adequacy.rare_outages import MIN_DRAWN
+
+    counts = [int(np.count_nonzero(np.concatenate(parts[lab][0]))) for lab in labels]
 
     # A horizon of unknown length cannot state a floor; None says so instead of
     # dividing by zero or printing an infinity into the payload.
@@ -2376,9 +2379,6 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         "eue_mwh": eue_mean,
         "eue_ci": eue_ci,
         "by_period": by_period,
-        # E4-39: per period the draws with a shortfall (``joint_outages``).
-        "short_draws": [int(np.count_nonzero(np.concatenate(parts[lab][0])))
-                        for lab in labels],
         "n_samples": int(n_total),
         "converged": bool(converged),
         "time_basis": resolve_time_basis(nyears),
@@ -2395,6 +2395,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **({"pocket_cut_cells_drawn": {k: v for k, v in drawn.items()
                                        if isinstance(k, str)}}
            if drawn is not None else {}),
+        # E4-39: per period the draws with a shortfall, where they are few.
+        **({"short_draws": counts} if min(counts, default=MIN_DRAWN) < MIN_DRAWN
+           else {}),
         # E4-06: the same per combination of feeders out, where sizes are known.
         **({"pocket_states_drawn": _states_drawn(drawn)}
            if any(isinstance(k, tuple) for k in drawn or ()) else {}),
