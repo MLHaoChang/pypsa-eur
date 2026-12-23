@@ -70,7 +70,9 @@ def _get(client, session, last_event_id=None, cursor=None):
 
 def _lines(session, *names):
     for name in names:
-        session.append_detached_progress({"tool_use_id": "tu", "line": name, "project_uuid": DRAFT})
+        session.append_detached_progress(
+            {"tool_use_id": "tu", "line": name, "project_uuid": DRAFT}
+        )
 
 
 # ── ids ──────────────────────────────────────────────────────────────────────

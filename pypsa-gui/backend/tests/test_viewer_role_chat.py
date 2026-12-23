@@ -89,8 +89,15 @@ def _system_text(body, anthropic) -> str:
 
 
 def _turn(
-    world, as_user, who, wire, first_call=None, out=None, every=False,
-    access=None, last="turn_done",
+    world,
+    as_user,
+    who,
+    wire,
+    first_call=None,
+    out=None,
+    every=False,
+    access=None,
+    last="turn_done",
 ):
     """One turn as `who`; returns every request body the provider got.
 

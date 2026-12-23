@@ -57,7 +57,7 @@ def test_the_agent_turn_guard_refuses_the_tool_when_the_network_lock_stays_busy(
 
     monkeypatch.setattr(loop, "run_turn", run_turn)
     monkeypatch.setattr("harness.eventlog.record", lambda *a, **k: None)
-    session = types.SimpleNamespace(usage_acc={})
+    session = types.SimpleNamespace(usage_acc={}, owner_user_id="u")
     out = run_loops.agent_turn(
         "unused-path",
         ctx,
