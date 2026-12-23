@@ -230,11 +230,21 @@ def test_the_profile_is_named_where_its_name_can_be_read(no_model, client):
         )
 
 
-def test_the_memory_job_names_the_model_as_the_cause(no_model):
+@UNUSABLE
+def test_the_memory_job_names_the_model_as_the_cause(no_model, stored, reason):
     from harness import dream
 
-    _store(DAMAGED)
+    _store(stored)
     assert dream._default_provider(None, None) == (None, "", dream.ERR_ANALYZER, None)
+
+
+@UNUSABLE
+def test_the_assistant_is_told_of_no_other_active_model(no_model, stored, reason):
+    from harness import compose
+
+    assert "Active model profile" in compose._profile_awareness_block()
+    _store(stored)
+    assert compose._profile_awareness_block() == ""
 
 
 def test_a_run_can_be_looked_at_without_a_usable_model(no_model, monkeypatch):
