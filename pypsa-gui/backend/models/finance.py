@@ -341,6 +341,15 @@ class FinanceInputs(BaseModel):
         return self
 
 
+    @model_serializer(mode="wrap")
+    def _no_share_is_not_written(self, handler):
+        """Without a fuel share the stored inputs, and every digest over them, are what they were."""
+        out = handler(self)
+        if not self.fuel_share_by_asset:
+            out.pop("fuel_share_by_asset", None)
+        return out
+
+
 class FinanceAssumedValue(BaseModel):
     """One finance input a template ships as an assumption (WALK-IMPROVE-1 b):
     the value it shipped and where it comes from. The value is read as

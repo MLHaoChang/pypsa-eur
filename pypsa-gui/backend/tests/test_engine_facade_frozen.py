@@ -27,7 +27,8 @@ and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
 `series_semantics` keyword of `bind_commercial`; and LG-03 PR2 of 2026-12-18: the
 `currency` keyword of `put_flat_export_series`, `series_semantics.resolve`,
 `monetary_refusal` and `SemanticsRefused`; and E5-02 of 2026-12-22:
-`FinanceCase.product_equipment`, `unknown_output` and `new_capacity_share`).
+`FinanceCase.product_equipment`, `unknown_output` and `new_capacity_share`; and E5-03 of
+2026-12-23: `FinanceInputs.fuel_share_by_asset`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -332,7 +333,7 @@ MODEL_FIELDS: dict[str, tuple[str, ...]] = {
         "construction_months_by_asset", "construction_start", "contingency_share",
         "cost_of_equity", "currency", "currency_year", "debt", "degradation_by_asset",
         "depreciation_class_by_asset", "escalation", "financial_close", "financing_fee_tax",
-        "hebesatz_pct", "incentives", "inflation", "island_outage", "participants", "price_basis",
+        "fuel_share_by_asset", "hebesatz_pct", "incentives", "inflation", "island_outage", "participants", "price_basis",
         "pwa_met",
         "replacement_capex", "replacement_rule", "reserves_rate", "small_business_163j",
         "solve_ppa", "stage_capex_lead_years", "state_rate",

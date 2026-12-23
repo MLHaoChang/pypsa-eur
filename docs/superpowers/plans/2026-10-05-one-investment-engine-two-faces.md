@@ -305,6 +305,10 @@ builds the same report as before; the key is left out of the dump while None, so
 known) and `new_capacity_share: dict[str, float] = {}` (the share of a unit the comparison site lacks). Empty reads as
 before and is left out of the case hash.
 
+`FinanceInputs` gains `fuel_share_by_asset: dict[str, float] = {}` (E5-03, 2026-12-23): the share of a fuel-burning
+generator's cost per MWh that is fuel and grows at the `fuel` rate. Empty reads as 100 %, stated as assumed, and is left
+out of the case hash.
+
 ## 7. Coordination protocol
 
 - Each session reads this file from `origin/claude/determined-tesla-np09ww` (later from master) and

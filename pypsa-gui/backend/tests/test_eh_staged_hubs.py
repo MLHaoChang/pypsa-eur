@@ -373,7 +373,7 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     assert not any(f.startswith("counterfactual_not_established") for f in case.flags)
     keys = {ln.key for t in case.counterfactual for ln in t.lines}
     assert "counterfactual:shed_at_voll" not in keys
-    assert {f"asset:opex:Generator:diesel_{i}" for i in (1, 2, 3)} <= keys
+    assert {f"asset:fuel:Generator:diesel_{i}" for i in (1, 2, 3)} <= keys
     r = run_case(case)
     # The demo's figure, pinned (measured 2026-12-04 with DC chain 45's battery
     # degradation, which re-buys the battery's energy part at its cycling life;

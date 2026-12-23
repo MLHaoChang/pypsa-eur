@@ -127,7 +127,7 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
     assert not any(f.startswith("counterfactual_not_established") for f in case.flags)
     keys = {ln.key for t in case.counterfactual for ln in t.lines}
     assert "counterfactual:shed_at_voll" not in keys
-    assert {f"asset:opex:Generator:diesel_{i}" for i in (1, 2, 3)} <= keys
+    assert {f"asset:fuel:Generator:diesel_{i}" for i in (1, 2, 3)} <= keys
     assert case.base_year == 2030 and case.cod == date(2030, 1, 1)
     built = {c: float(df.at[c, "p_nom_opt"]) for df in (n.generators, n.storage_units)
              for c in T.MG_CANDIDATES if c in df.index}

@@ -216,6 +216,10 @@
    "cls": "commercial",
    "home": "7d"
   },
+  "fuel_share_by_asset": {
+   "cls": "commercial",
+   "home": "7d"
+  },
   "hebesatz_pct": {
    "cls": "commercial",
    "home": "7d"
