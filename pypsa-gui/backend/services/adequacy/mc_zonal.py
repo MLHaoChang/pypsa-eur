@@ -423,10 +423,10 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
 def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True,
                 grid_storage_enabled: bool = True):
     """``run_up.make_plan`` on the zonal simulation."""
-    from services.adequacy.run_up import make_plan
+    from services.adequacy.run_up import kept, make_plan
 
-    def run(hub, areas, start, end, sizes):
-        _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=1, seed=0, start=start,
+    def run(hub, areas, start, end, sizes, draws):
+        _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=0, start=start,
                    end=end, sizes=sizes, storage_enabled=storage_enabled,
                    grid_storage_enabled=grid_storage_enabled)
 
@@ -434,7 +434,8 @@ def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True
             grid_storage_enabled
             and any(a.grid is not None and a.grid.storage for a in z.areas))):
         return None
-    return make_plan(z.hub, run, areas=z.areas, from_level=from_level)
+    return kept(z, (from_level, storage_enabled, grid_storage_enabled),
+                lambda: make_plan(z.hub, run, areas=z.areas, from_level=from_level))
 
 
 def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True,
@@ -574,7 +575,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
         if end is not None:
-            end[label] = [x[:, 0].copy() for x in (soc, *(a.soc for a in areas))]
+            end[label] = [x[:, 0].copy() if draws == 1 else x.copy()
+                          for x in (soc, *(a.soc for a in areas))]
         if sizes is not None:
             sizes[label] = [x.copy() for x in (e_nom, *(a.e_nom for a in areas))]
     if trace is not None:

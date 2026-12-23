@@ -1838,7 +1838,7 @@ class _PocketRun:
             sink[p.name] = sink.get(p.name, 0) + int(
                 np.count_nonzero(self.cuts[k][on]))
 
-    def _count_states(self, p, sink, load=None) -> None:
+    def _count_states(self, p, sink, load) -> None:
         """E4-06: the cells per combination of feeders out that leaves less
         than the pocket's load, under ``(name, feeders out)``, and their sum
         under the name."""
@@ -1849,7 +1849,7 @@ class _PocketRun:
         n_state = 1 << len(names)
         cells = np.zeros(n_state, dtype=np.int64)
         ever = np.zeros(n_state, dtype=bool)
-        load = np.asarray(p.load if load is None else load, dtype=float)
+        load = np.asarray(load, dtype=float)
         # A block of hours at a time: all of them at once is 2 GB with 12
         # feeders and three years.
         for start in range(0, len(load), 256):
@@ -1922,36 +1922,27 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     kw |= {"start": None if plan is None else plan.start,
            "initial_soc_frac": 1.0 if initial_soc_frac is None else initial_soc_frac,
            "stop_event": stop_event, "draws": draws}
+    runs = run_up.copies(inputs, 0 if plan is None else plan.repeats)
     if not inputs.planned_states:
-        if plan is not None:
-            inputs = run_up.extend(inputs, plan.repeats)
-        return _run_blocks(inputs, seed=seed, pocket_drawn=pocket_drawn, **kw)
-    if plan is None or not inputs.planned_year:
-        runs = [(share, replace(inputs, planned_states=(), planned_out=out))
-                for share, out in inputs.planned_states]
-        if plan is not None:
-            runs = [(share, run_up.extend(x, plan.repeats)) for share, x in runs]
-    else:
-        runs = [(share, run_up.extend(replace(inputs, planned_out=out),
-                                      plan.repeats, earlier=past))
-                for share, out, past in run_up.histories(
-                    inputs.planned_states, inputs.planned_year, plan.repeats)]
+        return _run_blocks(runs[0][1], seed=seed, pocket_drawn=pocket_drawn, **kw)
     return _mixed_blocks(runs, seed=seed, pocket_drawn=pocket_drawn, **kw)
 
 
 def run_up_plan(inputs: MCInputs, *, from_level=None, storage_enabled: bool = True,
                 exclude_storage=frozenset(), **kw):
     """``run_up.make_plan`` on this module's simulation."""
-    from services.adequacy.run_up import make_plan
+    from services.adequacy.run_up import kept, make_plan
 
-    def run(quiet, _areas, start, end, sizes):
-        _run_blocks(quiet, draws=1, seed=0, start=start, end=end, sizes=sizes,
+    def run(x, _areas, start, end, sizes, draws):
+        _run_blocks(x, draws=draws, seed=0, start=start, end=end, sizes=sizes,
                     storage_enabled=storage_enabled, exclude_storage=exclude_storage,
                     **kw)
 
     if not _active_storage(inputs, storage_enabled, exclude_storage):
         return None
-    return make_plan(inputs, run, from_level=from_level)
+    key = (from_level, storage_enabled, frozenset(exclude_storage),
+           frozenset(kw.get("exclude", ())), float(kw.get("extra_firm_mw", 0.0)))
+    return kept(inputs, key, lambda: make_plan(inputs, run, from_level=from_level))
 
 
 def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
@@ -2071,7 +2062,7 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
         if end is not None:
-            end[label] = [soc[:, 0].copy()]
+            end[label] = [soc[:, 0].copy() if draws == 1 else soc.copy()]
         if sizes is not None:
             sizes[label] = [e_nom.copy()]
     return out
@@ -2187,7 +2178,7 @@ def clock_field(inputs: MCInputs, extra=()) -> dict:
 
 
 def _storage_kw(kw: dict) -> dict:
-    """The simulation's keywords that change which stores it has."""
+    """The simulation's keywords that change its fleet, and so its run-up."""
     return {k: v for k, v in kw.items() if k in (
         "exclude", "extra_firm_mw", "storage_enabled", "exclude_storage")}
 

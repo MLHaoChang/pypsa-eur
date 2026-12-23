@@ -1002,8 +1002,8 @@ def simulation_note(windows, snapshots, weights, may_sample, *, stores=False) ->
     said = REPEATED.removeprefix(". ")
     # E4-35: the stores start a copy from what the copies before left them.
     again = (
-        ". Storage can add runs: a copy starts with what the copies before it left in "
-        "store"
+        ". Storage can add runs to these: a copy starts with what the copies before "
+        "it left in store, so it runs once for each different past"
         if stores
         else ""
     )

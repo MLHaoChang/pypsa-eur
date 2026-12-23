@@ -9,6 +9,7 @@ truth it is held against.
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -17,6 +18,7 @@ import pytest
 from services.adequacy import mc, mc_zonal, rare_outages, run_up
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
+from services.adequacy.ram_inputs import window_copies
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
 
 WEEK_W = 8760.0 / 168.0
@@ -234,8 +236,71 @@ def test_the_run_up_covers_the_repairs_and_the_refill():
     assert run_up.plan_of(sure).longest_repair_h == 0.0
 
 
+def _one_window(weeks, mwh):
+    """8 MW for 10, and 10 MW more that are away for ``weeks`` of the year."""
+    away = _unit("m", 10.0, 1e-9)
+    week = _week([_unit("a", 8.0), away], [_store(10.0, mwh)])
+    runs, order = window_copies({"m": [(2016, 2016 + weeks * 168)]}, 0, 168, 1.0)
+    return replace(
+        week,
+        planned_states=tuple((s, ((1, x["m"]),)) for s, x in runs),
+        planned_year=order,
+    )
+
+
+@pytest.mark.parametrize(
+    "weeks, mwh, hours",
+    [
+        # 2 MW are missing and drain 1,008 MWh in 504 h, three weeks. It refills
+        # at 8 MW, faster.
+        (8, 1008.0, 8 * 168 - 504),
+        (4, 1008.0, 4 * 168 - 504),
+        (3, 1008.0, 0),
+        # 350 h, in the middle of a week.
+        (3, 700.0, 3 * 168 - 350),
+    ],
+)
+def test_a_long_window_drains_the_store_over_several_weeks(weeks, mwh, hours):
+    lole, eue = simulate(_one_window(weeks, mwh), draws=5, seed=0)
+    assert lole == pytest.approx(np.full(5, hours), rel=1e-6, abs=1e-6)
+    assert eue == pytest.approx(np.full(5, 2.0 * hours), rel=1e-6, abs=1e-6)
+
+
+def test_random_outages_can_drain_the_store_over_many_weeks():
+    # 12.3 MW, out one hour in five: 0.16 MW less than the load on average, but
+    # without outages 386 MWh refill in a week.
+    week = _week([_unit("a", 12.3, 0.2, 4.0)], [_store(10.0, 386.0)])
+    plan = run_up.plan_of(week)
+    assert plan.refills and plan.repeats > 10
+    one, _ = simulate(week, draws=4000, seed=1)
+    year, _ = simulate(_in_a_row(week, before=52), draws=200, seed=2)
+    noise = math.hypot(one.std() / 4000**0.5, year.std() / 200**0.5)
+    assert abs(one.mean() - year.mean()) < 3 * noise < 0.15 * year.mean()
+
+
+def test_a_level_that_a_year_does_not_settle_is_said():
+    # 0.16 MW less than the load on average: 1,400 of the 2,000 MWh in a year.
+    ten = [_unit(f"a{i}", 1.23, 0.2, 4.0) for i in range(10)]
+    plan = run_up.plan_of(_week(ten, [_store(10.0, 2000.0)]))
+    assert not plan.refills and plan.repeats * 168 >= 8760
+
+
+def test_the_plan_is_worked_out_once_for_all_batches(monkeypatch):
+    week = CASES["one unit"]()
+    calls = []
+    real = run_up.make_plan
+    monkeypatch.setattr(
+        run_up, "make_plan", lambda *a, **k: calls.append(1) or real(*a, **k)
+    )
+    mc.mc_adequacy(week, draws=100, max_draws=100, batch=25, seed=1)
+    assert len(calls) == 1
+    # Without a unit it is another one.
+    mc.run_up_plan(week, exclude={0})
+    assert len(calls) == 2
+
+
 def test_the_start_is_the_level_that_repeats_itself_not_full():
-    # 12 MW for 24 hours, 8 for the next: the store ends the week at 52 MWh.
+    # 8 MW, and 14 in the last 12 hours: the store ends the week at 52 MWh.
     load = [8.0] * 156 + [14.0] * 12
     week = _week([_unit("a", 10.0, 0.01)], [_store(10.0, 100.0)], load=load)
     plan = run_up.plan_of(week)
