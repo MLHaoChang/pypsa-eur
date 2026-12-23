@@ -53,7 +53,7 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
-import { CORRECTED_EXPORT_TEXT, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { CORRECTED_EXPORT_TEXT, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { countsPartSteps, StepClockNote, type StepClock } from './StepClockNote'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
@@ -1785,7 +1785,7 @@ export function EhReferenceDesignPanel() {
                   <span data-testid="eh-report-stale"
                     className={`text-[10px] ${studyOutOfDate(exportMeta) ? 'text-warn' : 'text-muted'}`}>
                     {studyCorrected(exportMeta)
-                      ? CORRECTED_EXPORT_TEXT
+                      ? forStudy(exportMeta, CORRECTED_EXPORT_TEXT)
                       : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}

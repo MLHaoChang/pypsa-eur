@@ -48,7 +48,7 @@ import { Co2LimitRefusal } from '../../results/Co2LimitRefusal'
 import { WhyThisNumber } from './WhyThisNumber'
 import { PlantResult } from './PlantResult'
 import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
-import { correctedBannerText, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
+import { CORRECTED_REASON, correctedBannerText, forStudy, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
 import { WhatWeAssumed } from './AssumptionsBehindResult'
 
 
@@ -203,7 +203,7 @@ export function ResultsCard() {
     horizonYears: horizonYearsOf(report),
     stale,
     earlierSolve,
-    corrected: studyCorrected(study),
+    corrected: studyCorrected(study) ? forStudy(study, CORRECTED_REASON) : null,
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
@@ -259,7 +259,7 @@ export function ResultsCard() {
       {outOfDate && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {studyCorrected(study) ? correctedBannerText(study?.edited_since_study) : EDITED_TEXT}
+          {studyCorrected(study) ? forStudy(study, correctedBannerText(study?.edited_since_study)) : EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (

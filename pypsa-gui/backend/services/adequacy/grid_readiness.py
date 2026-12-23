@@ -2505,8 +2505,9 @@ def _lole_row(inp: _Inputs) -> dict:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
                        else "The reliability study did not certify a Monte-Carlo LOLE")
     if inp.study_corrected:
-        from services.adequacy.front_words import CORRECTED_FRONT_TEXT
-        return unknown(CORRECTED_FRONT_TEXT)
+        from services.adequacy.engine_revision import cause_text
+        from services.adequacy.front_words import corrected_text
+        return unknown(corrected_text(cause_text(inp.eh_study)))
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")

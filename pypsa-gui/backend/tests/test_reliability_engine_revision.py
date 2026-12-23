@@ -418,3 +418,35 @@ def test_an_unreadable_note_of_the_ends_marks_the_study():
     for note in ("x", ["battery"], {"battery": None}, {"no such class": [1]}):
         assert R.outdated({**_ranged(), A.RECORD_KEY: note}), note
     assert not R.outdated({**_ranged(), A.RECORD_KEY: None})
+
+
+def test_a_study_that_only_a_changed_range_marks_says_so(open_project, monkeypatch):
+    """UX (68): its cause is the assumed failure data; the calculation goes first where both changed."""
+    import dataclasses
+
+    from services.adequacy import assumed_ranges as A
+    from services.adequacy import front_words as W
+
+    rec = _ranged()
+    battery = A.CLASSES["battery"]
+    monkeypatch.setitem(
+        A.CLASSES,
+        "battery",
+        dataclasses.replace(battery, range=A.Range(A.End(1.0, 5.0), battery.range.bad)),
+    )
+    field = study_state.corrected_since_field(rec)
+    assert field["corrected_since_text"] == R.RANGE_TEXT
+    told = W.describe_front({"status": "done", "result": {}, **field}, "eh_study", 0)
+    assert told["out_of_date"] == (
+        "Out of date: an app update changed the assumed failure data that this study used. Run the study again to "
+        "refresh."
+    )
+    passed = {"sections": {"certification": {"payload": {"verdict": "pass"}}}}
+    older = {**rec, R.ENGINE_KEY: 3, "report": {**rec["report"], **passed}}
+    assert R.cause_text(older) == R.CORRECTED_TEXT
+
+
+def test_the_screens_know_the_text_of_a_changed_range():
+    root = pathlib.Path(__file__).parents[2]
+    ts = (root / "frontend/src/utils/correctedStudy.ts").read_text(encoding="utf-8")
+    assert f"const RANGE_CAUSE = '{R.RANGE_TEXT}'" in ts

@@ -26,7 +26,7 @@ import math
 from collections.abc import Callable, Hashable, Mapping
 from dataclasses import dataclass
 
-HOURS_PER_YEAR = 8760.0
+from services.adequacy.metrics import HOURS_PER_YEAR
 
 #: ``source`` of a resolved outage row that takes its values from a range (``occurrence.resolve_outage_params``).
 SOURCE = "assumed_range"

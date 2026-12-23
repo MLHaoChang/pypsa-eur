@@ -139,17 +139,23 @@ def _bad_case_note(n, inputs) -> str:
 def front_note(units: dict[str, bool]) -> str:
     """What the comparison of designs by cost says of its assumed failure data; "" without any. ``units``: each name and
     whether it has a bad end."""
-    if not units:
-        return ""
-    return (
-        f"Every design is shown for the bad case of the assumed failure data of {quoted(units)}, so the real shortfall "
-        "can be lower."
-        + (
-            ""
-            if all(units.values())
-            else " Where no bad case is published, the good case is used."
+    both = [x for x, has_bad in units.items() if has_bad]
+    good = [x for x, has_bad in units.items() if not has_bad]
+    start = "Every design is shown for the"
+    if both and good:
+        have = "which has" if len(good) == 1 else "which have"
+        return (
+            f"{start} bad case of the assumed failure data of {quoted(both)}, and for the good case of {quoted(good)}, "
+            f"{have} no bad case. The real shortfall can be lower or higher."
         )
-    )
+    if both:
+        return f"{start} bad case of the assumed failure data of {quoted(both)}, so the real shortfall can be lower."
+    if good:
+        return (
+            f"{start} good case of the assumed failure data of {quoted(good)}, because there is no bad case. The real "
+            "shortfall can be higher."
+        )
+    return ""
 
 
 def without_data(n, *, buses=None, storage=()) -> dict | None:
