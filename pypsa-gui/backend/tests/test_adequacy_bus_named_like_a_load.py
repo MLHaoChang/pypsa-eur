@@ -94,6 +94,14 @@ def test_the_loss_of_load_is_that_with_the_load_renamed(names):
 
 
 @pytest.mark.parametrize("names", [{}, *CLASHES])
+def test_the_battery_on_the_electric_bus_counts_and_the_other_does_not(names):
+    n = _network(**names)
+    for name, bus in (("battery", "power"), ("tank", "h2")):
+        n.add("StorageUnit", name, bus=bus, p_nom=30.0, max_hours=4.0)
+    assert [s.name for s in mc.snapshot_inputs(n).storage] == ["battery"]
+
+
+@pytest.mark.parametrize("names", [{}, *CLASHES])
 def test_unserved_energy_by_bus_counts_the_electric_bus(names):
     n = _network(**names)
     capture = {

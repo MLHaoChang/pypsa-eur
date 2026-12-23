@@ -17,13 +17,19 @@ it.
 Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
+
+Revision 14 (E4-50): a load named like a bus no longer decides whether that bus
+is electric. An older study with any figures is marked when its network has such
+a clash. The record holds neither names nor carriers, so without the network
+(a comparison of saved projects) this reason marks nothing: the clash is rare,
+and a mark on every study would hide the real cases.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 3
+ENGINE_REVISION = 14
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -40,20 +46,23 @@ _MC_STAGES = ("mc_certify", "front")
 
 
 def outdated(record, n=None) -> bool:
-    """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
+    """Whether the energy-hub study ``record`` holds reliability figures that a
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
-    not at hand, which proves nothing."""
+    not at hand, which proves nothing (and shows no name clash)."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     made_with = record.get(ENGINE_KEY)
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
         return False
-    if not _has_mc_figures(record.get("report")):
+    made_with = made_with if isinstance(made_with, int) else 1
+    if made_with < 14 and record.get("report") is not None and _name_clash(n):
+        return True
+    if made_with >= 3 or not _has_mc_figures(record.get("report")):
         return False
     if _may_have_passed(record["report"]):
         return True
-    return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
+    return made_with < 2 and not _unaffected(n)
 
 
 def corrected_fields(payload) -> dict:
@@ -94,6 +103,18 @@ def _may_have_passed(report) -> bool:
             return True
         part = part.get(key)
     return part == "pass"
+
+
+def _name_clash(n) -> bool:
+    """Whether a load named like a bus is electric where the bus is not, or the
+    other way round."""
+    from services.adequacy.metrics import electrical_buses, electrical_columns
+
+    try:
+        shared = n.buses.index.intersection(n.loads.index)
+        return electrical_columns(n, shared) != electrical_buses(n, shared)
+    except Exception:  # noqa: BLE001  no network, or an unreadable one, shows none
+        return False
 
 
 def _unaffected(n) -> bool:
