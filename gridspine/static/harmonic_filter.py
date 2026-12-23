@@ -71,6 +71,14 @@ The re-scan stamps every branch together, so an anti-resonance between two branc
 any parallel resonance; each branch's duty takes its own share of every order, the plant's and
 the background's (``branch_currents``; ``branch_shares`` is the plant's share alone).
 
+**Every fault level** (engine checks E6-02, E6-06; ``filter_range``, ``fault_range``). With a filter
+the lowest fault level is not the worst: a stronger grid takes more of the current away from the
+filter, and one in between can be worst of all. Each corner is held to the current limits, the grid
+code's harmonic voltage limits, the duty and the resonance clearance over the whole range from
+``Site.sk_mva`` to ``Site.sk_max_mva``, proven by bounds, not by sampling. What cannot be judged
+(no stated maximum, no voltage limits, a background measured at some of the orders only) turns a
+pass into ``unknown`` and is named in ``not_judged``; a fail at a known level stays a fail.
+
 **IEEE 519 unknown.** With no harmonic spectrum, a set that clears every resonance is ``unknown``,
 never ``chosen``: its duty covers the fundamental only (``FUNDAMENTAL_ONLY``) and its note says so
 (``INDICATIVE``); the smallest such set says it is the smallest resonance-clearing set.
