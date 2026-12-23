@@ -195,6 +195,8 @@ def test_a_set_that_cannot_serve_its_load_is_never_said_to_reach_the_goal():
         r = M.result(sets, outcome, 0, up=M.upgrade(sets, outcome, 0, confirm=False))
         a = answer(r)
         assert words in a["headline"] and "reach the goal" not in a["headline"]
+        mark = C.NOT_REACHED if dispatch == C.NOT_SERVED else C.NOT_DECIDED
+        assert a["marks"][0] == {"id": mark, "text": W.MARKS[mark]}
         assert any(words in x for x in texts(a["missing"]))
 
 
@@ -937,3 +939,26 @@ def test_an_unserved_load_is_missing_for_the_word_whatever_the_goal_is():
         sets = M.rows(*ranges, dispatch=C.NOT_SERVED, dispatch_reason="8 MW are short")
         a = answer(M.result(up=M.upgrade(sets, C.UNREACHABLE, 0)))
         assert "The site cannot serve its load even when nothing fails." in texts(a["missing"])  # fmt: skip
+
+
+def test_a_search_under_a_rule_that_ended_early_says_so_far():
+    sets = M.limited(C.HELD, C.HELD, C.BROKEN)
+    up = M.upgrade(sets, C.UNDECIDED, 0, without_limits=2, limit=C.SearchLimit(3, "10 s a set"))  # fmt: skip
+    a = answer(M.result(up=up, limits=(ISLAND,)))
+    assert a["headline"] == "No set of units simulated so far within the project’s rules reaches the goal"  # fmt: skip
+
+
+def test_switchgear_does_not_decide_alone_beside_states_without_a_size():
+    def decides(**kw):
+        kw = dict(sized=(SWITCHGEAR,), covered=1) | kw
+        fresh = M.row(M.NOTHING, M.index(0.04, 0.01, 3.05, **kw))
+        t = W._Told(M.result())
+        t.answer, t.state, t.missed = fresh, fresh.goal_state, False
+        t.worst = [g.worst(t.found(fresh, g)) for g in t.goals]
+        (x,) = W._switchgear(t)
+        return x["decides"], "goal would be reached" in x["text"]
+
+    assert decides() == (True, True)
+    assert decides(covered=0.9) == (False, False)
+    rest = (C.Unjudged("rare states", 0.05),)
+    assert decides(covered=0.9, unjudged=rest) == (True, True)

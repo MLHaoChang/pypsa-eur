@@ -397,7 +397,12 @@ class _Told:
 
 
 def _marks(t: _Told) -> list[dict]:
-    out = [{"id": t.state, "text": MARKS[t.state]}]
+    # The first thing that is read: never "reached" for a site that is not served, or not known to be, when nothing fails.
+    goal = t.state
+    if goal == C.REACHED and t.answer.dispatch != C.SERVED:
+        served = t.answer.dispatch != C.NOT_SERVED
+        goal = C.NOT_DECIDED if served else C.NOT_REACHED
+    out = [{"id": goal, "text": MARKS[goal]}]
     if t.failed:
         n = len(t.failed)
         text = f"{n} grid check{'s' if n > 1 else ''} fail{'' if n > 1 else 's'}"
@@ -554,27 +559,33 @@ def _unjudged(g: _Of, x: C.Unjudged) -> str:
     return f"{_clean(x.reason, 200)}: this {way.format(size)} of the range"
 
 
-def _without_switchgear(g: _Of, i: C.Index) -> bool:
-    """Whether the whole range is within the limit once the switchgear faults are taken out."""
-    adds = math.fsum(x.adds for x in i.sized if x.id == C.SWITCHGEAR)
-    return i.state == C.JUDGED and g.within(i, adds)
+def _switchgear_adds(i: C.Index) -> float:
+    return math.fsum(x.adds for x in i.sized if x.id == C.SWITCHGEAR)
+
+
+def _reached_without_switchgear(g: _Of, i: C.Index | None) -> bool:
+    """Whether the goal would be reached by this figure without the switchgear faults: the contract's own rule, with the
+    limit moved by what they add."""
+    if i is None:
+        return False
+    adds, limit = _switchgear_adds(i), g.target.limit
+    limit = limit + adds if g.at_most else max(limit - adds, 1e-9)
+    moved = dataclasses.replace(g.target, limit=limit)
+    return C.target_state(moved, i) == C.REACHED
 
 
 def _switchgear(t: _Told) -> list[dict]:
     """How much of the bad end of the range comes from switchgear faults, and whether that alone keeps the goal from
     being reached. No line for a goal without such an effect or one that is missed."""
     out = []
-    # They decide only when nothing else is open: no other figure, no effect of unknown size, no rule, no dispatch.
-    figures = [(g, t.at(t.answer, g, p.name)) for g in t.goals for p in t.r.site.periods]  # fmt: skip
+    # They decide only when nothing else is open: no other goal or period, no rule of the project, no dispatch.
     decides = (
         t.answer.dispatch == C.SERVED
         and all(x.state == C.HELD for x in t.answer.limits)
         and all(
-            i is not None
-            and not i.held_back
-            and (i.covered in (None, 1) or bool(i.unjudged))
-            and _without_switchgear(g, i)
-            for g, i in figures
+            _reached_without_switchgear(g, t.at(t.answer, g, p.name))
+            for g in t.goals
+            for p in t.r.site.periods
         )
     )
     for g, i in zip(t.goals, t.worst):
@@ -584,7 +595,7 @@ def _switchgear(t: _Told) -> list[dict]:
         if x is None or not x.adds:
             continue
         end = g.bad_end(i)
-        alone = not g.within(i) and _without_switchgear(g, i)
+        alone = not g.within(i) and g.within(i, _switchgear_adds(i))
         of, at = (f"{g.name}: of", f"{g.name}: at") if t.many else ("Of", "At")
         if g.at_most:
             text = f"{of} the {g.show(end)} {g.unit} at the upper end of the range, {g.show(x.adds)} come from switchgear faults."
