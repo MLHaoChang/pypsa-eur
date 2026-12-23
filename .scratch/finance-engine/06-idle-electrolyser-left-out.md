@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 06 — The cost of hydrogen leaves out an electrolyser that never runs
+# E1-29: 06 — The cost of hydrogen leaves out an electrolyser that never runs
 
 Status: ready-for-agent
 Found by: E1-27 (#3232), as a question to finance.
