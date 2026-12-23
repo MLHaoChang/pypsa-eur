@@ -313,6 +313,8 @@ export interface BandDistance {
 export interface InvestScope {
   /** Smallest distance to the operator's reactive limits (CAP-RESERVE-1), each hour against its own limit. */
   band_distance?: BandDistance[]
+  /** Hours at a power the operator's curve does not cover: they have no limit and no distance. */
+  band_hours_outside?: number
   pcc_switchgear: 'campus' | 'grid_operator'
   parallel?: ParallelScope
   pcc_tap_control?: PccTapControl
@@ -511,6 +513,8 @@ export interface MilpSummary {
   seconds?: number
   limit_rounds?: number
   limit_seconds?: number
+  /** The search ended by itself and no need is open, so it confirms the cost (MILP-FRESH-2). */
+  finished?: boolean
   /** Which method the purchase shown comes from. */
   plant_from?: 'joint' | 'least_cost'
 }
@@ -526,6 +530,7 @@ export interface MilpResults {
   summary: MilpSummary
   fallback: string | null
   stop: MilpStop
+  scope?: InvestScope | null
 }
 
 /** One resonance of the scan (`gridspine.static.harmonic_scan.RESONANCE_COLUMNS`). */

@@ -917,9 +917,14 @@ function exportTargetWords(v: string): string {
   return kind === 'bill' ? `the ${assetLabel(id)} bill item` : kind === 'export_price' ? 'the export price' : assetLabel(id)
 }
 
+/** The two marks on the campus equipment's cost (MILP-FRESH-2): one wording for the study page, the investment case, its
+ *  report and workbook and the assistant (`services/finance/campus_cost.py`, pinned by its test). */
+export const CAMPUS_COST_PRELIMINARY = 'The cost of the campus equipment is preliminary: no finished joint optimisation confirms it.'
+export const CAMPUS_COST_INCOMPLETE = 'The cost of the campus equipment is incomplete: it leaves out what the unmet needs would take.'
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
-  campus_cost_preliminary: () => 'The cost of the campus equipment is preliminary: no finished joint optimisation confirms it.',
-  campus_needs_unresolved: () => 'The cost of the campus equipment is incomplete: the grid study could not meet every need.',
+  campus_cost_preliminary: () => CAMPUS_COST_PRELIMINARY,
+  campus_needs_unresolved: () => CAMPUS_COST_INCOMPLETE,
   project_pre_tax: STREAM_FLAG('project cash flow before tax'),
   project_post_tax: STREAM_FLAG('project cash flow after tax'),
   equity_pre_tax: STREAM_FLAG('equity cash flow before tax'),

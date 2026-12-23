@@ -34,6 +34,7 @@ import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
+from services.finance import campus_cost
 from services.results_workbook.registry import register
 from services.results_workbook.views import HORIZON, Key, Table, ViewData, write_view
 from services.results_workbook.views_network import (
@@ -56,9 +57,6 @@ LABEL_COLUMNS = frozenset({"Period", "period", "hour", "snapshot", "year", "case
 
 # ── helpers ──────────────────────────────────────────────────────────────
 
-#: Beside the electrical cost (MILP-FRESH-2).
-COST_PRELIMINARY = "the electrical cost is preliminary: no finished joint optimisation confirms it"
-COST_INCOMPLETE = "the electrical cost is incomplete: it leaves out the unresolved needs"
 #: Said wherever the purchases of an older study are shown.
 PURCHASES_OUT_OF_DATE = ("the purchases, and the checks with them, are out of date: they were checked at the "
                          "critical hours only. Run the campus study again.")
@@ -331,9 +329,9 @@ def _electrical_design(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     cost = res.get("cost") or []
     if cost and state.get("owner_assets_preliminary") is not False:
-        d.notes.append(f"{run.name}: {COST_PRELIMINARY}")
+        d.notes.append(f"{run.name}: {campus_cost.PRELIMINARY}")
     if cost and res.get("unresolved"):
-        d.notes.append(f"{run.name}: {COST_INCOMPLETE}")
+        d.notes.append(f"{run.name}: {campus_cost.INCOMPLETE}")
     if cost:
         periods = {str(p) for p in _periods(n)}
         for field, label, unit in (("capex_eur", "Electrical capex", "EUR"),

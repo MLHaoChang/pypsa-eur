@@ -3172,6 +3172,7 @@ def _milp_results(milp_dir: Path):
     if not summary.is_file():
         return None
     meta = json.loads(summary.read_text())
+    scope = milp_dir / cs.INVEST_SCOPE_JSON
     return {
         "investment": _read_csv(milp_dir / cs.INVESTMENT_CSV),
         **_taps(milp_dir / cs.INVEST_TAPS_CSV),
@@ -3179,6 +3180,7 @@ def _milp_results(milp_dir: Path):
         "compliance_invested": _read_csv(milp_dir / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(milp_dir / cs.MILP_HISTORY_CSV),
         "comparison": _read_csv(milp_dir / cs.MILP_COMPARISON_CSV),
+        "scope": json.loads(scope.read_text()) if scope.is_file() else None,
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
@@ -3218,13 +3220,15 @@ def _milp_state(project, d: Path) -> dict:
 MILP_NOTES = (
     "The joint optimisation (a MILP) chooses every asset together, starting from the least-cost choice and "
     "re-checking each step by AC load flow. It is started and cancelled in the panel; it takes minutes.",
-    "The design margin is the owner's rule: it is judged on the least-cost dispatch and is never met by extra "
+    "The design margin is the owner's rule for transformers and cables (reactive equipment has none): it is judged on the least-cost dispatch and is never met by extra "
     "inverter reactive power; inverter Q may serve only the 100 % loading, the PCC band and the voltages.",
     "It chooses for a set of hours only, so its cost is optimal for those hours (summary.hours_in_set). The purchase "
     "is then checked at every hour of the project; a failing hour joins the set and the choice is made again, up to "
     "summary.limit_rounds rounds or summary.limit_seconds.",
     "When no purchase that holds at every hour is cheaper, or the search ends early, the least-cost choice is kept "
     "(fallback, with its reason); so does a cancelled job. That choice is judged at every hour too.",
+    "summary.finished says whether the search ended by itself with no need open. Unless it is true, call every cost "
+    "here preliminary; with an investment row of status unresolved, call it incomplete.",
     INVESTMENT_NOTES[0],
 )
 

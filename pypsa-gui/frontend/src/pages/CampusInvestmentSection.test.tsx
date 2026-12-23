@@ -906,12 +906,14 @@ describe('which result feeds the investment case', () => {
   })
 
   it.each([
-    ['nothing said', undefined, 0, /^Preliminary cost: [^I]*$/],
-    ['preliminary', true, 0, /^Preliminary cost: [^I]*$/],
-    ['confirmed, needs unmet', false, 2, /^Incomplete cost: /],
-    ['both', true, 1, /^Preliminary cost: .* Incomplete cost: /],
+    ['nothing said', undefined, 0, /is preliminary: .*Run the joint optimisation to its end\.$/],
+    ['preliminary', true, 0, /is preliminary: .*Run the joint optimisation to its end\.$/],
+    ['confirmed, needs unmet', false, 2, /^The cost of the campus equipment is incomplete: /],
+    ['both', true, 1, /is preliminary: .* is incomplete: /],
   ])('marks the cost: %s', async (_, preliminary, unmet, text) => {
-    api.state.mockResolvedValue(stateWith(results(), { owner_assets_count: 2, owner_assets_method: 'least_cost',
+    const r = results()
+    r.unresolved = Array.from({ length: unmet }, () => ({ need: 'reactive', reason: 'none left' }))
+    api.state.mockResolvedValue(stateWith(r, { owner_assets_count: 2, owner_assets_method: 'least_cost',
       owner_assets_preliminary: preliminary, owner_assets_unresolved: unmet }))
     renderPanel()
     const marks = await screen.findAllByTestId('invest-cost-marks')
@@ -927,6 +929,51 @@ describe('which result feeds the investment case', () => {
     expect(screen.queryByTestId('invest-cost-marks')).toBeNull()
   })
 
+  it('marks the least-cost table by its own unmet needs, not by the joint choice that the case uses', async () => {
+    const r = results()
+    r.unresolved = [{ need: 'reactive', reason: 'the curve' }]
+    api.state.mockResolvedValue(stateWith(r, { owner_assets_count: 2, owner_assets_method: 'milp',
+      owner_assets_preliminary: false, owner_assets_unresolved: 0 }))
+    renderPanel()
+    for (const m of await screen.findAllByTestId('invest-cost-marks')) expect(m.textContent).toMatch(/^The cost .* is incomplete/)
+  })
+
+  it('does not ask for a joint optimisation that has already ended', async () => {
+    const milp = { status: null, stale: false, results: milpOf({ stop: 'converged' }) }
+    api.state.mockResolvedValue(stateWith(results(), { owner_assets_count: 2, owner_assets_preliminary: true, milp }))
+    renderPanel()
+    for (const m of await screen.findAllByTestId('invest-cost-marks')) {
+      expect(m.textContent).toMatch(/is preliminary/)
+      expect(m.textContent).not.toMatch(/Run the joint/)
+    }
+  })
+
+  it('shows what the joint choice leaves open, with its own distance to the limit', async () => {
+    const base = milpOf()
+    const milp = { status: null, stale: false, results: { ...base,
+      investment: [{ ...results().investment![0], need: 'reactive', status: 'unresolved' as const, reason: 'the curve allows 8 Mvar' }],
+      scope: { pcc_switchgear: 'campus' as const, band_distance: [
+        { direction: 'import' as const, mvar: 0.4, period: 2030, hour: 7, band_mvar: 10 }] } } }
+    api.state.mockResolvedValue(stateWith(results(), { milp }))
+    renderPanel()
+    const block = await screen.findByTestId('campus-milp')
+    expect(within(block).getByTestId('milp-unresolved').textContent).toBe('1 need the study could not meetreactive: the curve allows 8 Mvar')
+    expect(within(block).getByTestId('invest-cost-marks').textContent).toMatch(/is incomplete/)
+    expect(within(block).getByTestId('invest-band-distance').textContent).toMatch(/import 0.40 Mvar \(2030, hour 7\)/)
+  })
+
+  it.each([
+    [[{ direction: 'import' as const, mvar: -0.001, period: 2030, hour: 7, band_mvar: 10 }], 0, /import at the limit \(2030, hour 7\)/],
+    [[], 1, /^1 hour lies outside the power range of the operator's curve, so no limit is known there\.$/],
+    [[], 3, /^3 hours lie outside/],
+  ])('names a distance inside the tolerance and the hours without a limit (%#)', async (rows, outside, text) => {
+    const r = results()
+    r.scope = { ...r.scope!, band_distance: rows, band_hours_outside: outside }
+    api.state.mockResolvedValue(stateWith(r))
+    renderPanel()
+    expect((await screen.findByTestId('invest-band-distance')).textContent!.trim()).toMatch(text)
+  })
+
   it('gives the distance to the reactive limit per direction, and says when it is outside', async () => {
     const r = results()
     r.scope = { ...r.scope!, band_distance: [
@@ -936,7 +983,7 @@ describe('which result feeds the investment case', () => {
     renderPanel()
     expect((await screen.findByTestId('invest-band-distance')).textContent).toBe(
       "Distance to the operator's reactive limit: import outside by 1.50 Mvar (2030, hour 7), export 6.25 Mvar "
-      + '(2035, hour 3). Judged with everything in service; not judged in outages.')
+      + '(2035, hour 3). Judged with everything in service; not judged in outages. ')
   })
 
   it('says why the least cost feeds it when a joint optimisation is stale', async () => {

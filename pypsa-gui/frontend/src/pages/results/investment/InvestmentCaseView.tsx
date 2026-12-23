@@ -16,7 +16,7 @@ import { nk } from '../../../utils/queryKeys'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
-  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
+  AVOIDED_PREFIX, basisStatement, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
   uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
@@ -269,8 +269,8 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
         {c.method ? `From the grid study's ${c.method} result.`
           : 'The report does not say which grid study result this came from.'}
         {c.rows.length > 0 && ' Bought as owner capex, beside the network assets.'}
-        {c.preliminary && ' Its cost is preliminary: no finished joint optimisation confirms it.'}
-        {n > 0 && ' Its cost is incomplete: it leaves out what the unmet needs would take.'}</p>
+        {c.preliminary && ` ${CAMPUS_COST_PRELIMINARY}`}
+        {n > 0 && ` ${CAMPUS_COST_INCOMPLETE}`}</p>
       {c.rows.length > 0 && (
         <div className="overflow-x-auto">
           <table className="text-[11px] w-full" data-testid="ic-campus-assets">

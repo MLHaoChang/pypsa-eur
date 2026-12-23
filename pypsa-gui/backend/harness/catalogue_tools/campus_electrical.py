@@ -403,7 +403,7 @@ TOOLS = [
         "reached; not_held: a choice failed at an hour that a further round "
         "cannot help), summary.hours_judged (checked) and hours_in_set (optimised "
         "over): a cost is optimal for the hours in the set only, but every "
-        "purchase is checked at every hour, fallback (why the least-cost choice was kept, or "
+        "purchase is checked at every hour, summary.finished (unless true, call every cost preliminary), fallback (why the least-cost choice was kept, or "
         "null), comparison (per need: c8_choice, milp_choice and each one's "
         "annualised cost), stale, notes}. The c8_ fields are the least-cost "
         "choice's: call it the least-cost choice, not C8. iterations and "

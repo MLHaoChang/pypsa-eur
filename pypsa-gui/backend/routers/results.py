@@ -2675,7 +2675,7 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
     stale = bool(resp.get("stale"))
     flags = ("campus_study_stale",) if stale else \
         ((("campus_needs_unresolved",) if unresolved else ())
-         + (("campus_cost_preliminary",) if resp.get("preliminary") is True else ()))
+         + (("campus_cost_preliminary",) if assets and resp.get("preliminary") is not False else ()))
     bare = [{k: v for k, v in a.items() if k != "meta"} for a in assets]
     summary = _ic_campus_summary(resp, tags, unresolved)
     digest = _ic_campus_digest(source_hash, stale, flags, bare, unresolved, summary,

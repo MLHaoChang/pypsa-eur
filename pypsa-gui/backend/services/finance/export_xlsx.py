@@ -30,6 +30,7 @@ from models.finance import (
     IC_EXPORT_KEYS, IC_REPORT_SECTIONS, InvestmentCaseReport, export_investment_case,
 )
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
+from services.finance.campus_cost import cost_marks
 from services.finance.debt import CFADS_DEFINITION
 
 NOT_ESTABLISHED = "not_established"
@@ -209,7 +210,8 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
     flags = set(_flags(report))
     # A flag matches its key alone or with a `:<value>` suffix (counterfactual_shed_at_voll:<MWh>).
     _rows(summary, [["Caveat", text] for f, text in BASELINE_CAVEATS
-                    if any(x == f or x.startswith(f + ":") for x in flags)],
+                    if any(x == f or x.startswith(f + ":") for x in flags)]
+          + [["Caveat", mark] for mark in cost_marks(project_payload)],
           summary.max_row + 1)
     # What the incremental figures are compared with, and the baseline's notes
     # (owner decision 2026-10-15), next to the figures.

@@ -22,6 +22,7 @@ from typing import Any
 
 from services import figure_words as FW
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
+from services.finance.campus_cost import cost_marks
 from services.reports import formatting as F
 
 INVESTMENT = "investment_case"
@@ -133,6 +134,7 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "island_breakeven_eur_per_year": _num(be.get("eur_per_year")),
         "island_breakeven_text": be.get("text"),
         "completeness": dict(report.get("completeness") or {}),
+        "campus_cost_marks": cost_marks(p),
         "stale": stale,
     }
 
@@ -174,6 +176,7 @@ def investment_disclosures(payload: dict) -> list[str]:
     if payload.get("stale"):
         out.append("Investment case — the inputs changed since the case ran; its figures are the "
                    "last run's.")
+    out += [f"Investment case: {m}" for m in payload.get("campus_cost_marks") or []]
     if payload.get("compared_with"):
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
     elif payload.get("no_counterfactual"):

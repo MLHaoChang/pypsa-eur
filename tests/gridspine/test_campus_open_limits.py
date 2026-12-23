@@ -167,7 +167,16 @@ def test_the_bank_for_the_constant_limit_leaves_the_power_factor_open(tmp_path):
     assert not out["state"].feasible
     without = select_assets(spec, table, sel, lib, _band(), PROFILE)
     assert without["unresolved"] == [] and without["state"].feasible
-    pd.testing.assert_frame_equal(inv, without["investment"])
+    pd.testing.assert_frame_equal(
+        inv.iloc[:-1], without["investment"], check_dtype=False
+    )
+    assert inv.iloc[-1][["need", "status", "reason", "units"]].tolist() == [
+        "reactive",
+        "unresolved",
+        need["reason"],
+        0,
+    ]
+    pd.testing.assert_frame_equal(out["cost"], without["cost"])
 
 
 def test_a_site_inside_the_constant_limit_can_break_the_curve_without_any_purchase(
@@ -176,9 +185,10 @@ def test_a_site_inside_the_constant_limit_can_break_the_curve_without_any_purcha
     spec, table, sel, lib, profile = _site(tmp_path, q_capability_pq=CURVE)
     out = select_assets(spec, table, sel, lib, _band(limit=20.0), profile)
     inv = out["investment"].set_index("need")
-    assert inv.at["reactive", "status"] == "not_needed"
+    assert inv.at["reactive", "status"] == "unresolved"
     (need,) = out["unresolved"]
     assert "the operator's curve allows" in need["reason"]
+    assert inv.at["reactive", "reason"] == need["reason"]
 
 
 def test_the_joint_choice_with_an_open_limit_names_it_and_is_not_finished(tmp_path):
@@ -186,6 +196,7 @@ def test_the_joint_choice_with_an_open_limit_names_it_and_is_not_finished(tmp_pa
     hours = list(sel.itertuples(index=False, name=None))
     out = select_joint(spec, table, hours, hours, lib, _band(), profile)
     assert [u["need"] for u in out["unresolved"]] == ["reactive"]
+    assert out["investment"].iloc[-1]["status"] == "unresolved"
     assert (
         out["summary"]["stop"] in ("converged", "delta_floor")
         and not out["summary"]["finished"]
@@ -209,6 +220,7 @@ def test_the_loops_own_result_names_the_open_limit(tmp_path):
     )
     assert out["fallback"] is None
     assert [u["need"] for u in out["unresolved"]] == ["reactive"]
+    assert out["investment"].iloc[-1]["status"] == "unresolved"
     assert out["scope"]["band_distance"][0]["band_mvar"] == pytest.approx(0.05)
 
 

@@ -32,6 +32,7 @@ from gridspine.static.campus_invest import (
     _investment,
     _pcc_table,
     _study_hour,
+    leave_open,
     ranked_annual,
     select_assets,
     reactive_scope,
@@ -39,7 +40,6 @@ from gridspine.static.campus_invest import (
     study_open_limits,
     unsolved_hours,
     with_measures,
-    with_open_limits,
 )
 from gridspine.static.campus_milp import (
     KEEPS_MORE_LIMITS,
@@ -402,7 +402,7 @@ def select_joint(
                 "dispatch": _dispatch_table(held.study),
                 "spec": held.spec,
                 "history": full["history"],
-                "unresolved": with_open_limits([], left_open),
+                "unresolved": [],
                 "pcc": _pcc_table(held.study),
                 "short_circuit": held.study.short_circuit,
                 "taps": held.study.taps,
@@ -412,6 +412,7 @@ def select_joint(
                     **reactive_scope(held.study, req, state.profile),
                 },
             }
+            keep = leave_open(keep, left_open)
     needs = state.needs if held is None else held.needs
     columns = [*HISTORY_COLUMNS, "round", "hours"]
     summary = {

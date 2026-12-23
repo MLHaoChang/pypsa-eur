@@ -1478,14 +1478,25 @@ def study_open_limits(study, req, profile) -> dict[str, str]:
                                 {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
 
 
-def with_open_limits(unresolved, open_limits) -> list[dict]:
-    """``unresolved`` with the limits ``open_limits`` names, on the reactive need."""
-    if not open_limits:
-        return list(unresolved)
-    more = "; ".join(open_limits.values())
-    if any(u["need"] == "reactive" for u in unresolved):
-        return [{**u, "reason": _also(u["reason"], more)} if u["need"] == "reactive" else u for u in unresolved]
-    return [*unresolved, {"need": "reactive", "reason": more}]
+def leave_open(out, open_limits) -> dict:
+    """``out`` (a finished result's ``investment`` and ``unresolved``) with each
+    limit of ``open_limits`` (``study_open_limits``) as an unresolved reactive
+    need: in ``unresolved`` and as a row of the table, which the app reads.
+    What was bought stays bought and priced; a reactive row that says
+    ``not_needed`` becomes the first of them."""
+    inv, reasons = out["investment"], list(open_limits.values())
+    unresolved = [*out["unresolved"], *({"need": "reactive", "reason": r} for r in reasons)]
+    idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
+    if reasons and len(idle):
+        inv = inv.copy()
+        inv.loc[idle[0], ["status", "reason"]] = ["unresolved", reasons.pop(0)]
+    if reasons:
+        rows = [{"need": "reactive", "existing": False, "kind": "none", "units": 0, "status": "unresolved", "reason": r,
+                 "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
+                 "invest_period": min(out["cost"]["period"])} for r in reasons]
+        more = pd.DataFrame(rows, columns=inv.columns).astype(inv.dtypes.to_dict())
+        inv = pd.concat([inv, more], ignore_index=True)
+    return {**out, "investment": inv, "unresolved": unresolved}
 
 
 def _dispatch_table(study):
@@ -1626,8 +1637,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
     sound = not fails and not unresolved
     open_limits = study_open_limits(study, req, profile)
-    unresolved = with_open_limits(unresolved, open_limits)
-    return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
+    out = {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,
             "history": pd.DataFrame(history, columns=["iteration", "need", "from", "to", "check", "detail"]),
             "unresolved": unresolved, "pcc": _pcc_table(study), "short_circuit": study.short_circuit,
@@ -1638,3 +1648,4 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
                                     skip, sound and not open_limits, (spans, span_source),
                                     frozenset(open_limits), sound)}
+    return leave_open(out, open_limits)

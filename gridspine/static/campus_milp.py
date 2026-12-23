@@ -211,9 +211,9 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
-    COST_TOL, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, open_candidates,
-    ranked_annual, reactive_scope,
-    select_assets, study_from, study_open_limits, taps_dispatch, with_measures, with_open_limits,
+    COST_TOL, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table,
+    leave_open, open_candidates, ranked_annual, reactive_scope,
+    select_assets, study_from, study_open_limits, taps_dispatch, with_measures,
 )
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
 from gridspine.static.campus_sc import PEAK_FACTOR, campus_fault_levels
@@ -1351,10 +1351,11 @@ def _result(c8, prob, best, hist, c8_cost, stop, best_open):
     summary = {"method": "milp", "fallback": False, "reason": "", "stop": stop, "c8_cost": c8_cost,
                "milp_cost": best.cost, "c8_feasible": bool(prob.st.feasible),
                "iterations": int(hist["iteration"].max())}
-    return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
+    out = {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"],
-            "unresolved": with_open_limits([], best_open),
+            "unresolved": [],
             "pcc": _pcc_table(study), "short_circuit": study.short_circuit, 
             "scope": {**c8["scope"], "horizon": horizon, **reactive_scope(study, prob.req, prob.st.profile)},
             "taps": study.taps,
             "milp_history": hist, "comparison": _comparison(c8, prob, best), "fallback": None, "summary": summary}
+    return leave_open(out, best_open)

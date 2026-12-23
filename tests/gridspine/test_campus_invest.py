@@ -573,11 +573,11 @@ def test_pcc_switchgear_owned_by_the_grid_operator_is_not_bought(tmp_path):
     assert "ik_rated_ka" not in out["spec"]["campus"]["pcc"]
     horizon = {"period_years": {2030: 1}, "source": {2030: "single period: one year"}, "horizon_end": 2031}
     assert {k: v for k, v in out["scope"]["horizon"].items() if k != "notes"} == horizon      # plan C14
-    assert {k: v for k, v in out["scope"].items() if k not in ("horizon", "band_distance")} == {
+    assert {k: v for k, v in out["scope"].items() if k not in ("horizon", "band_distance", "band_hours_outside")} == {
         "pcc_switchgear": "grid_operator", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus"}
     assert out["compliance"].set_index("check").at["switchgear", "status_with_measures"] == "not_rated"
     assert {k: v for k, v in select_assets(wide_cable_spec(), table, sel, lib, WIDE, PROFILE)["scope"].items()
-            if k not in ("horizon", "band_distance")} == {"pcc_switchgear": "campus", "parallel": ParallelRules().scope(),
+            if k not in ("horizon", "band_distance", "band_hours_outside")} == {"pcc_switchgear": "campus", "parallel": ParallelRules().scope(),
                                    "pcc_tap_control": "campus"}
 
 
