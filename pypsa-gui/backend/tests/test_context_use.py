@@ -437,6 +437,37 @@ def test_a_key_is_noted_until_the_work_ends():
     assert not cu.in_use(key="org:1")
 
 
+def test_each_work_has_its_own_note_of_a_key():
+    with cu.working(A) as first:
+        first.use_key("org:1")
+        with cu.working(B) as second:
+            second.use_key("org:1")
+            assert cu.in_use(key="org:1", but=first)
+        assert cu.in_use(key="org:1")
+
+
+def test_a_work_meets_only_the_contexts_it_uses(ctx):
+    other = ProjectContext(network=pypsa.Network())
+    with cu.working(A, ctx) as first, cu.working(B, other) as second:
+        other.retired_by = cu.Work(A)
+        assert second.met_replaced()
+        assert not first.met_replaced()
+
+
+def test_a_note_of_a_context_that_is_gone_is_no_use_of_a_key():
+    gone = ProjectContext(network=pypsa.Network())
+    ref = weakref.ref(gone)
+    work = cu.Work(A)
+    work.use(gone)
+    del gone
+    gc.collect()
+    try:
+        assert ref() is None
+        assert not cu.in_use(key="org:1")
+    finally:
+        work.end()
+
+
 def test_notes_that_cannot_be_read_count_as_use(ctx, monkeypatch):
     monkeypatch.setattr(cu, "_NOTES", None)
     assert cu.in_use(ctx) is True
