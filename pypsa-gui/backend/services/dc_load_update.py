@@ -213,7 +213,13 @@ def update_dc_load(
     series_changed = any(
         _stated(checked, k) != _stated(spec, k) for k in SERIES_KEYS if k in patch
     )
-    share_now_follows_it = kept = False
+    # Cleared by the edit, or moved below because it was the template's.
+    share_now_follows_it = (
+        spec.critical_share is not None
+        and checked.critical_share is None
+        and checked.cooling is None
+    )
+    kept = False
     short_mw = 0.0
     if series_changed or patch.get("critical_share") is not None:
         # A stored share below the IT load never blocks an edit that leaves the

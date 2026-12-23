@@ -669,3 +669,34 @@ def test_a_typed_share_and_the_curtailable_share_hold_the_load_once():
         ValidationError, match=r"critical_share \+ curtailable_share must be"
     ):
         DataCentreLoadSpec.model_validate({**preset, "curtailable_share": 0.25})
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_clearing_the_share_alone_corrects_the_bus_and_says_by_how_much(
+    client, project, session_ctx, typed
+):
+    """What the app sends for a too small share when such a project is opened."""
+    name, ctx = project(typed=typed)
+    before, marker = _loads(ctx), _marker(client, name)
+    r = _put(client, name, critical_share=None)
+    assert r.status_code == 200, r.text
+    moved = r.json()["critical_bus"]
+    assert moved["before_mw"] == pytest.approx(before["it_load"].max())
+    assert moved["after_mw"] == pytest.approx(_loads(ctx)["it_load"].max())
+    assert moved["short_mw"] > 1.0
+    assert "notice" not in _share_row(client, name)
+    assert client.post("/api/network/undo").status_code == 200
+    assert np.allclose(_loads(session_ctx(client)), before, rtol=1e-12)
+    assert _marker(client, name) == marker
+    assert "notice" in _share_row(client, name)
+
+
+def test_clearing_the_share_never_replaces_an_edited_series(client, project):
+    name, ctx = project()
+    ctx.network.loads_t.p_set["it_load"] *= 1.1
+    before = _loads(ctx)
+    r = _put(client, name, critical_share=None)
+    assert (
+        r.status_code == 409 and r.json()["detail"]["error_kind"] == "dc_series_edited"
+    )
+    assert _loads(ctx).equals(before)

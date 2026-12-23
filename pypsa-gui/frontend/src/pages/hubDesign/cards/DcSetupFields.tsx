@@ -12,7 +12,7 @@ import { Btn, Seg } from '../../../components/PageKit'
 import { useUIStore } from '../../../store/uiStore'
 import { openBackupInputs } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
-import { invalidateNetworkQueries } from '../../../utils/projectActions'
+import { invalidateDcLoad } from '../../../utils/invalidateDcLoad'
 import type { LayoutResolved, LayoutSpec } from '../dcLayout'
 import { ARCH_HINT, BACKUP_HINT, DC_ARCH_OPTIONS, DC_BACKUP_OPTIONS, DC_CANDIDATE_LABEL, DC_FIELD_LABEL, DC_FUEL_CELL_OPTIONS } from '../dcLoadForm'
 import { ISLAND_SOURCE_WORDS } from '../../islandWords'
@@ -100,12 +100,7 @@ export function useSaveDcLoad(project: string) {
   const save = useMutation({
     mutationFn: (patch: DcLoadPatch) => campusApi.setDcLoad(project, patch),
     onMutate: () => { setRefusal(null); setEdited(null) },
-    onSuccess: () => {
-      for (const queryKey of [nk(project, 'adequacy', 'eh_template'), ['eh-template', project],
-        nk(project, 'loads'), nk(project, 'dc-load'), ['series-current', project]]) void qc.invalidateQueries({ queryKey })
-      // Results re-read their state, so a run that predates the edit reads "Out of date".
-      invalidateNetworkQueries(qc, project)
-    },
+    onSuccess: () => invalidateDcLoad(qc, project),
     onError: (e, patch) => {
       const kind = (e as { response?: { data?: { detail?: { error_kind?: string } } } })?.response?.data?.detail?.error_kind
       if (kind === 'dc_series_edited') setEdited(patch)
