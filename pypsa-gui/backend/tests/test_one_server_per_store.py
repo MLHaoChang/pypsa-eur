@@ -197,6 +197,18 @@ print(tool.proc.pid, worker.pid, end=' ')
 """
 
 
+def _open_files(pid: int) -> list[str]:
+    """What the process holds open. A file it closes between the listing and the reading is not held:
+    it is left out."""
+    links = []
+    for fd in pathlib.Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            links.append(os.readlink(fd))
+        except FileNotFoundError:
+            pass
+    return links
+
+
 def test_a_child_that_outlives_the_server_does_not_keep_the_lock(
     tmp_path, hold_elsewhere
 ):
@@ -207,11 +219,8 @@ def test_a_child_that_outlives_the_server_does_not_keep_the_lock(
     try:
         if sys.platform.startswith("linux"):
             for pid in children:
-                links = [
-                    os.readlink(fd)
-                    for fd in pathlib.Path(f"/proc/{pid}/fd").iterdir()
-                    if fd.is_symlink()
-                ]
+                links = _open_files(pid)
+                assert links  # the child was read, and it lives
                 assert not [link for link in links if "studio-server.lock" in link]
         server.kill()
         server.wait()
