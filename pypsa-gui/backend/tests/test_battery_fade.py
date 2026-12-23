@@ -487,6 +487,53 @@ def test_surplus_charged_for_the_sites_own_use_does_not_fade(reset_backend):
 
 
 @pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "panels, evening_price, load, evening_load, bought, surplus, sold",
+    [
+        (0.001, 150.0, 0.0, 0.0, True, False, "all"),
+        (2.0, 150.0, 0.0, 0.0, False, True, "all"),
+        (0.5, 150.0, 0.0, 0.0, True, True, "all"),
+        (0.5, 150.0, 0.0, 0.2, True, True, "part"),
+        (2.0, 150.0, 0.0, 0.2, False, True, "part"),
+        (0.001, 10.0, 1.0, 1.0, True, False, "none"),
+        (2.0, 10.0, 0.0, 1.0, False, True, "none"),
+        (2.0, 10.0, 1.0, 1.0, True, True, "none"),
+    ],
+)
+def test_a_battery_that_wears_is_never_worth_more_than_one_that_does_not(
+    reset_backend, panels, evening_price, load, evening_load, bought, surplus, sold
+):
+    """Whatever it charges from (bought energy, surplus, both) and whoever uses it."""
+    from tests import test_finance_case_storage_and_meters as M
+
+    n = M._site()
+    n.generators.loc["pv", "p_nom"] = panels
+    evening = np.isin(np.arange(24), [18, 19, 20])
+    n.loads_t["p_set"] = pd.DataFrame(
+        {"load": np.where(evening, evening_load, load)}, index=n.snapshots
+    )
+    price = np.where(evening, evening_price, 10.0)
+    n.links_t["ic_export_price"] = pd.DataFrame({"export": price}, index=n.snapshots)
+    n, cfg = M._solve(n, M._commercial(M._single_owner(n)))
+    got = {}
+    for name, loss in (("wears", {"pv": 0.0}), ("new", {"pv": 0.0, "bess": [0.0]})):
+        got[name] = run_case(M._build(n, cfg, M._fin(degradation_by_asset=loss)))
+    storage = got["wears"].case.templates[0].storage["bess"]
+    # The site is the one the case is named for (a trace of the smallest panel aside).
+    assert storage.discharge_mwh > 100.0
+    assert (storage.charge_import_cost > 100.0) == bought
+    assert (storage.charge_surplus_cost > 100.0) == surplus
+    share = storage.exported_share
+    kind = "none" if share < 0.001 else "all" if share > 0.999 else "part"
+    assert kind == sold
+    worn, unworn = (got[k].metrics["project_pre_tax_npv"] for k in ("wears", "new"))
+    if sold == "none":
+        assert worn == pytest.approx(unworn)
+    else:
+        assert worn < unworn - 100.0
+
+
+@pytest.mark.live_solve
 def test_the_charging_cost_comes_off_the_bill_and_the_grid_energy(reset_backend):
     """The battery charges at night at a tariff of 60 and an energy price of 20 a MWh."""
     from tests import test_finance_case_storage_and_meters as M
