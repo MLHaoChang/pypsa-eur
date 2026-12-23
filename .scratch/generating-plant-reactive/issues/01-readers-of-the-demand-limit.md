@@ -11,3 +11,7 @@ Found while landing issue 26; GK GridSpine asked for it as a follow-up. Master b
 - `gridspine/static/connection.py`, `q_lead` and `q_lag`: pass or fail on the same limit, also for a facility with a load of 0 MW.
 
 Use `is_generating_plant` or `site_class` in `gridspine/ingest/campus.py` for the class. Both checks run without a campus file, so the issue has to settle where they get the class from.
+
+## Comments
+
+23 December 2026: the first reader is changed by engine check E6-01 (branch `claude/readiness-reactive-row`): the row reads the campus study and is "unknown" for a site that the study calls a generating plant. `connection.py` is still open.
