@@ -9,6 +9,7 @@ worked by hand.
 import dataclasses
 import json
 import math
+import sys
 
 import pandas as pd
 import pytest
@@ -17,7 +18,7 @@ from gridspine.drivers import campus_study as D
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import validate_island_unit_hourly
 from gridspine.static import frequency as F
-from tests.gridspine.test_frequency_events import ups_campus, ups_rows
+from tests.gridspine.test_frequency_events import hourly, ups_campus, ups_rows
 from tests.gridspine.test_frequency_ups_verdict import LIMITS, battery, genset
 from tests.gridspine.test_open_tie_running import HOUR, driver_run, rows_, spec_
 
@@ -112,6 +113,31 @@ def test_the_other_units_take_over_when_a_battery_runs_empty():
         and r["df_qss_hz"] == pytest.approx(-0.6, abs=0.005)
         and tr.dp["B"][-1] == 0.0
     )
+
+
+def test_a_battery_that_ends_after_the_first_horizon_is_run_to_its_end():
+    """1 MW of the genset is left for 4 MW, so the battery gives 3 MW: 0.03 MWh last 36 s, and the 20 s of the first
+    horizon show nothing."""
+    tr, r = event([genset(p0=9.0), held(out=0.03, p_n=20.0)], 4.0)
+    assert tr.batteries["B"] == (pytest.approx(36.0, abs=1.0), "empty")
+    assert r["ok"] is False and "battery B runs empty" in r["binding"]
+
+
+@pytest.mark.parametrize("dp, p0, limit", [(5.0, -5.0, "e_in"), (-5.0, 5.0, "e_out")])
+def test_a_battery_at_its_limit_by_the_hours_end_gives_no_free_relief(dp, p0, limit):
+    """It charges with 5 MW and is full by the end: stopping at once would cover the 5 MW of lost import."""
+    unit = dataclasses.replace(battery(p0=p0), **{limit: 0.0})
+    assert F.simulate([genset(), unit], F.step(dp), t_end=5.0).df[-1] == pytest.approx(0.0, abs=1e-6)
+    (kept,) = F._on_schedule([unit], dp)
+    df = F.simulate([genset(), kept], F.step(dp), t_end=20.0).df[-1]
+    assert abs(df) == pytest.approx(0.5, abs=0.01) and df * dp < 0.0      # 5 MW on 5 + 5 MW/Hz
+    assert (kept.lo if p0 < 0.0 else kept.hi) == p0                       # and it goes no further that way
+
+
+@pytest.mark.parametrize("dp, unit", [(-5.0, held(into=0.0, p0=-5.0)), (5.0, held(out=0.0, p0=5.0)),
+                                      (5.0, held(into=1.0, p0=-5.0)), (5.0, held(into=0.0, p0=5.0))])
+def test_a_limit_that_adds_to_the_loss_or_is_not_reached_stays(dp, unit):
+    assert F._on_schedule([unit], dp) == [unit]
 
 
 def test_minutes_until_the_first_battery_is_empty():
@@ -265,6 +291,14 @@ def _study(tmp_path, soc):
     return pd.read_csv(run / D.FREQ_EVENTS_CSV), json.loads(
         (run / D.FREQ_SUMMARY_JSON).read_text()
     )
+
+
+def test_the_critical_hours_and_every_hour_both_keep_the_schedule_at_the_opening(tmp_path, monkeypatch):
+    seen, real = [], F._on_schedule
+    monkeypatch.setattr(F, "_on_schedule", lambda us, dp: seen.append(sys._getframe(1).f_code.co_name) or real(us, dp))
+    _study(tmp_path, 10.0)
+    F.campus_frequency_study(ups_campus(), hourly(), [(2030, 0)])
+    assert set(seen) == {"e1", "e1_every_hour"}
 
 
 def test_an_empty_battery_turns_the_hours_events_into_named_failures(tmp_path):

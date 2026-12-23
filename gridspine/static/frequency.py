@@ -555,11 +555,13 @@ def settled_run(units, run, t_end=20.0, dt=1e-3) -> Trace:
     """``run(t_end, dt)``, an event on ``units``, from its first horizon
     doubled until it has settled (``_settled``), at most ``EVENT_T_MAX`` and
     no longer once the frequency has run away (``RUNAWAY_HZ``);
-    ``Trace.settled`` False where it still has not."""
+    ``Trace.settled`` False where it still has not. A battery that would be
+    empty or full within ``EVENT_T_MAX`` at the power it settled on is run
+    past that moment."""
     trace = run(t_end, dt)
-    while (not (done := _settled(trace, units)) and t_end < EVENT_T_MAX
-           and np.max(np.abs(trace.df)) <= RUNAWAY_HZ):
-        t_end, dt = min(2.0 * t_end, EVENT_T_MAX), max(dt, EVENT_LONG_DT)
+    while ((not (done := _settled(trace, units)) or (ends := _next_end(trace, units, t_end)) < EVENT_T_MAX)
+           and t_end < EVENT_T_MAX and np.max(np.abs(trace.df)) <= RUNAWAY_HZ):
+        t_end, dt = min(max(2.0 * t_end, ends + t_end if done else 0.0), EVENT_T_MAX), max(dt, EVENT_LONG_DT)
         trace = run(t_end, dt)
     trace.settled = done
     trace.lasts_min = _lasts_min(trace, units, t_end)
@@ -579,19 +581,29 @@ def settled_run(units, run, t_end=20.0, dt=1e-3) -> Trace:
 NOT_CHECKED = "not checked"
 
 
-def _lasts_min(trace, units, t_end):
-    """How many minutes after the event the first battery is empty, or full,
-    at the power it settled on; NaN where that is not within the hour
-    (``HOUR_S``) or the island is lost."""
+def _next_end(trace, units, t_end):
+    """When, in s after the event, the next battery is empty or full at the
+    power it has at the end of the run; inf where none will be, or the
+    island is lost."""
+    first = math.inf
     if trace.collapse is not None or trace.trip is not None:
-        return math.nan
-    first = min((t for t, _ in trace.batteries.values()), default=math.inf)
+        return first
     for u in units:
         if u.name in trace.left:
             p, (out, room) = u.p0 + trace.dp[u.name][-1], trace.left[u.name]
             e = out if p > 0.0 else room
             if abs(p) > 1e-6 and 0.0 < e < math.inf:
                 first = min(first, t_end + e / abs(p) * 3600.0)
+    return first
+
+
+def _lasts_min(trace, units, t_end):
+    """How many minutes after the event the first battery is empty, or full,
+    at the power it settled on; NaN where that is not within the hour
+    (``HOUR_S``) or the island is lost."""
+    if trace.collapse is not None or trace.trip is not None:
+        return math.nan
+    first = min([*(t for t, _ in trace.batteries.values()), _next_end(trace, units, t_end)])
     return first / 60.0 if first <= HOUR_S else math.nan
 
 
@@ -1547,6 +1559,22 @@ def _at_opening(campus, rows, units, cold):
     return out
 
 
+def _on_schedule(units, dp):
+    """``units`` for an opening that loses ``dp`` MW: a battery that is full
+    at the hour's end while it charges in the hour, or empty while it
+    discharges, keeps its scheduled power where stopping would offset the
+    loss. The room it has is the hour's lower end (E3-02), and an outage can
+    start before that: then nothing stops on its own to help the island."""
+    out = []
+    for u in units:
+        if dp > 0.0 > u.p0 and u.e_in <= 0.0:
+            u = dataclasses.replace(u, p_min=max(u.p_min, u.p0), e_in=math.inf)
+        elif dp < 0.0 < u.p0 and u.e_out <= 0.0:
+            u = dataclasses.replace(u, p_max=u.p0, e_out=math.inf)
+        out.append(u)
+    return out
+
+
 def _emt_running(campus, rows, cold):
     """``emt_inputs`` on the running units alone."""
     return emt_inputs(_running_campus(campus, _running_shares(campus, rows, cold)), rows[~rows["unit_id"].isin(cold)])
@@ -1611,8 +1639,9 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
             continue
         rows = _hour_rows(hourly, period, hour)
         urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
-        units = _sweep_units(campus, rows, urows)
+        at_hour = _sweep_units(campus, rows, urows)
         for direction, dp in steps:
+            units = _on_schedule(at_hour, dp)
             ck = (repr(units), round(dp, 9), floor)
             if ck not in cache:
                 cache[ck] = settled_run(units, lambda t, h, dp=dp, us=units: simulate(
@@ -1929,6 +1958,7 @@ def _study_hour(c, hour_key):
         sk = {**key, "scenario": scenario}
         if scenario == "seamless":
             def e1(us):
+                us = _on_schedule(us, dp_e1)
                 return settled_run(us, lambda t, h: e1_islanding(us, dp_e1, **{**kw, "t_end": t, "dt": h}),
                                    kw["t_end"], kw["dt"])
             source = "I4 ΔP_AC" if i4.viable else "lossless import"
@@ -2317,6 +2347,7 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozens
         units = _sweep_units(campus, rows, urows)
 
         def run(us, t, dp=dp):
+            us = _on_schedule(us, dp)
             return settled_run(us, lambda t, h: simulate(us, step(dp), t_end=t, dt=h, f0=f0), t, dt)
         return units, run, sweep
     dt, t_end = study
@@ -2326,6 +2357,7 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozens
     c = ctx[(period, hour)]
     if event == "E1":
         def run(us, t, dp=dp):
+            us = _on_schedule(us, dp)
             return settled_run(us, lambda t, h: e1_islanding(us, dp, t_end=t, dt=h, f0=f0), t, dt)
         return _at_opening(campus, c["rows"], c["units"], cold_gensets(campus, c["rows"], c["urows"])), run, study
     if c["isl"] is None:
