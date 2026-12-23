@@ -238,7 +238,7 @@ INDEPENDENT, OTHER_CAUSES = "independent_outages", "other_common_causes"
 MUST_STAY_ON = ("must_stay_on_return", "must_stay_on_one_way")
 MAINTENANCE_SEASON = "maintenance_season"
 #: What no run counts and has no size for, in the words the user reads. It stands right beside the word "validated"
-#: and does not refuse it (VALIDATED-1). Of the last two, ``OTHER_CAUSES`` applies where a common cause is stated.
+#: and does not refuse it (VALIDATED-1). ``OTHER_CAUSES`` applies where a common cause is stated, else ``INDEPENDENT``.
 NOT_MODELLED = {
     "voltage_dips": "Voltage dips during a fault in the grid or on the site",
     # A relay or breaker that fails to clear a fault, and a trip without a fault, have library values:
