@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A change of a data centre's IT load, PUE, critical share, workload, ambient or cooling plant, or of its confirmed site, now survives a save. Before, the next save put the old IT and cooling load back, while the set-up kept the new values.

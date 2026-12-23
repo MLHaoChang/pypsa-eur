@@ -24,6 +24,9 @@ from services.user_timeseries import (
     _reapply_user_ts_to_network,
     _restore_user_ts,
     _serialize_user_ts,
+    _user_ts,
+    _user_ts_lock,
+    _user_ts_meta,
 )
 
 
@@ -50,7 +53,11 @@ def push_undo_snapshot():
     try:
         with PyPSAService.get_lock():
             n = PyPSAService.get_network()
-            _backup_network_ts_to_user_ts(n)
+            # Into the snapshot's own copy: a series the store takes in here
+            # would be written back over the coming edit by the next save.
+            with _user_ts_lock:
+                store, meta = dict(_user_ts.items()), dict(_user_ts_meta.items())
+            _backup_network_ts_to_user_ts(n, store, meta)
             with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
                 tmp = pathlib.Path(f.name)
             try:
@@ -59,7 +66,7 @@ def push_undo_snapshot():
                 netcdf_bytes = tmp.read_bytes()
             finally:
                 tmp.unlink(missing_ok=True)
-            user_ts_payload = _serialize_user_ts()
+            user_ts_payload = _serialize_user_ts(store, meta)
             template_meta = growth_placeholders.snapshot_meta()
             profile_cutouts = _snapshot_cutouts()
             from services import dc_candidates

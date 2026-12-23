@@ -858,3 +858,133 @@ def test_a_phases_put_never_rewrites_an_unsaved_foreground_network(
         r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_not_open"
     )
     assert _same(_state(client, ctx, name), before)
+
+
+_EDITS = {
+    "pue": {"pue_at_design": 1.6},
+    "it load": {"phases": [{"it_mw": 50.0}]},
+    "critical share": {"critical_share": 0.85},
+    "workload": {"utilisation": "mixed"},
+    "cooling plant": {"cooling": {"type": "dry", "storage_mwh_th": 50.0}},
+    "plant off": {"cooling": None},
+    "ambient": {"cooling": {"type": "dry"}, "ambient_annual_mean_c": 25.0},
+}
+
+
+def _inputs(n):
+    """Every load and link series the data-centre edits write."""
+    return {
+        (kind, attr, col): frame[col].copy()
+        for kind in ("loads", "links")
+        for attr in ("p_set", "efficiency", "p_max_pu")
+        for frame in [getattr(n, f"{kind}_t").get(attr)]
+        if frame is not None
+        for col in frame.columns
+    }
+
+
+def _same(a, b):
+    return a.keys() == b.keys() and all(np.allclose(a[k], b[k]) for k in a)
+
+
+def _save(client, name, clear_undo="false"):
+    params = {"expect": name, "clear_undo": clear_undo}
+    r = client.post(f"/api/projects/{name}", params=params)
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("saved_before", [False, True], ids=["fresh", "saved before"])
+@pytest.mark.parametrize("edit", _EDITS)
+def test_an_edit_survives_the_save_and_the_reload(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx, edit, saved_before
+):
+    """E6-14: the store of time series was written back over the edit."""
+    from services.pypsa_service import PyPSAService
+
+    body = {"cooling": {"type": "dry"}} if edit == "plant off" else None
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_saved", body)
+    if saved_before:
+        _save(client, name, "true")
+    made = _inputs(session_ctx(client).network)
+    r = client.put(f"/api/campus-electrical/{name}/dc-load", json=_EDITS[edit])
+    assert r.status_code == 200 and r.json()["series_changed"], r.text
+    edited = _inputs(session_ctx(client).network)
+    assert not _same(made, edited)
+    for _ in range(2):  # the second save re-applies what the first one stored
+        _save(client, name)
+        assert _same(_inputs(session_ctx(client).network), edited)
+    before = session_ctx(client)
+    PyPSAService._contexts.clear()  # as after a restart: from the files alone
+    assert client.get(f"/api/projects/{name}").status_code == 200
+    ctx = session_ctx(client)
+    assert ctx is not before
+    assert _same(_inputs(ctx.network), edited)
+
+
+def test_a_confirmed_site_survives_the_save(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx
+):
+    """The other caller: the site's latitude re-draws the ambient."""
+    from tests.test_site_location_apply import _confirm
+
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_site",
+        {"cooling": {"type": "dry"}},
+    )
+    _save(client, name, "true")
+    made = _inputs(session_ctx(client).network)
+    r = _confirm(client, name, lat=5.0)
+    assert r.status_code == 200, r.text
+    assert r.json()["site_location"]["ambient"] == "updated"
+    edited = _inputs(session_ctx(client).network)
+    assert not _same(made, edited)
+    _save(client, name)
+    assert _same(_inputs(session_ctx(client).network), edited)
+
+
+def test_an_undo_of_the_edit_survives_the_save(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_undone")
+    made = _inputs(session_ctx(client).network)
+    url = f"/api/campus-electrical/{name}/dc-load"
+    assert client.put(url, json={"pue_at_design": 1.6}).status_code == 200
+    _save(client, name)
+    assert client.post("/api/network/undo").status_code == 200
+    _save(client, name)
+    assert _same(_inputs(session_ctx(client).network), made)
+
+
+def test_an_edit_replaces_the_stored_copy_of_its_own_series_only(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_other")
+    _save(client, name, "true")
+    ctx = session_ctx(client)
+    kept = dict(ctx.user_ts)
+    for load in ("it_load", "cooling"):  # as in a project from before the records
+        ctx.user_ts_meta.pop(("loads", "p_set", load))
+    url = f"/api/campus-electrical/{name}/dc-load"
+    assert client.put(url, json={"pue_at_design": 1.6}).status_code == 200
+    gone = {("loads", "p_set", "it_load"), ("loads", "p_set", "cooling")}
+    assert set(kept) - set(ctx.user_ts) == gone
+    assert all(ctx.user_ts[k].equals(kept[k]) for k in ctx.user_ts)
+    assert ("loads", "p_set", "offices") in ctx.user_ts
+
+
+def test_a_refused_edit_and_an_undo_step_leave_the_store_as_it_was(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_store")
+    ctx = session_ctx(client)
+    assert dict(ctx.user_ts) == {}
+    url = f"/api/campus-electrical/{name}/dc-load"
+    assert client.put(url, json={"pue_at_design": 0.5}).status_code == 422
+    bus = {"name": "added", "v_nom": 110.0}
+    assert client.post("/api/network/buses", json=bus).status_code in (200, 201)
+    assert client.get("/api/network/undo/info").json()["depth"] == 1
+    assert dict(session_ctx(client).user_ts) == {}
