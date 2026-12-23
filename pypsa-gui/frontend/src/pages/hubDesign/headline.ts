@@ -4,6 +4,7 @@
 // is re-computed here, only rounded for reading.
 import type { EhFeederBound, EhReferenceDesignReport, EhReview } from '../../api/simulation'
 import { certificationHeadline, certificationPayload, fmeaTopRows } from '../results/EhReferenceDesignPanel'
+import { countsPartSteps } from '../results/StepClockNote'
 import { displayName } from '../../utils/displayName'
 import { verdictWord } from './verdictWords'
 import { sectionMeta } from '../../layout/flowSections'
@@ -62,8 +63,9 @@ function belowFloor(report: EhReferenceDesignReport | null, target: number): str
   if (floor == null || n == null || !(years > 0)) return null
   const goal = sectionMeta('scenarios')
   const where = `section ${goal.number}, ${goal.label}`
-  const seen = `with ${runs(n)}, the smallest shortfall it can show is ${g3(floor / years)} h/yr`
   const need = num(p.min_draws)
+  const seen = `with ${runs(n)}, ${!countsPartSteps(p.clock) ? 'the smallest shortfall it can show is'
+    : `one full time step without supply ${need == null ? 'counts' : 'already counts'} as`} ${g3(floor / years)} h/yr`
   if (need != null && need > MAX_GOAL_DRAWS)
     return `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal, and even ${MAX_GOAL_DRAWS} runs (the most allowed) could not decide it. Allow more shortfall (${where}) to decide it.`
   return need != null
@@ -121,6 +123,8 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   // not a sampling question; more runs would not settle it.
   const fb = s.feeder_bound
   if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target)
+  // An outage too rare for the runs: the study's own sentence says what it may add and whether more runs help.
+  if (verdict === 'inconclusive' && s.rare_outages_held) return `${verdictWord('inconclusive')}: ${s.rare_outages_held.text}`
   // template-e2e 21: a goal under the smallest shortfall the run can show is
   // not a straddle; more runs settle it only up to the stated count.
   const floorLine = verdict === 'inconclusive' && target != null ? belowFloor(report, target) : null

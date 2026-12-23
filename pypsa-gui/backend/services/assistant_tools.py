@@ -892,8 +892,7 @@ def create_chart(component: str, attribute: str, names: list[str], source: str =
         fingerprint = workflow.matching_input_fingerprint(ctx, solved)
         matching_inputs = bool(workflow.solve_is_current(ctx))
         if source == "result" and (ctx.solver_state.get("status") == "running" or freshness["state"] != "fresh" or not matching_inputs):
-            from services.provenance_graph import runs
-            if solved and ctx.solver_state.get("status") != "running" and runs.only_rules_changed(ctx):
+            if solved and ctx.solver_state.get("status") != "running" and workflow.only_rules_changed(ctx):
                 workflow._refuse("chart_results_unavailable", "The app now solves this project more accurately, so the "
                                  "stored results are out of date although no input changed. Solve the project again "
                                  "before charting results.", 409)
