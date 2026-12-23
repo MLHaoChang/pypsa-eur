@@ -738,7 +738,7 @@ def test_time_01_slow_connect(live, net, server):
 
 
 def test_time_02_slow_drip_under_read_timeout_over_wall_clock(live, net, server):
-    body = PDF + b"x" * 300  # 30 s of dripping, far over the bound below
+    body = PDF + b"x" * 300  # about 50 s of dripping, far over the bound below
 
     def drip(tls):
         tls.sendall(response(body).split(b"\r\n\r\n")[0] + b"\r\n\r\n")
