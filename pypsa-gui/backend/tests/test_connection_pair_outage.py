@@ -436,6 +436,12 @@ def test_lost_production_follows_the_import_when_the_data_sit_on_the_export(
     meta = S.class_b_scan(n)[0][0]["meta"]
     S._process_loss_rows(n, [{"failure_mode": {}, "meta": meta}], restored=True)
     assert asked == [["imp", "exp"]]
+    # A link alone is asked for by its name.
+    n.remove("Link", "exp")
+    n.links.loc["imp", ["outage_rate_value", "mttr_hours"]] = (0.01, 20.0)
+    meta = S.class_b_scan(n)[0][0]["meta"]
+    S._process_loss_rows(n, [{"failure_mode": {}, "meta": meta}], restored=True)
+    assert asked[1:] == ["imp"]
 
 
 def test_the_workbook_row_says_what_fails_with_it():
@@ -493,3 +499,93 @@ def test_the_monte_carlo_refuses_the_hybrid_plant():
     with pytest.raises(HubBoundaryError, match="does not separate the hub"):
         hub_boundary_copy(n, pack)
     assert math.isnan(n.links.at["grid_export", "outage_rate_value"])
+
+
+def test_a_network_without_the_tag_column_has_no_import():
+    n = _site()
+    del n.links["eh_role"]
+    assert C.connections(n) == ({}, {})
+
+
+def test_links_between_other_buses_do_not_count_as_parallel():
+    n = _site()
+    n.add("Bus", "plant", carrier="AC")
+    n.add("Link", "feeder", bus0="site", bus1="plant", p_nom=10.0, eh_role="")
+    assert C.connections(n) == C.connections(_site())
+    # Nor are they beside a stated connection.
+    n = _state_connection(n)
+    found, notes = C.connections(n)
+    assert set(found) == {"imp", "exp"} and notes == {}
+
+
+def test_two_imports_that_face_each_other_are_no_connection():
+    n = _site()
+    n.links["eh_role"] = "grid_import"
+    assert C.connections(n) == ({}, {})
+
+
+def test_the_text_on_the_export_link_alone_names_the_import_link():
+    [c] = S.class_b_scan(_state_connection(_site(), imp=None))[0]
+    assert c["meta"]["connection"]["links"] == ["imp", "exp"]
+    assert ": imp has no “Physical connection”" in c["meta"]["connection_notes"][0]
+
+
+def test_a_stored_row_whose_connection_names_no_links_is_a_plain_row():
+    row = {"name": "imp", "connection": {"stated": True}}
+    assert C.mode_name(row) == "imp"
+    assert C.once_per_connection([row], lambda r: 1.0) == [row]
+
+
+def test_of_two_equal_rows_a_sum_keeps_the_first():
+    pair = {"connection": {"links": ["imp", "exp"], "stated": True}, "v": 1.0}
+    rows = [{**pair, "name": "imp"}, {**pair, "name": "exp"}]
+    [kept] = C.once_per_connection(rows, lambda r: r["v"])
+    assert kept["name"] == "imp"
+
+
+def test_the_missing_data_list_names_an_import_without_an_export():
+    from services.adequacy.eh_readiness import outage_scan
+
+    n = _site(imp=None)
+    n.remove("Link", "exp")
+    _count, rows, _refused = outage_scan(n, ["imp"])
+    assert [r["name"] for r in rows if r["class"] == "Link"] == ["imp"]
+
+
+@pytest.mark.parametrize(
+    "change", [{"outage_rate_value": NAN}, {"outage_rate_basis": "EAF"}]
+)
+def test_export_data_that_cannot_be_used_do_not_answer_for_the_import(change):
+    from services.adequacy.eh_readiness import outage_scan
+
+    n = _site(imp=None, exp=(0.002, 12.0))
+    for col, value in change.items():
+        n.links.at["exp", col] = value
+    _count, rows, _refused = outage_scan(n, ["imp"])
+    assert "imp" in [r["name"] for r in rows if r["class"] == "Link"]
+
+
+def test_the_review_reads_a_connection_row_without_a_value_as_zero():
+    from services.adequacy.eh_review import review_report
+
+    rows = _ranking()
+    rows[0]["criticality_eur_per_year"] = None
+    review = review_report({"sections": {"fmea_top": {"payload": {"rows": rows}}}})
+    [found] = [f for f in review["findings"] if f["id"] == "fmea_dominant_mode"]
+    assert found["title"].startswith("imp and exp (one connection) carries 56%")
+    review_report({"sections": {"fmea_top": {"payload": {"rows": None}}}})
+
+
+def test_the_ups_counts_as_the_longest_battery_only_when_there_is_one():
+    from project_templates.eh_site import _longest_battery_h
+
+    p = {
+        "existing": {
+            "battery": {"mw": 2.0, "mwh": 1.0},
+            "ups": {"mw": 0.0, "minutes": 60.0},
+        },
+        "candidates": {"bess": {"enabled": False}},
+    }
+    assert _longest_battery_h(p) == 0.5
+    p["existing"]["ups"]["mw"] = 1.0
+    assert _longest_battery_h(p) == 1.0
