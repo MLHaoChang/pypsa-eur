@@ -321,6 +321,14 @@ def test_many_huge_stores_level_within_rounding_share():
     assert slope[:, 0] == pytest.approx([-1.0] * 12)
 
 
+def test_a_store_does_not_pass_a_row_of_near_ones_unseen():
+    # Each is level with the next (4e-8 MWh of 100), the first and the third not.
+    soc = 100.0 + np.arange(12.0)[:, None] * 4e-8
+    slope = np.zeros((12, 1))
+    slope[-1] = -1.0
+    assert 0.0 < M._next_change(soc, slope, np.full(12, 200.0))[0] < 1e-6
+
+
 def test_a_hundred_stores_on_long_steps_run_in_seconds():
     # Comparing every pair took over 4 minutes for these 80 steps.
     rng = np.random.default_rng(1)

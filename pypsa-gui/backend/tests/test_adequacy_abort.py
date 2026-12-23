@@ -180,7 +180,9 @@ def test_a_stop_inside_a_batch_drops_that_batch(zonal):
             return M.mc_adequacy(inp, **kw)
     args = dict(draws=8, seed=0, cov_target=-1.0, batch=8)
     ev = _CountingEvent(after=48 + 1 + 20)
-    assert run(max_draws=400, stop_event=ev, **args) == run(max_draws=8, **args)
+    stopped = run(max_draws=400, stop_event=ev, **args)
+    assert stopped == run(max_draws=8, **args)
+    assert stopped["pocket_cut_cells_drawn"]["p"] > 0
     assert ev.checks == ev.after + 1  # no step ran after the stop
 
 
