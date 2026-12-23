@@ -1335,10 +1335,12 @@ def bounded_verdict(
         elif not said and not bounded:
             # Each too small to name: the sum is over the goal all the same.
             total = sum(x["lole_h"] for x in short["short"])
+            most = max(short["short"], key=lambda x: x["lole_h"])
             unbounded.append(
                 f"Parts of the hub can lack supply for up to {total:.3g} h/yr "
                 "together, which with the simulated hours exceeds the goal of "
-                f"{target_h / per_year:g} h/yr"
+                f"{target_h / per_year:g} h/yr. The largest is "
+                f"{_quoted(most['buses'])}{' together' if len(most['buses']) > 1 else ''}"
             )
     if unbounded:
         held["unbounded"] = unbounded
