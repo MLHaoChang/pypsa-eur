@@ -18,7 +18,7 @@ const SOURCE: Record<string, string> = { ...ISLAND_SOURCE_WORDS, literature: 'Pu
 const asTyped = (x: number | null) => (x == null ? '' : String(x))
 /** The number of a field, null when it is empty or no number. Commas may stand between groups of three digits. */
 const asNumber = (typed: string) => {
-  const text = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(typed) ? typed.replaceAll(',', '') : typed
+  const text = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(typed) ? typed.replace(/,/g, '') : typed
   return text === '' || !Number.isFinite(Number(text)) ? null : Number(text)
 }
 const ratingKey = (kv: number) => `rating ${kv}`
