@@ -96,7 +96,8 @@ def capex_step(n, owned, f: float, global_rate: float) -> list[str]:
             if name in df.index and upfront_zero_beside_yearly(df.loc[name]):
                 raise S.StepRefused(
                     "no_owner_capex",
-                    f"the upfront cost of \u201c{name}\u201d is 0, and the solve then ignores its yearly cost",
+                    f"the upfront cost of \u201c{name}\u201d is 0, and the solve then ignores its yearly cost. "
+                    "Enter the upfront cost, or clear it to use the yearly cost",
                 )
         raise S.StepRefused(
             "no_owner_capex", "the owner's assets carry no purchase cost"

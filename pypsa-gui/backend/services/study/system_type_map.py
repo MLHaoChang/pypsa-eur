@@ -241,21 +241,31 @@ class FactorRefused(ValueError):
     """The factor cannot move the cost it names in this project, with the plain reason."""
 
 
-def _links_into(n, bus: str) -> list[tuple[str, str]]:
-    """``(link, the bus it draws from)`` of every Link that can deliver to ``bus``."""
+def _link_ends(n, bus: str) -> tuple[list[tuple[str, str]], list[str]]:
+    """What the Links do at ``bus``: ``(link, the bus it draws from)`` of every one that can deliver there, and the
+    names of those that draw there. An output end with a negative efficiency is an input."""
     links = n.links
-    out = []
+    ends = [
+        c for c in links.columns if c[:3] == "bus" and c[3:].isdigit() and c != "bus0"
+    ]
+    into, draws = [], []
     for name in links.index:
-        ends = [
-            links.at[name, c]
-            for c in links.columns
-            if c[:3] == "bus" and c[3:].isdigit() and c != "bus0"
-        ]
-        if bus in ends:
-            out.append((str(name), str(links.at[name, "bus0"])))
-        elif links.at[name, "bus0"] == bus and links.at[name, "p_min_pu"] < 0:
-            out.append((str(name), str(links.at[name, "bus1"])))
-    return out
+        first = str(links.at[name, "bus0"])
+        if first == bus:
+            draws.append(str(name))
+            if links.at[name, "p_min_pu"] < 0:
+                into.append((str(name), str(links.at[name, "bus1"])))
+        for end in ends:
+            if links.at[name, end] != bus:
+                continue
+            attr = "efficiency" if end == "bus1" else f"efficiency{end[3:]}"
+            series = n.links_t[attr].get(name) if attr in n.links_t else None
+            values = [links.at[name, attr]] if series is None else list(series)
+            if any(v > 0 for v in values):
+                into.append((str(name), first))
+            if any(v < 0 for v in values):
+                draws.append(str(name))
+    return into, draws
 
 
 @dataclass
@@ -295,7 +305,7 @@ def _fuel_behind(n, genset: str) -> _Fuel:
                 continue
             if gens.at[g, "marginal_cost"] or (g in timed and timed[g].any()):
                 fuel.priced.append(str(g))
-        todo += [source for _link, source in _links_into(n, bus)]
+        todo += [source for _link, source in _link_ends(n, bus)[0]]
     return fuel
 
 
@@ -336,16 +346,15 @@ def notes(n, variables, groups: dict, commercial=None) -> list[str]:
         gensets = {name for component, name in members if component == "Link"}
         found = [_fuel_behind(n, g) for g in sorted(gensets)]
         buses = set().union(*(f.buses for f in found if f.priced))
-        carriers = {link for bus in buses for link, _source in _links_into(n, bus)}
-        loads, links = n.loads, n.links
+        ends = [_link_ends(n, bus) for bus in sorted(buses)]
+        carriers = {link for into, _draws in ends for link, _source in into}
+        loads = n.loads
         others = [str(x) for x in loads.index[loads["bus"].isin(buses)]]
-        others += [
-            str(x)
-            for x in links.index[links["bus0"].isin(buses)]
-            if x not in gensets | carriers
-        ]
+        drawing = dict.fromkeys(x for _into, draws in ends for x in draws)
+        others += [x for x in drawing if x not in gensets | carriers]
         if others:
-            names = ", ".join(f"\u201c{x}\u201d" for x in others)
+            names = ", ".join(f"\u201c{x}\u201d" for x in others[:5])
+            names += f" and {len(others) - 5} more" if len(others) > 5 else ""
             verb = "uses" if len(others) == 1 else "use"
             out.append(
                 f"The genset fuel price also changes the fuel cost of {names}, which {verb} the same fuel."
@@ -401,7 +410,8 @@ def no_effect(n, var: Variable, value: float, groups: dict) -> str | None:
             if upfront_zero_beside_yearly(n.components[component].static.loc[name]):
                 return (
                     f"{var.label} changes nothing in this project: the upfront cost of \u201c{name}\u201d is 0, "
-                    "and the solve then ignores its yearly cost"
+                    "and the solve then ignores its yearly cost. Enter the upfront cost, or clear it to use the "
+                    "yearly cost"
                 )
     return (
         f"{var.label} changes nothing in this project: it has no such "

@@ -146,12 +146,13 @@ def test_an_upfront_cost_of_zero_leaves_no_capital_cost_to_move(variable_id):
     yearly = float(frame.at[name, "capital_cost"])
     assert M.apply_variable(n, M.VARIABLES[variable_id], 1.2).scaled == 0
     assert float(frame.at[name, "capital_cost"]) == yearly > 0
-    said = f"the upfront cost of \u201c{name}\u201d is 0, and the solve then ignores its yearly cost"
+    said = f"the upfront cost of \u201c{name}\u201d is 0, and the solve then ignores its yearly cost. "
+    said += "Enter the upfront cost, or clear it to use the yearly cost"
     assert said in M.no_effect(n, M.VARIABLES[variable_id], 1.2, M.SA.classify(n))
     from services import ic_sensitivity as ICS
 
     comp = "StorageUnit" if name == "bat" else "Generator"
-    with pytest.raises(S.StepRefused, match="ignores its yearly cost"):
+    with pytest.raises(S.StepRefused, match="clear it to use the yearly cost"):
         ICS.capex_step(n, [(comp, name)], 1.2, 0.07)
 
 
@@ -266,6 +267,50 @@ def test_a_fuel_without_a_price_to_move_is_refused_with_the_reason(build, words)
     assert n.links.marginal_cost.equals(before[1])
     why = M.no_effect(n, FUEL, 1.2, M.SA.classify(n))
     assert why.startswith("Genset fuel price cannot be varied") and words in why
+
+
+def _second_input(gas=30.0, series=False):
+    """A plant with H2 as its main input that also draws the gensets' gas (a negative second efficiency)."""
+    n = _link_genset(supply_cost=gas)
+    for bus in ("h2", "methanol"):
+        n.add("Bus", bus, carrier=bus)
+    n.add(
+        "Generator", "h2_supply", bus="h2", carrier="h2", p_nom=50.0, marginal_cost=70.0
+    )
+    draws = pd.Series(-0.2, n.snapshots) if series else -0.2
+    n.add(
+        "Link",
+        "plant",
+        bus0="h2",
+        bus1="methanol",
+        bus2="fuel",
+        p_nom=10.0,
+        efficiency=0.8,
+        efficiency2=draws,
+    )
+    return n
+
+
+@pytest.mark.parametrize("series", [False, True])
+def test_a_plant_that_draws_the_fuel_as_a_second_input_is_a_user_and_no_supplier(
+    series,
+):
+    n = _second_input(series=series)
+    assert M.apply_variable(n, FUEL, 1.2).scaled == 1
+    assert n.generators.at["supply", "marginal_cost"] == pytest.approx(36.0)
+    assert n.generators.at["h2_supply", "marginal_cost"] == 70.0
+    assert "\u201cplant\u201d, which uses" in M.notes(n, (FUEL,), M.SA.classify(n))[0]
+    free = _second_input(gas=0.0, series=series)
+    with pytest.raises(M.FactorRefused, match="no price at its supply"):
+        M.apply_variable(free, FUEL, 1.2)
+
+
+def test_the_note_names_five_users_of_the_same_fuel_at_most():
+    n = _link_genset()
+    for i in range(7):
+        n.add("Load", f"boiler{i}", bus="fuel", p_set=1.0)
+    said = M.notes(n, (FUEL,), M.SA.classify(n))[0]
+    assert "\u201cboiler4\u201d and 2 more, which use" in said and "boiler5" not in said
 
 
 def test_a_shortfall_slack_on_the_fuel_bus_keeps_its_price():
