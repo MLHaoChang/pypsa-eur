@@ -3,10 +3,10 @@
 
 # 04 P2a: how often and how long the critical load is out
 
-Status: needs-info; waits for the E4 fixes
+Status: plan `../p2a-plan.md` with GK A2 (14) since 23 December; no builder yet
 Size: M
 Review: GK A2
-Blocked by: E4-01 to E4-04
+Blocked by: code: #3111, #3136
 
 **Goal:** Outages per year and outage hours of the critical load, from the drawn paths.
 
@@ -18,7 +18,7 @@ Blocked by: E4-01 to E4-04
 2. Short and long interruptions apart; the boundary is a labelled setting (3 minutes, EN 50160, clause to be checked). At hourly steps the short ones are "not judged", never 0.
 3. One event per outage, also when a switch fails or load stays cut (N15 and condition 23 in `../../reliability-network/issues/03-switching.md`).
 4. Every index comes from the same draws.
-5. **An outage already running when a modelled week starts is no event** (GK A2's ruling, 22 December). Its hours count. Each week starts from the long-run share of time in outage, so the hours are right and a count of all outages seen is not. Either draw one step before the week, so that an outage beginning in the first hour is told apart from one already running (V9), or take the frequency from the rates. Example, data centre transformer, one failure in 65 years, 1,178.5 h to repair: 18.1 h/yr; 0.108 weeks a year begin with it out against 0.0154 real failures, so counting them is about seven times too high (1,178.5 / 168).
+5. **An outage already running when a modelled week starts is no event** (GK A2's ruling, 22 December). Its hours count. Each week starts from the long-run share of time in outage, so the hours are right and a count of all outages seen is not. Either draw one step before the week, so that an outage beginning in the first hour is told apart from one already running (V9), or take the frequency from the rates. Example, data centre transformer, one failure in 65 years, 1,178.5 h to repair: 18.1 h/yr; 0.108 weeks a year begin with it out against 0.0154 real failures, so counting them is about seven times too high (1,178.5 / 168). **With a battery this rule alone fails** (measured, `../p2a-plan.md`): the week starts with a full battery, which runs empty during an outage already running, and that looks like a new one, eight times too many. The plan proposes a run-in instead.
 6. Until this is built, no goal by number of outages is offered (issue 03, condition 5), and a stored figure for it reads "not judged" with that reason.
 
 ## Tests, each with a mutant that fails it
