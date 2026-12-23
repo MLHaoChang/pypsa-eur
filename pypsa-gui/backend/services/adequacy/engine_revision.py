@@ -25,7 +25,7 @@ whatever it says.
 Revision 5: a "pass" that rests on supply without failure data is not decided.
 Like revision 3 it can only take a "pass" away.
 
-Revision 8 (E4-42): the site's gas supply line can fail, and machines on gas give nothing where the supplier may cut
+Revision 13 (E4-42): the site's gas supply line can fail, and machines on gas give nothing where the supplier may cut
 it. The hours of a site with such machines change, so its older study is marked whatever it says.
 
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
@@ -39,7 +39,7 @@ import numpy as np
 from services.adequacy.assumed_ranges import ends_changed
 from services.adequacy.gas_line import on_gas
 
-ENGINE_REVISION = 8
+ENGINE_REVISION = 13
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -84,11 +84,19 @@ def _calculation_corrected(record: dict, n) -> bool:
     made_with = made_with if isinstance(made_with, int) else 0
     if made_with < 5 and _may_have_passed(record["report"]):
         return True
-    if n is None or on_gas(n):
+    if _may_have_gas(n):
         return True
     if made_with < 4 and _has_critical_feeders(record["report"]):
         return True
     return made_with < 2 and not _unaffected(n)
+
+
+def _may_have_gas(n) -> bool:
+    """Whether a machine of ``n`` makes electricity from piped gas; a network that is not there or cannot be read may."""
+    try:
+        return n is None or bool(on_gas(n))
+    except Exception:  # noqa: BLE001 - any doubt marks the study
+        return True
 
 
 def corrected_fields(payload) -> dict:
