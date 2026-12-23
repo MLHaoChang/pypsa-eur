@@ -101,13 +101,14 @@ def test_a_cut_of_an_unknown_kind_is_refused():
 
 from services.solver.island import _cut_coefficients as island_cut_coefficients  # noqa: E402
 from services.solver.island import cut_estimates  # noqa: E402
+from services.solver_service import SolverConfig  # noqa: E402
 from tests.test_island_rows import _a, _genset  # noqa: E402
 
 
-def _estimate(cut, n=None, units=None):
+def _estimate(cut, n=None, units=None, cfg=None):
     n = n if n is not None else _hub(load=10.0)
     island = _seamless(units or _units())
-    (row,) = cut_estimates(n, island, [cut])
+    (row,) = cut_estimates(n, island, [cut], cfg or SolverConfig())
     return row
 
 
@@ -159,6 +160,100 @@ def test_a_spinning_gensets_headroom_is_credited_at_its_load_step(p_min_pu, step
     assert row["estimate"] == pytest.approx(10.0 * 2.0 / coef)
 
 
+@pytest.mark.parametrize("kind, short, mw", [("inertia", 10.0, 10.0 / 1.875), ("headroom_up", 4.0, 20.0)])
+def test_a_genset_priced_by_its_purchase_cost_is_not_free(kind, short, mw):
+    """E1-12: a genset at 581,394.90 per MW, 7 % and 25 years pays
+    581,394.90 x 0.0858105 = 49,889.8 per MW and year; its capital_cost
+    column stays 0. 5.33 MW are 266,079 per year, 20 MW 997,796."""
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "p_nom_extendable"] = False
+    n.add("Generator", "g", bus="site", p_nom_extendable=True, overnight_cost=581_394.90, discount_rate=0.07,
+          lifetime=25.0, marginal_cost=1000.0)
+    units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3), load_step_max_pct=_a(20.0))})
+    row = _estimate({**_cut(kind, 12.5 + short), "current": 12.5}, n=n, units=units)
+    assert (row["candidate"], row["added_mw"]) == ("g", pytest.approx(mw))
+    assert row["estimate"] == pytest.approx(mw * 581_394.90 * 0.07 / (1 - 1.07**-25))
+
+
+def test_the_cheapest_unit_is_the_cheapest_whatever_way_it_is_priced():
+    """The genset's purchase cost makes it dearer than the battery at 100 per
+    MW and year; its empty capital_cost column named it cheapest."""
+    n = _hub(load=10.0)
+    n.add("Generator", "g", bus="site", p_nom_extendable=True, overnight_cost=581_394.90, discount_rate=0.07,
+          lifetime=25.0, marginal_cost=1000.0)
+    units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3))})
+    row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n, units=units)
+    assert (row["candidate"], row["estimate"]) == ("bess", pytest.approx(1000.0))
+
+
+def test_the_estimate_counts_the_fixed_yearly_costs():
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "fom_cost"] = 7.0
+    row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n)
+    assert row["estimate"] == pytest.approx(10.0 * 107.0)
+
+
+def _two(first=None, second=None, **bess):
+    """The battery at 100 per MW and year and the spinning gensets given; the
+    inertia cut is 12.5 MW·s short: 10 MW of battery, 6.667 MW of genset."""
+    n = _hub(load=10.0)
+    for column, value in bess.items():
+        n.storage_units.at["bess", column] = value
+    gensets = {}
+    for name, costs in (("g", first), ("h", second)):
+        if costs is not None:
+            n.add("Generator", name, bus="site", p_nom_extendable=True, marginal_cost=1000.0)
+            for column, value in costs.items():  # n.add would read an empty cost as 0
+                n.generators.at[name, column] = value
+            gensets[name] = _genset(spinning=True, p_min_pu=_a(0.3))
+    return _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n, units=_units(gensets=gensets))
+
+
+def test_a_blank_rate_and_life_come_from_the_projects_settings():
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "overnight_cost"] = 1000.0
+    row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n,
+                    cfg=SolverConfig(discount_rate=0.0, default_lifetime=10))
+    assert row["estimate"] == pytest.approx(10.0 * 1000.0 / 10)
+
+
+def test_a_unit_without_a_cost_is_named_so_beside_the_cheapest_that_has_one():
+    row = _two({"capital_cost": 0.0})
+    assert (row["candidate"], row["estimate"]) == ("g", 0.0)
+    assert row["estimate_note"] == "no cost entered for g; cheapest with a cost: bess, 10 MW, 1,000 per year"
+    assert _two({"capital_cost": 0.0}, capital_cost=0.0)["estimate_note"].startswith("no cost entered for ")
+    assert _two({"capital_cost": 120.0})["estimate_note"] == ""
+
+
+@pytest.mark.parametrize("unknown", [{"capital_cost": float("nan")}, {"overnight_cost": float("inf")}])
+@pytest.mark.parametrize("g_first", [True, False])
+def test_an_unknown_cost_never_wins(unknown, g_first):
+    known = {"capital_cost": 120.0}
+    row = _two(*((unknown, known) if g_first else (known, unknown)))
+    assert (row["candidate"], row["estimate"]) == ("h" if g_first else "g", pytest.approx(800.0))
+    assert row["estimate_note"] == f"cost unknown, left out: {'g' if g_first else 'h'}"
+
+
+def test_when_no_unit_is_left_the_note_names_them_and_says_why():
+    """A genset with its minimum output at its maximum has no upward room."""
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "capital_cost"] = float("nan")
+    n.add("Generator", "g", bus="site", p_nom_extendable=True, capital_cost=1.0, marginal_cost=1000.0,
+          p_max_pu=0.3)
+    units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3))})
+    row = _estimate({**_cut("headroom_up", 12.0), "current": 10.0}, n=n, units=units)
+    assert (row["candidate"], row["added_mw"], row["estimate"]) == (None, None, None)
+    assert row["estimate_note"] == "cost unknown, left out: bess; adds nothing to this cut: g"
+    n.storage_units.at["bess", "capital_cost"] = 100.0
+    row = _estimate({**_cut("headroom_up", 12.0), "current": 10.0}, n=n, units=units)
+    assert (row["candidate"], row["estimate_note"]) == ("bess", "")
+
+
+def test_more_than_the_unit_may_still_grow_is_said():
+    assert _two(p_nom_max=15.0, p_nom_opt=5.0)["estimate_note"] == ""
+    assert _two(p_nom_max=14.0, p_nom_opt=5.0)["estimate_note"] == "bess may grow by 9 MW at most"
+
+
 def test_a_cold_genset_gives_no_inertia_at_the_instant_and_is_no_candidate():
     n = _hub(load=10.0)
     n.add("Generator", "g", bus="site", p_nom_extendable=True, capital_cost=1.0, marginal_cost=1000.0)
@@ -172,7 +267,8 @@ def test_a_met_cut_costs_nothing_and_one_without_a_candidate_says_so():
     n.storage_units.at["bess", "p_nom_extendable"] = False
     row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n)
     assert row["candidate"] is None and row["estimate"] is None
-    assert "no extendable" in row["label"]
+    assert row["estimate_note"] == "no unit that can still grow adds to this cut"
+    assert row["label"].startswith("no estimate")
 
 
 # ── the applied cuts ride on the sidecar the solve reads (owner QB) ─────────

@@ -1054,7 +1054,7 @@ def _sort_cuts(cuts, labels, seamless) -> tuple[dict, list]:
 
 
 ESTIMATE_LABEL = ("estimate (primal): the cheapest extendable candidate that meets the cut, "
-                  "times its capital cost; not a solve")
+                  "times its yearly cost (investment and fixed O&M); not a solve")
 
 
 def _cut_coefficients(n, island) -> dict:
@@ -1096,32 +1096,73 @@ def _cut_coefficients(n, island) -> dict:
     return out
 
 
-def cut_estimates(n, island, cuts) -> list[dict]:
+def _yearly_cost(n, costs, comp, name) -> float | None:
+    """What one MW of a unit costs per year as the solve pays it: its
+    investment (typed per year, or its purchase cost annuitised) and its
+    fixed O&M. None when it cannot be worked out: ``periodized_capital_costs``
+    then falls back to the raw ``capital_cost`` column, which is 0 for a unit
+    priced by its purchase cost."""
+    from services.solver.periodized_costs import fom_horizon_factor
+
+    entry = costs.get(_LIST_NAMES[comp], {}).get(str(name))
+    frame = getattr(n, _LIST_NAMES[comp])
+    bought = float(frame.at[name, "overnight_cost"]) if "overnight_cost" in frame.columns else math.nan
+    if entry is None or not math.isfinite(entry["fixed_cost"]) or (bought > 0 and entry["capital_cost"] == 0):
+        return None
+    return entry["fixed_cost"] / fom_horizon_factor(n)      # typed per year, charged per modelled horizon
+
+
+def _beyond_its_limit(n, comp, name, mw) -> str | None:
+    frame = getattr(n, _LIST_NAMES[comp])
+    left = float(frame.at[name, "p_nom_max"]) - float(frame.at[name, "p_nom_opt"])
+    return f"{name} may grow by {max(left, 0.0):.3g} MW at most" if mw > left * (1 + 1e-6) + 1e-9 else None
+
+
+def cut_estimates(n, island, cuts, cfg) -> list[dict]:
     """The primal estimate of each cut (I7, owner Q6): the shortfall
     ``required − current`` met by the cheapest extendable candidate,
-    ``added_mw`` of it at its capital cost. A cut already met costs 0; one
-    no candidate can meet has no estimate, and says why."""
+    ``added_mw`` of it at the yearly cost the solve pays (``cfg`` is the
+    project's solver config, for a unit without its own rate or life). A cut
+    already met costs 0; one no candidate can meet has no estimate.
+    ``estimate_note`` says what the figure alone does not."""
+    from services.solver.periodized_costs import periodized_capital_costs
+
     coefs = _cut_coefficients(n, island)
+    costs = periodized_capital_costs(n, cfg)
     rows = []
     for cut in cuts:
         short = max(float(cut["required"]) - float(cut.get("current") or 0.0), 0.0)
         row = {**cut, "shortfall": short, "candidate": None, "added_mw": None, "estimate": None,
-               "label": ESTIMATE_LABEL}
+               "label": ESTIMATE_LABEL, "estimate_note": ""}
+        rows.append(row)
         if short == 0.0:
             row.update(added_mw=0.0, estimate=0.0)
-        else:
-            best = None
-            for name, comp, coef in coefs.get(cut["kind"], ()):
-                frame = getattr(n, _LIST_NAMES[comp])
-                mw = short / coef
-                cost = mw * float(frame.at[name, "capital_cost"])
-                if best is None or cost < best[2]:
-                    best = (name, mw, cost)
-            if best is None:
-                row["label"] = f"no extendable unit adds {cut['kind']}; no estimate"
-            else:
-                row.update(candidate=best[0], added_mw=best[1], estimate=best[2])
-        rows.append(row)
+            continue
+        units = coefs.get(cut["kind"], ())
+        idle = [name for name, _, coef in units if coef <= 0]
+        price = {name: _yearly_cost(n, costs, comp, name) for name, comp, coef in units if coef > 0}
+        unknown = [name for name, value in price.items() if value is None]
+        priced = [(short / coef * price[name], name, comp, short / coef)
+                  for name, comp, coef in units if price.get(name) is not None]
+        notes = [f"cost unknown, left out: {', '.join(unknown)}"] if unknown else []
+        if not priced:
+            if idle:
+                notes.append(f"adds nothing to this cut: {', '.join(idle)}")
+            row["estimate_note"] = "; ".join(notes) or "no unit that can still grow adds to this cut"
+            row["label"] = f"no estimate: {row['estimate_note']}"
+            continue
+        cost, name, comp, mw = min(priced, key=lambda c: c[0])
+        row.update(candidate=name, added_mw=mw, estimate=cost)
+        limit = _beyond_its_limit(n, comp, name, mw)
+        if limit:
+            notes.insert(0, limit)
+        if cost == 0.0:
+            text = f"no cost entered for {name}"
+            paid = min((c for c in priced if c[0] > 0), key=lambda c: c[0], default=None)
+            if paid:
+                text += f"; cheapest with a cost: {paid[1]}, {paid[3]:.3g} MW, {paid[0]:,.0f} per year"
+            notes.insert(0, text)
+        row["estimate_note"] = "; ".join(notes)
     return rows
 
 

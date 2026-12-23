@@ -986,8 +986,11 @@ export interface ProposedCut {
   reason: string
   candidate: string | null
   added_mw: number | null
+  /** Per year: investment and fixed O&M. */
   estimate: number | null
   label: string
+  /** What the figure alone does not say (no cost entered, beyond the unit's limit, why there is none). */
+  estimate_note?: string
 }
 
 /** A cut the hub solve reads (`island_cuts.json`). */

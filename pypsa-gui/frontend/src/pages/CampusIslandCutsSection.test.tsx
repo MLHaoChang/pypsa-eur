@@ -104,6 +104,15 @@ describe('frequency cuts: the preview', () => {
     expect(screen.getByTestId('cuts-estimate-note').textContent).toMatch(/estimate/i)
   })
 
+  it('says beside the unit what its estimated cost alone does not', async () => {
+    const note = 'no cost entered for G1; cheapest with a cost: bess, 10 MW, 1,000 per year'
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [cut({ candidate: 'G1', estimate: 0, estimate_note: note })] })
+    renderSection()
+    const table = await screen.findByTestId('cuts-proposed')
+    expect(table.textContent).toContain(note)
+    expect(table.textContent).toContain('Estimated cost per year')
+  })
+
   it('cannot apply when no proposed cut is applicable', async () => {
     api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [CUTS.proposed[1]] })
     renderSection()

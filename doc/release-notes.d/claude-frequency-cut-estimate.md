@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The frequency cuts table prices each unit at the yearly cost the solve pays: investment and fixed O&M. A unit priced by its purchase cost was shown at 0 and always named the cheapest. The table also says when a unit has no cost entered, when its cost cannot be worked out, and when the added MW go beyond what it may still grow.

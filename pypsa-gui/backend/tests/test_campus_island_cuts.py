@@ -92,6 +92,19 @@ def test_a_proposed_cut_carries_its_primal_estimate(saved):
     assert cut["label"].startswith("estimate")
 
 
+def test_a_purchase_cost_is_spread_with_the_projects_own_rate_and_life(saved):
+    nc = ce._network(saved)
+    n = ce.cs.load_solved_network(nc)
+    n.storage_units.loc["bess", ["capital_cost", "overnight_cost"]] = [0.0, 1000.0]
+    n.export_to_netcdf(nc)
+    (project_registry.project_dir(saved) / ce.SOLVER_CONFIG_FILE).write_text(
+        json.dumps({"discount_rate": 0.0, "default_lifetime": 10}))
+    _propose(saved, [_row()])
+    (cut,) = cic.get_cuts(saved)["proposed"]
+    assert (cut["candidate"], cut["estimate_note"]) == ("bess", "")
+    assert cut["estimate"] == pytest.approx(10.0 * 1000.0 / 10)
+
+
 def test_a_cut_that_cannot_be_applied_is_shown_without_an_estimate(saved):
     _propose(saved, [_row(feasible=False, note="collapse: no grid-forming unit"),
                      _row(scenario="planned", hour=1)])

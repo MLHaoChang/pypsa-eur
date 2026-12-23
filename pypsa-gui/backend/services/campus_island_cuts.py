@@ -143,14 +143,15 @@ def get_cuts(project) -> dict:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             with ce._netcdf_lock():
                 n = ce.cs.load_solved_network(ce._network(project))
-            for rec, est in zip(applicable, cut_estimates(n, island, applicable)):
+            for rec, est in zip(applicable, cut_estimates(n, island, applicable, ce._solver_config(project))):
                 estimates[id(rec)] = est
     for rec in proposed:
         est = estimates.get(id(rec))
         rec.update(candidate=est["candidate"] if est else None,
                    added_mw=est["added_mw"] if est else None,
                    estimate=est["estimate"] if est else None,
-                   label=est["label"] if est else "")
+                   label=est["label"] if est else "",
+                   estimate_note=est["estimate_note"] if est else "")
     state = _state(project)
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"]}
