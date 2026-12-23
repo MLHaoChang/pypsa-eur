@@ -15,8 +15,8 @@ TOOLS = [
     _t(
         "campus_get_study",
         "The campus electrical study of a capacity-expansion (hub) project: the "
-        "solved hub taken to its electrical design by AC load flow at its "
-        "critical hours. Returns {campus_yaml (the campus description, every "
+        "solved hub taken to its electrical design by AC load flow at every "
+        "hour. Returns {campus_yaml (the campus description, every "
         "value tagged measured|datasheet|assumed, or null before a draft), "
         "skipped (what the draft left out), profiles (grid codes a study can use), "
         "settings, results, stale}. results is null before a run, else "
@@ -26,7 +26,11 @@ TOOLS = [
         "(capacitive and inductive Mvar after the inverters' own headroom), "
         "short_circuit (IEC 60909 per bus and period against the switchgear "
         "rating), compliance (per check: status_as_is, status_with_measures, "
-        "value, limit, worst hour and its case, clause and its code|assumed tag), "
+        "value, limit, worst hour and its case, clause and its code|assumed tag, "
+        "hours_judged, hours_failing and hours_unsolved: say in how many hours a "
+        "check fails), hours (how many hours the sizing judged; the investment "
+        "re-check, the N-1 screen and the island checks judge chosen hours, as "
+        "their own details say), "
         "requirement (the PCC reactive band applied and where P_ref came from), "
         "and after an investing run taps (the on-load tap positions per hour and "
         "case) and tap_hours_moved (how many critical hours moved a tap)}. "
@@ -37,7 +41,8 @@ TOOLS = [
         "owner_assets_unresolved is how many needs that same run could not meet; "
         "when it is above 0 they are passed to the investment case as a flag "
         "(the case is not compliant without them): say so. "
-        "When stale is true the campus or the project changed since the run: say "
+        "When stale is true the campus or the project changed since the run, or "
+        "(chosen_hours_only) the run judged the chosen hours only: say "
         "so before quoting numbers. It is a steady-state study, not a compliance "
         "certificate. 409 for a project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
@@ -60,7 +65,7 @@ TOOLS = [
         "campus_run_study",
         "Run the campus electrical study of a capacity-expansion (hub) project: "
         "hourly results per investment period, the critical hours (k per "
-        "criterion), AC load flow intact and transformer N-1, transformer and "
+        "criterion), AC load flow at every hour, intact and transformer N-1, transformer and "
         "compensation sizing with the design margin, IEC 60909 short circuit, "
         "and the PCC compliance report against the grid-code profile. pf is "
         "the connection agreement's power factor; omit it to use the code's "
@@ -70,7 +75,7 @@ TOOLS = [
         "stage) and tell the user to wait; abort it with the solve_queue_* "
         "tools. One job per project at a time (409 otherwise). invest (default true) also buys the "
         "electrical assets from the project's asset library at least cost, "
-        "re-checked by AC load flow at every critical hour: read the purchase "
+        "re-checked by AC load flow at the critical and the worst hours: read the purchase "
         "with campus_get_investment. pcc_switchgear_by_operator (default "
         "false) says the grid operator owns the PCC switchgear, so it is "
         "neither bought nor costed: ask the user who owns it before assuming. "
@@ -213,7 +218,9 @@ TOOLS = [
     _t(
         "campus_island_cuts",
         "The frequency cuts of a hub project's island study (I7) and the apply "
-        "job: {limit, max_trials, proposed, applied, trials, job}. proposed: "
+        "job: {limit, max_trials, proposed, proposed_total, applied, applied_total, "
+        "trials, job}. Each list holds the first 3 cuts; its total says how many "
+        "there are, so name the total (the 3 are the earliest, not the worst). proposed: "
         "the cuts the last campus run's island frequency check needs at each "
         "failing hour, each with its kind (inertia MW·s, headroom_up / "
         "headroom_down MW, droop_gain MW/Hz), required against current, the "
@@ -252,7 +259,12 @@ TOOLS = [
         "not_run (none for the last campus run), ready, or stale (the campus "
         "run changed since: recommend again). recommendation (gridspine's "
         "heuristic screening, never a certificate): status (recommended, "
-        "unchanged, not_achievable, incomplete), settings per GFM unit "
+        "unchanged, not_achievable, incomplete, nothing_checked: the run has no "
+        "event these settings can change, which is no pass), hours_limit (when "
+        "there, the settings pass only at the hours it names: say so with the "
+        "status, never that they pass at every hour), left_out (when there, "
+        "events that fail and that the search does not cover: say so with every "
+        "status), settings per GFM unit "
         "(current -> recommended droop_pct, tau_f_s or H_v_s, i_max_pu, "
         "H_equivalent_s), the cases before and after with their binding check, "
         "capacity (when not_achievable: the inertia, headroom or droop gain the "
@@ -275,12 +287,13 @@ TOOLS = [
         "campus_recommend_gfm_settings",
         "Recommend grid-forming settings for a hub project's island from its "
         "last campus run: one droop and one inertia (tau_f or H_v) per GFM "
-        "converter that make the island-hour events E1, E2, E3 and E5 pass with "
-        "margin, or the capacity needed when none within the bounds does (E4, "
+        "converter that make E1, E2, E3 and E5 pass with margin at every hour the "
+        "campus run could check (the result's hours_limit says when that is not "
+        "every hour of the plan), or the capacity needed when none within the bounds does (E4, "
         "the UPS-bridged genset start, has no GFM in it and is not a case). "
         "i_max stays at its value (hardware) unless allow_i_max (default "
         "false) lets it rise to 1.5 pu. It runs as a solve-queue job of kind "
-        "campus (seconds to a minute; the search caps its simulations): "
+        "campus (minutes, longer for a long plan; the search caps its checks): "
         "returns the queue job {id, kind, status, position}; follow it with "
         "wait_for_job, then read the result with campus_island_gfm_settings. "
         "422 when the last campus run has no island frequency check (run the "
@@ -301,7 +314,8 @@ TOOLS = [
         "hub_resolve_needed}. Show the user the settings "
         "(campus_island_gfm_settings) before you call it. 409 when there is no "
         "recommendation for the last campus run (or it is stale); 422 when it "
-        "is not_achievable, unchanged or incomplete, or a value is refused. "
+        "is not_achievable, unchanged, incomplete or nothing_checked, or a value "
+        "is refused. "
         "Safety: write.",
         {"project_id": {"type": "string"}},
         ["project_id"],

@@ -1321,6 +1321,9 @@ def test_with_measures_pairs_each_re_checked_value_with_its_own_worst_hour_and_c
         {"check": "campus_voltage", "status_as_is": "pass", "status_with_measures": "pass", "value": 0.9001,
          "limit": 0.9, "unit": "pu", "worst_period": 2030, "worst_hour": 117, "worst_case": "N-1:SITE_TRANSFO",
          "clause": "c", "source": "assumed", "detail": "re-checked", "limit_min": None, "limit_max": None}])
+    for frame, counts in ((as_is, (168, 3, 0)), (recheck, (12, 0, 1))):
+        for col, n in zip(("hours_judged", "hours_failing", "hours_unsolved"), counts):
+            frame[col] = n
     table = with_measures(as_is, recheck)
     out = table.set_index("check")
     v = out.loc["campus_voltage"]
@@ -1328,11 +1331,14 @@ def test_with_measures_pairs_each_re_checked_value_with_its_own_worst_hour_and_c
     assert (v["worst_period_with_measures"], v["worst_hour_with_measures"], v["worst_case_with_measures"],
             v["value_with_measures"], v["status_with_measures"], v["detail_with_measures"]) == (
         2030, 117, "N-1:SITE_TRANSFO", 0.9001, "pass", "re-checked")
+    assert (v["hours_judged"], v["hours_failing"], v["hours_unsolved"]) == (168, 3, 0)
+    assert (v["hours_judged_with_measures"], v["hours_failing_with_measures"], v["hours_unsolved_with_measures"]) == (12, 0, 1)
     assert list(table.columns) == [
         "check", "status_as_is", "status_with_measures", "value", "limit", "unit", "worst_period", "worst_hour",
         "clause", "source", "detail", "value_with_measures", "detail_with_measures",       # in use first
-        "worst_case", "limit_min", "limit_max",
+        "worst_case", "limit_min", "limit_max", "hours_judged", "hours_failing", "hours_unsolved",
         "worst_period_with_measures", "worst_hour_with_measures", "worst_case_with_measures",
+        "hours_judged_with_measures", "hours_failing_with_measures", "hours_unsolved_with_measures",
         "limit_with_measures", "limit_min_with_measures", "limit_max_with_measures"]
     assert out.loc["switchgear", "limit_with_measures"] == 31.5             # the rating the verdict used
     no_limit = recheck.assign(limit=float("nan"))

@@ -33,12 +33,12 @@ _ISLAND_TABLE_IDS = (
     "static_earth",
     "static_earth_relays",
     "freq_summary",
-    "freq_e1_hourly",
     "freq_events",
     "freq_losses",
     "freq_bridge",
     "freq_planned",
     "freq_ups",
+    "freq_whole_genset",
 )
 
 TOOLS = [

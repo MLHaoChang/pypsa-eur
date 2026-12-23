@@ -111,7 +111,7 @@ def test_the_driver_writes_the_same_bytes_at_any_worker_count(tmp_path):
     from gridspine.drivers import campus_study as D
     from tests.gridspine.test_campus_island_frequency_driver import campus_spec, write_run
 
-    names = (D.FREQ_E1_HOURLY_CSV, D.FREQ_EVENTS_CSV, D.FREQ_LOSSES_CSV, D.FREQ_BRIDGE_CSV, D.FREQ_PLANNED_CSV,
+    names = (D.FREQ_EVENTS_CSV, D.FREQ_LOSSES_CSV, D.FREQ_BRIDGE_CSV, D.FREQ_PLANNED_CSV,
              D.FREQ_UPS_CSV, D.FREQ_SUMMARY_JSON, D.FREQ_CUTS_CSV, D.CAMPUS_MANIFEST)
     out = {}
     for n in (1, 2):
@@ -121,8 +121,19 @@ def test_the_driver_writes_the_same_bytes_at_any_worker_count(tmp_path):
         out[n] = {name: (run / name).read_bytes() for name in names if (run / name).exists()}
         # the count used, never more than the items, beside the manifest (hashed elsewhere), not in it
         assert json.loads((run / D.WORKERS_JSON).read_text()) == {
-            "island_frequency": P.used(n, len(D.island_hours(run))),
-            "cuts": P.used(n, len(F.cut_events(pd.read_csv(run / D.FREQ_EVENTS_CSV),
-                                               pd.read_csv(run / D.FREQ_E1_HOURLY_CSV))))}
+            "island_frequency": P.used(n, len(pd.read_csv(run / D.PCC_CSV))),
+            "cuts": P.used(n, len(F.cut_events(pd.read_csv(run / D.FREQ_EVENTS_CSV))))}
         assert n == 1 or json.loads((run / D.WORKERS_JSON).read_text())["island_frequency"] == 2   # three hours, two workers
     assert len(out[1][D.FREQ_CUTS_CSV]) > 100 and out[1] == out[2]
+
+
+def _twice(context, x):
+    return 2 * x
+
+
+def test_progress_counts_the_items_up_to_all_of_them():
+    for n in (1, 2):
+        told = []
+        assert P.ordered_map(_twice, range(5), _context, (0,), n_workers=n,
+                             progress=lambda *a: told.append(a)) == [0, 2, 4, 6, 8]
+        assert told[-1] == (5, 5) and told == sorted(told) and {total for _, total in told} == {5}

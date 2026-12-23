@@ -33,7 +33,7 @@ REC = {"label": "heuristic screening", "ledger": ["droop_pct 1-10 % (assumed)"],
                      "unit": "MW·s", "binding": "rocof", "derivation": "f0·ΔP/RoCoF",
                      "feasible": True, "note": ""}],
        "comparison": [], "simulations": 32, "max_simulations": 400, "margin": 0.1,
-       "bounds": {}, "allow_i_max": False, "notes": [], "excluded": ["E4"]}
+       "bounds": {}, "allow_i_max": False, "notes": [], "excluded": ["E4"], "failing_left_out": []}
 
 
 def _run_dir(project):
@@ -47,7 +47,7 @@ def _frequency_checked(project):
 
 
 def fake_recommend(seen, *, fail=None):
-    def recommend(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None):
+    def recommend(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None, progress=None):
         seen.append({"run_dir": run_dir, "allow_i_max": allow_i_max})
         if fail:
             raise ce.ContractError(fail)
@@ -202,7 +202,7 @@ def test_an_abort_mid_search_stops_it_and_writes_nothing(hub, monkeypatch):  # n
     _frequency_checked(project)
     started, sims = threading.Event(), []
 
-    def searching(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None):
+    def searching(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None, progress=None):
         started.set()
         for _ in range(max_sims):
             if should_stop():
@@ -348,3 +348,95 @@ def test_a_stale_state_carries_the_flag_too(hub):  # noqa: F811
     _set_island_constraints(project, True)
     out = cit.get_settings(project)
     assert out["state"] == "stale" and out["island_rows_now"] is True
+
+
+@pytest.mark.parametrize("status, checked, total, words", [
+    ("unchanged", 96, 168, "at the 96 of 168 hours that could be checked"),
+    ("recommended", 96, 168, "at the 96 of 168 hours that could be checked"),
+    ("unchanged", 0, 168, "at the 0 of 168 hours that could be checked"),
+    ("unchanged", 168, 168, ""),
+    ("not_achievable", 96, 168, ""),
+    ("incomplete", 96, 168, "")])
+def test_a_pass_says_at_which_hours_it_holds(hub, status, checked, total, words):  # noqa: F811
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": status, "hours_checked": checked, "hours_total": total}))
+    assert cit.get_settings(project)["recommendation"].get("hours_limit", "") == words
+
+
+@pytest.mark.parametrize("hours", [
+    {}, {"hours_checked": 168}, {"hours_checked": True, "hours_total": True}, {"hours_checked": 0, "hours_total": 0},
+    {"hours_checked": 169, "hours_total": 168}, {"hours_checked": "168", "hours_total": "168"}])
+def test_a_pass_without_a_readable_count_never_reads_as_every_hour(hours):
+    assert "was not recorded" in cit.hours_limit({"status": "unchanged", **hours})
+
+
+def test_the_report_and_the_refusal_say_where_a_pass_holds(hub):  # noqa: F811
+    from services.reports import chapters
+
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": "unchanged", "hours_checked": 96, "hours_total": 168}))
+    said = "pass with margin at the 96 of 168 hours that could be checked"
+    payload = chapters.island_payload({"gfm": cit.get_settings(project)})
+    assert any("pass with margin in every event this search covers at the 96 of 168 hours that could be checked" in line
+               for line in chapters.island_disclosures(payload))
+    with pytest.raises(HTTPException) as refused:
+        cit.apply_settings(project)
+    assert said in refused.value.detail
+
+
+LEFT_OUT = [{"event": "E4", "hours": 3, "of": 24, "first": [2030, 0], "why": "transition nadir 49.17 Hz against 49.9 Hz"},
+            {"event": "island", "hours": 1, "of": 24, "first": [2030, 9], "why": "the running units cannot form the island"}]
+
+
+@pytest.mark.parametrize("stored", ["nothing_checked", "unchanged"])
+def test_a_search_that_checked_nothing_is_no_pass_anywhere(hub, stored):  # noqa: F811
+    """E8-20; "unchanged" without a case is how a run from before reads."""
+    from services.reports import chapters
+
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": stored, "achievable": True if stored == "unchanged" else None, "cases": [], "settings": {}, "simulations": 0, "hours_checked": 0, "hours_total": 168,
+         "failing_left_out": LEFT_OUT}))
+    state = cit.get_settings(project)
+    rec = state["recommendation"]
+    assert rec["status"] == "nothing_checked" and rec["achievable"] is None and "hours_limit" not in rec
+    assert rec["left_out"] == (
+        "The start from a dead bus (E4) fails in 3 of 24 hours, first at hour 0 of 2030 (transition nadir 49.17 Hz "
+        "against 49.9 Hz). The running units cannot form an island in 1 of 24 hours, first at hour 9 of 2030. "
+        "This search does not cover them. Change the site's units or the campus file, then run the campus study again.")
+    (line,) = [x for x in chapters.island_disclosures(chapters.island_payload({"gfm": state})) if "nothing was checked" in x]
+    assert rec["left_out"] in line and "pass" not in line
+    with pytest.raises(HTTPException) as refused:
+        cit.apply_settings(project)
+    assert refused.value.status_code == 422 and refused.value.detail.startswith("nothing was checked")
+
+
+def test_a_pass_names_the_failing_events_it_does_not_cover(hub):  # noqa: F811
+    _db, _user, project = hub
+    _frequency_checked(project)
+    path = _run_dir(project) / ce.cs.GFM_SETTINGS_JSON
+    path.write_text(json.dumps({**REC, "failing_left_out": LEFT_OUT[:1]}))
+    said = cit.get_settings(project)["recommendation"]["left_out"]
+    assert "(E4) fails in 3 of 24 hours" in said and "This search does not cover it. Change" in said
+    path.write_text(json.dumps({**REC, "failing_left_out": []}))
+    assert "left_out" not in cit.get_settings(project)["recommendation"]
+
+
+@pytest.mark.parametrize("status", ["recommended", "unchanged", "not_achievable", "incomplete"])
+def test_an_older_result_says_that_it_does_not_know_what_fails_outside_it(hub, status):  # noqa: F811
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {k: v for k, v in REC.items() if k != "failing_left_out"} | {"status": status}))
+    assert cit.get_settings(project)["recommendation"]["left_out"] == cit.LEFT_OUT_UNKNOWN
+
+
+def test_an_event_outside_the_search_that_is_not_judged_does_not_read_as_a_failure():
+    row = {**LEFT_OUT[0], "why": "no result yet", "judged": False}
+    assert cit.left_out({"failing_left_out": [row]}).startswith(
+        "The start from a dead bus (E4) is not judged in 3 of 24 hours, first at hour 0 of 2030 (no result yet).")

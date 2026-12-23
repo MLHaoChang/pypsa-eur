@@ -48,6 +48,20 @@ def test_shrunk_tightens_each_limit_by_the_margin():
     assert s["steady_island"]["qss_band_hz"] == pytest.approx(0.9)
 
 
+@pytest.mark.parametrize("rating, achievable", [(4.0, True), (2.0, False)])
+def test_no_setting_passes_a_ups_that_is_too_small_for_its_load(rating, achievable):
+    """The UPS fails its 3 MW whatever the converter does (E3-03), so no setting is recommended for the event."""
+    units = [*island(), F.Unit("U", "ups", 0.0, rating, rating, ups={
+        "it_mw": 3.0, "walk_in_s": 1.0, "f_window_hz": 5.0, "transfers": True, "e_mwh": 10.0})]
+    c = T.Case("E1", units, lambda us, dt, t_end: F.settled_run(
+        us, lambda t, h: F.e1_islanding(us, 1.0, t_end=t, dt=h), t_end, dt))
+    r = T.recommend_gfm_settings([c], lim())
+    assert r.achievable is achievable
+    assert [x["binding"] for x in r.capacity if "UPS U" in x["binding"]] == [
+        "UPS U: rated 2 MW, below its IT load of 3 MW"][:not achievable]
+    assert all(not x["feasible"] for x in r.capacity)
+
+
 def test_a_passing_island_is_left_alone_and_the_count_is_exact():
     c = case(island(), 2.0)
     r = T.recommend_gfm_settings([c], lim())
@@ -103,6 +117,20 @@ def test_an_impossible_island_is_not_achievable_and_names_the_capacity():
     assert any("capacity is needed" in n for n in r.notes)
     rec = r.settings["B"]["recommended"]
     assert rec["droop_pct"] == T.GFM_BOUNDS.droop_pct[0] and rec["H_v_s"] == T.GFM_BOUNDS.h_s[1]
+
+
+def test_an_empty_battery_asks_for_stored_energy_not_for_capacity():
+    """3 MW on a battery with nothing stored (E3-02): a droop or inertia cut would count its rated power."""
+    units = [gen(p0=5.0), dataclasses.replace(bess("gfm_vsm", h=1.0), e_out=0.0)]
+    c = case(units, 3.0)
+    limits = lim(band=0.2)
+    r = T.recommend_gfm_settings([c], limits)
+    assert r.status == "not_achievable"
+    assert T.recommend_gfm_settings([case(island(), 3.0)], limits).achievable    # with energy a setting is enough
+    (row,) = r.capacity
+    assert (row["delta"], row["feasible"]) == (math.inf, False)
+    assert row["note"].startswith("battery B is empty") and F.ENERGY_NOT_A_CUT in row["note"]
+    assert "battery B is empty" in r.cases[0]["binding_after"]
 
 
 def test_raising_i_max_is_only_tried_when_allowed():
@@ -289,3 +317,9 @@ def test_a_stop_during_the_capacity_fallback_ends_it(monkeypatch):
     with pytest.raises(T.SearchStopped):
         T.recommend_gfm_settings([c], lim(rocof=1.0, f_min=47.5), should_stop=in_fallback)
     assert calls[0] == seen["calls"]               # stopped before its first try
+
+
+def test_no_case_is_never_a_pass():
+    r = T.recommend_gfm_settings([], lim())
+    assert r.status == "nothing_checked" and r.achievable is None and not r.changed and r.simulations == 0
+    assert any("nothing was checked" in n for n in r.notes)

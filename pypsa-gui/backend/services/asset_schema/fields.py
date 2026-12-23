@@ -309,7 +309,8 @@ STORAGE_UNIT: tuple[FieldSpec, ...] = (
         "Storage technology (battery, PHS, …). Used for grouping; does not change the energy balance.",
     ),
     FieldSpec("p_nom", "size", "Power", "Charge and discharge rating on the AC side.", "MW", "MW", depth="essentials"),
-    FieldSpec("max_hours", "size", "Duration", "Hours of storage at rated power: energy = power × duration.", "h",
+    FieldSpec("max_hours", "size", "Duration", "Stored energy before discharge losses, as hours at rated power: energy = power × duration. For a "
+              "datasheet that gives the energy delivered, divide it by the discharge efficiency.", "h",
               "h", depth="essentials"),
     *_size_bounds(),
     FieldSpec("inv_power_overnight", "investment", "Power part: overnight cost", "Upfront cost of the power "

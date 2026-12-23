@@ -7,7 +7,8 @@ what the project then offers (``get_island``'s ``services`` and
 
 * selecting a preset writes the sidecar through gridspine and the island
   study reads it: under ``grid_forming_support`` the I2c hand case still buys
-  its 10 MW of seamless headroom from the BESS (cost 1000); under
+  its 10 MW of seamless headroom and 0.1 MW for the losses from the BESS
+  (cost 1010); under
   ``grid_following`` the BESS is not credited, so the genset (1000/MWh)
   runs 10 MW over the 4 hours instead: objective 40 000 for 1 400;
 * an extendable BESS has no rating before sizing, so FFR leaves it out and
@@ -49,11 +50,13 @@ def test_selecting_grid_forming_support_is_written_and_the_study_reads_it(projec
     assert saved["preset"] == "grid_forming_support"
     assert out["services"]["units"]["bess"]["control"] == "gfm_vsm"
     study = ce.run_island_study(project)
-    assert study["cost_of_seamless"] == pytest.approx(1000.0, abs=1e-4)
+    assert study["cost_of_seamless"] == pytest.approx(1010.0, abs=1e-4)
 
 
 def test_under_grid_following_the_bess_is_not_credited_and_the_genset_runs(project):  # noqa: F811
-    ce.save_island(project, _config())
+    config = _config()
+    config["requirements"]["island_loss_mw"] = {"value": 0.0, "source": "assumed"}
+    ce.save_island(project, config)
     out = ce.select_island_preset(project, "grid_following")
     assert out["services"]["services"] == []
     assert out["warnings"] == []                       # the genset still forms the island

@@ -3,8 +3,8 @@ Recommended grid-forming settings of a hub project (E2E demo plan
 2026-10-14 §7.2, slice 5, GFM-b; owner Q7(b)).
 
 gridspine's ``gfm_settings_campus`` searches one droop and one equivalent
-inertia per GFM converter that make the last campus run's island-hour events
-pass with margin, or, when none within the bounds does, the capacity I7 would
+inertia per GFM converter that make the last campus run's events pass at
+every hour with margin, or, when none within the bounds does, the capacity I7 would
 buy. Here it is:
 
 - run on demand, never inside the campus Run, as a ``campus`` job of the
@@ -62,11 +62,12 @@ MAX_SIMS = 1500
 
 
 def recommend(run_dir: Path, *, allow_i_max: bool = False, max_sims: int = MAX_SIMS,
-              should_stop=None) -> dict:
+              should_stop=None, progress=None) -> dict:
     """gridspine's recommender on a run directory (replaced in tests);
-    ``should_stop`` is asked before every simulation."""
+    ``should_stop`` is asked before every simulation and, in the check on
+    every hour, between the events."""
     return ce.cs.gfm_settings_campus(run_dir, allow_i_max=allow_i_max, max_sims=max_sims,
-                                     should_stop=should_stop)
+                                     should_stop=should_stop, workers=ce.parallel.workers(), progress=progress)
 
 
 def _run_dir(project) -> Path:
@@ -109,6 +110,11 @@ def _state(project) -> dict:
     except (OSError, ValueError):
         return {"state": "stale", "recommendation": None,
                 "reason": "The last recommendation could not be read; recommend GFM settings again"}
+    if isinstance(rec, dict):
+        if rec.get("status") == "unchanged" and not rec.get("cases"):
+            rec = {**rec, "status": NOTHING_CHECKED, "achievable": None}      # written before E8-20
+        said = {"hours_limit": hours_limit(rec), "left_out": left_out(rec)}
+        rec = {**rec, **{key: words for key, words in said.items() if words}}
     if isinstance(rec, dict) and isinstance(rec.get("ledger"), list):
         rec = {**rec, "ledger": [*rec["ledger"], *_limit_lines(run)]}
     again = "recommend them again"
@@ -120,6 +126,53 @@ def _state(project) -> dict:
                 "reason": "The campus file, the network or the library changed since the campus run "
                           f"these settings come from; run the campus study, then {again}"}
     return {"state": "ready", "reason": "", "recommendation": rec}
+
+
+#: The status of a search that had no event to run (E8-20).
+NOTHING_CHECKED = "nothing_checked"
+
+
+#: What fails outside the search, by its ``failing_left_out`` event.
+_LEFT_OUT_WORDS = {"E4": "The start from a dead bus (E4) fails", "E6": "Planned islanding (E6) fails",
+                   "bridge": "A UPS or battery does not last until the gensets have taken over",
+                   "island": "The running units cannot form an island"}
+LEFT_OUT_UNKNOWN = ("This result is from an earlier version and does not say whether events outside the search fail. "
+                    "Recommend again to see them.")
+
+
+def left_out(rec: dict) -> str:
+    """The failing and the not judged events that the search does not cover,
+    and what to do, as sentences; that they are not known, for a recommendation written before
+    E8-20; "" when none fails."""
+    from services.campus_island_verdict import NEXT_STEP
+
+    found = rec.get("failing_left_out")
+    if not isinstance(found, list):
+        return LEFT_OUT_UNKNOWN
+    if not found:
+        return ""
+    said = []
+    for r in found:
+        (period, hour), n, of = r["first"], r["hours"], r["of"]
+        why = "" if r["event"] == "island" else f" ({r['why']})"
+        what = _LEFT_OUT_WORDS[r["event"]]
+        if not r.get("judged", True):
+            what = f"{what.removesuffix(' fails')} is not judged"
+        said.append(f"{what} in {n} of {of} hour{'' if of == 1 else 's'}, "
+                    f"first at hour {hour} of {period}{why}.")
+    return " ".join([*said, f"This search does not cover {'it' if len(said) == 1 else 'them'}.", NEXT_STEP])
+
+
+def hours_limit(rec: dict) -> str:
+    """Where a passing ``rec`` holds when the campus run could not check every
+    hour, as words that follow "pass with margin"; "" when it covers them all,
+    or when it is no pass."""
+    if rec.get("status") not in ("recommended", "unchanged"):
+        return ""
+    checked, total = rec.get("hours_checked"), rec.get("hours_total")
+    if type(checked) is not int or type(total) is not int or not 0 <= checked <= total or not total:
+        return "at the hours that could be checked; how many that is was not recorded, so recommend them again"
+    return "" if checked == total else f"at the {checked} of {total} hours that could be checked"
 
 
 def _finite(value):
@@ -207,7 +260,7 @@ def enqueue_settings(project, user=None, *, allow_i_max: bool = False) -> dict:
     return sq.solve_queue.get_job(job.id) or job.to_public(None)
 
 
-def run_queued(project, settings: dict, *, progress, should_stop) -> None:
+def run_queued(project, settings: dict, *, progress, should_stop, hour_progress=None) -> None:
     """The ``campus`` job's body for ``ACTION``: the recommender on the run."""
     try:
         from gridspine.static.gfm_tuning import SearchStopped
@@ -219,7 +272,7 @@ def run_queued(project, settings: dict, *, progress, should_stop) -> None:
     progress(STAGE, 0, 1)
     try:
         recommend(_run_dir(project), allow_i_max=bool(settings.get("allow_i_max")), max_sims=MAX_SIMS,
-                  should_stop=should_stop)
+                  should_stop=should_stop, progress=hour_progress)
     except SearchStopped as exc:
         raise ce.CampusRunAborted(f"aborted during {STAGE}") from exc
     progress(STAGE, 1, 1)
@@ -233,6 +286,8 @@ _REFUSE = {
     "unchanged": "the current settings already pass with margin: nothing to apply",
     "incomplete": "the recommendation is incomplete (the search hit its simulation cap); recommend "
                   "again",
+    NOTHING_CHECKED: "nothing was checked: this run has no event these settings can change, so there is "
+                     "nothing to apply",
 }
 
 
@@ -361,6 +416,9 @@ def _plan_apply(project) -> dict:
         raise HTTPException(status_code=409, detail="these settings are already applied; re-solve the hub, "
                                                     "run the campus study and recommend again")
     status = rec.get("status")
+    if status == "unchanged" and rec.get("hours_limit"):
+        raise HTTPException(status_code=422, detail=f"the current settings pass with margin {rec['hours_limit']}: "
+                                                    "nothing to apply")
     if status != "recommended":
         raise HTTPException(status_code=422, detail=_REFUSE.get(status, f"status {status!r}: nothing to apply"))
     campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE

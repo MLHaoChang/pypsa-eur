@@ -66,7 +66,7 @@ def test_the_costs_come_from_the_stored_study(project):  # noqa: F811
     costs = _tables(island_report(project))["costs"]
     by_scenario = {row[0]: row for row in costs["rows"]}
     cost_col = costs["columns"].index("cost of island capability")
-    assert by_scenario["seamless"][cost_col] == pytest.approx(1000.0, abs=1e-4)
+    assert by_scenario["seamless"][cost_col] == pytest.approx(1010.0, abs=1e-4)
     assert by_scenario["ups_bridged"][cost_col] == pytest.approx(0.0, abs=1e-4)
     assert "hub LP" in costs["model"]
 
