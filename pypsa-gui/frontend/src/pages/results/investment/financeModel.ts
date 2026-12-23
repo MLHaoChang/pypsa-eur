@@ -980,8 +980,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
-  depreciation_class_assumed: v => `The tax write-off of “${assetLabel(v)}” is assumed from the German table for public energy supply, `
-    + 'by analogy: set its depreciation class to replace it.',
+  depreciation_class_assumed: v => assumedWriteOffWords([v]),
   // A write-off closed for a purchase (backend tax_layers.write_off_words says the same).
   depreciation_class_closed: v => {
     const segs = v.split(':')      // an asset name may contain ':'
@@ -1010,6 +1009,17 @@ function taxLayerLabel(layer: string): string {
 }
 
 const LIFETIME_UNKNOWN = 'asset_lifetime_unknown:'
+const ASSUMED_WRITE_OFF = 'depreciation_class_assumed:'
+
+/** The write-offs assumed for campus equipment, one sentence for all (backend tax_layers.write_off_notes says the same). */
+function assumedWriteOffWords(tails: string[]): string {
+  const names = tails.slice(0, 5).map(t => {
+    const at = t.lastIndexOf(':')      // an asset name may contain ':'
+    return `“${assetLabel(t.slice(0, at))}” (${t.slice(at + 1)} years)`
+  })
+  return `The tax write-off of ${listWords(tails.length > 5 ? [...names, `${tails.length - 5} more`] : names)} is assumed from the German `
+    + `table for public energy supply, by analogy: set ${tails.length > 1 ? 'their depreciation classes' : 'its depreciation class'} to replace it.`
+}
 
 /** Every flag key the list words, folds or leaves to another block; `projectFlagKeys.json`
  *  lists the same set for the template smoke (IBA-02). */
@@ -1061,7 +1071,8 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
   const lifeEnds = flags.filter(f => f.startsWith(LIFE_ENDS))
     .map(f => f.slice(LIFE_ENDS.length).split(':').slice(0, -2).join(':'))
   const noLifetime = flags.filter(f => f.startsWith(LIFETIME_UNKNOWN)).map(f => assetLabel(f.slice(LIFETIME_UNKNOWN.length)))
-  let lifetimeSaid = false
+  const assumed = [...new Set(flags.filter(f => f.startsWith(ASSUMED_WRITE_OFF)).map(f => f.slice(ASSUMED_WRITE_OFF.length)))]
+  let lifetimeSaid = false, assumedSaid = false
   const line = (text: string, code: string) =>
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
   return flags.flatMap(f => {
@@ -1073,6 +1084,11 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
       const many = noLifetime.length > 1
       return [line(`No lifetime is stated for ${listWords(noLifetime)}: the case does not check whether ${many ? 'they need' : 'it needs'} `
         + 'replacing inside its horizon.', f)]
+    }
+    if (f.startsWith(ASSUMED_WRITE_OFF)) {
+      if (assumedSaid) return []
+      assumedSaid = true
+      return [line(assumedWriteOffWords(assumed), f)]
     }
     if (f.startsWith(NOT_REPLACED)) {
       const segs = f.slice(NOT_REPLACED.length).split(':')      // an asset name may contain ':'

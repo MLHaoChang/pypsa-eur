@@ -437,7 +437,7 @@ def test_an_extra_asset_tax_class_comes_from_the_inputs(solved):
     # A transformer has a default life in the German pack (CAMPUS-DEPR-1), and the case says so.
     default = run_case(_build(n, cfg, _fin(**common, depreciation_class_by_asset={
         "pv": "afa_20", "bess": "afa_10"}), extras=(_ext(),)), pack)
-    assert default.tax is not None and "depreciation_class_assumed:trf" in default.flags
+    assert default.tax is not None and "depreciation_class_assumed:trf:20" in default.flags
     stated = run_case(_build(n, cfg, _fin(**common, depreciation_class_by_asset={
         "pv": "afa_20", "bess": "afa_10", "trf": "afa_20"}), extras=(_ext(),)), pack)
     assert not any("depreciation_class:trf" in x for x in stated.reasons.get("tax", []))

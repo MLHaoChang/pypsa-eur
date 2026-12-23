@@ -15,7 +15,7 @@ from models.finance import FinanceInputs
 from services.finance.case import ExtraAssetPart, ExtraOwnerAsset
 from services.finance.engine import run_case
 from services.finance.packs.base import load_pack
-from services.finance.tax_layers import OwnerAsset, resolve_tax_layers, write_off_words
+from services.finance.tax_layers import OwnerAsset, resolve_tax_layers, write_off_notes
 from tests.test_finance_staged import _case
 
 COD = date(2028, 1, 1)
@@ -55,7 +55,9 @@ def test_each_kind_takes_its_line_of_the_table(kind, voltage, years):
     assert [layer.depreciation[0].name for layer in res.layers] == [
         f"campus:X_1#1:afa_{years}"
     ] * 2
-    assert "depreciation_class_assumed:campus:X_1#1" in res.flags
+    assert any(
+        f.startswith("depreciation_class_assumed:campus:X_1#1:") for f in res.flags
+    )
     assert "BStBl. I 1995 S. 144" in res.sources["afa_campus_useful_life_years"]
 
 
@@ -119,9 +121,9 @@ def test_a_case_with_campus_equipment_establishes_its_tax():
     assert not r.reasons.get("tax"), r.reasons
     first = dict(zip(r.tl.years.tolist(), r.tax.depreciation["kst"], strict=True))[2031]
     assert first == pytest.approx(1100.0 / 20 + 220.0 / 35)
-    words = [w for w in map(write_off_words, r.flags) if w]
+    words = write_off_notes(r.flags)
     assert words == [
-        "The tax write-off of “campus:CB#1” is assumed from the German table for public energy supply, "
+        "The tax write-off of “campus:CB#1” (35 years) is assumed from the German table for public energy supply, "
         "by analogy: set its depreciation class to replace it."
     ]
 
@@ -140,3 +142,16 @@ def test_a_voltage_that_is_none_is_refused(bad):
             source_hash="0" * 16,
             voltage_kv=bad,
         )
+
+
+def test_one_sentence_says_every_assumed_write_off():
+    flags = [f"depreciation_class_assumed:campus:tr#{i}:20" for i in range(1, 8)]
+    assert write_off_notes(flags[:1]) == [
+        "The tax write-off of “campus:tr#1” (20 years) is assumed from the German table for public "
+        "energy supply, by analogy: set its depreciation class to replace it."
+    ]
+    (said,) = write_off_notes(flags)
+    assert (
+        "“campus:tr#5” (20 years) and 2 more is assumed" in said and "tr#6" not in said
+    )
+    assert "set their depreciation classes" in said

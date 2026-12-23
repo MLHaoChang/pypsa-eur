@@ -151,13 +151,27 @@ def _open_class(cls: str, pack: JurisdictionPack, acquired: date | None, *, late
     return cls
 
 
+def write_off_notes(flags) -> list[str]:
+    """What the flags say about write-offs, in words: one line for all the assumed
+    ones, then each closed one."""
+    assumed = [f.partition(":")[2].rpartition(":") for f in dict.fromkeys(flags)
+               if f.startswith("depreciation_class_assumed:")]
+    notes = [w for w in map(write_off_words, flags) if w]
+    if not assumed:
+        return notes
+    names = [f"“{name}” ({years} years)" for name, _, years in assumed[:5]]
+    if len(assumed) > 5:
+        names.append(f"{len(assumed) - 5} more")
+    said = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    which = "its depreciation class" if len(assumed) == 1 else "their depreciation classes"
+    return [f"The tax write-off of {said} is assumed from the German table for public energy supply, "
+            f"by analogy: set {which} to replace it.", *notes]
+
+
 def write_off_words(flag: str) -> str | None:
-    """A flag of a write-off that is assumed, or closed for a purchase, in words; None for any other flag.
+    """A flag of a write-off that is closed for a purchase, in words; None for any other flag.
     The finance page says the same (`financeModel.ts` PROJECT_FLAG_WORDS)."""
     code, _, rest = flag.partition(":")
-    if code == "depreciation_class_assumed":
-        return (f"The tax write-off of “{rest}” is assumed from the German table for public energy "
-                "supply, by analogy: set its depreciation class to replace it.")
     if code == "first_year_allowance_closed":
         asset, _, when = rest.rpartition(":")
         return (f"The first-year tax allowance is not available for “{asset}” in {_years_words(when)}: "
@@ -278,8 +292,9 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
     except (KeyError, ValueError, ZeroDivisionError) as e:
         res.missing.append(f"depreciation_class:{a.name}:{e}")
         return None
-    if typed is None and a.campus_kind and f"depreciation_class_assumed:{a.name}" not in res.flags:
-        res.flags.append(f"depreciation_class_assumed:{a.name}")      # CAMPUS-DEPR-1: said, never silent
+    if typed is None and a.campus_kind and first is None:      # CAMPUS-DEPR-1: said, with its years, never silent
+        assumed = f"depreciation_class_assumed:{a.name}:{wanted.rsplit('_', 1)[1]}"
+        res.flags.extend([assumed] if assumed not in res.flags else [])
     if cls != wanted and wanted.startswith(("db_", "cca_")):
         when = str(in_service.year) if later else acquired.isoformat()
         res.closed.setdefault(("depreciation_class_closed", a.name, cls), set()).add(when)
