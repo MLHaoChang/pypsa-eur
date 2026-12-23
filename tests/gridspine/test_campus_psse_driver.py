@@ -53,7 +53,7 @@ PLANT = Plant("PV1", PocBranch("trafo", 0, 0))  # TR1, grid end at the PCC
 #: dropped dc_load_models.csv: this campus states no load kind; every .dyr, .raw and pack file is unchanged.
 #: E3-06 (droop, gain and limits of a governor on the machine's MVA) re-recorded each hour's README.md, manifest.json,
 #: model_assignment.csv, both .dyr and the psse_v35 manifest; every .raw is unchanged.
-#: E3-05 (the drafted governor is a published one) re-recorded each hour's README.md, manifest.json, both .dyr and the
+#: E3-05 (the drafted governor is a published one) re-recorded each hour's README.md, manifest.json, model_assignment.csv, both .dyr and the
 #: psse_v35 manifest; every .raw is unchanged.
 MASTER_SHA256 = {
     "TEST_HUB_p2030_h0/emt/build_network.py": "8f3ab0b009e72a19489ce1070914d81096eef673fc60fd75dc0b828d8f8b9f6c",  # DC 50 PR-1
