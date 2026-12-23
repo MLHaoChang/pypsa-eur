@@ -26,7 +26,6 @@ from gridspine.static.campus_reactive import (
     ReactiveRequirement,
     requirement_from,
 )
-from gridspine.templates.grid_codes import load_grid_code
 from tests.gridspine import test_campus_invest as ci
 from tests.gridspine.test_campus_compliance import inputs, report
 from tests.gridspine.test_campus_hourly import solved_hub
@@ -441,5 +440,5 @@ def test_a_harmonic_filter_design_records_its_band_as_before(tmp_path):
     """A stored design is compared with this key by key, so one key more would put every one out of date."""
     _, run, _ = _run(tmp_path)
     campus = cs.load_run_campus(run)
-    band = cs._filter_q_band(run, load_grid_code(PROFILE), campus)
+    band = cs._filter_q_band(run, PROFILE, campus)
     assert set(band) == {"q_limit_mvar", "clause", "source", "p_ref_mw"}
