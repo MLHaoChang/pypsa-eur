@@ -479,8 +479,9 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
     the case completes with every section established."""
     case, res = _case("eh_datacenter")
     assert res.reasons == {}
+    # END-VALUE-1, 2026-12-23 (the end value at the real rate): -17 784 674.57 before it.
     assert res.metrics["project_post_tax_npv"] == pytest.approx(
-        -17_784_674.57, rel=1e-6
+        -17_105_242.01, rel=1e-6
     )
     # Hand check: the one capex the owner pays is the genset candidate at its
     # overnight cost (the existing campus is sunk at 0; no contingency; the
@@ -506,11 +507,13 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 @pytest.mark.parametrize(
     "tid,basis,npv",
     [
-        ("eh_h2_hub", "real", -2_076_498.01),
+        # END-VALUE-1, 2026-12-23 (the end value at the real rate): -2 076 498.01,
+        # -1 839 806.44 and 2 333 495.63 before it.
+        ("eh_h2_hub", "real", 1_238_830.09),
         # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
-        # plan, taxed a little differently (-1 837 032.50 without it).
-        ("eh_h2_hub", "nominal", -1_839_806.44),
-        ("eh_microgrid", "real", 2_333_495.63),
+        # plan, taxed a little differently (then -1 837 032.50 without it).
+        ("eh_h2_hub", "nominal", 1_394_609.90),
+        ("eh_microgrid", "real", 2_421_190.05),
     ],
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(
