@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The cost of hydrogen now counts an electrolyser that is built and paid for but never runs, as the cost of ammonia already does. Economics and the Energy Hub study name such a plant. A study from before this update asks to be run again before it shows a cost of hydrogen.
