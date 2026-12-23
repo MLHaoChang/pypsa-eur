@@ -546,3 +546,40 @@ def test_the_study_cost_is_the_money_paid_plus_the_wear_it_names():
     assert "wear of battery cells, not a payment" in tea.notes
     plain = build_adequacy_report(run(net(), cfg("fixed")), cfg("fixed"), {}, {})
     assert plain["cost"]["battery_wear_eur"] is None
+
+
+def test_at_a_rate_of_zero_the_annuity_is_the_plain_share_of_a_life():
+    assert W._annuity_and_slope(0.0, 0.1) == (0.1, 1.0)
+    near = W._annuity_and_slope(1e-7, 0.1)
+    assert near == pytest.approx((0.1, 1.0), rel=1e-5)
+
+
+def test_only_a_network_with_priced_cells_has_batteries_to_charge():
+    assert W.batteries(pypsa.Network(), cfg()) == {}
+    plain = net()
+    plain.storage_units = plain.storage_units.drop(columns="inv_energy_overnight")
+    assert W.batteries(plain, cfg()) == {}
+    negative = net()
+    negative.storage_units["inv_energy_overnight"] = -1.0
+    assert W.batteries(negative, cfg()) == {}
+
+
+def test_a_solve_without_a_battery_to_charge_gets_no_wear_variable():
+    for build in (
+        lambda n: n.remove("StorageUnit", "bat"),
+        lambda n: n.storage_units.__setitem__("active", False),
+    ):
+        n = net()
+        build(n)
+        n.optimize.create_model()
+        assert W.add_rows(n, n.snapshots, cfg()) == 0
+        assert W.VARIABLE not in n.model.variables
+
+
+def test_a_battery_deleted_after_the_solve_stays_in_what_it_charged():
+    """The objective still holds its wear; reading the plan again leaves out what is no longer there."""
+    n = run(net(), cfg())
+    before = W.charged(n)
+    n.remove("StorageUnit", "bat")
+    assert before and W.charged(n) == before
+    assert W._read(n, n.meta[W.META_KEY]) == []
