@@ -20,7 +20,17 @@ logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
-RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {}
+
+def _hourly_removal_unpaid(n, cfg) -> bool:
+    """E1-13: with the switch off, a plant with an hourly CO2 figure below 0 was paid for it."""
+    from services.co2_override import hourly_removal_was_paid
+
+    return hourly_removal_was_paid(n, cfg)
+
+
+RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
+}
 
 
 def touching(n, cfg) -> dict[str, int]:

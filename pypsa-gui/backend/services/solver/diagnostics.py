@@ -1073,7 +1073,7 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
         pass
 
     from services import fuel_curve as _fuel_curve
-    from services.co2_override import has_override, intensity_series, pays_removal
+    from services.co2_override import has_override, intensity_series, pays_removal, priced_intensity
 
     no_load_t = _fuel_curve.no_load_fuel_t(network)
 
@@ -1127,23 +1127,30 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
                 out_intensity = intensity * slope if slope is not None else intensity / eff
                 # A per-snapshot intensity (`services.co2_override`) counts each snapshot's own MWh el.
                 ovr = intensity_series(network, g, intensity, out_intensity, p_series.index)
-                co2_series = p_series * (out_intensity if ovr is None else ovr)
+                rate = out_intensity if ovr is None else ovr
+                co2_series, priced = p_series * rate, p_series * priced_intensity(cfg, rate)
                 if g in no_load_t.columns:
-                    co2_series = co2_series + no_load_t[g].reindex(sns).fillna(0.0) * intensity
+                    standing = no_load_t[g].reindex(sns).fillna(0.0)
+                    co2_series = co2_series + standing * intensity
+                    priced = priced + standing * priced_intensity(cfg, intensity)
                 tco2_per_period = _per_period_split(co2_series, weights)
                 for p, t_co2 in tco2_per_period.items():
                     period_data[p]["co2_emitted_t"] += t_co2
                 # CO2 surcharge = tCO2_per_period × co2_price_per_period[p]
                 pp = getattr(cfg, "co2_price_per_period", None) or {}
                 co2_scalar = getattr(cfg, "co2_price", 0.0) or 0.0
-                for p, t_co2 in tco2_per_period.items():
+                # What removed CO2 earns is its own figure, never netted with the surcharge.
+                parts = {"co2_surcharge": priced}
+                if pays_removal(cfg):
+                    parts = {"co2_surcharge": priced.clip(lower=0.0), "co2_removal": priced.clip(upper=0.0)}
+                for key, p, t_co2 in [
+                    (key, p, t) for key, part in parts.items() for p, t in _per_period_split(part, weights).items()
+                ]:
                     try:
                         price = float(pp.get(str(int(p)), co2_scalar)) if p != "ALL" else float(co2_scalar)
                     except (TypeError, ValueError):
                         price = float(co2_scalar)
-                    # What removed CO2 earns is its own figure, never netted with the surcharge.
-                    paid = pays_removal(cfg) and t_co2 < 0
-                    period_data[p]["co2_removal" if paid else "co2_surcharge"] += t_co2 * price
+                    period_data[p][key] += t_co2 * price
             # Slack carriers are split out of the normal opex buckets — and
             # split from EACH OTHER (spec §4.4): demand response is a
             # resource priced at its compensation, never lumped into the

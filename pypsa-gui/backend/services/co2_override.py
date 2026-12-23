@@ -141,15 +141,46 @@ def priced_carriers(n, cfg) -> pd.Series:
     return fuel_t if pays_removal(cfg) else fuel_t[fuel_t > 0]
 
 
+def priced_intensity(cfg, t_per_mwh):
+    """The part of an intensity (a series or one figure) the CO2 price applies to: an hour below 0 costs 0
+    and earns nothing unless the project pays for removal."""
+    if t_per_mwh is None or pays_removal(cfg):
+        return t_per_mwh
+    if isinstance(t_per_mwh, pd.Series):
+        return t_per_mwh.clip(lower=0.0)
+    return max(t_per_mwh, 0.0)
+
+
+def _removes_by_the_hour(n) -> list[str]:
+    """The active generators with an hourly figure below 0 (`OVERRIDE_ATTR`)."""
+    table = n.generators_t.get(OVERRIDE_ATTR)
+    if table is None or table.empty:
+        return []
+    names = [g for g in n.generators.index if g in table.columns and (table[g] < 0).any()]
+    if "active" in n.generators.columns:
+        names = [g for g in names if bool(n.generators.at[g, "active"])]
+    return names
+
+
 def unpaid_removal(n, cfg) -> list[str]:
-    """The active plants on a removing carrier that earn nothing under the CO2 price in ``cfg``."""
+    """The active plants that remove CO2, by their carrier or by an hourly figure, and earn nothing under
+    the CO2 price in ``cfg``."""
     if not co2_price_applies(n, cfg)[0] or pays_removal(cfg):
         return []
     fuel_t = carrier_factors(n)
     removing = n.generators["carrier"].isin(fuel_t.index[fuel_t < 0])
     if "active" in n.generators.columns:
         removing &= n.generators["active"].astype(bool)
+    removing |= n.generators.index.isin(_removes_by_the_hour(n))
     return [str(g) for g in n.generators.index[removing]]
+
+
+def hourly_removal_was_paid(n, cfg) -> bool:
+    """Whether a solve from before CO2-REMOVAL-1 paid for removal the project does not pay for: it priced an
+    hourly figure below 0 as it stood, once any carrier was priced."""
+    if not co2_price_applies(n, cfg)[0] or pays_removal(cfg):
+        return False
+    return bool(_removes_by_the_hour(n)) and not priced_carriers(n, cfg).empty
 
 
 def priced_by_hourly_efficiency(n, cfg) -> list[str]:
@@ -230,7 +261,7 @@ def _co2_items(n, cfg) -> tuple[list[tuple[str, object, float]], list[tuple[str,
         if g not in p.columns or (per_fuel == 0 and not has_override(n, g)):
             continue
         flat = flat_t_per_mwh(gen, per_fuel)
-        series = intensity_series(n, g, per_fuel, flat)
+        series = priced_intensity(cfg, intensity_series(n, g, per_fuel, flat))
         if series is None and not gen["efficiency"] > 0:
             flat = 0.0  # the solve leaves its energy unpriced too
         tonnes = p[g].reindex(n.snapshots).fillna(0.0) * (

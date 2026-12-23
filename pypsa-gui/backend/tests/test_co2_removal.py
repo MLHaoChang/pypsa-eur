@@ -86,6 +86,54 @@ def test_off_a_plant_that_runs_anyway_earns_nothing():
     assert _reconciled(n, cfg)["co2_removal_credit"] == 0.0
 
 
+@pytest.mark.parametrize("per_period", [False, True])
+def test_off_an_hourly_figure_below_0_earns_nothing_either(per_period):
+    """Such a plant was paid whatever the project said, because the solve priced its figure as it stood."""
+    n = _with_removal((2030, 2035) if per_period else ())
+    n.carriers.loc["Biogas", "co2_emissions"] = 0.0
+    hours = [-0.9, -0.9, 0.1, 0.0] * (2 if per_period else 1)
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame({"r": hours}, index=n.snapshots)
+    n.generators.loc["r", "p_min_pu"] = 0.5
+    price = PER_PERIOD if per_period else {"co2_price": 100.0}
+    held = n.copy()
+    cfg, _, log = _solve(n, **price)
+    # 100 EUR/MWh against 50 + 40 (and 50 + 16): it only runs at its minimum.
+    assert n.generators_t.p["r"].tolist() == pytest.approx([2.5] * len(hours))
+    assert _reconciled(n, cfg)["co2_cost"] > 0
+    assert all(v > 0 for _c, _p, v in co2_cost_items(n, cfg))
+    assert co2_removal_items(n, cfg) == []
+    assert "not paid for removed CO2: 1 plant(s) earn nothing" in log
+    cfg, _, _ = _solve(held, co2_price_pays_removal=True, **price)
+    assert held.generators_t.p["r"].iloc[0] == pytest.approx(5.0)
+    assert _reconciled(held, cfg)["co2_removal_credit"] < 0
+
+
+def test_only_a_plan_that_was_paid_by_the_hour_reads_out_of_date():
+    from services.solver import solve_rules
+
+    def outdated(n, **cfg):
+        return "hourly_removal_unpaid" in solve_rules.outdated(n, SolverConfig(**cfg))
+
+    n = _with_removal()
+    assert not outdated(n, co2_price=100.0)  # by its carrier: never paid
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame(
+        {"r": [0.1, None, 0.0, 0.2]}, index=n.snapshots, dtype=float
+    )
+    assert not outdated(n, co2_price=100.0)
+    n.generators_t[OVERRIDE_ATTR].loc[n.snapshots[0], "r"] = -0.9
+    assert outdated(n, co2_price=100.0)
+    assert not outdated(n)
+    assert not outdated(n, co2_price=100.0, co2_price_pays_removal=True)
+    solve_rules.record(n, SolverConfig(co2_price=100.0))
+    assert not outdated(n, co2_price=100.0)
+    n.meta.clear()
+    n.generators.loc["r", "active"] = False
+    assert not outdated(n, co2_price=100.0)
+    n.generators.loc["r", "active"] = True
+    n.carriers["co2_emissions"] = 0.0  # nothing was priced then, an hourly figure included
+    assert not outdated(n, co2_price=100.0)
+
+
 def test_on_the_credit_by_hand_beside_the_cost():
     n = _with_removal()
     cfg, _, log = _solve(n, co2_price=100.0, co2_price_pays_removal=True)
@@ -220,6 +268,16 @@ def test_the_check_names_the_plants_that_earn_nothing():
         n.add("Generator", f"r{i}", bus="b", carrier="Biogas", p_nom=1.0)
     message = _codes(n, co2_price=100.0)[NOT_PAID].message
     assert "and 2 more remove CO₂ and earn nothing" in message
+
+
+def test_the_check_names_a_plant_that_removes_by_the_hour():
+    n = _with_removal()
+    n.carriers.loc["Biogas", "co2_emissions"] = 0.0
+    assert NOT_PAID not in _codes(n, co2_price=100.0)
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame(
+        {"r": [-0.9, 0.0, 0.1, 0.0]}, index=n.snapshots
+    )
+    assert "r removes CO₂" in _codes(n, co2_price=100.0)[NOT_PAID].message
 
 
 def test_the_check_is_quiet_without_a_price_a_plant_or_with_the_switch_on():

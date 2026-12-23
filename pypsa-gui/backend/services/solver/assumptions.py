@@ -789,7 +789,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    With `co2_price_pays_removal`, a carrier with negative emissions is
         #    priced the same way: its cost falls by what it removes.
         from services.co2_override import (
-            co2_price_applies, co2_price_series, priced_carriers, record_price, unpaid_removal)
+            co2_price_applies, co2_price_series, priced_carriers, priced_intensity, record_price,
+            unpaid_removal)
         record_price(n, cfg)
         co2_priced, has_per_period_price = co2_price_applies(n, cfg)
         if co2_priced and not n.generators.empty and not n.carriers.empty:
@@ -811,7 +812,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                 for g in gens.index:
                     if emitter[g] or has_override(n, g):
                         fuel_t = float(co2.get(gens.at[g, "carrier"], 0.0))
-                        series = intensity_series(n, g, fuel_t, flat_t_per_mwh(gens.loc[g], fuel_t))
+                        series = priced_intensity(
+                            cfg, intensity_series(n, g, fuel_t, flat_t_per_mwh(gens.loc[g], fuel_t)))
                         if series is not None:
                             by_snapshot[g] = series
                 mask = (emitter & (gens["efficiency"] > 0)) | gens.index.isin(list(by_snapshot))
