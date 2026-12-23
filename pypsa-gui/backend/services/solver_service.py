@@ -170,7 +170,7 @@ from services.adequacy.slack import (  # noqa: F401
 from services.adequacy.window import snapshot_label as _snapshot_label  # noqa: F401
 from services.pypsa_service import PyPSAService
 from services.validation_service import _check_nonfinite_bounds  # noqa: F401
-from services.vintage_service import apply_vintage_bounds  # noqa: F401
+from services.vintage_service import apply_vintage_bounds, outside_limits  # noqa: F401
 
 
 
@@ -1652,6 +1652,11 @@ def run_simulation(
                 # `plan_uc_kwargs`; `harness/solve_validity` reads this record.
                 _applied = _applied_record(
                     config.solver_name, merged_solver_options, plan_uc_kwargs, _uc_mode)
+                if (status in ("ok", "optimal") and config.multi_investment_periods
+                        and (_outside := outside_limits(network))):
+                    # E1-22: a plan that built past its limits per period is no result.
+                    phase(f"ERROR: sizes outside their limits per period: {'; '.join(_outside)}")
+                    status, condition = "error", f"limits_per_period_broken: {'; '.join(_outside)}"
                 # Persist the commercial price frame only for a solve that
                 # produced a dispatch (re-review #5: no rows mixing one run's
                 # prices with another run's dispatch).

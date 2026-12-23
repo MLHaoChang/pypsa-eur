@@ -20,7 +20,16 @@ logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
-RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {}
+
+def _limits_per_period(n, cfg) -> bool:
+    from services.vintage_service import second_asset_of_a_kind
+
+    return second_asset_of_a_kind(n, cfg)
+
+
+RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    "limits_per_period": (1, _limits_per_period),
+}
 
 
 def touching(n, cfg) -> dict[str, int]:
