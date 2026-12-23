@@ -746,6 +746,50 @@ def test_a_line_with_the_name_of_a_grid_link_is_a_feed_of_its_own():
     assert _uncounted(n) == [("import_poc", "lines", ["crit"], True)]
 
 
+@pytest.mark.parametrize("limit, eff", [(0.5, 1.0), (1.0, 0.5)])
+@pytest.mark.parametrize("kind", ["unit", "fuel unit"])
+def test_a_plant_that_gives_too_little_for_the_town_alone(kind, limit, eff):
+    """50 MW at its best for 60 MW: as much is served without the feed."""
+    n = _feed("Line")
+    n.generators["p_nom"], n.links.at["import_poc", "p_nom"] = 0.0, 0.0
+    if kind == "unit":
+        n.add("Generator", "main", bus="island", p_nom=100.0, p_max_pu=limit * eff)
+    else:
+        n.add("Bus", "gas", carrier="gas")
+        n.add("Generator", "well", bus="gas", p_nom=500.0)
+        n.add("Link", "main", bus0="gas", bus1="island", p_nom=100.0, p_max_pu=limit, efficiency=eff)  # fmt: skip
+    assert _uncounted(n) == []
+
+
+def test_hydrogen_made_on_the_site_is_no_firm_supply():
+    n = _feed("Line")
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "electrolyser", bus0="island", bus1="h2", p_nom=50.0, carrier="H2")
+    n.add("Link", "cell", bus0="h2", bus1="crit", p_nom=20.0, carrier="H2")
+    assert _uncounted(n) == [("feed", "lines", ["crit"], True)]
+
+
+def test_a_way_round_that_must_run_backwards_at_times():
+    n = _feed("Line")
+    n.add("Link", "round", bus0="crit", bus1="island", p_nom=20.0, carrier="AC")
+    n.links.at["round", "p_min_pu"] = -1.0
+    assert _uncounted(n) == []
+    _series(n, "links", "round", "p_min_pu", [-1.0, 0.3])
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
+
+
+def test_a_line_with_the_name_of_a_grid_link_that_never_fails():
+    n = _imported(mttr=float("nan"))
+    n.links.at["import_poc", "p_nom"] = 100.0
+    n.add("Bus", "far", carrier="AC")
+    n.add("Load", "far", bus="far", p_set=1.0)
+    n.add("Line", "import_poc", bus0="island", bus1="far", s_nom=5.0, x=0.1)
+    assert _uncounted(n) == [
+        ("import_poc", "links", ["far", "island"], True),
+        ("import_poc", "lines", ["far"], False),
+    ]
+
+
 def test_a_large_site_is_read_in_some_of_its_hours(monkeypatch):
     """Past ``_CUT_BUSES`` buses the same feeds come out of flows."""
 
