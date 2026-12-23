@@ -133,7 +133,7 @@ def _range_row(component: str, names: list[str], choice: str, found) -> dict:
     from services.adequacy.assumed_ranges import CLASSES, OWN
 
     own = choice == OWN
-    who = ", ".join(names[:5]) + (
+    who = ", ".join(f"“{x}”" for x in names[:5]) + (
         f" and {len(names) - 5} more" if len(names) > 5 else ""
     )
     kind = CLASSES[choice].label if choice in CLASSES else None

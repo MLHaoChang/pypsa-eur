@@ -294,9 +294,11 @@ def not_counted(n, *, storage=(), buses=None, gas_counted=(), cfg=None) -> list[
         )
     batteries = [str(s.name) for s in storage if s.q > 0 and s.p_nom_mw > 0]
     if batteries:
+        one = len(batteries) == 1
         out.append(
-            f"The failures of {quoted(batteries)} are counted on average only: they always take a share off the power "
-            "and energy, and never stop a battery altogether, so the real shortfall can be higher."
+            f"The failures of {quoted(batteries)} are counted on average only: a part of {'its' if one else 'their'} power "
+            f"and energy is always taken off, but {'it never stops' if one else 'none of them ever stops'} altogether. The "
+            "real shortfall can therefore be higher."
         )
     if makers:
         loads = [
