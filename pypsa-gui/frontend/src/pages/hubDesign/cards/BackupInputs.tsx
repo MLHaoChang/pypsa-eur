@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The backup inputs (sustained ride-through, UPS bridge, fuel autonomy, genset
-// N+k): their single editing home is section 5, Assets & sizing, in both modes
+// N+k, the island's losses, how long a battery lasts): their single editing home is section 5, Assets & sizing, in both modes
 // (template-e2e 06, §2.1). Section 8 and Grid study show them read-only, with a
 // link here (`openBackupInputs`).
 import { useState, type ReactNode } from 'react'
@@ -12,7 +12,9 @@ import {
 } from '../../../api/campusElectrical'
 import { useUIStore } from '../../../store/uiStore'
 import { ISLAND_KEY } from '../../CampusIslandSection'
-import { ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, type IslandRequirementNumber } from '../../islandWords'
+import {
+  ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, type IslandRequirementNumber,
+} from '../../islandWords'
 import { Btn } from '../../../components/PageKit'
 import { AssumedChip } from '../../../components/AssumedChip'
 import { usePanelSectionScroll } from '../../usePanelSectionScroll'
@@ -61,6 +63,8 @@ export const BACKUP_WORDS: [IslandRequirementNumber, (v: number) => string][] = 
   ['bridge_s', v => `UPS ${v} s`],
   ['fuel_autonomy_h', v => `fuel ${v} h`],
   ['genset_redundancy_n', v => `generators N+${v}`],
+  ['island_loss_mw', v => `losses ${v} MW`],
+  ['battery_reserve_s', v => `batteries last ${v} s`],
 ]
 export const NUMBER_FIELDS = Object.entries(ISLAND_REQUIREMENT_LABELS) as [IslandRequirementNumber, string][]
 
@@ -101,7 +105,7 @@ function BackupEditor({ name, config, revision, reload, embedded }: {
         <ul data-testid="island-backup-sources" className="flex flex-col gap-0.5 text-[11px] text-muted">
           {NUMBER_FIELDS.map(([f, label]) => (
             <li key={f} data-testid={`island-backup-source-${f}`}>
-              {label}: {tagged(f) == null ? '— not set' : <>{tagged(f)!.value}{' · '}
+              {label}: {tagged(f) == null ? `— not set${ISLAND_REQUIREMENT_DEFAULTS[f] ? `: ${ISLAND_REQUIREMENT_DEFAULTS[f]}` : ''}` : <>{tagged(f)!.value}{' · '}
                 {tagged(f)!.source === 'assumed'
                   ? <AssumedChip bare testId={`island-backup-assumed-${f}`} />
                   : ISLAND_SOURCE_WORDS[tagged(f)!.source]}</>}

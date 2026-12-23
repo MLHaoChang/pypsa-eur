@@ -10,7 +10,15 @@ export const ISLAND_REQUIREMENT_LABELS = {
   bridge_s: 'UPS bridge (s)',
   fuel_autonomy_h: 'Fuel autonomy (h)',
   genset_redundancy_n: 'Genset redundancy (N+k)',
+  island_loss_mw: 'Losses of the island (MW)',
+  battery_reserve_s: 'Battery lasts after an outage (s)',
 } as const
+
+/** What the plan of a site that must survive an unplanned islanding uses for a number that is not set. */
+export const ISLAND_REQUIREMENT_DEFAULTS: Partial<Record<keyof typeof ISLAND_REQUIREMENT_LABELS, string>> = {
+  island_loss_mw: '1 % of the largest load is used',
+  battery_reserve_s: 'the time until the event settles or the slowest genset has started is used',
+}
 
 /** A backup number's source in words (the card and the read-only lines). Typed on the API's source union,
  *  so a new source without words fails to compile. */
