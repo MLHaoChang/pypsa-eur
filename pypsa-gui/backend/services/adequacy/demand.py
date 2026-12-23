@@ -148,13 +148,28 @@ def lp_demand_frame(n, cfg):
     return df
 
 
+def with_constant_loads(n, frame):
+    """``lp_demand_frame`` with a column for every load typed as one number, scaled or not:
+    a reader that adds up the frame then misses none. An empty frame comes back as it is."""
+    if frame is None or frame.empty:
+        return frame
+    names = _constant_loads(n, frame)
+    if not names:
+        return frame
+    out = frame.copy()
+    out[names] = n.loads.loc[names, "p_set"].to_numpy(dtype=float)
+    return out
+
+
 def solved_demand(n, loads=None):
     """MW per snapshot of each load as the solve took it: ``loads_t.p``, PyPSA's record of the
-    scaled demand, else (no solve) the typed ``p_set``. For readers after the solve without its
+    scaled demand, else (no solve) the typed ``p_set``; 0 for a load that is switched off. For readers after the solve without its
     config; unserved energy is a Generator's, never taken off here."""
     demand = n.get_switchable_as_dense("Load", "p_set")
     solved = n.loads_t.p.reindex(index=n.snapshots, columns=demand.columns)
     demand = solved.where(solved.notna(), demand)
+    if "active" in n.loads.columns:    # PyPSA records a switched-off load's p_set, which nothing serves
+        demand = demand.mul(n.loads["active"].reindex(demand.columns).astype(bool).astype(float), axis=1)
     return demand if loads is None else demand[loads]
 
 

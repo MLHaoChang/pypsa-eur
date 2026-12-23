@@ -18,6 +18,9 @@ The solve's demand is `services/adequacy/demand.py`: `lp_demand_frame(n, cfg)` b
 - `services/adequacy/rbd.py`: the reliability diagram
 - `services/dc_energization_timeline.py`
 - `services/solver/diagnostics.py`: the peak in the solve's hints
+- `services/adequacy/stress_bundle.py`: the choice of the stress weeks
+- `services/adequacy/archetypes.py`, `_component_load`: which part of the network is the hub
+- `sizing_loop_runner.py`, `_bus1_load`
 
 ## To decide first
 

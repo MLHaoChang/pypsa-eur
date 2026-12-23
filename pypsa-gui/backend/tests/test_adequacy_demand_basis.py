@@ -398,6 +398,54 @@ def test_a_comparison_of_an_unsolved_project_with_constant_loads_alone_shows_the
     assert lp_scaled_load_frame(n, None, from_state=False) is None
 
 
+def test_a_comparison_of_an_unsolved_project_keeps_the_loads_that_do_not_grow():
+    """Heat grows by half, cooling does not: 30 MW in the first year, 35 in the second."""
+    from services.results.load_frames import lp_scaled_load_frame
+
+    n = two_period_network(static_load=True)
+    n.remove("Load", "l")
+    n.add("Load", "heat", bus="b", p_set=10.0, carrier="heat")
+    n.add("Load", "cool", bus="b", p_set=20.0, carrier="cool")
+    cfg = SolverConfig(multi_investment_periods=True,
+                       load_scalers_by_carrier={"heat": {"2035": 1.5}})
+
+    def total(n, cfg):
+        t = lp_scaled_load_frame(n, cfg, from_state=False).sum(axis=1)
+        return t.loc[2030].max(), t.loc[2035].max()
+
+    assert total(n, cfg) == (30.0, 35.0)
+    # A constant load beside a profile was missing before, with or without growth.
+    n.add("Load", "profile", bus="b")
+    n.loads_t.p_set["profile"] = 1.0
+    assert total(n, cfg) == (31.0, 36.0) and total(n, None) == (31.0, 31.0)
+    assert list(n.loads_t.p_set.columns) == ["profile"]
+
+
+def test_the_compare_page_of_an_unsolved_project_counts_every_load(client, install_network):
+    from routers.simulation import _state
+
+    n = two_period_network(static_load=True)
+    n.loads.at["l", "p_set"] = 20.0
+    n.add("Load", "heat", bus="b", p_set=10.0, carrier="heat")
+    install_network(n)
+    _state["solver_config"] = SolverConfig(multi_investment_periods=True,
+                                           load_scalers_by_carrier={"heat": {"2035": 1.5}})
+    assert client.post("/api/projects/Growth").status_code == 200
+    body = client.get("/api/projects/Growth/compare-state").json()
+    assert body["peak_demand_mw"] == 35.0
+    assert body["total_energy_mwh"] == pytest.approx((30.0 + 35.0) * H)
+
+
+def test_a_switched_off_load_is_no_demand_after_the_solve():
+    """PyPSA records its p_set all the same; nothing serves it."""
+    n = two_period_network(static_load=True)
+    n.add("Load", "off", bus="b", p_set=10.0, active=False)
+    n.optimize(solver_name="highs", multi_investment_periods=True)
+    demand = D.solved_demand(n)
+    assert demand["off"].eq(0.0).all() and demand["l"].eq(150.0).all()
+    assert np.allclose(demand.sum(axis=1), n.generators_t.p.sum(axis=1))
+
+
 def _hashed(monkeypatch, module, call) -> bytes:
     """Everything `call` puts into a sha256 of `module`."""
     from types import SimpleNamespace
