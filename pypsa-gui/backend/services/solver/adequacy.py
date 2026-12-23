@@ -875,14 +875,28 @@ def _shut_out_by_imports(n, imports: list[str], members: list[dict],
 
 
 def not_counted_message(not_counted: dict[str, list[str]]) -> str:
-    """The ONE sentence for the supplies no import lets in, shared by the
-    preflight and the solve log."""
-    parts = "; ".join(f"{name} (behind {', '.join(links)})"
-                      for name, links in sorted(not_counted.items()))
+    """The ONE text for the supplies a shut import keeps out, shared by the
+    preflight and the solve log. Five names at most, of supplies and of the
+    Links of each."""
+    def first(names: list[str]) -> str:
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        return ", ".join(names[:5]) + more
+
+    supplies = first([
+        f"“{name}” (behind {first([f'“{lk}”' for lk in links])})"
+        for name, links in sorted(not_counted.items())])
+    one_supply = len(not_counted) == 1
+    one_import = len({lk for links in not_counted.values() for lk in links}) == 1
+    supply, needs, it = (("supply", "needs", "it") if one_supply
+                         else ("supplies", "need", "they"))
+    this, carries, the_import = (
+        ("This grid import", "carries", "the import") if one_import
+        else ("These grid imports", "carry", "the imports"))
     return (
-        f"The reserve margin leaves out supply that cannot reach the site: {parts}. "
-        "The grid import is shut in every hour this supply could run, so it is not "
-        "counted and needs no outage data."
+        f"The reserve margin leaves out supply that cannot reach the site: {supplies}. "
+        f"{this} {carries} no power in any hour when the {supply} could run, so the "
+        f"{supply} {needs} no outage data. If {it} should count, let {the_import} carry "
+        f"power in those hours and enter outage data for the {supply}."
     )
 
 

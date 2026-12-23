@@ -12,6 +12,7 @@ import queue
 
 import pytest
 
+from services.solver.adequacy import not_counted_message
 from services.solver_service import _wrap_with_reserve_margin, reserve_margin_facts
 from services.validation_service import _check_reserve_margin
 from tests.test_adequacy_margin_loop import _poll
@@ -72,7 +73,31 @@ def test_it_is_named_as_not_counted_in_the_checks_and_in_the_solve_log():
     lines = []
     while not log.empty():
         lines.append(str(log.get()))
-    assert any("not counted" in x and "up" in x for x in lines), lines
+    assert any(issue.message in x for x in lines), lines
+
+
+def test_the_text_for_one_supply_and_for_several():
+    assert not_counted_message({"mainland_supply": ["subsea_tie"]}) == (
+        "The reserve margin leaves out supply that cannot reach the site: “mainland_supply” (behind "
+        "“subsea_tie”). This grid import carries no power in any hour when the supply could run, so the "
+        "supply needs no outage data. If it should count, let the import carry power in those hours and "
+        "enter outage data for the supply."
+    )
+    several = not_counted_message({f"s{i}": ["a", "b"] for i in range(7)})
+    assert (
+        "“s4” (behind “a”, “b”) and 2 more. These grid imports carry no power in any hour when"
+        in several
+    )
+    assert (
+        "the supplies could run, so the supplies need no outage data. If they should count"
+        in several
+    )
+    assert several.endswith(
+        "let the imports carry power in those hours and enter outage data for the supplies."
+    )
+    assert "s5" not in several
+    assert "“e”, “f”" not in not_counted_message({"s": list("abcdef")})
+    assert "“e” and 1 more)" in not_counted_message({"s": list("abcdef")})
 
 
 def test_the_other_supply_is_credited_as_if_the_open_one_were_not_there():
@@ -205,7 +230,7 @@ def test_only_the_supply_without_data_is_named():
 def test_nothing_is_logged_when_every_supply_counts():
     lines = []
     reserve_margin_facts(_net(), _cfg(), emit=lines.append)
-    assert not [x for x in lines if "not counted" in x]
+    assert not [x for x in lines if "leaves out" in x]
 
 
 def test_a_refused_supply_has_no_asset_row():
