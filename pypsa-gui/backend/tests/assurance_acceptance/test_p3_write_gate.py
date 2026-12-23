@@ -79,6 +79,7 @@ def _digest(value) -> str:
 _MOVES = {
     "network_revision",
     "input_generation",
+    "edits",  # who changed the context: it only grows, like the two counters
     "mutation_lock",
     "solver_state_lock",
     "transient_lock",
@@ -148,6 +149,7 @@ def test_a_rolled_back_write_leaves_every_context_field_as_before(
     ctx = _ctx()
     before = _fingerprint(ctx)
     revision, generation = ctx.network_revision, ctx.input_generation
+    edits = ctx.edits.count
     epoch = ctx.write_epoch.value
 
     def extra():
@@ -168,6 +170,7 @@ def test_a_rolled_back_write_leaves_every_context_field_as_before(
     # Condition 9: the counters stay bumped; the epoch ended (even, moved by 2).
     assert ctx.network_revision == revision + 1
     assert ctx.input_generation > generation
+    assert ctx.edits.count > edits
     assert ctx.write_epoch.value == epoch + 2
 
 
