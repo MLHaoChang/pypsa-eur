@@ -278,7 +278,9 @@ def certify(st, once, fixed_plan) -> None:
             judge=lambda payload: payload["verdict"] or "none",
             # Everything this simulation lets fail is supply, a feeder or a store.
             failing_helps=dict.fromkeys(units, False),
-            alike=_alike(st.network, units, [hub, *(a.grid for a in areas)]),
+            alike=_alike(
+                st.network, units, [hub, *(a.grid for a in areas if a.grid is not None)]
+            ),
             turn_all=not _stores_alike(_stores(hub, areas)),
             time_left=lambda: next(turns, None) is not None,
         )

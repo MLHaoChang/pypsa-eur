@@ -208,7 +208,7 @@ def test_an_import_link_without_data_is_not_said_to_never_fail():
 # ── the certificate from figures given by hand ────────────────────────────
 
 
-def _by_hand(n, figures, *, storage=()):
+def _by_hand(n, figures, *, storage=(), areas=None):
     """``certify`` with ``figures(rates, repairs)`` in the place of the simulation; the study's state and every case."""
     from services.adequacy.copt import CoptUnit
 
@@ -216,7 +216,10 @@ def _by_hand(n, figures, *, storage=()):
     units = tuple(CoptUnit(g, 100.0, 0.0) for g in ("local0", "local1"))
     side = SimpleNamespace(units=units, storage=tuple(storage))
     frozen = SimpleNamespace(
-        mc_inputs=side, zonal_inputs=None, mc_pockets=(), critical_pockets=()
+        mc_inputs=side,
+        zonal_inputs=areas and SimpleNamespace(hub=side, areas=areas),
+        mc_pockets=(),
+        critical_pockets=(),
     )
     st = SimpleNamespace(
         network=n,
@@ -253,6 +256,19 @@ def _by_hand(n, figures, *, storage=()):
 
     R.certify(st, once, lambda _st: (None, frozen))
     return st, cases
+
+
+def test_a_grid_that_is_not_simulated_stops_no_certificate():
+    """Of two grids behind the plan one can have no simulated unit; its area then has no fleet."""
+    grid = SimpleNamespace(units=(), storage=())
+    areas = (SimpleNamespace(grid=grid), SimpleNamespace(grid=None))
+    st, cases = _by_hand(
+        _hub(local0="wide"),
+        lambda q, h, _c: {"lole": 1.0, "verdict": "pass"},
+        areas=areas,
+    )
+    assert len(cases) == 2
+    assert st.sections["certification"][1]["verdict"] == "pass"
 
 
 def test_every_case_gets_the_repair_time_of_its_end():
