@@ -2,7 +2,7 @@
 
 * Feat(pypsa-gui): New kinds of machine to choose assumed failure data for: diesel engine, gas engine, gas turbine, combined cycle, wind farm, solar park, and a grid connection with or without a transformer or with a spare one. For a spare transformer you can enter the hours until it runs. Wind farms and solar parks fail one machine at a time, not as a whole: the simulation draws how many of their machines are out, also where the park grows from stage to stage.
 
-* Change(pypsa-gui): The reliability check of a data centre uses a sourced value for the gas supply line (0.09 h/yr, before 0.1 h/yr). It says that extreme cold, a gas shortage and contracts that let the supplier cut the gas are not counted. The reliability study's simulation still leaves the gas line out.
+* Change(pypsa-gui): The reliability check of a data centre uses a sourced value for the gas supply line (0.09 h/yr, before 0.1 h/yr). It says that extreme cold, a gas shortage and contracts that let the supplier cut the gas are not counted.
 
 * Fix(pypsa-gui): A stress with weak sun or wind now also dims a solar park or wind farm that has failure data. Until now such a unit kept its full output in that stress. That holds for a unit marked as "outages already in the profile" too.
 
