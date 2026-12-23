@@ -742,6 +742,8 @@ def _stage_mc_certify(st: _Study) -> None:
             res = mc_mod.mc_adequacy(
                 pocketed, draws=st.mc_draws, seed=st.mc_seed,
                 cov_target=st.mc_cov_target, stop_event=st.stop_event)
+    except mc_mod.BatchStopped:
+        pass  # no figures; the stop itself is recorded below
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",
@@ -789,14 +791,15 @@ def _stage_mc_certify(st: _Study) -> None:
     goal_h = None if target is None else float(target) * horizon_years
 
     def _again(hub, areas, draws):
-        # A replay of the draws above, never cut short by the stop flag.
+        # A replay of the draws above; one cut short by the stop flag is
+        # thrown away (`with_rare_outages`).
         if zonal is None:
             again = mc_mod.mc_adequacy(hub, draws=draws, max_draws=draws,
-                                       seed=st.mc_seed, stop_event=None)
+                                       seed=st.mc_seed, stop_event=st.stop_event)
         else:
             again = zonal_mod.zonal_mc_adequacy(
                 dataclasses.replace(zonal, hub=hub, areas=areas),
-                draws=draws, max_draws=draws, seed=st.mc_seed, stop_event=None)
+                draws=draws, max_draws=draws, seed=st.mc_seed, stop_event=st.stop_event)
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
                                 years=horizon_years, expected=pocket_draws)

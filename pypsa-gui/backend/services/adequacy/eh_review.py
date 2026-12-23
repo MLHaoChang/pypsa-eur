@@ -36,6 +36,44 @@ def _num(v) -> float | None:
 
 
 
+def _stored_text(v, most: int) -> str:
+    """A text of a stored study, at most ``most`` characters; "" when it is none or cannot be written as UTF-8."""
+    if not isinstance(v, str):
+        return ""
+    v = " ".join(v[: 4 * most].split())
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:
+        return ""
+    return v if len(v) <= most else v[: most - 1] + "…"
+
+
+def _rare_held(cert: dict) -> dict | None:
+    """The certification's ``rare_outages_held`` as far as it can be read; None without its sentence. A study can
+    come from an imported project."""
+    held = cert.get("rare_outages_held")
+    text = _stored_text(held.get("text"), 2000) if isinstance(held, dict) else ""
+    if not text:
+        return None
+    names = held.get("names")
+    names = [_stored_text(x, 80) for x in names[:200]] if isinstance(names, list) else []
+    need = _num(held.get("draws_needed"))
+    return {"text": text, "names": [x for x in names if x],
+            "draws_needed": int(need) if need is not None and need >= 1 else None}
+
+
+def _rare_lines(cert: dict) -> list[dict]:
+    """The certification's ``rare_outages`` as far as they can be read: the names, and the numbers that are finite."""
+    out = []
+    rows = cert.get("rare_outages")
+    for r in rows[:200] if isinstance(rows, list) else []:
+        name = _stored_text(r.get("name"), 80) if isinstance(r, dict) else ""
+        if name:
+            out.append({"name": name, "kind": _stored_text(r.get("kind"), 80), **{
+                k: _num(r.get(k)) for k in ("expected_draws", "draws_needed", "upper_h_per_year", "upper_h")}})
+    return out
+
+
 def _share_of_all_ranked(c: float, class_b: list, class_a) -> float | None:
     """``c`` over the criticality of every ranked row: the class-B rows plus
     the class-A rows (``fmea_top.class_a.rows`` when its status is ``ok``).
@@ -145,6 +183,7 @@ def review_report(report: dict, record: dict | None = None,
     # ── certification ──────────────────────────────────────────────────
     cert = (sections.get("certification") or {}).get("payload") or {}
     verdict = cert.get("verdict")
+    rare_held = _rare_held(cert)
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
@@ -270,22 +309,21 @@ def review_report(report: dict, record: dict | None = None,
             why + " second feeder, a lower outage rate on the feeder or "
             "simulating the bus as its own area (the two-area treatment, "
             "issue 09) settles it; more simulation draws do not.")
-    elif verdict == "inconclusive" and isinstance(cert.get("rare_outages_held"), dict):
+    elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
         # the cap, settle it; doubling them blindly does not.
         from services.adequacy.rare_outages import quoted
 
-        held = cert["rare_outages_held"]
-        need = int(held["draws_needed"])
+        need = rare_held["draws_needed"]
         draws = int(cert.get("draws") or 500)
         acts = ([_action("run_eh_study", rerun.with_(mc={"draws": need}),
                          f"set simulation runs per check to {need} (was {draws})")]
-                if need <= _MC_MAX_DRAWS else [])
+                if need and need <= _MC_MAX_DRAWS else [])
         add("certification_inconclusive", "medium",
-            "Certification not decided: the runs hold too few outages of "
-            + quoted(held["names"]),
-            {**ev, "rare_outages": cert.get("rare_outages")},
-            "Not a failure. " + str(held["text"]), acts)
+            "Certification not decided: the runs hold too few outages"
+            + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),
+            {**ev, "rare_outages": _rare_lines(cert)},
+            "Not a failure. " + rare_held["text"], acts)
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can
         # resolve; doubling cannot settle a floor many times the target. The
@@ -298,7 +336,9 @@ def review_report(report: dict, record: dict | None = None,
             floor = _num(worst.get("resolution_floor_h_per_year")) or 0.0
         # E4-03: on steps other than 1 h a part of a step can count, so the
         # floor is one whole step without supply, not the least it can show.
-        parts = any(s != 1 for s in (cert.get("clock") or {}).get("step_hours") or [])
+        clock = cert.get("clock")
+        steps = clock.get("step_hours") if isinstance(clock, dict) else None
+        parts = isinstance(steps, list) and any(s != 1 for s in steps)
         acts = []
         if isinstance(need, int) and not isinstance(need, bool) \
                 and need <= _MC_MAX_DRAWS:
@@ -606,8 +646,7 @@ def review_report(report: dict, record: dict | None = None,
         # Why an inconclusive verdict is held (GK A F6'), or None.
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
-        **({"rare_outages_held": cert["rare_outages_held"]}
-           if isinstance(cert.get("rare_outages_held"), dict) else {}),
+        **({"rare_outages_held": rare_held} if rare_held else {}),
         "mc_lole_h_per_year": average,
         **({"worst_stage": worst, "stages": stages} if worst else {}),
         "target_lole_h": target,

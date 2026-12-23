@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import sys
 
 import numpy as np
 
@@ -41,6 +42,12 @@ __all__ = [
 
 #: Expected draws that hold an outage, below which a unit counts as too rarely drawn.
 MIN_DRAWN = 10.0
+
+#: Extra simulations for one result: each costs as much as the one it corrects, on every plan a loop tries.
+MAX_EXTRA_RUNS = 8
+
+#: Feeders of one pocket whose joint outage is worked out exactly; its table has 2^n entries.
+MAX_JOINT_FEEDERS = 10
 
 
 @dataclasses.dataclass(frozen=True)
@@ -297,7 +304,12 @@ def with_rare_outages(
     2. With each one alone, largest line first. That run hardly holds the others, so the lines of those still to come
        go on its upper end; a draw with two of them counts in the line of the first.
 
-    ``stop_event``: set, no further run starts, and the lines stay as they are."""
+    At most ``MAX_EXTRA_RUNS`` in all: the lines left over stay as they are, which is too high, never too low.
+
+    ``stop_event``: set, no further run starts. A run that raises ``BatchStopped`` or comes back with fewer draws is
+    thrown away. The lines it would have lowered stay as they are."""
+    from services.adequacy.mc import BatchStopped
+
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
     rare = rare_outages(inputs, n, areas=areas)
@@ -309,17 +321,31 @@ def with_rare_outages(
             return True
         return passes is not None and passes(raise_upper_end(res, lines, inputs))
 
+    def simulated(hub, sides):
+        try:
+            again = run(hub, sides, n)
+        except BatchStopped:
+            return None
+        return again if int(again["n_samples"]) >= n else None
+
+    runs_left = MAX_EXTRA_RUNS
     if len(rare) > 1 and _stores_alike(_stores(inputs, areas)) and not settled(rare):
         hub, sides = inputs, areas
         for line in rare:
             hub, sides = _with_certain(hub, sides, line.place)
-        ends = _upper_ends(run(hub, sides, n), inputs)
+        together = simulated(hub, sides)
+        if together is None:
+            return raise_upper_end(res, rare, inputs)
+        runs_left -= 1
+        ends = _upper_ends(together, inputs)
         rare = [_at_most(line, ends) for line in rare]
     rare.sort(key=lambda line: -sum(line.hours))
-    for i in range(len(rare)):
+    for i in range(min(len(rare), runs_left)):
         if settled(rare):
             break
-        alone = run(*_with_certain(inputs, areas, rare[i].place), n)
+        alone = simulated(*_with_certain(inputs, areas, rare[i].place))
+        if alone is None:
+            break
         ends = _upper_ends(raise_upper_end(alone, rare[i + 1 :], inputs), inputs)
         rare[i] = _at_most(rare[i], ends)
     return raise_upper_end(res, rare, inputs)
@@ -349,7 +375,7 @@ def against_goal(
 
     def run(hub, _areas, draws):
         return mc_adequacy(
-            hub, draws=draws, seed=seed, max_draws=draws, stop_event=None
+            hub, draws=draws, seed=seed, max_draws=draws, stop_event=stop_event
         )
 
     return with_rare_outages(
@@ -362,8 +388,17 @@ def against_goal(
 
 
 def _joint_chance(feeders, load, step_h=None) -> float:
-    """The exact chance that every one of ``feeders`` (``(name, q, mttr)``) is out in one step with ``load``."""
+    """The exact chance that every one of ``feeders`` (``(name, q, mttr)``) is out in one step with ``load``.
+
+    Past ``MAX_JOINT_FEEDERS`` the chance that all are out in the first such step alone, which is never above it: too
+    low only makes the pocket count as too rarely drawn, and its closed form then goes on the upper end."""
     from services.adequacy.mc import transition_probs
+
+    if len(feeders) > MAX_JOINT_FEEDERS:
+        if not np.any(np.asarray(load) > 0.0) or min(q for _x, q, _m in feeders) <= 0.0:
+            return 0.0
+        # Never rounded down to 0, which would read as "is never cut off".
+        return max(math.prod(float(q) for _x, q, _m in feeders), sys.float_info.min)
 
     # One axis per feeder, 0 up and 1 down; what reaches the corner "all down" leaves the array.
     state = np.ones(())

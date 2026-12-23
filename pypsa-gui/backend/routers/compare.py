@@ -165,7 +165,11 @@ def get_compare_state(
                 loads_t_p = temp_n.loads_t.p_set
         except Exception:
             loads_t_p = temp_n.loads_t.p_set
+        # A load on a bus that counts tonnes is not energy (as in Compare's dispatch).
+        from services.process_products import tonne_buses
+        in_tonnes = temp_n.loads.index[temp_n.loads["bus"].astype(str).isin(tonne_buses(temp_n))]
         if not loads_t_p.empty:
+            loads_t_p = loads_t_p.drop(columns=in_tonnes, errors="ignore")
             per_snap_total = loads_t_p.abs().sum(axis=1)
             if not per_snap_total.empty:
                 peak_demand_mw = float(per_snap_total.max())
@@ -181,7 +185,7 @@ def get_compare_state(
         elif "p_set" in temp_n.loads.columns:
             # Fallback: static-only loads. Treat the static p_set as a flat
             # per-snapshot demand; not great, but better than reporting 0.
-            static_total = float(temp_n.loads["p_set"].abs().sum())
+            static_total = float(temp_n.loads["p_set"].drop(in_tonnes).abs().sum())
             peak_demand_mw = static_total
             total_energy_mwh = static_total * max(len(temp_n.snapshots), 1)
 
@@ -703,10 +707,11 @@ def _intent_inputs(row, project, network, config, req: dict | None = None, link:
     `grid_code` when the request names one (GRID-04), else under the project's grid code."""
     from services.adequacy.grid_readiness import grid_readiness_for
     from services.dc_load_profile import read_envelope
+    from services.solver.periodized_costs import rates_in_force
 
     card = grid_readiness_for(row, grid_code)
     ramp = next((r for r in card.get("rows", []) if r.get("id") == "ramp_rate"), None)
-    kw = dict(ramp_row=ramp, envelope=read_envelope(project.directory), rate=float(config.discount_rate))
+    kw = dict(ramp_row=ramp, envelope=read_envelope(project.directory), rate=rates_in_force(config).real())
     if req is None:
         return intent_inputs.defaults(network, link=link, **kw), card.get("profile") or {}
     return intent_inputs.resolve(network, req, **kw)

@@ -891,7 +891,7 @@ export interface EhCriticalFeeder {
 }
 
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
-export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number }
+export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
 
 /** Why a pass was withheld by pockets the certification cannot simulate
  *  (GK A F6'); null when it was not. */
@@ -1341,6 +1341,8 @@ export interface EhLeverTable {
   skipped_kinds?: string[]
   honesty_notes?: string[]
   aborted?: boolean
+  /** True when a later solve cleared the stored table and this is the kept study report's copy. */
+  stale?: boolean
   /** The base design's cost at the same target, on the same basis as each
    *  option's `cost_at_target_eur` (template-e2e 22 S3). */
   base_cost_eur?: number | null

@@ -574,7 +574,10 @@ def _t_certification(payload: dict) -> EvidenceTable:
     ]
     clock = payload.get("clock")
     if isinstance(clock, dict):  # E4-03: only when a step is not one hour
-        rows.append(("Time steps", F.fmt_text(" ".join(clock.get("notes") or []))))
+        notes = clock.get("notes")
+        notes = notes if isinstance(notes, list) else []
+        rows.append(("Time steps", F.fmt_text(
+            " ".join(x for x in notes if isinstance(x, str)))))
     return _kv("certification", rows,
                "MC LOLE certification of the fixed plan (sampled: the "
                "interval travels with the mean)",
@@ -1055,7 +1058,8 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
             if payload is None else EvidenceSection(
                 section_id=C.INVESTMENT, title=SECTION_TITLES[C.INVESTMENT], kind="investment",
                 status="ok", source=source, engine="finance_engine", payload=payload,
-                note=("the inputs changed since the case ran" if ic_stale else None))
+                note=("out of date: its inputs or the app's calculation changed since the case ran"
+                      if ic_stale else None))
     if island is not None:
         payload = C.island_payload(island)
         source = "campus island report and GFM settings"

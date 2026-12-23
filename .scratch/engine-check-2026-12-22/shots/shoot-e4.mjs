@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 // E4 PR 1 shots: a temporary page under the frontend (removed in `finally`), the API's answers replaced in the page.
-// Run: node shoot-rare-outages.mjs <out dir>, then scripts/coord/shots.sh on the PNGs and commit only the .small.png copies here.
+// Run: node shoot-e4.mjs <out dir>, then scripts/coord/shots.sh on the PNGs and commit only the .small.png copies here.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
