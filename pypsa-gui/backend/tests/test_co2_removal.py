@@ -429,3 +429,21 @@ def test_a_price_record_that_cannot_be_read_leaves_the_credit_unknown():
         whole["total"] - whole["co2_cost"] - whole["co2_removal_credit"]
     )
     assert horizon_cost_cells(n, cfg) is None
+
+
+def test_an_emitter_with_hourly_figures_in_some_hours_does_not_remove():
+    n = _network()
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame({"g": 0.1}, index=n.snapshots)
+    n.generators_t[OVERRIDE_ATTR].iloc[0, 0] = None  # its carrier's figure
+    assert NOT_PAID not in _codes(n, co2_price=100.0)
+
+
+@pytest.mark.parametrize("paid", [False, True])
+def test_the_total_charges_no_hourly_figure_the_solve_left_unpriced(paid):
+    """Without an emitting carrier the solve prices no figure above 0, whatever the switch says."""
+    n = _network()
+    n.carriers["co2_emissions"] = 0.0
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame({"g": 0.5}, index=n.snapshots)
+    cfg, _, log = _solve(n, co2_price=100.0, co2_price_pays_removal=paid)
+    assert "Applied CO2 price" not in "\n".join(log)
+    assert _reconciled(n, cfg)["co2_cost"] == 0.0
