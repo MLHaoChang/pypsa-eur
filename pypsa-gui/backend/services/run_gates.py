@@ -289,14 +289,17 @@ LOOP_CORRECTED_WORDS = ("An app update corrected the reliability calculation aft
                         "no longer counts. Run the loop again.")
 
 
-def _not_confident_words(loop, own_study=False):
+def _not_confident_words(loop, own_study=None):
+    """``own_study``: the record of the run's own finished energy hub study."""
     from services.adequacy.lole_verdict import settle_text
     if isinstance(loop.get("held"), dict):
         text = str(loop["held"].get("text") or "")
         if own_study:  # this run's own study has counted them: the user can look there now
             text = text.replace("The energy hub study takes", "This run's own energy hub study takes")
+            hours = (own_study.get("report") or {}).get("mc_lole_h")
+            text += f" It finds {float(hours):.3g} h/yr of shortfall." if hours is not None else ""
         return ("the loop's nearest plan estimates LOLE at or below the goal, but not everything that can fail is "
-                f"counted, so the rule is not evaluated; it never counts as met; {text}"
+                f"counted, so the goal is neither met nor missed; {text}"
                 + (f"; {_firm_import_words(loop)}" if _firm_import_words(loop) else ""))
     return ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
             "more sampled draw as heavy as the heaviest seen would put it above, so the rule is not evaluated; "
@@ -322,6 +325,12 @@ def engine_step(task, rule_id):
     """The run's latest engine step for `rule_id` (a superseded one is history)."""
     return next((s for s in reversed(task.get("steps") or [])
                  if s.get("engine") == rule_id and not s.get("superseded")), None)
+
+
+def _own_eh_study(env):
+    """The run's own energy hub study's finished record, or None."""
+    record = _eh_record(env)
+    return record if isinstance(record, dict) and record.get("status") == "done" else None
 
 
 def _loop_converged(env, rule):
@@ -354,9 +363,7 @@ def _loop_converged(env, rule):
         if granted < wanted:  # GK B (47) Q4: the cap, not the loop's own budget, ended it
             return NoEvidence(LOOP_BUDGET_SPENT, _capped_words(granted, wanted))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
-        return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop, own_study=any(
-            s.get("tool") == "run_eh_study" and s.get("status") == "completed" and not s.get("superseded")
-            for s in env.task.get("steps") or [])))
+        return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop, _own_eh_study(env)))
     if loop_outdated(loop, env.ctx):
         return NoEvidence(LOOP_CORRECTED, LOOP_CORRECTED_WORDS)
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})

@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextvars
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta, UTC
@@ -1809,6 +1810,8 @@ def test_pilot_on_v4_stops_where_the_loop_leaves_out_the_critical_feeders(
     assert "“critical_feeder” and “critical_feeder_2”" in lole["reason"]
     own = "This run's own energy hub study takes them into account."
     assert own in lole["reason"]
+    assert "neither met nor missed" in lole["reason"]
+    assert re.search(r"It finds [\d.]+ h/yr of shortfall\.", lole["reason"])
 
 
 def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(

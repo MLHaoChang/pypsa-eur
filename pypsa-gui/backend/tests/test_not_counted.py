@@ -144,6 +144,23 @@ def test_the_grid_and_its_link_failing_together():
     assert not_counted.left_out(n, None, who="run").held is None
 
 
+def test_a_shared_failure_that_the_study_leaves_out_too_is_not_promised(monkeypatch):
+    from services.adequacy import link_supply
+
+    real = link_supply.loop_scope
+
+    def scoped(n, **kw):
+        scope = real(n, **kw)
+        for event in scope.common_mode:
+            event["applied"] = False
+        return scope
+
+    n = _imported()
+    n.links.loc["import_poc", ["common_mode_rate", "common_mode_mttr_hours"]] = [0.05, 8.0]  # fmt: skip
+    monkeypatch.setattr(link_supply, "loop_scope", scoped)
+    assert not_counted.left_out(n, None, who="run").held is None
+
+
 def test_the_load_is_read_with_the_projects_growth():
     from services.solver_service import SolverConfig
 
@@ -575,6 +592,7 @@ def test_only_a_pass_is_held():
     assert lv.hold(None, None, "Note.") is None
     noted = {"mc": {"goal": lv.hold(goal, None, "Note.")}}
     assert lv.goal_fields(None, noted)["not_counted"] == "Note."
+    assert lv.goal_fields({"mc": {"goal": out}}, None)["held"] == held
     missed = {"mc": {"goal": {**goal, "verdict": "miss", "not_counted": "Note."}}}
     assert "not_counted" not in lv.goal_fields(None, missed)
     for verdict in ("miss", "not_confident"):

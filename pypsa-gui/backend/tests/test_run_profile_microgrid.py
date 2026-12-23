@@ -1781,6 +1781,8 @@ def test_the_run_stops_where_its_loop_leaves_out_the_hospitals_feeder(
     [lole] = [r for r in rules if r["rule"] == "eh.adequacy.lole"]
     assert lole["verdict"] == "not_evaluated" and "“hospital_feeder”" in lole["reason"]
     assert "This run's own energy hub study takes them" in lole["reason"]
+    # Against a goal of 2 h/yr that the loop alone would call met.
+    assert lole["reason"].endswith("It finds 87.6 h/yr of shortfall.")
 
 
 @pytest.mark.live_solve

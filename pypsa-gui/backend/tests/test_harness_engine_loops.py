@@ -836,7 +836,7 @@ def test_a_withheld_pass_says_what_is_not_counted(monkeypatch):
     loop = {"status": "not_confident", "held": held}
     got = _reading({"status": "succeeded", "result": {"loop": loop}}, monkeypatch)
     assert got.value == "not_confident"
-    assert got.reason.endswith(held["text"]) and "never counts as met" in got.reason
+    assert got.reason.endswith(held["text"]) and "neither met nor missed" in got.reason
     assert {"held", "reliability_engine"} <= set(run_gates.LOOP_FIELDS)
 
 
