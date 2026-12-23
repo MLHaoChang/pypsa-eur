@@ -43,9 +43,7 @@ NETS = {"planning": _planning_net, "campus": _campus_net}
 
 
 def _loading(net):
-    return CON.branch_loading_pct(
-        net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values
-    )
+    return CON.solved_loading_pct(net)
 
 
 @pytest.mark.parametrize("which", sorted(NETS))
@@ -62,7 +60,7 @@ def test_the_lightsim_base_case_equals_runpp_at_every_shunt_step(which, step):
     assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
     i_line = np.asarray(gm.get_lineor_res()[3])
     i_trafo = np.asarray(gm.get_trafohv_res()[3])
-    got = CON.branch_loading_pct(net, i_line, i_trafo)
+    got = CON._keyed_loading(net, np.concatenate([i_line, i_trafo]), v)
     assert got == pytest.approx(_loading(net), abs=1e-6)
     assert list(net.shunt["step"]) == [step] * len(net.shunt)  # caller's net untouched
 
@@ -225,8 +223,8 @@ def test_a_phase_shifting_transformer_equals_runpp(lv_kv):
     gm = CON.gridmodel_for(net)
     v = np.asarray(gm.ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
     assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
-    got = CON.branch_loading_pct(
-        net, np.asarray(gm.get_lineor_res()[3]), np.asarray(gm.get_trafohv_res()[3])
+    got = CON._keyed_loading(
+        net, np.concatenate([gm.get_lineor_res()[3], gm.get_trafohv_res()[3]]), v
     )
     assert got == pytest.approx(_loading(net), abs=1e-6)
     assert np.degrees(np.angle(v)) == pytest.approx(

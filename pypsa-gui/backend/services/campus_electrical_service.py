@@ -108,6 +108,7 @@ try:
     from gridspine.drivers import campus_study as cs
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
+    from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
@@ -660,6 +661,21 @@ def _strength(run: Path, profile: str, profile_dirs) -> None:
 
     _gc03_screen(run, (cs.STRENGTH_CSV, cs.STRENGTH_GROUPS_CSV, STRENGTH_META, STRENGTH_ERROR), "strength",
                  call, STRENGTH_ERROR, STRENGTH_META)
+
+
+def islanding_outages(v) -> list:
+    """The islanding outages a strength table cell lists (written as a Python list), else []."""
+    import ast
+
+    if isinstance(v, list):
+        return v
+    if not isinstance(v, str) or not v.strip():
+        return []
+    try:
+        out = ast.literal_eval(v)
+    except (ValueError, SyntaxError):
+        return [v]
+    return list(out) if isinstance(out, (list, tuple)) else [out]
 
 
 def _gc03_results(run: Path, meta_file: str, error_file: str, tables: dict) -> dict | None:
@@ -1417,6 +1433,7 @@ def _stale(project, d: Path) -> bool:
         *_library_pins(project, d),
         *_background_pins(project, d),
         *_contingency_pins(project, d),
+        *_planning_pins(d),
         _layout_pin(project, d),
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
@@ -3504,7 +3521,7 @@ def powerfactory_bundle_zip(project, name: str) -> tuple:
 #: The sheet's row statuses, in the order the listing counts them (`control_settings.FORMAT`).
 SHEET_STATUSES = ("set", "ok", "flagged", "not checked", "needs EMT")
 #: The listing of no pick (`control_settings_sheet`).
-_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "intent": None, "outcome": None, "sheet_ok": None,
+_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "state_reason": None, "intent": None, "outcome": None, "sheet_ok": None,
              "sheet_flag_count": None, "chosen_at": None, "job_id": None, "status_counts": dict.fromkeys(SHEET_STATUSES, 0),
              "files": []}
 _SHEET_MEDIA = {"control_settings.csv": "text/csv; charset=utf-8", "control_settings.json": "application/json"}
@@ -3523,11 +3540,54 @@ def _run_pins(project) -> tuple:
     return (network if isinstance(network, str) else None), (used["profile"] if used else None)
 
 
+def _saved_link(path: Path, name: str, network_sha256: str | None) -> dict | None:
+    """The `chosen_sheet.LINK_COLUMNS` of link ``name`` in the project's saved network, read from the file's
+    columns without loading it. None when the file is not the ``network_sha256`` the comparison ran on, is being
+    written (a polled read never waits on the writer) or cannot be read, or the link is not in it."""
+    import xarray as xr
+
+    from services.compare.chosen_sheet import LINK_COLUMNS
+
+    lock = _netcdf_lock()
+    if network_sha256 is None or not lock.acquire(blocking=False):
+        return None
+    try:
+        if _file_digest(path) != network_sha256:
+            return None
+        with xr.open_dataset(path) as ds:
+            at = [str(x) for x in ds["links_i"].values].index(name)
+            return {c: float(ds[f"links_{c}"].values[at]) if f"links_{c}" in ds else default
+                    for c, default in LINK_COLUMNS.items()}
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError):  # RuntimeError: the netCDF library's
+        return None
+    finally:
+        lock.release()
+
+
+def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
+    """``(state, state_reason)`` of the pick. ``stale``: ``inputs`` when the run's network or grid code differs, else
+    ``transformer_cost`` when its comparison left the transformer out of the costs (`chosen_sheet.cost_left_out`).
+    An older pick whose costs cannot be checked is ``unknown`` with ``transformer_cost``, never ``fresh``."""
+    from services.compare import chosen_sheet
+
+    network, grid_code = _run_pins(project)
+    state = chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)
+    if state == chosen_sheet.STALE:
+        return state, "inputs"
+    ran = chosen["fingerprint"].get("network_sha256")
+    left_out = chosen_sheet.cost_left_out(chosen, lambda name: _saved_link(pdir / NETWORK_FILE, name, ran))
+    if left_out is None:
+        return chosen_sheet.UNKNOWN, "transformer_cost"
+    return (chosen_sheet.STALE, "transformer_cost") if left_out else (state, None)
+
+
 def control_settings_sheet(project) -> dict:
-    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, intent, outcome,
-    sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is `chosen_sheet.state` against the
-    latest campus run: ``stale`` when the run's network or grid code differs from the comparison's, ``unknown``
-    when either side does not say (no pick, no run, an unreadable pick), never ``fresh`` then. ``error`` says why
+    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, state_reason, intent, outcome,
+    sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is read against the
+    latest campus run (`_sheet_state`): ``stale`` when the run's network or grid code differs from the comparison's
+    (``state_reason`` ``inputs``) or the comparison left the transformer out of its costs (``transformer_cost``),
+    ``unknown`` when that cannot be read (no pick, no run, an unreadable pick, an older pick whose link cannot be
+    read: ``transformer_cost``), never ``fresh`` then. ``error`` says why
     a pick cannot be read; a pick is then not offered for download."""
     from services.compare import chosen_sheet
 
@@ -3541,7 +3601,6 @@ def control_settings_sheet(project) -> dict:
         return out
     if chosen is None:
         return out
-    network, grid_code = _run_pins(project)
     d = chosen_sheet.sheet_dir(pdir)
     try:
         rows = json.loads((d / chosen_sheet.SHEET_JSON).read_text(encoding="utf-8")).get("rows") or []
@@ -3553,10 +3612,11 @@ def control_settings_sheet(project) -> dict:
         out["error"] = f"The picked control-settings sheet cannot be read: {exc}"
         out["status_counts"] = dict.fromkeys(SHEET_STATUSES, 0)
         return out
+    state, reason = _sheet_state(project, pdir, chosen)
     out.update(chosen=True, intent=chosen.get("intent"), outcome=chosen.get("outcome"),
                sheet_ok=chosen.get("sheet_ok"), sheet_flag_count=chosen.get("sheet_flag_count"),
                chosen_at=chosen.get("chosen_at"), job_id=chosen.get("job_id"), files=files,
-               state=chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code))
+               state=state, state_reason=reason)
     return out
 
 
@@ -3582,8 +3642,7 @@ def control_settings_file(project, name: str) -> tuple:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OSError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
-    network, grid_code = _run_pins(project)
-    return data, _SHEET_MEDIA[name], chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)
+    return data, _SHEET_MEDIA[name], _sheet_state(project, pdir, chosen)[0]
 
 
 # ── the harmonic emission screen, with the background harmonics at the PCC (grid-compliance 29; GC-05) ──
@@ -3798,6 +3857,16 @@ def _background_used(run: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return used if isinstance(used, dict) else None
+
+
+def _planning_pins(d: Path) -> list[Pin]:
+    """The rule the run's planning screen judged by against this version's: a run whose screen read the
+    loading at one end only reads out of date. None for a run without a readable planning summary."""
+    try:
+        meta = json.loads((d / "run" / PLANNING_META).read_text())
+    except (OSError, ValueError):
+        return []
+    return [Pin("planning_rules", meta.get("rules"), lambda: JUDGING_RULES)] if isinstance(meta, dict) else []
 
 
 def _background_pins(project, d: Path) -> list[Pin]:
