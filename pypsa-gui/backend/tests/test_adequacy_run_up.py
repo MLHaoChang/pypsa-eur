@@ -395,6 +395,42 @@ def test_a_window_in_few_weeks_has_to_settle_too():
     assert res["lole_ci"][1] == pytest.approx(84 - 70)
 
 
+def test_what_the_start_can_change_is_weighed_by_the_copies_share():
+    """A simulation in name only: from empty, a copy with a window is 40 h and
+    80 MWh more short in every draw, and one draw in 200 ends apart."""
+    window = ((0, np.ones(168, bool)),)
+    week = replace(CASES["one unit"](), planned_states=((0.25, window), (0.75, ())))
+    full = {"ALL": [np.array([20.0])]}
+
+    def run(x, _areas, start, end, sizes, draws):
+        if sizes is not None:
+            sizes.update(full)
+        empty = start is not None and not start["ALL"][0].any()
+        level = np.full((1, draws), 20.0)
+        if empty and draws > 1:
+            level[0, 0] = 0.0
+        if end is not None:
+            end["ALL"] = [level]
+        worse = 40.0 if empty and x.planned_out else 0.0
+        return {"ALL": (np.full(draws, worse), np.full(draws, 2 * worse))}
+
+    apart, more = run_up._trial(week, run, (), full, 1)
+    assert apart == pytest.approx(1 / 200)
+    assert more["ALL"] == pytest.approx([10.0, 20.0])
+    # The final run-up shows no difference: what one draw in 200 leaves stays.
+    calls = []
+
+    def later(x, areas, start, end, sizes, draws):
+        calls.append(x.residual.size)
+        out = run(x, areas, start, end, sizes, draws)
+        late = draws > 1 and x.residual.size > 168
+        return {k: tuple(v * 0.0 for v in p) for k, p in out.items()} if late else out
+
+    plan = run_up.make_plan(week, later)
+    assert plan.refills and plan.repeats > 0 and max(calls) > 168
+    assert plan.left["ALL"] == pytest.approx((10.0 / 200, 20.0 / 200))
+
+
 def test_a_stop_reaches_the_plan():
     stop = threading.Event()
     stop.set()
