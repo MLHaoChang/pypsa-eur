@@ -279,8 +279,8 @@ def test_an_earth_relay_that_is_blind_leaves_its_cables_at_the_limit():
 @pytest.mark.parametrize(
     "kv, case, c",
     [
-        (0.4, "min", 0.95),
-        (1.0, "min", 0.95),
+        (0.4, "min", 0.90),
+        (1.0, "min", 0.90),
         (1.001, "min", 1.0),
         (20.0, "min", 1.0),
         (0.4, "max", 1.1),
@@ -323,12 +323,68 @@ def test_pandapower_takes_the_same_factor(kv):
     )
 
 
+def _low_voltage_feeder():
+    """A 0.4 kV grid of 10 MVA (all reactance) and 10 m of cable to a second bus."""
+    net = pp.create_empty_network(f_hz=50.0)
+    a, b = (pp.create_bus(net, vn_kv=0.4) for _ in range(2))
+    pp.create_ext_grid(
+        net, a, s_sc_max_mva=20.0, s_sc_min_mva=10.0, rx_max=0.0, rx_min=0.0,
+        x0x_min=1.0, r0x0_min=0.0, x0x_max=1.0, r0x0_max=0.0,
+    )  # fmt: skip
+    pp.create_line_from_parameters(
+        net, a, b, 0.01, 0.0, 0.8, 0.0, 1.0,
+        r0_ohm_per_km=0.0, x0_ohm_per_km=2.4, c0_nf_per_km=0.0, endtemp_degree=20.0,
+    )  # fmt: skip
+    return net, a, b
+
+
+@pytest.mark.parametrize("fault, share", [("3ph", 1.0), ("2ph", SQ3 / 2.0)])
+def test_a_low_voltage_grid_and_its_faults_take_the_factor_of_the_later_editions(
+    fault, share
+):
+    net, a, b = _low_voltage_feeder()
+    VF.calc_sc(net, case="min", fault=fault)
+    x_grid = 0.90 * 0.4**2 / 10.0  # Z = c Un^2 / Sk, so c cancels at the grid's own bus
+    got = net.res_bus_sc["ikss_ka"]
+    assert got.at[a] == pytest.approx(share * 10.0 / (SQ3 * 0.4), rel=1e-6)
+    assert got.at[b] == pytest.approx(
+        share * 0.90 * 0.4 / (SQ3 * (x_grid + 0.008)), rel=1e-6
+    )
+
+
+def test_an_earth_fault_takes_it_too():
+    net, _a, b = _low_voltage_feeder()
+    VF.calc_sc(net, case="min", fault="1ph")
+    x_grid = 0.90 * 0.4**2 / 10.0
+    x_sum = 2.0 * (x_grid + 0.008) + x_grid + 0.024
+    assert net.res_bus_sc.at[b, "ikss_ka"] == pytest.approx(
+        SQ3 * 0.90 * 0.4 / x_sum, rel=1e-6
+    )
+
+
+def test_a_calculation_outside_the_wrapper_stays_pandapowers_own():
+    import pandapower.shortcircuit as sc
+
+    net, _a, b = _low_voltage_feeder()
+    x_line = 0.008
+    for own, c in ((True, 0.90), (False, 0.95), (True, 0.90)):
+        VF.calc_sc(net, case="min") if own else sc.calc_sc(net, case="min")
+        assert net.res_bus_sc.at[b, "ikss_ka"] == pytest.approx(
+            c * 0.4 / (SQ3 * (c * 0.4**2 / 10.0 + x_line)), rel=1e-6
+        )
+        assert "_gridspine_c_lv" not in net
+    VF.calc_sc(net, case="max")
+    assert net.res_bus_sc.at[b, "ikss_ka"] == pytest.approx(
+        1.1 * 0.4 / (SQ3 * (1.1 * 0.4**2 / 20.0 + x_line)), rel=1e-6
+    )
+
+
 def test_the_voltages_come_back_when_the_calculation_fails():
     net = pp.create_empty_network(f_hz=50.0)
     pp.create_bus(net, vn_kv=1.0)
     with pytest.raises(Exception):
         VF.calc_sc(net, case="min")
-    assert net.bus["vn_kv"].tolist() == [1.0]
+    assert net.bus["vn_kv"].tolist() == [1.0] and "_gridspine_c_lv" not in net
 
 
 def test_cables_that_settle_are_not_named():
@@ -336,14 +392,16 @@ def test_cables_that_settle_are_not_named():
     assert SEQ.NOT_SETTLED not in _relay(0.1)["detail"]
 
 
-def test_the_edition_is_named_as_not_verified():
+def test_the_edition_behind_the_factors_is_named():
     from gridspine.static import island_hours as IH
     from gridspine.static.shortcircuit import FAULT_LEDGER
 
     empty = {name: pd.DataFrame(columns=cols) for name, cols in IH.TABLES}
     ledger = IH.summary(IH.IslandStatic(**empty), [])["ledger"]
     for lines in (FAULT_LEDGER, ledger):
-        assert any("edition of the standard is not verified" in line for line in lines)
+        (line,) = [x for x in lines if x.startswith("voltage factor c")]
+        assert "IEC 60909-0:2016" in line
+        assert "Voltage tolerance at low voltage: 10 % (assumed)" in line
     assert any("adiabatic rise" in line for line in ledger)
 
 

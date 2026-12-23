@@ -108,7 +108,7 @@ def short_circuit_power(src: Source | None) -> tuple[float | None, float | None,
     sk_min = _sk_of({"": src.sk_min_mva}, "")
     if sk_min is not None:
         vn = _num(src.vn_kv)
-        # c_min is 1.0 above 1 kV and 0.95 at LV; an unknown voltage takes 1.0, the smaller S_sc.
+        # c_min is 1.0 above 1 kV and 0.90 at LV; an unknown voltage takes 1.0, the smaller S_sc.
         c = c_factor(vn if vn is not None else 1e9, "min")
         return sk_min / c, sk_min, "min", c, f"minimum case S_k''min {sk_min:g} MVA / c_min {c:g}"
     sk = _sk_of({"": src.sk_mva}, "")

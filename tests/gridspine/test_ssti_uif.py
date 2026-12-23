@@ -238,7 +238,7 @@ def test_campus_uif_fault_levels_in_mva():
 
 
 def test_campus_uif_c_from_the_bus_own_voltage():
-    """C is the evaluation bus's own: a bus at or below 1 kV takes c_min 0.95 (IEC 60909)."""
+    """C is the evaluation bus's own: a bus at or below 1 kV takes c_min 0.90 (IEC 60909)."""
 
     def lv_mv2(campus, installed):
         t = _stub(campus, installed)
@@ -248,7 +248,7 @@ def test_campus_uif_c_from_the_bus_own_voltage():
     rows = su.campus_uif(
         build_campus(campus_spec()), fault_levels=lv_mv2
     ).rows.set_index(["bus", "case"])
-    assert rows.at[("MV2", "min"), "c"] == 0.95
+    assert rows.at[("MV2", "min"), "c"] == 0.90
     assert rows.at[("MV1", "min"), "c"] == 1.0
 
 

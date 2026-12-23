@@ -244,9 +244,9 @@ def test_a_poc_below_1_kv_carries_c_min_and_says_so():
     spec["campus"]["units"]["PVL"] = _ibr("pv", "LV", 1.0)
     per_poc = _strength(spec)[0]
     lv, mv2 = _at(per_poc, "LV"), _at(per_poc, "MV2")
-    # a near-ideal transformer (1 % on 1000 MVA): the LV fault level is c_min = 0.95 over MV2's impedance
+    # a near-ideal transformer (1 % on 1000 MVA): the LV fault level is c_min = 0.90 over MV2's impedance
     z_tl = 0.01 / 1000.0 * 0.95 * 1.1 / (1 + 0.6 * 0.01)
-    assert lv["sk_intact_mva"] == pytest.approx(0.95 / (1 / SK_MV2 + z_tl), rel=5e-4)
+    assert lv["sk_intact_mva"] == pytest.approx(0.90 / (1 / SK_MV2 + z_tl), rel=5e-4)
     assert str(lv["note"]).count(LV_C_NOTE) == 1
     assert LV_C_NOTE not in str(mv2["note"])
 
@@ -600,9 +600,9 @@ def test_a_poc_at_exactly_1_kv_is_low_voltage_and_says_so():
     )
     spec["campus"]["units"]["PVL"] = _ibr("pv", "LV", 1.0)
     lv = _at(_strength(spec)[0], "LV")
-    # E2-08: 1 kV is low voltage in every study, so c_min = 0.95 there
+    # E2-08: 1 kV is low voltage in every study, so c_min = 0.90 there
     z_tl = 0.01 / 1000.0 * 0.95 * 1.1 / (1 + 0.6 * 0.01)
-    assert lv["sk_intact_mva"] == pytest.approx(0.95 / (1 / SK_MV2 + z_tl), rel=5e-4)
+    assert lv["sk_intact_mva"] == pytest.approx(0.90 / (1 / SK_MV2 + z_tl), rel=5e-4)
     assert str(lv["note"]).count(LV_C_NOTE) == 1
 
 
