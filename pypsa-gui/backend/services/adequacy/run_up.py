@@ -149,8 +149,8 @@ def copies(inputs, repeats: int) -> list:
 def _trial(inputs, run, areas, full: dict, repeats: int) -> tuple:
     """Stores that start full against stores that start empty, ``repeats`` before
     the counted hours, with the same outages: ``(share of the draws that end
-    them with stores not equally full, {period: (hours, MWh) more short from
-    empty})``, over every copy of the hours."""
+    them with stores not equally full, in the copy of the hours where it is
+    largest; {period: (hours, MWh) more short from empty, over all copies})``."""
     empty = {lab: [np.zeros_like(x) for x in v] for lab, v in full.items()}
     which = [p[0] for p, x in zip(inputs.periods, repeated(inputs)) if x]
     there = tuple(extend_area(a, inputs, repeats) if repeats else a for a in areas)
@@ -168,7 +168,7 @@ def _trial(inputs, run, areas, full: dict, repeats: int) -> tuple:
                     np.abs(a - b) > TRIAL_TOL * size[:, None] + 1e-9, axis=0
                 )
             more[lab] += [share * (b - a).mean() for a, b in zip(first[lab], then[lab])]
-        apart += abs(share) * differs.mean()
+        apart = max(apart, float(differs.mean()))
     return apart, {lab: np.clip(x, 0.0, None) for lab, x in more.items()}
 
 
@@ -266,13 +266,14 @@ def kept(owner, key, make):
     return plans[key]
 
 
-def plan_of(inputs, areas=()) -> Plan | None:
+def plan_of(inputs, areas=(), *, stop_event=None) -> Plan | None:
     """The run-up a simulation of ``inputs`` (and its grid ``areas``) has."""
     from services.adequacy import mc, mc_zonal
 
     if areas:
-        return mc_zonal.run_up_plan(mc_zonal.ZonalInputs(hub=inputs, areas=areas))
-    return mc.run_up_plan(inputs)
+        z = mc_zonal.ZonalInputs(hub=inputs, areas=areas)
+        return mc_zonal.run_up_plan(z, stop_event=stop_event)
+    return mc.run_up_plan(inputs, stop_event=stop_event)
 
 
 def _steps(inputs, repeats: int) -> tuple:
@@ -300,16 +301,21 @@ def extend(inputs, repeats: int, *, earlier=None):
     counted = _counted(periods, before)
 
     def units(us):
-        return tuple(
-            replace(
-                u,
-                profile=_series(u.profile, index),
-                capacity_series=_series(u.capacity_series, index),
-            )
-            if u.profile is not None or u.capacity_series is not None
-            else u
-            for u in us
-        )
+        from services.adequacy.mc import with_certain_outage
+
+        out = []
+        for u in us:
+            if u.profile is not None or u.capacity_series is not None:
+                longer = replace(
+                    u,
+                    profile=_series(u.profile, index),
+                    capacity_series=_series(u.capacity_series, index),
+                )
+                # The mark is no field, so ``replace`` leaves it behind.
+                certain = getattr(u, "certain_outage", False)
+                u = with_certain_outage(longer) if certain else longer
+            out.append(u)
+        return tuple(out)
 
     masks: dict[int, np.ndarray] = {}
 

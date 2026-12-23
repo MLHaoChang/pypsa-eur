@@ -10,6 +10,7 @@ truth it is held against.
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import replace
 
 import numpy as np
@@ -344,6 +345,66 @@ def test_a_run_with_a_rare_outage_in_every_draw_has_a_run_up_of_its_own():
     assert res["rare_outages"][0]["upper_h"] == pytest.approx(
         chance * seen[0]["lole_ci"][1]
     )
+
+
+@pytest.mark.parametrize("series", ["profile", "capacity_series"])
+@pytest.mark.parametrize("where", ["hub", "grid"])
+def test_a_rare_unit_with_a_series_counts_like_the_same_unit_without(series, where):
+    # 12 MW out 2e-5 for 200 h at a time, 50 MWh in the store for 10 MW.
+    unit = _unit("rare", 12.0, 2e-5, 200.0)
+    flat = np.full(168, 1.0 if series == "profile" else 12.0)
+    upper = []
+    for u in (unit, replace(unit, **{series: flat})):
+        if where == "hub":
+            inputs, areas = _week([u], [_store(10.0, 50.0)]), ()
+        else:
+            z = _two_areas()
+            grid = replace(z.areas[0].grid, units=(u,), residual=np.zeros(168))
+            inputs, areas = z.hub, (replace(z.areas[0], grid=grid),)
+
+        def run(hub, sides, draws):
+            kw = {"draws": draws, "max_draws": draws, "seed": 3}
+            if sides:
+                z = mc_zonal.ZonalInputs(hub=hub, areas=sides)
+                return mc_zonal.zonal_mc_adequacy(z, **kw)
+            return mc.mc_adequacy(hub, **kw)
+
+        base = run(inputs, areas, 200)
+        res = rare_outages.with_rare_outages(base, inputs, run, areas=areas)
+        upper.append(
+            sum(x["upper_h"] for x in res["rare_outages"] if x["name"] == "rare")
+        )
+    assert upper[1] == pytest.approx(upper[0], rel=1e-9) and upper[0] > 0.05
+
+
+def test_a_window_in_few_weeks_has_to_settle_too():
+    # 3 weeks are 6 % of the year. The copy that takes longest decides.
+    week = _one_window(3, 700.0)
+    assert run_up.plan_of(week).left["ALL"][0] == pytest.approx(0.0, abs=1e-6)
+    # Half days, and a window of 3.5 days: under 1 % of the year.
+    unit, away = _unit("a", 8.0), _unit("m", 10.0, 1e-9)
+    half = _week([unit, away], [_store(10.0, 140.0)], hours=12, weight=730.0)
+    runs, order = window_copies({"m": [(2016, 2016 + 84)]}, 0, 12, 1.0)
+    half = replace(
+        half,
+        planned_states=tuple((s, ((1, x["m"]),)) for s, x in runs),
+        planned_year=order,
+    )
+    res = mc.mc_adequacy(half, draws=20, max_draws=20, seed=0)
+    assert res["lole_hours"] == pytest.approx(84 - 70)  # 140 MWh at 2 MW
+    assert res["lole_ci"][1] == pytest.approx(84 - 70)
+
+
+def test_a_stop_reaches_the_plan():
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(mc.BatchStopped):
+        run_up.plan_of(CASES["one unit"](), stop_event=stop)
+    z = _two_areas()
+    with pytest.raises(mc.BatchStopped):
+        run_up.plan_of(z.hub, z.areas, stop_event=stop)
+    # A stopped plan is not kept.
+    assert run_up.plan_of(z.hub, z.areas) is run_up.plan_of(z.hub, z.areas)
 
 
 def test_the_plan_is_worked_out_once_for_all_batches(monkeypatch):

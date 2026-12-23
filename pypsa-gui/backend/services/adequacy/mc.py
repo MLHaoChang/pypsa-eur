@@ -1918,7 +1918,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
 
     kw = {"exclude": exclude, "extra_firm_mw": extra_firm_mw,
           "storage_enabled": storage_enabled, "exclude_storage": exclude_storage}
-    plan = run_up_plan(inputs, from_level=initial_soc_frac, **kw)
+    plan = run_up_plan(inputs, from_level=initial_soc_frac, stop_event=stop_event,
+                       **kw)
     kw |= {"start": None if plan is None else plan.start,
            "initial_soc_frac": 1.0 if initial_soc_frac is None else initial_soc_frac,
            "stop_event": stop_event, "draws": draws}
@@ -1929,14 +1930,16 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
 
 
 def run_up_plan(inputs: MCInputs, *, from_level=None, storage_enabled: bool = True,
-                exclude_storage=frozenset(), **kw):
-    """``run_up.make_plan`` on this module's simulation."""
+                exclude_storage=frozenset(), stop_event=None, **kw):
+    """``run_up.make_plan`` on this module's simulation. ``stop_event``: as
+    ``_simulate_blocks``'s."""
     from services.adequacy.run_up import kept, make_plan
 
     def run(x, _areas, start, end, sizes, draws):
         return _run_blocks(x, draws=draws, seed=0, start=start, end=end, sizes=sizes,
                            storage_enabled=storage_enabled,
-                           exclude_storage=exclude_storage, **kw)
+                           exclude_storage=exclude_storage,
+                           stop_event=stop_event, **kw)
 
     if not _active_storage(inputs, storage_enabled, exclude_storage):
         return None
