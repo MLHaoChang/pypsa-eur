@@ -1,14 +1,20 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: CC0-1.0
-"""E6-02: the chosen harmonic filter, judged by hand at both ends of the fault-level range.
+"""
+E6-02: the chosen harmonic filter, judged by hand at both ends of the fault-level range.
 
-One 110/20 kV site, no cables, so the grid is only j h U^2/S. Hand divider and the tables, not the engine's."""
+One 110/20 kV site, no cables, so the grid is only j h U^2/S. Hand divider and the tables, not the engine's.
+"""
 
 import warnings
 
-warnings.filterwarnings("ignore")
-import numpy as np, pandas as pd, pandapower as pp
+import numpy as np
+import pandapower as pp
+import pandas as pd
+
 from gridspine.static import harmonic_filter as hf
+
+warnings.filterwarnings("ignore")
 
 
 def site(smin, smax, il, units, vn=20.0):
@@ -85,11 +91,11 @@ if __name__ == "__main__":
                 "  engine",
                 c.q_mvar,
                 c.kind,
-                "TDD %.3f limit %.1f" % (c.tdd_pct, c.tdd_limit_pct),
+                f"TDD {c.tdd_pct:.3f} limit {c.tdd_limit_pct:.1f}",
             )
             for s in (smin, smax):
                 o, t = by_hand(d.chosen, spec, mva, il, 20.0, s)
                 print(
-                    "  hand S=%d Isc/IL=%.1f TDD %.3f" % (s, s / il, t),
+                    f"  hand S={s:.0f} Isc/IL={s / il:.1f} TDD {t:.3f}",
                     {h: round(v, 2) for h, v in o.items()},
                 )

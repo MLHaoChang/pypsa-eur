@@ -1,15 +1,23 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: CC0-1.0
-"""E6-06: "no filter needed" and "chosen" while the grid code's harmonic voltage limits fail.
-Also the scan's resonance against sqrt(S/(c Q)) by hand."""
+"""
+E6-06: "no filter needed" and "chosen" while the grid code's harmonic voltage limits fail.
+Also the scan's resonance against sqrt(S/(c Q)) by hand.
+"""
 
 import warnings
 
-warnings.filterwarnings("ignore")
-import numpy as np, pandas as pd, pandapower as pp
-from e6_02_filter_max import site, by_hand
-from gridspine.static import harmonic_filter as hf, harmonics as hm, harmonic_scan as hs
+import numpy as np
+import pandapower as pp
+import pandas as pd
+from e6_02_filter_max import by_hand, site
+
+from gridspine.static import harmonic_filter as hf
+from gridspine.static import harmonic_scan as hs
+from gridspine.static import harmonics as hm
 from gridspine.templates.grid_codes import load_grid_code
+
+warnings.filterwarnings("ignore")
 
 lim, _ = hm.limits_from_profile(load_grid_code("eu_rfg_dcc_ce"))
 
@@ -50,11 +58,9 @@ for name, spec in (
             i, t = by_hand(d.chosen, spec, 40, 40, 20.0, s)
             uh = {h: h * x * 40 / s for h, x in i.items()}
             print(
-                "  chosen %.1f Mvar, TDD engine %.2f hand %.2f at S %d; U_h by hand"
-                % (c.q_mvar, c.tdd_pct, t, s),
+                f"  chosen {c.q_mvar:.1f} Mvar, TDD engine {c.tdd_pct:.2f} hand {t:.2f} at S {s}; U_h by hand",
                 {h: (round(x, 2), lim.orders_pct[h]) for h, x in uh.items()},
-                "THD %.2f limit %.1f"
-                % (np.sqrt(sum(x * x for x in uh.values())), lim.thd_pct),
+                f"THD {np.sqrt(sum(x * x for x in uh.values())):.2f} limit {lim.thd_pct:.1f}",
             )
 for q in (5.0, 10.0):
     net = pp.create_empty_network(f_hz=50, sn_mva=100)
