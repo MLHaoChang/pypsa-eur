@@ -275,6 +275,18 @@ def test_sets_that_run_fail_together_and_are_repaired_one_by_one():
     assert lole.mean() / 4000 == pytest.approx(chance[3], rel=0.08)
 
 
+def test_of_four_sets_out_together_the_first_is_back_after_a_quarter_of_the_repair_time():
+    """NUREG/CR-6890 vol. 2 p. 31: each with its own repair time, the shorter one counts."""
+    units = [_set(x, 10.0, 0.002, 40.0) for x in "abcd"]
+    group = starts.Group((0, 1, 2, 3), running=((4, 0.9),))
+    site = _site(units, np.full(4000, 10.0), 0.0, groups=[group])
+    lole, _ = simulate(site, draws=6000, seed=4)
+    events = 0.9 * mc.transition_probs(0.002, 40.0).p_fail * 4000
+    assert lole.mean() / events == pytest.approx(40.0 / 4, rel=0.12)
+    (said,) = starts.notes(site)
+    assert "each repaired on their own" in said
+
+
 @pytest.mark.parametrize("size", [2, 3, 4, 6, 9])
 def test_a_cause_takes_each_set_in_its_share_of_the_failures(size):
     table = {k: 2.0**-k for k in range(2, min(size, 6) + 1)}

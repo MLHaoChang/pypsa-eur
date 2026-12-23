@@ -342,13 +342,20 @@ def above_rate(inputs, key=()) -> list[str]:
 
 
 def notes(inputs, key=()) -> list[str]:
+    model = inputs.starts
+    said = []
+    if model is not None and any(g.starts or g.running for g in model.groups):
+        said.append(
+            "Sets that fail for one shared cause are each repaired on their own, "
+            "so the first is back long before the last."
+        )
     names = above_rate(inputs, key)
     if not names:
-        return []
+        return said
     from services.adequacy.rare_outages import quoted
 
     one = len(names) == 1
-    return [
+    return said + [
         f"Failed starts alone take {quoted(names)} out for longer than the stated "
         f"outage {'rate' if one else 'rates'}. The simulation counts the failed "
         "starts and no other outages, so it is above what was entered."
