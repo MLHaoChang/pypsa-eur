@@ -510,10 +510,24 @@ def test_a_least_cost_choice_that_fails_is_not_compared(run, monkeypatch):
     assert (s["fallback"], s["milp_cost"], s["comparable"]) == (False, 110.0, False)
 
 
+@pytest.mark.parametrize(
+    "sn, existing, open_needs",
+    [(30.0, True, ["transformer TR1+TR2"]), (40.0, True, []), (40.0, False, ["transformer TR1+TR2"])],
+    ids=["too small", "cured by the bank", "planned"],
+)
 def test_a_need_the_library_has_nothing_for_does_not_end_the_joint_search(
-    run, tmp_path
+    run, tmp_path, sn, existing, open_needs
 ):
-    """E8-27 at every hour: no transformer in the library, and the present two are short of the margin."""
+    """
+    E8-27 at every hour: no transformer in the library, and the present two
+    are short of the margin. The bank bought for the grid connection relieves
+    them: two of 40 MVA then hold it and are met, two of 30 MVA do not. Planned
+    ones stay open, since they cannot be bought.
+    """
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    for unit in spec["campus"]["transformers"].values():
+        unit.update(sn_mva=_v(sn), existing=existing)
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
     library = yaml.safe_load(DEFAULT_PATH.read_text())
     library["transformers"] = []
     path = tmp_path / "no_transformers.yaml"
@@ -522,8 +536,10 @@ def test_a_need_the_library_has_nothing_for_does_not_end_the_joint_search(
     s = out["summary"]
     assert (s["stop"], s["finished"], s["rounds"]) == ("converged", True, 1)
     assert "no purchase that holds at every hour is cheaper" in out["fallback"]
-    assert [u["need"] for u in s["unmet"]] == ["transformer TR1+TR2"]
-    assert (s["complete"], s["comparable"]) == (False, True)
+    assert [u["need"] for u in s["unmet"]] == open_needs
+    assert (s["complete"], s["comparable"]) == (not open_needs, True)
+    rows = out["investment"].set_index("need").loc[["transformer TR1+TR2"], "status"]
+    assert set(rows) == {"unresolved" if open_needs else "kept"}
     assert _bought(out) == {"CAP_20_5M": 1}
 
 

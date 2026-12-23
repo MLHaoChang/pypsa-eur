@@ -216,7 +216,7 @@ from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
     Candidate, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _no_candidate,
-    _pcc_table, open_candidates, own_unmet, ranked_annual,
+    _pcc_table, now_met, open_candidates, own_unmet, ranked_annual,
     select_assets, study_from, taps_dispatch, with_measures,
 )
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
@@ -558,6 +558,11 @@ class _Problem:
         needs = [dataclasses.replace(n, pos=self.options[k].pos) for n, k in zip(self.needs, point.choice)]
         spec, added = _apply(self.spec0, needs, self.lib_by_id)
         return needs, spec, added
+
+    def settled(self, ev):
+        """The needs at ``ev``, without the held ones that its purchases cured (``now_met``)."""
+        needs, _, _ = self.realise(ev.point)
+        return now_met(needs, _failures(ev.study, ev.compliance, needs, self.req, self.criteria), ev.study)
 
     def setpoints(self, point, spec, added):
         comp = {str(x["name"]): x for x in spec["campus"].get("compensation") or []}
@@ -1204,8 +1209,6 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     inv = c8["investment"]
     c8_cost = ranked_annual(inv)
     prob.build_options(c8_items, c8_cost if state.feasible else math.inf)
-    # a cost is compared only between choices that leave the same needs open
-    alike = state.holds and state.unmet == prob.held
     prob.q_ref = max([s for (_, s) in prob.avail.values()] + [o.q_stat for o in prob.options] + [1.0])
     penalty = _penalty(prob, campus_spec)
     point = _warm_start(prob, state)
@@ -1323,6 +1326,8 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
         return select_assets_milp(campus_spec, hourly, selection, library, req, profile, criteria, max_iter,
                                   pcc_switchgear, adaptive, c8, progress, should_stop, parallel, pcc_tap_control,
                                   period_years, held=prob.held | more)
+    # a cost is compared only between choices that leave the same needs open
+    alike = best is not None and state.holds and state.unmet == {n.key for n in prob.settled(best) if n.unresolved}
     if best is None or (alike and best.cost >= c8_cost - COST_TOL):
         why = ("no AC-feasible point was found" if best is None else
                f"no AC-feasible point is cheaper than the least-cost choice ({best.cost:,.0f} against "
@@ -1374,8 +1379,8 @@ def _fallback(c8, prob, hist, why, c8_cost, stop="fallback"):
 
 
 def _result(c8, prob, best, hist, c8_cost, stop):
-    needs, spec, added = prob.realise(best.point)
-    study = best.study
+    _, spec, added = prob.realise(best.point)
+    needs, study = prob.settled(best), best.study
     investment, cost, horizon = _investment(needs, added, spec, study, prob.library, prob.lib_by_id,
                                             prob.st.periods, *prob.st.horizon)
     final = with_measures(prob.st.as_is, best.compliance)

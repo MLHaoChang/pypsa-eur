@@ -37,6 +37,7 @@ from gridspine.static.campus_invest import (
     _investment,
     _pcc_table,
     _study_hour,
+    now_met,
     own_unmet,
     ranked_annual,
     select_assets,
@@ -147,6 +148,7 @@ def _recheck(
         for f in _failures(study, compliance, needs, req, criteria)
         if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in state.skip_buses
     ]
+    needs = now_met(needs, fails, study)
     own = own_unmet(needs, fails)
     return _Candidate(
         needs,

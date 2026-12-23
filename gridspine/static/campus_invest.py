@@ -1030,6 +1030,29 @@ def own_unmet(needs, fails) -> dict:
     return out
 
 
+def now_met(needs, fails, study) -> list:
+    """``needs`` without the open ones that the other purchases cured: the
+    asset stands on site, the library offers nothing for it, and its own check
+    passes at every hour now. A transformer group is kept as it is; a cable
+    or a bus is no need any more. A planned group stays open: it cannot be bought."""
+    if not study.converged:
+        return needs
+    failing = {f[:2] for f in fails}
+    sc = study.short_circuit
+    out = []
+    for n in needs:
+        kept = n.choice is None or not n.choice.items
+        cured = n.unresolved and kept and n.kind in ("transformer", "cable", "switchgear") \
+            and (n.key, OWN_CHECK[n.kind]) not in failing
+        if cured and n.kind == "transformer" and len(n.target["existing"]) == len(n.target["members"]):
+            keep = n.choice or Candidate("keep (existing)", (), 0.0, existing=True)
+            out.append(dataclasses.replace(n, candidates=[keep], pos=0, unresolved=None))
+        elif not cured or n.kind == "transformer" or (
+                n.kind == "switchgear" and sc.loc[sc["bus"] == n.target["bus"], "rated_ka"].isna().any()):
+            out.append(n)
+    return out
+
+
 def _excursion(compliance):
     """The worst campus voltage excursion, pu. The PCC's is left out: it is
     the grid's set-point, never escalated (owner, 2026-10-13)."""
@@ -1650,6 +1673,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             need.candidates, need.pos = [], 0            # nothing was tried
         known = need.unresolved is not None and why in need.unresolved
         need.unresolved = _also(need.unresolved, f"{check}: {detail}" + ("" if known else f"; {why}"))
+    needs = now_met(needs, fails, study)
     if lost:
         needs.append(Need("load flow", "load_flow", {}, [], periods[0], unresolved=lost[0][2]))
         note(it, "load flow", "", "", "load_flow", lost[0][2])

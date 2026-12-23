@@ -274,6 +274,27 @@ def test_a_need_that_nothing_in_the_library_cures_is_held_after_a_search_without
     assert {u["need"].split()[0] for u in out["unresolved"]} == {"switchgear"} and not out["summary"]["complete"]
 
 
+def test_an_open_need_whose_own_check_passes_at_the_end_is_met():
+    from types import SimpleNamespace
+
+    import pandas as pd
+    from gridspine.static.campus_invest import Need, now_met
+
+    def need(key, **target):
+        return Need(key, key.split()[0], target, [], 2030, unresolved="nothing in the library")
+
+    needs = [need("cable C"), need("cable D"), need("switchgear RATED", bus="RATED"), need("switchgear NEW", bus="NEW"),
+             need("transformer A", members=["A"], existing={"A": {}}), need("transformer B", members=["B"], existing={})]
+    study = SimpleNamespace(converged=True, short_circuit=pd.DataFrame(
+        {"bus": ["RATED", "NEW"], "rated_ka": [25.0, None]}))
+    fails = [("cable D", "cable_loading", "", 0), ("cable C", "switchgear", "", 0)]
+    after = now_met(needs, fails, study)
+    assert [n.key for n in after if n.unresolved] == ["cable D", "switchgear NEW", "transformer B"]
+    assert [(n.key, n.choice.label) for n in after if not n.unresolved] == [("transformer A", "keep (existing)")]
+    study.converged = False                                       # an hour without a solution proves nothing
+    assert now_met(needs, fails, study) == needs
+
+
 def test_an_unmet_need_excuses_its_own_check_at_its_own_asset_only():
     from gridspine.static.campus_invest import Candidate, Need, own_unmet
     held = Need("transformer A", "transformer", {}, [], 2030, unresolved="nothing in the library")
