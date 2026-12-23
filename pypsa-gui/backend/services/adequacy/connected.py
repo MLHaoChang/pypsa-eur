@@ -298,10 +298,12 @@ def supply_notes(n, seen: Connected | None, supplies) -> list[str]:
         return []
     found: dict[str, tuple] = {}
     causes: dict[tuple, list[str]] = {}
+    # A load that needs nothing for an hour is no connection that is missing.
+    ever = reach_through(n, [_open(w) for _name, w in seen.ways], seen.served)
     for name, bus, mw in supplies:
         bus = str(bus)
-        when = seen.at(bus)
-        if mw <= 0 or when is None:
+        when = ever.get(bus)
+        if mw <= 0 or when is None or when.all():
             continue
         if bus not in found:
             found[bus] = (
@@ -397,7 +399,7 @@ def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=
             )
             for s in supplies
         ),
-        charged,
+        {s.name: charged[s.name] & (s.mw > 0) for s in supplies if s.store},
     )
     return spare, {name: when for name, when in charged.items() if not when.all()}
 

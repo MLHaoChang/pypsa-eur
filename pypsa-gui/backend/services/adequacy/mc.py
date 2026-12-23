@@ -129,13 +129,13 @@ class StorageSpec:
     # P7: citation when ``source == "carrier_default"``.
     library_citation: str = ""
     # E4-38: ``(H,)`` bool, the hours in which an open path leads from the
-    # store to a load; None when that is every hour. In the others it neither
-    # gives nor takes, and its energy stays.
+    # store to a load that needs power; None when that is every hour. In the
+    # others it gives nothing.
     connected: np.ndarray | None = field(default=None, compare=False,
                                          hash=False, repr=False)
     # E4-38: ``(H,)`` bool, the hours in which some supply has an open path to
-    # the store; None when that is every hour. In the others it gives, but
-    # nothing can charge it.
+    # the store; None when that is every hour. In the others nothing can
+    # charge it.
     chargeable: np.ndarray | None = field(default=None, compare=False,
                                           hash=False, repr=False)
 
@@ -1686,7 +1686,7 @@ class _PocketRun:
         self.give: list = []
         self.own_def: list = []
         self.in_pocket = None
-        self.gate = None  # ``charge_gate`` of the block
+        self.gate = None  # ``store_gate`` of the block
 
     @classmethod
     def sample(cls, pockets, units, H, draws, seed, *,  # noqa: N803
@@ -1716,7 +1716,7 @@ class _PocketRun:
         self.in_pocket = np.array(
             [[nm in p.stores for nm in names] for p in self.pockets],
             dtype=bool).reshape(len(self.pockets), len(names))
-        self.gate = charge_gate(stores, start, end, any_series=any_series)
+        self.gate = store_gate(stores, start, end, any_series=any_series)
         # Which row of the charging room and of what may be given back each
         # store shares; the last: no limit.
         self.room_of = np.where(self.in_pocket.any(axis=0),
@@ -1911,29 +1911,25 @@ class _PocketRun:
         return short
 
 
-def store_power(stores, p_nom, start: int, end: int, *, any_series: bool):
-    """``power(h)``: ``p_nom`` of ``block_store_arrays`` in step ``h``, 0 for a
-    store that no open path joins to a load then (E4-38)."""
-    on = _store_hours(stores, "connected", start, end, any_series=any_series)
-    return (lambda h: p_nom) if on is None else (lambda h: p_nom * on[:, h - start])
-
-
-def charge_gate(stores, start: int, end: int, *, any_series: bool):
-    """``gate(h, power, need)``: ``power`` (``(S,)`` or ``(S, draws)``), and 0
-    in the draws with a surplus (``need`` below 0) for a store that no supply
-    has an open path to in step ``h`` (E4-38). ``power`` itself when every
-    store can be charged in every step."""
-    on = _store_hours(stores, "chargeable", start, end, any_series=any_series)
-    if on is None:
+def store_gate(stores, start: int, end: int, *, any_series: bool):
+    """``gate(h, power, need)``: ``power`` (``(S,)`` or ``(S, draws)``) of the
+    stores in step ``h``, and 0 where they could not use it (E4-38): in the
+    draws with a shortfall (``need`` above 0) for a store that no open path
+    joins to a load, in the others for one that no supply has an open path to.
+    ``power`` itself when neither is ever so."""
+    gives, takes = (_store_hours(stores, name, start, end, any_series=any_series)
+                    for name in ("connected", "chargeable"))
+    if gives is None and takes is None:
         return lambda h, power, need: power
-    may = on > 0.0
+    every = np.ones_like(takes if gives is None else gives)
+    gives, takes = (every > 0.0 if x is None else x > 0.0 for x in (gives, takes))
 
     def gate(h, power, need):
-        now = may[:, h - start]
-        if now.all():
+        out, into = gives[:, h - start], takes[:, h - start]
+        if out.all() and into.all():
             return power
         power = power if np.ndim(power) == 2 else power[:, None]
-        return np.where(now[:, None] | (need > 0.0), power, 0.0)
+        return np.where(np.where(need > 0.0, out[:, None], into[:, None]), power, 0.0)
 
     return gate
 
@@ -2030,9 +2026,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
 
     out: dict = {}
     for label, start, end in inputs.periods:
-        n_store, p_full, e_nom, eff_s, eff_d = _store_arrays(start, end)
-        power = store_power(all_stores, p_full, start, end, any_series=any_series)
-        gate = charge_gate(all_stores, start, end, any_series=any_series)
+        n_store, p_nom, e_nom, eff_s, eff_d = _store_arrays(start, end)
+        gate = store_gate(all_stores, start, end, any_series=any_series)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         # float64 accumulators: EUE sums 8760 terms of very different
         # magnitudes and float32 would lose the small ones (global constraint).
@@ -2050,7 +2045,6 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
 
         for h in range(start, end):
             _check_stop(stop_event)
-            p_nom = power(h)
             deficit = residual[h] - cap_t[h] - firm
             if run is not None:
                 deficit = run.split(h, deficit)

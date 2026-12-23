@@ -165,7 +165,7 @@ def test_a_battery_its_links_charge_too_slowly_gives_no_pass():
     assert _held(_night_shift(20.0))[1]["verdict"] == "pass"
 
 
-@pytest.mark.parametrize("back, verdict", [(0.0, "inconclusive"), (-1.0, "pass")])
+@pytest.mark.parametrize("back, verdict", [(0.0, "fail"), (-1.0, "pass")])
 def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
     # 58 MW of units and a battery of 5 MW for 60 MW every other hour.
     n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
@@ -177,8 +177,10 @@ def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
     n.links.at["yard_link", "p_min_pu"] = back
     _, payload, note = _held(n)
     assert payload["verdict"] == verdict
-    assert ("no Link leads there. A Link to “yard” would settle it" in note) is (
-        back == 0.0
+    # E4-38: its 20 MWh cover 10 of the 84 h that lack 2 MW, and nothing fills it again.
+    short = 74 if back == 0.0 else 0
+    assert payload["lole_h_per_year"] == pytest.approx(short * 8760 / 168, abs=0.1), (
+        note
     )
 
 

@@ -796,6 +796,44 @@ def test_solar_on_a_must_stay_on_bus_does_not_seem_to_supply_the_rest(open_):
     assert fleet.hidden.phrase == way
 
 
+@pytest.mark.parametrize("must_stay_on", [False, True])
+@pytest.mark.parametrize("back", [-1.0, 0.0])
+def test_a_ups_on_a_must_stay_on_bus_covers_no_farm_it_cannot_reach(back, must_stay_on):
+    """GK A2 (14): a farm behind a shut Link lacks 1 of its 20 MW in every hour, while a UPS of 40 MW on a must-stay-on
+    bus has 30 MW to spare. The certification and the loops read 0 h/yr and named nothing."""
+    from tests.test_energy_hub_critical_feeder import (
+        _hub_with_one_critical_feeder,
+        _pack,
+        _run,
+    )
+
+    n = _hub_with_one_critical_feeder()
+    n.remove("Generator", "gen_b")
+    n.generators.loc["gen_a", "p_nom"] = 60.0
+    n.links.loc["crit_feeder", ["p_nom", "p_min_pu"]] = [200.0, back]
+    n.add("Bus", "far", carrier="AC")
+    n.add("Load", "farm", bus="far", p_set=20.0)
+    rated = dict(carrier="gas", outage_rate_value=1e-9, outage_rate_basis="EFORd", mttr_hours=1.0)  # fmt: skip
+    n.add("Generator", "ups", bus="crit", p_nom=40.0, **rated)
+    n.add("Generator", "far_gen", bus="far", p_nom=19.0, **rated)
+    n.add(
+        "Link",
+        "to_far",
+        bus0="island",
+        bus1="far",
+        p_nom=100.0,
+        p_max_pu=0.0,
+        carrier="AC",
+    )
+    n.links["eh_role"] = n.links["eh_role"].fillna("")
+    n.buses["eh_critical"] = [must_stay_on and b == "crit" for b in n.buses.index]
+    loops = sampled_fleet(n).hidden
+    assert loops.hours.all() and "“farm”" in loops.phrase
+    sec = _run(n, _pack()).sections["certification"]
+    assert sec.payload["verdict"] == "inconclusive"
+    assert "“farm”" in sec.note and "up to 8,760 h/yr" in sec.note
+
+
 @pytest.mark.parametrize("back, seen", [(0.0, False), (5.0, True), (None, True)])
 def test_a_must_stay_on_bus_gives_no_more_than_its_links_take(back, seen):
     """20 MW of units and a battery for 10 MW at b, which the run cuts off. ``back``: MW that can leave b, though none

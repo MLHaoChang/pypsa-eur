@@ -63,8 +63,7 @@ from services.adequacy.mc import (
     clock_field,
     mc_adequacy,
     sample_capacity,
-    charge_gate,
-    store_power,
+    store_gate,
 )
 
 #: The grid area's substream key, appended to the batch seed's spawn key.
@@ -278,9 +277,7 @@ class _AreaState:
         (self.n_s, self.p_nom, self.e_nom, self.eff_s,
          self.eff_d) = block_store_arrays(self.stores, start, end,
                                           any_series=self.any_series)
-        self.power = store_power(self.stores, self.p_nom, start, end,
-                                 any_series=self.any_series)
-        self.gate = charge_gate(self.stores, start, end, any_series=self.any_series)
+        self.gate = store_gate(self.stores, start, end, any_series=self.any_series)
         self.soc = (np.repeat((self.e_nom * self.soc_frac)[:, None],
                               self.draws, axis=1)
                     if self.n_s else np.zeros((0, self.draws)))
@@ -290,7 +287,6 @@ class _AreaState:
         Grid-first → ``(offered, imp)`` in hub-side MW for hour ``h``;
         also leaves the hour's grid state for ``support`` / ``charge``.
         """
-        self.p_nom = self.power(h)
         offered = self.link_t[h] + self.firm[h]
         if self.cm_up is not None:
             # A common-mode event takes the Links AND the grid down together.
@@ -304,8 +300,7 @@ class _AreaState:
         if self.n_s and self.step_h is None:
             self.p_rem = np.repeat(self.p_nom[:, None], self.draws, axis=1)
             if self.own.any():
-                unmet, given = _discharge_only(self.own, self.soc, self.p_rem,
-                                               self.e_nom, self.eff_s, self.eff_d)
+                unmet, given = self._give(h, self.own)
                 if self.track:
                     self.own_mwh += float(given.sum())
                 g_def = np.where(g_def > 0.0, unmet, g_def)
@@ -313,6 +308,16 @@ class _AreaState:
         if self.cm_up is not None:
             self.surplus_g = self.surplus_g * self.cm_up[h]
         return offered, np.minimum(offered, self.surplus_g * self.ratio[h])
+
+    def _give(self, h, need):
+        """``_discharge_only`` of the stores that reach a load in step ``h``."""
+        held = self.gate(h, self.p_rem, np.ones(self.draws))
+        kept = None if held is self.p_rem else self.p_rem - held
+        out = _discharge_only(need, self.soc, held, self.e_nom, self.eff_s,
+                              self.eff_d)
+        if kept is not None:
+            self.p_rem = held + kept
+        return out
 
     def support(self, h, deficit, offered, imp):
         """
@@ -328,8 +333,7 @@ class _AreaState:
                             np.maximum(offered - imp, 0.0))
         if not need_h.any():
             return deficit
-        _, given = _discharge_only(need_h / r, self.soc, self.p_rem,
-                                   self.e_nom, self.eff_s, self.eff_d)
+        _, given = self._give(h, need_h / r)
         if self.track:
             self.support_mwh += float(given.sum())
         return deficit - given * r
@@ -462,10 +466,9 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     by_time = hub.step_h is not None  # as ``mc._simulate_blocks``
     out: dict = {}
     for label, start, end in hub.periods:
-        n_store, p_full, e_nom, eff_s, eff_d = block_store_arrays(
+        n_store, p_nom, e_nom, eff_s, eff_d = block_store_arrays(
             all_stores, start, end, any_series=any_series)
-        power = store_power(all_stores, p_full, start, end, any_series=any_series)
-        gate = charge_gate(all_stores, start, end, any_series=any_series)
+        gate = store_gate(all_stores, start, end, any_series=any_series)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         lole = np.zeros(draws, dtype=np.float64)
         eue = np.zeros(draws, dtype=np.float64)
@@ -477,7 +480,6 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             run.start_block(all_stores, start, end, any_series=any_series)
         for h in range(start, end):
             _check_stop(stop_event)
-            p_nom = power(h)
             offers = [a.offer(h) for a in areas]
             # Summed in Link-position order, like sample_capacity's: the
             # hub's units, then each area's import — so unbound areas replay

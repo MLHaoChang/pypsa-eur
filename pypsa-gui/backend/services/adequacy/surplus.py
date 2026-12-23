@@ -129,8 +129,8 @@ def hidden_hours(
     charged: dict[str, np.ndarray],
 ) -> Hidden | None:
     """``wants``: ``(load, bus, MW per hour)``. ``supplies``: those the study
-    counts, 0 MW in the hours in which they reach no load. ``charged``: from
-    ``charge_hours``."""
+    counts, 0 MW in the hours in which they reach no load that needs power.
+    ``charged``: the hours in which a store can be charged, also some of those."""
     supplies = [s for s in supplies if (s.mw > 0).any()]
     wants = [w for w in wants if (w[2] > 0).any()]
     if not supplies or not wants:
@@ -138,7 +138,7 @@ def hidden_hours(
     sinks = [
         *((name, bus, mw, mw > 0) for name, bus, mw in wants),
         *(
-            (s.name, s.bus, np.zeros(len(s.mw)), charged[s.name] & (s.mw > 0))
+            (s.name, s.bus, np.zeros(len(s.mw)), charged[s.name])
             for s in supplies
             if s.store
         ),
