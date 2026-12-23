@@ -611,6 +611,141 @@ def test_what_counts_as_too_small():
     )
 
 
+def _no_own_supply(n):
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = 0.0
+    n.loads.loc["town", "p_set"] = 0.0
+    return n
+
+
+@pytest.mark.parametrize("size, limit, eff, named", [
+    (10.0, 1.0, 1.0, []), (20.0, 0.5, 1.0, []), (20.0, 0.4, 1.0, ["feed"]),
+    (20.0, 1.0, 0.5, []), (20.0, 1.0, 0.4, ["feed"]), (10.0, 1.0, 1.5, []),
+])  # fmt: skip
+@pytest.mark.parametrize("supply", ["way round", "unit", "grid link", "fuel unit"])
+def test_a_second_supply_counts_with_its_limit_and_its_losses(supply, size, limit, eff, named):  # fmt: skip
+    n = _feed("Line")
+    data = dict(p_nom=size, p_max_pu=limit)
+    if supply == "unit":
+        n.add("Generator", "own", bus="crit", **{**data, "p_nom": size * min(eff, 1.0)})
+    elif supply == "grid link":
+        n.links.loc["import_poc", ["bus1", "p_nom", "p_max_pu", "efficiency"]] = ["crit", size, limit, eff]  # fmt: skip
+    else:
+        n.add("Bus", "gas", carrier="gas")
+        n.add("Generator", "well", bus="gas", p_nom=500.0)
+        start = "gas" if supply == "fuel unit" else "island"
+        n.add("Link", "own", bus0=start, bus1="crit", efficiency=eff, **data)
+    assert [f[0] for f in _uncounted(n)] == named
+
+
+@pytest.mark.parametrize("frame, attr", [("lines", "s_max_pu"), ("links", "p_max_pu"), ("links", "efficiency")])  # fmt: skip
+def test_a_feeder_is_as_small_as_its_limit_and_its_losses_make_it(frame, attr):
+    n = _feed("Line" if frame == "lines" else "Link", rate=0.0)
+    df = getattr(n, frame)
+    df.at["feed", "s_nom" if frame == "lines" else "p_nom"] = 20.0
+    df.at["feed", attr] = 0.5
+    assert _too_small(n) == []
+    df.at["feed", attr] = 0.4
+    assert _too_small(n) == [("feed", frame, True)]
+
+
+def test_what_the_grid_brings_to_a_small_feeder():
+    """8 MW of feeder for 10 MW: short only while the plant could give more."""
+    n = _no_own_supply(_feed("Line", rate=0.0))
+    n.lines.at["feed", "s_nom"] = 8.0
+    n.links.loc["import_poc", ["p_nom", "p_max_pu"]] = [10.0, 1.0]
+    assert _too_small(n) == [("feed", "lines", True)]
+    # No more comes in than the feeder carries: not the feeder's shortfall.
+    n.links.at["import_poc", "p_nom"] = 8.0
+    assert _too_small(n) == []
+    n.links.loc["import_poc", ["p_nom", "efficiency"]] = [16.0, 0.5]
+    assert _too_small(n) == []
+    n.links.at["import_poc", "efficiency"] = 1.0
+    _series(n, "links", "import_poc", "p_max_pu", [0.5, 0.0])
+    assert _too_small(n) == []
+    _series(n, "links", "import_poc", "p_max_pu", [0.6, 0.0])
+    assert _too_small(n) == [("feed", "lines", True)]
+    # A size the solve has yet to choose is no limit, but closed is closed.
+    n.links.loc["import_poc", ["p_nom_extendable", "p_nom_opt"]] = [True, 0.0]
+    _series(n, "links", "import_poc", "p_max_pu", [0.1, 0.0])
+    assert _too_small(n) == [("feed", "lines", True)]
+    _series(n, "links", "import_poc", "p_max_pu", [0.0, 0.0])
+    assert _too_small(n) == []
+
+
+def test_a_feeder_with_no_size_yet_and_one_of_0_mw():
+    n = _feed("Line", rate=0.0)
+    n.lines.at["feed", "s_nom"] = 0.0
+    assert _too_small(n) == [("crit", "buses", True)]
+    n.lines.at["feed", "s_nom_extendable"] = True
+    n.lines.at["feed", "s_nom_opt"] = 0.0
+    assert _too_small(n) == []
+
+
+@pytest.mark.parametrize("own, named", [(10.0, []), (9.0, ["feed"])])
+@pytest.mark.parametrize("first", ["crit", "near"])
+def test_loads_that_peak_in_different_hours(first, own, named):
+    """10 MW behind the feed in every hour, at one bus or at the other."""
+    n = _feed("Line")
+    n.add("Bus", "near", carrier="AC")
+    n.add("Line", "joint", bus0="crit", bus1="near", s_nom=50.0, x=0.1, outage_rate_value=0.0)  # fmt: skip
+    n.add("Load", "near", bus="near")
+    n.add("Generator", "own", bus="crit", p_nom=own)
+    turns = [10.0, 0.0] if first == "crit" else [0.0, 10.0]
+    _series(n, "loads", "hospital", "p_set", turns)
+    _series(n, "loads", "near", "p_set", turns[::-1])
+    n.lines.loc["joint", "outage_rate_basis"] = "FOR"
+    assert [f[0] for f in _uncounted(n) if f[0] == "feed"] == named
+
+
+def test_a_load_that_is_short_only_when_the_site_uses_less():
+    n = _feed("Line")
+    n.add("Generator", "own", bus="crit", p_nom=8.0)
+    _series(n, "loads", "town", "p_set", [50.0, 0.0])
+    _series(n, "loads", "hospital", "p_set", [5.0, 10.0])
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
+
+
+def _behind_a_yard():
+    """The hospital behind a yard without a load: island, feed, yard, last, crit."""
+    n = _feed("Line")
+    n.add("Bus", "yard", carrier="AC")
+    n.lines.at["feed", "bus1"] = "yard"
+    n.add("Line", "last", bus0="yard", bus1="crit", s_nom=50.0, x=0.1)
+    return n
+
+
+def test_only_loads_are_named_and_only_the_feed_that_is_too_small():
+    n = _behind_a_yard()
+    assert _uncounted(n) == [
+        ("feed", "lines", ["crit"], True), ("last", "lines", ["crit"], False)]  # fmt: skip
+    n.lines.at["feed", "s_nom"] = 8.0
+    assert _too_small(n) == [("feed", "lines", True)]
+    n = _behind_a_yard()
+    n.lines.at["last", "s_nom"] = 8.0
+    assert _too_small(n) == [("last", "lines", True)]
+
+
+def test_a_short_load_before_the_feed_is_not_behind_it():
+    n = _feed("Line")
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [15.0, 0.0]
+    n.add("StorageUnit", "bat", bus="island", p_nom=60.0, max_hours=2.0)
+    assert _uncounted(n) == [("feed", "lines", ["crit"], True)]
+
+
+def test_a_period_without_demand():
+    n = _feed("Line")
+    n.loads["p_set"] = 0.0
+    n.lines.at["feed", "s_nom"] = 0.0
+    with np.errstate(all="raise"):
+        assert _uncounted(n) == []
+
+
+def test_a_line_with_the_name_of_a_grid_link_is_a_feed_of_its_own():
+    n = _feed("Line")
+    n.lines = n.lines.rename(index={"feed": "import_poc"})
+    assert _uncounted(n) == [("import_poc", "lines", ["crit"], True)]
+
+
 def test_a_large_site_is_read_in_some_of_its_hours(monkeypatch):
     """Past ``_CUT_BUSES`` buses the same feeds come out of flows."""
 
@@ -620,10 +755,11 @@ def test_a_large_site_is_read_in_some_of_its_hours(monkeypatch):
         n.add("Bus", "far", carrier="AC")
         n.add("Load", "far", bus="far", p_set=1.0)
         n.add("Transformer", "t", bus0="island", bus1="far", s_nom=5.0, x=0.1)
-        return _uncounted(n)
+        return _uncounted(n), _too_small(n)
 
     small = feeds()
-    assert [f[0] for f in small] == ["feed", "t"]
+    assert [f[0] for f in small[0]] == ["feed", "t"]
+    assert small[1] == [("feed", "lines", True)]
     monkeypatch.setattr(single_feeds, "_CUT_BUSES", 1)
     assert feeds() == small
 
