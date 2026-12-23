@@ -64,6 +64,7 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.island import CONVERTER_KINDS, GFM_CONTROLS
+from gridspine.schema.switches import refuse_built
 from gridspine.static.campus_flow import apply_hour
 
 LABEL = "steady-state screening"
@@ -135,6 +136,7 @@ def _plan(campus, online):
 def island_net(campus, rows, online=None, settings=IslandSettings()):
     """The island net for the hour: a copy of the campus net with the PCC
     open and every reference behind its virtual droop reactance."""
+    refuse_built(campus)
     net, _, _ = _build(campus, rows, online, settings)
     return net
 
@@ -245,6 +247,7 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
     When the second pass does not settle, nothing confirms a limit the first
     took too early, so neither "holds" nor a refusal that rests on it stands;
     a first answer without one keeps its reason."""
+    refuse_built(campus)
     first, settled, early = _solve(campus, rows, online, settings, damped=False)
     if settled and not early:
         return first
@@ -536,6 +539,7 @@ def control_law_flow(campus, rows, settings=IslandSettings()) -> ControlLawFlow:
     Q inside the capability; the difference to this flow is ledgered.
     ``converged`` is False too when the Q laws do not settle: Q is not damped
     here."""
+    refuse_built(campus)
     net, plan, (sgen_idx, _) = _build(campus, rows, None, settings, island=False)
     gen_idx = dict(zip(net.gen["name"], net.gen.index))
     gfl = plan[plan["role"] == "gfl"]
