@@ -317,7 +317,7 @@ def test_one_fewer_that_breaks_a_rule_or_serves_nothing_says_so():
         "Without it: 9.0 h a year instead of 1.0.",
     ]
     said = without(dispatch=C.NOT_SOLVED, dispatch_reason="x")
-    assert said[0] == "Without it it is not known whether the site can serve its load."
+    assert said[0] == "Without it, it is not known whether the site can serve its load."
 
 
 def test_only_a_rule_that_the_whole_set_keeps_is_said_to_break():
@@ -548,7 +548,10 @@ def test_a_check_that_says_the_same_in_several_periods_is_one_row(monkeypatch):
 def test_a_check_without_a_unit_and_a_study_without_a_reason_say_nothing_odd():
     x = B._check(check("v", value=0.97, low_limit=0.95))
     assert (x["value"], x["limit"]) == ("0.97", "at least 0.95")
-    assert B._reason(SimpleNamespace(reason=None, checks=(check("a"),))) == ""
+    assert (
+        B._reason(SimpleNamespace(reason=None, checks=(check("a"),), status=C.PASS))
+        == ""
+    )
 
 
 def test_two_checks_of_one_name_are_two_rows():
@@ -571,8 +574,16 @@ def test_a_check_that_has_no_meaning_in_one_period_names_it(monkeypatch):
 
 def test_a_general_reason_stands_only_where_no_row_gives_one():
     assert checks(check("a", C.OPEN), reason="the study stopped")["reason"] == ""
-    left = SimpleNamespace(reason="a period is missing", checks=(check("a"),))
+    left = SimpleNamespace(
+        reason="a period is missing", checks=(check("a"),), status=C.OPEN
+    )
     assert B._reason(left) == "The grid checks are not decided: a period is missing."
+
+
+@pytest.mark.parametrize("status", [C.PASS, C.FAIL])
+def test_a_reason_beside_an_answer_does_not_call_it_open(status):
+    left = M.compliance(M.design(M.G), status, checks=(check("a", status, "x" if status == C.FAIL else ""),), reason="one period was left out")  # fmt: skip
+    assert B._reason(left) == "One period was left out."
 
 
 def test_checks_that_were_not_run_give_the_reason():

@@ -157,6 +157,19 @@ def test_a_figure_hardly_beside_its_limit_stays_on_its_side():
     assert g.show(3.0199996) == "3.0"
 
 
+def test_the_smallest_shortfall_is_not_printed_as_none():
+    g = W._Of(M.GOAL.targets[0], M.result())
+    assert (g.show(1e-12), g.show(0.0)) == ("< 0.1", "0.0")
+
+
+@pytest.mark.parametrize(
+    ("amount", "text"),
+    [(-2e6, "−€ 2 m"), (-350e3, "−€ 350 k"), (-4.13, "−€ 4.13"), (-0.004, "−€ 0.004"), (-0.0, "€ 0")],
+)  # fmt: skip
+def test_an_income_is_a_cost_below_zero(amount, text):
+    assert W._money(amount, "EUR") == text
+
+
 def test_it_is_not_known_whether_an_unsolved_site_reaches_its_goal():
     kw = dict(dispatch=C.NOT_SOLVED, dispatch_reason="the solver stopped")
     t = W._Told(M.result(M.rows(*[HIT] * 6, **kw), C.UNDECIDED, 0))

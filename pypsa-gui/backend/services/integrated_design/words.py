@@ -288,7 +288,7 @@ class _Of:
         limit = round(getattr(self.target, "limit", math.inf) * self.scale, 9)
         x = round(value * self.scale, 9)
         least = 10.0**-self.digits
-        if self.at_most and 0 < x < least and x < limit:
+        if self.at_most and value > 0 and x < least and x < limit:
             return f"< {_number(least, self.digits)}"
         digits = self.digits
         while digits < 9 and not same_side(x, round(x, digits), limit):
@@ -332,6 +332,7 @@ class _Told:
         self.answer = r.upgrade.answer
         self.base = r.baseline.result
         self.offered = {c.id: c for c in r.candidates}
+        self._at: dict[tuple[int, int], tuple[C.Evaluated, dict[str, C.Index]]] = {}
         self.none = not self.answer.units.counts
         self.goals = [_Of(t, r) for t in r.goal.targets]
         self.many = len(self.goals) > 1
@@ -371,7 +372,15 @@ class _Told:
         return [i for i in row.indices if i.answers(g.target)] if row else []
 
     def at(self, row: C.Evaluated | None, g: _Of, period: str) -> C.Index | None:
-        return next((i for i in self.found(row, g) if i.period == period), None)
+        """Looked up, not searched: the lines about every period of every goal ask for each figure many times."""
+        if row is None:
+            return None
+        key = id(row), id(g)
+        if key not in self._at:
+            # The first of a period, and the row kept, so that its id stays its own.
+            of = {i.period: i for i in reversed(self.found(row, g))}
+            self._at[key] = row, of
+        return self._at[key][1].get(period)
 
     def row_state(
         self, g: _Of, i: C.Index | None, row: C.Evaluated | None = None
