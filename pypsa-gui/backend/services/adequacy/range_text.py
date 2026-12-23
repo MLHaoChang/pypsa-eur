@@ -235,3 +235,53 @@ def without_data(n, *, buses=None, storage=()) -> dict | None:
         "text": f"{quoted(names)} {'has' if one else 'have'} no failure data and {'is' if one else 'are'} counted as "
         "never failing, so the real shortfall can be higher.",
     }
+
+
+def not_counted(n, *, buses=None, gas_counted=()) -> list[str]:
+    """What the hours without electricity leave out at any site, whatever the verdict: a failure of the gas supply, and
+    the output of process machines. ``buses`` limits the machines to one side; ``gas_counted`` are the units whose
+    shared gas supply the simulation does let fail."""
+    from services.adequacy.bop import fuel_kind
+    from services.adequacy.copt import _membership_walk, solved_capacity
+    from services.adequacy.metrics import electrical_columns
+    from services.solver.assumptions import _canonical_load_carrier_key
+    from services.solver.process_uc import process_mask
+
+    electric = set(electrical_columns(n, list(n.buses.index)))
+    side = electric if buses is None else electric & {str(b) for b in buses}
+    gens, links = n.generators, n.links
+    gas = [
+        g
+        for g, *_ in _membership_walk(n, electric)
+        if str(gens.at[g, "bus"]) in side and fuel_kind(gens.at[g, "carrier"]) == "gas_supply_line"
+    ]
+    built = [x for x, row in links.iterrows() if solved_capacity(row) > 0]
+    ports = [c for c in links.columns if c.startswith("bus") and c[3:].isdigit()]
+    process = process_mask(links)
+    makers = []
+    for name in built:
+        at = {c: str(links.at[name, c]) for c in ports if str(links.at[name, c]) in n.buses.index}
+        if not side.intersection(at.values()):
+            continue
+        carriers = {c: n.buses.at[b, "carrier"] for c, b in at.items()}
+        if at.get("bus1") in side and fuel_kind(carriers.get("bus0")) == "gas_supply_line":
+            gas.append(name)
+        elif process[name] or (
+            at.get("bus0") in side and _canonical_load_carrier_key(carriers.get("bus1")) == "hydrogen"
+        ):
+            makers.append(name)
+    gas = [x for x in gas if x not in gas_counted]
+    out = []
+    if gas:
+        out.append(
+            f"A failure of the gas supply line is not counted. It would stop {quoted(gas)}"
+            f"{' at once' if len(gas) > 1 else ''}, so the real shortfall can be higher."
+        )
+    if makers:
+        loads = [x for x in electrical_columns(n, list(n.loads.index)) if str(n.loads.at[x, "bus"]) in side]
+        peak = float(n.get_switchable_as_dense("Load", "p_set")[loads].sum(axis=1).max()) if loads else 0.0
+        out.append(
+            f"The hours without electricity cover only the site's fixed electricity demand, at most {peak:,.4g} MW. "
+            f"Lost production of {quoted(makers)} is not counted."
+        )
+    return out

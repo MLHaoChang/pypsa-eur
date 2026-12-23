@@ -232,10 +232,12 @@ def start_mc(
         # Units on an assumed range: the same two steps on the fleet at other
         # ends, with the files of this hold.
         from services.adequacy import range_certificate
-        from services.adequacy.range_text import without_data
+        from services.adequacy.range_text import not_counted, without_data
 
         ranged, alike = range_certificate.fleet_ranges(n, inputs)
         no_data = without_data(side, storage=inputs.storage)
+        left_out = not_counted(side, gas_counted=_on_a_gas_group(
+            project_dir, common_cause_block))
         fleet_with = _ram_steps(n, project_dir) if ranged else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
@@ -407,6 +409,7 @@ def start_mc(
                         goal, common_cause_block), maintenance_block),
                     **({"assumed_ranges": assumed} if assumed else {}),
                     **({"no_failure_data": missing} if missing else {}),
+                    **({"not_counted": left_out} if left_out else {}),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
                     "elcc": rows,
@@ -571,6 +574,18 @@ def _common_cause(n, inputs, project_dir) -> tuple:
         raise HTTPException(
             422, {"error_kind": exc.kind, "message": str(exc)}) from exc
     return inputs, block, inputs_basis(stored) if project_dir else None
+
+
+def _on_a_gas_group(project_dir, block) -> list[str]:
+    """The units whose shared gas supply an applied common-cause group lets
+    fail; read in the same hold as the groups (``_common_cause``)."""
+    from services.adequacy.ram_inputs import load_groups
+
+    applied = (block or {}).get("applied") or ()
+    if not applied:
+        return []
+    return [m for g in load_groups(project_dir).groups
+            if g.kind == "gas_supply" and g.name in applied for m in g.members]
 
 
 def _diagram_names(n) -> set:

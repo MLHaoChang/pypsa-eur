@@ -309,6 +309,8 @@ export interface McResult {
   goal?: McGoalVerdict | null
   assumed_ranges?: EhAssumedRanges | null
   no_failure_data?: NoFailureData | null
+  /** What the hours leave out whatever the verdict: ready sentences. */
+  not_counted?: string[]
   /** Walkthrough 08: the first batch, the cap and the stopping CoV. */
   draws?: { first_batch: number; max: number; cov_target: number }
   elcc: ElccRow[]
@@ -1222,6 +1224,8 @@ export type EhReview =
         no_failure_data?: string | null
         /** The sentence above is the verdict: only this supply holds back a reached goal. */
         no_failure_data_holds?: boolean
+        /** What the hours leave out whatever the verdict: ready sentences. */
+        not_counted?: string[]
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null

@@ -294,3 +294,59 @@ def test_the_comparison_of_designs_says_which_case_of_which_machine():
     )
     many = T.front_note(dict.fromkeys("abcdefg", True))
     assert "“e” and 2 more" in many and "“f”" not in many
+
+
+def _site() -> pypsa.Network:
+    """A hub with a gas engine, an electrolyser and a mill, and a gas engine on the grid's side."""
+    n = pypsa.Network()
+    for bus, carrier in (("grid", "AC"), ("hub", "AC"), ("h2", "H2"), ("ore", "ore"), ("fine", "ore")):
+        n.add("Bus", bus, carrier=carrier)
+    n.add("Load", "services", bus="hub", p_set=3.0)
+    n.add("Load", "hydrogen", bus="h2", p_set=50.0)
+    n.add("Generator", "engine_1", bus="hub", carrier="gas", p_nom=5.0)
+    n.add("Generator", "diesel", bus="hub", carrier="diesel", p_nom=5.0)
+    n.add("Generator", "far", bus="grid", carrier="gas", p_nom=5.0)
+    n.add("Link", "tie", bus0="grid", bus1="hub", p_nom=5.0)
+    n.add("Link", "electrolyser", bus0="hub", bus1="h2", p_nom=5.0)
+    n.add("Link", "mill", bus0="ore", bus1="fine", bus2="hub", efficiency2=-0.1, p_nom=5.0)
+    n.links["eh_process"] = n.links.index == "mill"
+    return n
+
+
+def test_a_result_with_gas_engines_says_the_gas_line_is_not_counted():
+    n = _site()
+    gas, _load = T.not_counted(n, buses={"hub"})
+    assert gas == (
+        "A failure of the gas supply line is not counted. It would stop “engine_1”, so the real shortfall can be higher."
+    )
+    n.add("Generator", "engine_2", bus="hub", carrier="gas", p_nom=5.0)
+    assert "“engine_1” and “engine_2” at once" in T.not_counted(n, buses={"hub"})[0]
+    # A common-cause group that lets the supply fail already counts it.
+    left = T.not_counted(n, buses={"hub"}, gas_counted=["engine_1"])[0]
+    assert "“engine_2”," in left and "engine_1" not in left
+
+
+def test_a_gas_engine_nobody_built_is_not_named():
+    n = _site()
+    n.generators.loc["engine_1", ["p_nom_extendable", "p_nom_opt"]] = (True, 0.0)
+    assert not any("gas" in x for x in T.not_counted(n, buses={"hub"}))
+
+
+def test_a_result_with_process_machines_says_which_demand_it_covers():
+    assert T.not_counted(_site(), buses={"hub"})[1] == (
+        "The hours without electricity cover only the site's fixed electricity demand, at most 3 MW. Lost production of "
+        "“electrolyser” and “mill” is not counted."
+    )
+
+
+def test_a_site_with_neither_says_nothing():
+    n = pypsa.Network()
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=1.0)
+    n.add("Generator", "diesel", bus="b", carrier="diesel", p_nom=1.0)
+    assert T.not_counted(n) == []
+
+
+def test_the_review_hands_on_what_the_hours_leave_out():
+    report = {"sections": {"certification": {"status": "ok", "payload": {"verdict": "pass", "not_counted": ["G.", 3]}}}}
+    assert review_report(report)["summary"]["not_counted"] == ["G."]

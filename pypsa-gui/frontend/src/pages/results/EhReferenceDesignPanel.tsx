@@ -1752,7 +1752,7 @@ export function EhReferenceDesignPanel() {
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
-              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} testId="eh-report-assumed-data" />
+              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} notCounted={onAssumed.notCounted} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}

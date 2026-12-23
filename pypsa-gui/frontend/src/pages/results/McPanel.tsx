@@ -717,7 +717,8 @@ export function McPanel() {
             </div>
           )}
 
-          <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text} testId="mc-assumed-data" />
+          <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text}
+            notCounted={result?.not_counted} testId="mc-assumed-data" />
 
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">

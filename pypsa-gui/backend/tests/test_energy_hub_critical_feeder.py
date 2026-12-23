@@ -654,9 +654,9 @@ def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed(
 
 
 def _sun_never_fails(n):
-    """The solar generators with a typed rate of 0: without any failure data a goal is never reached."""
+    """The solar and wind generators with a typed rate of 0: without any failure data a goal is never reached."""
     sun = n.generators.index[
-        n.generators["carrier"].str.contains("solar|pv", case=False)
+        n.generators["carrier"].str.contains("solar|pv|wind", case=False)
     ]
     assert len(sun)
     n.generators.loc[sun, "outage_rate_value"] = 0.0
@@ -674,6 +674,9 @@ def test_a_bound_under_the_goal_does_not_block_a_pass():
     assert pay["verdict"] == "pass", report.sections["certification"].note
     assert pay["critical_feeders"][0]["lole_h"] == pytest.approx(0.0876, rel=0.02)
     assert pay["confident"] is True and pay["feeder_bound"] is None
+    # Next to a reached goal: the gas line both engines depend on is not simulated.
+    [gas] = pay["not_counted"]
+    assert "“gen_a” and “gen_b” at once" in gas
 
 
 def test_solar_without_failure_data_leaves_the_goal_undecided_not_the_feeder():
@@ -740,10 +743,17 @@ def _dc_pack(target_lole_h: float = 25.0):
     )
 
 
+def _former_machines(n):
+    """The other machines at their former values: these tests are about the feeders, at any number of draws."""
+    from tests._outage_data_before import with_former_outage_data
+
+    return with_former_outage_data(n, links={})
+
+
 def _dc(rate=None):
     from project_templates.eh_templates import build_eh_datacenter
 
-    n = build_eh_datacenter()
+    n = _former_machines(build_eh_datacenter())
     if rate is not None:
         n.links.at["site_transformer", "outage_rate_value"] = rate
     return n
@@ -818,7 +828,7 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
     # The walkthrough's own case: Island Microgrid, its shipped 3 h/yr goal.
     from project_templates.eh_templates import build_eh_microgrid
 
-    n = build_eh_microgrid()
+    n = _sun_never_fails(_former_machines(build_eh_microgrid()))
     if outage is not None:
         n.links.loc["hospital_feeder", ["outage_rate_value", "mttr_hours"]] = outage
     report = _run(n, _pack())
@@ -852,8 +862,7 @@ def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage(
     from tests._outage_data_before import with_former_outage_data
 
     n = eh_staged_hubs.build_eh_microgrid_staged(eh_templates)
-    if former:
-        n = with_former_outage_data(n)
+    n = with_former_outage_data(n) if former else _former_machines(n)
     pay = _run(n, _pack()).sections["certification"].payload
     stages = {int(k): v["lole_hours"] for k, v in pay["by_period"].items()}
     # The hours a year over the stages' 3, 5 and 10 years.
@@ -988,6 +997,9 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
             "step as 52.1429 h for the batteries, so the two can differ."
         ],
     }
+    # So is what the hours leave out.
+    [gas] = got["payload"].pop("not_counted")
+    assert "“gen_a” and “gen_b” at once" in gas
     # So is the line of an outage the 200 draws hold too rarely: each unit's 1e-9
     # of the year, on the upper end alone. Everything else is as it was.
     rare = got["payload"].pop("rare_outages")
@@ -1099,7 +1111,7 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
             "mc_draws": 200,
         }
     )
-    n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    n = _former_machines(site.build_eh_site(site.site_params({"site_type": "hospital"})))
     report = _run(_sun_never_fails(n), pack)
     pay = report.sections["certification"].payload
     rows = {r["name"]: r["model"] for r in pay["critical_feeders"]}
@@ -1145,7 +1157,7 @@ def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
             "mc_draws": 200,
         }
     )
-    n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    n = _former_machines(site.build_eh_site(site.site_params({"site_type": "hospital"})))
     pay = _run(n, pack).sections["certification"].payload
     assert pay["lole_h_per_year"] == 0.0
     [grid] = pay["rare_outages"]

@@ -25,6 +25,8 @@ export function readAssumedData(payload: Record<string, unknown> | null | undefi
   said: EhAssumedRanges | null; noData: string | null
   /** Supply without failure data holds back a reached goal: the verdict in words, in place of `noData`. */
   holds: string | null
+  /** What the hours leave out whatever the verdict. */
+  notCounted: string[]
 } {
   const raw = payload?.assumed_ranges
   const notes = field(raw, 'notes')
@@ -37,5 +39,6 @@ export function readAssumedData(payload: Record<string, unknown> | null | undefi
     },
     noData: holds ? null : missing,
     holds: holds ? missing : null,
+    notCounted: Array.isArray(payload?.not_counted) ? payload.not_counted.filter((x): x is string => text(x) !== null) : [],
   }
 }

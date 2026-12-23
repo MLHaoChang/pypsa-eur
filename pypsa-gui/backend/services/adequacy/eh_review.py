@@ -83,6 +83,12 @@ def _no_data(cert: dict) -> str:
     return _stored_text(said.get("text"), 2000) if isinstance(said, dict) else ""
 
 
+def _not_counted(cert: dict) -> list[str]:
+    """The certification's sentences on what its hours leave out (``range_text.not_counted``)."""
+    said = cert.get("not_counted")
+    return [x for v in (said[:10] if isinstance(said, list) else []) if (x := _stored_text(v, 1000))]
+
+
 def _rare_lines(cert: dict) -> list[dict]:
     """The certification's ``rare_outages`` as far as they can be read: the names, and the numbers that are finite."""
     out = []
@@ -671,6 +677,7 @@ def review_report(report: dict, record: dict | None = None,
         **({"assumed_ranges": assumed} if assumed else {}),
         **({"no_failure_data": no_data} if no_data else {}),
         **({"no_failure_data_holds": True} if data_holds else {}),
+        **({"not_counted": left_out} if (left_out := _not_counted(cert)) else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

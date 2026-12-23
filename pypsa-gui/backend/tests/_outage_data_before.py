@@ -23,15 +23,16 @@ FORMER_OF_CLASS = {
 }
 
 
-def with_former_outage_data(n):
-    """A copy of ``n`` whose components have their former failure data, and no class."""
+def with_former_outage_data(n, *, links=FORMER):
+    """A copy of ``n`` whose components have their former failure data, and no class. ``links={}`` keeps today's
+    values of the site transformer and the hospital feeder, for a test of those two alone."""
     n = n.copy()
     for frame in (n.generators, n.links, n.storage_units, n.stores):
         for name, key in frame.get("outage_range", {}).items():
             if key in FORMER_OF_CLASS:
                 frame.loc[name, ["outage_rate_value", "mttr_hours"]] = FORMER_OF_CLASS[key]
         frame.drop(columns="outage_range", errors="ignore", inplace=True)
-    for link, values in FORMER.items():
+    for link, values in links.items():
         if link in n.links.index:
             n.links.loc[link, ["outage_rate_value", "mttr_hours"]] = values
     return n

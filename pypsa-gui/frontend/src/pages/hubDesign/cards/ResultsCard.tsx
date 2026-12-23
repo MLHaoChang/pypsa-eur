@@ -294,7 +294,8 @@ export function ResultsCard() {
               {headline(review, report)}
             </p>
             {review.status === 'ok' && <AssumedDataLines said={review.summary?.assumed_ranges}
-              noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data} testId="hub-results-assumed-data" />}
+              noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data}
+              notCounted={review.summary?.not_counted} testId="hub-results-assumed-data" />}
             <WhyThisNumber figure="verdict" />
           </>)}
           <WhatWeAssumed testId="hub-results-what-we-assumed" />
