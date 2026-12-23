@@ -265,6 +265,10 @@ def test_a_long_step_that_a_window_touches_is_out_on_the_week_too():
     )
     out = dict(got.planned_states[1][1])[0]
     assert np.flatnonzero(out).tolist() == [33]
+    # One of the year's weeks of 168 h, not of 56.
+    assert [x for x, _ in got.planned_states] == pytest.approx(
+        [1 - 168 / 8760, 168 / 8760]
+    )
     assert block["summary"].endswith(R.WHOLE_STEPS)
 
 
@@ -540,3 +544,8 @@ def test_a_baseline_with_shares_has_a_key_of_its_own():
     short, _ = _apply(plain, _windows(("a", 0, 876)))
     longer, _ = _apply(plain, _windows(("a", 0, 1752)))
     assert len({key(plain), key(short), key(longer)}) == 3
+
+
+def test_no_snapshots_are_refused_like_snapshots_without_dates():
+    got = _refused(_inputs(), _windows(("a", 0, 24)), pd.DatetimeIndex([]))
+    assert got.kind == "mw_horizon_not_hourly"
