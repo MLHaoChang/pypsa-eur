@@ -202,3 +202,17 @@ def test_prices_a_solve_may_have_written_are_no_series_of_the_user(
     # Nor is a column of blanks, which a change of the snapshots leaves.
     ctx.network.generators_t.p_max_pu["g_a"] = float("nan")
     assert describe_current(ctx, *KEY) == {"exists": False}
+
+
+def test_a_save_never_takes_in_prices_a_solve_may_have_written(
+    client, project, session_ctx
+):
+    ctx = session_ctx(client)
+    ctx.network.generators_t.marginal_cost["g_a"] = 7.0
+    saved = client.post(
+        f"/api/projects/{project}", params={"force": True, "rebind": True}
+    )
+    assert saved.status_code == 200, saved.text
+    ctx = session_ctx(client)
+    assert KEY in ctx.user_ts
+    assert ("generators", "marginal_cost", "g_a") not in ctx.user_ts
