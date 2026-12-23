@@ -97,8 +97,8 @@ def electrical_columns(n, columns) -> list[str]:
     The subset of ``columns`` whose carrier classifies as electrical — the
     electricity-only target scope of spec §4.3.
 
-    Columns may be **Load ids** (P6(b) per-Load capture) or **bus ids**
-    (legacy / bus roll-up). Load columns use ``loads.carrier`` when set,
+    Columns may be **Load ids** (P6(b) per-Load capture) or **bus ids** of a
+    legacy capture; for names that are buses use ``electrical_buses``. Load columns use ``loads.carrier`` when set,
     otherwise the Load's bus carrier. Bus columns use ``buses.carrier``.
     Classifier is ``_canonical_load_carrier_key`` (AC aliases and blank →
     "electrical"), matching the load-scaling machinery.
@@ -131,15 +131,25 @@ def electrical_columns(n, columns) -> list[str]:
             if _canonical_load_carrier_key(raw) == "electrical":
                 out.append(col)
             continue
-        if buses is None or "carrier" not in getattr(buses, "columns", []):
-            out.append(col)
-            continue
-        if col not in buses.index:
-            out.append(col)
-            continue
-        if _canonical_load_carrier_key(buses.at[col, "carrier"]) == "electrical":
-            out.append(col)
+        out += electrical_buses(n, [col])
     return out
+
+
+def electrical_buses(n, names) -> list[str]:
+    """
+    The subset of the BUSES ``names`` whose carrier classifies as electrical,
+    by the rule of ``electrical_columns``, which is for load columns: a load
+    may be called like a bus and says nothing about it (E4-50).
+
+    A name with no matching bus is KEPT, as there.
+    """
+    from services.solver_service import _canonical_load_carrier_key
+
+    buses = getattr(n, "buses", None)
+    if buses is None or "carrier" not in getattr(buses, "columns", []):
+        return list(names)
+    return [b for b in names
+            if b not in buses.index or _canonical_load_carrier_key(buses.at[b, "carrier"]) == "electrical"]
 
 
 # ── time basis ────────────────────────────────────────────────────────────

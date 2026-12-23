@@ -43,7 +43,7 @@ from models.adequacy import (
 )
 from services.reliability_goal import goal_free_config
 from services.adequacy.metrics import (
-    electrical_columns,
+    electrical_buses,
     horizon_years,
     resolve_time_basis,
 )
@@ -499,7 +499,7 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
     bp = captured.get("lost_load_bus_period_mwh")
     if bp is None or getattr(bp, "empty", True):
         bp = pd.DataFrame()
-    elec_cols = electrical_columns(n, list(bp.columns)) if not bp.empty else []
+    elec_cols = electrical_buses(n, list(bp.columns)) if not bp.empty else []
 
     def _achieved(period, cols) -> float:
         if bp.empty or period not in bp.index:

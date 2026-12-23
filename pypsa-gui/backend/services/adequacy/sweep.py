@@ -286,8 +286,8 @@ def _electrical_eue_mwh(capture: dict | None, n) -> float:
     bp = capture.get("lost_load_bus_period_mwh")
     if bp is None or getattr(bp, "empty", True):
         return 0.0
-    from services.adequacy.metrics import electrical_columns
-    cols = electrical_columns(n, list(bp.columns))
+    from services.adequacy.metrics import electrical_buses
+    cols = electrical_buses(n, list(bp.columns))
     return float(bp[cols].to_numpy().sum()) if cols else 0.0
 
 

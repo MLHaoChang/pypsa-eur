@@ -381,7 +381,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     from services.adequacy.copt import CoptUnit
     from services.adequacy.eh_stages import _series
     from services.adequacy.energization import capped_mw
-    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.metrics import electrical_buses
     from services.adequacy.occurrence import (
         OutageRateError,
         basis_refusal,
@@ -395,7 +395,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     ldf = getattr(n, "links", None)
     if ldf is None or ldf.empty:
         return [], [], []
-    elec = set(electrical_columns(n, list(n.buses.index)))
+    elec = set(electrical_buses(n, list(n.buses.index)))
     split = {x for e in list_storages(n) for x in (e.charger, e.discharger) if x}
     cands: list[str] = []
     for lk in ldf.index:
