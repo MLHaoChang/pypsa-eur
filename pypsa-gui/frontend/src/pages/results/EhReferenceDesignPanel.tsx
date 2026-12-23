@@ -22,6 +22,7 @@ import {
   type EhLeverOption,
   type EhLeverTable,
   type EhPipelineStage,
+  type EhRareOutagesHeld,
   type EhRedundancyTable,
   type EhReferenceDesignReport,
   type EhScrVerdict,
@@ -352,6 +353,8 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
+        : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
+          ? (payload.rare_outages_held as EhRareOutagesHeld).text
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
@@ -759,8 +762,11 @@ export function leverCsvNote(o: EhLeverOption): string {
   return o.ineffective || o.exceeds_pack_cap ? leverNote(o) : ''
 }
 
-/** CSV rows for lever options. */
+const LEVERS_STALE = 'From the last study run, before the latest solve.'
+
+/** CSV rows for lever options; each row of a kept table says it is from before the latest solve. */
 export function leverCsvRows(table: EhLeverTable): unknown[][] {
+  const stale = table.stale ? LEVERS_STALE : ''
   return (table.options ?? []).map(o => [
     o.kind,
     o.value,
@@ -769,7 +775,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.cost_at_target_eur ?? '',
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
-    leverCsvNote(o),
+    [leverCsvNote(o), stale].filter(Boolean).join(' '),
   ])
 }
 
@@ -2312,6 +2318,11 @@ export function EhReferenceDesignPanel() {
                     leverCsvRows(levTable),
                   )}
                 />
+                {levTable.stale && (
+                  <span className="text-[10px] text-muted" data-testid="eh-levers-stale">
+                    {LEVERS_STALE}
+                  </span>
+                )}
               </div>
               {(levTable.skipped_kinds?.length ?? 0) > 0 && (
                 <p className="text-[10px] text-warn" data-testid="eh-levers-skipped">
