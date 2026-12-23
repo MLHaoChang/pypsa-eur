@@ -276,3 +276,96 @@ def test_a_conflict_is_proved_with_the_stricter_setting():
     proof = _proof([2.0] * 6, "N+1", spare=2)
     assert proof["verdict"] == "fail"
     assert "the island settings for 2:" in proof["gensets_out_notes"][0]
+
+
+def test_a_candidate_is_not_firm_and_takes_no_spare_from_the_fixed_gensets():
+    n, island = _site([5.0, 4.0, 30.0], spare=1)
+    n.generators.loc["g3", "p_nom_extendable"] = True
+    assert firm_genset_mw(n, island)[0] == 4.0
+
+
+def test_the_peak_check_and_the_outage_reserve_read_each_period_on_its_own():
+    """g1 (9 MW) has retired by 2040: 9 MW are firm in 2030 (g2 and g3), 4 MW in 2040."""
+    from services.adequacy.site_peak import outage_reserve_mwh, peak_check
+
+    n, island = _staged([9.0, 5.0, 4.0], ["g1"], spare=1)
+    firm = {
+        row["period"]: next(f["mw"] for f in row["firm"] if f["source"] == "gensets")
+        for row in peak_check(n, island)
+    }
+    assert firm == {"2030": 9.0, "2040": 4.0}
+    n.add("StorageUnit", "bat", bus="site", p_nom=5.0, max_hours=10.0)
+    island["units"]["bat"] = {"kind": "bess"}
+    island["requirements"] |= {
+        "ride_through_storage": ["bat"],
+        "sustained_h": {"value": 2.0, "source": "assumed"},
+    }
+    # 10 MW of critical load for 2 h
+    assert outage_reserve_mwh(n, island, year=2030)[0] == pytest.approx(2.0)
+    assert outage_reserve_mwh(n, island, year=2040)[0] == pytest.approx(12.0)
+
+
+def test_a_row_without_gensets_reports_no_difference_between_the_settings():
+    assert _out([], "2N", spare=1).notes == ()
+
+
+def _template(tier, mode, unit_mw=None):
+    from project_templates import eh_templates as t
+    from tests.test_dc_backup import _dc
+
+    spec = _dc(mode).model_copy(update={"redundancy": tier})
+    genset = spec.model_copy(
+        update={"backup": spec.backup.model_copy(update={"mode": "genset"})}
+    )
+    island = t.island_config("eh_datacenter")
+    if unit_mw:
+        for g in ("genset_1", "genset_2", "genset_3", "genset_4"):
+            island["units"][g]["unit_mw"] = {"value": unit_mw, "source": "assumed"}
+    return t, spec, t.build_eh_datacenter(load_spec=genset), island
+
+
+def _assess(tier, mode, monkeypatch, unit_mw=None):
+    """``assess`` without its solves: its result and what each proof was asked."""
+    t, spec, n, island = _template(tier, mode, unit_mw)
+    asked = []
+
+    def proof(*a, **kw):
+        asked.append(kw)
+        return {"verdict": "pass"}
+
+    monkeypatch.setattr(dc_backup, "_proof", proof)
+    out = dc_backup.assess(
+        n,
+        island,
+        spec,
+        years=20,
+        prices=dc_backup.pack_prices(t.TEMPLATE_PACK_VERSION),
+        **_run(),
+    )
+    return out, asked
+
+
+@pytest.mark.parametrize("tier,firm", [("N", 30.0), ("N+1", 30.0), ("2N", 20.0)])
+def test_every_place_that_sizes_the_strings_reads_the_same_spares(
+    tier, firm, monkeypatch
+):
+    """Four gensets of 10 MW; the island settings ask for one spare."""
+    out, _ = _assess(tier, "hybrid", monkeypatch)
+    assert out["sizing"]["firm_genset_mw"] == firm
+    t, spec, n, island = _template(tier, "hybrid")
+    saved = dc_backup.project_bess_sizing(n, island, "eh_datacenter", spec, None, t)
+    assert saved["firm_genset_mw"] == firm
+    built = t.build_eh_datacenter(load_spec=spec)
+    strings = [
+        s for s in built.storage_units.index if s.startswith(dc_backup.STRING_PREFIX)
+    ]
+    assert len(strings) == saved["strings"] == out["sizing"]["strings"]
+
+
+@pytest.mark.parametrize("unit_mw,unit", [(None, 10.0), (5.0, 5.0)])
+def test_an_unsolved_fleet_is_sized_and_taken_out_in_one_unit(
+    unit_mw, unit, monkeypatch
+):
+    out, asked = _assess("N+1", "genset", monkeypatch, unit_mw)
+    assert out["cost"]["genset_unit_mw"] == unit
+    assert asked[0]["candidate_unit_mw"] == unit
