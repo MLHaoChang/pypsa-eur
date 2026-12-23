@@ -434,7 +434,10 @@ def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master):
 
     n = T.BUILDERS[tid]()
     # DC 21 M1: without the `eh_technology` label, master's digest.
-    assert _digest(_without_technology(with_former_outage_data(at_the_nominal_rate(n)))) == master
+    assert (
+        _digest(_without_technology(with_former_outage_data(at_the_nominal_rate(n))))
+        == master
+    )
     stamps = {
         e["source"].split("#")[0]
         for comp in n.meta["asset_params"].values()
