@@ -286,6 +286,17 @@ def test_the_loops_own_result_names_the_open_limit(tmp_path):
     assert least["scope"]["band_distance"] != own
 
 
+def test_a_limit_not_judged_stays_an_unmet_need_of_the_whole_study(tmp_path):
+    """The curve starts above the site's power: no purchase is called complete, in either method."""
+    high = {**CURVE, "points": [[3.0, -0.5, 0.5], [4.0, -0.5, 0.5]]}
+    out = _joint_of(tmp_path, {**PROFILE, "q_capability_pq": high})
+    assert [u["need"] for u in out["unresolved"]] == [REACTIVE_NOT_JUDGED]
+    rows = out["investment"].set_index("need")
+    assert rows.at[REACTIVE_NOT_JUDGED, "status"] == "unresolved"
+    assert REACTIVE_NOT_JUDGED not in set(out["comparison"]["need"])
+    assert out["summary"]["finished"] is False and not out["summary"]["c8_feasible"]
+
+
 def _joint_of(tmp_path, profile, **kwargs):
     from tests.gridspine.test_campus_milp import joint_case
 
@@ -336,9 +347,11 @@ def _with_a_small_bank(tmp_path):
 
 
 def test_a_search_that_set_a_cheaper_purchase_aside_does_not_confirm_the_cost(tmp_path):
-    """The joint optimisation does not know the curve: it proposes a purchase
+    """
+    The joint optimisation does not know the curve: it proposes a purchase
     that breaks it and never looks for the one that keeps it. With the same
-    17.65 Mvar as the constant limit it finds that one, cheaper than the least-cost choice."""
+    17.65 Mvar as the constant limit it finds that one, cheaper than the least-cost choice.
+    """
     spec, table, sel, lib, req = _with_a_small_bank(tmp_path)
     hours = list(sel.itertuples(index=False, name=None))
     flat = {

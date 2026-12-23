@@ -985,6 +985,7 @@ describe('which result feeds the investment case', () => {
     expect(screen.getByTestId('invest-ic-unresolved').textContent).toMatch(/it is not shown that the case is compliant\.$/)
     const row = screen.getByTestId('invest-reactive limit, not judged').textContent!
     expect(row).not.toContain('€')
+    for (const m of screen.getAllByTestId('invest-cost-marks')) expect(m.textContent).toMatch(/is incomplete/)
     unmount()
     r.unresolved = [...r.unresolved, { need: 'reactive', reason: 'over' }]
     renderPanel()

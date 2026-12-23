@@ -56,6 +56,19 @@ FRONTEND = (
             [BOTH],
         ),
         (
+            {
+                "extra_assets": [ASSET],
+                "campus_study": {
+                    "preliminary": False,
+                    "unresolved": [
+                        {"need": "reactive limit, not judged", "reason": "r"}
+                    ],
+                },
+            },
+            [INCOMPLETE],
+        ),  # not judged is unmet too
+        ({"flags": 3}, []),  # a damaged stored case still gets its chapter
+        (
             {"flags": ["campus_needs_unresolved"]},
             [INCOMPLETE],
         ),  # nothing was bought at all

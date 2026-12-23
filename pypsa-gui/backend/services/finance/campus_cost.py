@@ -29,8 +29,9 @@ def cost_marks(payload: dict | None) -> list[str]:
         if isinstance(payload.get("campus_study"), dict)
         else {}
     )
+    flags = payload.get("flags")
     return marks(
         bool(payload.get("extra_assets")) and study.get("preliminary") is not False,
         bool(study.get("unresolved"))
-        or "campus_needs_unresolved" in (payload.get("flags") or []),
+        or (isinstance(flags, list) and "campus_needs_unresolved" in flags),
     )
