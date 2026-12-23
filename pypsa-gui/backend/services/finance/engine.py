@@ -46,7 +46,7 @@ from services.finance.money_year import first_investment_factor
 from services.finance.case import (
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
-from services.finance.cashflow import Operating, build_operating, whole_lines
+from services.finance.cashflow import Operating, build_operating
 from services.finance.debt import Debt, build_debt
 from services.finance.incentives import Incentives, build_incentives
 from services.finance.lcos import storage_lcos
@@ -464,7 +464,7 @@ def _asset_costs(op: Operating, case: FinanceCase) -> np.ndarray:
     still counts here as a cost.)"""
     shared = {ln.key for t in case.counterfactual for ln in t.lines}
     out = np.zeros(op.tl.n)
-    for key, arr in whole_lines(op.lines, op.line_meta).items():
+    for key, arr in op.lines.items():
         meta = op.line_meta.get(key)
         if meta is not None and meta.value_not_cost:
             continue
@@ -580,10 +580,13 @@ def _scaled(case: FinanceCase, keys: set[str], s: float) -> FinanceCase:
         if ln.key in keys and ln.amount is not None:
             if ln.price_leg is not None:
                 # A difference line: only its price leg scales (IPP ticket 01).
-                return dataclasses.replace(ln, amount=ln.amount + (s - 1.0) * ln.price_leg,
-                                           price=ln.price * s)
+                return dataclasses.replace(
+                    ln, amount=ln.amount + (s - 1.0) * ln.price_leg, price=ln.price * s,
+                    battery=tuple(dataclasses.replace(b, amount=b.amount + (s - 1.0) * ln.price * b.price_qty_mwh)
+                                  for b in ln.battery))
             return dataclasses.replace(ln, amount=ln.amount * s,
-                                       price=None if ln.price is None else ln.price * s)
+                                       price=None if ln.price is None else ln.price * s,
+                                       battery=tuple(b.scaled(s) for b in ln.battery))
         return ln
     temps = tuple(dataclasses.replace(t, lines=tuple(scale(ln) for ln in t.lines))
                   for t in case.templates)
@@ -611,7 +614,7 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out
-    lines = [ln for ln in lines if ln.amount != 0.0 or ln.price_leg]   # a zero line is inert
+    lines = [ln for ln in lines if not ln.inert]
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out

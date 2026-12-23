@@ -576,46 +576,6 @@ def test_the_degradation_pair_is_not_a_cost():
     assert with_pair.total == without.total
 
 
-def test_the_parts_of_a_split_line_are_added_up_before_a_cost_is_read():
-    """E5-23: a battery that lowers the export revenue has a negative part of that line, which is less
-    revenue and no cost. The comparison side adds its parts up as well."""
-    import dataclasses
-
-    from services.finance.case import Template, TemplateLine
-
-    fom = TemplateLine("pv_fom", "fom", -2_000.0, "opex", source="asset")
-    bill = TemplateLine("bill", "energy_import", -5_000.0, "tariff")
-    export = TemplateLine("export", "energy_export", 9_000.0, "export")
-
-    def parts(line, rest, part):
-        return (
-            dataclasses.replace(line, amount=rest),
-            dataclasses.replace(
-                line, key=f"{line.key}:battery:bess", amount=part, part_of=line.key
-            ),
-        )
-
-    def total(lines, today=()):
-        res = _finance_result(lines=lines)
-        sides = (Template(first_year=2031, lines=today),) if today else ()
-        return lc.from_finance_result(
-            dataclasses.replace(
-                res, case=dataclasses.replace(res.case, counterfactual=sides)
-            )
-        )
-
-    whole = total((fom, bill, export))
-    split = total((fom, bill, *parts(export, 10_000.0, -1_000.0)))
-    assert split.total == pytest.approx(whole.total)
-    assert not any("battery" in row.technology for row in split.rows)
-    today = dataclasses.replace(bill, amount=-3_000.0)
-    compared = total((fom, bill, export), (today,))
-    assert compared.total == pytest.approx(whole.total - 3_000.0 * ANN)
-    assert total(
-        (fom, bill, export), parts(bill, -4_000.0, 1_000.0)
-    ).total == pytest.approx(compared.total)
-
-
 def test_a_losing_sale_is_revenue_and_the_same_contract_bought_is_a_cost():
     """E5-01: `engine._asset_costs` skips the settlement of a sale; so does this."""
     import dataclasses

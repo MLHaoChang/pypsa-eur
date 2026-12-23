@@ -509,6 +509,28 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     ])
   })
 
+  it('says where the wear of a battery is not counted, and why (E5-23)', () => {
+    expect(projectFlagWords([
+      'battery_fade_losing_years:2034',
+      'battery_fade_losing_years:2034+2035+2036',
+      'battery_fade_losing_years:2030+2034',
+      'battery_fade_not_established:bess:supply_price:several_priced_generators',
+      'battery_fade_other_owner:bess',
+      'battery_fade_site_needs_it:bess:1460.2',
+      'battery_fade_straight_line:resale',
+      'battery_fade_straight_line:energy',
+    ])).toEqual([
+      'In 2034 the batteries cost this owner more than they bring in, so their wear is not counted there: a smaller battery would lose less.',
+      'From 2034 to 2036 the batteries cost this owner more than they bring in, so their wear is not counted there: a smaller battery would lose less.',
+      'In 2030, 2034 the batteries cost this owner more than they bring in, so their wear is not counted there: a smaller battery would lose less.',
+      'The wear of bess is not counted, because a price or a flow without it is not known, so later years are optimistic.',
+      "Bess belongs to another owner. Its wear is not counted in this owner's figures.",
+      "The site's connection cannot replace 1.46 GWh a year from bess. That part is not reduced as it loses capacity, so later years are optimistic.",
+      'In some hours the battery turns the site from buying to selling at a price above the import price. There the value of a worn battery is an estimate and can be a little high.',
+      'Tariff item energy gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.',
+    ])
+  })
+
   it('tells the seller why its market sales are lower', () => {
     expect(projectFlagWords(['market_sales_less_contract:ppa_pv'])).toEqual([
       "Market sales leave out the energy sold under contract “ppa_pv”: it earns the contract's price only.",

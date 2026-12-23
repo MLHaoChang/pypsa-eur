@@ -508,7 +508,7 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
     [
         # E5-24: the hub from -3 409 119.11 and -1 837 032.50 (same basis) and the island from
         # 1 653 691.12, by the first investment paid a year earlier: a 1.02nd less, net of its tax.
-        ("eh_h2_hub", "real", -2_368_368.91),
+        ("eh_h2_hub", "real", -2_606_854.29),
         # REAL-RATE-1 moved the hub by its rate alone: on the old basis the old figure stands.
         ("eh_h2_hub", "nominal", -887_350.51),
         ("eh_microgrid", "real", 1_772_039.53),
@@ -521,7 +521,9 @@ def test_the_single_year_hub_and_island_cases_establish_tax(
     established, and the post-tax NPV is pinned (a regression pin; the data
     centre above carries the hand check of the tax layer). DC chain 45
     (owner decision DC45-DEGR-ON-1): the island's new battery cycles to end of
-    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22)."""
+    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22). E5-23: the
+    hub's new battery saves less as it wears, 238 485.38 after tax (would be -2 368 368.91). On the
+    nominal basis the solve builds no new battery, so nothing wears."""
     shipped = T.solver_config
     monkeypatch.setattr(
         T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}

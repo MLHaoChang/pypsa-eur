@@ -538,13 +538,14 @@ def test_rows_21_34_build_finance_case_refusals_then_flags():
     unstated = run_case(_case(n, cfg, _rows_21_34(names, p_mw=_p_battery(n))))
     assert unstated.gate["legs"]["inflation"] is None
     assert unstated.gate["wacc_vs_discount_rate_consistent"] is None
-    assert unstated.metrics == res.metrics
+    # The storage cost of a battery on its wear curve (E5-23) has a real figure with inflation only.
+    assert res.metrics["lcos_real_per_mwh"] == res.metrics["lcos_nominal_per_mwh"] is not None
+    assert unstated.metrics == {**res.metrics, "lcos_real_per_mwh": None}
     # D11 discloses the skipped meter Links on the case, never as lifetime flags.
     # DC chain 45: under the `fixed` replacement rule the battery's cycling life
     # is reported, not scheduled (the stated entries govern).
     assert not [f for f in res.flags if f.startswith("asset_lifetime_unknown")]
-    # What the battery saves on the bill does not follow its wear, and the case says so (E5-23).
-    assert sorted(case.flags) == ["battery_fade_bill_not_faded:battery", "degradation_not_scheduled:battery",
+    assert sorted(case.flags) == ["degradation_not_scheduled:battery",
                                   f"meter_link_not_investment:{EXPORT}",
                                   f"meter_link_not_investment:{IMPORT}"]
     # The headline is established (before C1 this needed a typed stand-in).
@@ -1121,6 +1122,8 @@ def test_s46_identity_npv_equals_lp_saving_times_af_on_the_ic_engine(option, pv)
     names = [a for _c2, a in _owned(cfg)]
     V = _gs_salvage(n, led, pv=pv)
     fin = _rows_21_34(names, p_mw=_p_battery(n), pv=pv, terminal=V)
+    # The LP's saving is that of a battery that keeps its capacity in every year (E5-23).
+    fin = fin.model_copy(update={"degradation_by_asset": {**fin.degradation_by_asset, "battery": [0.0]}})
     saved_l = n.links["overnight_cost"].copy()
     try:
         n.links.loc[[IMPORT, EXPORT], "overnight_cost"] = 0.0

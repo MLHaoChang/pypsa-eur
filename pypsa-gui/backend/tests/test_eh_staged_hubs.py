@@ -319,7 +319,9 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     # E5-24: both rise by 1 176 947, since the first investment is paid a year earlier, in that year's money. Net of the
     # value left after 15 years at 7 % it is 60 024 313 (wind 47.71 M x 0.7340, solar 21.61 M x 0.6832, cells and fuel
     # cell 10.24 M), and a 1.02nd less of it is saved.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(7_662_651.0, rel=0.01)
+    # E5-23: and 316 327 less for wear. The new battery saves 359 267 EUR of bought energy a year and loses 2.13 % of
+    # its capacity a year.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(7_346_324.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -334,7 +336,7 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(11_337_078.0, rel=0.01)
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(11_020_751.0, rel=0.01)
 
 
 @pytest.mark.live_solve

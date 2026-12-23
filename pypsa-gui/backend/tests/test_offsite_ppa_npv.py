@@ -55,7 +55,9 @@ def _run(extra_contracts=()):
         }
     n, cfg = R._solve(n, com)
     _inputs, vf, ledger, _res = R._ledger(n, cfg)
-    metrics = run_case(F._case(n, cfg)).metrics
+    # The figures are a battery's that keeps its capacity (E5-23 wears it otherwise).
+    fin = F._fin(degradation_by_asset={"pv": 0.005, "bess": [0.0]})
+    metrics = run_case(F._case(n, cfg, fin)).metrics
     nets = {who: d["net"] for who, d in P.by_participant(ledger, vf)["_"].items()}
     return cfg, metrics, nets
 

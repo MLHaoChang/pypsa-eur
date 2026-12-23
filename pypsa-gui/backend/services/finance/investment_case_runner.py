@@ -148,8 +148,8 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *, investme
     years it is paid in. Every case with a capex growth rate other than 0, or without one.
     `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of
     operation. `investment_moved` (`finance_case.investment_year_moved`).
-    `battery_fade` 1 (E5-23): a battery's export margin, and the charging and variable cost
-    behind it, follow its remaining capacity. A case with a `degradation` digest: an owned storage that cycles."""
+    `battery_fade` 1 (E5-23): everything a battery changes in the owner's cash follows its
+    remaining capacity. A case with a `degradation` digest: an owned storage that cycles."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
     ppas = [c for c in contracts if contract_type(c) == "ppa"]
     cfds = [c for c in contracts if contract_type(c) == "cfd"]

@@ -124,9 +124,10 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
                               baseline=base)
     Bl.clear_cache()
     assert "counterfactual_basis:site_today" in case.flags
-    # E5-23: the bill the new battery saves is not reduced as it wears; the island's own
-    # battery is on both sides of the comparison.
-    assert [f for f in case.flags if f.startswith("battery_fade_bill")] == ["battery_fade_bill_not_faded:bess_new"]
+    # E5-23: the connection cannot replace the new battery, so its wear is not counted; the
+    # island's own battery is on both sides of the comparison.
+    assert [f.rsplit(":", 1)[0] for f in case.flags if f.startswith("battery_fade_site")] == [
+        "battery_fade_site_needs_it:bess_new"]
     assert not any(f.startswith("counterfactual_not_established") for f in case.flags)
     keys = {ln.key for t in case.counterfactual for ln in t.lines}
     assert "counterfactual:shed_at_voll" not in keys
