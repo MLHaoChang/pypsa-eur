@@ -1,14 +1,23 @@
 """E4-10: a maintenance window on a week that stands for the year falls on its dates in that week repeated over the year."""
 
+import threading
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from services.adequacy import maintenance as M
-from services.adequacy import mc
+from services.adequacy import mc, rare_outages
 from services.adequacy import ram_inputs as R
 from services.adequacy.copt import CoptUnit
-from services.adequacy.mc import MCInputs, StorageSpec, mc_adequacy, simulate
+from services.adequacy.mc import (
+    BatchStopped,
+    MCInputs,
+    StorageSpec,
+    mc_adequacy,
+    simulate,
+)
 
 WEEK_W = 8760.0 / 168.0
 
@@ -115,8 +124,6 @@ def test_the_copies_keep_the_weeks_own_dates():
 
 
 def _exact(load, windows, *, storage=(), units=None, hours=168, weight=WEEK_W):
-    from dataclasses import replace
-
     inputs = replace(
         _inputs(hours, weight, units=units or [_unit("a", q=0.0)]),
         residual=np.resize(np.asarray(load, float), hours),
@@ -181,6 +188,42 @@ def test_storage_enters_a_copy_as_the_windows_before_left_it(axis, windows, hour
     assert got[0] == pytest.approx(hours)
 
 
+def test_the_battery_runs_on_the_steps_of_each_copy():
+    """5 MW, 100 MWh: 20 of the 30 h of the window, also in steps of 3 h."""
+    inputs = replace(
+        _inputs(56, 3 * WEEK_W, load=5.0, units=[_unit("a", q=0.0)]),
+        storage=(BESS,),
+        step_h=np.full(56, 3.0),
+    )
+    got, _ = _apply(inputs, _windows(("a", 99, 129)), _snaps(56, freq="3h"))
+    lole, eue = simulate(got, draws=2, seed=0)
+    assert len(got.planned_states) == 2 and lole == pytest.approx([10.0, 10.0])
+    assert eue == pytest.approx([50.0, 50.0])
+
+
+def test_a_rare_outage_during_the_window_is_on_the_upper_end():
+    """Unit "a" never fails but is out 336 h; "b" fails 1e-4 of the time, so 0.0336 h
+    a year. 200 draws see none of it."""
+    units = [_unit("a", q=1e-12), _unit("b", q=1e-4, mttr=100.0)]
+    got, _ = _apply(_inputs(units=units), _windows(("a", 4000, 4336)))
+
+    def run(inputs, _areas, draws):
+        return mc_adequacy(inputs, draws=draws, max_draws=draws, seed=1)
+
+    base = run(got, (), 200)
+    assert base["lole_ci"] == (0.0, 0.0)
+    upper = rare_outages.with_rare_outages(base, got, run)["lole_ci"][1]
+    assert 336 * 1e-4 < upper < 1.5 * 336 * 1e-4
+
+
+def test_a_stop_ends_the_copies_too():
+    got, _ = _apply(_inputs(), _windows(("a", 100, 268)))
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(BatchStopped):
+        mc._simulate_blocks(got, draws=2, seed=0, stop_event=stop)
+
+
 def test_a_unit_out_all_year_is_the_study_without_it():
     units = [_unit("a", q=0.0), _unit("b", mw=4.0, q=0.0)]
     got = _exact([10.0], [("a", 0, 8760)], units=units)
@@ -203,8 +246,6 @@ def test_the_states_are_mixed_draw_by_draw_on_the_same_outages():
     one = _inputs()
     got, _ = _apply(one, _windows(("a", 0, 840)))  # five whole weeks
     allout = np.ones(168, bool)
-    from dataclasses import replace
-
     seed = np.random.SeedSequence(5).spawn(1)[0]
 
     def run(i):
@@ -481,8 +522,6 @@ def test_firm_credit_with_windows_on_dates_is_not_refused(tmp_path, monkeypatch)
 
 
 def test_a_feeders_outages_are_counted_once_over_the_combinations():
-    from dataclasses import replace
-
     pocket = mc.PocketSpec(name="it", feeders=(("f", 0.1, 10.0),), load=np.ones(168))
     plain = replace(_inputs(), pockets=(pocket,))
     mixed, _ = _apply(plain, _windows(("a", 0, 840), ("b", 2050, 2100)))
@@ -550,8 +589,10 @@ def test_the_note_before_the_run(windows, weight, freq, said):
 
 @pytest.mark.parametrize("stores", [False, True])
 def test_the_editor_says_that_storage_adds_runs(stores):
-    from dataclasses import replace
+    pass
 
+
+def test_storage_filled_again_with_each_repeat_is_said_before_and_after(stores):
     windows = _windows(("a", 160, 200))
     before = R.simulation_note(
         windows, _snaps(), np.full(168, WEEK_W), {"a"}, stores=stores
