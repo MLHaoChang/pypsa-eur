@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from gridspine.static.campus_compliance import OwnExchange
+from gridspine.static.campus_compliance import Q_TOL, OwnExchange
 from gridspine.templates.grid_codes import load_grid_code
 from harness import grid_readiness_calculations as R
 from services import campus_electrical_service as ce
@@ -301,6 +301,19 @@ def _judged(pf):
     }
 
 
+def test_an_exchange_inside_the_load_flows_tolerance_passes_for_every_reader(
+    tmp_path, monkeypatch
+):
+    """The row's own rule, which the assistant judges by, has the tolerance of the study."""
+    for q, reads in ((8.0 + Q_TOL / 2, "pass"), (8.0 + 2 * Q_TOL, "fail")):
+        run = _judged(0.98)
+        run["own"] = OwnExchange(reads, q, 2030, 3, 0.0, ())
+        row = _bare(tmp_path, monkeypatch, run=run)
+        assert row["project_value"] > row["limit"]
+        assert row["verdict"] == ("pass" if reads == "pass" else "warn")
+        assert R.disposition(row) == ("checked", row["verdict"])
+
+
 def test_with_an_unreadable_grid_code_only_a_stated_power_factor_is_judged(
     tmp_path, monkeypatch
 ):
@@ -356,6 +369,14 @@ def test_a_study_that_cannot_be_read_is_unknown_and_says_so(hub, name, text):
     f.unlink() if text is None else f.write_text(text)
     row = _row(hub)
     assert row["verdict"] == "unknown" and "could not be read" in row["note"]
+
+
+def test_a_study_whose_record_cannot_be_read_does_not_read_as_out_of_date(hub):
+    _study(hub, 0.97)
+    (_run(hub) / ce.cs.CAMPUS_MANIFEST).write_text("{")
+    row = _row(hub)
+    assert row["verdict"] == "unknown" and "could not be read" in row["note"]
+    assert "out of date" not in row["note"]
 
 
 def test_a_warning_without_its_proposal_is_unreadable_not_a_crash(hub):

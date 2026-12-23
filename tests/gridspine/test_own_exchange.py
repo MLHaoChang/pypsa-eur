@@ -153,6 +153,14 @@ def test_the_worst_hour_names_itself_and_what_its_inverters_supply():
     assert got == ("fail", 30.0, 2030, 1, 7.0, ())
 
 
+def test_the_worst_hour_can_be_one_in_which_the_site_supplies_the_grid():
+    got = own_exchange(
+        frame((True, 5.0, 0.0, 1.0), (True, -25.0, 0.0, -2.0)),
+        19.2,
+    )
+    assert got == ("fail", -25.0, 2030, 1, -2.0, ())
+
+
 def test_an_unsolved_hour_never_passes_and_never_hides_a_failure():
     nan = float("nan")
     unsolved = (False, nan, 0.0, 0.0)
@@ -211,8 +219,10 @@ def test_no_step_of_a_proposed_bank_can_jump_across_the_band():
 
 
 @pytest.mark.parametrize("lim", [0.0, 0.1])
-def test_a_band_too_narrow_for_steps_gets_a_statcom(lim):
-    assert proposal(9.0, 4.0, lim) == [
+@pytest.mark.parametrize("cap, ind", [(9.0, 4.0), (4.0, 9.0)])
+def test_a_band_too_narrow_for_steps_gets_a_statcom(lim, cap, ind):
+    """It covers the larger of the two directions."""
+    assert proposal(cap, ind, lim) == [
         {
             "name": "STATCOM1",
             "bus": "MV1",
