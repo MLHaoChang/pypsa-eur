@@ -224,8 +224,10 @@ def _decimals(text: str) -> int:
 
 
 def _money(amount: float, currency: str) -> str:
-    """The app's one money notation. The space that does not break is an ordinary one here, as in every sentence."""
-    return fmt_money_short(amount, _clean(currency, 10)).replace("\xa0", " ")
+    """The app's one money notation, which leaves the sign to its caller: an income is a cost below zero. The space
+    that does not break is an ordinary one here, as in every sentence."""
+    shown = fmt_money_short(amount, _clean(currency, 10)).replace("\xa0", " ")
+    return f"−{shown}" if amount < 0 else shown
 
 
 def same_side(value: float, shown: float, limit: float) -> bool:
