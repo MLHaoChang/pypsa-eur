@@ -70,7 +70,9 @@ def efficiency_note(names: list[str]) -> str | None:
     """What every CO2 figure says while a fuel unit states no efficiency; None when all do."""
     if not names:
         return None
-    shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    shown = ", ".join(names[:5]) + (
+        f" and {len(names) - 5} more" if len(names) > 5 else ""
+    )
     return (
         f"No efficiency entered for {shown}. The CO2 is counted as if all of the fuel's energy became electricity, so "
         "it is too low. Enter the efficiency of each unit."
