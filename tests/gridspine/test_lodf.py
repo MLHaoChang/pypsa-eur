@@ -353,23 +353,31 @@ def test_screen_n2_refuses_a_net_that_does_not_carry_the_hour(snapshot):
         screen_n2(fresh, snapshot["n2"], snapshot["dispatch"], snapshot["loads"], HOUR, snapshot["reg"], prune_threshold_pct=0.0)
 
 
-@pytest.mark.parametrize("n_unsolved", [3, 1035])
-def test_a_pair_without_a_solution_counts_for_the_threshold(snapshot, monkeypatch, n_unsolved):
-    """No violation anywhere else: the unsolved pairs alone set the threshold, and they stay above it."""
+@pytest.mark.parametrize("unsolved, flagged", [("low", ""), ("low", "high"), ("high", "low"), ("", "high")])
+def test_the_threshold_keeps_every_pair_with_a_violation_and_every_pair_without_a_solution(
+    snapshot, monkeypatch, screened, unsolved, flagged
+):
+    """Two pairs of the lowest and two of the highest DC estimate; every other pair is without a finding."""
     s = snapshot
     nb, nk = len(s["net"].bus), N_BRANCH
+    log = screened[1]
+    live = log[log["decision"] != "islanded"].reset_index(drop=True)["dc_max_new_loading_pct"].sort_values()
+    at = {"low": live.index[:2], "high": live.index[-2:], "": live.index[:0]}
 
     def verified(_work, _solved, pairs):
-        fine = (True, False, np.zeros(nk), np.ones(nb))
-        return [(False, False, None, None) if i < n_unsolved else fine for i in range(len(pairs))]
+        out = [(True, False, np.zeros(nk), np.ones(nb)) for _ in pairs]
+        for i in at[unsolved]:
+            out[i] = (False, False, None, None)
+        for i in at[flagged]:
+            out[i] = (True, False, np.zeros(nk), np.full(nb, 0.5))
+        return out
 
     monkeypatch.setattr("gridspine.static.contingency._limited_pairs", verified)
-    args = (s["net"], s["n2"], s["dispatch"], s["loads"], HOUR, s["reg"])
-    threshold, report = measure_prune_threshold(*args)
-    assert report["new_violation_pairs"] == [] and len(report["pairs_without_solution"]) == min(n_unsolved, 562)
-    _r, log = screen_n2(*args, prune_threshold_pct=0.0)
-    estimate = log.set_index("contingency_id")["dc_max_new_loading_pct"]
-    assert threshold == pytest.approx(estimate[report["pairs_without_solution"]].min()) and threshold > 0
+    threshold, report = measure_prune_threshold(s["net"], s["n2"], s["dispatch"], s["loads"], HOUR, s["reg"])
+    assert len(report["pairs_without_solution"]) == len(at[unsolved])
+    assert len(report["new_violation_pairs"]) == len(at[flagged])
+    assert threshold == pytest.approx(live[at[unsolved].union(at[flagged])].min())
+    assert live.iloc[0] < live.iloc[-1]
 
 
 def test_an_hour_without_a_solution_is_refused_by_the_n2_screen_and_the_measurement(snapshot):
