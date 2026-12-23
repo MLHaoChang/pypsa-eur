@@ -190,6 +190,20 @@ describe('grid codes: extract', () => {
     expect(section.textContent).toMatch(/needs an Anthropic API key/i)
     expect(section.textContent).toMatch(/new blank grid code/i)
     expect(screen.getByRole('button', { name: 'New blank grid code' })).toBeTruthy()
+    expect(section.textContent).not.toContain('is sent to')
+  })
+
+  it('says where the document goes only when it can be sent', async () => {
+    const says = 'When you extract limits, the document is sent to Anthropic.'
+    const { unmount } = renderPanel()
+    expect(await screen.findByText(says)).toBeTruthy()
+    unmount()
+    api.gridCodes.mockResolvedValue(list({
+      documents: [], drafts: [{ id: 'd1', title: 'A typed code', unconfirmed: [], document: null }],
+    }))
+    renderPanel()
+    await screen.findByText(/A typed code/)
+    expect(screen.queryByText(says)).toBeNull()
   })
 
   it('sends the document and the profile id, and shows the review rows', async () => {
