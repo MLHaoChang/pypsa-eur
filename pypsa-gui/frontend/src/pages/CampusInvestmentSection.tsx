@@ -231,7 +231,8 @@ function CostMarks({ preliminary, incomplete, milp }: { preliminary: boolean; in
   return (
     <p data-testid="invest-cost-marks" className="text-[12px] text-warn mb-2">
       {[preliminary && CAMPUS_COST_PRELIMINARY,
-        preliminary && !ended && 'Run the joint optimisation to its end.',
+        // with a need no library item meets, the joint optimisation refuses the site: that need comes first
+        preliminary && !ended && !incomplete && 'Run the joint optimisation to its end.',
         incomplete && CAMPUS_COST_INCOMPLETE].filter(Boolean).join(' ')}
     </p>
   )

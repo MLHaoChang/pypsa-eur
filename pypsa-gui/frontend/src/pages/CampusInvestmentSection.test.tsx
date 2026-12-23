@@ -909,7 +909,7 @@ describe('which result feeds the investment case', () => {
     ['nothing said', undefined, 0, /is preliminary: .*Run the joint optimisation to its end\.$/],
     ['preliminary', true, 0, /is preliminary: .*Run the joint optimisation to its end\.$/],
     ['confirmed, needs unmet', false, 2, /^The cost of the campus equipment is incomplete: /],
-    ['both', true, 1, /is preliminary: .* is incomplete: /],
+    ['both: the unmet need comes before a joint optimisation', true, 1, /is preliminary: no finished joint optimisation confirms it\. The cost of the campus equipment is incomplete: /],
   ])('marks the cost: %s', async (_, preliminary, unmet, text) => {
     const r = results()
     r.unresolved = Array.from({ length: unmet }, () => ({ need: 'reactive', reason: 'none left' }))
