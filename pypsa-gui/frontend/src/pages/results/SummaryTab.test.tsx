@@ -141,6 +141,17 @@ describe('the Summary tab (M3)', () => {
     expect(within(card).queryByText('Reserve margin')).toBeNull()
   })
 
+  it('dispatch without its solve settings says so, never "not modelled"', async () => {
+    api.getLostLoad.mockResolvedValue(null)
+    api.getStatus.mockResolvedValue({ running: false, status: 'idle', dispatch: 'fresh', solve_settings_kept: false })
+    renderTab()
+    const card = await screen.findByTestId('summary-adequacy')
+    expect(await within(card).findByText(
+      "The settings of this network's last solve are not known. Run the solve again to see this result.")).toBeTruthy()
+    expect(within(card).queryByText(/not modelled/)).toBeNull()
+    expect(within(card).queryByText(/MWh/)).toBeNull()
+  })
+
   it('a reserve margin the solve enforced says whether it was met', async () => {
     api.getReserveMargin.mockResolvedValue({ margin: 0.15, by_period: [{ period: 2030, met: false, binding: true }] })
     renderTab()

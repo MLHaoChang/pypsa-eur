@@ -3,6 +3,7 @@ The campus PowerFactory handoff (DGS + harmonic sources), its closed-loop
 read-back, and the field background in the harmonic screen (GC-05).
 """
 
+import copy
 import dataclasses
 import json
 
@@ -43,6 +44,22 @@ def _hour(run):
 
 @pytest.fixture
 def case(run):
+    (out,) = powerfactory_campus(run, hours=[_hour(run)])
+    return out
+
+
+@pytest.fixture
+def two_branch_case(tmp_path):
+    """
+    The hub with a second transformer: an export can leave one branch out
+    and still hold a row.
+    """
+
+    def edit(spec):
+        trafos = spec["campus"]["transformers"]
+        trafos["TR_2"] = copy.deepcopy(trafos["GRID_IMPORT"])
+
+    run, _ = _run(tmp_path, _hub(), edit)
     (out,) = powerfactory_campus(run, hours=[_hour(run)])
     return out
 
@@ -144,6 +161,44 @@ def test_a_name_the_dgs_never_wrote_is_refused(case, tmp_path):
     bus_csv, _ = _pf_exports(case, tmp_path, bad_bus="Terminal(1)")
     with pytest.raises(ContractError, match="not in the DGS export"):
         read_back(case, bus_csv)
+
+
+@pytest.mark.parametrize(
+    "fault, words", [("twice", "more than once"), ("zero", "is 0")]
+)
+def test_a_refused_dgs_export_names_the_file_and_the_terminal_as_exported(
+    case, tmp_path, fault, words
+):
+    bus_csv, _ = _pf_exports(case, tmp_path)
+    pf = pd.read_csv(bus_csv)
+    terminal = pf.loc[1, "bus_name"]
+    if fault == "twice":
+        pf = pd.concat([pf, pf.iloc[[1]]])
+    else:
+        pf.loc[1, "vm_pu"] = 0.0
+    pf.to_csv(bus_csv, index=False)
+    with pytest.raises(ContractError, match=words) as exc:
+        read_back(case, bus_csv)
+    assert "pf_bus_in.csv" in str(exc.value) and terminal in str(exc.value)
+
+
+@pytest.mark.parametrize("col", ["bus_name", "vm_pu"])
+def test_a_dgs_export_without_a_column_is_refused_by_name(case, tmp_path, col):
+    bus_csv, _ = _pf_exports(case, tmp_path)
+    pd.read_csv(bus_csv).drop(columns=col).to_csv(bus_csv, index=False)
+    with pytest.raises(ContractError, match=f"missing required columns.*{col}"):
+        read_back(case, bus_csv)
+
+
+def test_a_blank_dgs_branch_name_is_refused_by_file_and_row(case, tmp_path):
+    bus_csv, br_csv = _pf_exports(case, tmp_path)
+    br = pd.read_csv(br_csv)
+    br.loc[0, "branch_name"] = None
+    br.to_csv(br_csv, index=False)
+    with pytest.raises(
+        ContractError, match="pf_br_in.csv: branch_name is blank in data row 1"
+    ):
+        read_back(case, bus_csv, br_csv)
 
 
 BG = "order,u_h_pct_p95\n5,2.0\n7,0.9\n"
@@ -253,7 +308,10 @@ def test_a_background_measured_elsewhere_is_refused(run):
         harmonics_campus(run)
 
 
-def test_an_element_powerfactory_did_not_export_is_listed_never_matched(case, tmp_path):
+def test_an_element_powerfactory_did_not_export_is_listed_never_matched(
+    two_branch_case, tmp_path
+):
+    case = two_branch_case
     bus_csv, br_csv = _pf_exports(case, tmp_path)
     bus = pd.read_csv(bus_csv, dtype=str)
     dropped = bus.loc[0, "bus_name"]
@@ -421,7 +479,8 @@ def test_a_branch_name_the_dgs_never_wrote_is_refused(case, tmp_path):
 
 
 @pytest.mark.parametrize("drop", ["bus", "branch"])
-def test_either_side_missing_alone_blocks_the_pass(case, tmp_path, drop):
+def test_either_side_missing_alone_blocks_the_pass(two_branch_case, tmp_path, drop):
+    case = two_branch_case
     bus_csv, br_csv = _pf_exports(case, tmp_path)
     path = bus_csv if drop == "bus" else br_csv
     df = pd.read_csv(path, dtype=str)

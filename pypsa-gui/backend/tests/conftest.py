@@ -249,11 +249,8 @@ def _reset_backend_state() -> None:
     # just carried into — mirroring the `POST /network/reset` handler.
     with net_router._user_ts_lock:
         net_router._user_ts.clear()
-    # The campaign budget lives in the context's `solver_state`, beside the
-    # study records it gates — and `reset_network` CARRIES solver_state
-    # forward (see ProjectContext), while the sweep below only clears
-    # _RESULTS_STATE_KEYS, which this key is not one of. So without this a
-    # campaign opened by one test keeps spending in the next.
+    # A campaign opened by one test must not keep spending in the next.
+    # `reset_network` starts without one; this keeps the guarantee explicit.
     from services.adequacy import campaign as _campaign
     _campaign.reset()
     sim_router._state["solver_config"] = SolverConfig()
@@ -280,6 +277,21 @@ def _reset_backend_state() -> None:
     )
 
 
+def _drop_undeclared_state_keys() -> list[str]:
+    """The undeclared solver-state keys of every resident context, the unbound draft included; removed,
+    so they are reported once and not by the next test too."""
+    from services.project_context import ProjectSolverState
+    from services.shutdown import resident_contexts
+
+    declared = set(ProjectSolverState().as_dict())
+    stray: set[str] = set()
+    for ctx in resident_contexts():
+        for key in set(ctx.solver_state) - declared:
+            stray.add(str(key))
+            del ctx.solver_state[key]
+    return sorted(stray)
+
+
 @pytest.fixture(autouse=True)
 def reset_backend():
     """Reset shared backend state around every test (the singleton leaks otherwise)."""
@@ -292,7 +304,12 @@ def reset_backend():
     security.reset_login_throttle_for_tests()
     _reset_backend_state()
     yield
+    stray = _drop_undeclared_state_keys()
     _reset_backend_state()
+    assert not stray, (
+        f"solver_state holds keys ProjectSolverState does not declare: {stray}. "
+        "A key in no declared group can survive a project switch: declare it in "
+        "services/project_context.py (None = empty) and put it in a key group.")
 
 
 @pytest.fixture
@@ -574,6 +591,35 @@ def attach_session(test_client, session_local, user_id) -> TestClient:
     test_client.cookies.set(settings.csrf_cookie_name, csrf_token)
     test_client.headers["X-CSRF-Token"] = csrf_token
     return test_client
+
+
+def open_as_project(ctx, session_local, identity) -> None:
+    """
+    Open `ctx` the way the app does, under the project id and name it carries:
+    a project row, and the pointer of the identity's sessions to it. A request
+    reaches a saved project only through that pointer.
+    """
+    import uuid
+    from datetime import UTC, datetime
+
+    from db.models import Project, Session
+    from services.pypsa_service import PyPSAService
+
+    now = datetime.now(UTC)
+    project_id = uuid.UUID(ctx.project_uuid)
+    with session_local() as db:
+        db.add(Project(
+            id=project_id, org_id=identity["org_id"], name=ctx.loaded_project or "Base",
+            created_by=identity["user_id"], storage_path=ctx.project_uuid,
+            created_at=now, updated_at=now,
+        ))
+        db.flush()
+        db.query(Session).filter_by(user_id=identity["user_id"]).update(
+            {"active_project_id": project_id}
+        )
+        db.commit()
+    ctx.org_id = str(identity["org_id"])
+    PyPSAService.register(ctx.registry_key, ctx)
 
 
 @pytest.fixture(autouse=True)

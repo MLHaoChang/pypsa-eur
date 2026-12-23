@@ -18,7 +18,8 @@ import { useUIStore } from '../../store/uiStore'
 import { money } from '../../utils/money'
 import { CAMPUS_KEY } from '../CampusElectricalPanel'
 import CampusControlStrategySection from '../CampusControlStrategySection'
-import { CONTROL_STRATEGY_KEY } from '../controlStrategyWords'
+import { CONTROL_STRATEGY_KEY, UNREADABLE_KIND } from '../controlStrategyWords'
+import { errorKind } from '../../api/memory'
 import { scenarioWords } from '../CampusIslandCutsSection'
 import { ISLAND_REPORT_KEY } from '../CampusIslandSection'
 
@@ -77,7 +78,8 @@ export function ControlChapter() {
     retry: false, enabled: !!project,
   })
   const found = controlFindings(report.data)
-  const proposed = !!control.data && control.data.state !== 'not_run'
+  // An unreadable campus run is said, not hidden.
+  const proposed = control.data ? control.data.state !== 'not_run' : errorKind(control.error) === UNREADABLE_KIND
   // Request-then-scroll: the stepper asks; this block answers once it is mounted.
   const wanted = useUIStore(s => s.controlChapterRequest)
   const root = useRef<HTMLDivElement>(null)
