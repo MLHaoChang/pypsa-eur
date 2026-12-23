@@ -302,15 +302,27 @@ def test_a_run_on_fixed_sizes_has_no_budget():
     n.generators.loc[["new0", "new1"], "p_nom_min"] = 6.0
     cfg = _cfg({"2030": 4e6, "2035": 2e6}, n)
     cfg.fixed_sizes = "nameplate"
-    assert _check_capex_budget(n, cfg) == []
+    (issue,) = _check_capex_budget(n, cfg)
+    assert issue.code == "capex_budget_not_applied" and issue.severity == "warning"
     assert solve_rules.outdated(n, cfg) == ()
     log = queue.SimpleQueue()
-    status, why = run_simulation(cfg, n, threading.RLock(), threading.Event(), log)
+    state = {}
+    status, why = run_simulation(
+        cfg,
+        n,
+        threading.RLock(),
+        threading.Event(),
+        log,
+        state_update=lambda **kw: state.update(kw),
+    )
     assert status == "ok", why
+    assert "not applied, sizes are fixed" in state["sizing"]["capex_budget"]
     lines = []
     while not log.empty():
         lines.append(str(log.get()))
-    assert any("no investment budget applies" in line for line in lines)
+    assert any("budget not applied, sizes are fixed" in line for line in lines)
+    cfg.capex_budget_per_period = {"2030": 0.0}
+    assert _check_capex_budget(n, cfg) == []
 
 
 def test_a_study_on_the_plans_sizes_is_not_stopped_by_the_budget():
@@ -323,3 +335,38 @@ def test_a_study_on_the_plans_sizes_is_not_stopped_by_the_budget():
     assert _solve(n, {"2030": 4e6})[0] == "ok"
     assert _built(n) == pytest.approx(10.0, abs=1e-4)
     undo()
+
+
+# ── the built plan against the budget ─────────────────────────────────────
+
+
+@pytest.mark.parametrize("strategy", ["full", "myopic"])
+def test_a_plan_that_costs_more_than_its_budget_is_no_result(monkeypatch, strategy):
+    """The row is taken out of the optimisation: the check after it reads the built sizes, not the row."""
+    import linopy
+
+    real = linopy.Model.add_constraints
+
+    def without(self, *a, name=None, **kw):
+        if name == "capex_budget_2030":
+            return None
+        return real(self, *a, name=name, **kw)
+
+    n = _net(2030, staged=strategy == "myopic")
+    cfg = _cfg({"2030": 4e6}, n)
+    cfg.solve_strategy = strategy
+    cfg.investment_periods = [int(p) for p in n.investment_periods]
+    held = n.copy()
+    status, why = run_simulation(cfg, held, threading.RLock(), threading.Event(), queue.SimpleQueue())
+    assert status == "ok", why
+    monkeypatch.setattr(linopy.Model, "add_constraints", without)
+    log = queue.SimpleQueue()
+    status, why = run_simulation(cfg, n, threading.RLock(), threading.Event(), log)
+    assert (status, why) == ("error", "capex_budget_exceeded")
+    from services.failure_taxonomy import classify_failure
+
+    assert classify_failure(status, why)["title"] == "Investment budget not held"
+    lines = []
+    while not log.empty():
+        lines.append(str(log.get()))
+    assert any("€10,000,000" in x and "€4,000,000" in x for x in lines)

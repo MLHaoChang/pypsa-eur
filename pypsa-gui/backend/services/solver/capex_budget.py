@@ -32,11 +32,25 @@ _FRAMES = {comp: attr for comp, attr, _size in CAPACITY_ATTRS}
 _BRANCHES = ("Line", "Transformer")
 
 
+NOT_APPLIED = "Investment budget not applied, sizes are fixed."
+
+
 def budgets(cfg) -> dict[int, float]:
     """{year: EUR} of the budgets that limit something: a finite amount above 0. Keys come as text from JSON.
     None when sizing is off (`SolverConfig.fixed_sizes`)."""
-    if (getattr(cfg, "fixed_sizes", "off") or "off") != "off":
-        return {}
+    return {} if _fixed(cfg) else _entered(cfg)
+
+
+def not_applied(cfg) -> bool:
+    """Whether the project has a budget that this solve leaves out because its sizes are fixed."""
+    return _fixed(cfg) and bool(_entered(cfg))
+
+
+def _fixed(cfg) -> bool:
+    return (getattr(cfg, "fixed_sizes", "off") or "off") != "off"
+
+
+def _entered(cfg) -> dict[int, float]:
     out: dict[int, float] = {}
     for year, eur in (getattr(cfg, "capex_budget_per_period", None) or {}).items():
         try:

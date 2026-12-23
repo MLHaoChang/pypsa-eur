@@ -2400,6 +2400,10 @@ def _check_capex_budget(n, solver_config) -> list[Issue]:
     from services.solver import capex_budget
 
     issues: list[Issue] = []
+    if capex_budget.not_applied(solver_config):
+        issues.append(_warn("capex_budget_not_applied", "", "",
+                            f"{capex_budget.NOT_APPLIED} Nothing is built in this run. The budget applies again "
+                            "when the run sizes the assets."))
     if names := capex_budget.unclear(n, solver_config):
         issues.append(_err("capex_budget_unclear", "", "", capex_budget.unclear_message(names, solver_config)))
     if names := capex_budget.outside_the_periods(n, solver_config):

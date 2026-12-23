@@ -43,6 +43,7 @@ from services.solver.myopic import (  # noqa: F401
 )
 from services.solver.objective import (  # noqa: F401
     _log_objective_conditioning,
+    _a_broken_budget_is_a_failure,
     _no_solution_is_a_failure,
     _objective_conditioning,
     _rescale_results_for_objective,
@@ -1458,6 +1459,7 @@ def run_simulation(
                             **merged_solver_options,
                         )
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
+                        status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         _rescale_results_for_objective(network, log_queue=log_queue)
                         # PyPSA's SCLOPF leaves NaN in passive-branch _t
@@ -1574,6 +1576,7 @@ def run_simulation(
                                 **uc_kwargs,
                             )
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
+                        status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Reverse user_objective_scale on n.objective + LP duals
                         # so the post-solve diagnostics below (and every

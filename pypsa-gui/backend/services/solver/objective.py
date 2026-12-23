@@ -71,8 +71,8 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
 
     normalized = capex_budget.budgets(cfg)
     if not normalized:
-        if getattr(cfg, "capex_budget_per_period", None) and getattr(cfg, "fixed_sizes", "off") != "off":
-            _safe_log(log_queue, "[BUDGET] Sizing is off, so nothing is built and no investment budget applies.")
+        if capex_budget.not_applied(cfg):
+            _safe_log(log_queue, f"[BUDGET] {capex_budget.NOT_APPLIED}")
         return user_fn
 
     def _emit(msg: str) -> None:
@@ -178,6 +178,40 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
         capex_budget_fn(n, snapshots)
 
     return wrapper
+
+
+#: How far the built sizes may cost more than their budget before the solve is refused: a solver's own
+#: tolerance on the row, far below any figure shown.
+BUDGET_TOLERANCE = 1e-3
+
+
+def _a_broken_budget_is_a_failure(network: "pypsa.Network", cfg, status: str, condition: str,
+                                  phase) -> tuple[str, str]:
+    """After a solve: what the built sizes cost, asset by asset, against each investment budget. A plan above
+    its budget is no result, so the run fails and says by how much (E1-10)."""
+    from services.commercial.connection import OPERATIONAL_ATTR
+    from services.solver import capex_budget
+    from services.solver.periodized_costs import rates_on
+
+    held = capex_budget.budgets(cfg)
+    if status not in ("ok", "optimal") or not held or getattr(network, OPERATIONAL_ATTR, False):
+        return status, condition
+    covers_all = capex_budget.single_period(network) and len(held) == 1
+    periods = {int(p) for p in network.investment_periods}
+    for period, budget in held.items():
+        if periods and period not in periods:
+            continue
+        spent = 0.0
+        for comp, size, name, year in capex_budget.extendable(network):
+            row = network.c[comp].static.loc[name]
+            added = float(row[f"{size}_opt"]) - float(row[size] or 0.0)
+            if (covers_all or year == period) and added > 0:
+                spent += (budget_coefficient(network, comp, name, rates_on(network, cfg))[0] or 0.0) * added
+        if spent > budget * (1 + BUDGET_TOLERANCE):
+            phase(f"The solve built €{spent:,.0f} of new capacity in {period}, above its investment budget of "
+                  f"€{budget:,.0f}. There is no result.")
+            return "error", "capex_budget_exceeded"
+    return status, condition
 
 
 def _wrap_with_curtailment_cost(network: "pypsa.Network", user_fn, log_queue=None):
