@@ -896,11 +896,12 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
         rough = x.get("roughly") or []
         if rough:
             said.append(
-                "There are too many combinations of outages to work out exactly, so every hour counts at its worst."
+                "There are too many combinations of outages to work out exactly, so every hour counts at its worst, which "
+                "can be too much."
                 if EVERYTHING in rough
-                else f"What outages of {quoted(rough)} do can't be worked out exactly, so they count at their worst."
+                else f"What outages of {quoted(rough)} do can't be worked out exactly, so they count at their worst, "
+                "which can be too much."
             )
-            said.append("The upper end can therefore be too high.")
     fuel = ", or more if the fuel runs out during an outage" if joint else ""
     need = max(int(x["draws_needed"]) for x in lines)
     of = quoted(x["name"] for x in single) if single and not joint else "the units"
