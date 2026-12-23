@@ -450,3 +450,43 @@ def test_the_carrier_of_a_bus_on_the_way_changes_no_figure(seed):
     electric = _firm(n)
     n.buses.loc[["mid0", "mid1", "mid2"], "carrier"] = "H2"
     assert _firm(n) == pytest.approx(electric)
+
+
+@pytest.mark.parametrize(
+    "profile, share", [(None, 0.5), ([0.5] * 21 + [1.0] * 3, (3 * 0.5 + 3 * 1.0) / 12)]
+)
+def test_the_net_load_window_counts_only_its_hours_with_an_open_cable(profile, share):
+    """The window is the second half of the day; the cable is open in its last six hours."""
+    n = _site([0.0] * 18 + [1.0] * 6, imports=False)
+    n.generators.at["unit", "p_nom"] = 1.0
+    n.add("Generator", "sun", bus="site", carrier="gas", p_nom=20.0)
+    _outage(n, "generators", "sun", 0.0)
+    n.generators_t.p_max_pu = pd.DataFrame(
+        {"sun": [1.0] * 12 + [0.0] * 12}, index=n.snapshots
+    )
+    if profile:
+        n.generators_t.p_max_pu["unit"] = profile
+    cfg = _cfg()
+    cfg.prm_peak_hours = 12
+    payload = reserve_margin_payload(n, reserve_margin_facts(n, cfg)["stash"])
+    unit = next(r for r in payload["assets"] if r["name"] == "unit")
+    assert unit["derate_net"] == pytest.approx(0.99 * share)
+
+
+def test_a_link_beside_the_import_that_was_read_otherwise_marks_the_plan():
+    def touched(n):
+        return "margin_counts_reach" in solve_rules.touching(n, _cfg())
+
+    n = _site()
+    n.add("Link", "bypass", bus0="grid", bus1="site", p_nom=5.0, eh_role="")
+    assert not touched(n)
+    n.links_t[ATTR] = pd.DataFrame({"bypass": [0.0] * HOURS}, index=n.snapshots)
+    assert touched(n)
+    # A second port that is fed, and the same port without an efficiency.
+    n = _site()
+    n.add("Bus", "aux", carrier="AC")
+    n.add("Link", "bypass", bus0="grid", bus1="aux", bus2="site", p_nom=5.0, eh_role="")
+    n.links.at["bypass", "efficiency2"] = 1.0
+    assert not touched(n)
+    n.links.at["bypass", "efficiency2"] = 0.0
+    assert touched(n)
