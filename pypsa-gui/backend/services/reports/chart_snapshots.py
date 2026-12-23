@@ -288,7 +288,10 @@ def active_solve_fingerprint() -> str | None:
 
         value = ctx_read(  # AA 39: through the context's write epoch
             PyPSAService.get_active_context(),
-            lambda n: (n.meta.get("assistant_solve_input_fingerprint"), solve_rules.recorded(n)),
+            lambda n: (
+                n.meta.get("assistant_solve_input_fingerprint"),
+                solve_rules.recorded(n),
+            ),
         )
     except NetworkBusy:
         raise  # busy is not "no solve": the caller answers 409
