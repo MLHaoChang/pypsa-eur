@@ -44,7 +44,7 @@ def limits(g: C.Goal) -> list:
 
 
 def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
-    full = {**SHARE, "make_up_days": 7.0, "source": {"kind": "library", "text": "a contract"}}  # fmt: skip
+    full = {**SHARE, "duration": "long", "make_up_days": 7.0, "source": {"kind": "library", "text": "a contract"}}  # fmt: skip
     assert G.validate(goal(HOURS, full)) == {"minimise": "capex", "targets": [HOURS, full]}  # fmt: skip
     assert G.validate({"minimise": "lifetime_cost"}) == {"minimise": "lifetime_cost", "targets": []}  # fmt: skip
     assert G.validate(goal({**HOURS, "product": None})) == G.validate(goal(HOURS))
@@ -81,7 +81,9 @@ def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
         (goal({**SHARE, "make_up_days": -1}), "make-up period"),
         (goal({**HOSPITAL, "make_up_days": 1}), "only a product"),
         (goal({**HOSPITAL, "duration": "weekly"}), "duration"),
-        (goal({**HOSPITAL, "source": "me"}), "a target's source"),
+        (goal({**HOSPITAL, "source": ["kind", "text"]}), "a target's source"),
+        (goal({**HOSPITAL, "source": {"kind": "user", "text": "x", "by": "me"}}), "a target's source"),
+        (goal({**HOSPITAL, "source": {"kind": "user", "text": 3}}), "a target's source"),
         (goal({**HOSPITAL, "source": {"kind": "guess", "text": "x"}}), "a target's source"),
         (goal({**HOSPITAL, "source": {"kind": "user", "text": " "}}), "a target's source"),
         (goal({**HOSPITAL, "source": {"kind": "user", "text": "x" * 201}}), "a target's source"),

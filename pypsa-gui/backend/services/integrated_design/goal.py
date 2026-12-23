@@ -136,7 +136,7 @@ def validate(raw: Any) -> dict:
     _need(isinstance(raw, Mapping), "the goal must be an object")
     _need(set(raw) <= {"minimise", "targets"}, "the goal has a field nobody knows")
     minimise, targets = raw.get("minimise", C.CAPEX), raw.get("targets", [])
-    _need(isinstance(minimise, str) and minimise in C.MINIMISE, f"what is minimised is one of {', '.join(C.MINIMISE)}")  # fmt: skip
+    _need(minimise in C.MINIMISE, f"what is minimised is one of {', '.join(C.MINIMISE)}")  # fmt: skip
     _need(
         isinstance(targets, (list, tuple)) and len(targets) <= C.MAX_TARGETS,
         f"the targets must be a list of at most {C.MAX_TARGETS}",
@@ -166,7 +166,7 @@ def _from_settings(config: Mapping, template: Mapping | None) -> dict[tuple[str,
     elif lole["value"] is not None:
         found = lole["value"], C.Source(C.ASSUMED, "template value")
     else:
-        found = lole["assumed"], C.Source(C.ASSUMED, "the app's default for this type of site")  # fmt: skip
+        found = lole["assumed"], C.Source(C.ASSUMED, "site type default")
     limits = {
         ("lole", C.ALL_LOAD): found,
         ("co2", C.WHOLE_SITE): (config.get("co2_limit_t_per_yr"), _BY_USER),
@@ -178,11 +178,6 @@ def _from_settings(config: Mapping, template: Mapping | None) -> dict[tuple[str,
     }  # fmt: skip
 
 
-def _can_have(t: C.Target, offer: Offer) -> bool:
-    known = {p.id for p in offer.products}
-    return t.subject in offer.subjects and (t.product is None or t.product in known)
-
-
 def read(config: Mapping, template: Mapping | None, offer: Offer) -> C.Goal:
     """The goal of the project with the solver settings ``config``, for the site of ``offer``. GoalError when the
     stored goal cannot be read, holds a target this site cannot have, or counts a limit that has no value."""
@@ -190,7 +185,7 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> C.Goal:
     stored = None if raw is None else validate(raw)
     settings = _from_settings(config, template)
     if stored is None:
-        own = [t for t in settings.values() if _can_have(t, offer)]
+        own = [t for t in settings.values() if t.subject in offer.subjects]
         scopes = {t.scope for t in own}
         targets = own + [t for t in offer.proposed if t.scope not in scopes]
         return _goal(C.CAPEX, targets, offer)
