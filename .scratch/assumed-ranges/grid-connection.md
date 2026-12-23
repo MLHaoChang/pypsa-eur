@@ -1,20 +1,23 @@
 # Grid connection: sources and a proposed bad end
 
-**Status, 23 December 2026: GK A2 has answered the four questions below; the check asked for in question 3 changes the transformer's figure, and GK A2 confirms that figure last.** Issue 30, point 9. Rule: the five steps in [other-lines.md](other-lines.md). The user can change every value.
+**Status, 23 December 2026: decided by GK A2.** Issue 30, point 9. Rule: the five steps in [other-lines.md](other-lines.md). The user can change every value.
 
 What the row means (OUTAGE-DATA-4): one 110 kV breaker and one transformer above 10 MVA without a spare on site. The line or cable is not counted.
 
-## Proposal
+## Values
 
 | Part | Normal, a year x hours | Bad end, a year x hours | h/yr, normal to bad |
 |---|---|---|---|
-| Transformer | 1/65 x 1,178.5 | 0.0795 x 1,178.5 (1.07 % of the hours) | 18.1 to **93.7** |
+| Transformer, no spare stated | 1/65 x 1,178.5 | 0.0283 x 3,311 (1.07 % of the hours) | 18.1 to **93.7** |
 | Breaker, 110 kV | 1/48 x 15 | 1/24 x 95 | 0.3 to **4.0** |
-| Both | 0.0362 x 509.2 | 0.1212 x 806 | 18.4 to **97.7** |
+| Both | 0.0362 x 509.2 | 0.0700 x 1,396 | 18.4 to **97.7** |
+| Transformer, spare or delivery time stated by the user | | 0.0283 x the stated hours | for 192 h: 5.4 |
+
+The user enters or confirms the time; 192 h may be shown as an example, marked as an estimate.
 
 A connection without a transformer (the hybrid plant, 110 kV on both sides) has the breaker's line alone: 0.3 to 4.0 h/yr.
 
-**Known before this was written:** issue 30 says that at twice today's value the data centre's best design comes to about 2.8 of its 3 hours. The first proposal, 34.6 h/yr, was 1.9 times today's value; 97.7 is 5.3 times. The questions below were therefore for GK A2, not decided here.
+**Known before this was written:** issue 30 says that at twice today's value the data centre's best design comes to about 2.8 of its 3 hours. The first proposal, 34.6 h/yr, was 1.9 times today's value; 97.7 is 5.3 times. The choice was therefore GK A2's.
 
 ## Transformer
 
@@ -37,7 +40,7 @@ Norway counts lasting faults only and leaves voluntary waiting out of the repair
 
 **Rate without hours:** CIGRE 1978, substation transformers 100 to 300 kV, one failure in 45 years, more than 1,000 failures in the survey ([2], table 4, p. 9).
 
-**From share to pair:** NERC gives no rate. The hours are the longest of the sources with a count, 1,178.5 h; 1.07 % then means 0.0795 failures a year, one in 13 years (0.35 %: 0.0260, one in 38). For comparison: IEEE one in 65, CIGRE one in 45, the East German recommendation for 110 kV one in 30 ([2], p. 5).
+**From share to pair:** NERC gives no rate. The rate is the highest counted one, 0.0283 a year (Germany, 220 kV, 90 outages), and the hours are those that give the share: 93.7 / 0.0283 = 3,311 h. Pairing the share with 1,178.5 h would mean one failure in 13 years, which no count supports. Long outages are also the stricter reading where a store or fuel bridges the first hours.
 
 **By voltage:** below 200 kV the counted hours are far lower, 0.1 to 1.3 h/yr. Networks there usually have a second transformer or a spare, which this row does not have. So a lower bad end for 110 kV is not proposed.
 
@@ -77,11 +80,11 @@ Transformers at 200 kV and above, automatic trips + switched off by hand without
 
 **A spare that must be brought and connected.** No source counts this time; all three are estimates:
 
-| Source | Time | h/yr with 1/65 a year | h/yr with 0.0795 a year |
+| Source | Time | h/yr with 1/65 a year | h/yr with 0.0283 a year |
 |---|---|---|---|
-| IEEE 1979, above 10 MVA ([2], table 3, p. 7) | 192 h, work around the clock | 3.0 | 15 |
-| US utility group, 115 kV, before 1984 ([7], p. 17) | 1 week | 2.6 | 13 |
-| Victoria 2025, 150 MVA ([5], p. 45) | 1 month | 11 | 58 |
+| IEEE 1979, above 10 MVA ([2], table 3, p. 7) | 192 h, work around the clock | 3.0 | 5.4 |
+| US utility group, 115 kV, before 1984 ([7], p. 17) | 1 week | 2.6 | 4.8 |
+| Victoria 2025, 150 MVA ([5], p. 45) | 1 month | 11 | 21 |
 
 So a spare in a warehouse alone does not bring the bad case below 3 h/yr.
 
@@ -104,10 +107,11 @@ So a spare in a warehouse alone does not bring the bad case below 3 h/yr.
 | Canada (CEA) | 300 to 399 kV | 0.0618 | 155.1 | 9.6 |
 | NERC | all | 0.0215 | 251.7 | 5.4 |
 
-- Proposed: 0.0166 x 2.2 (normal) and 0.0194 x 78.8 (bad), from the class nearest to 110 kV. The paper gives no number of events.
+- Used: 0.0166 x 2.2 (normal) and 0.0194 x 78.8 (bad), from the class nearest to 110 kV. The note names the 9.6 h/yr of the higher voltages.
+- The check "fleet x 7 years x 0.0194 is at least 10 events" needs 74 transformers or more. The paper does not give the size of the fleet, so the figure counts as **step 2**, marked so.
 - **It is an upper bound:** the other element may be a line and not the second transformer.
 - "Dependent" outages, where the fault of another element takes the transformer along, are counted apart in the paper (NERC, 200 to 299 kV: 0.0871 x 51.4 = 4.5 h/yr). They are mostly faults of the line, bus or breaker that the study has in its own rows, so they are not added.
-- The share from nuclear plants, 3.6 % ([8], p. 380, all components in groups of two that fail while running), would give 3.4 h/yr at 0.0795 failures a year. It is not from transformers and is no longer needed.
+- The share from nuclear plants (3.6 %, upper value 4.5 %; [8], p. 380) is no longer used: counted transformers go before other machines.
 - Fire or mechanical force from one transformer can damage the one beside it. No figure was found.
 - What both share still counts in full: the line, and any breaker or board that both hang on.
 
@@ -115,7 +119,7 @@ So a spare in a warehouse alone does not bring the bad case below 3 h/yr.
 
 1. Outages switched off by hand count: the site is out too, and the part that only kept limits cannot be separated.
 2. Transformers at 200 kV and above count: the row is defined by size.
-3. A figure from before 2015 counts when a second report confirms it. It does, for 2012: 1.07 %.
+3. A figure from before 2015 counts when a second report confirms it. It does, for 2012: 1.07 %. An observed figure goes before the planners' assumption of 88 h/yr.
 4. The breaker keeps 4.0 h/yr, highest rate x longest hours.
 
 The note at the row says: no source counts a site with one transformer and no spare; a new one takes 12 to 24 months; a second transformer or an agreed spare helps.

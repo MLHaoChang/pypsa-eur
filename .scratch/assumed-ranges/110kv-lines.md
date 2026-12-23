@@ -1,16 +1,17 @@
 # Lines and cables of 110 to 132 kV: sources and a proposed range
 
-**Status: proposal of 23 December 2026, GK A2 chooses.** Rule: the five steps in [other-lines.md](other-lines.md). Data only, no template uses it yet. Everything is per km of route and year.
+**Status, 23 December 2026: decided by GK A2.** Rule: the five steps in [other-lines.md](other-lines.md). Data only, no template uses it yet. Everything is per km of route and year.
 
-## Proposal
+## Values
 
 | Line | Normal, a year x hours | Bad end, a year x hours | h/yr per km |
 |---|---|---|---|
 | Overhead line, one circuit | 0.00218 x 3.21 | 0.0019 x 91.24 | 0.007 to **0.17** |
-| Cable, one circuit | 0.00503 x 77.32 | 0.0174 x 374.43 | 0.39 to **6.5** |
+| Cable on land, one circuit | 0.00503 x 77.32 | 0.0093 x 101.13 | 0.39 to **0.94** |
+| Cable under water, one circuit | 0.00503 x 77.32 | 0.0174 x 374.43 | 0.39 to **6.5** |
 | Double overhead line, one cause takes both circuits | 0.00056 x 5.05 | 0.00089 x 32.9 | 0.003 to **0.03** |
 
-Examples at the bad end: 5 km of overhead line 0.9 h/yr, 5 km of cable 33 h/yr, 5 km of double overhead line 0.15 h/yr.
+Examples at the bad end: 5 km of overhead line 0.9 h/yr, 5 km of cable on land 4.7 h/yr, 5 km of double overhead line 0.15 h/yr.
 
 ## Overhead line, one circuit
 
@@ -57,17 +58,18 @@ Examples at the bad end: 5 km of overhead line 0.9 h/yr, 5 km of cable 33 h/yr, 
 - Germany's highest rate x longest hours is 0.0068.
 - The long repairs in Norway are probably fallen towers and cut trees, which can take both circuits. The report does not say so, so they are not counted here.
 - Both circuits failing for reasons of their own adds almost nothing over a few km.
-- **Two cables in one trench:** no count found.
+- **Two cables in one trench:** no count found, so a goal cannot be called reached with that layout. Separate routes solve it.
+- The check "at least 10 events": 0.1426 per 100 miles over 7 years gives 10 events from 1,000 miles of circuit on. The paper does not give the miles of the class, so the figure counts as step 2, marked so.
 
 ## Two transformers side by side
 
 Counted in the same North American paper: 0.04 to 1.5 h/yr. See [grid-connection.md](grid-connection.md).
 
-## Questions for GK A2
+## GK A2's answers
 
-1. **Cable:** 6.5 h/yr per km follows from the rule, but rests on 30 repairs in a network of 200 km that may include sea cable. Does it count for a land cable, or Norway's 33 to 110 kV (0.94)?
-2. **Double line and two transformers:** the North American paper gives rates and hours but no number of events. The fleet is far above 10 machines. Is that enough for step 1?
-3. **Voltage:** the nearest class there is 200 to 299 kV. For two transformers the higher classes give up to 9.6 h/yr. Is the nearest class right?
+1. **Cable:** a cable on land takes Norway's 33 to 110 kV class, which contains 110 kV; the note names the 6.5. A cable under water takes 6.5, the only figure that may include one.
+2. **Events not given:** the figure is usable when fleet x years x rate gives 10 events; without the fleet it is step 2 and marked so.
+3. **Voltage:** the nearest class counts where a source splits by voltage; a source that does not split is taken whole.
 
 ## Sources
 
