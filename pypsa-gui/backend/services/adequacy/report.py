@@ -465,7 +465,9 @@ def cost_before_shortfall(n, captured: dict | None) -> float | None:
     """The solve's cost before any shortfall costs: the LP objective less the lost-load (VoLL) cost
     the solve captured. The study's `cost_at_target` and the Results Summary read this one figure
     (template-e2e 58). None when the objective is not a finite number."""
-    shed_cost = float((captured or {}).get("lost_load_cost_eur", 0.0) or 0.0)
+    captured = captured or {}
+    # Over several periods the objective holds that cost with its own period weights (E1-28).
+    shed_cost = float(captured.get("lost_load_objective_eur", captured.get("lost_load_cost_eur")) or 0.0)
     try:
         objective = float(n.objective)
     except (TypeError, ValueError, AttributeError):

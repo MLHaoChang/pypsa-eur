@@ -765,6 +765,8 @@ export interface EhTeaBlock {
   lcoa_note?: string | null
   /** The two costs above are withheld: they counted plants for years they are not in service. */
   unit_costs_out_of_date?: boolean
+  /** Why there is no cost per MWh. */
+  lcoe_note?: string | null
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }

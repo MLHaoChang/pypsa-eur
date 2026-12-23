@@ -1718,6 +1718,11 @@ export function EhReferenceDesignPanel() {
                     </span>
                   </span>
                 )}
+                {report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note && (
+                  <span data-testid="eh-report-lcoe-flag" className="text-muted" title={report.tea.lcoe_note}>
+                    LCOE not established
+                  </span>
+                )}
                 {lcoh && lcoh.value != null && (
                   <span data-testid="eh-report-lcoh">
                     <span className="text-muted">LCOH </span>

@@ -11,6 +11,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import pandas as pd
+
 from models.energy_hub import (
     REPORT_SECTIONS,
     EHStudyPipeline,
@@ -403,31 +405,49 @@ def sized_assets(n) -> list[dict[str, Any]]:
     return rows
 
 
-def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float | None:
-    """Weighted electrical demand less ENS (served energy for LCOE).
+NO_ELECTRICITY_NOTE = "The cost per MWh is not established: the hub serves no electricity."
+PRODUCT_HUB_NOTE = (
+    "The cost per MWh is not established: the hub also makes something other than electricity, so its "
+    "cost can't be put on the electricity alone. Use the cost per kg or tonne of the product, where "
+    "the study shows one.")
 
-    Prefer ``loads_t.p_set`` (demand) over ``loads_t.p`` (which can include
-    shed-as-dispatch artefacts). Subtract ``ens_mwh`` when provided so LCOE
-    is cost / *served* energy, not cost / gross demand.
-    """
-    if n.loads is None or n.loads.empty:
-        return None
-    weights = n.snapshot_weightings.generators
-    demand: float | None = None
-    if hasattr(n.loads_t, "p_set") and n.loads_t.p_set is not None \
-            and not n.loads_t.p_set.empty:
-        demand = float((n.loads_t.p_set.mul(weights, axis=0)).sum().sum())
-    elif "p_set" in n.loads.columns:
-        hours = float(weights.sum()) if weights is not None else float(len(n.snapshots))
-        demand = float(n.loads["p_set"].fillna(0).sum()) * hours
-    elif hasattr(n.loads_t, "p") and n.loads_t.p is not None and not n.loads_t.p.empty:
-        # Last resort — may not distinguish shed; caller should pass ens_mwh.
-        demand = float((n.loads_t.p.clip(lower=0).mul(weights, axis=0)).sum().sum())
-    if demand is None or demand <= 0:
-        return None
-    if ens_mwh is not None:
-        return max(0.0, float(demand) - float(ens_mwh))
-    return float(demand)
+
+def served_electricity_mwh(n, cfg, *, ens_mwh: float | None = None) -> tuple[float | None, str | None]:
+    """The electricity the cost at target is divided by, as ``(MWh, None)``, or ``(None, why)``.
+
+    Demand less ENS, over the years and with the discounting of the objective the cost is read
+    from: the solve weighs each investment period, so the energy takes the same weights. A hub
+    that also makes a product has no such figure (owner decision BC-LCOE-2): its cost can't be
+    put on the electricity alone."""
+    from services.adequacy.demand import lp_demand_frame
+    from services.adequacy.metrics import electrical_columns
+    from services.period_utils import snapshot_weights
+    from services.solver.assumptions import auto_discount_factors
+
+    if n.loads.empty:
+        return None, NO_ELECTRICITY_NOTE
+    demand = n.get_switchable_as_dense("Load", "p_set")
+    scaled = lp_demand_frame(n, cfg)  # the load growth of the solve
+    if scaled is not None and not scaled.empty:
+        demand[scaled.columns] = scaled
+    years = snapshot_weights(n, "generators")
+    mwh = demand.mul(years, axis=0).sum()
+    electrical = electrical_columns(n, list(mwh.index))
+    if (mwh.drop(electrical) > 0).any():
+        return None, PRODUCT_HUB_NOTE
+    total = float(mwh[electrical].sum())
+    if not total > 0:
+        return None, NO_ELECTRICITY_NOTE
+    weighed = total
+    if getattr(cfg, "multi_investment_periods", False) and isinstance(n.snapshots, pd.MultiIndex):
+        discount = auto_discount_factors(n, cfg)
+        period_weight = (pd.Series(discount["factors"]) if discount
+                         else n.investment_period_weightings["objective"])
+        weights = n.snapshot_weightings["generators"] * period_weight.reindex(
+            n.snapshots.get_level_values(0)).to_numpy()
+        weighed = float(demand[electrical].mul(weights, axis=0).sum().sum())
+    # ENS is known over the years only; it takes the discounting of the demand.
+    return weighed * max(0.0, 1.0 - float(ens_mwh or 0.0) / total), None
 
 
 # The electrolyser-Link carrier tokens ``services.results.lcoh.compute_lcoh``
@@ -515,11 +535,13 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
 
 def compute_tea(*, cost_eur: float | None,
                 served_energy_mwh: float | None,
+                no_energy: str | None = None,
                 network=None, cfg=None) -> TeaBlock:
     """Post-process LCOE (+ optional LCOH) from existing cost + energy — no
     second cost engine (spec decision 9).
 
-    LCOE = ``cost_at_target_eur / served_energy_mwh`` (ex-shed cost). LCOH is
+    LCOE = ``cost_at_target_eur / served_energy_mwh`` (ex-shed cost), or why there is
+    none (``no_energy``, `served_electricity_mwh`). LCOH is
     the fleet ``lcoh_eur_per_kg_h2`` of ``services.results.lcoh.compute_lcoh``
     over the solved network's electrolyser Links, when ``network`` is given
     and has any. ADR-0001: an LCOH that cannot be established is ``None`` +
@@ -529,13 +551,14 @@ def compute_tea(*, cost_eur: float | None,
     flagged the same way over the ammonia-synthesis Links (``_fill_lcoa``).
     """
     if cost_eur is None or served_energy_mwh is None or served_energy_mwh <= 0:
-        block = TeaBlock(
-            notes="LCOE not established: need cost_at_target_eur and served energy > 0")
+        note = no_energy or "LCOE not established: need cost_at_target_eur and served energy > 0"
+        block = TeaBlock(notes=note, lcoe_note=note)
     else:
         block = TeaBlock(
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
             notes="LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)",
         )
+    block.electricity_only = True
     if network is None:
         return block
     block.years_in_service = True
@@ -743,18 +766,25 @@ def mark_legacy_fmea_top(payload: dict | None) -> dict | None:
     return out
 
 
+OLD_COST_PER_MWH_NOTE = (
+    "The study worked its cost per MWh out by an older rule, which can be several times too high. "
+    "Run the study again.")
 OLD_UNIT_COST_NOTE = (
     "The study counted every plant for all investment periods, also before it is "
     "built, so this cost can be too high. Run the study again.")
 
 
-def _withhold_old_unit_costs(tea):
-    """A ``tea`` block from before E1-27, without its cost of hydrogen and ammonia."""
-    if not isinstance(tea, dict) or tea.get("years_in_service"):
+def _withhold_old_unit_costs(tea, periods: bool):
+    """A ``tea`` block without the figures an older rule worked out: the cost per MWh from before
+    E1-28, and with several investment ``periods`` the costs of hydrogen and ammonia from before E1-27."""
+    if not isinstance(tea, dict):
         return tea
     out = dict(tea)
+    if not tea.get("electricity_only") and tea.get("lcoe_eur_per_mwh") is not None:
+        out.update({"lcoe_eur_per_mwh": None, "lcoe_note": OLD_COST_PER_MWH_NOTE,
+                    "notes": OLD_COST_PER_MWH_NOTE})
     for product, unit in (("lcoh", "eur_per_kg"), ("lcoa", "eur_per_t")):
-        if out.get(f"{product}_{unit}") is not None:
+        if periods and not tea.get("years_in_service") and tea.get(f"{product}_{unit}") is not None:
             out.update({f"{product}_{unit}": None, f"{product}_status": "not_established",
                         f"{product}_note": OLD_UNIT_COST_NOTE})
             # The notes quote the formula and the amounts behind the withheld figure.
@@ -763,22 +793,21 @@ def _withhold_old_unit_costs(tea):
 
 
 def mark_legacy_report(body: dict) -> dict:
-    """An exported report with its ``fmea_top`` payload through
-    ``mark_legacy_fmea_top``, and the unit costs of a study with several investment
-    periods from before E1-27 withheld (a copy; the input is not mutated)."""
+    """An exported report with its ``fmea_top`` payload through ``mark_legacy_fmea_top``, and
+    without the unit costs an older rule worked out (a copy; the input is not mutated)."""
     if not isinstance(body, dict):
         return body
     sections = body.get("sections") if isinstance(body.get("sections"), dict) else {}
+    periods = body.get("period_basis") == "npv_multi_period"
     marked = {}
-    fmea = sections.get("fmea_top")
+    fmea, tea = sections.get("fmea_top"), sections.get("tea")
     if isinstance(fmea, dict) and isinstance(fmea.get("payload"), dict):
         marked["fmea_top"] = {**fmea, "payload": mark_legacy_fmea_top(fmea["payload"])}
+    if isinstance(tea, dict):
+        marked["tea"] = {**tea, "payload": _withhold_old_unit_costs(tea.get("payload"), periods)}
     out = dict(body)
-    if body.get("period_basis") == "npv_multi_period":
-        out["tea"] = _withhold_old_unit_costs(body.get("tea"))
-        tea = sections.get("tea")
-        if isinstance(tea, dict):
-            marked["tea"] = {**tea, "payload": _withhold_old_unit_costs(tea.get("payload"))}
+    if "tea" in body:
+        out["tea"] = _withhold_old_unit_costs(body["tea"], periods)
     if marked:
         out["sections"] = {**sections, **marked}
     return out

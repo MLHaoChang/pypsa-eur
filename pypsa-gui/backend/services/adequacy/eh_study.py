@@ -341,23 +341,15 @@ def _stage_ens_solve(st: _Study) -> None:
         "ok", report_mod.sizing_summary_from_network(network, st.request), None)
     # P5: TEA/LCOE from cost ÷ (demand − ENS).
     ens_for_tea = float(ens_mwh) if ens_mwh is not None else None
-    served = report_mod.served_energy_mwh_from_network(
-        network, ens_mwh=ens_for_tea)
-    if served is None and isinstance(metrics, dict):
-        dem = metrics.get("demand_mwh")
-        ens = metrics.get("ens_mwh")
-        if dem is not None and ens is not None:
-            served = max(0.0, float(dem) - float(ens))
-    if served is None and ens_cap is not None \
-            and cap_mwh and float(cap_mwh) > 0 and ens_mwh is not None:
-        demand = float(cap_mwh) / (float(ens_cap) / 1e4)
-        served = max(0.0, demand - float(ens_mwh))
+    served, no_energy = report_mod.served_electricity_mwh(
+        network, cfg, ens_mwh=ens_for_tea)
     # LCOH (master PR #53): priced on the solved private copy, flagged —
     # never zeroed — when there is no electrolyser or it never ran.
     tea_block = report_mod.compute_tea(
-        cost_eur=st.cost_at_target, served_energy_mwh=served,
+        cost_eur=st.cost_at_target, served_energy_mwh=served, no_energy=no_energy,
         network=network, cfg=cfg)
-    if tea_block.lcoe_eur_per_mwh is not None:
+    if any(v is not None for v in (tea_block.lcoe_eur_per_mwh, tea_block.lcoh_eur_per_kg,
+                                   tea_block.lcoa_eur_per_t)):
         st.sections["tea"] = ("ok", tea_block.model_dump(mode="json"), None)
     else:
         st.sections["tea"] = ("not_established",

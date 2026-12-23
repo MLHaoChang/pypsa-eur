@@ -472,7 +472,7 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
         ("Cost at target", cost),
         # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
         (FW.name("study_cost_per_mwh"),
-         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
+         _study_cost_per_mwh(tea)),
         ("LCOH", lcoh),
         ("Pack hash", F.fmt_text(headline.get("pack_hash"))),
         ("Assumptions hash", F.fmt_text(headline.get("assumptions_hash"))),
@@ -899,11 +899,18 @@ def _t_expert_rows(payload: dict) -> EvidenceTable:
         source_path=f"/sections/{WORKSHEET_SECTION}/payload/manual_rows")
 
 
+def _study_cost_per_mwh(tea: dict) -> str:
+    """The study's cost per MWh, or why it has none."""
+    value = F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)
+    note = tea.get("lcoe_note")
+    return f"{value} — {note}" if value == F.NOT_ESTABLISHED and note else value
+
+
 def _t_tea(tea: dict) -> EvidenceTable:
     rows = [
         # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
         (FW.name("study_cost_per_mwh"),
-         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
+         _study_cost_per_mwh(tea)),
         ("LCOH", F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)),
         ("LCOH status", F.fmt_status(tea.get("lcoh_status"))),
         ("Notes", F.fmt_text(tea.get("notes"))),
