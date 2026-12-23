@@ -34,13 +34,15 @@ from gridspine.static.campus_invest import (
     _study_hour,
     ranked_annual,
     select_assets,
-    study_band_distance,
+    reactive_scope,
     study_from,
+    study_open_limits,
     unsolved_hours,
     with_measures,
+    with_open_limits,
 )
 from gridspine.static.campus_milp import (
-    COST_TOL,
+    KEEPS_MORE_LIMITS,
     HISTORY_COLUMNS,
     select_assets_milp,
 )
@@ -384,8 +386,13 @@ def select_joint(
             *state.horizon,
         )
         mine = ranked_annual(inv)
-        if state.feasible and mine >= cost - COST_TOL:
-            why = f"no purchase that holds at every hour is cheaper than the least-cost choice ({cost:,.0f} per year)"
+        left_open = study_open_limits(held.study, req, state.profile)
+        if state.stands_against(frozenset(left_open), mine, cost):
+            why = (
+                f"no purchase that holds at every hour is cheaper than the least-cost choice ({cost:,.0f} per year)"
+                if left_open.keys() == state.open_limits
+                else KEEPS_MORE_LIMITS
+            )
             held = None
         else:
             keep = {
@@ -395,16 +402,14 @@ def select_joint(
                 "dispatch": _dispatch_table(held.study),
                 "spec": held.spec,
                 "history": full["history"],
-                "unresolved": [],
+                "unresolved": with_open_limits([], left_open),
                 "pcc": _pcc_table(held.study),
                 "short_circuit": held.study.short_circuit,
                 "taps": held.study.taps,
                 "scope": {
                     **full["scope"],
                     "horizon": horizon,
-                    "band_distance": study_band_distance(
-                        held.study, req, state.profile
-                    ),
+                    **reactive_scope(held.study, req, state.profile),
                 },
             }
     needs = state.needs if held is None else held.needs
@@ -415,8 +420,9 @@ def select_joint(
         "fallback": held is None,
         "reason": why if held is None else "",
         "stop": stop,
-        # only a search that found nothing better confirms the cost; the other stops leave it preliminary
-        "finished": stop in ("converged", "delta_floor"),
+        # only a search that found nothing better, for a purchase with no open need, confirms the cost;
+        # else it stays preliminary
+        "finished": stop in ("converged", "delta_floor") and not keep["unresolved"],
         "c8_cost": cost,
         "milp_cost": cost if held is None else mine,
         "c8_feasible": bool(state.feasible),

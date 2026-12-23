@@ -1,0 +1,255 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+The operator's reactive limits that depend on the active power (a curve or a
+power factor). The study sizes and dispatches to the constant limit, so a
+purchase that leaves one of them unmet says so as an open need.
+
+By hand: a power factor of 0.95 allows tan(acos 0.95) = 0.32868 Mvar per MW,
+8.217 Mvar at 25 MW and 13.147 Mvar at 40 MW.
+"""
+
+import dataclasses
+
+import pandas as pd
+import pytest
+
+from gridspine.static import campus_milp
+from gridspine.static.campus_compliance import open_reactive_limits
+from gridspine.static.campus_invest import SelectionState, select_assets
+from gridspine.static.campus_joint import select_joint
+from gridspine.static.campus_milp import select_assets_milp
+from gridspine.static.campus_reactive import ReactiveRequirement
+from tests.gridspine.test_campus_invest import (
+    PROFILE,
+    comp,
+    dark_hours,
+    library,
+    lowpf_spec,
+    tr,
+)
+
+REQ = {"q_limit_mvar": 15.0, "p_ref_mw": 50.0}
+CURVE = {
+    "clause": "c",
+    "source": "code",
+    "points": [[0.4, -0.1, 0.1], [1.0, -0.2, 0.2]],
+}
+LAGGING = {"value": 0.95, "clause": "c", "source": "code"}
+
+
+def _limits(profile, *hours, req=REQ):
+    """``hours``: ``(hour, P, Q as is, Q with the purchase)``."""
+    q = pd.DataFrame(
+        [
+            {
+                "period": 2030,
+                "hour": h,
+                "converged": True,
+                "q0_mvar": q0,
+                "q_final_mvar": qf,
+            }
+            for h, _, q0, qf in hours
+        ]
+    )
+    pcc = pd.DataFrame(
+        [
+            {
+                "period": 2030,
+                "hour": h,
+                "case": "intact",
+                "p_mw": p,
+                "q_mvar": qf,
+                "converged": True,
+            }
+            for h, p, _, qf in hours
+        ]
+    )
+    return open_reactive_limits(q, pcc, req, profile)
+
+
+def test_a_profile_without_such_a_limit_leaves_nothing_open():
+    assert _limits({}, (0, 40, 14.9, 14.9)) == {}
+    assert _limits({}, (0, 40, 14.9, 14.9), req={**REQ, "p_ref_mw": None}) == {}
+
+
+def test_the_reason_compares_mvar_with_mvar_at_the_worst_hour():
+    out = _limits({"pf_min_lagging": LAGGING}, (3, 40, 13.0, 13.0), (7, 25, 14.4, 14.4))
+    assert out == {
+        "power_factor": "the study sizes reactive equipment to the constant limit of 15.00 Mvar; in 2030, hour 7, "
+        "the power factor limit of 0.95 allows 8.217 Mvar of import and the exchange is 14.400 Mvar"
+    }
+
+
+def test_the_curve_is_judged_in_both_directions():
+    """At 50 MW the curve allows 10 Mvar each way."""
+    q = {"q_capability_pq": CURVE}
+    assert _limits(q, (0, 50, 10.0, 10.0), (1, 50, -10.0, -10.0)) == {}
+    assert (
+        "allows 10.000 Mvar of import and the exchange is 10.500 Mvar"
+        in _limits(q, (0, 50, 10.5, 10.5))["curve"]
+    )
+    assert (
+        "allows 10.000 Mvar of export and the exchange is 10.500 Mvar"
+        in _limits(q, (0, 50, -10.5, -10.5))["curve"]
+    )
+
+
+def test_a_purchase_that_repairs_the_exchange_leaves_nothing_open():
+    both = {"q_capability_pq": CURVE, "pf_min_lagging": LAGGING}
+    assert _limits(both, (0, 40, 14.0, 5.0)) == {}
+    assert set(_limits(both, (0, 40, 14.0, 14.0))) == {"curve", "power_factor"}
+
+
+def test_an_hour_outside_the_curves_range_has_its_own_reason():
+    out = _limits(
+        {"q_capability_pq": CURVE},
+        (0, 50, 1.0, 1.0),
+        (4, 10, 1.0, 1.0),
+        (5, 12, 1.0, 1.0),
+    )
+    assert out == {
+        "curve_range": "the operator's curve gives no limit at this power: 10.00 MW in 2030, hour 4; it covers "
+        "20.00 to 50.00 MW (2 hours outside)"
+    }
+
+
+@pytest.mark.parametrize(
+    "limit, key",
+    [
+        ({"q_capability_pq": CURVE}, "curve"),
+        ({"pf_min_lagging": LAGGING}, "power_factor"),
+    ],
+)
+def test_a_limit_that_cannot_be_judged_stays_open(limit, key):
+    out = _limits(limit, (0, 40, 1.0, 1.0), req={**REQ, "p_ref_mw": None})
+    assert (
+        set(out) == {key}
+        and "cannot be judged: connection capacity (P_ref) unknown" in out[key]
+    )
+
+
+# --- whole studies ----------------------------------------------------------
+
+
+def _site(tmp_path, **profile):
+    """25 MW at power factor 0.85: 17.3 Mvar at the connection, banks of 2.5 and 10 Mvar."""
+    lib = library(
+        tmp_path,
+        transformers=[tr("T40", 40.0, 0.8e6)],
+        capacitor_banks=[
+            comp("capacitor_banks", "CAP2p5", 2.5, 100e3),
+            comp("capacitor_banks", "CAP10", 10.0, 500e3),
+        ],
+    )
+    table, sel = dark_hours((2030, 25.0))
+    return lowpf_spec(), table, sel, lib, {**PROFILE, **profile}
+
+
+def _band(p_ref=50.0, limit=15.0):
+    return ReactiveRequirement(limit, "c", "code", p_ref)
+
+
+def test_the_bank_for_the_constant_limit_leaves_the_power_factor_open(tmp_path):
+    spec, table, sel, lib, profile = _site(tmp_path, pf_min_lagging=LAGGING)
+    out = select_assets(spec, table, sel, lib, _band(), profile)
+    inv = out["investment"]
+    bank = inv[inv["need"] == "reactive"].iloc[0]
+    assert (bank["library_id"], bank["units"], bank["status"]) == (
+        "CAP2p5",
+        1,
+        "chosen",
+    )
+    (need,) = out["unresolved"]
+    assert need["need"] == "reactive" and "power factor limit of 0.95" in need["reason"]
+    assert "constant limit of 15.00 Mvar" in need["reason"]
+    assert not out["state"].feasible
+    without = select_assets(spec, table, sel, lib, _band(), PROFILE)
+    assert without["unresolved"] == [] and without["state"].feasible
+    pd.testing.assert_frame_equal(inv, without["investment"])
+
+
+def test_a_site_inside_the_constant_limit_can_break_the_curve_without_any_purchase(
+    tmp_path,
+):
+    spec, table, sel, lib, profile = _site(tmp_path, q_capability_pq=CURVE)
+    out = select_assets(spec, table, sel, lib, _band(limit=20.0), profile)
+    inv = out["investment"].set_index("need")
+    assert inv.at["reactive", "status"] == "not_needed"
+    (need,) = out["unresolved"]
+    assert "the operator's curve allows" in need["reason"]
+
+
+def test_the_joint_choice_with_an_open_limit_names_it_and_is_not_finished(tmp_path):
+    spec, table, sel, lib, profile = _site(tmp_path, pf_min_lagging=LAGGING)
+    hours = list(sel.itertuples(index=False, name=None))
+    out = select_joint(spec, table, hours, hours, lib, _band(), profile)
+    assert [u["need"] for u in out["unresolved"]] == ["reactive"]
+    assert (
+        out["summary"]["stop"] in ("converged", "delta_floor")
+        and not out["summary"]["finished"]
+    )
+    out = select_joint(spec, table, hours, hours, lib, _band(), PROFILE)
+    assert out["unresolved"] == [] and out["summary"]["finished"]
+
+
+def test_the_loops_own_result_names_the_open_limit(tmp_path):
+    """The loop finds the transformer that the least-cost choice misses and still leaves the curve open."""
+    from tests.gridspine.test_campus_milp import joint_case
+
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    req = dataclasses.replace(req, p_ref_mw=50.0)
+    tight = {
+        **CURVE,
+        "points": [[0.0, -0.001, 0.001], [2.0, -0.001, 0.001]],
+    }
+    out = select_assets_milp(
+        spec, table, sel, lib, req, {**PROFILE, "q_capability_pq": tight}
+    )
+    assert out["fallback"] is None
+    assert [u["need"] for u in out["unresolved"]] == ["reactive"]
+    assert out["scope"]["band_distance"][0]["band_mvar"] == pytest.approx(0.05)
+
+
+def _state(open_limits, sound=True):
+    names = [f.name for f in dataclasses.fields(SelectionState)]
+    return SelectionState(
+        **{
+            **dict.fromkeys(names),
+            "open_limits": frozenset(open_limits),
+            "else_feasible": sound,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "own, other, cost, stands",
+    [
+        ((), (), 90, False),  # the same limits: the cheaper one
+        ((), (), 100, True),
+        (("curve",), ("curve",), 90, False),
+        (("curve",), ("curve",), 110, True),
+        (("curve",), (), 110, False),  # the dearer joint choice keeps the curve
+        ((), ("curve",), 50, True),  # the cheaper joint choice breaks it
+        (("curve",), ("power_factor",), 50, True),
+    ],
+)
+def test_costs_are_compared_only_when_the_same_limits_stay_open(
+    own, other, cost, stands
+):
+    assert _state(own).stands_against(frozenset(other), cost, 100) is stands
+    assert not _state(own, sound=False).stands_against(frozenset(other), cost, 100)
+
+
+def test_the_loop_prefers_the_point_that_keeps_more_limits(monkeypatch):
+    monkeypatch.setattr(
+        campus_milp, "study_open_limits", lambda study, req, profile: study
+    )
+    prob = type("P", (), {"req": None, "st": type("S", (), {"profile": {}})})
+
+    def rank(open_limits, cost):
+        point = type("E", (), {"study": dict.fromkeys(open_limits, ""), "cost": cost})
+        return campus_milp._rank(prob, point)
+
+    assert rank([], 200) < rank(["curve"], 100) < rank(["curve"], 150)

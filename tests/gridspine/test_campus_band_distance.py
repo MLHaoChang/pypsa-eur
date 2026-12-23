@@ -9,7 +9,7 @@ Each hour is compared with its own limit; the figures are worked out by hand.
 
 import pandas as pd
 
-from gridspine.static.campus_compliance import band_distance
+from gridspine.static.campus_compliance import band_distance, hours_outside_curve
 
 
 def _pcc(*rows):
@@ -88,8 +88,30 @@ def test_nothing_solved_gives_no_distance():
     assert band_distance(_pcc((0, "intact", 40, float("nan"), False)), REQ, {}) == []
 
 
-def test_outside_the_bands_power_range_the_requirement_still_limits():
-    band = {"q_capability_pq": {"points": [[0.0, -0.1, 0.1], [1.0, -0.4, 0.4]]}}
-    assert _by(band_distance(_pcc((0, "intact", 60, 7.0, True)), REQ, band))[
-        "import"
-    ] == (3.0, 0, 10.0)
+BAND = {"q_capability_pq": {"points": [[0.2, -0.1, 0.1], [1.0, -0.4, 0.4]]}}
+
+
+def test_an_hour_outside_the_curves_power_range_is_left_out_and_counted():
+    """5 and 60 MW lie outside 10 to 50 MW; at 50 MW the constant 10 Mvar is the tighter limit."""
+    pcc = _pcc(
+        (0, "intact", 60, 9.9, True),
+        (1, "intact", 5, 9.8, True),
+        (2, "intact", 50, 7.0, True),
+        (2, "N-1:TR1", 60, 7.0, True),
+    )
+    assert _by(band_distance(pcc, REQ, BAND))["import"] == (3.0, 2, 10.0)
+    assert hours_outside_curve(pcc, REQ, BAND) == 2
+
+
+def test_no_hour_with_a_limit_gives_no_distance():
+    pcc = _pcc((0, "intact", 60, 7.0, True))
+    assert band_distance(pcc, REQ, BAND) == []
+    assert hours_outside_curve(pcc, REQ, BAND) == 1
+
+
+def test_a_per_unit_limit_without_the_connection_capacity_gives_no_distance():
+    pcc, req = _pcc((0, "intact", 40, 7.0, True)), {**REQ, "p_ref_mw": None}
+    assert (
+        band_distance(pcc, req, BAND) == [] and hours_outside_curve(pcc, req, BAND) == 0
+    )
+    assert _by(band_distance(pcc, req, {}))["import"] == (3.0, 0, 10.0)

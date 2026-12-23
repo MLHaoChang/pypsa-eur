@@ -211,9 +211,9 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
-    ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, open_candidates,
-    ranked_annual,
-    select_assets, study_from, taps_dispatch, with_measures,
+    COST_TOL, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, open_candidates,
+    ranked_annual, reactive_scope,
+    select_assets, study_from, study_open_limits, taps_dispatch, with_measures, with_open_limits,
 )
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
 from gridspine.static.campus_sc import PEAK_FACTOR, campus_fault_levels
@@ -231,8 +231,6 @@ DELTA_START, DELTA_CAP, DELTA_FLOOR = 2.0, 4.0, 2.0 / 64      # x Q_ref
 MAX_ITER = 20
 #: The trust region binds only while the discrete choice is kept.
 FREE_SWITCH = True
-#: Cost change (currency per year) below which the cost has converged.
-COST_TOL = 1.0
 #: Tie-break per Mvar of continuous Q moved, currency per year.
 MOVE_EPS = 1e-3
 HISTORY_COLUMNS = ["iteration", "cost", "feasible", "worst_violation", "worst_lin_error", "delta", "beta_mean",
@@ -1253,7 +1251,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
         worst_err = max((abs(e) / prob.limit[k][1] for k, e in errs.items()), default=math.nan)
         lin_rows += [{"iteration": it, "constraint": _key_label(k), "error": e / prob.limit[k][1]}
                      for k, e in errs.items() if abs(e) > 1e-9]
-        if trial.feasible and (best is None or trial.cost < best.cost - 1e-9):
+        if trial.feasible and (best is None or _rank(prob, trial) < _rank(prob, best)):
             best = trial
         row.update(cost=trial.cost, feasible=trial.feasible, worst_violation=t_worst, worst_lin_error=worst_err,
                    beta_mean=float(np.mean(list(beta.values()))), beta_max=float(max(beta.values())),
@@ -1284,19 +1282,25 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
             stop = "delta_floor"
             break
     hist = pd.DataFrame(history, columns=HISTORY_COLUMNS)
-    if best is None or (state.feasible and best.cost >= c8_cost - COST_TOL):
+    best_open = None if best is None else study_open_limits(best.study, req, state.profile)
+    if best is None or state.stands_against(frozenset(best_open), best.cost, c8_cost):
         why = ("no AC-feasible point was found" if best is None else
+               KEEPS_MORE_LIMITS if best_open.keys() != state.open_limits else
                f"no AC-feasible point is cheaper than the least-cost choice ({best.cost:,.0f} against "
                f"{c8_cost:,.0f} per year)")
         if stop == "cancelled":
             why = f"cancelled after {len(history) - 1} iteration(s): {why}"
         out = _fallback(c8, prob, hist, why, c8_cost, stop)
     else:
-        out = _result(c8, prob, best, hist, c8_cost, stop)
+        out = _result(c8, prob, best, hist, c8_cost, stop, best_open)
     out["lin_errors"] = pd.DataFrame(lin_rows, columns=["iteration", "constraint", "error"])
     out["sizing"] = (best.study if out["fallback"] is None else state.study).sizing
     out["chosen"] = (prob, best if out["fallback"] is None else None)
     return out
+
+
+#: Why a cheaper joint choice does not replace the least-cost one.
+KEEPS_MORE_LIMITS = "the least-cost choice keeps an operator's reactive limit that the joint choice does not"
 
 
 def _key_label(key):
@@ -1323,6 +1327,11 @@ def _comparison(c8, prob, best):
     return pd.DataFrame(rows)
 
 
+def _rank(prob, point):
+    """The better of two AC-feasible points leaves fewer of the operator's limits open, then costs less."""
+    return len(study_open_limits(point.study, prob.req, prob.st.profile)), round(point.cost, 6)
+
+
 def _fallback(c8, prob, hist, why, c8_cost, stop="fallback"):
     out = {k: v for k, v in c8.items() if k != "state"}
     hist = hist if isinstance(hist, pd.DataFrame) else pd.DataFrame(hist, columns=HISTORY_COLUMNS)
@@ -1333,7 +1342,7 @@ def _fallback(c8, prob, hist, why, c8_cost, stop="fallback"):
     return out
 
 
-def _result(c8, prob, best, hist, c8_cost, stop):
+def _result(c8, prob, best, hist, c8_cost, stop, best_open):
     needs, spec, added = prob.realise(best.point)
     study = best.study
     investment, cost, horizon = _investment(needs, added, spec, study, prob.library, prob.lib_by_id,
@@ -1343,7 +1352,9 @@ def _result(c8, prob, best, hist, c8_cost, stop):
                "milp_cost": best.cost, "c8_feasible": bool(prob.st.feasible),
                "iterations": int(hist["iteration"].max())}
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
-            "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"], "unresolved": [],
-            "pcc": _pcc_table(study), "short_circuit": study.short_circuit, "scope": {**c8["scope"], "horizon": horizon},
+            "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"],
+            "unresolved": with_open_limits([], best_open),
+            "pcc": _pcc_table(study), "short_circuit": study.short_circuit, 
+            "scope": {**c8["scope"], "horizon": horizon, **reactive_scope(study, prob.req, prob.st.profile)},
             "taps": study.taps,
             "milp_history": hist, "comparison": _comparison(c8, prob, best), "fallback": None, "summary": summary}

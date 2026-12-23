@@ -63,7 +63,7 @@ A cable or bus that first fails in a re-check becomes a need then.
   at the compensation bus's voltage, in the combinations STATCOM alone;
   capacitor bank + reactor; capacitor bank alone (inductive gap 0); reactor
   alone (capacitive gap 0); STATCOM + capacitor bank. A combination must
-  cover the gap with the margin in both directions (a STATCOM counts both
+  cover the gap in both directions, without a margin (a STATCOM counts both
   ways). With three entries of each kind this is under 200 combinations.
 * **Cable:** n = 1..3 parallel runs of one library section at its voltage
   that carry the worst current with the margin (``n * max_i_ka``), costed
@@ -193,19 +193,20 @@ import math
 import pandas as pd
 
 from gridspine.ingest.campus import build_campus
+from gridspine.static.cable_r import with_basis
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.switches import refuse_built
-from gridspine.schema.transformer import check_tap, check_vector_group
-from gridspine.schema.transformer import ratio as tap_ratio
-from gridspine.static.cable_r import with_basis
+from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
 from gridspine.static.campus_compliance import (
     ADDED,
     CHECKS,
     Q_TOL,
     band_distance,
     campus_compliance,
+    hours_outside_curve,
     no_pass_without_limit,
+    open_reactive_limits,
     unsolved_cases,
     withdraw_unsolved,
 )
@@ -218,23 +219,16 @@ from gridspine.static.campus_flow import (
     trafo_groups,
     units_text,
 )
-from gridspine.static.campus_reactive import (
-    compensation_bus,
-    reactive_need,
-    size_compensation,
-)
+from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
-from gridspine.static.campus_taps import (
-    PCC_TAP_CONTROL,
-    Taps,
-    compliance_note,
-    tap_table,
-)
+from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.static.every_hour import judge_hours
 from gridspine.static.planning_hours import period_hours
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
 from gridspine.templates.grid_codes import load_grid_code
 
+#: Cost change (currency per year) below which the cost has converged.
+COST_TOL = 1.0
 #: The compliance checks of an invested campus: part one's, plus the cables.
 INVEST_CHECKS = (*CHECKS, "cable_loading")
 MAX_UNITS = 3
@@ -364,9 +358,25 @@ class SelectionState:
     profile: dict
     as_is: pd.DataFrame
     skip_buses: frozenset
+    #: No check fails and no need is open, the operator's P-dependent limits included.
     feasible: bool
     #: ``(spans, source)`` of ``period_spans`` (plan C14).
     horizon: tuple = (None, None)
+    #: The operator's P-dependent limits the purchase does not keep
+    #: (``open_reactive_limits``), and whether everything else holds.
+    open_limits: frozenset = frozenset()
+    else_feasible: bool = False
+
+    def stands_against(self, open_limits, cost, own_cost) -> bool:
+        """Whether this choice (``own_cost`` per year) stands against another
+        that keeps every check, at ``cost``, with ``open_limits`` open. Costs
+        are compared only when both leave the same limits open; else the one
+        that leaves fewer open wins, this one when neither does."""
+        if not self.else_feasible:
+            return False
+        if self.open_limits == open_limits:
+            return cost >= own_cost - COST_TOL
+        return not open_limits < self.open_limits
 
 
 def _label(items):
@@ -1455,9 +1465,27 @@ def _pcc_table(study):
                       study.campus.net)  # LG-05 (GK A R3)
 
 
-def study_band_distance(study, req, profile) -> list[dict]:
-    """``campus_compliance.band_distance`` of a re-check."""
-    return band_distance(_pcc_table(study), {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+def reactive_scope(study, req, profile) -> dict:
+    """The distance to the operator's reactive limits in a re-check, for ``scope``."""
+    pcc, limits = _pcc_table(study), {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}
+    return {"band_distance": band_distance(pcc, limits, profile),
+            "band_hours_outside": hours_outside_curve(pcc, limits, profile)}
+
+
+def study_open_limits(study, req, profile) -> dict[str, str]:
+    """``campus_compliance.open_reactive_limits`` of a re-check."""
+    return open_reactive_limits(study.q, _pcc_table(study),
+                                {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+
+
+def with_open_limits(unresolved, open_limits) -> list[dict]:
+    """``unresolved`` with the limits ``open_limits`` names, on the reactive need."""
+    if not open_limits:
+        return list(unresolved)
+    more = "; ".join(open_limits.values())
+    if any(u["need"] == "reactive" for u in unresolved):
+        return [{**u, "reason": _also(u["reason"], more)} if u["need"] == "reactive" else u for u in unresolved]
+    return [*unresolved, {"need": "reactive", "reason": more}]
 
 
 def _dispatch_table(study):
@@ -1596,6 +1624,9 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                                             span_source)
     final = with_measures(as_is, compliance)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
+    sound = not fails and not unresolved
+    open_limits = study_open_limits(study, req, profile)
+    unresolved = with_open_limits(unresolved, open_limits)
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,
             "history": pd.DataFrame(history, columns=["iteration", "need", "from", "to", "check", "detail"]),
@@ -1603,6 +1634,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             "taps": study.taps,
             "scope": {"pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": parallel.scope(),
                       "pcc_tap_control": pcc_tap_control, "horizon": horizon,
-                      "band_distance": study_band_distance(study, req, profile)},
+                      **reactive_scope(study, req, profile)},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
-                                    skip, not fails and not unresolved, (spans, span_source))}
+                                    skip, sound and not open_limits, (spans, span_source),
+                                    frozenset(open_limits), sound)}

@@ -450,6 +450,10 @@ def _q_band_row(profile, hours, p_ref):
     return row
 
 
+#: The profile's power factor limits: lagging (import of reactive power) and leading (export).
+PF_SIDES = ("pf_min_lagging", "pf_min_leading")
+
+
 def _pf_status(profile, hours, q_col):
     """``(status, worst)`` of the power factor for the ``_Hour`` Q field
     ``q_col``; ``worst`` is ``(margin, period, hour, p, q, pf, limit, side)``.
@@ -470,7 +474,7 @@ def _pf_status(profile, hours, q_col):
 
 
 def _pf_row(profile, hours, p_ref):
-    sides = [k for k in ("pf_min_lagging", "pf_min_leading") if k in profile]
+    sides = [k for k in PF_SIDES if k in profile]
     lim = profile[sides[0]] if sides else None
     why = _why_unknown(lim, hours, p_ref)
     if why:
@@ -484,7 +488,7 @@ def _pf_row(profile, hours, p_ref):
         return _unknown("pcc_power_factor", "", lim["clause"], lim["source"], note)
     as_is, worst = _pf_status(profile, kept, "q0")
     after = _pf_status(profile, kept, "q_final")[0]
-    unset = [k.removeprefix("pf_min_") for k in ("pf_min_lagging", "pf_min_leading") if k not in profile]
+    unset = [k.removeprefix("pf_min_") for k in PF_SIDES if k not in profile]
     extra = [x for x in (note, f"no {unset[0]} limit set" if unset else "") if x]
     if worst is None:
         return _row("pcc_power_factor", as_is, after, math.nan, math.nan, "", None, lim["clause"], lim["source"],
@@ -525,18 +529,42 @@ def _reactive_row(reactive, comp, requirement, unsolved):
 
 
 def _q_limits(p, q_limit, profile, p_ref):
-    """``(lo, hi)`` in Mvar of the operator's reactive limits at ``p`` MW, the tightest of those the profile sets."""
+    """``(lo, hi)`` in Mvar of the operator's reactive limits at ``p`` MW, the tightest of those the profile sets;
+    None where no limit is known: outside the curve's P range, or a per-unit limit without ``p_ref``."""
     lo, hi = -q_limit, q_limit
+    curve, sides = profile.get("q_capability_pq"), [k for k in PF_SIDES if k in profile]
     if p_ref is None:
-        return lo, hi
-    band = q_band_at(profile["q_capability_pq"], p / p_ref) if profile.get("q_capability_pq") else None
-    if band is not None:
+        return None if curve or sides else (lo, hi)
+    if curve:
+        band = q_band_at(curve, p / p_ref)
+        if band is None:
+            return None
         lo, hi = max(lo, band[0] * p_ref), min(hi, band[1] * p_ref)
     if abs(p) >= PF_MIN_P_SHARE * p_ref:
-        q_at = {k: abs(p) * math.tan(math.acos(float(profile[k]["value"])))
-                for k in ("pf_min_lagging", "pf_min_leading") if k in profile}
+        q_at = {k: _pf_mvar(p, profile[k]) for k in sides}
         lo, hi = max(lo, -q_at.get("pf_min_leading", math.inf)), min(hi, q_at.get("pf_min_lagging", math.inf))
     return lo, hi
+
+
+def _pf_mvar(p, lim):
+    """The reactive exchange in Mvar that the power factor limit ``lim`` allows at ``p`` MW."""
+    return abs(p) * math.tan(math.acos(float(lim["value"])))
+
+
+def _intact_hours(pcc):
+    """``(row, p, q)`` of every solved hour with everything in service."""
+    for r in pcc[(pcc["case"].astype(str) == "intact") & pcc["converged"].astype(bool)].itertuples(index=False):
+        p, q = float(r.p_mw), float(r.q_mvar)
+        if math.isfinite(p) and math.isfinite(q):
+            yield r, p, q
+
+
+def hours_outside_curve(pcc, requirement, profile) -> int:
+    """The solved hours whose P lies outside the P range of the operator's curve: ``band_distance`` leaves them out."""
+    curve, p_ref = profile.get("q_capability_pq"), requirement.get("p_ref_mw")
+    if not curve or p_ref is None:
+        return 0
+    return sum(q_band_at(curve, p / p_ref) is None for _, p, _ in _intact_hours(pcc))
 
 
 def band_distance(pcc, requirement, profile) -> list[dict]:
@@ -547,20 +575,72 @@ def band_distance(pcc, requirement, profile) -> list[dict]:
     supplies reactive power) and ``export``: ``{direction, mvar, period, hour,
     band_mvar}``. Below 0 the PCC is outside by that much; ``band_mvar`` is
     that hour's limit. An hour without a solution has no distance and is left
-    out here: it is named with the hours judged and blocks a pass.
+    out here: it is named with the hours judged and blocks a pass. So is an
+    hour without a known limit (``hours_outside_curve`` counts them).
     """
     limit, p_ref = float(requirement["q_limit_mvar"]), requirement.get("p_ref_mw")
     best = {}
-    for r in pcc[(pcc["case"].astype(str) == "intact") & pcc["converged"].astype(bool)].itertuples(index=False):
-        p, q = float(r.p_mw), float(r.q_mvar)
-        if not (math.isfinite(p) and math.isfinite(q)):
+    for r, p, q in _intact_hours(pcc):
+        limits = _q_limits(p, limit, profile, p_ref)
+        if limits is None:
             continue
-        lo, hi = _q_limits(p, limit, profile, p_ref)
+        lo, hi = limits
         for direction, left, edge in (("import", hi - q, hi), ("export", q - lo, -lo)):
             if direction not in best or left < best[direction]["mvar"]:
                 best[direction] = {"direction": direction, "mvar": left, "period": int(r.period), "hour": int(r.hour),
                                    "band_mvar": edge}
     return list(best.values())
+
+
+def open_reactive_limits(reactive, pcc, requirement, profile) -> dict[str, str]:
+    """
+    The operator's P-dependent reactive limits that the exchange with the
+    purchase does not keep, or that cannot be judged: ``{limit: reason}``,
+    ``limit`` one of ``curve`` (the Q band), ``curve_range`` (P outside its
+    range) and ``power_factor``. The study sizes and dispatches to the constant
+    limit, so no other candidate of the library would answer these. Judged on
+    ``q_final``, as the "with measures" status of the two rows. A profile
+    without such a limit gives nothing; an hour without a solution is named by
+    the load flow need.
+    """
+    curve, sides = profile.get("q_capability_pq"), [k for k in PF_SIDES if k in profile]
+    p_ref, q_limit = requirement.get("p_ref_mw"), float(requirement["q_limit_mvar"])
+    hours = _pcc_hours(reactive, pcc, p_ref)
+    out = {}
+
+    def reason(limit_text, period, hour, allowed, q):
+        return (f"the study sizes reactive equipment to the constant limit of {q_limit:.2f} Mvar; in {period}, hour "
+                f"{hour}, {limit_text} allows {abs(allowed):.3f} Mvar of {'import' if q > 0 else 'export'} and the "
+                f"exchange is {abs(q):.3f} Mvar")
+
+    if curve:
+        why = _why_unknown(curve, hours, p_ref)
+        if why:
+            out["curve"] = f"the operator's curve of reactive power against active power cannot be judged: {why}"
+        else:
+            solved = [h for h in hours if math.isfinite(h.q_final)]
+            _, worst, _ = _q_band_status(curve, solved, p_ref, "q_final")
+            if worst is not None and worst[0] > Q_TOL:
+                _, period, hour, _, q, _, _, limit = worst
+                out["curve"] = reason("the operator's curve", period, hour, limit, q)
+            beyond = [h for h in solved if q_band_at(curve, h.p / p_ref) is None]
+            if beyond:
+                h = beyond[0]
+                out["curve_range"] = (f"the operator's curve gives no limit at this power: {h.p:.2f} MW in {h.period}, "
+                                      f"hour {h.hour}; it covers {curve['points'][0][0] * p_ref:.2f} to "
+                                      f"{curve['points'][-1][0] * p_ref:.2f} MW ({_count(len(beyond), 'hour')} outside)")
+    if sides:
+        why = _why_unknown(profile[sides[0]], hours, p_ref)
+        if why:
+            out["power_factor"] = f"the operator's power factor limit cannot be judged: {why}"
+        else:
+            kept = [h for h in hours if math.isfinite(h.q_final) and abs(h.p) >= PF_MIN_P_SHARE * p_ref]
+            status, worst = _pf_status(profile, kept, "q_final")
+            if status == "fail":
+                _, period, hour, p, q, _, limit, side = worst
+                out["power_factor"] = reason(f"the power factor limit of {limit:g}", period, hour,
+                                             _pf_mvar(p, profile[side]), q)
+    return out
 
 
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
