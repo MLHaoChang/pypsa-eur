@@ -294,19 +294,19 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
       ...PAYLOAD,
       by_period: [
-        { ...row, period: '2030', limiting_loads: { buses: ['site'], reaches_mw: 49.5, needs_mw: 66, uncounted: [] } },
-        { ...row, period: '2035', limiting_loads: null },
-        { ...row, period: '2040', limiting_loads: { buses: ['far'], reaches_mw: 0, needs_mw: 5, uncounted: [] } },
-        { ...row, period: '2045', limiting_loads: { buses: ['far'], reaches_mw: 0, needs_mw: 5, uncounted: ['tank'] } },
+        { ...row, n_peak_hours: 24, period: '2030', limiting_loads: { buses: ['site'], reaches_mw: 49.5, needs_mw: 66, hours: 6, uncounted: [] } },
+        { ...row, n_peak_hours: 24, period: '2035', limiting_loads: null },
+        { ...row, n_peak_hours: 24, period: '2040', limiting_loads: { buses: ['far'], reaches_mw: 0, needs_mw: 5, hours: 2, uncounted: [] } },
+        { ...row, n_peak_hours: 24, period: '2045', limiting_loads: { buses: ['far'], reaches_mw: 0, needs_mw: 5, hours: 2, uncounted: ['tank'] } },
       ],
       imports_without_data: ['poc'],
     })
     renderPanel()
     await screen.findByTestId('rm-limiting-2030')
-    expect(text('rm-limiting-2030')).toBe('limited by the load at site: 49.5 MW can reach it, 66.0 MW needed')
+    expect(text('rm-limiting-2030')).toBe('limited by the load at site, most of all in 6 of the 24 peak hours: 49.5 MW can reach it, 66.0 MW needed')
     expect(screen.queryByTestId('rm-limiting-2035')).toBeNull()
-    expect(text('rm-limiting-2040')).toBe('nothing feeds the load at far in the peak hours')
-    expect(text('rm-limiting-2045')).toBe("the load at far is fed only by supply the margin doesn't count: tank")
+    expect(text('rm-limiting-2040')).toBe('nothing feeds the load at far in 2 of the 24 peak hours')
+    expect(text('rm-limiting-2045')).toBe("the load at far is fed only by supply the margin doesn't count in 2 of the 24 peak hours: tank")
     expect(text('rm-imports-without-data')).toBe('Counted as always available, because no outage data was entered: poc.')
   })
 

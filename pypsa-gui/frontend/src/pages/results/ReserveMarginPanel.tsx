@@ -143,17 +143,18 @@ export function reachText(
 }
 
 /** The loads that the connections and supplies cover least, with what reaches them and what they need. */
-export function limitingLoadsText(row: Pick<ReserveMarginPeriod, 'limiting_loads'>): string | null {
+export function limitingLoadsText(row: Pick<ReserveMarginPeriod, 'limiting_loads' | 'n_peak_hours'>): string | null {
   const l = row.limiting_loads
   if (!l || l.buses.length === 0) return null
   const first = (names: string[]) =>
     names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '')
+  const when = `in ${l.hours} of the ${row.n_peak_hours} peak hours`
   if (l.reaches_mw <= 0) {
     return l.uncounted.length === 0
-      ? `nothing feeds the load at ${first(l.buses)} in the peak hours`
-      : `the load at ${first(l.buses)} is fed only by supply the margin doesn't count: ${first(l.uncounted)}`
+      ? `nothing feeds the load at ${first(l.buses)} ${when}`
+      : `the load at ${first(l.buses)} is fed only by supply the margin doesn't count ${when}: ${first(l.uncounted)}`
   }
-  return `limited by the load at ${first(l.buses)}: `
+  return `limited by the load at ${first(l.buses)}, most of all ${when}: `
     + `${mw(l.reaches_mw)} can reach it, ${mw(l.needs_mw)} needed`
 }
 

@@ -15,6 +15,17 @@ VARIABLE = {
 }
 
 
+MOST_IN_SOLVE = 2_000_000
+
+
+def too_large_message(flows: int, groups: int) -> str:
+    return (
+        f"The solve can't choose sizes under the reserve margin on this network: with {groups:,} different peak "
+        f"hours it needs {flows:,} flows, and it can hold {MOST_IN_SOLVE:,}. Set a lower number of peak hours, or "
+        "fix the sizes of the connections and of the supplies behind them."
+    )
+
+
 @dataclass(frozen=True)
 class Way:
     """One way of a branch over all hours: MW that can leave ``a``, or MW per MW of size when ``extendable``."""
@@ -97,6 +108,7 @@ class PeriodFlow:
     load_buses: dict[str, tuple[str, ...]] = field(
         default_factory=dict
     )  # by the place they are joined in
+    n_hours: int = 0  # the peak hours with a load
 
     @property
     def open(self) -> bool:
@@ -111,23 +123,31 @@ class PeriodFlow:
 
 
 def limiting_loads(flow: PeriodFlow, got: dict, factor: float) -> dict | None:
-    """The loads that hold the firm capacity ``got`` (``PeriodFlow.firm``) down: what reaches them and what they
-    need with the margin (``factor`` times their part of the peak). None when that is every load, unless
-    nothing reaches them."""
-    need: dict[str, float] = {}
-    for g in flow.groups:
-        for at, mw in g.loads.items():
-            need[at] = need.get(at, 0.0) + g.hours * mw
-    dark = got.get("dark") or []
-    held = dark or [at for at in got["limiting"] if need.get(at)]
-    if not held or (len(held) == len(need) and not dark):
-        return None
-    mw = sum(need[at] for at in held)
-    buses = sorted({b for at in held for b in flow.load_buses.get(at, (at,))})
+    """The loads that hold the firm capacity ``got`` (``PeriodFlow.firm``) down in the hours it is lowest: what
+    reaches them, what they need with the margin (``factor`` times the load) and in how many peak hours that is
+    so. None when they are all the loads there are, unless nothing reaches them."""
+    pairs = list(zip(flow.groups, got["groups"]))
+    if any(one["dark"] for _g, one in pairs):
+        held = sorted({at for _g, one in pairs for at in one["dark"]})
+        needs = sum(max(g.loads.get(at, 0.0) for g, _one in pairs) for at in held)
+        here, reaches = [g for g, one in pairs if one["dark"]], 0.0
+    else:
+        g, one = min(pairs, key=lambda pair: pair[1]["factor"])
+        held = one["limiting"]
+        if not held or set(held) == {at for g, _one in pairs for at in g.loads}:
+            return None
+        mw = sum(g.loads[at] for at in held)
+        needs, reaches = mw, one["factor"] * mw
+        here = [
+            g
+            for g, o in pairs
+            if o["factor"] <= one["factor"] + 1e-9 and o["limiting"] == held
+        ]
     return {
-        "buses": buses,
-        "reaches_mw": got["factor"] * mw,
-        "needs_mw": factor * mw,
+        "buses": sorted({b for at in held for b in flow.load_buses.get(at, (at,))}),
+        "reaches_mw": reaches,
+        "needs_mw": factor * needs,
+        "hours": round(sum(g.hours for g in here) * flow.n_hours),
         "uncounted": [],
     }
 
@@ -155,11 +175,17 @@ def period_flow(
 ):
     """``groups``: ``[(hours, [(key, bus, MW or None, availability)])]``. ``load_mw``: MW per bus and hour. The
     loads of every hour are scaled so that together they give the peak. ``most``: the most all supplies together
-    can ever have, so that a branch which passes it never binds."""
-    total = sum(len(h) for h, _s in groups)
-    out, whole, simple = [], True, True
+    can ever have, so that a branch which passes it never binds. In one group every load keeps its part."""
+    together = sum(load_mw.values()) if load_mw else np.zeros(1)
+    loaded = [(h, m) for h, m in groups if len(load_mw) and together[h].any()]
+    total = sum(len(h) for h, _s in loaded)
+    out, whole, simple = (
+        [],
+        True,
+        len(loaded) == len(groups),
+    )  # an hour without a load has no figure
     load_buses: dict[str, set[str]] = {}
-    for hours, members in groups:
+    for hours, members in loaded:
         k = hours[0]
         arcs, sizes, joined = [], {}, _Joined()
         both: dict[tuple, set] = {}
@@ -175,14 +201,7 @@ def period_flow(
             for a, b in pairs:
                 if (b, a) in pairs:
                     joined.join(a, b)
-        # Loads count as their average over the hours, each hour scaled to the peak. So hours that differ
-        # only in how the load is spread need no group of their own.
-        together = (
-            sum(mw[hours] for mw in load_mw.values())
-            if load_mw
-            else np.zeros(len(hours))
-        )
-        scale = np.divide(peak, together, out=np.zeros(len(hours)), where=together > 0)
+        scale = peak / together[hours]
         loads: dict[str, float] = {}
         for b, mw in load_mw.items():
             if (part := float((mw[hours] * scale).mean())) > 0:
@@ -214,7 +233,44 @@ def period_flow(
         whole,
         simple,
         {at: tuple(sorted(b)) for at, b in load_buses.items()},
+        total,
     )
+
+
+def seen(
+    ways: list[Way], load_mw: dict[str, np.ndarray], hours: np.ndarray, most: float
+) -> list[np.ndarray]:
+    """What tells one peak hour from another (``states``): the branches' limits, up to the most that all supplies
+    can have, and each load's part. Buses between which nothing can bind in any of these hours count as one."""
+    joined, both = _Joined(), {}
+    for w in ways:
+        if (
+            not w.extendable
+            and w.availability == 1.0
+            and (w.mw[hours] >= most).all()
+            and (w.eff[hours] == 1.0).all()
+        ):
+            both.setdefault(w.branch, set()).add((w.a, w.b))
+    for pairs in both.values():
+        for a, b in pairs:
+            if (b, a) in pairs:
+                joined.join(a, b)
+    rows = [
+        x
+        for w in ways
+        if joined.of(w.a) != joined.of(w.b)
+        for x in (w.mw if w.extendable else np.minimum(w.mw, most), w.eff)
+    ]
+    loads: dict[str, np.ndarray] = {}
+    for b, mw in load_mw.items():
+        loads[joined.of(b)] = loads.get(joined.of(b), 0.0) + mw
+    if len(loads) > 1:
+        together = sum(loads.values())
+        rows += [
+            np.divide(mw, together, out=np.zeros(len(mw)), where=together > 0)
+            for mw in loads.values()
+        ]
+    return rows
 
 
 def ring_branches(n) -> list[str]:
@@ -224,11 +280,16 @@ def ring_branches(n) -> list[str]:
     g = nx.MultiGraph()
     for comp in ("lines", "transformers"):
         df = getattr(n, comp)
-        g.add_edges_from((str(a), str(b), str(name)) for name, a, b in zip(df.index, df["bus0"], df["bus1"]))
+        g.add_edges_from(
+            (str(a), str(b), str(name))
+            for name, a, b in zip(df.index, df["bus0"], df["bus1"])
+        )
     simple = nx.Graph(g)
     apart = {frozenset(e) for e in nx.bridges(simple)}
     return sorted(
-        name for a, b, name in g.edges(keys=True) if frozenset((a, b)) not in apart or g.number_of_edges(a, b) > 1
+        name
+        for a, b, name in g.edges(keys=True)
+        if frozenset((a, b)) not in apart or g.number_of_edges(a, b) > 1
     )
 
 
@@ -284,8 +345,8 @@ def only_imports_bind(
 
 
 def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -> bool:
-    """The period's equations as constraints: every load covered ``factor`` times, with the sizes the solve chooses
-    as variables. False when it chooses none, so that there is nothing to constrain."""
+    """The period's equations as constraints: the loads covered ``factor`` times on average over the peak hours,
+    with the sizes the solve chooses as variables. False when it chooses none, so that there is nothing to constrain."""
     import xarray as xr
     from linopy import LinearExpression
 
@@ -303,11 +364,6 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
             size[key] = int(n.model.variables[var].labels.sel(name=at))
     if not size:
         return False
-    for bus in p.loads:
-        if not p.arrive.get(bus):
-            raise ValueError(
-                f"The reserve margin can't hold: no supply reaches the load at bus “{bus}”."
-            )
     cols = np.arange(len(p.columns))
     upper = xr.DataArray(p.upper, dims="flow", coords={"flow": cols})
     x = n.model.add_variables(
@@ -343,10 +399,6 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
         "limits",
         [size.get(key) for _t, key, _mw in p.limits],
     )
-    add(
-        [p.arrive[b] for b in p.loads],
-        ">=",
-        [factor * mw for mw in p.loads.values()],
-        "loads",
-    )
+    add(p.loads, ">=", np.zeros(len(p.loads)), "loads")
+    add([dict(p.factors)], ">=", [factor], "margin")
     return True

@@ -187,6 +187,8 @@ class LimitingLoads(BaseModel):
     buses: list[str]
     reaches_mw: float
     needs_mw: float
+    # In how many peak hours that is so.
+    hours: int
     # What feeds them although the margin counts nothing of it, such as a store.
     uncounted: list[str] = Field(default_factory=list)
 

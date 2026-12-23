@@ -1446,7 +1446,7 @@ export interface ReserveMarginPeriod {
   /** Phase 12b. Optional: a payload persisted before 12b lacks it. */
   net_window?: NetWindowBlock | null
   /** The loads that hold the firm capacity down, when it isn't all of them. Absent on an older result. */
-  limiting_loads?: { buses: string[]; reaches_mw: number; needs_mw: number; uncounted: string[] } | null
+  limiting_loads?: { buses: string[]; reaches_mw: number; needs_mw: number; hours: number; uncounted: string[] } | null
 }
 
 export interface ReserveMarginPayload {

@@ -1040,7 +1040,7 @@ def _uncounted_feeding(n, buses: list[str], paths: dict, hours: np.ndarray, coun
     return sorted(out)
 
 
-def limiting_loads_text(limiting: dict | None) -> str:
+def limiting_loads_text(limiting: dict | None, peak_hours: int) -> str:
     """One sentence on the loads that hold the margin down (``facts["limiting"]``), for the check."""
     if not limiting:
         return ""
@@ -1050,16 +1050,18 @@ def limiting_loads_text(limiting: dict | None) -> str:
     if limiting["reaches_mw"] <= 0:
         them = f"the load{'' if one else 's'} at bus{'' if one else 'es'} {', '.join(buses)}{more}"
         fed = [f"“{u}”" for u in limiting["uncounted"]]
+        when = f"{limiting['hours']} of the {peak_hours} peak hours"
         if not fed:
-            return f" Nothing feeds {them} in the peak hours."
+            return f" Nothing feeds {them} in {when}."
         return (
-            f" Only supply that the margin doesn't count feeds {them}: {', '.join(fed[:5])}"
+            f" In {when}, only supply that the margin doesn't count feeds {them}: {', '.join(fed[:5])}"
             f"{f' and {len(fed) - 5} more' if len(fed) > 5 else ''}. It counts generators and storage units at "
             f"electrical buses, with outage data or a profile, and no stores. So the margin can't be shown for "
             f"{'this load' if one else 'these loads'}, though {'it is' if one else 'they are'} supplied.")
     return (
         f" The load{'' if one else 's'} at bus{'' if one else 'es'} {', '.join(buses)}{more} "
-        f"limit{'s' if one else ''} it: {limiting['reaches_mw']:,.1f} MW can reach "
+        f"limit{'s' if one else ''} it, most of all in {limiting['hours']} of the {peak_hours} peak hours: "
+        f"{limiting['reaches_mw']:,.1f} MW can reach "
         f"{'it' if one else 'them'}, and with the margin {'it needs' if one else 'they need'} "
         f"{limiting['needs_mw']:,.1f} MW.")
 
@@ -1427,7 +1429,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "not_counted":     {name: [branches]},  # no outage data, no way in
          "cut_off":         {name: [branches]},  # outage data, no way in at peak
          "rated_zero":      {branches of the two that are rated 0},
-         "limiting":        {period: {"buses", "reaches_mw", "needs_mw", "uncounted"}},  # loads
+         "limiting":        {period: {"buses", "reaches_mw", "needs_mw", "hours", "uncounted"}},  # loads
                             # that can't be covered with the margin, at the largest sizes
         "imports_without_data": [grid imports taken as always available],
         "ring":            [lines and transformers in a ring, where a branch can bind],
@@ -1447,7 +1449,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     **Only what reaches the site counts, by the hour (E1-31).** A member is
     credited in the peak hours in which an open path leads from its bus to a
     Load or a critical bus (``supply_paths``). The peak hours are split into
-    groups in which every branch stays the same. ``peak_hours_reached`` on
+    groups in which every branch and every load's part stay the same. ``peak_hours_reached`` on
     its row says how many. A fixed member without outage data that no path
     lets in in any hour is not unpriceable: it keeps a row at derate 0 and is
     named in ``not_counted``; one with data that is shut off in every peak
@@ -1476,7 +1478,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
     from services.adequacy.supply_reach import reach_through
     from services.solver import margin_flow
-    from services.solver.deliverable import TooLarge
 
     margin = _prm_margin(cfg)
     if margin is None:
@@ -1638,25 +1639,27 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     rows_seen = [paths["connected"][b] for b in sorted({m["bus"] for m in members})]
     ways = margin_flow.ordinary_ways(n, set(imports or ()))
     load_mw = _load_by_bus(n, cfg, scope, demand_scaled_in_place=demand_scaled_in_place)
-    rows_seen += [x for w in ways for x in (w.mw, w.eff)]
+    most = sum(m["p_nom_max"] if m["extendable"] else m["p_nom"] for m in members)
     if imports is not None:
         elec_ways = _electrical_ways(paths, elec_buses)
         rows_seen += [when for _way, when in elec_ways]
     for P in periods:
         at_peak = n.snapshots.get_indexer(peak_idx_of[P])
-        groups_of[P] = [(None, h) for h in
-                        margin_flow.states(rows_seen, at_peak if len(at_peak) else hours_of[P])]
+        at_peak = at_peak if len(at_peak) else hours_of[P]
+        rows_here = [*rows_seen, *margin_flow.seen(ways, load_mw, at_peak, most)]
+        groups_of[P] = [(None, h) for h in margin_flow.states(rows_here, at_peak)]
     if imports is not None:
         used: set[str] = set()
         ext_groups: dict[tuple, set[str]] = {}
         ext_links: set[str] = set()
         for P in periods:
-            groups_of[P] = [
-                (_import_topology(
-                    n, elec_buses, imports,
-                    {way for way, when in elec_ways if when[h[0]]},
-                    lambda comp, P=P: _active(comp, P)), h)
-                for _none, h in groups_of[P]]
+            topo_of: dict[frozenset, dict] = {}   # many groups have the same branches open
+            for g, (_none, h) in enumerate(groups_of[P]):
+                open_now = frozenset(way for way, when in elec_ways if when[h[0]])
+                if open_now not in topo_of:
+                    topo_of[open_now] = _import_topology(
+                        n, elec_buses, imports, set(open_now), lambda comp, P=P: _active(comp, P))
+                groups_of[P][g] = (topo_of[open_now], h)
             for topo, h in groups_of[P]:
                 root_of, tree_links = _import_trees(topo)
                 for s_links in tree_links.values():
@@ -1894,11 +1897,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 at_most = flow.firm(largest, until)
         except TimeoutError:
             late, flow, max_achievable = True, None, math.inf
-        except TooLarge as exc:
-            raise ReserveMarginError(
-                "The reserve margin can't be worked out for this network: its connections change in "
-                f"{len(groups_p):,} different ways over the peak hours, which is too much for a network of this "
-                "size. Set a lower number of peak hours, or give connections one rating for all hours.") from exc
+        if flow is not None and flow.open and not flow.simple and at_most["flows"] > margin_flow.MOST_IN_SOLVE:
+            raise ReserveMarginError(margin_flow.too_large_message(at_most["flows"], len(flow.groups)))
         if flow is not None:
             firm_fixed = built["firm_mw"]
             for key, row in fixed_rows.items():
@@ -1907,9 +1907,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 max_achievable = firm_fixed + sum(d * m["p_nom_max"] for m, d in ext_here)
             else:
                 max_achievable = at_most["firm_mw"]
-                if max_achievable < required:
-                    limiting_p = margin_flow.limiting_loads(flow, at_most, 1.0 + margin)
-            if at_most.get("dark"):
+            if max_achievable < required and not (flow.simple and flow.open):
+                limiting_p = margin_flow.limiting_loads(flow, at_most, 1.0 + margin)
+            if any(one["dark"] for one in at_most["groups"]):
                 limiting_p = margin_flow.limiting_loads(flow, at_most, 1.0 + margin)
                 limiting_p["uncounted"] = _uncounted_feeding(
                     n, limiting_p["buses"], paths, np.concatenate([g["hours"] for g in groups_p]),

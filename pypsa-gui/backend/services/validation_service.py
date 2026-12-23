@@ -2574,7 +2574,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
                 f"{float(per.get('peak_mw', 0.0)):,.1f} MW peak, and the "
                 f"whole fleet — every extendable at its p_nom_max, derated — "
                 f"tops out at {reachable:,.1f} MW, counting what the connections "
-                f"let through to every load.{limiting_loads_text(per.get('limiting'))} "
+                f"let through to every load.{limiting_loads_text(per.get('limiting'), per['n_peak_hours'])} "
                 "Raise a p_nom_max, add candidate capacity or a larger "
                 "connection, or lower the margin. (This is a "
                 "preflight error rather than an infeasible LP because every "

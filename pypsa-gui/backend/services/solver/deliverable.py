@@ -1,8 +1,9 @@
 """
 How much of the supplies' firm capacity the branches let through to the loads (issue 07).
 
-**The figure.** The firm capacity is the peak times the largest factor by which all loads could grow together
-and still be covered. A supply sends at most its size. A branch passes at most its limit. What arrives at a load
+**The figure.** Each peak hour has a firm capacity of its own: the peak times the largest factor by which that
+hour's loads, scaled to the peak, could grow together and still be covered. The margin's figure is the average
+over the peak hours. A supply sends at most its size. A branch passes at most its limit. What arrives at a load
 counts times the availability of the supply and of every grid import on its way.
 
 **The equations.** Flows are kept apart by their weight, the availability so far: a supply feeds in at its own
@@ -10,9 +11,10 @@ weight, and a grid import turns weight ``w`` into ``w`` times its availability. 
 
 * at each bus and weight, what goes out is what comes in,
 * the ways of one branch share its size,
-* what arrives at a load, averaged over the hours, is the factor times its share of the peak.
+* what arrives at a load is the group's factor times that load.
 
-They are linear in the sizes too, so the solve uses the same ones with the sizes as variables (``program``).
+With the sizes known, every group stands alone. The equations are linear in the sizes too, so the solve uses the
+same ones for all groups at once, with the sizes as variables (``program``).
 
 **What it leaves out.** Reactive power and the voltage law: in a ring the flow may split as it likes. The outage
 rates of ordinary branches. The power that hydrogen or heat demand takes from the plants on the way.
@@ -25,7 +27,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-__all__ = ["Arc", "Group", "Program", "Supply", "TooLarge", "firm_capacity", "program"]
+__all__ = ["Arc", "Group", "Program", "Supply", "firm_capacity", "program"]
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,8 @@ class Group:
 @dataclass
 class Program:
     """The equations by column number: ``balance`` rows are 0, a ``limits`` row is at most its MW or its size,
-    and what ``arrive`` says for a load is the factor times ``loads``."""
+    a ``loads`` row (what arrives, less the group's factor times the load) is 0 or more, and ``factors`` holds each
+    group's factor with its part of the hours."""
 
     columns: list[tuple] = field(default_factory=list)
     upper: list[float] = field(default_factory=list)
@@ -71,19 +74,12 @@ class Program:
     limits: list[tuple[dict[int, float], str | None, float]] = field(
         default_factory=list
     )  # (terms, whose size bounds them or None, MW)
-    arrive: dict[str, dict[int, float]] = field(default_factory=dict)
-    loads: dict[str, float] = field(default_factory=dict)
+    loads: list[dict[int, float]] = field(default_factory=list)
+    factors: list[tuple[int, float]] = field(default_factory=list)
 
 
 _ON_A_FLOW = 1e-6
 _LARGE = 5_000  # columns from which the interior-point method is the faster one
-
-
-_MOST = 2_000_000  # columns; more would use up the memory of an ordinary computer
-
-
-class TooLarge(ValueError):
-    """More flows than can be worked out."""
 
 
 def _weight(w: float) -> float:
@@ -96,8 +92,6 @@ def program(groups: list[Group], until: float | None = None) -> Program:
     for g, group in enumerate(groups):
         _left(until)
         _add_group(out, g, group)
-        if len(out.columns) > _MOST:
-            raise TooLarge
     return out
 
 
@@ -136,12 +130,13 @@ def _add_group(out: Program, g: int, group: Group) -> None:
             if s.mw is None:
                 out.limits.append(({c: 1.0}, s.name, 0.0))
     used: dict[str, dict[int, float]] = {}
+    arrive: dict[str, dict[int, float]] = {}
     while todo:
         bus, w = todo.pop()
         if group.loads.get(bus, 0.0) > 0:
             c = column(("arrive", bus, w))
             balance[bus, w][c] = 1.0
-            out.arrive.setdefault(bus, {})[c] = w * group.hours
+            arrive.setdefault(bus, {})[c] = w
         for arc in leaving.get(bus, ()):
             if arc.share <= 0 or arc.eff <= 0 or group.sizes.get(arc.branch) == 0:
                 continue
@@ -160,9 +155,13 @@ def _add_group(out: Program, g: int, group: Group) -> None:
             out.limits.append((terms, branch, 0.0))
         elif np.isfinite(size):
             out.limits.append((terms, None, size))
-    for bus, mw in group.loads.items():
-        if mw > 0:
-            out.loads[bus] = out.loads.get(bus, 0.0) + mw * group.hours
+    factor = column(("factor",))
+    out.factors.append((factor, group.hours))
+    out.loads.extend(
+        {**arrive.get(bus, {}), factor: -mw}
+        for bus, mw in group.loads.items()
+        if mw > 0
+    )
 
 
 def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, float]]:
@@ -192,52 +191,65 @@ def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, floa
 
 
 def firm_capacity(groups: list[Group], until: float | None = None) -> dict:
-    """``{"firm_mw", "factor", "by_supply": {name: MW}, "limiting": [load buses]}`` with every size known.
-    The parts of the supplies add up to ``firm_mw``."""
+    """``{"firm_mw", "by_supply": {name: MW}, "groups": [...], "flows"}`` with every size known. The parts of the
+    supplies add up to ``firm_mw``. Each entry of ``groups`` is that group's ``{"factor", "limiting", "dark"}``:
+    the loads that hold it down, and those that nothing reaches. ``flows``: how many the solve would need."""
+    firm, by_supply, each, flows = 0.0, {}, [], 0
+    for group in groups:
+        one = _of_one_group(replace(group, hours=1.0), until)
+        flows += one.pop("flows")
+        firm += group.hours * one["factor"] * sum(group.loads.values())
+        for name, mw in one.pop("by_supply").items():
+            by_supply[name] = by_supply.get(name, 0.0) + group.hours * mw
+        each.append(one)
+    return {"firm_mw": firm, "by_supply": by_supply, "groups": each, "flows": flows}
+
+
+def _of_one_group(whole: Group, until: float | None) -> dict:
     from scipy.optimize import linprog
     from scipy.sparse import csr_matrix
 
-    whole = groups
-    groups = [_merged(g) for g in groups]
-    p = program(groups, until)
-    peak = sum(p.loads.values())
-    dark = sorted(b for b in p.loads if not p.arrive.get(b))
-    if peak <= 0 or dark:
-        return {
-            "firm_mw": 0.0,
-            "factor": 0.0,
-            "by_supply": {},
-            "limiting": [],
-            "dark": dark,
-        }
-    f = len(p.columns)  # the factor's column
+    group = _merged(whole)
+    p = program([group], until)
+    f = p.factors[0][0]
+    buses = [b for b, mw in group.loads.items() if mw > 0]
+    peak = sum(group.loads.values())
+    out = {
+        "factor": 0.0,
+        "by_supply": {},
+        "limiting": [],
+        "dark": [],
+        "flows": len(p.columns),
+    }
+    out["dark"] = sorted(b for b, row in zip(buses, p.loads) if len(row) == 1)
+    if out["dark"]:
+        return out
     # A small cost on every flow keeps power from running in circles. It is far below what a MW is worth.
-    cost = np.array(
-        [_ON_A_FLOW if col[1] == "flow" else 0.0 for col in p.columns] + [-peak]
-    )
+    cost = np.array([_ON_A_FLOW if col[1] == "flow" else 0.0 for col in p.columns])
+    cost[f] = -peak
 
     def matrix(rows: list[dict[int, float]]):
         i = [k for k, row in enumerate(rows) for _ in row]
         j = [c for row in rows for c in row]
         v = [x for row in rows for x in row.values()]
-        return csr_matrix((v, (i, j)), shape=(len(rows), f + 1))
+        return csr_matrix((v, (i, j)), shape=(len(rows), len(p.columns)))
 
     if any(size is not None for _t, size, _mw in p.limits):
         raise ValueError("a size is still open")
-    buses = sorted(p.loads)
     rows = {
         "A_ub": matrix([terms for terms, _s, _mw in p.limits]),
         "b_ub": [mw for _t, _s, mw in p.limits],
-        "A_eq": matrix([{**p.arrive[b], f: -p.loads[b]} for b in buses] + p.balance),
-        "b_eq": np.zeros(len(buses) + len(p.balance)),
-        "method": "highs-ipm" if f > _LARGE else "highs-ds",
+        "A_eq": matrix(p.loads + p.balance),
+        "b_eq": np.zeros(len(p.loads) + len(p.balance)),
+        "method": "highs-ipm" if len(cost) > _LARGE else "highs-ds",
     }
+    bounds = [(0, u) for u in p.upper]
 
     def solve(c, factor_bounds):
         left = _left(until)
         res = linprog(
             c,
-            bounds=[(0, u) for u in p.upper] + [factor_bounds],
+            bounds=[*bounds[:f], factor_bounds, *bounds[f + 1 :]],
             options=None if left is None else {"time_limit": left},
             **rows,
         )
@@ -249,35 +261,28 @@ def firm_capacity(groups: list[Group], until: float | None = None) -> dict:
     if (
         res.status in (3, 4) and "nbounded" in res.message
     ):  # a supply or branch without a size limit
-        return {"firm_mw": np.inf, "factor": np.inf, "by_supply": {}, "limiting": []}
+        return {**out, "factor": np.inf}
     if res.status != 0:
         raise RuntimeError(f"the firm capacity could not be worked out: {res.message}")
     factor = float(res.x[f])
     price = np.abs(res.eqlin.marginals[: len(buses)])
-    limiting = [b for b, y in zip(buses, price) if y > 1e-3]
     x = res.x
-    at = {
-        name: k
-        for k, name in enumerate(
-            dict.fromkeys(s.name for g in groups for s in g.supplies)
-        )
-    }
-    if len(at) > 1 and factor > 0 and f <= _LARGE:
+    if len(group.supplies) > 1 and factor > 0 and len(cost) <= _LARGE:
         # Several splits between the supplies can give this figure. The one that takes them in their order
         # keeps a supply's part from falling when the way of another one shuts.
+        at = {s.name: k / len(group.supplies) for k, s in enumerate(group.supplies)}
         first = cost.copy()
         for c, col in enumerate(p.columns):
             if col[1] == "supply":
-                first[c] = -groups[col[0]].hours * (1 - at[col[2]] / len(at))
-        kept = (factor * (1 - 1e-9), factor)
-        ordered = solve(first, kept)
+                first[c] = at[col[2]] - 1.0
+        ordered = solve(first, (factor * (1 - 1e-9), factor))
         if ordered.status == 0:
             x = ordered.x
     return {
-        "firm_mw": factor * peak,
+        **out,
         "factor": factor,
-        "by_supply": _shared_out(whole, _by_supply(groups, p, x)),
-        "limiting": limiting,
+        "by_supply": _shared_out([whole], _by_supply([group], p, x)),
+        "limiting": [b for b, y in zip(buses, price) if y > 1e-3],
     }
 
 
@@ -325,7 +330,7 @@ def _by_supply(
     for c, col in enumerate(p.columns):
         mw = max(float(x[c]), 0.0)
         g, kind = col[0], col[1]
-        if mw <= 1e-12 or kind == "supply":
+        if mw <= 1e-12 or kind in ("supply", "factor"):
             continue
         if kind == "arrive":
             i = nodes.setdefault((g, col[2], col[3]), len(nodes))

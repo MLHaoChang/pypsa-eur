@@ -6,8 +6,11 @@ on both. The cable passes 10 MW, so 0.99 x (50 + 10) = 59.4 MW count.
 
 from __future__ import annotations
 
+from itertools import combinations
+
 import numpy as np
 import pandas as pd
+import pypsa
 import pytest
 
 from services.adequacy.report import reserve_margin_payload
@@ -124,7 +127,8 @@ def test_the_check_and_the_results_name_the_load_that_limits():
         if i.code == "reserve_margin_unreachable"
     ]
     assert (
-        "The load at bus “site” limits it: 49.5 MW can reach it, and with the margin it needs 66.0 MW."
+        "The load at bus “site” limits it, most of all in 24 of the 24 peak hours: 49.5 MW can reach it, "
+        "and with the margin it needs 66.0 MW."
         in issue.message
     )
     (row,) = reserve_margin_payload(n, f["stash"])["by_period"]
@@ -132,6 +136,7 @@ def test_the_check_and_the_results_name_the_load_that_limits():
         "buses": ["site"],
         "reaches_mw": pytest.approx(49.5),
         "needs_mw": pytest.approx(66.0),
+        "hours": 24,
         "uncounted": [],
     }
     n.remove("Load", "own")  # one load: the figure is its own
@@ -173,7 +178,7 @@ def test_a_load_nothing_feeds_is_told_from_one_the_margin_cannot_judge(site_load
         return text, row["limiting_loads"]["uncounted"]
 
     text, uncounted = said()
-    assert "Nothing feeds the load at bus “alone” in the peak hours." in text
+    assert "Nothing feeds the load at bus “alone” in 24 of the 24 peak hours." in text
     assert uncounted == []
     # A fuel cell on stored hydrogen feeds it, which the margin doesn't count.
     n.add("Bus", "h2", carrier="H2")
@@ -223,84 +228,81 @@ def test_a_check_that_would_take_too_long_leaves_the_figure_to_the_solve(monkeyp
     assert _per(reserve_margin_facts(n, _cfg()))["firm_fixed_mw"] == pytest.approx(59.4)
 
 
-def test_a_network_with_too_many_flows_is_refused_by_name(monkeypatch):
-    monkeypatch.setattr("services.solver.deliverable._MOST", 3)
-    with pytest.raises(ReserveMarginError, match="too much for a network of this size"):
-        reserve_margin_facts(_narrow(), _cfg())
-    (issue,) = [
-        i
-        for i in _check_reserve_margin(_narrow(), _cfg())
-        if i.code == "reserve_margin_unreadable"
-    ]
-    assert "lower number of peak hours" in issue.message
-
-
-def test_two_loads_that_peak_in_different_hours_count_with_their_average_parts():
-    """12 hours with 40 MW at the site and 20 MW beyond the cable, 12 hours the other way round: 30 MW each.
-    The cable passes 10 MW, so the load beyond it can grow by 0.99 x 10 / 30."""
-    n = _narrow()
-    n.generators.at["unit", "p_nom"] = 0.0
-    n.add("Load", "own", bus="far")
-    n.loads_t.p_set = pd.DataFrame(
-        {"site_load": [40.0] * 12 + [20.0] * 12, "own": [20.0] * 12 + [40.0] * 12},
-        index=n.snapshots,
-    )
-    f = reserve_margin_facts(n, _cfg())
-    assert _per(f)["n_peak_hours"] == 24
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(60 * 0.99 * 10 / 30)
-
-
-@pytest.mark.parametrize("seed", range(25))
-def test_a_further_unit_never_lowers_the_figure_and_a_shut_branch_never_raises_it(seed):
-    """Random sites with unequal availabilities (adequacy-loops issue 08)."""
-    rng = np.random.default_rng(seed)
-    n = _random_site(rng)
-    n.generators["outage_rate_value"] = rng.uniform(0.01, 0.6, len(n.generators))
-    before = _firm(n)
-    n.add("Generator", "more", bus=rng.choice(n.buses.index), carrier="gas", p_nom=30.0)
-    _outage(n, "generators", "more", float(rng.uniform(0.01, 0.9)))
-    more = _firm(n)
-    assert more >= before - 1e-9
-    for link in list(n.links_t.p_max_pu.columns):
-        n.links_t.p_max_pu.loc[n.snapshots[int(rng.integers(6))], link] = 0.0
-        f = reserve_margin_facts(n, _cfg())
-        after = _per(f)["firm_fixed_mw"]
-        assert after <= more + 1e-9
-        rows = reserve_margin_payload(n, f["stash"])["assets"]
-        assert sum(r["firm_mw"] for r in rows) == pytest.approx(after)
-        more = after
-
-
-def test_a_cable_to_be_sized_holds_in_both_of_two_periods_with_a_growing_load():
+def _taking_turns():
+    """A needs 20 MW in the first half of the peak hours, B in the second. Each sits behind its own 10 MW cable."""
     n = _site(imports=False)
-    n.links.loc["cable", ["bus1", "p_nom", "p_nom_extendable", "capital_cost"]] = [
-        "site",
-        0.0,
-        True,
-        1e3,
-    ]
+    n.remove("Generator", "diesel")
+    n.remove("Load", "site_load")
+    n.remove("Link", ["cable", "poc"])
+    for name, mw in (("a", [20.0] * 12 + [0.0] * 12), ("b", [0.0] * 12 + [20.0] * 12)):
+        n.add("Bus", name, carrier="AC")
+        n.add("Link", f"to_{name}", bus0="far", bus1=name, p_nom=10.0, eh_role="")
+        n.add("Load", f"load_{name}", bus=name, p_set=pd.Series(mw, index=n.snapshots))
+    n.generators.at["unit", "outage_rate_value"] = 0.0
+    return n
+
+
+def test_a_surplus_in_one_hour_does_not_serve_another_load_in_another_hour():
+    """GK A's case: 10 MW reach the 20 MW in every hour, though on average each cable carries its load."""
+    f = reserve_margin_facts(_taking_turns(), _cfg())
+    assert _per(f)["n_peak_hours"] == 24
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(10.0)
+    assert f["limiting"]["ALL"] == {
+        "buses": ["a"],
+        "reaches_mw": pytest.approx(10.0),
+        "needs_mw": pytest.approx(22.0),
+        "hours": 12,
+        "uncounted": [],
+    }
+
+
+def test_the_solve_covers_the_loads_hour_by_hour():
+    n = _taking_turns()
     n.generators["marginal_cost"] = 1.0
-    n.links.at["poc", "p_nom"] = 0.0
-    hours = n.snapshots
-    n.set_snapshots(pd.MultiIndex.from_product([(2030, 2040), hours]))
-    n.investment_periods = [2030, 2040]
-    n.loads_t.p_set = pd.DataFrame(
-        {"site_load": [45.0] * 24 + [60.0] * 24}, index=n.snapshots
-    )
+    n.links["p_nom_extendable"] = True
+    n.links["capital_cost"] = 1e3
     cfg = _cfg()
     facts = reserve_margin_facts(n, cfg)
     n.optimize(
-        multi_investment_periods=True,
-        extra_functionality=_wrap_with_reserve_margin(n, None, cfg),
-        solver_name="highs",
+        extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
     )
-    built = n.links.p_nom_opt["cable"]
-    assert built == pytest.approx((1.1 * 60 - SITE) / 0.99, abs=1e-3)
-    first, second = reserve_margin_payload(n, facts["stash"])["by_period"]
-    for row in (first, second):
-        assert row["firm_mw"] == pytest.approx(SITE + 0.99 * built, abs=1e-3)
-        assert row["met"]
-    assert second["binding"] and not first["binding"]
+    assert n.links.p_nom_opt.sum() == pytest.approx(44.0, abs=1e-3)
+    (row,) = reserve_margin_payload(n, facts["stash"])["by_period"]
+    assert row["firm_mw"] == pytest.approx(22.0, abs=1e-3) and row["met"]
+
+
+def test_a_load_that_is_dark_in_one_of_several_hours_takes_away_that_hour():
+    n = _taking_turns()
+    n.links["p_nom"] = 20.0
+    n.links_t.p_max_pu = pd.DataFrame(
+        {"to_a": [0.0] * 3 + [1.0] * 21}, index=n.snapshots
+    )
+    f = reserve_margin_facts(n, _cfg())
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(20.0 * 21 / 24)
+    dark = f["limiting"]["ALL"]
+    assert (dark["buses"], dark["reaches_mw"], dark["hours"]) == (["a"], 0.0, 3)
+    (issue,) = [
+        i
+        for i in _check_reserve_margin(n, _cfg())
+        if i.code == "reserve_margin_unreachable"
+    ]
+    assert "Nothing feeds the load at bus “a” in 3 of the 24 peak hours." in issue.message
+
+
+def test_a_solve_with_too_many_flows_is_refused_by_name(monkeypatch):
+    n = _narrow()
+    n.links.at["cable", "p_nom_extendable"] = True
+    monkeypatch.setattr("services.solver.margin_flow.MOST_IN_SOLVE", 3)
+    with pytest.raises(ReserveMarginError, match="it can hold 3"):
+        reserve_margin_facts(n, _cfg())
+    (issue,) = [
+        i
+        for i in _check_reserve_margin(n, _cfg())
+        if i.code == "reserve_margin_unreadable"
+    ]
+    assert "lower number of peak hours" in issue.message
+    n.links.at["cable", "p_nom_extendable"] = False  # nothing to choose: hour by hour
+    assert _per(reserve_margin_facts(n, _cfg()))["firm_fixed_mw"] == pytest.approx(59.4)
 
 
 def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():
@@ -326,3 +328,61 @@ def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():
     assert said(n) == []
     n.add("Line", "beside", bus0="far", bus1="site", x=0.1, s_nom=10.0)
     assert "“ab”, “beside”" in said(n)[0]
+
+
+def _by_cuts(n, hour):
+    """The hour's firm capacity by hand: for every set of buses, what is inside it plus what its Links let in,
+    against the load inside. Lossless Links and supplies without outages only."""
+    buses = list(n.buses.index)
+    load = {b: 0.0 for b in buses}
+    for name, bus in n.loads.bus.items():
+        load[bus] += n.loads_t.p_set[name].iloc[hour]
+    supply = n.generators.groupby("bus").p_nom.sum()
+    limits = n.links.p_nom * n.links_t.p_max_pu.iloc[hour].reindex(n.links.index).fillna(1.0)
+    factor = np.inf
+    for k in range(1, len(buses) + 1):
+        for inside in combinations(buses, k):
+            needs = sum(load[b] for b in inside)
+            if needs <= 0:
+                continue
+            gets = sum(float(supply.get(b, 0.0)) for b in inside)
+            gets += sum(
+                limits[lk]
+                for lk in n.links.index
+                if n.links.bus1[lk] in inside and n.links.bus0[lk] not in inside
+            )
+            factor = min(factor, gets / needs)
+    return factor
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_every_peak_hour_counts_with_its_own_loads(seed):
+    """Loads of different shapes and changing Link limits, against a count over all cuts, hour by hour."""
+    rng = np.random.default_rng(seed)
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=6, freq="h"))
+    n.add("Carrier", ["gas", "AC"])
+    buses = [f"b{i}" for i in range(5)]
+    n.add("Bus", buses, carrier="AC")
+    # Whole MW with the same total, so that every hour is a peak hour. Some hours leave a load out.
+    first = np.where(rng.random(6) < 0.3, 0, rng.integers(1, 60, 6))
+    second = rng.integers(0, 40, 6)
+    shape = np.column_stack([first, second, 100 - first - second]).astype(float)
+    for i in range(3):
+        n.add("Load", f"l{i}", bus=buses[i], p_set=pd.Series(shape[:, i], index=n.snapshots))
+    for i in range(3):
+        n.add(
+            "Generator", f"g{i}", bus=str(rng.choice(buses)), carrier="gas", p_nom=float(rng.uniform(20, 80)),
+            outage_rate_value=0.0, outage_rate_basis="EFORd",
+        )
+    limits = {}
+    for i in range(9):
+        a, b = rng.choice(buses, 2, replace=False)
+        n.add("Link", f"k{i}", bus0=a, bus1=b, p_nom=float(rng.uniform(10, 60)), carrier="AC")
+        if rng.random() < 0.5:
+            limits[f"k{i}"] = rng.choice([0.0, 0.5, 1.0], size=6)
+    n.links_t.p_max_pu = pd.DataFrame(limits, index=n.snapshots)
+    f = reserve_margin_facts(n, _cfg())
+    assert _per(f)["n_peak_hours"] == 6
+    by_hand = [100.0 * _by_cuts(n, h) for h in range(6)]
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(np.mean(by_hand), abs=1e-4)
