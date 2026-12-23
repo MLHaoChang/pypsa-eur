@@ -25,7 +25,6 @@ import NotSolved from './NotSolved'
 import ResultState from '../../components/ResultState'
 import { retiredSize } from './retired'
 import { CO2_PRICE_COST, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
-import { co2Cost } from './summary'
 import { totalCostBasis } from './costBasis'
 import { withheldCell } from './sectionWords'
 import { failedReadState } from '../../components/ResultState'
@@ -794,7 +793,7 @@ export default function CapacityExpansion() {
     const co2 = cost.co2_cost ?? 0
     const steps = [
       ...capexSteps,
-      { name: 'OPEX', value: opex - co2, color: 'var(--color-chart-2)' },
+      { name: co2 ? 'Other OPEX' : 'OPEX', value: opex - co2, color: 'var(--color-chart-2)' },
       { name: 'CO₂ price', value: co2, color: 'var(--color-chart-4)' },
     ]
     let cum = 0
@@ -955,7 +954,7 @@ export default function CapacityExpansion() {
   }
   const storageChargeCostEur = sumOverCarriers('storage_charge_cost_meur', filter.selectedPeriod)
   // In the total's own scope: the horizon unless the KPIs show one period.
-  const co2CostEur = periodEntry ? co2Cost(periodEntry.by_component) : cost.co2_cost ?? 0
+  const co2CostEur = (periodEntry ?? cost).co2_cost ?? 0
   const horizonPenaltyEur = sumOverCarriers('lost_load_cost_meur', null) ?? 0
   const unservedPenaltyEur = sumOverCarriers('lost_load_cost_meur', periodEntry ? periodEntry.period : null) ?? 0
 
@@ -1039,8 +1038,8 @@ export default function CapacityExpansion() {
                 : 'Annualised cost of ALL installed capacity — existing + new, summed across periods (PyPSA n.statistics()).'} />
           <KPI label={periodEntry ? 'OPEX (period)' : 'OPEX (horizon)'} value={fmtCurrency(displayOpex)}
             hint={periodEntry
-              ? `LP variable OPEX in period ${filter.selectedPeriod}: Σ marginal_cost × dispatch (PyPSA n.statistics operational expenditure), plus the cost of a CO₂ price. Does NOT include storage charge at bus price — see Storage charge cost below. Dispatch "OPEX (total)" = this + storage charge + curtailment + lost-load.`
-              : 'LP variable OPEX over the horizon: Σ marginal_cost × dispatch (PyPSA n.statistics), plus the cost of a CO₂ price. Does NOT include storage charge at bus price — see Storage charge cost below. Dispatch "OPEX (total)" = this + storage charge + curtailment + lost-load.'} />
+              ? `LP variable OPEX in period ${filter.selectedPeriod}: Σ marginal_cost × dispatch (PyPSA n.statistics operational expenditure), plus the cost of a CO₂ price. Does NOT include storage charge at bus price — see Storage charge cost below. Dispatch "OPEX (total)" = this without the CO₂ price + storage charge + curtailment + lost-load.`
+              : 'LP variable OPEX over the horizon: Σ marginal_cost × dispatch (PyPSA n.statistics), plus the cost of a CO₂ price. Does NOT include storage charge at bus price — see Storage charge cost below. Dispatch "OPEX (total)" = this without the CO₂ price + storage charge + curtailment + lost-load.'} />
           <KPI
             label="Total system cost"
             value={displayTotalCost == null ? COST_UNAVAILABLE : totalCostWords(displayTotalCost).value}
@@ -1068,7 +1067,7 @@ export default function CapacityExpansion() {
               : storageChargeCostEur === null
                 ? { state: 'unavailable' as const, reason: withheldCell(econByCarrier?.unavailable_reason) }
               : Math.abs(storageChargeCostEur) > 1e-3 ? {} : { state: 'zero' as const })}
-            hint="Market accounting: bus_price × |storage charge| × weights (same as Dispatch Storage charge cost). Not part of LP variable OPEX — adding it to OPEX (horizon) recovers Dispatch OPEX (total) when gen cost is the only other term." />
+            hint="Market accounting: bus_price × |storage charge| × weights (same as Dispatch Storage charge cost). Not part of LP variable OPEX — adding it to OPEX (horizon) without the CO₂ price recovers Dispatch OPEX (total) when gen cost is the only other term." />
           <KPI
             label="Curtailment cost"
             value={fmtCurrency(cost.curtailment_cost)}
@@ -1119,13 +1118,13 @@ export default function CapacityExpansion() {
         >
           <p className="text-[11px] text-muted mb-3">
             {cost?.capex_expansion == null ? (
-              <>{cost?.co2_cost ? 'CAPEX, OPEX and the CO₂ price' : 'CAPEX and OPEX'} stack up to the optimised Total annual system cost.{' '}
+              <>{cost?.co2_cost ? 'CAPEX, the CO₂ price and other OPEX' : 'CAPEX and OPEX'} stack up to the optimised Total annual system cost.{' '}
                 <span data-testid="waterfall-split-unavailable" className="text-warn">
                   The split into existing and new-build CAPEX is unavailable: it could not be computed for this solve, so CAPEX is one step.
                 </span>
               </>
             ) : (
-              <>Existing-capacity CAPEX, new-build CAPEX{cost?.co2_cost ? ', OPEX and the CO₂ price' : ' and OPEX'} stack up to the optimised
+              <>Existing-capacity CAPEX, new-build CAPEX{cost?.co2_cost ? ', the CO₂ price and other OPEX' : ' and OPEX'} stack up to the optimised
               Total annual system cost.</>
             )}{cost && cost.curtailment_cost > 0 && (
               <> A curtailment penalty of <span className="font-medium text-text">{fmtCurrency(cost.curtailment_cost)}</span>{' '}

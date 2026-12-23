@@ -93,7 +93,7 @@ def _class_lifetime(by_class: dict[str, float | None], comp_class: str) -> float
 
 
 #: The component a CO2 price's cost is listed under.
-CO2_COMPONENT = "CO2 price"
+CO2_COMPONENT = "CO₂ price"
 
 
 def compute_cost_breakdown(n, cfg):
@@ -706,6 +706,7 @@ def compute_cost_breakdown(n, cfg):
             "opex": entry["opex"],
             "fom": entry["fom"],
             "total": entry["capex"] + entry["opex"],
+            "co2_cost": entry["by_component"].get(CO2_COMPONENT, {}).get("opex", 0.0),
             "by_component": [
                 {"component": c, "capex": v["capex"], "opex": v["opex"], "fom": v["fom"]}
                 for c, v in sorted(entry["by_component"].items())

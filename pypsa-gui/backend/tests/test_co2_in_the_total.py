@@ -15,7 +15,7 @@ import pytest
 from services import fuel_curve
 from services.co2_override import OVERRIDE_ATTR, co2_cost_items
 from services.cost_totals import horizon_cost_cells, horizon_system_cost
-from services.results.cost_breakdown import compute_cost_breakdown
+from services.results.cost_breakdown import CO2_COMPONENT, compute_cost_breakdown
 from services.results.objective_decomposition import compute_objective_decomposition
 from services.solver_service import SolverConfig
 
@@ -27,9 +27,7 @@ def _network(periods=()) -> pypsa.Network:
     n = pypsa.Network()
     hours = pd.date_range("2030-01-01", periods=HOURS, freq="h")
     if periods:
-        idx = pd.MultiIndex.from_product(
-            [periods, hours], names=["period", "timestep"]
-        )
+        idx = pd.MultiIndex.from_product([periods, hours], names=["period", "timestep"])
         n.set_snapshots(idx)
         n.investment_periods = list(periods)
         n.investment_period_weightings["years"] = [5.0, 3.0]
@@ -91,7 +89,7 @@ def test_the_cost_by_hand():
     energy = 8.0 * HOURS * 7.0
     assert cb["co2_cost"] == pytest.approx(energy * FUEL_T / 0.5 * 100.0)
     assert cb["total"] == pytest.approx(energy * (50.0 + 40.0))
-    row = next(r for r in cb["by_component"] if r["component"] == "CO2 price")
+    row = next(r for r in cb["by_component"] if r["component"] == CO2_COMPONENT)
     assert (row["capex"], row["opex"]) == (0.0, cb["co2_cost"])
     assert sum(r["total"] for r in cb["by_component"]) == pytest.approx(cb["total"])
 
@@ -101,7 +99,7 @@ def test_without_a_price_nothing_is_added():
     cfg, _, _ = _solve(n)
     cb = _reconciled(n, cfg)
     assert cb["co2_cost"] == 0.0
-    assert "CO2 price" not in [r["component"] for r in cb["by_component"]]
+    assert CO2_COMPONENT not in [r["component"] for r in cb["by_component"]]
 
 
 def _hourly_efficiency(n):
@@ -133,6 +131,44 @@ def test_every_way_the_solve_prices_an_emitter(change):
     assert cb["co2_cost"] > 0
 
 
+def test_the_price_is_the_solves_not_an_edited_one():
+    n = _network()
+    cfg, _state, _log = _solve(n, co2_price=100.0)
+    before = compute_cost_breakdown(n, cfg)
+    assert before["co2_cost"] > 0
+    for price in (0.0, 200.0):
+        after = compute_cost_breakdown(n, SolverConfig(co2_price=price))
+        assert (after["co2_cost"], after["total"]) == (
+            before["co2_cost"],
+            before["total"],
+        )
+    # A solve without a price keeps that too: one typed later costs nothing.
+    n = _network()
+    _solve(n)
+    assert compute_cost_breakdown(n, SolverConfig(co2_price=100.0))["co2_cost"] == 0.0
+
+
+def test_a_network_solved_before_the_price_was_kept_reads_the_settings():
+    from services.co2_override import SOLVED_PRICE
+
+    n = _network()
+    cfg, _state, _log = _solve(n, co2_price=100.0)
+    want = compute_cost_breakdown(n, cfg)["co2_cost"]
+    del n.meta[SOLVED_PRICE]
+    assert compute_cost_breakdown(n, cfg)["co2_cost"] == want > 0
+
+
+def test_a_gensets_no_load_co2_counts_without_an_efficiency():
+    n = _network()
+    _fuel_curve(n)
+    cfg, _state, _log = _solve(n, co2_price=100.0)
+    n.generators["efficiency"] = 0.0
+    n.generators["fuel_curve_slope"] = 0.0
+    no_load = fuel_curve.no_load_fuel_t(n)["g"]
+    paid = float((no_load * n.snapshot_weightings.objective).sum()) * FUEL_T * 100.0
+    assert sum(v for *_, v in co2_cost_items(n, cfg)) == pytest.approx(paid) != 0
+
+
 def test_an_emitter_the_solve_leaves_unpriced_costs_nothing():
     n = _network()
     cfg, _, _ = _solve(n, co2_price=100.0)
@@ -155,7 +191,7 @@ def test_each_period_pays_its_own_price():
     tonnes = 8.0 * HOURS * 7.0 * FUEL_T / 0.5
     paid = {
         p["period"]: next(
-            c["opex"] for c in p["by_component"] if c["component"] == "CO2 price"
+            c["opex"] for c in p["by_component"] if c["component"] == CO2_COMPONENT
         )
         for p in cb["by_period"]
     }
@@ -189,7 +225,9 @@ def test_the_lifecycle_cost_counts_it_as_operation():
     n = _network()
     cfg, _, _ = _solve(n, co2_price=100.0)
     cell = next(c for c in horizon_cost_cells(n, cfg) if c.technology == "co2:Gas")
-    assert cell.parts == (("variable_opex", pytest.approx(compute_cost_breakdown(n, cfg)["co2_cost"])),)
+    assert cell.parts == (
+        ("variable_opex", pytest.approx(compute_cost_breakdown(n, cfg)["co2_cost"])),
+    )
 
 
 def test_the_workbook_names_it_inside_the_total():

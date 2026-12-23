@@ -173,21 +173,14 @@ def _cost_breakdown_total(n, cb) -> dict[str, float | None]:
         return {_key(p): None for p in _periods(n)}
     if not isinstance(n.snapshots, pd.MultiIndex):
         total = _fin(cb.get("total"))
-        return {"_": None if total is None else total - _co2_cost(cb)}
+        return {"_": None if total is None else total - cb["co2_cost"]}
     years = _years_of(n)
     out = {}
     for entry in cb.get("by_period") or []:
         y, total = years(entry["period"]), _fin(entry.get("total"))
         out[_key(entry["period"])] = (
-            (total - _co2_cost(entry)) / y if (y and total is not None) else None)
+            (total - entry["co2_cost"]) / y if (y and total is not None) else None)
     return out
-
-
-def _co2_cost(entry) -> float:
-    from services.results.cost_breakdown import CO2_COMPONENT
-
-    return sum(c["opex"] for c in entry.get("by_component") or []
-               if c["component"] == CO2_COMPONENT)
 
 
 def _connection(n, commercial) -> tuple[dict, dict]:

@@ -10,6 +10,7 @@ at its carrier's ``co2_emissions`` / efficiency, bit for bit as before."""
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import pandas as pd
 
@@ -136,8 +137,26 @@ def priced_by_hourly_efficiency(n, cfg) -> list[str]:
     ]
 
 
+#: `meta` key of a solved network: the CO2 price its solve used.
+SOLVED_PRICE = "solved_co2_price"
+_PRICE_FIELDS = ("co2_price", "co2_price_per_period")
+
+
+def record_price(n, cfg) -> None:
+    """Keep the solve's CO2 price with the network, no price included: the settings can be
+    edited while its dispatch is still shown."""
+    n.meta[SOLVED_PRICE] = {k: getattr(cfg, k, None) for k in _PRICE_FIELDS}
+
+
+def _solved_price(n, cfg):
+    """The price the dispatch of ``n`` was solved with: its record, or ``cfg`` for a network
+    solved before the record existed."""
+    kept = n.meta.get(SOLVED_PRICE)
+    return cfg if kept is None else SimpleNamespace(**kept)
+
+
 def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
-    """What a CO2 price in ``cfg`` costs over the solved dispatch, as ``(carrier, period,
+    """What the CO2 price of the solve (`record_price`) costs over the solved dispatch, as ``(carrier, period,
     EUR)`` on the basis of ``n.statistics()``: weighted by the snapshots, not by the
     period's years, period None on a flat network. The solve puts the price on the
     marginal and stand-by costs and takes it off again (`solver.assumptions`), so the
@@ -145,7 +164,7 @@ def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
     ties this sum to the solve's own objective for every way of pricing."""
     from services import fuel_curve
 
-    p = n.generators_t.p
+    p, cfg = n.generators_t.p, _solved_price(n, cfg)
     if not co2_price_applies(n, cfg)[0] or p.empty:
         return []
     fuel_t = (
@@ -173,7 +192,7 @@ def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
         flat = flat_t_per_mwh(gen, per_fuel)
         series = intensity_series(n, g, per_fuel, flat)
         if series is None and not gen["efficiency"] > 0:
-            continue  # the solve leaves it unpriced too
+            flat = 0.0  # the solve leaves its energy unpriced too
         tonnes = p[g].reindex(n.snapshots).fillna(0.0) * (
             flat if series is None else series
         )

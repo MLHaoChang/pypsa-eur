@@ -2644,9 +2644,9 @@ export function CarrierKpiPanel({
               <>
                 <KPI accent label="OPEX (total)" value={opexEur === null ? '' : fmtCurrency(opexEur)}
                      {...(opexEur === null ? withheld : {})}
-                     hint="Broader than Capacity expansion's OPEX (horizon): Σ gen/link marginal cost + storage charge at bus price + curtailment + lost-load (economics_by_carrier). For this run, gen cost alone matches Capacity expansion; the extra is mainly Storage charge cost." />
+                     hint="Broader than Capacity expansion's OPEX (horizon): Σ gen/link marginal cost + storage charge at bus price + curtailment + lost-load (economics_by_carrier). For this run, gen cost alone matches Capacity expansion's OPEX without the CO₂ price, which is not counted here; the extra is mainly Storage charge cost." />
                 <KPI label="Gen cost" value={fmtCurrency(genCostEur)}
-                     hint={`Σ marginal_cost × |dispatch| × weights over gens / links producing on this carrier. This is what Capacity expansion labels OPEX (horizon). Link costs (e.g. electrolyzer / P2H marginal_cost × |p0|) are already included by the backend.${scaleHint}`} />
+                     hint={`Σ marginal_cost × |dispatch| × weights over gens / links producing on this carrier. This is what Capacity expansion labels OPEX (horizon), without the CO₂ price. Link costs (e.g. electrolyzer / P2H marginal_cost × |p0|) are already included by the backend.${scaleHint}`} />
                 <KPI label="Storage charge cost" value={econ.charge === null ? '' : fmtCurrency(econ.charge * 1e6)}
                      {...(!hasStorage ? noStorage : econ.charge === null ? withheld : zeroOr(econ.charge))}
                      hint="What storage paid (or earned, if negative) to charge: bus_price × |charge| × weights. Included in OPEX (total) here, but NOT in Capacity expansion OPEX (horizon)." />

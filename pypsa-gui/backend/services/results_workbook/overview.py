@@ -128,16 +128,6 @@ def _energy_served(n, lost_load: dict | None, result_df,
     return float(weighted.sum()), _per_period_groupby(weighted, sns, is_multi)
 
 
-def _co2(period_row) -> float | None:
-    """The CO2 price's cost in one period (M EUR), None without that period."""
-    from services.results.cost_breakdown import CO2_COMPONENT
-
-    if period_row is None:
-        return None
-    return sum(c["opex"] for c in period_row["by_component"]
-               if c["component"] == CO2_COMPONENT) / 1e6
-
-
 def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
                      price_limit: str | None = None) -> OverviewFigures:
     """The Overview's numbers, each from the service the Results tabs read. `price_limit` is the
@@ -212,7 +202,7 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
                 "annualised capex + opex with the cost of a CO2 price; the penalty for unserved energy "
                 "is not in it"),
         *([Line("co2_cost", "  of which CO2 price", "M EUR", cb["co2_cost"] / 1e6,
-                {p: _co2(cb_pp.get(p)) for p in periods}, "cost_breakdown.co2_cost", None)]
+                {p: cb_pp[p]["co2_cost"] / 1e6 if p in cb_pp else None for p in periods}, "cost_breakdown.co2_cost", None)]
           if cb.get("co2_cost") else []),
         Line("energy_served", "Energy served", "GWh",
              None if energy_mwh is None else energy_mwh / 1e3,

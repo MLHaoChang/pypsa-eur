@@ -9,7 +9,7 @@ const COST = {
   capex: 900, capex_expansion: 300, opex: 100, total: 1000, co2_cost: 25,
   by_period: [
     { period: 2030, capex: 400, opex: 60, total: 460, by_component: [] },
-    { period: 2040, capex: 500, opex: 40, total: 540, by_component: [{ component: 'CO2 price', capex: 0, opex: 5 }] },
+    { period: 2040, capex: 500, opex: 40, total: 540, co2_cost: 5, by_component: [] },
   ],
 } as unknown as CostBreakdown
 

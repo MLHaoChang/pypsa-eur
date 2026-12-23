@@ -561,9 +561,9 @@ def get_cost_breakdown():
       - per-carrier breakdown,
       - and a grand total.
 
-    The grand total here is the right thing to call "Total system cost"; the
-    LOPF objective value alone is inferior because it can include additional
-    penalty terms or omit certain costs depending on solver config.
+    The grand total here is the right thing to call "Total system cost": it
+    holds what a CO2 price costs and leaves out the penalty for unserved energy
+    (`compute_cost_breakdown`).
     """
     run = _results_run()
     # Tighter gate than n.is_solved alone: also reject stale dispatch (column-

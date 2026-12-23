@@ -258,7 +258,7 @@ def test_a_co2_price_is_disclosed_and_it_still_closes(reset_backend, multi):
         assert res.periods[p].ok is True, _checks(res, p)
         years = 1.0 if p == "_" else float(n.investment_period_weightings.years[int(p)])
         paid += ledger.disclosures[p]["co2_price"] * years
-    assert paid > 0
+    assert paid > 0 and "co2_price_not_a_cash_flow" in ledger.flags
     assert paid == pytest.approx(compute_cost_breakdown(n, cfg)["co2_cost"])
 
 
