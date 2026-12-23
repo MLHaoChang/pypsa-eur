@@ -33,8 +33,8 @@ Years after the last template's first year repeat its cycling
 (`cycling_repeats_from`). The fade is not fed back into the dispatch: later
 years' energy is optimistic, disclosed as ignored (`IGNORED`; issue 57).
 This fade also sets what the battery can still move in each year
-(`capacity_by_year`, E5-23): its export margin, its charging and variable cost
-and the LCOS throughput follow it. A stated yearly rate above 0
+(`capacity_by_year`, E5-23): everything it changes in the owner's
+cash (`services.results.battery_fade`) and the LCOS throughput follow it. A stated yearly rate above 0
 (`FinanceInputs.degradation_by_asset`) replaces the curve there; a stated 0 leaves
 the curve in force, and a stated list of zeros says that no capacity is lost.
 
@@ -63,8 +63,8 @@ _MAX_YEARS = 100
 #: What the degradation model leaves out, for the ledger's "disclosed as
 #: ignored" rows.
 IGNORED = (
-    "capacity fade scales what the battery earns and moves, but its dispatch is "
-    "not chosen again: the bill it saves in later years is not reduced",
+    "capacity fade scales everything the battery changes in the site's cash, on "
+    "the same schedule: its dispatch is not chosen again for the capacity left",
 )
 #: The disclosure an existing (zero-cost) battery adds.
 SUNK_IGNORED = (

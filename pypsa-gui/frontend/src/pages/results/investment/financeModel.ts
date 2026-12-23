@@ -989,8 +989,21 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   extra_asset_money_year_unstated: () => 'No case money year is stated to compare with the additional equipment costs.',
   // IBA-02: the flags a data-centre case emits (finance_case.py, engine.py, tax.py, lcos.py).
   battery_fade_curve_over_zero: v => `${sentenceStart(assetLabel(v))} loses capacity by its wear curve: a stated 0 % does not switch that off. To state that it loses none, choose "No loss" under Degradation.`,
-  battery_fade_bill_not_faded: v => `The bill that ${assetLabel(v)} saves is not reduced as it loses capacity, so later years are optimistic.`,
-  battery_fade_export_not_established: v => `The export revenue is not reduced as ${assetLabel(v)} loses capacity, because its part of that revenue is not known, so later years are optimistic.`,
+  battery_fade_losing_years: v => {
+    const years = v.split('+').map(Number)
+    const [first, last] = [years[0], years[years.length - 1]]
+    const when = first === last ? `In ${first}` : last - first === years.length - 1 ? `From ${first} to ${last}` : `In ${years.join(', ')}`
+    return `${when} the batteries cost this owner more than they bring in, so their wear is not counted there: a smaller battery would lose less.`
+  },
+  battery_fade_not_established: v => `The wear of ${assetLabel(v.split(':')[0])} is not counted, because a price or a flow without it is not known, so later years are optimistic.`,
+  battery_fade_other_owner: v => `${sentenceStart(assetLabel(v))} belongs to another owner. Its wear is not counted in this owner's figures.`,
+  battery_fade_site_needs_it: v => {
+    const at = v.lastIndexOf(':')
+    return `The site's connection cannot replace ${energyWords(v.slice(at + 1))} a year from ${assetLabel(v.slice(0, at))}. That part is not reduced as it loses capacity, so later years are optimistic.`
+  },
+  battery_fade_straight_line: v => v === 'resale'
+    ? 'In some hours the battery turns the site from buying to selling at a price above the import price. There the value of a worn battery is an estimate and can be a little high.'
+    : `Tariff item ${v} gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.`,
   battery_fade_fee_not_faded: v => `Fees and reserve payments for ${assetLabel(v)} are not reduced as it loses capacity, so later years are optimistic.`,
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',

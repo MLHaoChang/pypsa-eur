@@ -59,6 +59,22 @@ class FinanceRefused(ValueError):
 
 
 @dataclass(frozen=True)
+class BatteryPart:
+    """The part of a line that is there because of the storage `asset` (E5-23): the line with it less
+    the line without it, in the line's own terms. It follows the capacity the storage has left."""
+
+    asset: str
+    amount: float
+    price_qty_mwh: float | None = None
+    amount_by_year: tuple[tuple[int, float], ...] = ()
+
+    def scaled(self, f: float) -> BatteryPart:
+        return BatteryPart(self.asset, self.amount * f,
+                           None if self.price_qty_mwh is None else self.price_qty_mwh * f,
+                           tuple((y, v * f) for y, v in self.amount_by_year))
+
+
+@dataclass(frozen=True)
 class TemplateLine:
     """One operating-year cash line, in its template's money year, signed from
     the owner (+ = inflow). `amount` None = not established (plan C12).
@@ -74,12 +90,9 @@ class TemplateLine:
     tenor_years: int | None = None              # operating years from COD (plan C14)
     contract_id: str | None = None
     degrades_with: str | None = None            # the asset whose degradation scales it (plan C5)
-    #: The part of the line that `degrades_with` scales; the rest stays whole (E5-23: a battery's
-    #: variable cost fades as far as its export). One line, so no reader sees a part given back.
-    fading_share: float = 1.0
-    #: The key of the line this one was split from. A split writes no cost and no revenue: readers
-    #: that tell them apart by sign add the parts up first (`cashflow.whole_lines`).
-    part_of: str | None = None
+    #: What each of the case's own batteries adds to `amount` (E5-23), included in it; `build_operating`
+    #: takes off what a worn battery no longer brings.
+    battery: tuple[BatteryPart, ...] = ()
     tariff_item: str | None = None
     counterparty: str = "external"
     source: str = "template"
@@ -106,10 +119,6 @@ class TemplateLine:
     # (WP4.6a review B4). Escalation runs from it.
     money_year: int | None = None
 
-    def faded(self, f):
-        """The part of the line left when its asset has `f` of its output or capacity."""
-        return 1.0 - self.fading_share * (1.0 - f)
-
     @property
     def value_not_cost(self) -> bool:
         """Its negative years lower the investment's value and are no cost of it: the C5 bill-effect
@@ -124,11 +133,17 @@ class TemplateLine:
     def scaled(self, f: float | None) -> TemplateLine:
         """The line × `f` in all its parts; None = not established."""
         if f is None or self.amount is None:
-            return dataclasses.replace(self, amount=None, amount_by_year=(), price_qty_mwh=None)
+            return dataclasses.replace(self, amount=None, amount_by_year=(), price_qty_mwh=None, battery=())
         return dataclasses.replace(
             self, amount=self.amount * f,
             price_qty_mwh=None if self.price_qty_mwh is None else self.price_qty_mwh * f,
-            amount_by_year=tuple((y, v * f) for y, v in self.amount_by_year))
+            amount_by_year=tuple((y, v * f) for y, v in self.amount_by_year),
+            battery=tuple(b.scaled(f) for b in self.battery))
+
+    @property
+    def inert(self) -> bool:
+        """A line of zero in all its parts."""
+        return self.amount == 0.0 and not self.price_leg and not self.amount_by_year and not self.battery
 
     @property
     def price_leg(self) -> float | None:
@@ -163,11 +178,6 @@ class StorageYear:
     charge_import_cost: float | None
     charge_surplus_cost: float | None
     om_keys: tuple[str, ...] = ()
-    #: The part of the site's export revenue that follows the capacity it has left (E5-23): what it
-    #: sells × the export price, less the surplus it stores for that instead of exporting it; None =
-    #: no price per interval. And the share of its discharge that leaves the site.
-    export_value: float | None = 0.0
-    exported_share: float = 0.0
     money_year: int | None = None
     #: The year's cycling from the dispatch (DC chain 45): equivalent full
     #: cycles (store-side energy discharged / energy capacity) and the

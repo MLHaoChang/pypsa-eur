@@ -137,8 +137,8 @@ def case_rules(commercial: dict | None, *, degradation: str | None = None) -> di
     premium.
     `contract_share` 1 (E5-10): the solve prices a contract on the share it covers. A
     `changes_dispatch` PPA for a part of the output.
-    `battery_fade` 1 (E5-23): a battery's export margin, and the charging and variable cost
-    behind it, follow its remaining capacity. A case with a `degradation` digest: an owned storage that cycles.
+    `battery_fade` 1 (E5-23): everything a battery changes in the owner's cash follows its
+    remaining capacity. A case with a `degradation` digest: an owned storage that cycles.
     `contract_paid_once` 1 (E5-09): energy sold under a physical contract earns the contract's
     price only, not the export price as well. A physical PPA at a site that can export."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]

@@ -591,7 +591,7 @@ def _counterfactual_costs(case, tl, degradation_source: str) -> dict:
 
     import numpy as np
 
-    from services.finance.cashflow import build_operating, whole_lines
+    from services.finance.cashflow import build_operating
 
     if not case.counterfactual:
         return {}
@@ -604,7 +604,7 @@ def _counterfactual_costs(case, tl, degradation_source: str) -> dict:
             "counterfactual_not_established: " + ", ".join(cf.reasons["operating"])
         )
     out = {}
-    for key, arr in whole_lines(cf.lines, cf.line_meta).items():
+    for key, arr in cf.lines.items():
         meta = cf.line_meta.get(key)
         if meta is not None and meta.source == degradation_source:
             continue
@@ -643,7 +643,6 @@ def from_finance_result(result) -> LifecycleCost:
     import numpy as np
 
     from services.finance.case import DEGRADATION_SOURCE, cod_year_of, effective_parts
-    from services.finance.cashflow import whole_lines
     from services.finance.replacements import PART_LIFETIMES
 
     case, op, tl = result.case, result.op, result.tl
@@ -663,7 +662,7 @@ def from_finance_result(result) -> LifecycleCost:
     years = [int(y) for y in tl.years]
     items: list[CostItem] = []
     cf_cost = _counterfactual_costs(case, tl, DEGRADATION_SOURCE)
-    for key, arr in sorted(whole_lines(op.lines, op.line_meta).items()):
+    for key, arr in sorted(op.lines.items()):
         if arr is None:
             raise LifecycleCostRefused(f"line_not_established: {key}")
         meta = op.line_meta.get(key)

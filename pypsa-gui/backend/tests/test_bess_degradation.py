@@ -271,8 +271,8 @@ def test_the_cycling_life_sets_the_replacement_and_its_cost_reaches_the_total():
         x["by_year"][0]
     )
     assert out["disclosed_as_ignored"] == [
-        "capacity fade scales what the battery earns and moves, but its dispatch is "
-        "not chosen again: the bill it saves in later years is not reduced"
+        "capacity fade scales everything the battery changes in the site's cash, on "
+        "the same schedule: its dispatch is not chosen again for the capacity left"
     ]
 
 

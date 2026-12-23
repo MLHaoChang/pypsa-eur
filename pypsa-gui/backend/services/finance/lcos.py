@@ -154,12 +154,11 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
             if arr is None:
                 rs.append(f"om_not_established:{key}")
                 continue
-            # The variable cost fades in full here, as the discharge it is divided by does; the cash
-            # keeps the part whose income does not fade (`TemplateLine.fading_share`).
-            for i, t in enumerate(by_year):
-                ln = next((x for x in t.lines if x.key == key), None) if opm[i] and t is not None else None
-                part = f is not None and ln is not None and ln.degrades_with == a and ln.fading_share < 1.0
-                om[i] += max(0.0, -arr[i] * (f[i] / ln.faded(f[i]) if part else 1.0))
+            if op.line_meta[key].stream == "vom" and f is not None:
+                # The variable cost fades in full here, in every year, as the discharge it is
+                # divided by does (`Operating.unfaded`: the cash may keep it whole).
+                arr = op.unfaded.get(key, arr) * f
+            om += np.clip(-arr, 0.0, None)
         cap, repl = np.zeros(n), np.zeros(n)
         af = assets.get(a)
         if op.capex is None:

@@ -232,7 +232,8 @@ def _volume_line(ln: LineItem, at: str = "volume_class") -> bool:
 def _scaled_line(ln: TemplateLine, f: float) -> TemplateLine:
     """The line × `f` in all its parts; not established when one overflows."""
     out = ln.scaled(f)
-    parts = [out.amount, out.price_qty_mwh, *(v for _y, v in out.amount_by_year)]
+    parts = [out.amount, out.price_qty_mwh, *(v for _y, v in out.amount_by_year),
+             *(b.amount for b in out.battery)]
     return out if all(v is None or math.isfinite(v) for v in parts) else ln.scaled(None)
 
 
@@ -246,7 +247,7 @@ def _ic_scaled(ln: TemplateLine, f: float) -> TemplateLine:
         return _scaled_line(ln, f)
     # A zero row passes; a difference line nets to zero only in its money year, so its
     # quantity must be zero too.
-    if ln.amount == 0.0 and not q and not ln.amount_by_year:
+    if ln.inert and not q:
         return ln
     raise VolumeFactorUnclassified(ln.stream)
 
