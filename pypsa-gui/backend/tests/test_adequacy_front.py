@@ -1162,7 +1162,7 @@ def test_the_front_names_the_points_whose_range_leaves_an_outage_out(monkeypatch
 
     monkeypatch.setattr(fr, "_mc_point", second_only)
     res = _run(_hand(), lever="ens_cap", levels=[100.0], co2_caps_t=[None, 219_000.0])
-    assert res["range_note"] == "Rare outages are not in the simulated ranges of #2."
+    assert res["range_note"] == "Rare outages are not in the simulated ranges of #2, so their upper ends can be too low."
 
 
 def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):

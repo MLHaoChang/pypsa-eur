@@ -84,16 +84,16 @@ def _has_mc_figures(report) -> bool:
     )
 
 
-def _may_have_passed(report: dict) -> bool:
+def _may_have_passed(report) -> bool:
     """Whether the certification says "pass"; a damaged one that cannot be read may have."""
     part = report
-    for key in ("sections", "certification", "payload"):
-        part = part.get(key)
+    for key in ("sections", "certification", "payload", "verdict"):
         if part is None:
             return False
         if not isinstance(part, dict):
             return True
-    return part.get("verdict") == "pass"
+        part = part.get(key)
+    return part == "pass"
 
 
 def _unaffected(n) -> bool:

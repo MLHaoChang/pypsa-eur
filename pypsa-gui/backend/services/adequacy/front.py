@@ -1265,7 +1265,7 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
     ]
     if rare:
         result["range_note"] = (
-            f"Rare outages are not in the simulated ranges of {', '.join(rare)}."
+            f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
         )
     mark_dominance(points, basis)
     _flag_indistinct(points, basis)

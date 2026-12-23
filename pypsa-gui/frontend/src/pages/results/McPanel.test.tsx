@@ -493,7 +493,7 @@ describe('McPanel ELCC table', () => {
       metrics: { ...METRICS, rare_outages: [{ name: 'grid_import' }] } } })
     await openPanel()
     expect((await screen.findByTestId('elcc-rare-outages')).textContent)
-      .toBe('Rare outages are not in the baseline ranges of this table.')
+      .toBe('Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.')
   })
 
   it('states that credits do not add up', async () => {

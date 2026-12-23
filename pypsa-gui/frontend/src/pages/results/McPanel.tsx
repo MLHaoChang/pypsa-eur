@@ -778,7 +778,7 @@ export function McPanel() {
               </div>
               {!!m?.rare_outages?.length && (
                 <p className="text-[10px] text-muted" data-testid="elcc-rare-outages">
-                  Rare outages are not in the baseline ranges of this table.
+                  Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.
                 </p>
               )}
               <p className="text-[10px] text-muted" data-testid="elcc-non-additivity">
