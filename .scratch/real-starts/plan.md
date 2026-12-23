@@ -46,9 +46,21 @@ The issue and GK A's measurements are in `.scratch/engine-check-2026-12-22/issue
    | A comparison solve or a sizing step of the study | the plan is solved once with today's method too, and that one difference uses the pair; its row says so |
    | The plan or the comparison site of the investment case | the other one is solved with today's method for the case, and the case says so. The plan itself stays as it is |
 
-   The report line on the check moves into this PR (GK A's 7 conditions).
+   The report line on the check is in this PR; see "The line in the study report".
 6. **Old results** of projects with process units read as out of date (`solve_rules`, #3161), only those.
 7. **The start and stop check** has nothing left to check after a real-start plan. It stays for the fallback and for a full year.
+
+## The line in the study report
+
+Needed where a plan falls back, or has no commitment (a full year). Today the check's result is served by `GET /api/results/process_uc_check`, but the report never mentions it, and it is gone after the project is reopened. GK A's 7 conditions:
+
+1. Five separate states: passed, flagged, not verified, exact (planned with real starts), no process unit. Not verified never reads as passed. A plan without commitment says that only sampled weeks were checked.
+2. The result is stored in the report.
+3. EUR and tonnes first, not the percentage. The figures are weighted to the whole period and discounted; the text says so. A share of the study's cost only once both are shown to use the same weighting.
+4. A flag neither fails the study nor changes its cost. It says that the cost leaves out what real starts and stops add in the checked window.
+5. The tables of the frontier, levers, redundancy, data-centre planning and front say when their costs come from a plan that was not checked. Read from the "not run" status that `uc_check=False` stores.
+6. A study without process units keeps its report unchanged. An older report says that the check was not recorded.
+7. Tested on `eh_ammonia_staged` through the real study, with the flagged period named. With real starts as the default this test asks for today's method.
 
 ## Who reads prices
 
