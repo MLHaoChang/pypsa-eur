@@ -302,3 +302,10 @@ def test_an_hour_without_a_row_in_any_table_runs_on_its_own():
 def test_an_unnamed_index_that_is_no_running_number_is_refused(index):
     with pytest.raises(ValueError, match="index"):
         E.alike_hours(HOURS, [tables().set_index(pd.Index(index))])
+
+
+def test_a_mark_with_values_is_refused():
+    values = {h: h[1] for h in HOURS}
+    for m in (values, pd.Series(values)):
+        with pytest.raises(ValueError, match="set of hours"):
+            E.alike_hours(HOURS, [tables()], m)

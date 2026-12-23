@@ -106,6 +106,8 @@ def alike_hours(hours: Iterable[Hour], tables, *marks) -> dict[Hour, Hour]:
     and a check that uses it has a test that changes each thing it reads.
     """
     hours = _whole(hours)
+    if any(isinstance(m, Mapping | pd.Series) for m in marks):
+        raise ValueError("a mark is a set of hours; put values into a table")
     marks = [m if m is None else frozenset(_whole(m)) for m in marks]
     rows = [_rows_of_hours(t) for t in tables]
     if not rows:
