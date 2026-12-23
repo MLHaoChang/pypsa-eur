@@ -65,7 +65,9 @@ def _worse(findings) -> Finding:
 
 def _ratios(limits, total_limit):
     """The largest use of any order's limit and of the total's (None: no limit), for ``fr.worst``."""
-    limits = np.array([math.inf if v is None else v for v in limits], dtype=float)[:, None]
+    limits = np.array([math.inf if v is None else v for v in limits], dtype=float)[
+        :, None
+    ]
 
     def total(v):
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -82,16 +84,27 @@ def _describe(orders, limits, total_limit, at, name):
 
     def describe(sk):
         v = at(sk)
-        uses = [0.0 if lim is None or x <= 0 else (x / lim if lim > 0 else math.inf) for x, lim in zip(v, limits)]
+        uses = [
+            0.0 if lim is None or x <= 0 else (x / lim if lim > 0 else math.inf)
+            for x, lim in zip(v, limits)
+        ]
         i = int(np.argmax(uses)) if uses else 0
         rss = float(np.sqrt((v**2).sum()))
         if total_limit is not None and (not uses or rss / total_limit >= uses[i]):
-            return {"value": rss, "limit": total_limit, "text": f"{name[1]} {rss:.4g} % against {total_limit:g} % at {sk:.4g} MVA"}
+            return {
+                "value": rss,
+                "limit": total_limit,
+                "text": f"{name[1]} {rss:.4g} % against {total_limit:g} % at {sk:.4g} MVA",
+            }
         if not uses or limits[i] is None:
             return {}  # nothing here has a limit
         h = int(orders[i])
-        return {"order": h, "value": float(v[i]), "limit": limits[i],
-                "text": f"{name[0]} {v[i]:.4g} % against {limits[i]:g} % at order {h} and {sk:.4g} MVA"}
+        return {
+            "order": h,
+            "value": float(v[i]),
+            "limit": limits[i],
+            "text": f"{name[0]} {v[i]:.4g} % against {limits[i]:g} % at order {h} and {sk:.4g} MVA",
+        }
 
     return describe
 
@@ -100,12 +113,28 @@ def _segments(sk_min, sk_max, i_l, bounds):
     """``[(S from, S to, row index)]``: the range cut at the Isc/IL rows' edges, each edge in both parts."""
     edges = [b * i_l for b in bounds if sk_min < b * i_l < sk_max]
     cuts = [sk_min, *edges, sk_max]
-    parts = [(a, b, td.band_index(math.sqrt(a * b) / i_l, bounds)) for a, b in zip(cuts, cuts[1:])]
+    parts = [
+        (a, b, td.band_index(math.sqrt(a * b) / i_l, bounds))
+        for a, b in zip(cuts, cuts[1:])
+    ]
     # a minimum on an edge belongs to the row below it too
-    return [(sk_min, sk_min, i) for i, b in enumerate(bounds) if math.isclose(b * i_l, sk_min, rel_tol=1e-9)] + parts
+    return [
+        (sk_min, sk_min, i)
+        for i, b in enumerate(bounds)
+        if math.isclose(b * i_l, sk_min, rel_tol=1e-9)
+    ] + parts
 
 
-def current(terms: fr.Terms, orders, i_h, i_l: float, vn_kv: float, sk_min: float, sk_max: float, strictest: bool) -> Finding:
+def current(
+    terms: fr.Terms,
+    orders,
+    i_h,
+    i_l: float,
+    vn_kv: float,
+    sk_min: float,
+    sk_max: float,
+    strictest: bool,
+) -> Finding:
     """
     IEEE 519 with the set in. ``strictest``: the site has generation, so the first row holds throughout.
     ``reading`` on a fail: the row of the maximum fault level alone would pass it.
@@ -122,11 +151,24 @@ def current(terms: fr.Terms, orders, i_h, i_l: float, vn_kv: float, sk_min: floa
             def at(sk):
                 return scale * terms.share(1.0 / sk)[:, 0]
 
-            w = fr.worst(_ratios(limits, band.tdd), [(terms, "share", scale)], a, b, limit=1.0, tolerance=TOL)
-            found.append(_finding(w, _describe(orders, limits, band.tdd, at, ("current", "TDD"))))
+            w = fr.worst(
+                _ratios(limits, band.tdd),
+                [(terms, "share", scale)],
+                a,
+                b,
+                limit=1.0,
+                tolerance=TOL,
+            )
+            found.append(
+                _finding(w, _describe(orders, limits, band.tdd, at, ("current", "TDD")))
+            )
         return _worse(found)
 
-    out = run([(sk_min, sk_max, 0)] if strictest else _segments(sk_min, sk_max, i_l, table.bounds))
+    out = run(
+        [(sk_min, sk_max, 0)]
+        if strictest
+        else _segments(sk_min, sk_max, i_l, table.bounds)
+    )
     if out.verdict == "fail" and (strictest or sk_min < sk_max):
         standard = run([(sk_min, sk_max, td.band_index(sk_max / i_l, table.bounds))])
         out = dataclasses.replace(out, reading=standard.verdict == "pass")
@@ -160,16 +202,49 @@ class SiteImpedance:
         y_grid = 1.0 / (1j * orders * self.vn_kv**2)
         out = []
         for state in self.states:
-            z = hs.z_poc(self.net, self.poc_bus, 1.0, 0.0, state, self.shunts, orders, self.series, "normal",
-                         self.caps, filters, read_buses=self.buses)
+            z = hs.z_poc(
+                self.net,
+                self.poc_bus,
+                1.0,
+                0.0,
+                state,
+                self.shunts,
+                orders,
+                self.series,
+                "normal",
+                self.caps,
+                filters,
+                read_buses=self.buses,
+            )
             y = 1.0 / z[:, 0] - y_grid
-            y = np.where(np.abs(y) < 1e-9 * np.abs(y_grid), 1e-9 * y_grid, y)  # nothing behind the point
-            lifts = [np.abs(z[:, k] / z[:, 0]) for k in range(z.shape[1]) if not np.isnan(z[:, k]).any()]
-            out.append((hs.state_label(self.shunts, state), fr.Terms(1.0 / y, 0.0, orders, self.vn_kv), lifts))
+            y = np.where(
+                np.abs(y) < 1e-9 * np.abs(y_grid), 1e-9 * y_grid, y
+            )  # nothing behind the point
+            lifts = [
+                np.abs(z[:, k] / z[:, 0])
+                for k in range(z.shape[1])
+                if not np.isnan(z[:, k]).any()
+            ]
+            out.append(
+                (
+                    hs.state_label(self.shunts, state),
+                    fr.Terms(1.0 / y, 0.0, orders, self.vn_kv),
+                    lifts,
+                )
+            )
         return out
 
 
-def voltage(states, orders, i_h, background: dict, limits: hm.Limits, law: str, sk_min: float, sk_max: float):
+def voltage(
+    states,
+    orders,
+    i_h,
+    background: dict,
+    limits: hm.Limits,
+    law: str,
+    sk_min: float,
+    sk_max: float,
+):
     """
     The harmonic voltage at the PoC over the range, the worst of the capacitor ``states``
     (``SiteImpedance.terms``) and of the buses the plant's current may enter at. ``orders`` holds the plant's and
@@ -188,31 +263,51 @@ def voltage(states, orders, i_h, background: dict, limits: hm.Limits, law: str, 
             plant = np.where(emitted > 0, emitted * lift, 0.0)
 
             def total(u_plant, u_bg):
-                return judge((u_plant ** a[:, None] + u_bg ** a[:, None]) ** (1.0 / a[:, None]))
+                return judge(
+                    (u_plant ** a[:, None] + u_bg ** a[:, None]) ** (1.0 / a[:, None])
+                )
 
             def at(sk, terms=terms, left=left, plant=plant):
                 x = 1.0 / sk
-                return ((plant * terms.voltage(x)[:, 0]) ** a + (left * terms.admittance(x)[:, 0]) ** a) ** (1.0 / a)
+                return (
+                    (plant * terms.voltage(x)[:, 0]) ** a
+                    + (left * terms.admittance(x)[:, 0]) ** a
+                ) ** (1.0 / a)
 
             parts = [(terms, "voltage", plant), (terms, "admittance", left)]
             w = fr.worst(total, parts, sk_min, sk_max, limit=1.0, tolerance=TOL)
-            f = _finding(w, _describe(orders, order_limits, limits.thd_pct, at, ("voltage", "THD")))
+            f = _finding(
+                w,
+                _describe(orders, order_limits, limits.thd_pct, at, ("voltage", "THD")),
+            )
             if label != "none":
                 f = dataclasses.replace(f, text=f"{f.text} (capacitors {label})")
             found.append(f)
             for sk in (w.sk_mva, sk_min, sk_max):
-                over |= {h for h, v, lim in zip(orders, at(sk), order_limits) if lim is not None and v > lim * (1 + TOL)}
+                over |= {
+                    h
+                    for h, v, lim in zip(orders, at(sk), order_limits)
+                    if lim is not None and v > lim * (1 + TOL)
+                }
     return _worse(found), sorted(over)
 
 
-def branch_current_parts(terms: fr.Terms, factor, orders, i_h, background: dict, vn_kv: float):
+def branch_current_parts(
+    terms: fr.Terms, factor, orders, i_h, background: dict, vn_kv: float
+):
     """
     ``fr.worst``'s terms of one branch's current (kA): the plant's and the background's. ``factor`` is
     ``|Z_set / Z_branch|`` per order.
     """
     root3 = math.sqrt(3) * vn_kv
     plant = np.array([i_h.get(h, 0.0) for h in orders]) * factor / root3
-    bg = np.array([background.get(h, 0.0) for h in orders]) / 100.0 * vn_kv / math.sqrt(3) * factor
+    bg = (
+        np.array([background.get(h, 0.0) for h in orders])
+        / 100.0
+        * vn_kv
+        / math.sqrt(3)
+        * factor
+    )
     return [(terms, "filter_share", plant), (terms, "admittance", bg)]
 
 
@@ -232,7 +327,9 @@ def duty_use(ratios_of, parts, sk_min: float, sk_max: float) -> fr.Worst:
     return fr.worst(total, parts, sk_min, sk_max, limit=1.0, tolerance=TOL, rtol=0.02)
 
 
-def swept_resonances(scan, orders, f_factor: float, limit_h: float, dh: float, h_max: float) -> tuple:
+def swept_resonances(
+    scan, orders, f_factor: float, limit_h: float, dh: float, h_max: float
+) -> tuple:
     """
     ``(verdict, text, order)`` of the parallel resonances over the whole range, per capacitor state: ``flag`` where the
     path of one comes within ``limit_h`` of an order, ``unknown`` where a path cannot be followed, else ``clear``.
@@ -251,7 +348,11 @@ def swept_resonances(scan, orders, f_factor: float, limit_h: float, dh: float, h
         return seen[z]
 
     def crossed(state, x, y):
-        near = [o for o in orders if max(x - o * f_factor, o * f_factor - y, 0.0) < limit_h - TOL]
+        near = [
+            o
+            for o in orders
+            if max(x - o * f_factor, o * f_factor - y, 0.0) < limit_h - TOL
+        ]
         return [(state, o, x, y) for o in near]
 
     def paths(a, b):
@@ -276,7 +377,12 @@ def swept_resonances(scan, orders, f_factor: float, limit_h: float, dh: float, h
 
     def walk(state, z0, z1, a, b, left):
         pairs = paths(a, b)
-        if pairs is None and len(b) < len(a) and not b and not crossed(state, min(a), h_max):
+        if (
+            pairs is None
+            and len(b) < len(a)
+            and not b
+            and not crossed(state, min(a), h_max)
+        ):
             return  # wherever they went, no order was near
         if pairs is None and left:
             z = 0.5 * (z0 + z1)
@@ -296,8 +402,18 @@ def swept_resonances(scan, orders, f_factor: float, limit_h: float, dh: float, h
         walk(state, 0.0, 1.0, weak.get(state, []), strong.get(state, []), MAX_SPLITS)
     if flagged:
         state, o, x, y = flagged[0]
-        return "flag", (f"parallel resonance between h {x:.2f} and h {y:.2f} over the fault levels, within "
-                        f"{limit_h:g} of order {o} (capacitors {state})"), o
+        return (
+            "flag",
+            (
+                f"parallel resonance between h {x:.2f} and h {y:.2f} over the fault levels, within "
+                f"{limit_h:g} of order {o} (capacitors {state})"
+            ),
+            o,
+        )
     if lost:
-        return "unknown", f"a resonance cannot be followed between the fault levels (capacitors {lost[0]})", None
+        return (
+            "unknown",
+            f"a resonance cannot be followed between the fault levels (capacitors {lost[0]})",
+            None,
+        )
     return "clear", "", None
