@@ -1033,10 +1033,10 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
     assert (grid["name"], round(grid["expected_draws"], 1)) == ("grid_import", 5.9)
     assert both["name"] == "critical_feeder and critical_feeder_2"
     assert 0.0 < grid["upper_h_per_year"] < 1.1
-    assert 0.219 < both["upper_h_per_year"] < 0.3
-    # 0.219 h/yr from the feeders
+    # The closed form's 0.219 h/yr are in the line of both, not on top of it.
+    assert 0.219 < both["upper_h_per_year"] < 1.3
     lines = grid["upper_h_per_year"] + both["upper_h_per_year"]
-    assert hi == pytest.approx(0.005**2 * 8760 + lines, abs=5e-4)
+    assert hi == pytest.approx(lines, abs=5e-4)
     assert hi < 2.0
     for r in pay["critical_feeders"]:
         assert r["method"] == "sampled; closed-form bound where no outage was drawn"
@@ -1058,7 +1058,8 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
 def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
     # DC COH 29b (GK A C5): the same site against a 0.1 h/yr goal. The MC
     # estimate is still 0, but the upper end now carries 0.219 h/yr, over
-    # the goal, so the study no longer gives a pass it did not resolve.
+    # the goal, so the study no longer gives a pass it did not resolve. They
+    # are in the line of both feeders (E4-37), once.
     from models.energy_hub import default_strong_grid_pack
     from project_templates import eh_site as site
 
@@ -1076,8 +1077,9 @@ def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
     assert pay["lole_h_per_year"] == 0.0
     lines = [x["upper_h_per_year"] for x in pay["rare_outages"]]
     assert len(lines) == 2 and min(lines) > 0.0
+    assert max(lines) > 0.219
     assert pay["lole_ci"][1] / pay["horizon_years"] == pytest.approx(
-        0.219 + sum(lines), abs=5e-4
+        sum(lines), abs=5e-4
     )
     assert pay["verdict"] != "pass"
 
