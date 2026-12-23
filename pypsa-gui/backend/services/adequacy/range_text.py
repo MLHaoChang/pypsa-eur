@@ -7,6 +7,7 @@ once here; the study's review, the Guided headline and the reliability check sho
 
 from __future__ import annotations
 
+from services.adequacy.assumed_ranges import CLASSES
 from services.adequacy.rare_outages import quoted
 
 
@@ -95,10 +96,39 @@ def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
             "Failures that hit several of the machines with assumed failure data at once are not counted, so the real "
             "shortfall can be higher."
         )
+    out += _park_notes(said["units"])
     if verdict == "pass" and not said["every_mix"]:
         out.append(
             "With several different batteries, not every mix of good and bad cases was simulated; in rare cases a mix "
             "can be worse."
+        )
+    return out
+
+
+def _park_notes(units: list[dict]) -> list[str]:
+    """What the simulation makes of wind farms and solar parks (GK A2)."""
+    parks = [
+        u for u in units if getattr(CLASSES.get(u["class"]), "machine_mw", None)
+    ]
+    average = [u["name"] for u in parks if u.get("average")]
+    out = []
+    if average:
+        share = "its average share" if len(average) == 1 else "their average shares"
+        out.append(
+            f"{quoted(average)} {'counts' if len(average) == 1 else 'count'} with {share} of machines out of service in "
+            "every hour."
+        )
+    if parks:
+        out.append(
+            "The park's transformer and cable are not counted."
+            if len(parks) == 1
+            else "The transformers and cables of the parks are not counted."
+        )
+    if any(u.get("machines", 1) > 1 for u in parks):
+        out.append(
+            "A standstill of the whole park at once is not simulated, so the shortfall can last longer than shown."
+            if len(parks) == 1
+            else "A standstill of a whole park at once is not simulated, so the shortfall can last longer than shown."
         )
     return out
 
@@ -139,17 +169,23 @@ def _bad_case_note(n, inputs) -> str:
 def front_note(units: dict[str, bool]) -> str:
     """What the comparison of designs by cost says of its assumed failure data; "" without any. ``units``: each name and
     whether it has a bad end."""
-    if not units:
-        return ""
-    return (
-        f"Every design is shown for the bad case of the assumed failure data of {quoted(units)}, so the real shortfall "
-        "can be lower."
-        + (
-            ""
-            if all(units.values())
-            else " Where no bad case is published, the good case is used."
+    both = [x for x, has_bad in units.items() if has_bad]
+    good = [x for x, has_bad in units.items() if not has_bad]
+    start = "Every design is shown for the"
+    if both and good:
+        have = "which has" if len(good) == 1 else "which have"
+        return (
+            f"{start} bad case of the assumed failure data of {quoted(both)}, and for the good case of {quoted(good)}, "
+            f"{have} no bad case. The real shortfall can be lower or higher."
         )
-    )
+    if both:
+        return f"{start} bad case of the assumed failure data of {quoted(both)}, so the real shortfall can be lower."
+    if good:
+        return (
+            f"{start} good case of the assumed failure data of {quoted(good)}, because there is no bad case. The real "
+            "shortfall can be higher."
+        )
+    return ""
 
 
 def without_data(n, *, buses=None, storage=()) -> dict | None:

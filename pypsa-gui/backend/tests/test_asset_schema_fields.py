@@ -229,6 +229,15 @@ def test_route_serves_groups_in_order(client, install_network):
     json.dumps(body)                                  # JSON-safe
 
 
+def test_the_route_gives_the_machine_classes_where_an_asset_can_take_one(client, install_network):
+    from services.adequacy.assumed_ranges import class_rows
+
+    install_network(build_network())
+    for component in ("Generator", "Link", "StorageUnit", "Store"):
+        assert client.get(f"{ROUTE}/{component}").json()["assumed_ranges"] == class_rows()
+    assert "assumed_ranges" not in client.get(f"{ROUTE}/Load").json()
+
+
 def test_route_unknown_class_is_400_and_lists_known(client, install_network):
     install_network(build_network())
     r = client.get(f"{ROUTE}/Widget")
