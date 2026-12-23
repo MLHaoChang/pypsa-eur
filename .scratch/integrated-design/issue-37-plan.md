@@ -53,6 +53,7 @@ The split reaches the campus file and the campus investment, or its price is sho
 - It holds only if a fault in one section cannot damage the other.
 - It holds for repair around the clock.
 - The coupler is closed in normal operation. After a section fault the other section stays supplied after a short voltage dip. This needs protection that finds the faulted section and opens the coupler first, such as busbar differential protection.
+- Until issue 07 (condition 13): "Not checked: whether the cables and transformers of the other section carry the load alone." Once step 3 compares the ratings: "Compared by rating only, without a load flow."
 - In island operation: "Not checked: whether the other section survives the sudden loss of the first one's units." No "reached" on an island until step 7 is in.
 - The count ends at the load's terminals.
 - No "reached" at a site whose generators start often, until the engine counts failed starts (E4-40).
