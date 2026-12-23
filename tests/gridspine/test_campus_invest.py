@@ -559,34 +559,35 @@ def test_a_unit_within_its_rating_but_short_of_the_margin_after_the_re_solve_is_
     assert list(h["to"]) == ["1 x T_OK"] and list(h["check"]) == ["transformer_loading"]
 
 
-def test_pcc_switchgear_owned_by_the_grid_operator_is_not_bought(tmp_path):
-    """Owner decision (2026-10-05): costing the PCC bay is a study setting.
-    With the operator owning it, the PCC is never a need, neither at the start
-    nor when a re-check fails there; its compliance row still reports it."""
+def test_only_the_grid_side_bay_is_left_to_the_grid_operator(tmp_path):
+    """Owner decisions (2026-10-05, BAY-GRID-1): the grid operator pays its own
+    bay when the study says so, and the site still buys its transformers' bays."""
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)], switchgear=[sg("SG110", 110.0, 31.5, 100e3)])
     table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
     out = select_assets(wide_cable_spec(), table, sel, lib, WIDE, PROFILE, pcc_switchgear=False)
-    assert "switchgear PCC" not in set(out["investment"]["need"])
-    assert "ik_rated_ka" not in out["spec"]["campus"]["pcc"]
+    got = row(out, "switchgear PCC")
+    assert (got["units"], got["capex_eur"]) == (2, 200e3)                 # TR1 and TR2, not the grid
     horizon = {"period_years": {2030: 1}, "source": {2030: "single period: one year"}, "horizon_end": 2031}
     assert {k: v for k, v in out["scope"]["horizon"].items() if k != "notes"} == horizon      # plan C14
     assert {k: v for k, v in out["scope"].items() if k != "horizon"} == {
         "pcc_switchgear": "grid_operator", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus"}
-    assert out["compliance"].set_index("check").at["switchgear", "status_with_measures"] == "not_rated"
     assert {k: v for k, v in select_assets(wide_cable_spec(), table, sel, lib, WIDE, PROFILE)["scope"].items()
             if k != "horizon"} == {"pcc_switchgear": "campus", "parallel": ParallelRules().scope(),
                                    "pcc_tap_control": "campus"}
 
 
-def test_a_rated_pcc_that_fails_is_reported_not_bought_when_the_operator_owns_it(tmp_path):
-    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)], switchgear=[sg("SG110", 110.0, 31.5, 100e3)])
+def test_a_rated_pcc_that_fails_needs_the_sites_own_bays_when_the_operator_owns_its_bay(tmp_path):
     spec = wide_cable_spec()
     spec["campus"]["pcc"]["ik_rated_ka"] = {"value": 0.5, "source": "datasheet"}
     table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)], switchgear=[sg("SG110", 110.0, 31.5, 100e3)])
     out = select_assets(spec, table, sel, lib, WIDE, PROFILE, pcc_switchgear=False)
-    assert "switchgear PCC" not in set(out["investment"]["need"])
+    assert row(out, "switchgear PCC")["units"] == 2
+    assert out["compliance"].set_index("check").at["switchgear", "status_with_measures"] != "fail"
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)])            # and none is offered
+    out = select_assets(spec, table, sel, lib, WIDE, PROFILE, pcc_switchgear=False)
+    assert "switchgear PCC" in {u["need"] for u in out["unresolved"]}
     assert out["compliance"].set_index("check").at["switchgear", "status_with_measures"] == "fail"
-    assert out["history"].empty or "switchgear PCC" not in set(out["history"]["need"])
 
 
 # --------------------------------------------------------------------------

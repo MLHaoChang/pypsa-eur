@@ -87,7 +87,7 @@ _FIELDS = {
 REQUIRED = {k: (*f, *(("capex_eur_per_km", *_COST[1:]) if k == "cables" else _COST)) for k, f in _FIELDS.items()}
 KINDS = tuple(_FIELDS)
 #: Optional fields, untouched by ``REQUIRED`` (plan C13).
-OPTIONAL = {"transformers": ("vector_group", "tap"), "cables": ("r_basis",)}
+OPTIONAL = {"transformers": ("vector_group", "tap"), "cables": ("r_basis",), "switchgear": ("i_rated_ka",)}
 _MAY_BE_ZERO = frozenset({"pfe_kw", "i0_percent", "c_nf_per_km", "opex_frac"})
 _TOP = frozenset({"discount_rate", "currency", "price_year", *KINDS})
 _TAG_KEYS = frozenset({"value", "source", "note"})
@@ -166,6 +166,8 @@ def _check_entry(kind, i, e, seen):
             check_vector_group(f"{where}.vector_group", _tagged_text(where, "vector_group", e))
         if "tap" in e:
             check_tap(f"{where}.tap", e["tap"], _tagged, with_pos=False)
+    if kind == "switchgear" and "i_rated_ka" in e and not _tagged(where, "i_rated_ka", e) > 0:
+        raise ContractError(f"{where}.i_rated_ka must be positive, got {value(e['i_rated_ka'])}")
     if kind == "cables" and "r_basis" in e:
         check_basis(f"{where}.r_basis", _tagged_text(where, "r_basis", e))
     if kind == "capacitor_banks" and not isinstance(v["steps"], int):

@@ -15,7 +15,7 @@ from gridspine.drivers import campus_study as cs
 from gridspine.producers.campus import campus_hourly, draft_campus, is_built, not_built
 from gridspine.schema.campus import P_TOL_MW
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_invest import _bays
+from gridspine.static.campus_bays import feeders
 from tests.gridspine.test_campus_hourly import solved_hub
 
 DUST = 1.4e-14
@@ -239,5 +239,5 @@ def test_a_line_built_at_the_limit_has_no_rating():
 def test_a_bay_is_counted_at_its_own_bus():
     units = {"A": {"bus": "MV"}, "B": {"bus": "LV"}, "C": {"bus": "MV"}}
     campus = {"units": units, "pcc": {"bus": "PCC"}}
-    assert _bays(campus, "MV", {"A", "B", "C"}) == 2
-    assert _bays(campus, "MV", {"A", "B"}) == 1
+    assert feeders(campus, "MV", {"A", "B", "C"}) == ["A", "C"]
+    assert feeders(campus, "MV", {"A", "B"}) == ["A"]

@@ -70,6 +70,7 @@ import pandas as pd
 from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
+from gridspine.static.campus_bays import FEEDER_COLUMNS, feeder_currents
 
 #: Q of an idle load, and the tolerance for "a load does not inject".
 P_TOL_MW = 1e-6
@@ -109,6 +110,8 @@ class HourFlow:
     #: Each series capacitor's current (GC-01f, :func:`series_cap_flow`); empty when the campus has none.
     series_cap: pd.DataFrame = dataclasses.field(
         default_factory=lambda: pd.DataFrame(columns=list(SERIES_CAP_COLUMNS)))
+    #: Every feeder's current at its bus (``campus_bays.feeder_currents``), for the switchgear bays.
+    feeders: pd.DataFrame = dataclasses.field(default_factory=lambda: pd.DataFrame(columns=FEEDER_COLUMNS))
 
 
 def trafo_groups(campus) -> dict:
@@ -196,7 +199,7 @@ def _solve(net) -> HourFlow:
     p_grid = float(net.res_ext_grid["p_mw"].sum())
     injected = float(net.res_sgen["p_mw"].sum()) - float(net.res_load["p_mw"].sum())
     return HourFlow(True, p_grid, float(net.res_ext_grid["q_mvar"].sum()), p_grid + injected, trafo, bus, line,
-                    series_cap=series_cap_flow(net))
+                    series_cap=series_cap_flow(net), feeders=feeder_currents(net))
 
 
 def series_cap_flow(net) -> pd.DataFrame:
