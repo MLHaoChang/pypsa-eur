@@ -144,7 +144,7 @@ def test_the_chapter_starts_with_the_marks_and_stands_first_under_reliability():
 
 def test_a_line_names_the_place_where_it_can_be_put_right():
     line = {"text": "No price.", "places": [{"name": "Assets"}, {"name": "Goal"}]}
-    assert D._line(line) == "No price (Assets, Goal)."
+    assert D._line(line) == "No price (in the app: Assets, Goal)."
     assert D._line({"text": "No price.", "places": []}) == "No price."
 
 
@@ -213,6 +213,35 @@ def test_a_result_that_may_not_fit_the_project_gives_the_reason_and_no_figure(na
     assert f"Not established: {view['text']}" in printed(view)
 
 
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("reached", []),
+        ("out_of_date", ["No reliability verdict for this site type."]),
+        ("none", [assemble.NO_RELIABILITY_CHAPTERS]),
+    ],
+)
+def test_the_summary_does_not_contradict_the_chapter(name, said):
+    """A site type without the older verdict: a current design gives one, any stored design has a chapter."""
+    ev = collect(ALL[name], no_reliability=True)
+    ev.required_disclosures.append("Something else to say.")
+    doc = assemble.evidence_only_document(ev, title="t", report_id="r", figure_pngs={})  # fmt: skip
+    texts = [getattr(b, "text", "") for b in doc.sections[0].blocks]
+    assert [x for x in texts if x.startswith("No reliability")] == said
+
+
+def test_the_assumed_inputs_have_a_heading_only_when_there_are_some():
+    def before_the_table(view):
+        blocks = D.payload(view)["blocks"]
+        at = blocks.index({"table": "integrated_design_assumed"})
+        return blocks[at - 1]
+
+    assert before_the_table(ALL["reached"]) == {"paragraph": "**Assumed inputs**"}
+    bare = copy.deepcopy(ALL["reached"])
+    bare["answer"]["assumed"].update(rows=[], more=0)
+    assert {"paragraph": "**Assumed inputs**"} not in D.payload(bare)["blocks"]
+
+
 def test_a_new_result_changes_the_hash_of_the_evidence():
     a, b = collect(ALL["reached"]), collect(ALL["not_reached"])
     assert E.evidence_hash(a) != E.evidence_hash(b)
@@ -238,7 +267,7 @@ def test_the_caption_explains_only_the_marks_that_are_there():
     assert "Hollow: another design" in caption("curve")
     assert "Arrow up" not in caption("curve") and "Arrow up" in caption("no_price")
     assert "Triangle" not in caption("no_price")
-    assert caption("curve").startswith("Cost against reliability: Expected shortfall of the critical load, 9 designs. Black: This design. ")  # fmt: skip
+    assert caption("curve").startswith("Cost against reliability: Expected shortfall of the critical load, 9 designs. Black: “This design”. ")  # fmt: skip
 
 
 def test_the_caption_says_when_a_design_that_breaks_a_rule_beats_another():
@@ -394,7 +423,8 @@ def test_what_is_not_validated_or_fails_stands_in_the_summary():
     def said(name):
         return [x for x in collect(ALL[name]).required_disclosures if x.startswith(D.TITLE)]  # fmt: skip
 
-    assert said("validated") == said("out_of_date") == said("none") == []
+    assert said("validated") == said("none") == []
+    assert said("out_of_date") == ["Integrated design: not established. This result is out of date: the project has changed since the run. Run the integrated design again."]  # fmt: skip
     assert said("check_fails") == ["Integrated design: Reliability goal reached. 1 grid check fails. Not validated: no load flow of the outages."]  # fmt: skip
 
 

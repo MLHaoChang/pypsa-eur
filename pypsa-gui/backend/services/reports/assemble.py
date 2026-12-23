@@ -294,8 +294,8 @@ def _site_figure_block(figure_pngs: dict[str, bytes],
 
 
 # The app's cause sentence (`NO_VERDICT_STATEMENT`, `flow_scope._NO_LOAD`), then what it means here.
-NO_RELIABILITY_CHAPTERS = ("No reliability verdict for this site type, so this report has no "
-                           "reliability chapters.")
+NO_RELIABILITY_VERDICT = "No reliability verdict for this site type"
+NO_RELIABILITY_CHAPTERS = f"{NO_RELIABILITY_VERDICT}, so this report has no reliability chapters."
 
 
 def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None = None,
@@ -312,8 +312,11 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
         blocks.append(Callout(kind="disclosure", text=line))
     # Chapters left out are said, not dropped silently (UX 2 (1) e); a summary with nothing
     # else to say stays out, as before (template-e2e 27).
-    if evidence.no_reliability and blocks:
-        blocks.append(Callout(kind="disclosure", text=NO_RELIABILITY_CHAPTERS))
+    # A stored integrated design has a chapter under "Reliability", and a current one gives a verdict.
+    design = evidence.sections.get("integrated_design")
+    if evidence.no_reliability and blocks and (design is None or design.status != "ok"):
+        blocks.append(Callout(kind="disclosure", text=NO_RELIABILITY_CHAPTERS if design is None
+                              else f"{NO_RELIABILITY_VERDICT}."))
     status = "ok"
     if "headline" in evidence.tables:
         blocks.append(TableRef(table_id="headline"))

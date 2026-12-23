@@ -235,6 +235,7 @@ class _Chapter:
         self.more(a["added"], "goals")
         of = a["assumed"]
         if of["rows"]:
+            self.head("Assumed inputs")
             kinds = {x["kind"]: x["title"] for x in of["kinds"]}
             self.table(
                 "assumed",
@@ -290,10 +291,10 @@ def _all(of: Mapping) -> str:
 
 
 def _line(x: Mapping) -> str:
-    """A line of the page; where it can be put right stands in brackets."""
+    """A line of the page; where in the app it can be put right stands in brackets."""
     if not x["places"]:
         return x["text"]
-    return f"{x['text'].rstrip('.')} ({', '.join(p['name'] for p in x['places'])})."
+    return f"{x['text'].rstrip('.')} (in the app: {', '.join(p['name'] for p in x['places'])})."
 
 
 def _figure(x: Mapping, unit: str) -> str:
@@ -346,7 +347,7 @@ def _picture(curve: Mapping, goal: Mapping) -> dict | None:
     shown = {k for k in ("hollow", "breaks", "partial", "open") if any(x[k] for x in points)}  # fmt: skip
     if any(x["low"] != x["high"] for x in points):
         shown.add("range")
-    key = [f"Black: {chosen}."] if chosen else []
+    key = [f"Black: “{chosen}”."] if chosen else []
     key += [f"{words[0].upper()}{words[1:]}." for k, words in _KEY if k in shown]
     by = " (also one that breaks a rule)" if goal["beaten_by_broken"] else ""
     key = [x.replace("{by}", by) for x in key]
@@ -414,6 +415,16 @@ def section(evidence: Any, pngs: Mapping[str, bytes], figures: dict) -> Any:
             )  # fmt: skip
             blocks.append(FigureRef(figure_id=FIGURE_ID, caption=x["figure"]))
     return Section(section_id=ID, heading=TITLE, source="code", status="ok", blocks=blocks)  # fmt: skip
+
+
+def disclosure(sections: Mapping[str, Any]) -> str:
+    """What the summary says of the chapter: its caveat, or why it gives no figures; "" when there is neither."""
+    found = sections.get(ID)
+    if found is None:
+        return ""
+    if found.status != "ok" or not found.payload:
+        return f"{TITLE}: not established. {_stop(found.note or '')}".rstrip()
+    return found.payload["disclosure"]
 
 
 def right_columns(evidence: Any, table_id: str) -> list[int]:

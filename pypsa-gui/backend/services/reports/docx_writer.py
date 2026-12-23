@@ -233,11 +233,23 @@ def _table(doc, header: list[str], rows: list[list[str]],
                 # figures right-aligned with their header; "— (reason)" stays left
                 if c < len(row.cells) and not row.cells[c].text.startswith("—"):
                     row.cells[c].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    _across_pages(table)
     if caption:
         _caption(doc, caption)
     else:
         doc.add_paragraph()
     return table
+
+
+def _across_pages(table) -> None:
+    """A row stands on one page, and the header stands on every page, never without a row under it."""
+    for row in table.rows:
+        row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+    header = table.rows[0]
+    header._tr.trPr.append(OxmlElement("w:tblHeader"))
+    for cell in header.cells:
+        for paragraph in cell.paragraphs:
+            paragraph.paragraph_format.keep_with_next = True
 
 
 def _kv_table(doc, rows: list[tuple[str, str]], caption: str | None = None):
@@ -371,6 +383,9 @@ def _render_paragraph(doc, block: Paragraph) -> None:
     for chunk in [c for c in block.md.split("\n\n") if c.strip()]:
         p = doc.add_paragraph()
         _add_runs(p, chunk.replace("\n", " ").strip())
+        # A paragraph all in bold is a heading: never the last line of a page.
+        if all(run.bold for run in p.runs):
+            p.paragraph_format.keep_with_next = True
 
 
 def _render_bullets(doc, block: Bullets, counters: _Counters | None = None) -> None:

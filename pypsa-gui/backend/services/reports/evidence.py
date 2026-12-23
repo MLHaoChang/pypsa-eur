@@ -1281,9 +1281,8 @@ def _chapter_disclosures(sections: dict[str, EvidenceSection]) -> list[str]:
     risk = sections.get(C.GRID_RISK)
     if risk is not None and risk.status == "ok" and risk.payload:
         out += C.grid_risk_disclosures(risk.payload)
-    design = sections.get(D.ID)
-    if design is not None and design.status == "ok" and design.payload["disclosure"]:
-        out.append(design.payload["disclosure"])
+    if design := D.disclosure(sections):
+        out.append(design)
     ledger = sections.get(C.TEMPLATE_LEDGER)
     if ledger is not None and ledger.payload:
         out += C.template_ledger_disclosures(ledger.payload)
