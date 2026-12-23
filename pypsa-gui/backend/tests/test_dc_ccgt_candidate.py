@@ -417,15 +417,18 @@ def test_unit_commitment_results_price_a_start_at_the_week_weight():
         ("eh_datacenter_staged", "96c84cd37259fae3"),
     ],
 )
-def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master):
+def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master, monkeypatch):
     """GK A on #2310, condition 5: with the CCGT off by default, both DC templates build master's network
     (every component's frames and time series and the weightings, digest taken on master 6c3bbedb) apart
     from the pack stamp and the DC chain 04 battery roles and smoothing unit (digests re-pinned for those).
-    Only the provenance stamps move, to the 2026-12-03 pack."""
+    Only the provenance stamps move, to the 2026-12-03 pack. E5-31 moved the gas gensets alone: the digests hold with
+    them set back."""
     import json
 
     from tests.test_energy_hub_template_staged import _digest, _without_technology
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
+    before_the_engine(monkeypatch)
     n = T.BUILDERS[tid]()
     # DC 21 M1: without the `eh_technology` label, master's digest.
     assert _digest(_without_technology(n)) == master
