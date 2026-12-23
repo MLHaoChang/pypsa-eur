@@ -783,7 +783,7 @@ def relay_clearing_s(relay):
 
 
 #: What a relay's detail adds where its cables' temperature did not settle.
-NOT_SETTLED = f"the cable temperature did not settle, so {FH.THETA_MAX_C:g} degC is taken"
+NOT_SETTLED = f"the cable temperature did not settle, so {FH.THETA_MAX_C:g} °C is taken"
 
 
 def _gfl_min_case(campus, gfl_min_case):

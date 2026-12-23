@@ -46,8 +46,10 @@ LEDGER = (
 
 
 def end_temperature(i_ka, t_s, r20_ohm_per_km) -> float:
-    """The temperature (°C) of a conductor of ``r20_ohm_per_km`` after
-    ``i_ka`` for ``t_s``, at most ``THETA_MAX_C``."""
+    """
+    The temperature (°C) of a conductor of ``r20_ohm_per_km`` after
+    ``i_ka`` for ``t_s``, at most ``THETA_MAX_C``.
+    """
     if not i_ka > 0.0 or not r20_ohm_per_km > 0.0:
         return THETA_START_C
     if math.isinf(t_s):
@@ -55,21 +57,32 @@ def end_temperature(i_ka, t_s, r20_ohm_per_km) -> float:
     s_mm2 = RHO20_CU / r20_ohm_per_km
     heat = (1e3 * i_ka / (K_CU * s_mm2)) ** 2 * t_s
     top = math.log((THETA_MAX_C + BETA_CU) / (THETA_START_C + BETA_CU))
-    return THETA_MAX_C if heat >= top else (THETA_START_C + BETA_CU) * math.exp(heat) - BETA_CU
+    return (
+        THETA_MAX_C
+        if heat >= top
+        else (THETA_START_C + BETA_CU) * math.exp(heat) - BETA_CU
+    )
 
 
 def settle(currents, r20, t_s):
-    """``({line: °C}, settled)`` of the cables of ``r20`` (ohm/km per cable)
+    """
+    ``({line: °C}, settled)`` of the cables of ``r20`` (ohm/km per cable)
     in a fault of ``t_s``. ``currents(theta)`` gives the kA in each cable at
     the temperatures ``theta``. It starts at ``THETA_MAX_C`` and each round
     goes half way to what the currents say, as a hotter cable carries less.
     When that does not settle, the cables that carry the fault keep
-    ``THETA_MAX_C``."""
+    ``THETA_MAX_C``.
+    """
     theta = dict.fromkeys(r20, THETA_MAX_C)
     for _ in range(MAX_ROUNDS):
         i = currents(theta)
         new = {k: end_temperature(i.get(k, 0.0), t_s, r) for k, r in r20.items()}
         if all(abs(new[k] - theta[k]) <= SETTLED_K for k in theta):
             return new, True
-        theta = {k: new[k] if new[k] == THETA_START_C else 0.5 * (theta[k] + new[k]) for k in theta}
-    return {k: THETA_START_C if i.get(k, 0.0) == 0.0 else THETA_MAX_C for k in theta}, False
+        theta = {
+            k: new[k] if new[k] == THETA_START_C else 0.5 * (theta[k] + new[k])
+            for k in theta
+        }
+    return {
+        k: THETA_START_C if i.get(k, 0.0) == 0.0 else THETA_MAX_C for k in theta
+    }, False

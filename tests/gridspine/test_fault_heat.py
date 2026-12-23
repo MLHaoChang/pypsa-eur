@@ -47,7 +47,9 @@ def test_the_temperature_a_fault_leaves_a_cable_at(i_ka, t_s, r20, theta):
 def test_copper_is_the_hotter_metal_at_a_given_resistance():
     """Aluminium: K 148, β 228, 28.264 ohm mm2 / km: 88.3 mm2 at 0.32 ohm/km."""
     al = (90.0 + 228.0) * math.exp((3350.0 / (148.0 * 28.264 / 0.32)) ** 2) - 228.0
-    assert al == pytest.approx(111.6, abs=0.1) and FH.end_temperature(3.35, 1.0, 0.32) > al
+    assert (
+        al == pytest.approx(111.6, abs=0.1) and FH.end_temperature(3.35, 1.0, 0.32) > al
+    )
 
 
 def test_the_clearing_time_is_the_cable_checks():
@@ -63,12 +65,18 @@ def test_the_temperatures_settle_on_the_current_they_give():
 
     theta, settled = FH.settle(currents, {"A": 0.32, "B": 0.32}, 1.0)
     assert settled and theta["B"] == 90.0
-    assert theta["A"] == pytest.approx(FH.end_temperature(currents(theta)["A"], 1.0, 0.32), abs=0.2)
+    assert theta["A"] == pytest.approx(
+        FH.end_temperature(currents(theta)["A"], 1.0, 0.32), abs=0.2
+    )
 
 
 def test_temperatures_that_do_not_settle_are_the_limit_and_say_so():
     flip = iter(range(10**6))
-    theta, settled = FH.settle(lambda th: {"A": 8.0 if next(flip) % 2 else 1.0, "B": 0.0}, {"A": 0.32, "B": 0.32}, 1.0)
+    theta, settled = FH.settle(
+        lambda th: {"A": 8.0 if next(flip) % 2 else 1.0, "B": 0.0},
+        {"A": 0.32, "B": 0.32},
+        1.0,
+    )
     assert (theta, settled) == ({"A": 250.0, "B": 90.0}, False)
 
 
@@ -80,34 +88,59 @@ def _radial(km, r):
     from tests.gridspine.test_campus import t
 
     c = {**cable("A", "C", km), "r_ohm_per_km": t(r), "x_ohm_per_km": t(0.1)}
-    return build_campus({"campus": {
-        "name": "RADIAL", "f_hz": 50,
-        "pcc": {"bus": "A", "vn_kv": 20.0, "vm_pu": t(1.0), "sk_max_mva": t(2500.0), "sk_min_mva": t(2000.0),
-                "rx_max": t(0.1), "rx_min": t(0.1)},
-        "buses": {"C": {"vn_kv": 20.0}}, "cables": {"F": c},
-        "units": {"G": {**diesel(), "bus": "A"}}}})           # not installed: the grid feeds the fault alone
+    return build_campus(
+        {
+            "campus": {
+                "name": "RADIAL",
+                "f_hz": 50,
+                "pcc": {
+                    "bus": "A",
+                    "vn_kv": 20.0,
+                    "vm_pu": t(1.0),
+                    "sk_max_mva": t(2500.0),
+                    "sk_min_mva": t(2000.0),
+                    "rx_max": t(0.1),
+                    "rx_min": t(0.1),
+                },
+                "buses": {"C": {"vn_kv": 20.0}},
+                "cables": {"F": c},
+                "units": {"G": {**diesel(), "bus": "A"}},
+            }
+        }
+    )  # not installed: the grid feeds the fault alone
 
 
 def _hand(km, r, theta):
     zg = 20.0**2 / 2000.0
     xg = zg / math.sqrt(1.01)
-    return 20.0 / SQ3 / abs(complex(0.1 * xg + r * km * (1 + 0.004 * (theta - 20.0)), xg + 0.1 * km))
+    return (
+        20.0
+        / SQ3
+        / abs(complex(0.1 * xg + r * km * (1 + 0.004 * (theta - 20.0)), xg + 0.1 * km))
+    )
 
 
 @pytest.mark.parametrize("km, r", [(2.0, 0.0754), (5.0, 0.32), (10.0, 0.32)])
 def test_the_minimum_current_behind_one_cable(km, r):
-    levels = campus_fault_levels(_radial(km, r), set(), end_of_fault=True).set_index("bus")
+    levels = campus_fault_levels(_radial(km, r), set(), end_of_fault=True).set_index(
+        "bus"
+    )
     normal, end = levels.at["C", "ikss_min_ka"], levels.at["C", "ikss_min_end_ka"]
     assert normal == pytest.approx(_hand(km, r, 90.0), rel=2e-3)
     theta = FH.end_temperature(end, FH.CLEARING_S, r)
     assert 90.0 < theta < 250.0 and end == pytest.approx(_hand(km, r, theta), rel=2e-3)
     assert _hand(km, r, 250.0) < end < normal
     # a fault on the grid's own bus heats no cable
-    assert levels.at["A", "ikss_min_end_ka"] == pytest.approx(levels.at["A", "ikss_min_ka"], rel=1e-9)
+    assert levels.at["A", "ikss_min_end_ka"] == pytest.approx(
+        levels.at["A", "ikss_min_ka"], rel=1e-9
+    )
 
 
 def test_the_table_is_without_the_column_unless_asked():
-    assert "ikss_min_end_ka" not in campus_fault_levels(_radial(2.0, 0.0754), set()).columns
+    assert (
+        "ikss_min_end_ka"
+        not in campus_fault_levels(_radial(2.0, 0.0754), set()).columns
+    )
 
 
 # ── the relays ──────────────────────────────────────────────────────────────
@@ -128,7 +161,9 @@ def test_a_relay_that_clears_its_fault_takes_the_cable_as_hot_as_its_own_time_le
     """0.1 s and the breaker's 0.1 s."""
     r = _relay(0.1)
     assert r["verdict"] == "sees the fault"
-    assert r["initial_ka"] == pytest.approx(_alone(FH.end_temperature(_alone(90.0), 0.2, 0.2)), rel=1e-3)
+    assert r["initial_ka"] == pytest.approx(
+        _alone(FH.end_temperature(_alone(90.0), 0.2, 0.2)), rel=1e-3
+    )
 
 
 def test_a_relay_that_is_blind_does_not_clear_so_its_cable_reaches_the_limit():
@@ -143,18 +178,48 @@ def test_a_relay_between_the_two_temperatures_keeps_its_verdict():
     assert _relay((hot + cold) / 2 / 1.5)["verdict"] == "sees the fault"
 
 
-@pytest.mark.parametrize("timing, t_min, s", [("instantaneous", 0.02, 0.12), ("instantaneous", 0.25, 0.35),
-                                              ("time_delayed", 0.02, 1.0)])
+@pytest.mark.parametrize(
+    "timing, t_min, s",
+    [
+        ("instantaneous", 0.02, 0.12),
+        ("instantaneous", 0.25, 0.35),
+        ("time_delayed", 0.02, 1.0),
+    ],
+)
 def test_how_long_a_relay_leaves_the_fault(timing, t_min, s):
-    assert SEQ.relay_clearing_s({"timing": timing, "t_min_s": t_min}) == pytest.approx(s)
+    assert SEQ.relay_clearing_s({"timing": timing, "t_min_s": t_min}) == pytest.approx(
+        s
+    )
 
 
 def test_the_island_table_has_both_minima():
     levels = ISC.island_fault_levels(one_bus(20.0, 1, 0, 0.1)).set_index("bus")
     assert levels.at["C", "ikss_min_ka"] == pytest.approx(_alone(90.0), rel=1e-3)
     end = levels.at["C", "ikss_min_end_ka"]
-    assert end == pytest.approx(_alone(FH.end_temperature(end, 1.0, 0.2)), rel=1e-3) and end < _alone(90.0)
-    assert levels.at["A", "ikss_min_end_ka"] == pytest.approx(levels.at["A", "ikss_min_ka"], rel=1e-9)
+    assert end == pytest.approx(
+        _alone(FH.end_temperature(end, 1.0, 0.2)), rel=1e-3
+    ) and end < _alone(90.0)
+    assert levels.at["A", "ikss_min_end_ka"] == pytest.approx(
+        levels.at["A", "ikss_min_ka"], rel=1e-9
+    )
+
+
+def test_a_fault_at_the_terminals_of_a_unit_with_its_own_transformer_keeps_its_correction():
+    """No cable, so nothing gets hot: both minima are the same, on the unit's own bus as well."""
+    from gridspine.ingest.campus import build_campus
+    from tests.gridspine.test_island_sc import a_genset_island
+
+    spec = a_genset_island(with_unit_trafo=True)
+    spec["campus"]["units"]["H"] = {
+        **diesel(),
+        "bus": "PCC",
+    }  # its share comes through the transformer
+    camp = build_campus(spec)
+    levels = ISC.island_fault_levels(camp)
+    assert "GLV" in SEQ._unit_buses(camp, ISC._sources(camp, None))
+    assert levels["ikss_min_end_ka"].tolist() == pytest.approx(
+        levels["ikss_min_ka"].tolist(), rel=1e-12
+    )
 
 
 def test_parallel_cables_share_the_current_that_heats_them():
@@ -176,16 +241,54 @@ def test_the_phase_current_of_an_earth_fault_heats_the_cable():
     sn = SEQ.sequence_net(c, ISC._sources(c, None), case="min")
     res = SEQ.solve_fault(sn, "C", "1ph")
     row = res.branch.set_index("branch").loc["F"]
-    assert res.ik_ka > 0.1 and row["i_ka"] == pytest.approx(res.ik_ka, rel=1e-9) == row["i_e_ka"]
+    assert (
+        res.ik_ka > 0.1
+        and row["i_ka"] == pytest.approx(res.ik_ka, rel=1e-9) == row["i_e_ka"]
+    )
     three = SEQ.solve_fault(sn, "C", "3ph")
-    assert three.branch.set_index("branch").at["F", "i_ka"] == pytest.approx(three.ik_ka, rel=1e-9)
+    assert three.branch.set_index("branch").at["F", "i_ka"] == pytest.approx(
+        three.ik_ka, rel=1e-9
+    )
+
+
+def _earth_relay(pickup):
+    from gridspine.ingest.campus import build_campus
+    from tests.gridspine.test_island_earth import e_relay, genset_feeder
+
+    camp = build_campus(genset_feeder([e_relay("RE", "F2", "C", pickup)]))
+    return SEQ.earth_fault_relay_check(camp).iloc[0]
+
+
+def test_an_earth_relay_that_is_blind_leaves_its_cables_at_the_limit():
+    """2 km of cable at 250 °C, 1.92 times their resistance at 20 °C; one that sees the fault clears it sooner."""
+    from tests.gridspine.test_island_earth import _zg
+
+    blind, sees = _earth_relay(50.0), _earth_relay(0.1)
+    assert (blind["verdict"], sees["verdict"]) == (SEQ.BLIND_E, SEQ.SEES_E)
+    f = 1.0 + 0.004 * 230.0
+    z1 = complex(0.1 * f, 0.1)
+    z0 = complex((0.1 + 3 * SEQ.R_SCREEN_OHM_PER_KM) * f, 0.1)
+    z = 2 * _zg(0.15) + _zg(0.06) + 2 * (2 * z1 + z0)
+    assert blind["relay_e_ka"] == pytest.approx(SQ3 * 20.0 / abs(z), rel=1e-9)
+    assert sees["relay_e_ka"] > 1.01 * blind["relay_e_ka"]
 
 
 # ── the voltage factor (E2-08) ──────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("kv, case, c", [(0.4, "min", 0.95), (1.0, "min", 0.95), (1.001, "min", 1.0), (20.0, "min", 1.0),
-                                         (0.4, "max", 1.1), (1.0, "max", 1.1), (20.0, "max", 1.1), (None, "max", 1.1)])
+@pytest.mark.parametrize(
+    "kv, case, c",
+    [
+        (0.4, "min", 0.95),
+        (1.0, "min", 0.95),
+        (1.001, "min", 1.0),
+        (20.0, "min", 1.0),
+        (0.4, "max", 1.1),
+        (1.0, "max", 1.1),
+        (20.0, "max", 1.1),
+        (None, "max", 1.1),
+    ],
+)
 def test_the_factor(kv, case, c):
     assert VF.c_factor(kv, case) == c
 
@@ -196,14 +299,28 @@ def test_pandapower_takes_the_same_factor(kv):
     net = pp.create_empty_network(f_hz=50.0)
     bus = pp.create_bus(net, vn_kv=20.0)
     low = pp.create_bus(net, vn_kv=kv)
-    pp.create_ext_grid(net, bus, s_sc_max_mva=1e6, s_sc_min_mva=1e6, rx_max=0.1, rx_min=0.1)
-    pp.create_transformer_from_parameters(net, bus, low, sn_mva=1.0, vn_hv_kv=20.0, vn_lv_kv=kv, vkr_percent=0.0,
-                                          vk_percent=5.0, pfe_kw=0.0, i0_percent=0.0)
+    pp.create_ext_grid(
+        net, bus, s_sc_max_mva=1e6, s_sc_min_mva=1e6, rx_max=0.1, rx_min=0.1
+    )
+    pp.create_transformer_from_parameters(
+        net,
+        bus,
+        low,
+        sn_mva=1.0,
+        vn_hv_kv=20.0,
+        vn_lv_kv=kv,
+        vkr_percent=0.0,
+        vk_percent=5.0,
+        pfe_kw=0.0,
+        i0_percent=0.0,
+    )
     VF.calc_sc(net, case="min")
     ik = net.res_bus_sc.at[low, "ikss_ka"]
-    k_t = 0.95 * 1.1 / (1.0 + 0.6 * 0.05)                 # the transformer's own correction
+    k_t = 0.95 * 1.1 / (1.0 + 0.6 * 0.05)  # the transformer's own correction
     assert net.bus["vn_kv"].tolist() == [20.0, kv]
-    assert ik == pytest.approx(VF.c_factor(kv, "min") * kv / (SQ3 * k_t * 0.05 * kv**2), rel=2e-3)
+    assert ik == pytest.approx(
+        VF.c_factor(kv, "min") * kv / (SQ3 * k_t * 0.05 * kv**2), rel=2e-3
+    )
 
 
 def test_the_voltages_come_back_when_the_calculation_fails():
@@ -212,6 +329,11 @@ def test_the_voltages_come_back_when_the_calculation_fails():
     with pytest.raises(Exception):
         VF.calc_sc(net, case="min")
     assert net.bus["vn_kv"].tolist() == [1.0]
+
+
+def test_cables_that_settle_are_not_named():
+    assert SEQ.NOT_SETTLED not in _earth_relay(0.1)["detail"]
+    assert SEQ.NOT_SETTLED not in _relay(0.1)["detail"]
 
 
 def test_the_edition_is_named_as_not_verified():
@@ -226,9 +348,19 @@ def test_the_edition_is_named_as_not_verified():
 
 
 def test_cables_that_do_not_settle_are_named_in_the_tables(monkeypatch):
-    monkeypatch.setattr(FH, "settle", lambda currents, r20, t_s: (dict.fromkeys(r20, FH.THETA_MAX_C), False))
+    monkeypatch.setattr(
+        FH,
+        "settle",
+        lambda currents, r20, t_s: (dict.fromkeys(r20, FH.THETA_MAX_C), False),
+    )
     grid = campus_fault_levels(_radial(2.0, 0.0754), set(), end_of_fault=True)
     assert grid["detail"].str.contains(SEQ.NOT_SETTLED, regex=False).all()
-    assert not campus_fault_levels(_radial(2.0, 0.0754), set())["detail"].str.contains(SEQ.NOT_SETTLED, regex=False).any()
+    assert (
+        not campus_fault_levels(_radial(2.0, 0.0754), set())["detail"]
+        .str.contains(SEQ.NOT_SETTLED, regex=False)
+        .any()
+    )
+    assert SEQ.NOT_SETTLED in _earth_relay(0.1)["detail"]
+    assert SEQ.NOT_SETTLED in _relay(0.1)["detail"]
     island = ISC.island_fault_levels(one_bus(20.0, 1, 0, 0.1))
     assert island["method_min"].str.contains(SEQ.NOT_SETTLED, regex=False).all()

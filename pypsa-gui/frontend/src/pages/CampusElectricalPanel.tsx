@@ -1054,7 +1054,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                 <th className="font-normal pr-3">Period</th><th className="font-normal pr-3">Bus</th>
                 <th className="font-normal pr-3">kV</th><th className="font-normal pr-3">Ik'' max</th>
                 <th className="font-normal pr-3">ip</th><th className="font-normal pr-3">Ik'' min</th>
-                <th className="font-normal pr-3" title="With the cables as hot as a fault of 1 s leaves them, copper conductors assumed. IEC 60909 voltage factors; the edition is not verified.">Ik'' min, hot cables</th>
+                <th className="font-normal pr-3" title="IEC 60909 voltage factors; the edition is not verified.">Ik'' min, hot cables</th>
                 <th className="font-normal pr-3">Rating</th><th className="font-normal">Verdict</th>
               </tr>
             </thead>
@@ -1076,7 +1076,14 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
           </table>
         </TableScroll>
         {r.short_circuit[0]?.motor_note && (
-          <p data-testid="fault-motor-note" className="text-xs text-muted">{`Ik'' max and ip: ${r.short_circuit[0].motor_note}.`}</p>
+          <p data-testid="fault-motor-note" className="text-[11px] text-muted mt-1">{`Ik'' max and ip: ${r.short_circuit[0].motor_note}.`}</p>
+        )}
+        {r.short_circuit.length > 0 && (
+          <p className="text-[11px] text-muted mt-1" data-testid="fault-minima-note">
+            {r.short_circuit.every(f => f.ikss_min_end_ka == null)
+              ? "This run is from before the change: its Ik'' min has the cables at 80 °C. Run the campus study again to get both minima."
+              : "Ik'' min has the cables at 90 °C, for figures of normal operation. The minimum with hot cables has them as hot as a fault of 1 s leaves them, copper assumed. Relays are judged with hot cables, each with its own clearing time."}
+          </p>
         )}
         <SwitchgearRatingTable />
       </PageSection>
