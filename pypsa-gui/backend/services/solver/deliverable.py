@@ -1,20 +1,20 @@
 """
 How much of the supplies' firm capacity the branches let through to the loads (issue 07).
 
-**The figure.** Each peak hour has a firm capacity of its own: the peak times the largest factor by which that
-hour's loads, scaled to the peak, could grow together and still be covered. The margin's figure is the average
-over the peak hours. A supply sends at most its size. A branch passes at most its limit. What arrives at a load
-counts times the availability of the supply and of every grid import on its way.
+**The figure.** The factor of a peak hour is the largest one by which all its loads could grow together and still
+be covered. The hour with the lowest factor decides (``margin_flow.PeriodFlow``). A supply sends at most its size. A
+branch passes at most its limit. What arrives at a load counts times the availability of the supply and of every
+grid import on its way.
 
 **The equations.** Flows are kept apart by their weight, the availability so far: a supply feeds in at its own
-weight, and a grid import turns weight ``w`` into ``w`` times its availability. For every group of peak hours:
+weight, and a grid import turns weight ``w`` into ``w`` times its availability. For every peak hour:
 
 * at each bus and weight, what goes out is what comes in,
 * the ways of one branch share its size,
-* what arrives at a load is the group's factor times that load.
+* what arrives at a load is at least the factor times that load.
 
-With the sizes known, every group stands alone. The equations are linear in the sizes too, so the solve uses the
-same ones for all groups at once, with the sizes as variables (``program``).
+With the sizes known, every hour stands alone. The equations are linear in the sizes too, so the solve uses the
+same ones for all hours at once, with the sizes as variables and one factor for them all (``program``).
 
 **What it leaves out.** Reactive power and the voltage law: in a ring the flow may split as it likes. The outage
 rates of ordinary branches. The power that hydrogen or heat demand takes from the plants on the way.
@@ -35,7 +35,7 @@ class Supply:
     name: str
     bus: str
     mw: float | None  # None: a size the solve chooses
-    weight: float  # its availability in these hours
+    weight: float  # its availability
 
 
 @dataclass(frozen=True)
@@ -53,20 +53,19 @@ class Arc:
 
 @dataclass(frozen=True)
 class Group:
-    """Peak hours in which everything is the same. ``hours`` is their part of all peak hours."""
+    """One peak hour, for all hours with the same supplies and branches in which every load is no larger."""
 
-    hours: float
     supplies: tuple[Supply, ...]
     arcs: tuple[Arc, ...]
-    loads: dict[str, float]  # MW per bus, together the period's peak
+    loads: dict[str, float]  # MW per bus
     sizes: dict[str, float | None]  # MW per branch; None: the solve chooses
 
 
 @dataclass
 class Program:
     """The equations by column number: ``balance`` rows are 0, a ``limits`` row is at most its MW or its size,
-    a ``loads`` row (what arrives, less the group's factor times the load) is 0 or more, and ``factors`` holds each
-    group's factor with its part of the hours."""
+    a ``loads`` row (what arrives, less the factor times the load) is 0 or more. ``factor`` is the column of the
+    factor, one for all hours. ``limited``: per ``limits`` row, the branch or supply it belongs to."""
 
     columns: list[tuple] = field(default_factory=list)
     upper: list[float] = field(default_factory=list)
@@ -75,7 +74,8 @@ class Program:
         default_factory=list
     )  # (terms, whose size bounds them or None, MW)
     loads: list[dict[int, float]] = field(default_factory=list)
-    factors: list[tuple[int, float]] = field(default_factory=list)
+    limited: list = field(default_factory=list)
+    factor: int = 0
 
 
 _ON_A_FLOW = 1e-6
@@ -88,7 +88,7 @@ def _weight(w: float) -> float:
 
 def program(groups: list[Group], until: float | None = None) -> Program:
     """``until``: the ``time.monotonic()`` at which it gives up with ``TimeoutError``."""
-    out = Program()
+    out = Program(columns=[(0, "factor")], upper=[np.inf])
     for g, group in enumerate(groups):
         _left(until)
         _add_group(out, g, group)
@@ -129,6 +129,7 @@ def _add_group(out: Program, g: int, group: Group) -> None:
             node(s.bus, _weight(s.weight))[c] = -1.0
             if s.mw is None:
                 out.limits.append(({c: 1.0}, s.name, 0.0))
+                out.limited.append(s.name)
     used: dict[str, dict[int, float]] = {}
     arrive: dict[str, dict[int, float]] = {}
     while todo:
@@ -155,10 +156,11 @@ def _add_group(out: Program, g: int, group: Group) -> None:
             out.limits.append((terms, branch, 0.0))
         elif np.isfinite(size):
             out.limits.append((terms, None, size))
-    factor = column(("factor",))
-    out.factors.append((factor, group.hours))
+        else:
+            continue
+        out.limited.append(branch)
     out.loads.extend(
-        {**arrive.get(bus, {}), factor: -mw}
+        {**arrive.get(bus, {}), out.factor: -mw}
         for bus, mw in group.loads.items()
         if mw > 0
     )
@@ -190,19 +192,12 @@ def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, floa
     return set(taken)
 
 
-def firm_capacity(groups: list[Group], until: float | None = None) -> dict:
-    """``{"firm_mw", "by_supply": {name: MW}, "groups": [...], "flows"}`` with every size known. The parts of the
-    supplies add up to ``firm_mw``. Each entry of ``groups`` is that group's ``{"factor", "limiting", "dark"}``:
-    the loads that hold it down, and those that nothing reaches. ``flows``: how many the solve would need."""
-    firm, by_supply, each, flows = 0.0, {}, [], 0
-    for group in groups:
-        one = _of_one_group(replace(group, hours=1.0), until)
-        flows += one.pop("flows")
-        firm += group.hours * one["factor"] * sum(group.loads.values())
-        for name, mw in one.pop("by_supply").items():
-            by_supply[name] = by_supply.get(name, 0.0) + group.hours * mw
-        each.append(one)
-    return {"firm_mw": firm, "by_supply": by_supply, "groups": each, "flows": flows}
+def firm_capacity(groups: list[Group], until: float | None = None) -> tuple[list[dict], int]:
+    """Every hour with its sizes known, and how many flows the solve would need for all of them. Per hour:
+    ``factor``, ``by_supply`` (what arrives of each supply, together the factor times the loads), ``limiting`` (the
+    loads that hold it down), ``dark`` (the loads that nothing reaches) and ``at_limit`` (the branches that do)."""
+    each = [_of_one_group(group, until) for group in groups]
+    return each, sum(one.pop("flows") for one in each)
 
 
 def _of_one_group(whole: Group, until: float | None) -> dict:
@@ -211,7 +206,7 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
 
     group = _merged(whole)
     p = program([group], until)
-    f = p.factors[0][0]
+    f = p.factor
     buses = [b for b, mw in group.loads.items() if mw > 0]
     peak = sum(group.loads.values())
     out = {
@@ -219,6 +214,7 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
         "by_supply": {},
         "limiting": [],
         "dark": [],
+        "at_limit": [],
         "flows": len(p.columns),
     }
     out["dark"] = sorted(b for b, row in zip(buses, p.loads) if len(row) == 1)
@@ -283,6 +279,13 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
         "factor": factor,
         "by_supply": _shared_out([whole], _by_supply([group], p, x)),
         "limiting": [b for b, y in zip(buses, price) if y > 1e-3],
+        "at_limit": sorted(
+            {
+                b
+                for b, y in zip(p.limited, res.ineqlin.marginals)
+                if isinstance(b, tuple) and -y > 1e-3
+            }
+        ),
     }
 
 
@@ -334,7 +337,7 @@ def _by_supply(
             continue
         if kind == "arrive":
             i = nodes.setdefault((g, col[2], col[3]), len(nodes))
-            value[i] = value.get(i, 0.0) + mw * col[3] * groups[g].hours
+            value[i] = value.get(i, 0.0) + mw * col[3]
         else:
             _g, _k, branch, a, b, w = col
             arc = arcs[g][branch, a, b]

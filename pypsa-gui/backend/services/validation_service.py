@@ -2504,7 +2504,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "availability profile, or unset the margin.",
         ))
 
-    from services.solver.adequacy import left_out_messages, limiting_loads_text
+    from services.solver.adequacy import left_out_messages, deciding_hour_text
     issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
                   for text in left_out_messages(facts))
 
@@ -2569,7 +2569,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
                 f"{float(per.get('peak_mw', 0.0)):,.1f} MW peak, and the "
                 f"whole fleet — every extendable at its p_nom_max, derated — "
                 f"tops out at {reachable:,.1f} MW, counting what the connections "
-                f"let through to every load.{limiting_loads_text(per.get('limiting'), per['n_peak_hours'])} "
+                f"let through to every load.{deciding_hour_text(n, per.get('deciding'), per['n_peak_hours'])} "
                 "Raise a p_nom_max, add candidate capacity or a larger "
                 "connection, or lower the margin. (This is a "
                 "preflight error rather than an infeasible LP because every "

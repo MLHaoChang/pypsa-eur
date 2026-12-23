@@ -1414,6 +1414,23 @@ export interface NetWindowBlock {
   firm_net_mw: number | null
 }
 
+/** The peak hour that decides the firm capacity. */
+export interface DecidingHour {
+  hour: string
+  load_mw: number
+  /** The loads that hold it down; empty when they are all the loads there are. */
+  buses: string[]
+  reaches_mw: number | null
+  needs_mw: number
+  /** In how many peak hours there is too little. */
+  hours_short: number
+  shut: string[]
+  at_limit: string[]
+  uncounted: string[]
+  /** The lowest hour with another cause. */
+  next: { hour: string; firm_mw: number; shut: string[]; at_limit: string[] } | null
+}
+
 /** One investment period's standard and what met it. */
 export interface ReserveMarginPeriod {
   period: string
@@ -1445,8 +1462,10 @@ export interface ReserveMarginPeriod {
   max_achievable_unbounded: boolean
   /** Phase 12b. Optional: a payload persisted before 12b lacks it. */
   net_window?: NetWindowBlock | null
-  /** The loads that hold the firm capacity down, when it isn't all of them. Absent on an older result. */
-  limiting_loads?: { buses: string[]; reaches_mw: number; needs_mw: number; hours: number; uncounted: string[] } | null
+  /** The peak hour that is covered least. Absent on an older result. */
+  deciding?: DecidingHour | null
+  /** What the last MW of the margin costs in the plan; null when the solve chose no size under it. */
+  price_eur_per_mw?: number | null
 }
 
 export interface ReserveMarginPayload {
@@ -1465,6 +1484,8 @@ export interface ReserveMarginPayload {
   derating_bases: Record<string, number>
   /** Grid imports without outage data, counted as always available. Absent on an older result. */
   imports_without_data?: string[]
+  /** Judged by an older rule: the average over the peak hours, not the lowest one. */
+  judged_by_average?: boolean
   /** What the figure can't show: lines in a ring can make it too high. */
   warning?: string | null
 }

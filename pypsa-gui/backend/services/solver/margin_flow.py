@@ -115,7 +115,12 @@ def states(rows, hours: np.ndarray) -> list[np.ndarray]:
 
 @dataclass(frozen=True)
 class PeriodFlow:
-    """One period: its groups of peak hours with open sizes, and how today's single sum can stand in for them.
+    """One period: its different peak hours with open sizes, and how a single sum can stand in for them.
+
+    **The rule (MARGIN-HOUR-1): the lowest peak hour decides.** Every hour counts with its own connections and its
+    actual loads, and the period's factor is the lowest of theirs, times the peak in MW. ``firm`` says so for known
+    sizes. In the solve, one factor for all hours does (``add_to_model``). The credit a supply gets from its weather
+    profile is the average over all peak hours, not that of the single hour.
 
     ``whole``: every counted supply and every load are in one place, nothing on the way can bind.
     ``simple``: the loads and all supplies to be sized are, so only the fixed supplies need the equations."""
@@ -123,10 +128,15 @@ class PeriodFlow:
     groups: tuple[Group, ...]
     whole: bool
     simple: bool
+    peak: float
+    # Per group: its hours (positions in the snapshots), the one with the largest load first, and their total load.
+    hours: tuple[np.ndarray, ...] = ()
+    totals: tuple[np.ndarray, ...] = ()
+    # Per group: the ways that are shut there and open at another time.
+    shut: tuple[tuple[tuple, ...], ...] = ()
     load_buses: dict[str, tuple[str, ...]] = field(
         default_factory=dict
     )  # by the place they are joined in
-    n_hours: int = 0  # the peak hours with a load
 
     @property
     def open(self) -> bool:
@@ -136,38 +146,79 @@ class PeriodFlow:
         )
 
     def firm(self, sizes: dict, until: float | None = None) -> dict:
-        """``firm_capacity`` with the open sizes filled in from ``sizes``; one that is missing counts 0."""
-        return firm_capacity([sized(g, sizes) for g in self.groups], until)
+        """``firm_mw`` and ``by_supply`` of the hour that decides (``at``, its group) and every group's own result,
+        with the open sizes filled in from ``sizes``; one that is missing counts 0."""
+        each, flows = firm_capacity([sized(g, sizes) for g in self.groups], until)
+        at = min(range(len(each)), key=lambda g: (round(each[g]["factor"], 9), -self.totals[g][0]))
+        return {
+            "firm_mw": each[at]["factor"] * self.peak,
+            "by_supply": each[at]["by_supply"],
+            "at": at,
+            "groups": each,
+            "flows": flows,
+        }
 
 
-def limiting_loads(flow: PeriodFlow, got: dict, factor: float) -> dict | None:
-    """The loads that hold the firm capacity ``got`` (``PeriodFlow.firm``) down: what reaches them and what
-    they need with the margin (``factor`` times the load) in the worst hour, and in how many peak hours they fall
-    short. None when they are all the loads there are, unless nothing reaches them."""
-    pairs = list(zip(flow.groups, got["groups"]))
-    if any(one["dark"] for _g, one in pairs):
-        held = sorted({at for _g, one in pairs for at in one["dark"]})
-        needs = sum(max(g.loads.get(at, 0.0) for g, _one in pairs) for at in held)
-        here, reaches = [g for g, one in pairs if one["dark"]], 0.0
-    else:
-        g, one = min(pairs, key=lambda pair: pair[1]["factor"])
-        held = one["limiting"]
-        if not held or set(held) == {at for g, _one in pairs for at in g.loads}:
-            return None
-        mw = sum(g.loads[at] for at in held)
-        needs, reaches = mw, one["factor"] * mw
-        here = [
-            g
-            for g, o in pairs
-            if o["factor"] < factor and set(held) <= set(o["limiting"])
-        ]
-    return {
-        "buses": sorted({b for at in held for b in flow.load_buses.get(at, (at,))}),
-        "reaches_mw": reaches,
-        "needs_mw": factor * needs,
-        "hours": round(sum(g.hours for g in here) * flow.n_hours),
+def deciding_hour(flow: PeriodFlow, got: dict, factor: float) -> dict:
+    """The hour that decides ``got`` (``PeriodFlow.firm``): the loads that hold it down (none named when they are
+    all the loads there are), what reaches them and what they need with the margin (``factor`` times the load), the
+    branches that are shut or at their limit on the way to them, and in how many peak hours the loads fall short.
+    ``next``: the lowest hour with another cause."""
+    each = got["groups"]
+
+    def cause(g: int) -> tuple[list, list]:
+        group, one = flow.groups[g], each[g]
+        held = set(one["dark"] or one["limiting"])
+        full = set(one["at_limit"])
+        while more := {
+            a.a for a in group.arcs if a.b in held and a.a not in held and a.branch not in full
+        }:
+            held |= more
+        # Where a supply is, or could send from if every branch were open.
+        fed = {s.bus for h in flow.groups for s in h.supplies if s.mw != 0 and s.weight > 0}
+        ways = [(a.a, a.b) for a in group.arcs] + [(a, b) for _w, a, b in flow.shut[g]]
+        while more := {b for a, b in ways if a in fed and b not in fed}:
+            fed |= more
+        shut = {w for w, a, b in flow.shut[g] if b in held and a not in held and a in fed}
+        return sorted(name for _c, name in shut), sorted(
+            name for a in group.arcs if a.branch in full and a.b in held for name in [a.branch[1]]
+        )
+
+    def firm(g: int) -> float:
+        return each[g]["factor"] * flow.peak
+
+    at = got["at"]
+    group, one = flow.groups[at], each[at]
+    held = one["dark"] or one["limiting"]
+    shut, full = cause(at)
+    if not one["dark"] and set(held) == {b for g in flow.groups for b in g.loads}:
+        held = []
+    load = sum(group.loads[b] for b in held or group.loads)
+    out = {
+        "at": int(flow.hours[at][0]),
+        "load_mw": float(flow.totals[at][0]),
+        "buses": sorted({b for h in held for b in flow.load_buses.get(h, (h,))}),
+        "reaches_mw": one["factor"] * load,
+        "needs_mw": factor * load,
+        "hours_short": sum(
+            int((each[g]["factor"] * total[0] < factor * total * (1 - 1e-9)).sum())
+            for g, total in enumerate(flow.totals)
+        ),
+        "shut": shut,
+        "at_limit": sorted(set(full)),
         "uncounted": [],
+        "next": None,
     }
+    for g in sorted(range(len(each)), key=lambda g: each[g]["factor"]):
+        if g != at and np.isfinite(firm(g)) and (why := cause(g)) != (shut, full):
+            out["next"] = {
+                "at": int(flow.hours[g][0]),
+                "firm_mw": firm(g),
+                "shut": why[0],
+                "at_limit": sorted(set(why[1])),
+            }
+            break
+    return out
 
 
 def sized(group: Group, sizes: dict) -> Group:
@@ -191,25 +242,25 @@ def period_flow(
     peak: float,
     most: float,
 ):
-    """``groups``: ``[(hours, [(key, bus, MW or None, availability)])]``. ``load_mw``: MW per bus and hour. The
-    loads of every hour are scaled so that together they give the peak. ``most``: the most all supplies together
-    can ever have, so that a branch which passes it never binds. In one group every load keeps its part."""
+    """``groups``: ``[(hours, [(key, bus, MW or None, availability)])]``, hours in which every load keeps its part.
+    ``load_mw``: MW per bus and hour. ``most``: the most all supplies together can ever have, so that a branch
+    which passes it never binds. Of hours that are alike, the one with the largest load stands for all."""
     together = sum(load_mw.values()) if load_mw else np.zeros(1)
-    loaded = [(h, m) for h, m in groups if len(load_mw) and together[h].any()]
-    total = sum(len(h) for h, _s in loaded)
-    out, whole, simple = (
-        [],
-        True,
-        len(loaded) == len(groups),
-    )  # an hour without a load has no figure
+    out: dict[tuple, tuple] = {}
+    whole = simple = True
     load_buses: dict[str, set[str]] = {}
-    for hours, members in loaded:
+    for hours, members in groups:
+        if not load_mw or not together[hours].any():
+            continue  # nothing to cover
+        hours = hours[np.argsort(-together[hours], kind="stable")]
         k = hours[0]
-        arcs, sizes, joined = [], {}, _Joined()
+        arcs, sizes, joined, shut = [], {}, _Joined(), []
         both: dict[tuple, set] = {}
         for w in ways:
             mw, eff = float(w.mw[k]), float(w.eff[k])
             if mw <= 0 or eff <= 0:
+                if (w.mw > 0).any():
+                    shut.append((w.branch, w.a, w.b))
                 continue
             arcs.append(Arc(w.branch, w.a, w.b, mw, eff, w.availability))
             sizes[w.branch] = None if w.extendable else 1.0
@@ -219,39 +270,54 @@ def period_flow(
             for a, b in pairs:
                 if (b, a) in pairs:
                     joined.join(a, b)
-        scale = peak / together[hours]
         loads: dict[str, float] = {}
         for b, mw in load_mw.items():
-            if (part := float((mw[hours] * scale).mean())) > 0:
-                loads[joined.of(b)] = loads.get(joined.of(b), 0.0) + part
+            if mw[k] > 0:
+                loads[joined.of(b)] = loads.get(joined.of(b), 0.0) + float(mw[k])
                 load_buses.setdefault(joined.of(b), set()).add(b)
         supplies = [
             Supply(key, joined.of(bus), mw, weight) for key, bus, mw, weight in members
         ]
         arcs = [replace(a, a=joined.of(a.a), b=joined.of(a.b)) for a in arcs]
         arcs = [a for a in arcs if a.a != a.b]
-        out.append(
-            Group(
-                len(hours) / total,
-                tuple(supplies),
-                tuple(arcs),
-                loads,
-                {b: mw for b, mw in sizes.items() if any(a.branch == b for a in arcs)},
-            )
+        group = Group(
+            tuple(supplies),
+            tuple(arcs),
+            loads,
+            {b: mw for b, mw in sizes.items() if any(a.branch == b for a in arcs)},
         )
+        total = sum(loads.values())
+        alike = (
+            group.supplies,
+            group.arcs,
+            tuple(sorted((b, round(mw / total, 9)) for b, mw in loads.items())),
+        )
+        closed = tuple((b, joined.of(x), joined.of(y)) for b, x, y in shut)
+        if alike in out:
+            _g, held, _c = out[alike]
+            hours = np.concatenate([held, hours])
+            hours = hours[np.argsort(-together[hours], kind="stable")]
+            if hours[0] == held[0]:
+                group, closed = _g, _c
+        out[alike] = (group, hours, closed)
         place = set(loads)
         counted = [s for s in supplies if s.weight > 0 and s.mw != 0]
         simple &= len(place) == 1 and all(
             s.bus in place for s in counted if s.mw is None
         )
-        simple &= not any(mw is None for mw in out[-1].sizes.values())
+        simple &= not any(mw is None for mw in group.sizes.values())
         whole &= len(place) == 1 and all(s.bus in place for s in counted)
+    found = tuple(out.values())
+    alone = len(found) == 1 and not any(len(h) and not together[h].any() for h, _m in groups)
     return PeriodFlow(
-        tuple(out),
-        whole,
-        simple,
+        tuple(g for g, _h, _c in found),
+        whole and alone,
+        simple and alone,
+        peak,
+        tuple(h for _g, h, _c in found),
+        tuple(together[h] for _g, h, _c in found),
+        tuple(c for _g, _h, c in found),
         {at: tuple(sorted(b)) for at, b in load_buses.items()},
-        total,
     )
 
 
@@ -349,8 +415,9 @@ def only_imports_bind(
     electrical: set[str],
     until: float | None = None,
 ) -> bool:
-    """Whether the firm capacity, as it stands and at the largest sizes, is the one with every other branch
-    between electrical buses taken as endless and lossless, as before issue 07. No with a branch to be sized."""
+    """Whether the firm capacity, as it stands and at the largest sizes, is the one from before issue 07: every
+    other branch between electrical buses endless and lossless, and what arrives averaged over the peak hours. No
+    with a branch to be sized."""
     if any(mw is None for g in flow.groups for mw in g.sizes.values()):
         return False
 
@@ -365,20 +432,22 @@ def only_imports_bind(
         )
 
     before = replace(flow, groups=tuple(free(g) for g in flow.groups))
+    hours = [len(h) for h in flow.hours]
+
+    def averaged(at: dict) -> float:
+        got = before.firm(at, until)["groups"]
+        mw = [one["factor"] * total[0] for one, total in zip(got, flow.totals)]
+        return float(np.average(mw, weights=hours))
+
     return all(
-        np.isclose(
-            flow.firm(at, until)["firm_mw"],
-            before.firm(at, until)["firm_mw"],
-            rtol=0,
-            atol=1e-6,
-        )
+        np.isclose(flow.firm(at, until)["firm_mw"], averaged(at), rtol=0, atol=1e-6)
         for at in ({}, largest)
     )
 
 
 def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -> int:
-    """The period's equations as constraints: the loads covered ``factor`` times on average over the peak hours,
-    with the sizes the solve chooses as variables. Returns how many flows that takes: 0 when it chooses no size, so
+    """The period's equations as constraints: every load of every peak hour covered ``factor`` times, with the
+    sizes the solve chooses as variables. Returns how many flows that takes: 0 when it chooses no size, so
     that there is nothing to constrain."""
     import xarray as xr
     from linopy import LinearExpression
@@ -433,5 +502,5 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
         [size.get(key) for _t, key, _mw in p.limits],
     )
     add(p.loads, ">=", np.zeros(len(p.loads)), "loads")
-    add([dict(p.factors)], ">=", [factor], "margin")
+    add([{p.factor: 1.0}], ">=", [factor], "margin")
     return len(p.columns)

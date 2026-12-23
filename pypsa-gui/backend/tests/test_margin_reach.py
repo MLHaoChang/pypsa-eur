@@ -53,8 +53,9 @@ def test_shutting_a_cable_does_not_raise_the_firm_capacity():
     assert _firm(_site(0.0)) == pytest.approx(SITE)
 
 
-def test_a_cable_shut_for_one_peak_hour_counts_in_the_others():
-    assert _firm(_site([0.0] + [1.0] * 23)) == pytest.approx(SITE + BEHIND * 23 / 24)
+def test_a_cable_shut_for_one_peak_hour_decides():
+    """MARGIN-HOUR-1: the hour that is covered least, as with an import that is shut for one hour."""
+    assert _firm(_site([0.0] + [1.0] * 23)) == pytest.approx(SITE)
 
 
 def test_an_import_shut_for_one_hour_keeps_its_own_rule():
@@ -107,10 +108,8 @@ def test_the_rows_add_up_and_say_in_how_many_peak_hours_they_reach_the_site():
     rows = {r["name"]: r for r in payload["assets"]}
     assert rows["unit"]["peak_hours_reached"] == 23
     assert rows["diesel"]["peak_hours_reached"] == 24
-    assert sum(r["firm_mw"] for r in payload["assets"]) == pytest.approx(
-        SITE + BEHIND * 23 / 24
-    )
-    assert rows["unit"]["firm_mw"] == pytest.approx(BEHIND * 23 / 24)
+    assert sum(r["firm_mw"] for r in payload["assets"]) == pytest.approx(SITE)
+    assert rows["unit"]["firm_mw"] == 0.0
     assert f["cut_off"] == {} and f["not_counted"] == {}
 
 
@@ -163,7 +162,7 @@ def test_the_net_load_window_reads_the_same_hours():
     )
     payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
     unit = next(r for r in payload["assets"] if r["name"] == "unit")
-    assert unit["derate"] == pytest.approx(0.5 * 0.99)
+    assert unit["derate"] == pytest.approx(0.99)
     assert unit["derate_net"] == pytest.approx(0.99)
     # A profile unit behind the cable nets only what arrives.
     n.generators.at["sun", "bus"] = "far"
@@ -173,12 +172,14 @@ def test_the_net_load_window_reads_the_same_hours():
     assert period["net_window"]["net_peak_mw"] == pytest.approx(60.0)
 
 
-def test_a_battery_behind_a_part_time_cable_counts_in_its_hours():
+def test_a_battery_behind_a_part_time_cable_counts_nothing_in_the_hour_that_decides():
     n = _site([0.0] * 6 + [1.0] * 18, imports=False)
     n.add("StorageUnit", "bess", bus="far", carrier="gas", p_nom=10.0, max_hours=2.0)
     _outage(n, "storage_units", "bess", 0.0)
-    row = _asset(reserve_margin_facts(n, _cfg()), "bess")
-    assert row["derate"] == pytest.approx(0.5 * 0.75)
+    f = reserve_margin_facts(n, _cfg())
+    row = _asset(f, "bess")
+    assert row["derate"] == pytest.approx(0.5) and row["credit_mw"] == 0.0
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE)
 
 
 def test_two_periods_with_the_cable_shut_in_some_hours_of_one():
@@ -190,7 +191,7 @@ def test_two_periods_with_the_cable_shut_in_some_hours_of_one():
         {"cable": [0.0] * 6 + [1.0] * 42}, index=n.snapshots
     )
     f = reserve_margin_facts(n, _cfg())
-    assert _per(f, 2030)["firm_fixed_mw"] == pytest.approx(SITE + BEHIND * 18 / 24)
+    assert _per(f, 2030)["firm_fixed_mw"] == pytest.approx(SITE)
     assert _per(f, 2040)["firm_fixed_mw"] == pytest.approx(SITE + BEHIND)
     assert _asset(f, "unit", 2030)["peak_hours_reached"] == 18
 
@@ -200,17 +201,26 @@ def test_a_connection_schedule_on_a_plain_link_shuts_it_until_its_date():
     n.links_t[ATTR] = pd.DataFrame(
         {"cable": [0.0] * 6 + [100.0] * 18}, index=n.snapshots
     )
-    assert _firm(n) == pytest.approx(SITE + 40 * 0.99 * 0.75)
+    assert _firm(n) == pytest.approx(SITE)
+    # Shut only while the rest covers the load with room to spare: nothing changes.
+    n.loads_t.p_set = pd.DataFrame(
+        {"site_load": [20.0] * 6 + [60.0] * 18}, index=n.snapshots
+    )
+    cfg = _cfg()
+    cfg.prm_peak_hours = 24
+    f = reserve_margin_facts(n, cfg)
+    assert _per(f)["n_peak_hours"] == 24
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE + 40 * 0.99)
 
 
-def test_an_extendable_supply_gets_its_share_of_the_peak_hours_or_is_refused():
+def test_an_extendable_supply_is_judged_by_the_hour_that_decides_or_is_refused():
     n = _site([0.0] * 6 + [1.0] * 18, imports=False)
     n.generators.loc["unit", ["p_nom_extendable", "p_nom_max"]] = [True, 70.0]
     f = reserve_margin_facts(n, _cfg())
     assert [(m["name"], d) for m, d in f["terms"]["ALL"]] == [
-        ("unit", pytest.approx(0.99 * 0.75))
+        ("unit", pytest.approx(0.99))
     ]
-    assert _per(f)["max_achievable_mw"] == pytest.approx(SITE + 40 * 0.99 * 0.75)
+    assert _per(f)["max_achievable_mw"] == pytest.approx(SITE)
     n.links.at["poc", "eh_role"] = "grid_import"
     f = reserve_margin_facts(n, _cfg())
     assert f["import_group_extendable"] == [{"members": ["unit"], "links": ["poc"]}]
@@ -240,7 +250,7 @@ def test_the_check_and_the_solve_hold_the_same_figure():
     _outage(n, "generators", "new", 0.0)
     cfg = _cfg(1.0)
     per = _per(reserve_margin_facts(n, cfg))
-    assert per["firm_fixed_mw"] == pytest.approx(SITE + 40 * 0.99 * 0.75)
+    assert per["firm_fixed_mw"] == pytest.approx(SITE)
     fn = _wrap_with_reserve_margin(n, None, cfg)
     n.optimize(extra_functionality=fn, solver_name="highs")
     assert n.generators.p_nom_opt["new"] == pytest.approx(
@@ -325,8 +335,8 @@ def _random_site(rng):
 
 @pytest.mark.parametrize("seed", range(40))
 def test_shutting_a_branch_never_raises_the_credit(seed):
-    """With equal outage rates: a less available unit in the group lowers its credit (adequacy-loops
-    issue 08), so shutting that unit's cable raises it."""
+    """The rows always add up. They are those of the hour that decides, which can be another one after the cut,
+    so only their sum can be compared."""
     rng = np.random.default_rng(seed)
     n = _random_site(rng)
 
@@ -336,21 +346,14 @@ def test_shutting_a_branch_never_raises_the_credit(seed):
         assert sum(r["firm_mw"] for r in rows) == pytest.approx(
             _per(f)["firm_fixed_mw"]
         )
-        return _per(f)["firm_fixed_mw"], {r["name"]: r["firm_mw"] for r in rows}
+        return _per(f)["firm_fixed_mw"]
 
     for link in list(n.links_t.p_max_pu.columns):
-        before, by_name = credits()
-        upstream = {
-            b for b in n.buses.index if link in _way(n, str(b))
-        }  # the supplies whose only way leads over this cable
+        before = credits()
         n.links_t.p_max_pu.loc[n.snapshots[int(rng.integers(6))], link] = 0.0
-        after, now = credits()
-        assert after <= before + 1e-9
-        for g, mw in now.items():
-            if n.generators.at[g, "bus"] not in upstream:
-                assert mw >= by_name[g] - 1e-9
+        assert credits() <= before + 1e-9
     n.links_t.p_max_pu.loc[:, :] = 0.0
-    assert credits()[0] == 0.0
+    assert credits() == 0.0
 
 
 def _way(n, bus):
@@ -444,10 +447,10 @@ def test_a_second_fuel_cell_straight_to_the_site_adds_its_own_way():
     assert "unit" in period["fleet"] and "unit" not in left_out
 
 
-def test_the_highest_figure_counts_supply_behind_the_import_only_in_its_hours():
+def test_the_highest_figure_is_that_of_the_hour_that_decides_too():
     n = _site([0.0] * 6 + [1.0] * 18)
     assert _per(reserve_margin_facts(n, _cfg()))["max_achievable_mw"] == pytest.approx(
-        SITE + BEHIND * 18 / 24
+        SITE
     )
 
 
@@ -525,10 +528,11 @@ def test_hydrogen_on_the_way_without_losses_counts_as_much_as_electricity(seed):
 
 
 @pytest.mark.parametrize(
-    "profile, share", [(None, 0.5), ([0.5] * 21 + [1.0] * 3, (3 * 0.5 + 3 * 1.0) / 12)]
+    "profile, share", [(None, 1.0), ([0.5] * 21 + [1.0] * 3, (9 * 0.5 + 3 * 1.0) / 12)]
 )
-def test_the_net_load_window_counts_only_its_hours_with_an_open_cable(profile, share):
-    """The window is the second half of the day; the cable is open in its last six hours."""
+def test_the_net_load_window_averages_as_the_margin_does(profile, share):
+    """The window is the second half of the day; the cable is open in its last six hours. The credit is the
+    average over the window, and nothing when the cable is shut in all of it."""
     n = _site([0.0] * 18 + [1.0] * 6, imports=False)
     n.generators.at["unit", "p_nom"] = 1.0
     n.add("Generator", "sun", bus="site", carrier="gas", p_nom=20.0)
@@ -543,6 +547,10 @@ def test_the_net_load_window_counts_only_its_hours_with_an_open_cable(profile, s
     payload = reserve_margin_payload(n, reserve_margin_facts(n, cfg)["stash"])
     unit = next(r for r in payload["assets"] if r["name"] == "unit")
     assert unit["derate_net"] == pytest.approx(0.99 * share)
+    n.links_t.p_max_pu["cable"] = [1.0] * 12 + [0.0] * 12
+    payload = reserve_margin_payload(n, reserve_margin_facts(n, cfg)["stash"])
+    unit = next(r for r in payload["assets"] if r["name"] == "unit")
+    assert unit["derate_net"] == 0.0
 
 
 def test_a_link_beside_the_import_that_was_read_otherwise_marks_the_plan():

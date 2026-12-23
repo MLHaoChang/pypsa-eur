@@ -1042,30 +1042,38 @@ def _uncounted_feeding(n, buses: list[str], paths: dict, hours: np.ndarray, coun
     return sorted(out)
 
 
-def limiting_loads_text(limiting: dict | None, peak_hours: int) -> str:
-    """One sentence on the loads that hold the margin down (``facts["limiting"]``), for the check."""
-    if not limiting:
+def deciding_hour_text(n, deciding: dict | None, peak_hours: int) -> str:
+    """The peak hour that decides an unreachable margin, for the check: the load, what reaches it and why no more."""
+    if not deciding:
         return ""
-    buses = [f"“{b}”" for b in limiting["buses"][:20]]
-    more = " …" if len(limiting["buses"]) > 20 else ""
-    one = len(buses) == 1
-    if limiting["reaches_mw"] <= 0:
-        them = f"the load{'' if one else 's'} at bus{'' if one else 'es'} {', '.join(buses)}{more}"
-        fed = [f"“{u}”" for u in limiting["uncounted"]]
-        when = f"{limiting['hours']} of the {peak_hours} peak hours"
-        if not fed:
-            return f" Nothing feeds {them} in {when}."
+
+    def names(items: list[str]) -> str:
+        return ", ".join(f"“{b}”" for b in items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+
+    when = _snapshot_label(n.snapshots[deciding["at"]])
+    one = len(deciding["buses"]) == 1
+    if deciding["buses"]:
+        load = f"the load{'' if one else 's'} at bus{'' if one else 'es'} {names(deciding['buses'])}"
+    else:
+        load, one = "the load", True
+    lead = f" The peak hour {when} decides, the one that is covered least."
+    shut, full = deciding["shut"], deciding["at_limit"]
+    if deciding["reaches_mw"] <= 0:
+        why = f" {names(shut)} {'is' if len(shut) == 1 else 'are'} shut then." if shut else ""
+        if not deciding["uncounted"]:
+            return f"{lead} Nothing feeds {load}.{why}"
         return (
-            f" In {when}, only supply that the margin doesn't count feeds {them}: {', '.join(fed[:5])}"
-            f"{f' and {len(fed) - 5} more' if len(fed) > 5 else ''}. It counts generators and storage units at "
-            f"electrical buses, with outage data or a profile, and no stores. So the margin can't be shown for "
-            f"{'this load' if one else 'these loads'}, though {'it is' if one else 'they are'} supplied.")
+            f"{lead} Only supply that the margin doesn't count feeds {load}: {names(deciding['uncounted'])}.{why} "
+            "The margin counts generators and storage units at electrical buses, with outage data or a profile, "
+            f"and no stores. So it can't be shown for {'this load' if one else 'these loads'}, though "
+            f"{'it is' if one else 'they are'} supplied.")
+    causes = [f"{names(shut)} {'is' if len(shut) == 1 else 'are'} shut"] if shut else []
+    causes += [f"{names(full)} {'is at its limit' if len(full) == 1 else 'are at their limits'}"] if full else []
     return (
-        f" The load{'' if one else 's'} at bus{'' if one else 'es'} {', '.join(buses)}{more} "
-        f"limit{'s' if one else ''} it in {limiting['hours']} of the {peak_hours} peak hours. At worst "
-        f"{limiting['reaches_mw']:,.1f} MW can reach "
-        f"{'it' if one else 'them'}, and with the margin {'it needs' if one else 'they need'} "
-        f"{limiting['needs_mw']:,.1f} MW.")
+        f"{lead} {deciding['reaches_mw']:,.1f} MW can reach {load} then, and with the margin "
+        f"{'it needs' if one else 'they need'} {deciding['needs_mw']:,.1f} MW"
+        f"{': ' + ' and '.join(causes) if causes else ''}. In {deciding['hours_short']} of the {peak_hours} peak "
+        "hours there is too little.")
 
 
 def left_out_messages(facts: dict) -> list[str]:
@@ -1431,8 +1439,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "not_counted":     {name: [branches]},  # no outage data, no way in
          "cut_off":         {name: [branches]},  # outage data, no way in at peak
          "rated_zero":      {branches of the two that are rated 0},
-         "limiting":        {period: {"buses", "reaches_mw", "needs_mw", "hours", "uncounted"}},  # loads
-                            # that can't be covered with the margin, at the largest sizes
+        "deciding":        {period: ``margin_flow.deciding_hour`` at the largest sizes},
         "imports_without_data": [grid imports taken as always available],
         "warning":         what the figure can't show (a ring), or None,
         "longer_solve":    how much longer the solve takes, from a minute on, or None,
@@ -1746,14 +1753,14 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         peak_idx = peak_idx_of[P]
 
         active = {c: _active(c, P) for c in ("generators", "storage_units")}
-        # Per group of peak hours: its share of them, its topology and what
-        # each member can feed in (all masked for THIS period).
-        n_at_peak = sum(len(h) for _t, h in groups_of[P])
-        groups_p = [{"topo": t, "hours": h, "share": len(h) / n_at_peak}
-                    for t, h in groups_of[P]]
+        # Per group of peak hours: its topology and what each member can feed
+        # in (all masked for THIS period).
+        groups_p = [{"topo": t, "hours": h} for t, h in groups_of[P]]
+        window = n.snapshots[np.concatenate([h for _t, h in groups_of[P]])]
         feeds: list[list[tuple]] = [[] for _g in groups_p]
         fixed_rows: dict[str, dict] = {}
         behind_at: set[float] = set()            # availabilities behind an import
+        profile_behind = False
         # Phase 12b: the profile frame restricted to this period, ONCE, so the
         # per-member classification below is a column take rather than a
         # per-member reindex of the full column (the shipped-code review
@@ -1770,28 +1777,29 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             if not bool(active[mem["comp"]].get(mem["name"], False)):
                 continue
             connected = paths["connected"][mem["bus"]]
-            d = 0.0                              # over all the peak hours
+            # Its credit: the average over all the peak hours, also in the hour
+            # that decides (MARGIN-HOUR-1). A single calm hour takes no credit
+            # from wind.
+            avail = (_finite(mem["profile"].reindex(window).mean(), 0.0)
+                     if mem["profile"] is not None and len(peak_idx) else mem["avail_static"])
+            d = (1.0 - mem["q"]) * avail
+            d = max(0.0, min(1.0, d if math.isfinite(d) else 0.0))
             behind_import = False
             reached = 0
             for g, grp in enumerate(groups_p):
                 if not connected[grp["hours"][0]]:
                     continue
-                if mem["profile"] is not None and len(peak_idx):
-                    avail = _finite(
-                        mem["profile"].reindex(n.snapshots[grp["hours"]]).mean(), 0.0)
-                else:
-                    avail = mem["avail_static"]
-                d_g = (1.0 - mem["q"]) * avail
-                d_g = max(0.0, min(1.0, d_g if math.isfinite(d_g) else 0.0))
-                d += grp["share"] * d_g
                 reached += len(grp["hours"])
                 behind = bool(grp["topo"]) and mem["bus"] in grp["topo"]["stage_of"]
                 behind_import |= behind
                 if behind and not mem["extendable"] and mem["p_nom"] > 0:
-                    behind_at.add(round(d_g, 9))
+                    behind_at.add(round(d, 9))
+                    profile_behind |= mem["profile"] is not None
                 if not (behind and mem["extendable"]):       # refused (option y)
                     feeds[g].append((f'{mem["kind"]}:{mem["name"]}', mem["bus"],
-                                     None if mem["extendable"] else mem["p_nom"], d_g))
+                                     None if mem["extendable"] else mem["p_nom"], d))
+            if not reached:
+                d = 0.0
             if reached:
                 ever_reached.add((mem["kind"], mem["name"]))
             elif mem["extendable"] or mem["p_nom"] > 0:
@@ -1870,7 +1878,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             stash["assets"].append(asset_row)
             if not mem["extendable"]:
                 fixed_rows[f'{mem["kind"]}:{mem["name"]}'] = asset_row
-        flow, limiting_p, largest = None, None, {}
+        flow, deciding, largest = None, None, {}
         # Without a load the figure is what can arrive at the site, over its
         # imports; without an import, the plain sum.
         site = set() if peak > 0 else {
@@ -1913,12 +1921,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 max_achievable = firm_fixed + sum(d * m["p_nom_max"] for m, d in ext_here)
             else:
                 max_achievable = at_most["firm_mw"]
-            if max_achievable < required and not (flow.simple and flow.open):
-                limiting_p = margin_flow.limiting_loads(flow, at_most, 1.0 + margin)
-            if any(one["dark"] for one in at_most["groups"]):
-                limiting_p = margin_flow.limiting_loads(flow, at_most, 1.0 + margin)
-                limiting_p["uncounted"] = _uncounted_feeding(
-                    n, limiting_p["buses"], paths, np.concatenate([g["hours"] for g in groups_p]),
+            deciding = margin_flow.deciding_hour(flow, at_most, 1.0 + margin)
+            if deciding["reaches_mw"] <= 0:
+                deciding["uncounted"] = _uncounted_feeding(
+                    n, deciding["buses"], paths, np.concatenate([g["hours"] for g in groups_p]),
                     {(m["kind"], m["name"]) for m in members}, lambda comp, P=P: _active(comp, P))
         terms[str(P)] = ext_here
         ext_sets.append(frozenset(m["name"] for m, _d in ext_here))
@@ -1931,9 +1937,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             "max_achievable_mw": max_achievable,
             "flow": flow,                       # issue 07; None: the plain sum
             "largest": largest,                 # sizes the solve can reach at most
-            "limiting": limiting_p,
+            "deciding": deciding,               # at the largest sizes; None: the hour with the peak
             "too_slow": late,                   # only with ``seconds``
-            "import_averaged": len(behind_at) > 1 or bool(behind_at) and len(imports) > 1,
+            "import_averaged": len(behind_at) > 1 or bool(behind_at) and len(imports) > 1
+            or profile_behind and len(groups_p) > 1,
             # Phase 12b: the scaled demand series itself, so the payload can
             # select a net-load window on the SAME demand the constraint was
             # built on. Restore reverts the load scaling; a post-solve re-read
@@ -1969,7 +1976,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         **left_out,
         "stash": stash,
         "terms": terms,
-        "limiting": {P: per["limiting"] for P, per in stash["periods"].items() if per["limiting"]},
+        "deciding": {P: per["deciding"] for P, per in stash["periods"].items() if per["deciding"]},
         "imports_without_data": stash["imports_without_data"],
         "warning": stash["warning"],
         "longer_solve": margin_flow.longer_solve_text(

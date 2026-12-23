@@ -14,7 +14,10 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services.adequacy.report import reserve_margin_payload
+from services.adequacy.report import (
+    reserve_margin_payload,
+    sanitize_reserve_margin_payload,
+)
 from services.solver.adequacy import ReserveMarginError, reserve_margin_facts
 from services.solver.margin_flow import longer_solve_text
 from services.solver_service import _wrap_with_reserve_margin
@@ -93,14 +96,14 @@ def test_a_way_back_out_of_the_site_makes_no_endless_loop():
     from services.solver.deliverable import Arc, Group, Supply, firm_capacity, program
 
     group = Group(
-        1.0,
         (Supply("up", "grid", 100.0, 0.99),),
         (Arc("poc", "grid", "site", 1.0, 1.0, 0.998), Arc("back", "site", "grid", 1.0)),
         {"site": 30.0},
         {"poc": 40.0, "back": 5.0},
     )
     assert len(program([group]).columns) < 10
-    assert firm_capacity([group])["firm_mw"] == pytest.approx(40 * 0.99 * 0.998)
+    ((one,), _flows) = firm_capacity([group])
+    assert one["factor"] * 30 == pytest.approx(40 * 0.99 * 0.998)
 
 
 def test_a_supply_without_a_size_limit_behind_a_cable_leaves_the_check_standing():
@@ -129,21 +132,69 @@ def test_the_check_and_the_results_name_the_load_that_limits():
         if i.code == "reserve_margin_unreachable"
     ]
     assert (
-        "The load at bus “site” limits it in 24 of the 24 peak hours. At worst 49.5 MW can reach it, "
-        "and with the margin it needs 66.0 MW."
+        "The peak hour 2030-01-01 00:00:00 decides, the one that is covered least. 49.5 MW can reach the load "
+        "at bus “site” then, and with the margin it needs 66.0 MW. In 24 of the 24 peak hours there is too little."
         in issue.message
     )
     (row,) = reserve_margin_payload(n, f["stash"])["by_period"]
-    assert row["limiting_loads"] == {
+    assert row["deciding"] == {
+        "hour": "2030-01-01 00:00:00",
+        "load_mw": 65.0,
         "buses": ["site"],
         "reaches_mw": pytest.approx(49.5),
         "needs_mw": pytest.approx(66.0),
-        "hours": 24,
+        "hours_short": 24,
+        "shut": [],  # never open, so no hour is to blame
+        "at_limit": [],
         "uncounted": [],
+        "next": None,
     }
-    n.remove("Load", "own")  # one load: the figure is its own
-    f = reserve_margin_facts(n, _cfg())
-    assert f["limiting"] == {}
+    n.remove("Load", "own")  # one load: none to name
+    payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
+    assert payload["by_period"][0]["deciding"]["buses"] == []
+
+
+def test_the_results_name_the_hour_its_cause_and_the_next_one():
+    """The cable is shut in one hour. In the others the import holds the site down."""
+    n = _site([1.0] * 7 + [0.0] + [1.0] * 16)
+    n.loads_t.p_set = pd.DataFrame({"site_load": [60.0] * 23 + [50.0]}, index=n.snapshots)
+    cfg = _cfg()
+    cfg.prm_peak_hours = 24
+    payload = reserve_margin_payload(n, reserve_margin_facts(n, cfg)["stash"])
+    (row,) = payload["by_period"]
+    assert row["firm_mw"] == pytest.approx(SITE)
+    d = row["deciding"]
+    assert (d["hour"], d["shut"], d["at_limit"]) == ("2030-01-01 07:00:00", ["cable"], [])
+    assert d["hours_short"] == 1  # 89.1 MW cover the 66 of the others
+    assert d["next"] == {
+        "hour": "2030-01-01 00:00:00",
+        "firm_mw": pytest.approx(SITE + BEHIND),
+        "shut": [],
+        "at_limit": ["poc"],
+    }
+    assert not payload.get("judged_by_average")
+
+
+def test_an_older_result_says_that_it_was_judged_by_the_average():
+    n = _site()
+    payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
+    assert not sanitize_reserve_margin_payload(payload)["judged_by_average"]
+    for row in payload["by_period"]:
+        del row["deciding"]
+    assert sanitize_reserve_margin_payload(payload)["judged_by_average"]
+    for row in payload["assets"]:  # from before E1-31: neither rule
+        del row["peak_hours_reached"]
+    assert not sanitize_reserve_margin_payload(payload)["judged_by_average"]
+
+
+def test_wind_with_one_calm_peak_hour_keeps_its_average_credit():
+    n = _site()
+    n.add("Generator", "wind", bus="site", carrier="gas", p_nom=20.0)
+    _outage(n, "generators", "wind", 0.0)
+    n.generators_t.p_max_pu = pd.DataFrame({"wind": [0.0] + [0.8] * 23}, index=n.snapshots)
+    assert _firm(n) == pytest.approx(SITE + BEHIND + 20 * 0.8 * 23 / 24)
+    n.links.at["poc", "p_nom"] = 10.0  # also where a connection binds
+    assert _firm(n) == pytest.approx(SITE + 9.9 + 20 * 0.8 * 23 / 24)
 
 
 def test_an_import_without_outage_data_is_named():
@@ -176,11 +227,11 @@ def test_a_load_nothing_feeds_is_told_from_one_the_margin_cannot_judge(site_load
             if i.code == "reserve_margin_unreachable"
         ]
         (row,) = reserve_margin_payload(n, f["stash"])["by_period"]
-        assert row["firm_mw"] == 0.0 and row["limiting_loads"]["buses"] == ["alone"]
-        return text, row["limiting_loads"]["uncounted"]
+        assert row["firm_mw"] == 0.0 and row["deciding"]["buses"] == ["alone"]
+        return text, row["deciding"]["uncounted"]
 
     text, uncounted = said()
-    assert "Nothing feeds the load at bus “alone” in 24 of the 24 peak hours." in text
+    assert "Nothing feeds the load at bus “alone”." in text
     assert uncounted == []
     # A fuel cell on stored hydrogen feeds it, which the margin doesn't count.
     n.add("Bus", "h2", carrier="H2")
@@ -201,7 +252,7 @@ def test_a_load_that_is_0_in_all_peak_hours_limits_nothing():
     )
     f = reserve_margin_facts(n, _cfg())
     assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE + BEHIND)
-    assert f["limiting"] == {}
+    assert f["deciding"]["ALL"]["buses"] == []
 
 
 def test_the_rows_add_up_and_stay_the_same_from_run_to_run():
@@ -249,13 +300,9 @@ def test_a_surplus_in_one_hour_does_not_serve_another_load_in_another_hour():
     f = reserve_margin_facts(_taking_turns(), _cfg())
     assert _per(f)["n_peak_hours"] == 24
     assert _per(f)["firm_fixed_mw"] == pytest.approx(10.0)
-    assert f["limiting"]["ALL"] == {
-        "buses": ["a"],
-        "reaches_mw": pytest.approx(10.0),
-        "needs_mw": pytest.approx(22.0),
-        "hours": 12,
-        "uncounted": [],
-    }
+    d = f["deciding"]["ALL"]
+    assert (d["reaches_mw"], d["needs_mw"]) == (pytest.approx(10.0), pytest.approx(22.0))
+    assert (d["at_limit"], d["hours_short"]) == (["to_a"], 24)
 
 
 def test_the_solve_covers_the_loads_hour_by_hour():
@@ -268,13 +315,18 @@ def test_the_solve_covers_the_loads_hour_by_hour():
     n.optimize(
         extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
     )
-    assert n.links.p_nom_opt.sum() == pytest.approx(44.0, abs=1e-3)
+    assert n.links.p_nom_opt.to_dict() == {
+        "to_a": pytest.approx(22.0, abs=1e-3),
+        "to_b": pytest.approx(22.0, abs=1e-3),
+    }
     (row,) = reserve_margin_payload(n, facts["stash"])["by_period"]
     assert row["firm_mw"] == pytest.approx(22.0, abs=1e-3) and row["met"]
+    # One MW more of the margin takes 1 MW more of both cables.
+    assert row["price_eur_per_mw"] == pytest.approx(2e3, rel=1e-3)
 
 
-def test_every_hours_loads_are_scaled_to_the_peak():
-    """Loads of 100 and 50 MW in two peak hours: the cable has to pass 110 MW, as with 100 MW in both."""
+def test_the_hour_with_the_peak_decides_where_nothing_changes():
+    """Loads of 100 and 50 MW in two peak hours: the cable has to pass 110 MW, and the lower hour adds nothing."""
     n = _site(imports=False)
     n.remove("Generator", "diesel")
     n.set_snapshots(n.snapshots[:2])
@@ -294,42 +346,42 @@ def test_every_hours_loads_are_scaled_to_the_peak():
     assert n.links.p_nom_opt["cable"] == pytest.approx(110.0, abs=1e-3)
 
 
-def test_the_solve_meets_the_margin_on_average_over_the_peak_hours():
-    """A's cable stays at 10 MW, so its hours give half the 20 MW. B's has to make up for it: the average of 10
-    and what B's hours give must be 22 MW, so B's cable passes 34 MW."""
-    n = _taking_turns()
-    n.generators["marginal_cost"] = 1.0
-    n.add("Generator", "at_a", bus="a", carrier="gas", p_nom=10.0, marginal_cost=9.0)
-    n.generators.loc["at_a", ["outage_rate_value", "outage_rate_basis"]] = [
-        1.0,
-        "EFORd",
-    ]
-    n.links.at["to_b", "p_nom_extendable"] = True
-    n.links.at["to_b", "capital_cost"] = 1e3
-    n.optimize(
-        extra_functionality=_wrap_with_reserve_margin(n, None, _cfg()),
-        solver_name="highs",
-    )
-    assert n.links.p_nom_opt["to_b"] == pytest.approx(34.0, abs=1e-3)
+def test_a_bigger_cable_to_one_load_does_not_make_up_for_another():
+    """MARGIN-HOUR-1: A's cable stays at 10 MW, so A gets half of its 20 MW, whatever B's cable passes."""
+    for together in (False, True):  # needed in different hours, or in the same ones
+        n = _taking_turns()
+        if together:
+            n.loads_t.p_set[:] = 20.0
+        n.links.loc["to_b", ["p_nom_extendable", "p_nom_max"]] = [True, 1e3]
+        f = reserve_margin_facts(n, _cfg())
+        assert _per(f)["max_achievable_mw"] == pytest.approx(20.0 if together else 10.0)
+        assert f["deciding"]["ALL"]["buses"] == ["a"]
+        (issue,) = [
+            i
+            for i in _check_reserve_margin(n, _cfg())
+            if i.code == "reserve_margin_unreachable"
+        ]
+        assert "“to_a” is at its limit" in issue.message
 
 
-def test_a_load_that_is_dark_in_one_of_several_hours_takes_away_that_hour():
+def test_a_load_that_is_dark_in_one_of_several_hours_decides():
     n = _taking_turns()
-    n.links["p_nom"] = 20.0
+    n.links["p_nom"] = 25.0
     n.links_t.p_max_pu = pd.DataFrame(
         {"to_a": [0.0] * 3 + [1.0] * 21}, index=n.snapshots
     )
     f = reserve_margin_facts(n, _cfg())
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(20.0 * 21 / 24)
-    dark = f["limiting"]["ALL"]
-    assert (dark["buses"], dark["reaches_mw"], dark["hours"]) == (["a"], 0.0, 3)
-    assert dark["needs_mw"] == pytest.approx(22.0)
+    assert _per(f)["firm_fixed_mw"] == 0.0
+    dark = f["deciding"]["ALL"]
+    assert (dark["buses"], dark["reaches_mw"], dark["hours_short"]) == (["a"], 0.0, 3)
+    assert dark["needs_mw"] == pytest.approx(22.0) and dark["shut"] == ["to_a"]
+    assert dark["next"]["firm_mw"] == pytest.approx(25.0)
     (issue,) = [
         i
         for i in _check_reserve_margin(n, _cfg())
         if i.code == "reserve_margin_unreachable"
     ]
-    assert "Nothing feeds the load at bus “a” in 3 of the 24 peak hours." in issue.message
+    assert "Nothing feeds the load at bus “a”. “to_a” is shut then." in issue.message
 
 
 def test_a_solve_with_too_many_flows_is_refused_by_name(monkeypatch):
@@ -405,7 +457,7 @@ def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():
 
 
 def _by_cuts(n, hour):
-    """The hour's firm capacity by hand: for every set of buses, what is inside it plus what its Links let in,
+    """The hour's factor by hand: for every set of buses, what is inside it plus what its Links let in,
     against the load inside. Lossless Links and supplies without outages only."""
     buses = list(n.buses.index)
     load = {b: 0.0 for b in buses}
@@ -438,10 +490,11 @@ def test_every_peak_hour_counts_with_its_own_loads(seed):
     n.add("Carrier", ["gas", "AC"])
     buses = [f"b{i}" for i in range(5)]
     n.add("Bus", buses, carrier="AC")
-    # Whole MW with the same total, so that every hour is a peak hour. Some hours leave a load out.
+    # Whole MW, with another total in every hour. Some hours leave a load out.
     first = np.where(rng.random(6) < 0.3, 0, rng.integers(1, 60, 6))
     second = rng.integers(0, 40, 6)
-    shape = np.column_stack([first, second, 100 - first - second]).astype(float)
+    third = np.where(first + second == 0, 1, rng.integers(0, 60, 6))
+    shape = np.column_stack([first, second, third]).astype(float)
     for i in range(3):
         n.add("Load", f"l{i}", bus=buses[i], p_set=pd.Series(shape[:, i], index=n.snapshots))
     for i in range(3):
@@ -456,7 +509,9 @@ def test_every_peak_hour_counts_with_its_own_loads(seed):
         if rng.random() < 0.5:
             limits[f"k{i}"] = rng.choice([0.0, 0.5, 1.0], size=6)
     n.links_t.p_max_pu = pd.DataFrame(limits, index=n.snapshots)
-    f = reserve_margin_facts(n, _cfg())
+    cfg = _cfg()
+    cfg.prm_peak_hours = 6
+    f = reserve_margin_facts(n, cfg)
     assert _per(f)["n_peak_hours"] == 6
-    by_hand = [100.0 * _by_cuts(n, h) for h in range(6)]
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(np.mean(by_hand), abs=1e-4)
+    lowest = min(_by_cuts(n, h) for h in range(6))
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(lowest * shape.sum(axis=1).max(), abs=1e-4)

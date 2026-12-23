@@ -670,15 +670,14 @@ def test_a_plain_link_is_a_path_only_toward_the_site(attrs, uncapped):
     assert _per(f)["firm_fixed_mw"] == pytest.approx(CAPPED + 5 * 0.99 * uncapped)
 
 
-def test_a_plain_link_beside_the_import_counts_in_the_hours_it_is_open():
-    # E1-31, GK A (74): by the hour over the peak hours, all four here.
+def test_a_plain_link_beside_the_import_that_is_shut_in_a_peak_hour_counts_nothing():
+    # MARGIN-HOUR-1: the hour that is covered least decides.
     n = _net()
     n.add("Link", "bypass", bus0="grid", bus1="site", p_nom=5.0, carrier="AC")
     n.links_t.p_max_pu["bypass"] = [1.0, 0.0, 1.0, 1.0]
     f = reserve_margin_facts(n, _cfg())
-    credit = CAPPED + 0.75 * 5 * 0.99
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(credit)
-    assert _asset(f, "up")["credit_mw"] == pytest.approx(credit)
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(CAPPED)
+    assert _asset(f, "up")["credit_mw"] == pytest.approx(CAPPED)
 
 
 def test_a_normally_open_import_credits_nothing():

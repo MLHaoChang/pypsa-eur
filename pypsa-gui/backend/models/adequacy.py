@@ -182,15 +182,32 @@ class NetWindowBlock(BaseModel):
     firm_net_mw: float | None = None
 
 
-class LimitingLoads(BaseModel):
-    """The loads that hold the firm capacity down: what reaches them and what they need with the margin."""
-    buses: list[str]
-    reaches_mw: float
+class NextHour(BaseModel):
+    """The lowest peak hour with another cause than the one that decides."""
+    hour: str
+    firm_mw: float
+    shut: list[str] = Field(default_factory=list)
+    at_limit: list[str] = Field(default_factory=list)
+
+
+class DecidingHour(BaseModel):
+    """The peak hour that decides the firm capacity (MARGIN-HOUR-1): the one that is covered least."""
+    hour: str
+    # The load in that hour.
+    load_mw: float
+    # The loads that hold it down, by bus; empty when they are all the loads there are.
+    buses: list[str] = Field(default_factory=list)
+    # What can reach them then, with outages and losses, and what they need with the margin.
+    reaches_mw: float | None
     needs_mw: float
-    # In how many peak hours they fall short; the MW are those of the worst one.
-    hours: int
-    # What feeds them although the margin counts nothing of it, such as a store.
+    # In how many peak hours there is too little.
+    hours_short: int
+    # Connections on the way to them that are shut in that hour, or carry all they can.
+    shut: list[str] = Field(default_factory=list)
+    at_limit: list[str] = Field(default_factory=list)
+    # What feeds them but isn't counted by the margin.
     uncounted: list[str] = Field(default_factory=list)
+    next: NextHour | None = None
 
 
 class ReserveMarginPeriod(BaseModel):
@@ -229,8 +246,10 @@ class ReserveMarginPeriod(BaseModel):
     max_achievable_mw: float | None = None
     max_achievable_unbounded: bool = False
     net_window: NetWindowBlock | None = None
-    # None when every load is held to the same figure (issue 07).
-    limiting_loads: LimitingLoads | None = None
+    # None when the period has no demand.
+    deciding: DecidingHour | None = None
+    # What the last MW of the margin costs in the plan; None when the solve chose no size under it.
+    price_eur_per_mw: float | None = None
 
 
 class ReserveMarginBlock(BaseModel):
@@ -261,6 +280,8 @@ class ReserveMarginBlock(BaseModel):
     derating_bases: dict[str, int] = Field(default_factory=dict)
     # Grid imports without outage data, counted as always available.
     imports_without_data: list[str] = Field(default_factory=list)
+    # Judged by an older rule: the average over the peak hours, not the lowest one.
+    judged_by_average: bool = False
     # What the figure can't show and must not be passed on without: a ring of lines.
     warning: str | None = None
 

@@ -611,7 +611,7 @@ def test_stash_shape():
         "firm_fixed_mw", "max_achievable_mw",
         "demand_mw", "peak_hours_override",
         # Issue 07: what the branches let through.
-        "flow", "largest", "limiting", "import_averaged", "too_slow"}
+        "flow", "largest", "deciding", "import_averaged", "too_slow"}
     assert isinstance(per["demand_mw"], pd.Series)
     assert list(per["demand_mw"].index) == list(n.snapshots)
     assert per["peak_mw"] == pytest.approx(LOAD_MW)
