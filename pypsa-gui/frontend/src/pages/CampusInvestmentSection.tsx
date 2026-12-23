@@ -236,16 +236,16 @@ function IcUnresolvedLine({ count }: { count: number }) {
 }
 
 /** What a total leaves out, said wherever it stands (E6-09). */
-function NotCostedLine({ count, table, testid = 'invest-not-costed' }: {
-  count: number | null | undefined; table: string; testid?: string
+function NotCostedLine({ count, table, run, testid = 'invest-not-costed' }: {
+  count: number | null | undefined; table: string; run: string; testid?: string
 }) {
   if (count === 0) return null
   return (
     <p data-testid={testid} className="text-[12px] mt-2">
       {count == null
-        ? 'How many items are not costed was not recorded for this run. Run the study again to see them.'
+        ? `How many items are not costed was not recorded for this run. Run the ${run} again to see them.`
         : `${count === 1 ? '1 item is' : `${count} items are`} not costed and not in these costs: see ${
-          count === 1 ? 'its reason' : 'their reasons'} in the ${table} table.`}
+          count === 1 ? 'its reason' : 'their reasons'} in the ${table}.`}
     </p>
   )
 }
@@ -315,7 +315,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
 
       <PageSection title="Cost per period" hint="the electrical annualised cost, per year, beside the hub's system cost">
         <CostTable cost={cost} hub={hub} />
-        <NotCostedLine count={r.not_costed} table="Investment" />
+        <NotCostedLine count={r.not_costed} table="Investment table" run="study" />
         <p className="text-[11px] text-muted mt-2">
           Reported alongside the hub's cost; the hub's optimisation is unchanged. Unresolved needs are priced but
           not summed.
@@ -417,7 +417,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
             </tbody>
           </table>
         </TableScroll>
-        <NotCostedLine count={m.not_costed} table="joint optimisation’s" testid="milp-not-costed" />
+        <NotCostedLine count={m.not_costed} table="table below" run="joint optimisation" testid="milp-not-costed" />
         {m.investment && <InvestmentTable rows={m.investment} testid="milp-invest" />}
         <MilpHistoryList rows={m.history ?? []} />
       </PageSection>

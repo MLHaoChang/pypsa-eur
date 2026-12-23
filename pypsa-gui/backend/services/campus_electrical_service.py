@@ -1695,8 +1695,8 @@ INVESTMENT_NOTES = (
     "with the existing ones under the tolerances in scope.parallel, which are assumed, not from a standard; a "
     "vector group that is not given is assumed compatible and the row says so.",
     "The costs hold only what is bought or renewed. A cable or switchgear that needs no purchase, or that the library "
-    "has no price for, has a row with the status not_costed, empty costs and its reason; not_costed counts them. "
-    "Empty is not 0. null means not recorded: the run is from before the count, run the study again.",
+    "has no price for, has a row with the status not_costed, empty costs and its reason; existing equipment whose replacement has no price is kept with empty costs, too. "
+    "not_costed counts them all. Empty is not 0. null means not recorded: the run is from before the count, run the study again.",
 )
 
 

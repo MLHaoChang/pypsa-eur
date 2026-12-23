@@ -210,9 +210,10 @@ from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
     ParallelRules, _apply, _compliance, _dispatch_table, _failures, _investment, _pcc_table,
-    not_costed_count, open_candidates, ranked_annual,
+    open_candidates, ranked_annual,
     select_assets, study_from, taps_dispatch, with_measures,
 )
+from gridspine.static.campus_not_costed import not_costed_count
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
 from gridspine.static.campus_sc import PEAK_FACTOR, campus_fault_levels
 from gridspine.static.campus_taps import Taps, tap_table

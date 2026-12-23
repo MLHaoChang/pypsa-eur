@@ -301,8 +301,8 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
       {c.notCosted !== 0 && (
         <p className={c.notCosted == null ? 'text-muted' : ''} data-testid="ic-campus-not-costed">
           {c.notCosted == null
-            ? 'How many campus items are not costed was not recorded: run the grid study again to see them.'
-            : `${c.notCosted === 1 ? '1 campus item is' : `${c.notCosted} campus items are`} not costed and not in this case: the grid study’s Investment table gives the reasons.`}
+            ? `How many campus items are not costed was not recorded: run the ${c.studyRun} again to see them.`
+            : `${c.notCosted === 1 ? '1 campus item is' : `${c.notCosted} campus items are`} not costed and not in this case: the ${c.studyRun}’s investment table gives the reasons.`}
         </p>
       )}
       {c.lifeNotes.map((t, i) => (

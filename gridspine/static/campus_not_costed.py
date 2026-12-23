@@ -12,6 +12,9 @@ status ``not_costed`` and EMPTY cost fields: the study says nothing about its co
 - A busbar for which no switchgear is bought: the file states a rating that is enough, the library has no switchgear at
   its voltage, or the grid operator pays the only bay. A stated rating does not say that the board stands there.
 
+Equipment that exists is kept, and its costs are empty, too, when the library has no price to replace it with. The count
+takes every row with empty costs.
+
 A transformer group always has a need and so a row, and compensation is kept (``campus_invest._existing_rows``). A
 busbar without any feeder has no bay and no row.
 """
@@ -19,32 +22,38 @@ busbar without any feeder has no bay and no row.
 import pandas as pd
 
 from gridspine.static.campus_bays import feeders
+from gridspine.static.campus_compliance import _named
 from gridspine.templates.campus_assets import library_entries
 
 NOT_COSTED = "not_costed"
 
 
 def not_costed_count(investment: pd.DataFrame) -> int:
-    """How many items of the investment table are not costed: the one count, written to ``campus_invest_scope.json``."""
-    return int((investment["status"] == NOT_COSTED).sum())
+    """How many rows of the investment table have no cost: the one count, written to ``campus_invest_scope.json``."""
+    return int(investment["annualised_eur_per_a"].isna().sum())
 
 
-def _cable_reason(study, name: str) -> str:
+def _cable_reason(study, name: str, no_solution: tuple) -> str:
     cases = sum(len(c) for c in study.flows.values())
     loading = (
         study.line.loc[study.line["cable"].astype(str) == name, "loading_pct"]
         .astype(float)
         .dropna()
     )
-    not_costed = "the price of the cable itself is not counted"
+    uncounted = "the price of the cable itself is not counted"
     if loading.max() > 100.0 + 1e-9:  # without a loading: NaN, so False
-        return f"loaded to {loading.max():.1f} %, and the study chose no other cable; {not_costed}"
+        return f"loaded to {loading.max():.1f} %, and the study chose no other cable; {uncounted}"
+    if no_solution:
+        return (
+            f"loading not judged: no load-flow solution in {_named(no_solution)}, so whether a purchase is needed is "
+            f"not known; {uncounted}"
+        )
     if not cases or len(loading) < cases:
         return (
             f"loading not judged: only {len(loading)} of the {cases} load-flow cases give it, so whether a purchase "
-            f"is needed is not known; {not_costed}"
+            f"is needed is not known; {uncounted}"
         )
-    return f"nothing to buy: loaded to at most {loading.max():.1f} % in every hour and case of the study; {not_costed}"
+    return f"nothing to buy: loaded to at most {loading.max():.1f} % in every hour and case of the study; {uncounted}"
 
 
 def _bus_reason(rows: pd.DataFrame, library: dict) -> str:
@@ -57,20 +66,25 @@ def _bus_reason(rows: pd.DataFrame, library: dict) -> str:
     judged = [str(a).lower() for a in rows["adequate"]]
     if "false" in judged:
         return f"{ka}, which is not enough, and the study chose no switchgear; the board is not costed"
-    if set(judged) != {"true"}:
+    if set(judged) != {"true"} or rows[["ikss_max_ka", "ip_max_ka"]].isna().any(
+        axis=None
+    ):
         return f"{ka}; whether that is enough is not judged in every period; the board is not costed"
     return f"nothing to buy: {ka}, which is enough in every period; the price of the board itself is not counted"
 
 
-def not_costed(campus: dict, study, library: dict, bays, covered: set) -> list:
+def not_costed(
+    campus: dict, study, library: dict, bays, covered: set, no_solution: tuple
+) -> list:
     """
     ``[(need, reason)]`` for the final ``study`` of the file's ``campus``. ``covered``: the needs that have a row
-    already. ``bays`` is the study's ``BayRule``.
+    already. ``bays`` is the study's ``BayRule``; ``no_solution``: the ``(period, hour, case)`` without a load-flow
+    solution or without the reactive correction.
     """
     out = []
     for name in campus.get("cables") or {}:
         if f"cable {name}" not in covered:
-            out.append((f"cable {name}", _cable_reason(study, str(name))))
+            out.append((f"cable {name}", _cable_reason(study, str(name), no_solution)))
     for bus, rows in study.short_circuit.groupby("bus", sort=False):
         bus = str(bus)
         if f"switchgear {bus}" in covered or not feeders(campus, bus, bays.built):
@@ -79,6 +93,6 @@ def not_costed(campus: dict, study, library: dict, bays, covered: set) -> list:
         mine = feeders(campus, bus, bays.built, bays.grid_side)
         reason = _bus_reason(rows, library) if mine else paid
         if mine and not bays.grid_side and str(campus["pcc"]["bus"]) == bus:
-            reason += f"; {paid}"
+            reason = f"{paid}; for the site's own bays: {reason}"
         out.append((f"switchgear {bus}", reason))
     return out

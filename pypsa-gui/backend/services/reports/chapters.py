@@ -112,6 +112,7 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
     p = ((report.get("sections") or {}).get("project") or {}).get("payload") or {}
     cf = p.get("counterfactual") if isinstance(p.get("counterfactual"), dict) else {}
     be = p.get("island_breakeven") if isinstance(p.get("island_breakeven"), dict) else {}
+    campus = p.get("campus_study")
     irr_pre = report.get("project_irr_pre_tax", p.get("project_pre_tax_irr"))
     irr_post = report.get("project_irr_post_tax", p.get("project_post_tax_irr"))
     return {
@@ -134,6 +135,9 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "island_breakeven_text": be.get("text"),
         "completeness": dict(report.get("completeness") or {}),
         "stale": stale,
+        # Only for a case with a campus study: how many items that study left out of its costs; None when an
+        # older study did not record it.
+        **({"campus_items_not_costed": campus.get("not_costed")} if isinstance(campus, dict) else {}),
     }
 
 
@@ -179,6 +183,13 @@ def investment_disclosures(payload: dict) -> list[str]:
     elif payload.get("no_counterfactual"):
         out.append(f"Investment case — {payload['no_counterfactual']}.")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
+    left_out = payload.get("campus_items_not_costed", 0)
+    if left_out is None:
+        out.append("Investment case — how many campus items are not costed was not recorded; run the grid study "
+                   "again to see them.")
+    elif left_out:
+        out.append(f"Investment case — {left_out} campus {'item is' if left_out == 1 else 'items are'} not costed "
+                   "and not in these figures; the grid study gives each reason.")
     if payload.get("island_breakeven_text"):
         out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
                    "capability would have to reach, not a value the case earns; it is not in the NPV.")

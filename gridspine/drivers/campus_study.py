@@ -88,7 +88,8 @@ files. It writes:
 ``campus_investment.csv``
     One row per need and purchase: library id, kind, units, length, the
     period it is invested in, capex, opex and annualised cost, existing,
-    status (``chosen``, ``kept``, ``not_needed``, ``unresolved``), the reason
+    status (``chosen``, ``kept``, ``not_needed``, ``unresolved``,
+    ``not_costed``; empty costs are not known, never 0), the reason
     and the ``action`` (``buy``, ``add``, ``keep``, ``replace``; plan C13;
     ``renew``, plan C14). Units added next to an existing transformer group
     give two rows: the kept units (``keep``) and the new ones (``add``),

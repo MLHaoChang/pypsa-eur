@@ -533,8 +533,8 @@ describe('the joint optimisation beside the least-cost choice', () => {
   })
 
   it.each([
-    [4, /^4 items are not costed and not in these costs: see their reasons in the joint optimisation’s table\.$/],
-    [undefined, /^How many items are not costed was not recorded for this run/],
+    [4, /^4 items are not costed and not in these costs: see their reasons in the table below\.$/],
+    [undefined, /not recorded for this run\. Run the joint optimisation again to see them\.$/],
   ])('says how many items its cost leaves out (%s)', async (count, words) => {
     api.state.mockResolvedValue(withMilp({ results: milpResults({ not_costed: count }) }))
     renderPanel()

@@ -185,6 +185,28 @@ def test_the_cases_workbook_says_how_many_campus_items_it_leaves_out(block, said
     assert [r[1] for r in about if r[0] == "Campus items not costed"] == said
 
 
+@pytest.mark.parametrize(
+    "study, said",
+    [
+        ({"not_costed": 3}, "3 campus items are not costed and not in these figures"),
+        ({"not_costed": 1}, "1 campus item is not costed and not in these figures"),
+        ({"not_costed": None}, "how many campus items are not costed was not recorded"),
+        ({}, "how many campus items are not costed was not recorded"),
+        ({"not_costed": 0}, None),
+        (None, None),
+    ],
+)
+def test_the_report_chapter_says_what_the_case_leaves_out(study, said):
+    from services.reports.chapters import investment_disclosures, investment_payload
+
+    project = {"payload": {} if study is None else {"campus_study": study}}
+    lines = investment_disclosures(
+        investment_payload({"sections": {"project": project}})
+    )
+    about = [line for line in lines if "costed" in line]
+    assert len(about) == (said is not None) and all(said in line for line in about)
+
+
 @pytest.mark.parametrize("tool", ["campus_get_investment", "campus_get_milp"])
 def test_the_assistants_tools_say_what_the_costs_leave_out(tool):
     from services.chat_tools_schema import TOOLS

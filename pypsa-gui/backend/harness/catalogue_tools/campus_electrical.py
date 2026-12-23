@@ -348,7 +348,7 @@ TOOLS = [
         "kind, units, length_km, invest_period, capex_eur, opex_eur_per_a, "
         "annualised_eur_per_a, existing, status chosen|kept|not_needed|"
         "unresolved|not_costed, reason; a cost of null is not known, never 0), "
-        "not_costed (how many items the costs leave out, null when the run is "
+        "not_costed (how many items have no cost, so the totals leave them out, null when the run is "
         "from before the count: say it with every total), cost (per period: capex_eur and the annualised "
         "electrical cost per year), hub_cost (the solved hub's own system cost: "
         "per_period in EUR per year for a multi-period project, else the total "

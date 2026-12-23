@@ -1188,13 +1188,13 @@ def _priced_item(entry, library, kind, units, length):
             "lifetime_a": value(entry["lifetime_a"])}
 
 
-def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kept", renew=True, unpriced=0.0):
+def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kept", renew=True):
     """The keep rows of existing assets ``members`` (``[(name, spec)]``) of
     ``need`` and their renewals (plan C14): one keep row per library entry
     and commissioning year, then its renewals, bought like for like when its
     own life ends. ``item_kind`` is the library kind of an item (a
     compensation entry's own kind). A member without a priced library entry
-    is kept with its replacement unpriced; ``unpriced`` is what its cost fields say."""
+    is kept with its replacement unpriced: its cost fields are empty, not 0."""
     first = hz.periods[0]
     groups = {}
     for name, spec in members:
@@ -1226,8 +1226,7 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
         if e is None:
             why = ("no library_id" if not lid else f"library_id {lid} is not in the library the run used")
             keep["reason"] = f"replacement unpriced: {why}, so its lifetime and price are unknown"
-            if not lid:
-                keep.update(dict.fromkeys(COST_COLUMNS, unpriced))
+            keep.update(dict.fromkeys(COST_COLUMNS, math.nan))
             hz.notes.append(f"{who} ({need}): replacement unpriced: {why}")
             out.append(keep)
             continue
@@ -1326,16 +1325,18 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
     needed = {n.key for n in needs}
     for name, cb in (c.get("cables") or {}).items():
         if cb.get("existing") and f"cable {name}" not in needed:
-            rows += _existing_rows(f"cable {name}", [(str(name), cb)], "cable", hz, library, lib_by_id, unpriced=math.nan)
+            rows += _existing_rows(f"cable {name}", [(str(name), cb)], "cable", hz, library, lib_by_id)
     new = {x for names in added.values() for x in names}
     for x in c.get("compensation") or []:
         if str(x["name"]) not in new:
             rows += _existing_rows(f"compensation {x['name']}", [(str(x["name"]), x)], x["kind"], hz, library,
-                                   lib_by_id, unpriced=math.nan)
+                                   lib_by_id)
+    no_solution = unsolved_cases(study.q, _pcc_table(study))
+    no_solution = tuple(sorted({*no_solution.cases, *no_solution.after}))
     rows += [{"need": need, "library_id": None, "kind": "none", "units": 0, "length_km": math.nan,
               "invest_period": periods[0], **dict.fromkeys(COST_COLUMNS, math.nan), "existing": False,
               "status": NOT_COSTED, "reason": reason, "action": "", "lifetime_a": math.inf}
-             for need, reason in not_costed(c, study, library, bays, {r["need"] for r in rows})]
+             for need, reason in not_costed(c, study, library, bays, {r["need"] for r in rows}, no_solution)]
     inv = pd.DataFrame(rows, columns=[*COLUMNS, "lifetime_a"])
     for col in ("purchase", "build_year", "commissioned"):
         inv[col] = pd.array(inv[col].astype(float), dtype="Int64")

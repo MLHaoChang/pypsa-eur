@@ -19,6 +19,7 @@ from gridspine.static.campus_bays import (
     read_currents,
 )
 from gridspine.static.campus_invest import COST_COLUMNS, select_assets
+from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_not_costed import not_costed, not_costed_count
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_campus_invest import (
@@ -32,6 +33,7 @@ from tests.gridspine.test_campus_invest import (
     tr,
     wide_cable_spec,
 )
+from tests.gridspine.test_campus_milp import joint_case
 
 LIGHT = (2030, 7, {**H7, "DC_LOAD": -20.0}, {})
 SG20 = sg("SG20", 20.0, 31.5, 20e3)
@@ -74,7 +76,14 @@ def test_a_cable_that_needs_no_purchase_says_so_with_its_loading(tmp_path):
 
 def _study_of(loadings, cases=1, **board):
     """The final study's three tables: one hour with ``cases`` cases, the loadings of CB1, and the boards."""
-    board = {"vn_kv": 110.0, "rated_ka": 40.0, "adequate": True, **board}
+    board = {
+        "vn_kv": 110.0,
+        "rated_ka": 40.0,
+        "adequate": True,
+        "ikss_max_ka": 9.0,
+        "ip_max_ka": 20.0,
+        **board,
+    }
     return SimpleNamespace(
         flows={(2030, 7): dict.fromkeys(range(cases))},
         line=pd.DataFrame(
@@ -86,7 +95,7 @@ def _study_of(loadings, cases=1, **board):
     )
 
 
-def _reasons(study, covered=(), grid_side=True, campus=None):
+def _reasons(study, covered=(), grid_side=True, campus=None, no_solution=()):
     bays = SimpleNamespace(built=(), grid_side=grid_side)
     return dict(
         not_costed(
@@ -95,6 +104,7 @@ def _reasons(study, covered=(), grid_side=True, campus=None):
             {"switchgear": []},
             bays,
             set(covered),
+            no_solution,
         )
     )
 
@@ -131,12 +141,42 @@ def test_a_cables_reason_follows_its_loadings(loadings, cases, said):
     assert _reasons(_study_of(loadings, cases))["cable CB1"].startswith(said)
 
 
+@pytest.mark.parametrize("column", ["ikss_max_ka", "ip_max_ka"])
+def test_a_rating_is_not_enough_against_a_fault_level_that_is_not_known(column):
+    reason = _reasons(_study_of([40.0], **{column: float("nan")}))["switchgear PCC"]
+    assert "not judged in every period" in reason and "enough in every" not in reason
+
+
+def test_a_cable_is_not_judged_when_an_hour_has_no_solution_although_it_has_a_loading():
+    reason = _reasons(_study_of([40.0]), no_solution=((2030, 7, "intact"),))[
+        "cable CB1"
+    ]
+    assert reason.startswith(
+        "loading not judged: no load-flow solution in 1 case: period 2030 hour 7 intact"
+    )
+    assert "nothing to buy" not in reason
+
+
+def test_an_hour_whose_reactive_correction_failed_is_not_judged(tmp_path, monkeypatch):
+    """The load flow gives a loading, but the correction it was solved with has no solution."""
+    real = campus_invest.study_from
+
+    def correction_failed(*a, **k):
+        study = real(*a, **k)
+        study.q["converged"] = False
+        return study
+
+    monkeypatch.setattr(campus_invest, "study_from", correction_failed)
+    reason = row(_run(tmp_path), "cable CB1")["reason"]
+    assert reason.startswith("loading not judged: no load-flow solution in 1 case")
+
+
 def test_only_the_board_at_the_grid_connection_has_a_bay_of_the_grid_operator():
     study = _study_of([40.0])
     study.short_circuit.loc[1, "bus"] = "MV1"
     got = _reasons(study, grid_side=False)
-    assert got["switchgear PCC"].endswith(
-        "; the grid operator pays the bay of the grid connection"
+    assert got["switchgear PCC"].startswith(
+        "the grid operator pays the bay of the grid connection; for the site's own bays: nothing to buy"
     )
     assert "grid operator" not in got["switchgear MV1"]
     assert "grid operator" not in _reasons(study)["switchgear PCC"]
@@ -183,7 +223,15 @@ def test_a_stated_rating_that_is_enough_is_not_costed(tmp_path):
 def test_a_rating_not_judged_or_not_enough_is_never_called_enough(judged, said):
     from gridspine.static.campus_not_costed import _bus_reason
 
-    rows = pd.DataFrame({"vn_kv": 110.0, "rated_ka": 40.0, "adequate": judged})
+    rows = pd.DataFrame(
+        {
+            "vn_kv": 110.0,
+            "rated_ka": 40.0,
+            "adequate": judged,
+            "ikss_max_ka": 9.0,
+            "ip_max_ka": 20.0,
+        }
+    )
     reason = _bus_reason(rows, {"switchgear": []})
     assert said in reason and "is enough in every" not in reason
 
@@ -191,7 +239,8 @@ def test_a_rating_not_judged_or_not_enough_is_never_called_enough(judged, said):
 def test_a_bay_the_grid_operator_pays_says_so(tmp_path, monkeypatch):
     out = _run(tmp_path, pcc_switchgear=False)
     assert row(out, "switchgear PCC")["reason"] == (
-        "no price: the library has no switchgear at 110 kV; the grid operator pays the bay of the grid connection"
+        "the grid operator pays the bay of the grid connection; for the site's own bays: "
+        "no price: the library has no switchgear at 110 kV"
     )
     # only the grid's bay at the bus: its price is not the question
     from gridspine.static import campus_not_costed
@@ -228,6 +277,26 @@ def test_what_the_file_says_exists_is_kept_without_a_price(tmp_path):
         assert r["reason"].startswith("replacement unpriced: no library_id")
 
 
+@pytest.mark.parametrize("library_id", [None, "GONE"])
+def test_what_is_kept_without_a_price_counts_as_not_costed(tmp_path, library_id):
+    before = _run(tmp_path)["scope"]["not_costed"]
+    spec = wide_cable_spec()
+    exists = {"existing": True, **({"library_id": library_id} if library_id else {})}
+    for item in (
+        spec["campus"]["cables"]["CB1"],
+        *spec["campus"]["transformers"].values(),
+    ):
+        item.update(exists)
+    out = _run(tmp_path, spec)
+    kept = out["investment"][
+        out["investment"]["reason"].str.startswith("replacement unpriced")
+    ]
+    assert set(kept["need"]) == {"cable CB1", "transformer TR1+TR2"}
+    assert all(map(_empty, kept.to_dict("records")))
+    # the cable had a row before (not costed), the transformers were bought
+    assert out["scope"]["not_costed"] == before + 1
+
+
 def test_every_piece_of_equipment_has_one_kind_of_row_and_the_count_is_the_tables(
     tmp_path,
 ):
@@ -261,6 +330,27 @@ def test_no_amount_and_no_other_row_moves(tmp_path, monkeypatch):
     assert campus_invest.ranked_annual(
         new["investment"]
     ) == campus_invest.ranked_annual(old["investment"])
+
+
+def test_no_amount_and_no_other_row_moves_in_the_joint_optimisation(
+    tmp_path, monkeypatch
+):
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    new = select_assets_milp(
+        spec, table, sel, lib, req, PROFILE, period_years={2030: 50}
+    )
+    monkeypatch.setattr(campus_invest, "not_costed", lambda *a: [])
+    old = select_assets_milp(
+        spec, table, sel, lib, req, PROFILE, period_years={2030: 50}
+    )
+    assert new["fallback"] is None and new["summary"] == old["summary"]
+    pd.testing.assert_frame_equal(new["cost"], old["cost"])
+    rows = new["investment"][new["investment"]["status"] != "not_costed"].reset_index(
+        drop=True
+    )
+    pd.testing.assert_frame_equal(rows, old["investment"])
+    assert (rows["action"] == "renew").any()
+    assert new["scope"]["not_costed"] == len(new["investment"]) - len(rows) > 0
 
 
 def _unit_called_as_the_grid():

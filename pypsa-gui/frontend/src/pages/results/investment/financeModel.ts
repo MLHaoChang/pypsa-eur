@@ -824,6 +824,8 @@ export interface CampusEquipment {
   unresolved: Array<{ need: string; reason: string }>
   /** How many items the campus study left out of its costs; null when the report does not say. */
   notCosted: number | null
+  /** The study run whose table lists those items. */
+  studyRun: string
   /** What the replacement schedule says about the campus assets' later lives
    *  (campus-IC 04), one sentence per flag. */
   lifeNotes: string[]
@@ -1101,7 +1103,7 @@ export function campusEquipment(report: InvestmentCaseReportPayload | null | und
   }))
   const money = extras.map(e => e.money_year).find((m): m is string => typeof m === 'string') ?? null
   return {
-    rows, money, unresolved, notCosted, lifeNotes: campusLifeNotes(reportFlags(report as InvestmentCaseReportPayload, 'project')),
+    rows, money, unresolved, notCosted, studyRun: study.study_method === 'milp' ? 'joint optimisation' : 'grid study', lifeNotes: campusLifeNotes(reportFlags(report as InvestmentCaseReportPayload, 'project')),
     method: typeof study.study_method === 'string' ? CAMPUS_METHODS[study.study_method] ?? null : null,
     illustrative: rows.filter(r => r.illustrative === true).length,
   }

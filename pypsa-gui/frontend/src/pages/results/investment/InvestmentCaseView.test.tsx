@@ -502,13 +502,22 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     })
 
   it.each([
-    [3, '3 campus items are not costed and not in this case: the grid study’s Investment table gives the reasons.'],
-    [1, '1 campus item is not costed and not in this case: the grid study’s Investment table gives the reasons.'],
+    [3, '3 campus items are not costed and not in this case: the grid study’s investment table gives the reasons.'],
+    [1, '1 campus item is not costed and not in this case: the grid study’s investment table gives the reasons.'],
     [undefined, 'How many campus items are not costed was not recorded: run the grid study again to see them.'],
   ])('says how many campus items the case leaves out (%s)', async (count, words) => {
     await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
                          campus_study: { study_method: 'least_cost', unresolved: [], not_costed: count } })
     expect(screen.getByTestId('ic-campus-not-costed').textContent).toBe(words)
+  })
+
+  it.each([
+    [2, /the joint optimisation’s investment table gives the reasons\.$/],
+    [null, /run the joint optimisation again to see them\.$/],
+  ])('names the joint optimisation when the case took its result (%s)', async (count, words) => {
+    await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                         campus_study: { study_method: 'milp', unresolved: [], not_costed: count } })
+    expect(screen.getByTestId('ic-campus-not-costed').textContent).toMatch(words)
   })
 
   it('says it when the study bought nothing, and says nothing when no item is left out', async () => {
