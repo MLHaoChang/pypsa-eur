@@ -24,7 +24,7 @@ import { Btn, Tag } from '../components/PageKit'
 import { EditCardTable, EditReceiptLine, type EditCard, type EditReceipt } from '../components/EditCard'
 import { useUIStore } from '../store/uiStore'
 import ResultState, { StatePill } from '../components/ResultState'
-import { GFM_NOTHING_TO_TUNE, ISLAND_ROWS_OFF_NOTE, nothingToTune } from './hubDesign/chapters'
+import { GFM_NOTHING_CHECKED, ISLAND_ROWS_OFF_NOTE } from './hubDesign/chapters'
 import { CONTROL_STRATEGY_KEY } from './controlStrategyWords'
 
 export const GFM_KEY = (name: string) => ['campusElectrical', 'gfmSettings', name] as const
@@ -35,6 +35,7 @@ const STATUS_TEXT: Record<GfmStatus, string> = {
   unchanged: 'The current settings already pass with margin: nothing to change.',
   not_achievable: 'No setting within the bounds passes: capacity is needed (see below), settings alone do not fix it.',
   incomplete: 'The search stopped at its simulation cap before it could decide: recommend again.',
+  nothing_checked: GFM_NOTHING_CHECKED,
 }
 /** A pass that does not cover every hour says where it holds. */
 const LIMITED_TEXT: Partial<Record<GfmStatus, string>> = {
@@ -165,9 +166,9 @@ function RecommendationView({ rec, islandRowsOff }: { rec: GfmRecommendation; is
   return (
     <div className="mt-2" data-testid="gfm-recommendation">
       <p className="text-[11.5px] text-muted italic" data-testid="gfm-label">{rec.label}</p>
-      {nothingToTune(rec) ? (
+      {rec.status === 'nothing_checked' ? (
         <p className="text-[12px] mt-1 flex flex-wrap items-center gap-2" data-testid="gfm-status">
-          <StatePill state="not_applicable" /> {GFM_NOTHING_TO_TUNE}
+          <StatePill state="not_applicable" /> {GFM_NOTHING_CHECKED}
         </p>
       ) : (
       <p className="text-[12px] mt-1" data-testid="gfm-status">
@@ -178,6 +179,7 @@ function RecommendationView({ rec, islandRowsOff }: { rec: GfmRecommendation; is
         margin {num(100 * rec.margin)} %)
       </p>
       )}
+      {rec.left_out && <p className="text-[12px] mt-1 text-warn" data-testid="gfm-left-out">{rec.left_out}</p>}
       {rec.status === 'not_achievable' && islandRowsOff && (
         <p className="text-[12px] mt-1 text-warn" data-testid="gfm-island-rows-off">{ISLAND_ROWS_OFF_NOTE}</p>
       )}

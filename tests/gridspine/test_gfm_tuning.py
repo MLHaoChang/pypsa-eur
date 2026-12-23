@@ -289,3 +289,9 @@ def test_a_stop_during_the_capacity_fallback_ends_it(monkeypatch):
     with pytest.raises(T.SearchStopped):
         T.recommend_gfm_settings([c], lim(rocof=1.0, f_min=47.5), should_stop=in_fallback)
     assert calls[0] == seen["calls"]               # stopped before its first try
+
+
+def test_no_case_is_never_a_pass():
+    r = T.recommend_gfm_settings([], lim())
+    assert r.status == "nothing_checked" and r.achievable is None and not r.changed and r.simulations == 0
+    assert any("nothing was checked" in n for n in r.notes)

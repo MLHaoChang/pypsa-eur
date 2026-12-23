@@ -227,10 +227,10 @@ describe('chapterTiles', () => {
         .not.toMatch(/island rows/)
       expect(ctl({ state: 'ready', reason: '', recommendation: na })!.text).not.toMatch(/island rows/)
     })
-    it('nothing to tune (no case evaluated) is not applicable, with the reason', () => {
-      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
-        cases: [], simulations: 0 }) })).toMatchObject(
-        { state: 'not_applicable', text: expect.stringMatching(/nothing to tune/) })
+    it('nothing checked is not applicable, with the reason and the events that fail', () => {
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'nothing_checked', changed: false, settings: {},
+        cases: [], simulations: 0, left_out: 'E4 fails.' }) })).toMatchObject({ state: 'not_applicable',
+        text: 'Grid-forming settings: nothing was checked: this run has no event these settings can change. E4 fails.' })
       // an unchanged result that evaluated cases is still a pass with margin
       expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
         simulations: 12 }) })).toMatchObject({ state: 'ready', text: expect.stringMatching(/pass with margin/) })

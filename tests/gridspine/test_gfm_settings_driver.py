@@ -129,3 +129,42 @@ def test_the_live_h2_collapse_file_is_strict_json_once_ready():
     out = json.loads(text, parse_constant=lambda c: pytest.fail(c))
     assert [c["delta"] for c in out["capacity"]] == [None] * len(out["capacity"])
     assert all(c["worst_rocof_hz_per_s"] is None for c in out["comparison"])
+
+
+def _only_the_genset_start(tmp_path, f_min=None):
+    s = campus_spec(scenarios=("ups_bridged",))
+    if f_min is not None:
+        s["campus"]["island"]["frequency_limits"]["transition"]["f_min_hz"]["value"] = f_min
+    run = write_run(tmp_path / "run", s)
+    D.island_frequency_campus(run)
+    return D.gfm_settings_campus(run)
+
+
+def test_a_search_without_a_case_is_no_pass_and_names_the_genset_start_that_fails(tmp_path):
+    """E8-20: the start sinks to 49.17 Hz at all 3 hours, and the search read "already pass with margin"."""
+    out = _only_the_genset_start(tmp_path, f_min=49.9)
+    assert out["status"] == "nothing_checked" and out["achievable"] is None and not out["changed"]
+    assert out["cases"] == [] and out["simulations"] == 0
+    (left,) = out["failing_left_out"]
+    assert (left["event"], left["hours"], left["first"]) == ("E4", 3, [2030, 0])
+    assert "49.17 Hz against 49.9 Hz" in left["why"]
+
+
+def test_a_search_without_a_case_is_no_pass_where_the_genset_start_holds_either(tmp_path):
+    out = _only_the_genset_start(tmp_path)
+    assert out["status"] == "nothing_checked" and out["failing_left_out"] == []
+
+
+def test_the_events_left_out_are_named_beside_a_pass_too():
+    """By hand: a planned islanding that cannot be done, one that fails, two starts, an hour without an island."""
+    import pandas as pd
+
+    rows = [("E2", 1, True, None), ("E4", 5, False, "nadir"), ("E4", 5, False, "RoCoF"), ("E4", 3, True, None),
+            ("E4", 4, None, "not checked"), ("E6", 7, False, float("nan"))]
+    stored = pd.DataFrame([{"event": e, "period": 2030, "hour": h, "ok": ok, "binding": b} for e, h, ok, b in rows])
+    got = {x["event"]: x for x in D._failing_left_out(stored, {"planned_infeasible_hours": [[2030, 2]]}, [(2030, 9)])}
+    assert got == {
+        "island": {"event": "island", "hours": 1, "first": [2030, 9], "why": "the running units cannot form the island"},
+        "E4": {"event": "E4", "hours": 1, "first": [2030, 5], "why": "nadir"},
+        "E6": {"event": "E6", "hours": 2, "first": [2030, 2], "why": "it cannot be done"}}
+    assert D._failing_left_out(stored[:1], {}, []) == []

@@ -746,6 +746,23 @@ def _settings_hold(c, item):
 MAX_SETTINGS_CHECKS = 150_000
 
 
+def _failing_left_out(stored, summary, not_viable) -> list:
+    """The failing events that no grid-forming setting is searched for (E4, E6,
+    and ``not_viable``, the hours without an island), as
+    ``[{event, hours, first, why}]``: how many hours, the first one and what it
+    breaks there. A search without them is no pass of the island."""
+    from gridspine.static import frequency as F
+
+    found = {"island": dict.fromkeys(not_viable, "the running units cannot form the island"), "E4": {},
+             "E6": {(int(p), int(h)): "it cannot be done" for p, h in summary.get("planned_infeasible_hours") or ()}}
+    for r in stored[stored["event"].isin(["E4", "E6"])].to_dict("records"):
+        if F.failed(r["ok"]):
+            why = r["binding"]
+            found[r["event"]].setdefault((int(r["period"]), int(r["hour"])), why if isinstance(why, str) and why else "it fails")
+    return [{"event": event, "hours": len(hours), "first": list(min(hours)), "why": hours[min(hours)]}
+            for event, hours in found.items() if hours]
+
+
 def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 400, margin=None,
                         should_stop=None, workers=1, max_checks: int = MAX_SETTINGS_CHECKS, progress=None) -> dict:
     """Recommended grid-forming settings for a run whose frequency check has
@@ -755,7 +772,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     does, the capacity I7 would buy. The search's cases are the E1, E2, E3 and
     E5 rows that come nearest to each limit, passing or failing
     (``frequency.worst_events``), each rebuilt as the study ran it; E4 has no
-    GFM in it and E6 is not rebuilt, so neither is a case. What the search
+    GFM in it and E6 is not rebuilt, so neither is a case; where one fails,
+    ``failing_left_out`` names it. Without any case the status is
+    ``nothing_checked``, never a pass (E8-20). What the search
     finds is then run on every event of every hour, over ``workers``
     processes: where one fails, the worst of them join the cases and the
     search goes on. Events with the same inputs are run once. ``max_sims``
@@ -843,6 +862,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
                              "events outside the search")
             rec.achievable, rec.status = None, "incomplete"
             break
+    summary = run_dir / FREQ_SUMMARY_JSON
     said = [f"{p} h{h}" for p, h in not_viable]
     # the hours without a load step, unit trip and PV loss have no row to check
     ran = {(int(p), int(h)) for p, h, e in stored[["period", "hour", "event"]].itertuples(index=False) if e == "E2"}
@@ -855,6 +875,8 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
            "simulations": sims, "max_simulations": max_sims, "events": len(events), "events_checked": checked,
            "hours_total": len(plan), "hours_checked": len(seen),
+           "failing_left_out": _failing_left_out(stored, json.loads(summary.read_text()) if summary.is_file() else {},
+                                                not_viable),
            "margin": margin, "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",

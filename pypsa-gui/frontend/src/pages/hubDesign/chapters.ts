@@ -242,14 +242,8 @@ export const ISLAND_ROWS_OFF_NOTE =
   'The island rows are off in the solver settings, so the hub solve is not sized to island: the capacity '
   + 'above will not appear in its results until they are turned on.'
 
-/** A search that evaluated no case: no grid-forming converter takes part in any island
- *  case (a data center whose only scenario is ups_bridged), so there is nothing to tune. */
-export const GFM_NOTHING_TO_TUNE =
-  'No grid-forming converter takes part in any island case, so there is nothing to tune. '
-  + 'A seamless island scenario brings the battery in.'
-export function nothingToTune(rec: GfmSettingsState['recommendation']): boolean {
-  return !!rec && rec.status === 'unchanged' && rec.cases.length === 0 && rec.simulations === 0
-}
+/** A search that had no event to run, for example in a data center whose only scenario is ups_bridged. */
+export const GFM_NOTHING_CHECKED = 'Nothing was checked: this run has no event these settings can change.'
 
 function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control'] {
   if (!gfm) return undefined
@@ -264,14 +258,15 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
       text: 'Grid-forming settings applied. Re-solve the hub: these settings change its island rows; '
         + 'then run the grid checks again.' }
   }
-  if (nothingToTune(rec)) {
-    return { state: 'not_applicable', text: `Grid-forming settings: ${GFM_NOTHING_TO_TUNE.charAt(0).toLowerCase()}${GFM_NOTHING_TO_TUNE.slice(1)}` }
-  }
   if (gfm.state === 'not_run' || !rec) {
     return { state: 'not_run', text: 'Grid-forming settings: no recommendation yet.' }
   }
   if (gfm.state === 'stale') {
     return { state: 'stale', text: 'Grid-forming settings: the grid checks changed; recommend them again.' }
+  }
+  const leftOut = rec.left_out ? ` ${rec.left_out}` : ''
+  if (rec.status === 'nothing_checked') {
+    return { state: 'not_applicable', text: `Grid-forming settings: ${GFM_NOTHING_CHECKED.charAt(0).toLowerCase()}${GFM_NOTHING_CHECKED.slice(1)}${leftOut}` }
   }
   const n = Object.keys(rec.settings).length
   const where = rec.hours_limit ? ` ${rec.hours_limit}` : ''
@@ -281,7 +276,7 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
       : rec.status === 'not_achievable'
         ? `no setting passes: capacity is needed${gfm.island_rows_now === false ? ISLAND_ROWS_OFF_TAIL : ''}`
         : 'the search stopped at its cap; recommend again'
-  return { state: 'ready', text: `Grid-forming settings (heuristic screening): ${text}.` }
+  return { state: 'ready', text: `Grid-forming settings (heuristic screening): ${text}.${leftOut}` }
 }
 
 function operation({ status, gfm, noLoad = false, solving = false, current }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {

@@ -385,3 +385,39 @@ def test_the_report_and_the_refusal_say_where_a_pass_holds(hub):  # noqa: F811
     with pytest.raises(HTTPException) as refused:
         cit.apply_settings(project)
     assert said in refused.value.detail
+
+
+LEFT_OUT = [{"event": "E4", "hours": 3, "first": [2030, 0], "why": "transition nadir 49.17 Hz against 49.9 Hz"},
+            {"event": "island", "hours": 1, "first": [2030, 9], "why": "the running units cannot form the island"}]
+
+
+@pytest.mark.parametrize("stored", ["nothing_checked", "unchanged"])
+def test_a_search_that_checked_nothing_is_no_pass_anywhere(hub, stored):  # noqa: F811
+    """E8-20; "unchanged" without a case is how a run from before reads."""
+    from services.reports import chapters
+
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": stored, "achievable": True if stored == "unchanged" else None, "cases": [], "settings": {}, "simulations": 0, "hours_checked": 0, "hours_total": 168,
+         "failing_left_out": LEFT_OUT}))
+    state = cit.get_settings(project)
+    rec = state["recommendation"]
+    assert rec["status"] == "nothing_checked" and rec["achievable"] is None and "hours_limit" not in rec
+    assert "start from a dead bus (E4) fails in 3 hours, first at hour 0 of 2030 (transition nadir 49.17 Hz" in rec["left_out"]
+    assert "forming the island fails in 1 hour, first at hour 9 of 2030" in rec["left_out"]
+    (line,) = [x for x in chapters.island_disclosures(chapters.island_payload({"gfm": state})) if "nothing was checked" in x]
+    assert rec["left_out"] in line and "pass" not in line
+    with pytest.raises(HTTPException) as refused:
+        cit.apply_settings(project)
+    assert refused.value.status_code == 422 and refused.value.detail.startswith("nothing was checked")
+
+
+def test_a_pass_names_the_failing_events_it_does_not_cover(hub):  # noqa: F811
+    _db, _user, project = hub
+    _frequency_checked(project)
+    path = _run_dir(project) / ce.cs.GFM_SETTINGS_JSON
+    path.write_text(json.dumps({**REC, "failing_left_out": LEFT_OUT[:1]}))
+    assert "(E4) fails in 3 hours" in cit.get_settings(project)["recommendation"]["left_out"]
+    path.write_text(json.dumps({**REC, "failing_left_out": []}))
+    assert "left_out" not in cit.get_settings(project)["recommendation"]

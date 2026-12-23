@@ -148,13 +148,15 @@ describe('CampusIslandGfmSection', () => {
     expect(screen.queryByRole('button', { name: /Apply/ })).toBeNull()
   })
 
-  it('no case evaluated reads "Not applicable", not "already pass with margin" (UX review N6)', async () => {
-    api.gfmSettings.mockResolvedValue(ready(rec({ status: 'unchanged', changed: false, settings: {}, cases: [],
-      simulations: 0, notes: ['no grid-forming converter in any case: nothing to tune'] })))
+  it('nothing checked reads "Not applicable", not "already pass with margin" (UX review N6), and names what fails (E8-20)', async () => {
+    const leftOut = 'Not part of this search: start from a dead bus (E4) fails in 3 hours, first at hour 0 of 2030 (nadir).'
+    api.gfmSettings.mockResolvedValue(ready(rec({ status: 'nothing_checked', achievable: null, changed: false, settings: {},
+      cases: [], simulations: 0, left_out: leftOut })))
     renderSection()
     const status = await screen.findByTestId('gfm-status')
     expect(status.textContent).toMatch(/Not applicable/)
-    expect(status.textContent).toMatch(/nothing to tune/)
+    expect(status.textContent).toMatch(/Nothing was checked: this run has no event these settings can change/)
+    expect(screen.getByTestId('gfm-left-out').textContent).toBe(leftOut)
     expect(status.textContent).not.toMatch(/pass with margin|simulations/)
     expect(screen.queryByRole('button', { name: /Apply/ })).toBeNull()
   })
@@ -163,6 +165,13 @@ describe('CampusIslandGfmSection', () => {
     api.gfmSettings.mockResolvedValue(ready(rec({ status: 'unchanged', changed: false, settings: {}, simulations: 12 })))
     renderSection()
     expect((await screen.findByTestId('gfm-status')).textContent).toMatch(/already pass with margin/)
+    expect(screen.queryByTestId('gfm-left-out')).toBeNull()
+  })
+
+  it('a pass names the failing events it does not cover too', async () => {
+    api.gfmSettings.mockResolvedValue(ready(rec({ left_out: 'Not part of this search: planned islanding (E6) fails.' })))
+    renderSection()
+    expect((await screen.findByTestId('gfm-left-out')).textContent).toMatch(/planned islanding \(E6\) fails/)
   })
 
   it('a null setting reads "not stated"', async () => {

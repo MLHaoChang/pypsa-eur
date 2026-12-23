@@ -110,8 +110,11 @@ def _state(project) -> dict:
     except (OSError, ValueError):
         return {"state": "stale", "recommendation": None,
                 "reason": "The last recommendation could not be read; recommend GFM settings again"}
-    if isinstance(rec, dict) and (limit := hours_limit(rec)):
-        rec = {**rec, "hours_limit": limit}
+    if isinstance(rec, dict):
+        if rec.get("status") == "unchanged" and not rec.get("cases"):
+            rec = {**rec, "status": NOTHING_CHECKED, "achievable": None}      # written before E8-20
+        said = {"hours_limit": hours_limit(rec), "left_out": left_out(rec)}
+        rec = {**rec, **{key: words for key, words in said.items() if words}}
     if isinstance(rec, dict) and isinstance(rec.get("ledger"), list):
         rec = {**rec, "ledger": [*rec["ledger"], *_limit_lines(run)]}
     again = "recommend them again"
@@ -123,6 +126,23 @@ def _state(project) -> dict:
                 "reason": "The campus file, the network or the library changed since the campus run "
                           f"these settings come from; run the campus study, then {again}"}
     return {"state": "ready", "reason": "", "recommendation": rec}
+
+
+#: The status of a search that had no event to run (E8-20).
+NOTHING_CHECKED = "nothing_checked"
+
+
+def left_out(rec: dict) -> str:
+    """The failing events that the search does not cover, as one sentence; ""
+    when none fails, or when the recommendation does not say."""
+    from services.campus_island_verdict import EVENT_WORDS
+
+    said = []
+    for r in rec.get("failing_left_out") or []:
+        (period, hour), n = r["first"], r["hours"]
+        said.append(f"{EVENT_WORDS.get(r['event'], 'forming the island')} fails in {n} hour{'' if n == 1 else 's'}, "
+                    f"first at hour {hour} of {period} ({r['why']})")
+    return f"Not part of this search, and no grid-forming setting is offered for it: {'; '.join(said)}." if said else ""
 
 
 def hours_limit(rec: dict) -> str:
@@ -248,6 +268,8 @@ _REFUSE = {
     "unchanged": "the current settings already pass with margin: nothing to apply",
     "incomplete": "the recommendation is incomplete (the search hit its simulation cap); recommend "
                   "again",
+    NOTHING_CHECKED: "nothing was checked: this run has no event these settings can change, so there is "
+                     "nothing to apply",
 }
 
 
