@@ -884,3 +884,59 @@ def test_a_study_simulates_a_backed_up_bus_on_the_feeder_that_is_left():
         8760 * (0.18 * 3 + 0.01 * 9), rel=0.15
     )
     assert "carry less than" in sec.payload["critical_feeder_note"]
+
+
+def test_a_link_without_capacity_gets_no_method_of_its_own():
+    rows = [
+        {"name": "f", "model": "sampled", "buses": ["crit"]},
+        {"name": "g", "model": "no_capacity", "buses": ["crit"]},
+    ]
+    p = cf.Pocket(
+        buses=["crit"], feeders=["f", "g"], u=0.01, load=np.ones(4), sampled=True
+    )
+    res = {"lole_hours": 0.0, "lole_ci": [0.0, 0.0]}
+    res["pocket_cut_cells_drawn"] = {cf.mc_pocket_name(p): 0}
+    out = cf.bound_undrawn(res, [p], rows, weights=np.ones(4), periods=None, years=1.0)
+    assert out["lole_ci"] == pytest.approx([0.0, 0.04])
+    assert rows[0]["method"] == cf.UNDRAWN_METHOD
+    assert "method" not in rows[1] and "lole_ci_h" not in rows[1]
+
+
+@pytest.mark.parametrize("sampled, join", [(False, "; "), (True, ". ")])
+def test_the_note_is_a_chain_only_without_a_simulated_feeder(sampled, join):
+    def row(name, model):
+        return {"name": name, "model": model, "buses": ["crit"], "lole_h": None}
+
+    rows = [row("a", "composed"), row("b", "no_outage_data")]
+    if sampled:
+        rows.append(row("c", "sampled"))
+    note = cf.certification_note(rows)
+    assert f"{join}b feeds a must-stay-on bus but has no usable outage data" in note
+
+
+def test_a_simulated_bus_leaves_another_bus_s_figures_alone():
+    # "crit" is simulated; "crit2" has a solar plant the simulation nets off,
+    # so it stays a bound, its unbuilt second feeder included.
+    n = _own_unit(_hub_with_one_critical_feeder())
+    n.add("Carrier", "solar")
+    n.add("Bus", "crit2", carrier="AC")
+    n.buses["eh_critical"] = n.buses["eh_critical"].fillna(False).astype(bool)
+    n.buses.at["crit2", "eh_critical"] = True
+    n.add("Load", "clinic", bus="crit2", p_set=5.0)
+    n.add(
+        "Generator",
+        "pv",
+        bus="crit2",
+        carrier="solar",
+        p_nom=1.0,
+        p_max_pu=np.linspace(0.0, 1.0, len(n.snapshots)),
+    )
+    _second(n, "f2", bus1="crit2")
+    _second(n, "f2_off", bus1="crit2", active=False)
+    rows = _run(n, _pack()).sections["certification"].payload["critical_feeders"]
+    got = {r["name"]: (r["model"], r["upper_bound"]) for r in rows}
+    assert got == {
+        "crit_feeder": ("sampled", False),
+        "f2": ("unsampled", True),
+        "f2_off": ("no_capacity", True),
+    }
