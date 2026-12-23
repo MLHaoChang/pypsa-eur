@@ -36,7 +36,9 @@ def usable_share(low, high) -> float:
     return max(0.0, float(np.min(high)) - float(np.max(low)))
 
 
-def outage_window(load, step_h: float, hours: float) -> tuple[np.ndarray, np.ndarray, str]:
+def outage_window(
+    load, step_h: float, hours: float
+) -> tuple[np.ndarray, np.ndarray, str]:
     """``(MW, h, basis)`` of the outage the fuel has to last: the window of
     ``hours`` with the most energy where the plan holds a full year
     (``"window"``), else the peak for all of them (``"peak"``)."""
@@ -57,7 +59,9 @@ def shortage(load, h, power: dict, energy: dict) -> float:
     load, h = np.asarray(load, dtype=float), np.asarray(h, dtype=float)
     buses = list(power)
     if len(buses) > MOST_BUSES:
-        raise ValueError(f"the fuel check reads at most {MOST_BUSES} fuel buses, this site has {len(buses)}")
+        raise ValueError(
+            f"the fuel check reads at most {MOST_BUSES} fuel buses, this site has {len(buses)}"
+        )
     total = float(load @ h)
     worst = 0.0
     for k in range(len(buses) + 1):
@@ -76,7 +80,10 @@ def holds(load, h, power: dict, energy: dict) -> bool:
 def need_of(bus, load, h, power: dict, energy: dict) -> float:
     """MWh (electric) ``bus`` has to hold beside the others as they are, at
     most what its gensets can burn."""
-    most = float(np.minimum(power[bus], np.asarray(load, dtype=float)) @ np.asarray(h, dtype=float))
+    most = float(
+        np.minimum(power[bus], np.asarray(load, dtype=float))
+        @ np.asarray(h, dtype=float)
+    )
     return min(most, shortage(load, h, power, {**energy, bus: 0.0}))
 
 
@@ -90,7 +97,9 @@ def lasts_h(load, h, power: dict, energy: dict) -> float:
     for _ in range(50):
         mid = (low + high) / 2
         part = np.clip(mid - (ends - h), 0.0, h)
-        low, high = (mid, high) if shortage(load, part, power, energy) <= 1e-9 else (low, mid)
+        low, high = (
+            (mid, high) if shortage(load, part, power, energy) <= 1e-9 else (low, mid)
+        )
     return low if low > TOL else 0.0
 
 
@@ -99,5 +108,10 @@ def lost_units(units: dict, k: int) -> list[dict]:
     largest units of a bus first. ``units`` is ``{bus: [MW, …]}``."""
     out = []
     for where in itertools.combinations_with_replacement(sorted(units), k):
-        out.append({b: sum(sorted(units[b], reverse=True)[: where.count(b)]) for b in set(where)})
+        out.append(
+            {
+                b: sum(sorted(units[b], reverse=True)[: where.count(b)])
+                for b in set(where)
+            }
+        )
     return out or [{}]
