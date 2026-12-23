@@ -122,3 +122,26 @@ def test_a_campus_file_that_cannot_be_read_claims_nothing(hub):  # noqa: F811
     (run / "campus.yaml").write_text("campus: [")
     (asset,) = ce.extra_owner_assets(hub)
     assert asset["only_plant"] is False
+
+
+def test_a_changed_voltage_or_use_changes_the_case_hash_through_the_source_hash(hub):  # noqa: F811
+    from tests.test_campus_electrical_service import default_library_text
+    from tests.test_campus_ic_replacements import _fold, _hash_fixture
+
+    from services.results.finance_case import finance_case_hash
+
+    def case_hash(library, spec):
+        rows = [inv_row("cable PV", "CB_33_AL240", "cable", 1, length_km=1.0)]
+        run = fake_investment(hub, rows, library_text=yaml.safe_dump(library))
+        (run / "campus.yaml").write_text(yaml.safe_dump(spec))
+        extras = tuple(_fold(ce.owner_assets_response(hub)).extras)
+        return finance_case_hash(_hash_fixture(extra_assets=extras)), extras[0]
+
+    library = yaml.safe_load(default_library_text())
+    first, asset = case_hash(library, _spec())
+    ring, looped = case_hash(library, _spec(("RING", ("PV_BUS", "HALL_BUS"))))
+    assert asset.only_plant and not looped.only_plant and ring != first
+    entry = next(c for c in library["cables"] if c["id"] == "CB_33_AL240")
+    entry["vn_kv"]["value"] = 30.0
+    changed, other = case_hash(library, _spec())
+    assert other.voltage_kv == 30.0 and changed != first

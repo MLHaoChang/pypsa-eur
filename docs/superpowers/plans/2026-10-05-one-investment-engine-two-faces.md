@@ -301,7 +301,7 @@ builds the same report as before; the key is left out of the dump while None, so
 **Additions (2026-12-22, CAMPUS-DEPR-1):** `ExtraOwnerAsset` gains the trailing keywords
 `voltage_kv: float | None = None`, a cable's rated voltage, from which the German pack takes its default useful life,
 and `only_plant: bool = False`, True for equipment that serves only a plant and so takes no default.
-None and False leave the asset, and the case hash, as before.
+None and False leave the asset as before. The case hash leaves both out: `source_hash` covers the files they come from.
 
 ## 7. Coordination protocol
 
