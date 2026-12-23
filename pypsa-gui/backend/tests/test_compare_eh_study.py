@@ -146,7 +146,7 @@ def _stage(period, years, hours, verdict):
     }
 
 
-@pytest.mark.parametrize("damaged", [False, True])
+@pytest.mark.parametrize("damaged", [None, "years", "name"])
 def test_a_staged_study_shows_its_worst_period_beside_the_verdict(
     client, eh_base, damaged
 ):
@@ -154,15 +154,17 @@ def test_a_staged_study_shows_its_worst_period_beside_the_verdict(
     study whose periods cannot be read has neither hours nor a verdict, whatever word it stores."""
     stages = [_stage("2030", 5.0, 0.0, "pass"), _stage("2035", 10.0, 4.38, "fail")]
     payload = {"stages": stages, "worst_stage": stages[1]}
-    if damaged:
+    if damaged == "years":
         stages[0]["years"] = None
+    if damaged == "name":  # half a surrogate pair: no answer could carry it
+        stages[1]["period"] = "2035\ud800"
     ctx = eh_base.ctx
     ctx.solver_state["eh_study"] = {
         "status": "done",
         "report": {
             **REPORT,
             "mc_lole_h": 2.92,
-            "certified": damaged,
+            "certified": damaged is not None,
             "sections": {"certification": {"payload": payload}},
         },
         "network_revision": int(ctx.network_revision or 0),

@@ -228,6 +228,10 @@ def _readable_stage(s) -> bool:
     period, ci, word = s.get("period"), s.get("lole_ci_h_per_year"), s.get("verdict")
     if not isinstance(period, str) or not 0 < len(period) <= 40:
         return False
+    if (
+        not period.isprintable()
+    ):  # half a surrogate pair has no UTF-8, so no answer could carry it
+        return False
     if not isinstance(ci, (list, tuple)) or len(ci) != 2:
         return False
     years, hours, lo, hi = map(finite, (s.get("years"), s.get("lole_h_per_year"), *ci))

@@ -7,6 +7,8 @@ import type { EhReferenceDesignReport, EhStage } from '../api/simulation'
 
 /** The words the server stores for a period (`lole_verdict._RANK`). */
 const VERDICTS = ['pass', 'not_confident', 'inconclusive', 'miss', 'fail']
+/** Python's `str.isprintable`, without the empty text. */
+const PRINTABLE = /^(?:[^\p{C}\p{Z}]| )+$/u
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
 function readable(s: unknown): s is EhStage {
@@ -14,7 +16,7 @@ function readable(s: unknown): s is EhStage {
   const {
     period, years, lole_h_per_year: hours, lole_ci_h_per_year: ci, verdict, critical_pocket_bound_h_per_year: bound,
   } = s as Partial<Record<keyof EhStage | 'critical_pocket_bound_h_per_year', unknown>>
-  return typeof period === 'string' && period !== '' && period.length <= 40 && isNumber(years) && years > 0
+  return typeof period === 'string' && PRINTABLE.test(period) && period.length <= 40 && isNumber(years) && years > 0
     && isNumber(hours) && hours >= 0 && Array.isArray(ci) && ci.length === 2 && ci.every(isNumber)
     && ci[0] <= ci[1] && (verdict == null || VERDICTS.includes(verdict as string))
     && (bound == null || (isNumber(bound) && bound >= 0))

@@ -85,6 +85,7 @@ describe('a staged plan against its goal (E4-11)', () => {
     ['a period listed twice', [stages[0], stages[1], stages[1]]],
     ['an interval the wrong way round', [stages[0], { ...stages[1], lole_ci_h_per_year: [5, 4] }]],
     ['a word it does not know', [stages[0], { ...stages[1], verdict: 'certified' }]],
+    ['a name that is half a character', [{ ...stages[0], period: '20\ud800' }, stages[1]]],
     ['a negative bound', [stages[0], { ...stages[1], critical_pocket_bound_h_per_year: -1 }]],
   ])('reads no period of a study with %s, as the server does', (_name, damaged) => {
     expect(readStages(damaged, stages[1])).toBeNull()
