@@ -172,6 +172,18 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
             firm_fixed = per["firm_fixed_mw"]
             max_achievable = per["max_achievable_mw"]
 
+            flow = per["flow"]
+            if flow is not None and not flow.simple:
+                from services.solver.margin_flow import add_to_model
+                added = add_to_model(n, flow, 1.0 + margin, f"reserve_margin_{P}",
+                                     {f'{m["kind"]}:{m["name"]}': m for m, _d in facts["terms"].get(P, ())})
+                _emit(
+                    f"Period {P}: reserve margin {margin:.1%} — {required:,.1f} MW of derated firm "
+                    f"capacity required against a {peak:,.1f} MW peak, delivered to every load "
+                    f"through its connections; {firm_fixed:,.1f} MW are there already"
+                    + ("." if added else ", and nothing can be built: no constraint added."))
+                continue
+
             terms: list = []
             for mem, d in facts["terms"].get(P, ()):
                 vname = mem["var"]
@@ -758,7 +770,7 @@ def supply_paths(n, imports: list[str] | None) -> dict:
          "local":     the same without the ``grid_import`` Links,
          "connected": the same with every ``grid_import`` Link taken as open,
          "over_other": {bus: bool per hour}, see ``_only_over_other_carriers``;
-                       the other three are False in these hours,
+                       ``local`` is False in these hours,
          "import_ways", "served"}
 
     A bus is reached when an open path leads from it, over buses of any
@@ -793,9 +805,7 @@ def supply_paths(n, imports: list[str] | None) -> dict:
     if imp:
         over = _only_over_other_carriers(n, imports, paths)
         paths["over_other"] = over
-        for key in ("arrives", "local", "connected"):
-            paths[key] = {b: when & ~over[b] if b in over else when
-                          for b, when in paths[key].items()}
+        paths["local"] = {b: when & ~over[b] if b in over else when for b, when in local.items()}
     return paths
 
 
@@ -984,24 +994,9 @@ def not_counted_message(not_counted: dict[str, list[str]], *, has_data: bool = F
     return f"{out} If {it} should count, {fix}."
 
 
-def over_other_message(names: list[str]) -> str:
-    """The text for supplies whose only way to the site crosses another
-    carrier and then a grid import (``_only_over_other_carriers``)."""
-    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
-    one = len(names) == 1
-    return ("The reserve margin leaves out supply that reaches the site only over another "
-            "carrier, such as hydrogen, and then through a grid import: "
-            + ", ".join(f"“{name}”" for name in names[:5]) + more
-            + ". How much of it arrives depends on the size and losses of the plants on the "
-            f"way, so {'it counts' if one else 'they count'} 0 MW. If {'it' if one else 'they'} "
-            f"should count, connect {'it' if one else 'them'} to the import or the site by an "
-            "electrical connection.")
-
-
 def left_out_messages(facts: dict) -> list[str]:
-    """The texts for ``facts``' ``not_counted``, ``cut_off`` and ``over_other``."""
-    over = [over_other_message(facts["over_other"])] if facts.get("over_other") else []
-    return over + [not_counted_message(facts[key], has_data=has_data,
+    """The texts for ``facts``' ``not_counted`` and ``cut_off``."""
+    return [not_counted_message(facts[key], has_data=has_data,
                                 rated_zero=facts["rated_zero"], imports=facts["imports"])
             for key, has_data in (("not_counted", False), ("cut_off", True)) if facts.get(key)]
 
@@ -1285,6 +1280,24 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
             "period_of": period_of, "periods": periods}
 
 
+def _load_by_bus(n, cfg, scope: dict, *, demand_scaled_in_place: bool) -> dict[str, np.ndarray]:
+    """``firm_scope``'s demand per electrical bus, in MW per hour of the network."""
+    from services.adequacy.demand import demand_frame_for
+
+    frame = demand_frame_for(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
+    out: dict[str, np.ndarray] = {}
+    for load in n.loads.index:
+        bus = str(n.loads.at[load, "bus"])
+        if bus not in scope["elec_buses"]:
+            continue
+        if frame is not None and load in getattr(frame, "columns", []):
+            mw = frame[load].reindex(n.snapshots).fillna(0.0).to_numpy(dtype=float)
+        else:
+            mw = np.full(len(n.snapshots), _finite(n.loads.at[load, "p_set"], 0.0))
+        out[bus] = out.get(bus, 0.0) + mw
+    return out
+
+
 class ReserveMarginError(ValueError):
     """An input the reserve margin cannot read, refused by name (DC 20 follow-up b). A ``ValueError``,
     so every caller that already shows the margin's ValueError by name shows this one too."""
@@ -1487,7 +1500,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "not_counted":     {name: [branches]},  # no outage data, no way in
          "cut_off":         {name: [branches]},  # outage data, no way in at peak
          "rated_zero":      {branches of the two that are rated 0},
-         "over_other":      [names whose way crosses another carrier, then an import],
+         "limiting":        {period: [{"bus", "need_mw", "firm_mw"}]},  # loads the
+                            # supplies can't cover with the margin, at the largest sizes
          "imports":         [grid_import Links],
          "carrier_default": [names credited off a carrier class average],
          "import_group_extendable": [{"members": [...], "links": [...]}],
@@ -1515,8 +1529,12 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     its row says how many. A fixed member without outage data that no path
     lets in in any hour is not unpriceable: it keeps a row at derate 0 and is
     named in ``not_counted``; one with data that is shut off in every peak
-    hour is named in ``cut_off``. One whose only way crosses another carrier
-    and then a grid import counts 0 too and is named in ``over_other``.
+    hour is named in ``cut_off``.
+
+    **Only what the branches let through counts (issue 07).** The credit is
+    what the supplies can deliver to every load at once, each branch at its
+    limit (``deliverable``, ``margin_flow``). ``stash["periods"][P]["flow"]``
+    holds the equations; where no branch can bind the plain sum stands.
 
     This is deliberately ONE function rather than two, because §3's preflight
     must answer "can any plan built from this candidate set reach the margin?"
@@ -1534,6 +1552,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     solve's.
     """
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
+    from services.adequacy.supply_reach import reach_through
+    from services.solver import margin_flow
 
     margin = _prm_margin(cfg)
     if margin is None:
@@ -1674,11 +1694,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     import_group_extendable: list[dict] = []
     import_link_extendable: list[str] = []
     not_counted: dict[str, list[str]] = {}
-    over_other: set[str] = set()
-
-    def _over_other(bus: str, hours: np.ndarray) -> bool:
-        return bus in paths["over_other"] and bool(paths["over_other"][bus][hours].any())
-
     if no_data:
         shut_out: set[tuple[str, str]] = set()
         for m in members:
@@ -1689,9 +1704,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                     if bool(_active(m["comp"], P).get(m["name"], False))]
             if runs and not any(paths["arrives"][m["bus"]][h].any() for h in runs):
                 shut_out.add(key)
-                if _over_other(m["bus"], np.concatenate(runs)):
-                    over_other.add(m["name"])
-                    continue
                 not_counted[m["name"]] = sorted({
                     *not_counted.get(m["name"], ()),
                     *_shut_branches(n, m["bus"], paths, np.concatenate(runs))})
@@ -1701,13 +1713,20 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     # Per period: [(topology or None, the group's hours)], see the docstring.
     groups_of: dict = {}
     rows_seen = [paths["connected"][b] for b in sorted({m["bus"] for m in members})]
+    ways = margin_flow.ordinary_ways(n, set(imports or ()))
+    load_mw = _load_by_bus(n, cfg, scope, demand_scaled_in_place=demand_scaled_in_place)
+    rows_seen += [x for w in ways for x in (w.mw, w.eff)]
+    if len(load_mw) > 1:
+        together = sum(load_mw.values())
+        rows_seen += [np.divide(mw, together, out=np.zeros(len(mw)), where=together > 0)
+                      for mw in load_mw.values()]
     if imports is not None:
         elec_ways = _electrical_ways(paths, elec_buses)
         rows_seen += [when for _way, when in elec_ways]
     for P in periods:
         at_peak = n.snapshots.get_indexer(peak_idx_of[P])
         groups_of[P] = [(None, h) for h in
-                        _states(rows_seen, at_peak if len(at_peak) else hours_of[P])]
+                        margin_flow.states(rows_seen, at_peak if len(at_peak) else hours_of[P])]
     if imports is not None:
         used: set[str] = set()
         ext_groups: dict[tuple, set[str]] = {}
@@ -1734,6 +1753,12 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                     ext = {m["name"] for m in mems if m["extendable"]}
                     if ext:
                         ext_groups.setdefault(ls, set()).update(ext)
+        by_import = reach_through(
+            n, paths["ways"].values(), {str(n.links.at[lk, "bus0"]) for lk in imports})
+        if any(by_import[m["bus"]].any() for m in members):
+            back = {lk: reach_through(n, paths["ways"].values(), {str(n.links.at[lk, "bus0"])})
+                    for lk in imports if lk not in used}
+            used |= {lk for lk, near in back.items() if any(near[m["bus"]].any() for m in members)}
         import_group_extendable = [
             {"members": sorted(ms), "links": list(ls)}
             for ls, ms in sorted(ext_groups.items())]
@@ -1802,6 +1827,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         groups_p = [{"topo": t, "hours": h, "share": len(h) / n_at_peak, "stages": {}}
                     for t, h in groups_of[P]]
         capped_rows: dict[int, dict] = {}
+        feeds: list[list[tuple]] = [[] for _g in groups_p]
+        fixed_rows: dict[str, dict] = {}
         # Phase 12b: the profile frame restricted to this period, ONCE, so the
         # per-member classification below is a column take rather than a
         # per-member reindex of the full column (the shipped-code review
@@ -1822,7 +1849,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             direct = 0.0                         # the part not behind an import
             reached = 0
             staged: list[tuple[dict, int, float]] = []
-            for grp in groups_p:
+            for g, grp in enumerate(groups_p):
                 if not connected[grp["hours"][0]]:
                     continue
                 if mem["profile"] is not None and len(peak_idx):
@@ -1832,6 +1859,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                     avail = mem["avail_static"]
                 d_g = (1.0 - mem["q"]) * avail
                 d_g = max(0.0, min(1.0, d_g if math.isfinite(d_g) else 0.0))
+                feeds[g].append((f'{mem["kind"]}:{mem["name"]}', mem["bus"],
+                                 None if mem["extendable"] else mem["p_nom"], d_g))
                 d += grp["share"] * d_g
                 reached += len(grp["hours"])
                 stage = grp["topo"]["stage_of"].get(mem["bus"]) if grp["topo"] else None
@@ -1914,9 +1943,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 # reaches the site, and its availability without a profile.
                 asset_row["reaches"] = pd.Series(connected[hours_of[P]], index=demand_p.index)
                 asset_row["avail"] = avail_flat
-            if any(_over_other(mem["bus"], grp["hours"]) for grp in groups_p):
-                asset_row["over_other_carrier"] = True
             stash["assets"].append(asset_row)
+            if not mem["extendable"]:
+                fixed_rows[f'{mem["kind"]}:{mem["name"]}'] = asset_row
             for grp, stage, d_g in staged:
                 st = grp["stages"].setdefault(stage, {"U": 0.0, "dU": 0.0, "rows": []})
                 if not mem["extendable"]:
@@ -1946,6 +1975,38 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             held_row["row"]["cap"] = _cap_over_hours(
                 held_row["caps"], held_row["direct_mw"], n_at_peak)
 
+        flow, limiting_p = None, []
+        if peak > 0:
+            caps = {}
+            if imports is not None:
+                caps = _import_link_caps(
+                    n, P, {"next": {0: (None, tuple(imports), False)}}, snapshots[in_p.to_numpy()],
+                    _active("links", P), link_q, energized, {})
+            largest = {f'{m["kind"]}:{m["name"]}': m["p_nom_max"] if m["extendable"] else m["p_nom"]
+                       for m in members}
+            for comp, nom in (("lines", "s_nom"), ("transformers", "s_nom"), ("links", "p_nom")):
+                for name, most in getattr(n, comp).get(f"{nom}_max", pd.Series(dtype=float)).items():
+                    largest[comp, str(name)] = _finite(most, math.inf)
+            flow = margin_flow.period_flow(
+                [(grp["hours"], feed) for grp, feed in zip(groups_p, feeds)],
+                [*ways, *margin_flow.import_ways(n, caps)], load_mw, peak,
+                sum(largest[key] for key in {k for feed in feeds for k, *_r in feed}))
+            if flow.whole:
+                flow = None
+        if flow is not None:
+            built = flow.firm({})
+            firm_fixed = built["firm_mw"]
+            for key, row in fixed_rows.items():
+                row["credit_mw"] = built["by_supply"].get(key, 0.0)
+                if "cap" in row:
+                    row["cap"]["member_credit_mw"] = row["credit_mw"]
+            if flow.simple:
+                max_achievable = firm_fixed + sum(d * m["p_nom_max"] for m, d in ext_here)
+            else:
+                at_most = flow.firm(largest)
+                max_achievable = at_most["firm_mw"]
+                if max_achievable < required:
+                    limiting_p = at_most["limiting"]
         terms[str(P)] = ext_here
         ext_sets.append(frozenset(m["name"] for m, _d in ext_here))
         stash["periods"][str(P)] = {
@@ -1955,6 +2016,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             "required_mw": required,
             "firm_fixed_mw": firm_fixed,
             "max_achievable_mw": max_achievable,
+            "flow": flow,                       # issue 07; None: the plain sum
+            "limiting": limiting_p,
             # Phase 12b: the scaled demand series itself, so the payload can
             # select a net-load window on the SAME demand the constraint was
             # built on. Restore reverts the load scaling; a post-solve re-read
@@ -1967,18 +2030,13 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     # maximum peak, NOT a per-period one. Say which it is (§2.1).
     stash["horizon_wide"] = len(set(ext_sets)) <= 1
 
-    over_other |= {mem["name"] for key, mem in never_reached.items()
-                   if key not in ever_reached
-                   and _over_other(mem["bus"], np.concatenate(peaks_missed[key]))}
     cut_off = {
         mem["name"]: _shut_branches(n, mem["bus"], paths, np.concatenate(peaks_missed[key]))
         for key, mem in never_reached.items()
-        if key not in ever_reached and mem["name"] not in not_counted
-        and mem["name"] not in over_other}
+        if key not in ever_reached and mem["name"] not in not_counted}
     left_out = {
         "not_counted": not_counted,
         "cut_off": cut_off,
-        "over_other": sorted(over_other),
         "rated_zero": _rated_zero(n, sorted({b for d in (not_counted, cut_off)
                                              for bs in d.values() for b in bs})),
         "imports": list(imports or []),
@@ -1991,6 +2049,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         **left_out,
         "stash": stash,
         "terms": terms,
+        "limiting": {P: per["limiting"] for P, per in stash["periods"].items() if per["limiting"]},
         "unpriceable": unpriceable,
         "refused_basis": refused_basis,
         "carrier_default": carrier_default,

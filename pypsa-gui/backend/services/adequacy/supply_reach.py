@@ -27,7 +27,7 @@ from collections.abc import Collection, Iterable, Mapping
 
 import numpy as np
 
-__all__ = ["BRANCHES", "open_hours", "reach", "reach_through", "way_mw"]
+__all__ = ["BRANCHES", "branch_ways", "open_hours", "reach", "reach_through", "way_mw"]
 
 BRANCHES = ("lines", "transformers", "links")
 
@@ -106,7 +106,65 @@ def way_mw(
     return {way: mw for way, mw in ways.items() if (mw > 0).any()}
 
 
+def branch_ways(n, comp: str, name) -> tuple[bool, dict]:
+    """``(extendable, {(from, to): (MW per hour that can leave, MW that arrive
+    per MW that left)})`` of one branch. For an extendable branch the MW are
+    per MW of its size, which the solve chooses. A way back never gives more
+    than was sent, though a Link that runs backward in PyPSA does."""
+    df = getattr(n, comp)
+    extendable = bool(
+        df.at[name, "p_nom_extendable" if comp == "links" else "s_nom_extendable"]
+    )
+    size = 1.0 if extendable else _size(n, comp, name, True)
+    if extendable and comp == "links":  # an energization schedule is in MW of today's size
+        size = _number(df.loc[name], "p_nom") or 1.0
+    on = _active_hours(n, comp, name)
+    if size <= 0 or not on.any():
+        return extendable, {}
+    b0, one = str(df.at[name, "bus0"]), np.ones(len(n.snapshots))
+
+    def sized(share):
+        return np.where(on & (share > 0), size * np.where(share > 0, share, 1.0), 0.0)
+
+    if comp != "links":
+        mw = sized(_per_hour(n, comp, name, "s_max_pu", 1.0))
+        b1 = str(df.at[name, "bus1"])
+        ways = {(b0, b1): (mw, one), (b1, b0): (mw, one)}
+    else:
+        forward, backward, draws, feeds = _link_flows(n, name, b0, sized)
+        ways = {}
+        for a, out in draws.items():
+            for b, into in feeds.items():
+                if a == b:
+                    continue
+                there = np.divide(into, out, out=np.zeros(len(one)), where=out > 0)
+                back = np.divide(out, into, out=np.zeros(len(one)), where=into > 0)
+                for way, mw, eff in (
+                    ((a, b), np.where(into > 0, forward * out, 0.0), there),
+                    ((b, a), np.where(out > 0, backward * into, 0.0), np.minimum(back, 1.0)),
+                ):
+                    if way not in ways or mw.max() > ways[way][0].max():
+                        ways[way] = (mw, eff)
+    per = size if extendable else 1.0
+    return extendable, {w: (mw / per, eff) for w, (mw, eff) in ways.items() if (mw > 0).any()}
+
+
 def _link_ways(n, name, b0: str, sized) -> dict[tuple[str, str], np.ndarray]:
+    forward, backward, draws, feeds = _link_flows(n, name, b0, sized)
+    ways: dict[tuple[str, str], np.ndarray] = {}
+    for a, out in draws.items():
+        for b, into in feeds.items():
+            for way, mw in (
+                ((a, b), np.where(into > 0, forward * out, 0.0)),
+                ((b, a), np.where(out > 0, backward * into, 0.0)),
+            ):
+                ways[way] = np.maximum(ways.get(way, 0.0), mw)
+    return ways
+
+
+def _link_flows(n, name, b0: str, sized) -> tuple:
+    """``(forward, backward, draws, feeds)``: the Link's MW at bus0 per hour
+    each way, and per MW what each bus gives and gets when it runs forward."""
     from services.adequacy.energization import capped_mw
 
     df = n.links
@@ -131,15 +189,7 @@ def _link_ways(n, name, b0: str, sized) -> dict[tuple[str, str], np.ndarray]:
         )
         feeds[port] = feeds.get(port, 0.0) + np.clip(eff, 0.0, None)
         draws[port] = draws.get(port, 0.0) + np.clip(-eff, 0.0, None)
-    ways: dict[tuple[str, str], np.ndarray] = {}
-    for a, out in draws.items():
-        for b, into in feeds.items():
-            for way, mw in (
-                ((a, b), np.where(into > 0, forward * out, 0.0)),
-                ((b, a), np.where(out > 0, backward * into, 0.0)),
-            ):
-                ways[way] = np.maximum(ways.get(way, 0.0), mw)
-    return ways
+    return forward, backward, draws, feeds
 
 
 def open_hours(

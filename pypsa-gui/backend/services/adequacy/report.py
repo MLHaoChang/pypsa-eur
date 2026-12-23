@@ -194,6 +194,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         """The row's firm credit: its share of the import cap when it sits
         behind a grid_import Link (``cap``, GK A on #1998 (6)), so the rows
         sum to the period's ``firm_fixed_mw``; else derate x capacity."""
+        if row.get("credit_mw") is not None:           # issue 07: what arrives of it
+            return _fin(row["credit_mw"], 0.0)
         capped = row.get("cap")
         if isinstance(capped, dict):
             return _fin(capped.get("member_credit_mw"), 0.0)
@@ -212,6 +214,22 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
             firm_built[period] = firm_built.get(period, 0.0) + firm
         bases.setdefault(str(row.get("basis") or ""), set()).add(str(row.get("name")))
         rows_by_period.setdefault(period, []).append((row, cap))
+
+    # Issue 07: where a branch can bind, what the built sizes deliver together.
+    delivered: dict[str, float] = {}
+    for P, per in (stash.get("periods") or {}).items():
+        flow = per.get("flow")
+        if flow is None or flow.simple:
+            continue
+        sizes = {f'{r["kind"]}:{r["name"]}': cap for r, cap in rows_by_period.get(str(P), [])}
+        for comp, nom in (("lines", "s_nom"), ("transformers", "s_nom"), ("links", "p_nom")):
+            df = getattr(n, comp)
+            for name, mw in df.get(f"{nom}_opt", df[nom]).items():
+                sizes[comp, str(name)] = _fin(mw, 0.0)
+        built = flow.firm(sizes)
+        delivered[str(P)] = built["firm_mw"]
+        for row, _cap in rows_by_period.get(str(P), []):
+            row["credit_mw"] = built["by_supply"].get(f'{row["kind"]}:{row["name"]}', 0.0)
 
     # ── the net-load window, per period (Phase 12b) ───────────────────────
     #
@@ -311,7 +329,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                         derate_net_by_row[id(row)] = dn
                     else:
                         dn = derate            # constant: window-independent
-                    if cap is not None and isinstance(row.get("cap"), dict):
+                    if cap is not None and (isinstance(row.get("cap"), dict)
+                                            or row.get("credit_mw") is not None):
                         # Behind a grid import: its share of the cap, scaled
                         # to the other window by its own derate's ratio.
                         firm = _firm(row, cap, derate)
@@ -354,7 +373,6 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 "netted": netted_by_row.get(id(row), False),
                 "derate_net": derate_net_by_row.get(id(row)),
                 "peak_hours_reached": row.get("peak_hours_reached"),
-                "over_other_carrier": bool(row.get("over_other_carrier", False)),
             })
 
     # Phase 12c: the network fingerprint the portfolio comparison checks
@@ -374,6 +392,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         peak = float(per.get("peak_mw", 0.0) or 0.0)
         required = float(per.get("required_mw", 0.0) or 0.0)
         firm = float(per.get("firm_fixed_mw", 0.0) or 0.0) + firm_built.get(str(P), 0.0)
+        firm = delivered.get(str(P), firm)
         met = required > 0 and firm >= required * (1.0 - BINDING_TOLERANCE)
         by_period.append({
             "period": str(P),
