@@ -206,7 +206,11 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
                 "annualised capex + opex with the cost of a CO2 price; the penalty for unserved energy "
                 "is not in it"),
         *([cb_line("co2_cost", "  of which CO2 price", "co2_cost",
-                   None if cb["co2_cost"] else "the price of the solve can't be read; its cost is missing from the total")]
+                   None if cb["co2_cost"] else
+                   "the price of the solve can't be read; its cost is missing from the total"
+                   if cb["co2_removal_credit"] is not None else
+                   "the price of the solve can't be read; what it costs, and what it pays for removed CO2, "
+                   "is missing from the total")]
           if cb and cb["co2_cost"] != 0 else []),
         *([cb_line("co2_removal_credit", "  of which CO2 removal credit", "co2_removal_credit", None)]
           if cb and cb["co2_removal_credit"] else []),

@@ -24,6 +24,11 @@ export const CO2_PRICE_COST = 'Cost of the CO₂ price'
 export const CO2_REMOVAL_CREDIT = 'CO₂ removal credit'
 /** The solve's own CO₂ price can't be read (`co2_cost` null): the total is without its cost. */
 export const CO2_COST_UNREAD = 'The CO₂ price of this solve can’t be read, so its cost is missing from the total. Run the model again.'
+/** The same when the solve paid for removed CO₂, or that can't be told (`co2_removal_credit` null too). */
+export const CO2_COST_AND_CREDIT_UNREAD = 'The CO₂ price of this solve can’t be read, so what it costs, and what it pays for removed CO₂, is missing from the total. Run the model again.'
+/** Which of the two a cost with an unreadable CO₂ price needs. */
+export const co2UnreadWords = (removalCredit: number | null | undefined) =>
+  removalCredit === null ? CO2_COST_AND_CREDIT_UNREAD : CO2_COST_UNREAD
 export const UNSERVED_PENALTY = 'Penalty for unserved energy'
 export const UNSERVED_ENERGY = 'Unserved energy'
 /** The CO₂ limit goal's card (DC review 02): the tile and Guided's figure. */

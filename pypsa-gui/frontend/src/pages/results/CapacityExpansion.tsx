@@ -27,7 +27,7 @@ import { canonicaliseCarrier, type ComponentClass } from './carrierAliases'
 import NotSolved from './NotSolved'
 import ResultState from '../../components/ResultState'
 import { retiredSize } from './retired'
-import { CO2_COST_UNREAD, CO2_PRICE_COST, CO2_REMOVAL_CREDIT, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
+import { CO2_PRICE_COST, CO2_REMOVAL_CREDIT, UNSERVED_PENALTY, co2UnreadWords, totalCostWords } from './headlineWords'
 import { totalCostBasis } from './costBasis'
 import { withheldCell } from './sectionWords'
 import { NOT_RECORDED_KPI, NotRecordedNote } from './NotRecorded'
@@ -78,10 +78,14 @@ function buildYear(obj: object): number | '' {
 // silently renders whatever `fmtCurrency`'s own non-finite fallback is.
 type CostMode = 'annual' | 'lifetime'
 
-/** The steps of the cost build-up in a sentence: the CO₂ lines only where the solve has them. */
+/** The cost build-up in a sentence: the CO₂ lines only where the solve has them. The credit's bar goes down. */
 const stackWords = (cost: { co2_cost?: number | null; co2_removal_credit?: number | null } | null | undefined, capex: string, plain: string) => {
-  const co2 = [cost?.co2_cost ? 'the CO₂ price' : '', cost?.co2_removal_credit ? 'the CO₂ removal credit' : ''].filter(Boolean)
-  return co2.length ? `${capex}, ${co2.join(', ')} and other OPEX` : plain
+  const total = 'the optimised Total annual system cost'
+  if (cost?.co2_removal_credit) {
+    const steps = cost.co2_cost ? `${capex}, other OPEX and the CO₂ price` : `${capex} and other OPEX`
+    return `${steps} stack up; the CO₂ removal credit takes off its part. What is left is ${total}.`
+  }
+  return `${cost?.co2_cost ? `${capex}, the CO₂ price and other OPEX` : plain} stack up to ${total}.`
 }
 
 // The per-unit CAPEX column's heading. In annualised mode the cell is the
@@ -1075,7 +1079,7 @@ export default function CapacityExpansion() {
               : periodEntry
                 ? `Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX with the cost of a CO₂ price, for period ${filter.selectedPeriod}. Leaves out the penalty for unserved energy, which nobody pays.`
                 : 'Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX with the cost of a CO₂ price, summed across periods. Leaves out the penalty for unserved energy, which nobody pays.'} />
-          {co2Unread && <KPI label={CO2_PRICE_COST} value="" state="unavailable" reason={CO2_COST_UNREAD} />}
+          {co2Unread && <KPI label={CO2_PRICE_COST} value="" state="unavailable" reason={co2UnreadWords(cost.co2_removal_credit)} />}
           {co2CostEur !== 0 && (
             <KPI label={CO2_PRICE_COST} value={fmtCurrency(co2CostEur)} sub="in OPEX and in the total"
               hint="Σ dispatch × t CO₂ per MWh × CO₂ price over the emitting generators, weighted by snapshot and period years." />
@@ -1151,14 +1155,13 @@ export default function CapacityExpansion() {
         >
           <p className="text-[11px] text-muted mb-3">
             {cost?.capex_expansion == null ? (
-              <>{stackWords(cost, 'CAPEX', 'CAPEX and OPEX')} stack up to the optimised Total annual system cost.{' '}
+              <>{stackWords(cost, 'CAPEX', 'CAPEX and OPEX')}{' '}
                 <span data-testid="waterfall-split-unavailable" className="text-warn">
                   The split into existing and new-build CAPEX is unavailable: it could not be computed for this solve, so CAPEX is one step.
                 </span>
               </>
             ) : (
-              <>{stackWords(cost, 'Existing-capacity CAPEX, new-build CAPEX', 'Existing-capacity CAPEX, new-build CAPEX and OPEX')} stack up to the optimised
-              Total annual system cost.</>
+              <>{stackWords(cost, 'Existing-capacity CAPEX, new-build CAPEX', 'Existing-capacity CAPEX, new-build CAPEX and OPEX')}</>
             )}{cost && cost.curtailment_cost > 0 && (
               <> A curtailment penalty of <span className="font-medium text-text">{fmtCurrency(cost.curtailment_cost)}</span>{' '}
               is a separate objective term, not part of Total.</>

@@ -1500,7 +1500,7 @@ export function EconomicAssumptions({
           <span className="text-xs text-text">Pay for removed CO₂ at this price</span>
         </label>
         <p className="text-[10px] text-muted mt-1">
-          A plant that removes CO₂ (a carrier with negative CO₂ emissions, or an hourly CO₂ figure below 0) earns the CO₂ price for each tonne. Off: it earns nothing for it.
+          A plant that removes CO₂ (a carrier with negative CO₂ emissions, or an hourly CO₂ figure below 0) earns the CO₂ price for each tonne. Off: it earns nothing for it. Without a CO₂ price it has no effect. A period with its own price pays that price.
         </p>
       </div>
 

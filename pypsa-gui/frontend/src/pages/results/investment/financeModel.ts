@@ -935,7 +935,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     return `The CO2 price is in ${price} money; the real case is in ${money} money.`
   },
   co2_price_not_established: v => `The CO2 price is not established: ${v.replace(/_/g, ' ')}.`,
-  co2_removal_credit_not_a_cash_flow: () => 'What the CO₂ price pays for removed CO₂ is not in this case.',
+  co2_removal_credit_not_a_cash_flow: () => 'What the CO₂ price pays for removed CO₂ is not in this case, so its return can be too low.',
   co2_price_not_applied: v => `The CO2 price is not applied: ${v.replace(/_/g, ' ')}.`,
   load_shed_excluded: v => `The comparison excludes ${v || 'not established'} MWh of shed load.`,
   counterfactual_includes_conversion_load: v => `The comparison includes ${v} MWh of the site's conversion load, using its actual draw.`,

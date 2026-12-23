@@ -268,6 +268,15 @@ def _solved_price(n, cfg):
     return solved
 
 
+def _knows_of_no_credit(n) -> bool:
+    """Whether a price record that can't be read still tells that the solve paid for no removal: no plant
+    removes CO2, or the record says the switch was off."""
+    kept = n.meta[SOLVED_PRICE]
+    return not removing_plants(n) or (
+        isinstance(kept, dict) and kept.get(_SWITCH) is False
+    )
+
+
 def _before_the_switch(price) -> bool:
     """Whether a recorded price is from a solve that knew no switch. It paid an hourly figure below 0 as it
     stood and no carrier's removal; its plan is out of date (`hourly_removal_was_paid`), but its figures
@@ -301,7 +310,7 @@ def co2_cost_items(n, cfg) -> list[tuple[str, object, float]] | None:
 
 def co2_removal_items(n, cfg) -> list[tuple[str, object, float]] | None:
     """What the CO2 price of the solve pays for removed CO2, in the form of `co2_cost_items`: EUR below 0.
-    Empty when the solve did not pay for removal, None as there."""
+    Empty when the solve did not pay for removal, None when that can't be read."""
     return _co2_items(n, cfg)[1]
 
 
@@ -317,7 +326,7 @@ def _co2_items(
 
     p, cfg = n.generators_t.p, _solved_price(n, cfg)
     if cfg is None:
-        return None, None
+        return None, ([] if _knows_of_no_credit(n) else None)
     if not co2_price_applies(n, cfg)[0] or p.empty:
         return [], []
     if not prices_anything(n, cfg):  # an override included

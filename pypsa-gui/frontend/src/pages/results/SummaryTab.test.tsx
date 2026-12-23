@@ -328,6 +328,13 @@ describe('what stands inside and beside the total cost (CO2-TOTAL-1)', () => {
     await waitFor(() => expect(cost.textContent).toContain('its cost is missing from the total'))
     expect(cost.textContent).not.toContain('of which CO₂ price')
   })
+  it('says that the removal credit is missing too when it cannot be read', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, co2_cost: null, co2_removal_credit: null })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('what it costs, and what it pays for removed CO₂, is missing from the total'))
+    expect(cost.textContent).not.toContain('of which CO₂ removal credit')
+  })
   it('names what is paid for removed CO₂ on a line of its own (CO2-REMOVAL-1)', async () => {
     api.getCostBreakdown.mockResolvedValue({ ...COST, co2_cost: 1000, co2_removal_credit: -400 })
     renderTab()

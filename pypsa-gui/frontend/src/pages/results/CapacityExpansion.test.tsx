@@ -562,6 +562,23 @@ it('steps the CO₂ removal credit down on its own, never netted with the cost (
     ['Existing CAPEX', 'New-build CAPEX', 'Other OPEX', 'CO₂ price', 'CO₂ removal credit', 'Total'])
   expect([rows[2][1], rows[3][1], rows[4][1]]).toEqual([350_000, 200_000, -50_000])
   expect(kpiCard('CO₂ removal credit').textContent).toContain('in the total')
+  expect(document.body.textContent).toContain('Existing-capacity CAPEX, new-build CAPEX, other OPEX and the CO₂ price stack up; '
+    + 'the CO₂ removal credit takes off its part. What is left is the optimised Total annual system cost.')
+})
+
+it('names the credit in the short sentence too, when the CAPEX split is unknown and no plant emits', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
+    ...unavailablePayload(), capex_expansion: null, co2_cost: 0, co2_removal_credit: -50_000 } as never)
+  renderPage()
+  await waterfallRows()
+  expect(document.body.textContent).toContain('CAPEX and other OPEX stack up; the CO₂ removal credit takes off its part.')
+})
+
+it('says that the credit is missing too when it cannot be read', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...unavailablePayload(), co2_cost: null, co2_removal_credit: null })
+  renderPage()
+  await waterfallRows()
+  expect(kpiCard('Cost of the CO₂ price').textContent).toContain('what it costs, and what it pays for removed CO₂, is missing from the total')
 })
 
 it('keeps the tile of a CO₂ price it cannot read, with the reason', async () => {

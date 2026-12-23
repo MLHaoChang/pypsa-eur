@@ -599,8 +599,8 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
         one = len(names) == 1
         out.append(_warn("co2_removal_not_paid", "", "",
             f"{', '.join(f'“{g}”' for g in names[:5])}{more} {'removes' if one else 'remove'} CO₂ and {'earns' if one else 'earn'} "
-            "nothing for it: the CO₂ price is charged on emissions only. To pay for the removal, turn on "
-            "“Pay for removed CO₂ at this price”."))
+            "nothing for it: the CO₂ price is charged on emissions only. If somebody pays for the removal, turn on "
+            "“Pay for removed CO₂ at this price” under Solver settings, Economic assumptions."))
 
     # VOLL > 0 but no loads → slack generators are pointless overhead.
     if getattr(cfg, "voll", 0.0) > 0.0:

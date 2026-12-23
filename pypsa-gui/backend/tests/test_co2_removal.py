@@ -368,7 +368,7 @@ def test_the_report_and_the_assistant_say_when_removal_earns_nothing():
     n.generators.loc["r", "p_min_pu"] = 1.0
     cfg, _, _ = _solve(n, co2_price=100.0)
     cb = compute_cost_breakdown(n, cfg)
-    assert _headline({"cost_breakdown": cb}, None)["co2_removal_unpaid"] == "r"
+    assert _headline({"cost_breakdown": cb}, None)["co2_removal_unpaid"] == "“r”"
     assert _removal(n, cfg) == "not_paid"
     cfg, _, _ = _solve(n, co2_price=100.0, co2_price_pays_removal=True)
     cb = compute_cost_breakdown(n, cfg)
@@ -447,3 +447,35 @@ def test_the_total_charges_no_hourly_figure_the_solve_left_unpriced(paid):
     cfg, _, log = _solve(n, co2_price=100.0, co2_price_pays_removal=paid)
     assert "Applied CO2 price" not in "\n".join(log)
     assert _reconciled(n, cfg)["co2_cost"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("kept", "plant", "credit"),
+    [
+        ({"co2_price": "dear"}, True, None),  # can't be told
+        ({"co2_price": "dear", "co2_price_pays_removal": False}, True, 0.0),
+        ({"co2_price": "dear"}, False, 0.0),
+        (None, True, None),
+    ],
+)
+def test_an_unreadable_price_only_hides_a_credit_there_could_be(kept, plant, credit):
+    from services.results_workbook.overview import overview_figures
+
+    n = _with_removal() if plant else _network()
+    cfg, _, _ = _solve(n, co2_price=100.0, co2_price_pays_removal=True)
+    n.meta[SOLVED_PRICE] = kept
+    cb = compute_cost_breakdown(n, cfg)
+    assert cb["co2_cost"] is None and cb["co2_removal_credit"] == credit
+    figures = overview_figures(
+        n, cfg, None, lambda n_, comp, attr, *_: getattr(getattr(n_, comp), attr)
+    )
+    note = next(x for x in figures.lines if x.key == "co2_cost").note
+    assert ("pays for removed CO2" in note) == (credit is None)
+
+
+def test_the_report_names_five_plants_at_most():
+    from services.reports.network_chapters import _headline
+
+    cost = {"total": 1.0, "co2_removal_unpaid": list("abcdefg")}
+    names = _headline({"cost_breakdown": cost}, None)["co2_removal_unpaid"]
+    assert names == "“a”, “b”, “c”, “d”, “e” and 2 more"

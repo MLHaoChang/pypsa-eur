@@ -14,7 +14,7 @@ export interface CostView {
   capital: number          // annualised capital cost, fixed O&M included (`capex`)
   operating: number        // `opex`
   co2: number | null       // what the CO₂ price costs, inside `operating`; null: unknown and missing from it
-  co2Removal: number       // what it pays for removed CO₂ (0 or below), inside `operating`
+  co2Removal: number | null       // what it pays for removed CO₂ (0 or below), inside `operating`; null: unknown and missing from it
   /** Annualised capital of capacity built by this solve (`capex_expansion`); horizon only. */
   newBuild: number | null
   period: number | string | null
@@ -24,8 +24,8 @@ export interface CostView {
 export function costView(cost: CostBreakdown | null | undefined, period: Period): CostView | null {
   if (!cost) return null
   const row = period != null ? cost.by_period.find(p => samePeriod(p.period, period)) : undefined
-  if (row) return { total: row.total, capital: row.capex, operating: row.opex, co2: row.co2_cost === undefined ? 0 : row.co2_cost, co2Removal: row.co2_removal_credit ?? 0, newBuild: null, period: row.period }
-  return { total: cost.total, capital: cost.capex, operating: cost.opex, co2: cost.co2_cost === undefined ? 0 : cost.co2_cost, co2Removal: cost.co2_removal_credit ?? 0, newBuild: cost.capex_expansion, period: null }
+  if (row) return { total: row.total, capital: row.capex, operating: row.opex, co2: row.co2_cost === undefined ? 0 : row.co2_cost, co2Removal: row.co2_removal_credit === undefined ? 0 : row.co2_removal_credit, newBuild: null, period: row.period }
+  return { total: cost.total, capital: cost.capex, operating: cost.opex, co2: cost.co2_cost === undefined ? 0 : cost.co2_cost, co2Removal: cost.co2_removal_credit === undefined ? 0 : cost.co2_removal_credit, newBuild: cost.capex_expansion, period: null }
 }
 
 export interface EmissionsPayload {
