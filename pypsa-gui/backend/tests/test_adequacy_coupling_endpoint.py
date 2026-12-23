@@ -1567,3 +1567,28 @@ def test_a_met_target_that_rests_on_supply_without_failure_data_says_so(
     assert body["status"] == "met", body
     assert body["no_failure_data"]["names"] == ["Solar 1"]
     assert "This holds only if “Solar 1” never fails" in body["verdict"]
+
+
+@pytest.mark.parametrize("component", ["StorageUnit", "Generator"])
+def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
+    client, install_network, monkeypatch, component
+):
+    """Second pass: it starts at 0 MW, so a look before the first solve does not find it."""
+    stubs = _Stubs(lole_seq=[0.5])
+
+    def solve_and_build(cfg, n, *a):
+        stubs.solve_once(cfg, n, *a)
+        n.c[component].static.loc["new", "p_nom_opt"] = 10.0
+
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr("services.adequacy.sweep._solve_once", solve_and_build)
+    n = _network()
+    n.add(component, "new", bus=n.buses.index[0], carrier="my source", p_nom_extendable=True)
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["new"]
+    assert "This holds only if “new” never fails" in body["verdict"]
+    assert "“new” has no failure data" in body["warning"]

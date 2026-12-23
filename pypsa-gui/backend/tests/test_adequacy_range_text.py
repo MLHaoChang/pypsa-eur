@@ -281,9 +281,9 @@ def test_a_sizing_loop_names_the_supply_without_failure_data():
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=1.0)
     n.add("Generator", "Solar 1", bus="b", carrier="my source", p_nom=1.0)
-    assert T.sizing_note(n, sampled_fleet(n)).startswith(
-        " “Solar 1” has no failure data"
-    )
+    missing = T.without_data(n, storage=sampled_fleet(n).storage)
+    assert T.missing_note(missing).startswith(" “Solar 1” has no failure data")
+    assert T.missing_note(None) == ""
 
 
 def test_the_comparison_of_designs_says_which_case_of_which_machine():

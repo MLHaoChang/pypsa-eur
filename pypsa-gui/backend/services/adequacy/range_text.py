@@ -113,11 +113,9 @@ def hold_text(names: list[str]) -> str:
     )
 
 
-def sizing_note(n, inputs) -> str:
-    """What a loop that sizes the plan says of assumed and of missing failure data; "" without either."""
-    no_data = without_data(n, storage=inputs.storage)
-    said = _bad_case_note(n, inputs)
-    return f"{said} {no_data['text']}" if no_data else said
+def missing_note(no_data: dict | None) -> str:
+    """What a loop that sizes the plan says of its supply without failure data; "" without any."""
+    return f" {no_data['text']}" if no_data else ""
 
 
 def met_condition(status: str, no_data: dict | None) -> str:
@@ -132,8 +130,8 @@ def met_condition(status: str, no_data: dict | None) -> str:
     )
 
 
-def _bad_case_note(n, inputs) -> str:
-    """The loops sample the bad ends of assumed failure data."""
+def sizing_note(n, inputs) -> str:
+    """The loops sample the bad ends of assumed failure data, and say so; "" without any."""
     from services.adequacy.range_certificate import fleet_ranges
 
     units, _alike = fleet_ranges(n, inputs)
