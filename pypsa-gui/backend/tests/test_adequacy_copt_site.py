@@ -94,6 +94,10 @@ BIG = [(500.0, None)]
         ((12.0, 1.0, None), BIG, 0.0, "firm_block"),
         ((12.0, 1.0, 0.02), [(30.0, 0.04), (25.0, 0.1)], 35.0, "zonal"),
         ((12.0, 1.0, None), [(30.0, 0.04), (25.0, 0.1)], 35.0, "zonal"),
+        # A grid without outage data gives what it has left, at most the link's size.
+        ((12.0, 1.0, 0.02), [(40.0, None)], 35.0, "zonal"),
+        ((12.0, 1.0, None), [(40.0, None)], 35.0, "zonal"),
+        ((12.0, 1.0, None), [(40.0, None)], 28.0, "firm_block"),
     ],
 )
 def test_the_site_gets_what_the_link_can_bring(link, supply, grid_load, model):
@@ -130,7 +134,7 @@ def test_without_a_link_to_the_grid_nothing_changes():
 #: Warnings, how the grid counts, storage, rounding, Monte Carlo, ranking (UX).
 ORDER = [
     "feeder_not_counted", "link_unmarked", "link_bypassed", "link_counted", "link_never_fails", "link_open",
-    "link_more", "no_limits", "storage", "import_rounded", "mc_differs", "ranking",
+    "link_more", "no_limits", "storage", "import_rounded", "mc_differs", "grid_limited", "ranking",
     "ranking_events"]  # fmt: skip
 
 
@@ -496,6 +500,55 @@ def test_each_stage_says_how_many_years_it_stands_for():
         assert sum(s[key] for s in stages.values()) == pytest.approx(m[key])
     assert stages[2035]["lole_hours"] / 10 > stages[2030]["lole_hours"] / 5
     assert list(_copt(_site(DIESELS))["metrics"]["by_period"]) == ["ALL"]
+
+
+def test_the_periods_keep_their_years_where_the_grids_units_can_fail():
+    n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=[(30.0, 0.04)], grid_load=20.0)
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots]))
+    n.investment_periods = [2030, 2035]
+    n.investment_period_weightings["years"] = [5.0, 10.0]
+    n.loads_t.p_set["site"] = [*LOAD, *(1.2 * LOAD)]
+    n.snapshot_weightings.loc[:, :] = 8760.0 / len(LOAD)
+    out = _copt(n)
+    assert out["scope"]["import_model"] == "zonal"
+    stages = {str(k): v for k, v in out["metrics"]["by_period"].items()}
+    assert [stages[p]["years"] for p in ("2030", "2035")] == pytest.approx([5.0, 10.0])
+    assert stages["2035"]["lole_hours"] / 10 != stages["2030"]["lole_hours"] / 5
+
+
+@pytest.mark.parametrize("town, hours, mwh", [(26.0, 175.2, 1051.2), (43.0, 8760.0, 132_801.6)])  # fmt: skip
+def test_a_grid_without_outage_data_gives_no_more_than_it_has_left(town, hours, mwh):
+    """The second pass's case. By hand: 24 MW of load, an engine of 8 MW out 2 % of the time, 44 MW behind the link.
+    18 MW are left beside 26 MW: 6 MW short while the engine is out. 1 MW is left beside 43 MW: 15 MW short always,
+    23 while it is out."""
+    n = _site([(8.0, 0.02)], link=(28.0, 1.0, None), supply=[(44.0, None)], grid_load=town)
+    n.loads_t.p_set["site"] = 24.0
+    n.snapshot_weightings.loc[:, :] = 8760.0 / len(LOAD)
+    out = _copt(n)
+    m = out["metrics"]
+    assert (m["lole_hours"], m["eue_mwh"]) == pytest.approx((hours, mwh))
+    said = {s["id"]: s["text"] for s in out["scope"]["statements"]}
+    assert "count the link at its full size" in said["grid_limited"]
+    assert "mc_differs" not in said
+    # With enough left it is the link's size that counts, and nothing is said.
+    n.loads_t.p_set["town"] = 10.0
+    n.loads["p_set"] = n.loads["p_set"].where(n.loads.index != "town", 10.0)
+    out = _copt(n)
+    assert out["metrics"]["lole_hours"] == 0.0
+    assert "grid_limited" not in {s["id"] for s in out["scope"]["statements"]}
+
+
+@pytest.mark.parametrize("supply", ["none", "slack"])
+def test_a_grid_without_a_unit_to_count_gives_the_links_size(supply):
+    link = (12.0, 1.0, 0.02)
+    n = _site(DIESELS, link=link, supply=[(1.0, None)], grid_load=5.0)
+    if supply == "none":
+        n.remove("Generator", "grid_0")
+    else:
+        n.generators.loc["grid_0", "carrier"] = "load_shedding"
+    out = _copt(n)
+    assert out["scope"]["import_model"] == "sampled_unit"
+    assert out["metrics"]["lole_hours"] == pytest.approx(_counted(DIESELS, link, BIG)[0])
 
 
 def test_left_out_feeders_are_named_with_their_hours():

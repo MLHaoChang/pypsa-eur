@@ -806,7 +806,7 @@ def _hub_side_copy(network, excluded_buses: list[str]):
     return nn
 
 
-def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
+def _grid_areas(network, cfg, scope: FleetScope, hub_inputs, *, limit_firm_grids=False):
     """
     The zonal grid areas → ``(ZonalInputs | None, reason | None)``.
 
@@ -818,7 +818,11 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     surplus, i.e. v1 for those Links, and the payload says why. Zonal
     applies when at least one area is sampled; otherwise the certification
     stays on v1 and the reasons go into the note.
+
+    ``limit_firm_grids``: a grid whose units have no outage data is an area of
+    its own too when, in some hour, they have less left than the Links bring.
     """
+    from services.adequacy.copt import must_take_generators
     from services.adequacy.mc import snapshot_inputs
     from services.adequacy.occurrence import OutageRateError
     from services.adequacy.mc_zonal import (
@@ -865,7 +869,11 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
         try:
             g = snapshot_inputs(_hub_side_copy(
                 network, [b for b in all_buses if b not in keep]), cfg=cfg)
-            if g.units:
+            left = np.maximum(-g.residual, 0.0) * ratio
+            if g.units or (limit_firm_grids
+                           and any(str(network.generators.at[x, "bus"]) in keep
+                                   for x in must_take_generators(network))
+                           and (left < deliv - 1e-9).any()):
                 grid = g
             else:
                 why = ("no occurrence data (no unit in this grid area carries "
@@ -1161,13 +1169,14 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
 
 
 def scope_fleet(network, scope: FleetScope, *, cfg=None,
-               import_model: str = "auto"):
+               import_model: str = "auto", limit_firm_grids: bool = False):
     """
     The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
     residual, and the two-area inputs when the grid behind a Link can be
     sampled (else ``None``). The one way the screening reads a network,
-    behind both ``freeze_fixed_plan`` and ``/results/copt``. Call under the
-    PyPSAService lock.
+    behind both ``freeze_fixed_plan`` and ``/results/copt``
+    (``limit_firm_grids``: see ``_grid_areas``). Call under the PyPSAService
+    lock.
     """
     from services.adequacy.link_supply import assemble_fleet
 
@@ -1177,7 +1186,7 @@ def scope_fleet(network, scope: FleetScope, *, cfg=None,
     zonal, why = None, None
     if scope.mode == "hub_side":
         if import_model == "auto":
-            zonal, why = _grid_areas(network, cfg, scope, inputs)
+            zonal, why = _grid_areas(network, cfg, scope, inputs, limit_firm_grids=limit_firm_grids)
         # Review of WP4 (B1): only the "auto" path builds the chains.
         for e in scope.common_mode:
             if e["applied"] and e["area"] is None:

@@ -90,7 +90,7 @@ describe('CoptChips — the screening row', () => {
   it('shows the screening metrics with the fidelity label', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)
     expect(screen.getByText(/COPT screening/)).toBeTruthy()
-    expect(screen.getByText(/LOLE 1\.7 h/)).toBeTruthy()
+    expect(screen.getByText(/LOLE 1\.68 h/)).toBeTruthy()
     expect(screen.getByText(/EUE 33\.6 MWh/)).toBeTruthy()
   })
   it('says what the figure counts, beside it', () => {
@@ -350,7 +350,7 @@ describe('CoptChips time basis', () => {
       lole_hours: 4216.05, eue_mwh: 1477252.7,
       time_basis: 'hours_per_year', horizon_years: 1,
     })} proxyEnsMwh={null} />)
-    expect(screen.getByText(/4216\.1 h\/yr/)).toBeTruthy()
+    expect(screen.getByText(/4,216\.1 h\/yr/)).toBeTruthy()
   })
 })
 

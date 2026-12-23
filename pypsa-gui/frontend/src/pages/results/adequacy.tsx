@@ -379,7 +379,7 @@ export function worstPeriod(m: CoptPayload['metrics']): string | null {
 
 export interface ScopeStatement {
   id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
-    | 'link_unmarked' | 'feeder_not_counted' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'ranking' | 'ranking_events'
+    | 'link_unmarked' | 'feeder_not_counted' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'grid_limited' | 'ranking' | 'ranking_events'
   text: string
   /** The links the sentence quotes, each as “name”. */
   names: string[]
@@ -443,7 +443,7 @@ export function CoptChips({ copt, proxyEnsMwh }: {
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
         LOLE {yearlyAverage(copt.metrics.lole_hours, 'h', copt.metrics)
-          ?? `${copt.metrics.lole_hours.toFixed(1)} ${basisSuffix(copt.metrics)}`}
+          ?? `${figure(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`}
       </span>
       {worst && (
         <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip} data-testid="copt-worst-period">
@@ -452,7 +452,7 @@ export function CoptChips({ copt, proxyEnsMwh }: {
       )}
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
         EUE {yearlyAverage(copt.metrics.eue_mwh, 'MWh', copt.metrics)
-          ?? `${copt.metrics.eue_mwh.toFixed(1)} MWh`}
+          ?? `${figure(copt.metrics.eue_mwh)} MWh`}
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted" title={tip}>
         {copt.fleet.units} unit(s), {copt.fleet.must_take} must-take

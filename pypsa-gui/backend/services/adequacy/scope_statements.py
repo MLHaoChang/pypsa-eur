@@ -156,6 +156,15 @@ def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
                     "can differ.",
                 )
             )
+        if any(a.grid is not None and not a.grid.units for a in zonal.areas):
+            out.append(
+                _statement(
+                    "grid_limited",
+                    "The grid gives no more than its own units have left after its own loads. "
+                    "The Monte Carlo run and the energy hub study count the link at its full size, "
+                    "so their shortfall can be too low.",
+                )
+            )
         out.append(
             _statement(
                 "ranking",

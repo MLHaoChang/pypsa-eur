@@ -39,14 +39,15 @@ def screened_scope(n, cfg):
     E7-02: the same boundary as the Monte Carlo tab and the loops
     (``link_supply.loop_scope``), through the study's own ``scope_fleet``: a
     network that joins the grid through a Link is read on its own side, with
-    the Link as a unit. Without such a Link, the whole network. Call under
-    the PyPSAService lock.
+    the Link as a unit. Without such a Link, the whole network. A grid without
+    outage data gives no more than its units have left, which the study and
+    the Monte Carlo do not count yet (E4-50). Call under the PyPSAService lock.
     """
     from services.adequacy.eh_stages import scope_fleet
     from services.adequacy.link_supply import loop_scope
 
     scope = loop_scope(n)
-    return (scope, *scope_fleet(n, scope, cfg=cfg))
+    return (scope, *scope_fleet(n, scope, cfg=cfg, limit_firm_grids=True))
 
 
 def _supply_link_of(inputs) -> dict[str, str]:
@@ -138,6 +139,7 @@ def build_copt_payload(
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.occurrence import RAM_NOTE, provenance_entry
     _copt_nyears = horizon_years(n)
+    years = {str(label): horizon_years(n, sns=index[start:stop]) for label, start, stop in blocks}
     _copt_basis = resolve_time_basis(_copt_nyears)
     return {
         "engine": "copt",
@@ -148,11 +150,10 @@ def build_copt_payload(
             "lolp_max": metrics["lolp_max"],
             # Each period with the years it stands for: a goal is per year and holds
             # in every period, which an average over the plan can hide (E4-11).
+            # The exact figures name a period by its text, the blocks by its number.
             "by_period": {
-                **metrics["by_period"],
-                **{label: {**metrics["by_period"][label],
-                           "years": horizon_years(n, sns=index[start:stop])}
-                   for label, start, stop in blocks if label in metrics["by_period"]},
+                label: {**figures, **({"years": years[str(label)]} if str(label) in years else {})}
+                for label, figures in metrics["by_period"].items()
             },
             # Derived, not asserted. The COPT sums over whatever horizon the
             # model spans, weighted; calling that "hours_per_year" on a
