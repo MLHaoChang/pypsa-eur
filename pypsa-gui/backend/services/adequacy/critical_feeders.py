@@ -759,13 +759,14 @@ def _states(p: Pocket, sl=slice(None)):
 
 def name_partial_feeders(rows: list[dict], pockets: list[Pocket]) -> None:
     """E4-06: ``partial`` on each row of a pocket that can be short with a
-    feeder still in (or short with all of them in); no key otherwise."""
+    feeder still in: "in_service" when also with all of them in, else
+    "feeder_out"; no key otherwise."""
     for p in pockets:
         live = [f for f in p.feeders if f in p.feeder_mw and p.feeder_mw[f].any()]
-        if any(len(out) < len(live) for out, *_ in _states(p)):
-            for r in rows:
-                if r["name"] in live:
-                    r["partial"] = True
+        short = [len(out) for out, *_ in _states(p) if len(out) < len(live)]
+        for r in rows:
+            if short and r["name"] in live:
+                r["partial"] = "in_service" if 0 in short else "feeder_out"
 
 
 def pocket_terms(
@@ -1009,6 +1010,14 @@ def bound_hours(pockets: list[Pocket], weights: np.ndarray) -> float | None:
     return pocket_terms(bounded, np.asarray(weights, dtype=float))[0]
 
 
+def _quoted(names) -> str:
+    """“a”, “b” and “c”; at most five names, then "and N more"."""
+    q = [f"“{x}”" for x in names]
+    if len(q) > 5:
+        return f"{', '.join(q[:5])} and {len(q) - 5} more"
+    return " and ".join([", ".join(q[:-1]), q[-1]] if len(q) > 1 else q)
+
+
 def _why_bound(p: Pocket) -> str:
     """Why a bounded pocket's figure is an upper bound, in words."""
     bus = ", ".join(p.buses)
@@ -1048,16 +1057,16 @@ def bounded_verdict(
     parts = []
     # E4-06: what else has no bound, one sentence each.
     together = sorted({tuple(r["fails_with"]) for r in rows if r.get("fails_with")})
-    many = sorted({(", ".join(r["buses"])) for r in rows if r.get("too_many")})
+    many = sorted({tuple(r["buses"]) for r in rows if r.get("too_many")})
     unbounded = [
-        f"{' and '.join(names)} can fail together: each has a shared outage "
+        f"{_quoted(names)} can fail together: each has a shared outage "
         "rate, which the study does not simulate for feeders inside the hub. "
         "Feeders without a shared cause would settle it"
         for names in together
     ] + [
-        f"{bus} has more than {MAX_FEEDERS} feeders, too many to go through every "
+        f"{_quoted(buses)} has more than {MAX_FEEDERS} feeders, too many to go through every "
         "combination of outages. Fewer feeders would settle it"
-        for bus in many
+        for buses in many
     ]
     no_bound = sorted(
         set(chained)
@@ -1153,13 +1162,12 @@ def certification_note(rows: list[dict]) -> str | None:
             if group[0].get("undrawn_partial"):
                 from services.adequacy.eh_review import _fmt
 
-                names = ", ".join(str(r["name"]) for r in group)
                 ci = float((group[0].get("lole_ci_h") or [0.0, 0.0])[1])
                 parts.append(
-                    f"The simulation did not draw every case in which the feeders "
-                    f"that are left of {names} carry less than the load, so the "
-                    f"upper end of the confidence interval adds the closed-form "
-                    f"figure of the missing cases, {_fmt(ci)} h/yr"
+                    "Some cases in which the feeders still in service carry less "
+                    "than the load did not come up in the simulation. Their "
+                    f"calculated share, {_fmt(ci)} h/yr, is added to the upper end "
+                    "of the range"
                 )
                 continue
             names = [str(r["name"]) for r in group]
@@ -1215,43 +1223,42 @@ def certification_note(rows: list[dict]) -> str | None:
             "is taken as certain for the upper bound"
             + (", bounded: " + ", ".join(b) if b else "")
         )
-    partial: dict[tuple, list[str]] = {}
+    said = []  # E4-06: whole sentences
+    partial: dict[tuple, list[dict]] = {}
     for r in rows:
         if r.get("partial"):
-            partial.setdefault(tuple(r["buses"]), []).append(str(r["name"]))
-    for buses, names in partial.items():
-        bus = ", ".join(buses)
+            partial.setdefault(tuple(r["buses"]), []).append(r)
+    for buses, group in partial.items():
+        names, bus = [str(r["name"]) for r in group], _quoted(buses)
+        whole = any(r["partial"] == "in_service" for r in group)
+        case = "Even with all feeders in service, " if whole else "With a feeder out, "
         text = (
-            f"{', '.join(names)} can carry less than the load of {bus} with a "
-            "feeder out, or at any time: those hours count too, as short by the "
-            "missing part"
-            if len(names) > 1
-            else f"{names[0]} can carry less than the load of {bus}: those hours "
-            "count too, as short by the missing part"
+            f"{case if len(names) > 1 else ''}{_quoted(names)} can carry less than "
+            f"the load of {bus}. Those hours count as shortfall, by the missing part"
         )
-        if any(r["name"] in names and r["model"] == SAMPLED for r in rows):
+        if any(r["model"] == SAMPLED for r in group):
             text += (
                 f". What {bus} sends back to the hub is not limited by the feeders, "
                 "even where a feeder runs one way"
             )
-        parts.append(text)
+        said.append(text)
     for names in sorted({tuple(r["fails_with"]) for r in rows if r.get("fails_with")}):
-        parts.append(
-            f"{' and '.join(names)} each have a shared outage rate, which is not "
+        said.append(
+            f"{_quoted(names)} each have a shared outage rate, which is not "
             "simulated for feeders inside the hub: their outages are taken as "
             "independent"
         )
     if by.get(NO_CAPACITY):
         names = by[NO_CAPACITY]
         one = len(names) == 1
-        parts.append(
-            f"{', '.join(names)} {'has' if one else 'have'} no capacity (0 MW): "
+        said.append(
+            f"{_quoted(names)} {'has' if one else 'have'} no capacity (0 MW): "
             f"not built, switched off or without a size, so {'it feeds' if one else 'they feed'} "
             "nothing and no backup is counted"
         )
-    if sampled:
-        return "Must-stay-on feeders: " + ". ".join(parts) + "."
-    return "Must-stay-on feeders: " + "; ".join(parts) + "."
+    if not sampled and parts:
+        parts = ["; ".join(parts)]
+    return "Must-stay-on feeders: " + ". ".join(parts + said) + "."
 
 
 def loop_note(rows: list[dict]) -> str | None:

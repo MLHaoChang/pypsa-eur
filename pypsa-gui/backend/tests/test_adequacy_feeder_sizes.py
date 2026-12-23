@@ -97,7 +97,48 @@ def test_a_feeder_without_capacity_is_named():
         "crit_feeder_2": "no_capacity",
     }
     note = cf.certification_note(rows)
-    assert "crit_feeder_2 has no capacity (0 MW)" in note
+    assert "“crit_feeder_2” has no capacity (0 MW)" in note
+
+
+@pytest.mark.parametrize(
+    "sizes, starts",
+    [
+        # Load 10 MW: 6 + 6 carry it, one alone does not; 4 + 4 never do.
+        ((6.0, 6.0), "With a feeder out, “crit_feeder” and “crit_feeder_2”"),
+        ((4.0, 4.0), "Even with all feeders in service, “crit_feeder” and “crit_"),
+        ((4.0, None), "“crit_feeder”"),
+        ((10.0, 10.0), None),
+    ],
+)
+def test_the_note_says_when_the_feeders_are_too_small(sizes, starts):
+    n = _hub_with_one_critical_feeder()
+    if sizes[1] is not None:
+        n = _second(n, p_nom=sizes[1])
+    n.links.at["crit_feeder", "p_nom"] = sizes[0]
+    note = _run(n, _pack()).sections["certification"].payload["critical_feeder_note"]
+    if starts is None:
+        assert "carry less than" not in note
+        return
+    assert f". {starts}" in note
+    assert (
+        " can carry less than the load of “crit”. Those hours count as shortfall, "
+        "by the missing part" in note
+    )
+
+
+def test_names_in_the_note_stop_at_five():
+    rows = [
+        {
+            "name": f"f{i}",
+            "model": "no_capacity",
+            "buses": ["crit"],
+            "pocket_buses": ["crit"],
+        }
+        for i in range(7)
+    ]
+    note = cf.certification_note(rows)
+    assert "“f0”, “f1”, “f2”, “f3”, “f4” and 2 more have no capacity (0 MW)" in note
+    assert "“f0”, “f1” and “f2” have no" in cf.certification_note(rows[:3])
 
 
 def test_a_bus_whose_only_feeder_has_no_capacity_is_short_every_hour():
@@ -291,7 +332,7 @@ def test_two_feeders_that_can_fail_together_get_no_pass():
     n.links.loc[["crit_feeder", "crit_feeder_2"], "common_mode_rate"] = 1e-3
     sec = _run(n, _pack()).sections["certification"]
     assert sec.payload["verdict"] == "inconclusive"
-    assert "crit_feeder and crit_feeder_2 can fail together" in sec.note
+    assert "“crit_feeder” and “crit_feeder_2” can fail together" in sec.note
 
 
 def test_the_review_says_why_such_feeders_get_no_pass():
@@ -302,7 +343,7 @@ def test_the_review_says_why_such_feeders_get_no_pass():
     n.links.loc[["crit_feeder", "crit_feeder_2"], "common_mode_rate"] = 1e-3
     review = review_report(_run(n, _pack()).model_dump())
     [f] = [x for x in review["findings"] if x["id"] == "certification_inconclusive"]
-    assert "crit_feeder and crit_feeder_2 can fail together" in str(f)
+    assert "“crit_feeder” and “crit_feeder_2” can fail together" in str(f)
     assert "own units" not in str(f)
     # Beside a pocket that also holds the pass, both reasons stand.
     report = _run(n, _pack()).model_dump()
@@ -326,8 +367,8 @@ def test_feeders_that_can_fail_together_are_named_whatever_the_verdict():
     sec = _run(n, _pack()).sections["certification"]
     assert sec.payload["verdict"] == "fail"
     said = sec.payload["critical_feeder_note"]
-    assert "crit_feeder and crit_feeder_2 each have a shared outage rate" in said
-    assert "those hours count too" in said
+    assert "“crit_feeder” and “crit_feeder_2” each have a shared outage rate" in said
+    assert "Those hours count as shortfall" in said
 
 
 def test_one_tagged_feeder_beside_an_untagged_one_shares_nothing():
@@ -555,10 +596,32 @@ def test_sizes_that_do_not_fit_the_feeders_are_refused(bad):
 # ── an outage that was never drawn ──────────────────────────────────────
 
 
-def test_each_short_state_never_drawn_counts_on_the_upper_end(out_hours):
-    # Feeder a is out in hour 2, both are never out together: that state is
-    # not a resolved 0. Its closed form: 0.1 × 0.1 of each of the 12 hours.
-    out_hours(a=[2], b=[4])
+@pytest.mark.parametrize(
+    "drawn, states, added, said",
+    [
+        # Feeder a is out in hour 2, both are never out together: that state is
+        # not a resolved 0. Its closed form: 0.1 × 0.1 of each of the 12 hours.
+        (
+            {"a": [2], "b": [4]},
+            [(["a"], 2), (["b"], 2), (["a", "b"], 0)],
+            0.12,
+            "drew no hour with a and b out together",
+        ),
+        # Feeder a never fails in the draws: a alone, and a with b, are missing.
+        (
+            {"b": [4]},
+            [(["a"], 0), (["b"], 2), (["a", "b"], 0)],
+            12 * 0.1,
+            "Some cases in which the feeders still in service carry less than the "
+            "load did not come up in the simulation. Their calculated share, "
+            "1.2 h/yr, is added to the upper end of the range.",
+        ),
+    ],
+)
+def test_each_short_state_never_drawn_counts_on_the_upper_end(
+    out_hours, drawn, states, added, said
+):
+    out_hours(**drawn)
     inputs = MCInputs(
         units=(_unit("hub", 50.0),),
         residual=np.full(H, 10.0),
@@ -569,13 +632,9 @@ def test_each_short_state_never_drawn_counts_on_the_upper_end(out_hours):
         pockets=(_spec(load=10.0),),
     )
     res = mc.mc_adequacy(inputs, draws=2, seed=0, batch=2, max_draws=2)
-    assert res["pocket_cut_cells_drawn"] == {"it": 4}
+    assert res["pocket_cut_cells_drawn"] == {"it": sum(c for _, c in states)}
     assert res["pocket_states_drawn"] == {
-        "it": [
-            {"out": ["a"], "cells": 2},
-            {"out": ["b"], "cells": 2},
-            {"out": ["a", "b"], "cells": 0},
-        ]
+        "it": [{"out": out, "cells": c} for out, c in states]
     }
     p = cf.Pocket(
         buses=["it"],
@@ -590,9 +649,9 @@ def test_each_short_state_never_drawn_counts_on_the_upper_end(out_hours):
     out = cf.bound_undrawn(
         res, [p], rows, weights=np.ones(H), periods=inputs.periods, years=1.0
     )
-    assert out["lole_ci"][1] == pytest.approx(res["lole_ci"][1] + 0.12)
-    assert rows[0]["lole_ci_h"] == pytest.approx([0.0, 0.12])
-    assert "drew no hour with a and b out together" in cf.certification_note(rows)
+    assert out["lole_ci"][1] == pytest.approx(res["lole_ci"][1] + added)
+    assert rows[0]["lole_ci_h"] == pytest.approx([0.0, added])
+    assert said in cf.certification_note(rows)
 
 
 def test_a_study_simulates_a_backed_up_bus_on_the_feeder_that_is_left():
