@@ -651,6 +651,8 @@ def _stage_mc_certify(st: _Study) -> None:
             res = mc_mod.mc_adequacy(
                 pocketed, draws=st.mc_draws, seed=st.mc_seed,
                 cov_target=st.mc_cov_target, stop_event=st.stop_event)
+    except mc_mod.BatchStopped:
+        pass  # no figures; the stop itself is recorded below
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",

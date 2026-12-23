@@ -335,4 +335,121 @@ def test_without_a_full_year_solve_an_unfrozen_library_size_is_flagged_as_not_in
     script = Script([_ok(100.0)], [[_check("transformer", True, library={"trafo": 80.0}), _check("pst", True)]])
     out = run_sizing_loop(script.solve, script.forward)
     assert out["final"]["library_in_cost"] is False
-    assert any("not yet in the cost" in w and "trafo 80" in w for w in out["warnings"])
+    assert out["final"]["cost_note"] == ("Not the cost of the final sizes: the last round was solved before “trafo” was "
+                                         "set to 80 MVA.")
+
+
+# ── the round the sizes were solved with (E8-03), the closing solve (C4), a lost cut (C5) ──
+
+
+def _lib(ok=True, size=80.0, **kw):
+    return [_check("transformer", True, library={"trafo": size}), _check("pst", ok, **kw)]
+
+
+def test_a_convergence_in_the_freeze_round_is_flagged_as_not_in_the_cost():
+    script = Script([_ok(100.0)], [_lib()])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=1)
+    assert out["frozen"] == {"trafo": 80.0} and out["final"]["frozen"] == {}
+    assert out["final"]["library_in_cost"] is False
+    assert out["final"]["cost_note"] == ("Not the cost of the final sizes: the last round was solved before “trafo” was "
+                                         "set to 80 MVA.")
+
+
+@pytest.mark.parametrize("status, last, kw", [
+    ("unresolved", {"ok": False, "lever": "none"}, {}),
+    ("not_converged", {"ok": False, "cut": {"import_cap_mw": 50.0}}, {"max_rounds": 1})])
+def test_a_run_that_ends_before_the_freeze_says_the_library_size_is_not_in_its_cost(status, last, kw):
+    script = Script([_ok(100.0)], [_lib(**last)])
+    out = run_sizing_loop(script.solve, script.forward, final_solve=lambda s: pytest.fail("no full year"), **kw)
+    assert out["status"] == status and out["library"] == {"trafo": 80.0}
+    assert out["final"]["library_in_cost"] is False
+    assert out["final"]["cost_note"].endswith("before “trafo” was set to 80 MVA.")
+
+
+def test_a_run_that_ends_unresolved_after_the_freeze_has_its_library_size_in_the_cost():
+    script = Script([_ok(100.0), _ok(101.0)], [_lib(ok=False, cut={"import_cap_mw": 50.0}),
+                                               _lib(ok=False, lever="none")])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=1)
+    assert out["status"] == "unresolved" and out["final"]["frozen"] == {"trafo": 80.0}
+    assert "cost_note" not in out["final"]
+
+
+def test_a_run_whose_last_solve_failed_has_no_cost_to_note():
+    script = Script([_ok(100.0), {"status": "warning", "condition": "infeasible"}],
+                    [_lib(ok=False, cut={"import_cap_mw": 50.0})])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=3)
+    assert out["status"] == "failed" and "cost_note" not in out["final"]
+
+
+def test_a_stop_before_round_one_has_no_round_to_note():
+    import threading
+
+    stop = threading.Event()
+    stop.set()
+    out = run_sizing_loop(lambda s: pytest.fail("no solve"), lambda r, s: [], stop_event=stop)
+    assert out["status"] == "aborted" and out["verdict"] == "aborted before round 1" and out["final"] is None
+
+
+def test_the_cost_note_names_every_size_that_is_not_in_the_cost():
+    checks = [_check("transformer", True, library={"a": 125.0, "b": 40.0}), _check("pst", True)]
+    script = Script([_ok(100.0)], [checks])
+    out = run_sizing_loop(script.solve, script.forward)
+    assert out["final"]["cost_note"].endswith("before “a” was set to 125 MVA and “b” to 40 MVA.")
+
+
+def test_the_closing_solve_runs_once_at_the_library_sizes_and_gives_the_verdict():
+    seen = []
+    script = Script([_ok(100.0)], [_lib(), _lib()])
+    out = run_sizing_loop(script.solve, script.forward, initial_cuts={"import_cap_mw": 60.0},
+                          closing_solve=lambda s: seen.append(s) or _ok(107.0))
+    assert [s["frozen"] for s in seen] == [{"trafo": 80.0}]
+    assert out["status"] == "converged" and out["warnings"] == []
+    assert out["final"]["basis"] == "library_sizes" and out["final"]["cost_eur"] == 107.0
+    assert out["final"]["round"] == 2 and out["final"]["cuts"] == {"import_cap_mw": 60.0}
+
+
+def test_the_closing_solve_is_skipped_when_the_last_round_held_the_library_sizes():
+    script = Script([_ok(100.0), _ok(101.0)],
+                    [_lib(ok=False, cut={"import_cap_mw": 50.0}), _lib()])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=1,
+                          closing_solve=lambda s: pytest.fail("no closing solve is needed"))
+    assert out["status"] == "converged" and out["final"]["frozen"] == {"trafo": 80.0} and out["warnings"] == []
+
+
+def test_a_failed_closing_solve_names_itself_never_a_full_year():
+    script = Script([_ok(100.0)], [_lib(), _lib(ok=False, cut={"import_cap_mw": 50.0})])
+    out = run_sizing_loop(script.solve, script.forward, closing_solve=lambda s: _ok(107.0))
+    assert out["status"] == "not_converged"
+    assert out["verdict"] == "not converged: the rounds passed, the solve at the library sizes failed: pst"
+    script = Script([_ok(100.0)], [_lib()])
+    out = run_sizing_loop(script.solve, script.forward,
+                          closing_solve=lambda s: {"status": "warning", "condition": "infeasible"})
+    assert out["status"] == "failed"
+    assert out["verdict"] == "failed: the solve at the library sizes did not reach an optimum (infeasible)"
+
+
+@pytest.mark.parametrize("freeze_after, lost", [(1, False), (3, True)], ids=["sizes frozen between", "same sizes"])
+def test_a_lost_cut_is_read_only_between_rounds_with_the_same_frozen_sizes(freeze_after, lost):
+    script = Script([_ok(100.0), _ok(90.0)], [_lib(ok=False, cut={"import_cap_mw": 50.0}), _lib()])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=freeze_after)
+    assert out["warnings"] == (["The cost fell from 100 to 90 EUR a year in round 2, which should not happen: a limit may "
+                                "have been lost. Don't rely on this row."] if lost else [])
+
+
+@pytest.mark.parametrize("a, b, decimals, text", [
+    (80_590_177.4, 68_090_177.2, 0, ("80,590,177", "68,090,177")), (131.96, 125.0, 1, ("132", "125")),
+    (62.54, 62.5, 1, ("62.54", "62.5")), (125.000002, 125.0, 1, ("125.000002", "125")), (100.3, 100.1, 0, ("100.3", "100.1"))])
+def test_two_figures_in_a_sentence_never_print_the_same(a, b, decimals, text):
+    from services.adequacy.sizing_loop import two_figures
+
+    assert two_figures(a, b, decimals) == text
+
+
+def test_a_stop_before_the_closing_solve_marks_the_cost_as_without_the_library_size():
+    import threading
+
+    stop, script = threading.Event(), Script([_ok(100.0)], [_lib()])
+    out = run_sizing_loop(script.solve, script.forward, stop_event=stop, on_iteration=lambda r: stop.set(),
+                          closing_solve=lambda s: pytest.fail("stopped before it"))
+    assert out["status"] == "aborted" and out["verdict"] == "aborted before the solve at the library sizes"
+    assert out["final"]["library_in_cost"] is False

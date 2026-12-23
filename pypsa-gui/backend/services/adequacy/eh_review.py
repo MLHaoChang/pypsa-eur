@@ -279,7 +279,9 @@ def review_report(report: dict, record: dict | None = None,
         floor = (_num(cert.get("resolution_floor_h")) or 0.0) / years
         # E4-03: on steps other than 1 h a part of a step can count, so the
         # floor is one whole step without supply, not the least it can show.
-        parts = any(s != 1 for s in (cert.get("clock") or {}).get("step_hours") or [])
+        clock = cert.get("clock")
+        steps = clock.get("step_hours") if isinstance(clock, dict) else None
+        parts = isinstance(steps, list) and any(s != 1 for s in steps)
         acts = []
         if isinstance(need, int) and not isinstance(need, bool) \
                 and need <= _MC_MAX_DRAWS:

@@ -526,7 +526,10 @@ def _t_certification(payload: dict) -> EvidenceTable:
     ]
     clock = payload.get("clock")
     if isinstance(clock, dict):  # E4-03: only when a step is not one hour
-        rows.append(("Time steps", F.fmt_text(" ".join(clock.get("notes") or []))))
+        notes = clock.get("notes")
+        notes = notes if isinstance(notes, list) else []
+        rows.append(("Time steps", F.fmt_text(
+            " ".join(x for x in notes if isinstance(x, str)))))
     return _kv("certification", rows,
                "MC LOLE certification of the fixed plan (sampled: the "
                "interval travels with the mean)",
