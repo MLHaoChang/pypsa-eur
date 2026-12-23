@@ -459,3 +459,22 @@ For PR 1b: the sentence stands beside the value, not as a hint, since the source
    5. Nothing is written into the network. The number is worked out for the load flow, with its source named beside the result.
    6. An unreadable campus file is said, not silently replaced by the default. A change of a power factor in the campus file makes the stored project load flow read out of date.
    7. Same load, same figure: a test that the project's load flow and the campus study take the same Mvar for one load in one hour.
+
+### UX (68), 23 December: words for the checks at other load power factors, and for a typed power factor (PR 2 and its second part)
+
+Under a check:
+1. "Pass, but fails at load power factor 0.9: 0.881 pu, 2030 · h12." (warning colour); several values: "at load power factors 0.82 to 0.9".
+2. "Also passes at load power factor 0.9: 0.951 pu, 2030 · h12." (muted). When it needs them: "Passes only with 18.3 Mvar from the site's inverters (rated power factor 0.95, assumed)."
+3. "Not judged at load power factor 0.9: the load flow has no solution in 1 case (2030 · h1 · intact)." With several: "in 3 cases, first 2030 · h1 · intact". After a fail: "The load flow also has no solution in 1 case (2030 · h1 · intact)."
+4. A fail now with a pass with measures: "The pass with measures was not checked at other load power factors."
+
+Under the table:
+5. Folded "Checked again with other power factors for 3 loads"; open: "With the purchased assets as they are; nothing was sized again.", "Power factor 1 was checked for <check> and <check> only.", and the table Load, Used, Lower, Source of the lower value ("Assumed", "Simulation of one design", "The load's own demand"), Higher.
+6. Always visible: "Other assumed values were not varied, and leading power factors were not checked."
+7. "No load has an assumed power factor, so no other values were checked."
+8. "“DC”: the study used power factor 0.95 from the campus file, but the project gives 0.816. Set the same value in both and run the study again."
+9. "“X”: the campus file says IT, but the project says Cooling. The study used power factor 0.98 from the file; the lower value is the one for Cooling. Set the same kind in both and run the study again."
+10. "This run did not check other load power factors. Run the study again to add them." and "The checks at other load power factors could not run: <reason>. The results above still stand." The reason in plain words.
+
+Campus file form: a typed power factor loses the mark "Assumed" and reads "Entered in the campus file" (stored `user`); one worked out from the project's demand reads "From the project (entered or imported)" (stored `project`). For PR 1a: map `project` on a campus `pf` to the shared list by where the demand came from (`q_set_source`), else `user`.
+The report, the workbook and the chat get the same lines with PR 1b.
