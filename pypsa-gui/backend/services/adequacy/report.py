@@ -471,7 +471,7 @@ def cost_before_shortfall(n, captured: dict | None) -> float | None:
     shed_cost = float(captured.get("lost_load_cost_eur") or 0.0)
     if "lost_load_objective_eur" in captured:
         shed_cost = float(captured["lost_load_objective_eur"] or 0.0)
-    elif shed_cost and isinstance(n.snapshots, pd.MultiIndex):
+    elif shed_cost and isinstance(getattr(n, "snapshots", None), pd.MultiIndex):
         return None
     try:
         objective = float(n.objective)
