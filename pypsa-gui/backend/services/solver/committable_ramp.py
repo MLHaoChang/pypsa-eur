@@ -56,6 +56,8 @@ import numpy as np
 import pandas as pd
 from xarray import DataArray
 
+from services.solver import module_units
+
 logger = logging.getLogger(__name__)
 
 #: The solve rule (`solve_rules`) that makes a plan from before E1-32 read out of date.
@@ -90,6 +92,13 @@ _UP_LIMITS, _DOWN_LIMITS = (
 RATE, START_H = "eh_ramp_pu_per_min", "eh_start_time_h"
 #: The warning a clamped start-up ramp logs (`limits`).
 START_CLAMPED = "ramp_start_up_clamped"
+
+
+#: The warning for a plant that keeps the rows of the plant as a whole (`_modules_apart`).
+MANY_MODULES = (
+    "%s may get more than %d modules, so they are planned together: where a ramp limit is slower than one time step, "
+    "the plan can come out cheaper than the modules could run it"
+)
 
 
 class RampRowsMissing(RuntimeError):
@@ -273,6 +282,8 @@ def _check_rows(m, names: pd.Index, c) -> None:
 
 def add_rows(n, sns) -> int:
     """Mask PyPSA's ramp cells of `units` and add this module's rows; returns the number of units covered."""
+    for comp in COMPONENTS:
+        module_units.correct_plant_rows(n, comp)
     return sum(_component_rows(n, sns, comp) for comp in COMPONENTS)
 
 
@@ -353,6 +364,7 @@ def _component_rows(n, sns, comp: str) -> int:
     # hour before the solve counts only where the plant held it.
     several = DataArray(_several(g, module).to_numpy(), coords=[names])
     counts = (several | in_relaxed).astype(float)
+    lowest = least
     held = p_init >= known * size * s_init * (1 - 1e-6)
     least_before = least.shift(snapshot=1).fillna(0.0) + known.where(held, 0.0) * first
     least, least_before = least * counts, least_before * counts
@@ -384,12 +396,66 @@ def _component_rows(n, sns, comp: str) -> int:
             ),
             active.sel(**at),
         )
+    _modules_apart(
+        n,
+        m,
+        comp,
+        modular.difference(relaxed, sort=False),
+        {
+            "least": lowest,
+            "most": most,
+            "up": up,
+            "down": down,
+            "start": start,
+            "shut": shut,
+            "mask_up": mask_up,
+            "mask_down": mask_down,
+        },
+        size,
+        p,
+        status_var,
+        start_up,
+        (p_init, s_init),
+    )
     ours = names[names.isin(relaxed)]
     if len(ours) and len(sns) > 1:
         _relaxed_rows(
             m, comp, ours, sns, p, s, s_prev, start_up, active, most * size, shut * size
         )
     return len(names)
+
+
+def _modules_apart(
+    n, m, comp, names, limits, size, p, status, start_up, before
+) -> None:
+    """Plan the modules of ``names`` one by one where a limit makes it matter which one moves (`module_units`)."""
+    if names.empty:
+        return
+    at = {"name": names}
+    keys = ("least", "most", "up", "down", "start", "shut")
+    slow = module_units.slow(*(limits[k].sel(**at) for k in keys))
+    names = names[slow.sel(**at).values]
+    g = n.c[comp].static.loc[names]
+    number = module_units.counts(g, _modules(g))
+    many = number.index[number > module_units.MOST]
+    if len(many):
+        logger.warning(MANY_MODULES, ", ".join(many), module_units.MOST)
+    number = number.drop(many)
+    if number.empty:
+        return
+    module_units.add(
+        m,
+        comp,
+        number,
+        _flag(g["p_nom_extendable"]),
+        size,
+        p=p,
+        status=status,
+        start_up=start_up,
+        before=before,
+        limits=limits,
+        times={"up": g["min_up_time"], "down": g["min_down_time"]},
+    )
 
 
 def _several(g: pd.DataFrame, module: pd.Series) -> pd.Series:

@@ -1,0 +1,220 @@
+"""
+Plants of several on/off modules: PyPSA's rows that read them as one unit (E1-33, `correct_plant_rows`), and each
+module of an on/off plant as a unit of its own (E1-40, `add`).
+
+PyPSA plans a plant of several modules as a number of modules that run and one output. That is exact as long as a
+module can go from its minimum load to its full load within one time step. Where a ramp limit is slower than that,
+the sum hides which module ramps: one that stops makes room for another, and the plan comes out cheaper than any the
+modules could follow. `add` then gives every module an output, a status and a start of its own, which add up to the
+plant's, and holds each to its own limits. The rows of the plant (`committable_ramp`) stay: they follow from these and
+help the solver.
+
+The modules are equal, so the solver would try each plan once per order of them. `_order` keeps one: of the modules
+that stood still before the solve, an earlier one is built first and runs at least as many hours.
+
+Not covered, and said in the solve log (`add` returns them): a plant that may get more than `MOST` modules. A relaxed
+plan runs parts of modules, so its modules have no meaning of their own; it keeps the plant's rows.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from xarray import DataArray
+
+#: The most modules planned one by one: each adds a variable for on or off in every hour.
+MOST = 12
+
+
+def slow(least, most, up, down, start, shut) -> DataArray:
+    """Per plant: can a limit bind so that it matters which module moves? True where a ramp is slower than the way
+    from the minimum to the full load in some hour, or where both a start and a stop limit hold a module back."""
+    room = (most.max("snapshot") - least.min("snapshot")) - 1e-9
+    ramps = (up.min("snapshot") < room) | (down.min("snapshot") < room)
+    full = most.max("snapshot") - 1e-9
+    return ramps | ((start < full) & (shut < full))
+
+
+def counts(g: pd.DataFrame, module: pd.Series) -> pd.Series:
+    """The most modules each plant has or may be given; inf without a limit."""
+    sized = g["p_nom_extendable"].fillna(False).astype(bool)
+    size = pd.to_numeric(g["p_nom_max"], errors="coerce").where(sized, g["p_nom"])
+    return np.floor(size.fillna(np.inf) / module + 1e-6)
+
+
+def several(g: pd.DataFrame) -> pd.Index:
+    """The on/off plants that have, or may be given, more than one module."""
+    if g.empty or "p_nom_mod" not in g.columns or "committable" not in g.columns:
+        return pd.Index([], name="name")
+    module = pd.to_numeric(g["p_nom_mod"], errors="coerce").fillna(0.0)
+    on_off = g["committable"].fillna(False).astype(bool) & (module > 0)
+    return g.index[on_off & (counts(g, module.where(module > 0)) > 1)]
+
+
+def correct_plant_rows(n, comp: str) -> None:
+    """Three rows of PyPSA 1.1.2 read a plant of several modules as one unit (E1-33). For such a plant:
+
+    - ``com-p-lower``: the minimum load of the whole plant for each module that runs. ``com-mod-p-lower`` holds it
+      per module, so the plant leaves the first.
+    - ``com-down-time``: with a minimum down time at most one module may run. Here: at most those not held down.
+    - ``com-status-min_up_time_must_stay_up``: exactly one module runs while the one that ran before the solve must
+      stay on. Here: at least one."""
+    m, g = n.model, n.c[comp].static
+    names = several(g)
+    if names.empty or f"{comp}-status" not in m.variables:
+        return
+    _leave(m, f"{comp}-com-p-lower", names)
+    status = m[f"{comp}-status"]
+    held = _leave(m, f"{comp}-com-status-min_up_time_must_stay_up", names)
+    if held is not None:
+        m.add_constraints(
+            status.sel(name=held.indexes["name"]) >= 1,
+            name=f"{comp}-com-modules-stay-up",
+            mask=held,
+        )
+    held = _leave(m, f"{comp}-com-down-time", names)
+    if held is None:
+        return
+    steps = g["min_down_time"].astype(int)
+    sized = g["p_nom_extendable"].fillna(False).astype(bool)
+    number = counts(g, pd.to_numeric(g["p_nom_mod"]).where(lambda v: v > 0))
+    later = {"snapshot": slice(1, None)}
+    for u in held.indexes["name"]:
+        stopped = (1 * m[f"{comp}-shut_down"].sel(name=u)).rolling(snapshot=steps[u])
+        row = (stopped.sum() + status.sel(name=u)).isel(**later)
+        most = float(number[u])
+        if sized[u]:
+            row, most = row - m[f"{comp}-n_mod"].sel(name=u), 0.0
+        m.add_constraints(
+            row <= most, name=f"{comp}-com-modules-down-time-{u}", mask=held.sel(name=u)
+        )
+
+
+def _leave(m, key: str, names) -> DataArray | None:
+    """Take ``names`` out of PyPSA's rows ``key``; which cells they had, None without any."""
+    if key not in m.constraints:
+        return None
+    data = m.constraints[key].data
+    labels = data["labels"]
+    ours = labels.coords["name"].isin(names)
+    had = (labels >= 0) & ours
+    data["labels"] = labels.where(~ours, -1)
+    had = had.sel(name=had.indexes["name"].intersection(names))
+    return had if bool(had.any()) else None
+
+
+def add(
+    m, comp, number, sized, size, *, p, status, start_up, before, limits, times
+) -> None:
+    """The rows of the modules of the plants ``number`` (plant: its most modules), on the sums ``p``, ``status`` and
+    ``start_up``. ``before`` is (output, modules on) the hour before, None without a known output; ``limits`` holds
+    least, most, up, down, start, shut in p.u. of a module and the masks of the ramp rows, all by hour and plant;
+    ``times`` the minimum up and down time in time steps."""
+    names = pd.Index(number.index, name="name")
+    sns = p.indexes["snapshot"]
+    module = pd.RangeIndex(1, int(number.max()) + 1, name="module")
+    there = DataArray(
+        module.to_numpy()[None, :] <= number.to_numpy()[:, None], coords=[names, module]
+    )
+    at = {"name": names}
+    size = size.sel(**at)
+    x = {k: v.sel(**at) for k, v in limits.items()}
+    coords, each = [sns, names, module], there.expand_dims(snapshot=sns)
+    label = f"module_units_{{}}_{comp}".format
+    out = m.add_variables(lower=0, coords=coords, mask=each, name=label("p"))
+    on = m.add_variables(binary=True, coords=coords, mask=each, name=label("status"))
+    begun = m.add_variables(
+        lower=0, upper=1, coords=coords, mask=each, name=label("start_up")
+    )
+
+    def rows(name, row, mask=each):
+        m.add_constraints(row, name=f"{comp}-module-units-{name}", mask=mask)
+
+    rows("output", out.sum("module") - p.sel(**at) == 0, None)
+    rows("on", on.sum("module") - status.sel(**at) == 0, None)
+    rows("starts", begun.sum("module") - start_up.sel(**at) == 0, None)
+    rows("least", out - x["least"] * size * on >= 0)
+    rows("most", out - x["most"] * size * on <= 0)
+
+    first = DataArray([1.0] + [0.0] * (len(sns) - 1), coords=[sns])
+    p_before, on_before = (v.sel(**at) for v in before)
+    ran = (DataArray(module.to_numpy(), coords=[module]) <= on_before) & there
+    held = m.add_variables(
+        lower=0,
+        upper=(size * ran).transpose("name", "module"),
+        coords=[names, module],
+        mask=there,
+        name=label("p_before"),
+    )
+    rows("output-before", held.sum("module") == p_before, None)
+    was_on = on.shift(snapshot=1) + ran.astype(float) * first
+    was_out = out.shift(snapshot=1) + held * first
+    kept, ended = on - begun, begun - on + was_on
+    rows("start-is-on", begun - on <= 0)
+    rows("start-was-off", begun + was_on <= 1)
+    rows("stop", ended >= 0)
+    ramp = out - was_out
+    rows(
+        "ramp-up",
+        ramp - x["up"] * size * kept - x["start"] * size * begun <= 0,
+        x["mask_up"] & each,
+    )
+    rows(
+        "ramp-down",
+        ramp + x["down"] * size * kept + x["shut"] * size * ended >= 0,
+        x["mask_down"] & each,
+    )
+    _stay(rows, names, times, on, begun, ended, there)
+    built = None
+    chosen = names[sized.loc[names].to_numpy()]
+    if len(chosen):
+        built = m.add_variables(
+            binary=True,
+            coords=[chosen, module],
+            mask=there.sel(name=chosen),
+            name=label("built"),
+        )
+        rows(
+            "built",
+            built.sum("module") - m[f"{comp}-n_mod"].sel(name=chosen) == 0,
+            None,
+        )
+        rows(
+            "on-is-built",
+            on.sel(name=chosen) - built <= 0,
+            each.sel(name=chosen),
+        )
+    _order(rows, on, built, chosen, there, ran)
+
+
+def _stay(rows, names, times, on, begun, ended, there) -> None:
+    """The minimum up and down time of each module, in PyPSA's form: from the second hour on, over the hours of the
+    solve."""
+    if on.sizes["snapshot"] < 2:
+        return
+    later = {"snapshot": slice(1, None)}
+    for word, moved, rest in (("up", begun, 1 * on), ("down", ended, 1 - on)):
+        for u in names:
+            steps = int(times[word][u])
+            if steps > 1:
+                last = (1 * moved.sel(name=u)).rolling(snapshot=steps).sum()
+                row = (last - rest.sel(name=u)).isel(**later)
+                rows(f"{word}-time-{u}", row <= 0, there.sel(name=u))
+
+
+def _order(rows, on, built, chosen, there, ran) -> None:
+    """Of two equal modules the earlier is built first and runs at least as many hours. Those that ran before the
+    solve are not equal to the others, nor to each other once they ramp."""
+    pair = (there & there.shift(module=-1, fill_value=False)).isel(
+        module=slice(None, -1)
+    )
+    idle = (~ran).isel(module=slice(None, -1))
+    if not pair.sizes["module"]:
+        return
+    head = {"module": slice(None, -1)}
+    if built is not None:
+        row = (built - built.shift(module=-1)).isel(**head)
+        rows("built-in-order", row >= 0, pair.sel(name=chosen))
+    hours = on.sum("snapshot")
+    row = (hours - hours.shift(module=-1)).isel(**head)
+    rows("run-in-order", row >= 0, pair & idle)
