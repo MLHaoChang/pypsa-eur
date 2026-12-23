@@ -116,8 +116,10 @@ def test_the_other_units_take_over_when_a_battery_runs_empty():
 
 
 def test_a_battery_that_ends_after_the_first_horizon_is_run_to_its_end():
-    """1 MW of the genset is left for 4 MW, so the battery gives 3 MW: 0.03 MWh last 36 s, and the 20 s of the first
-    horizon show nothing."""
+    """
+    1 MW of the genset is left for 4 MW, so the battery gives 3 MW: 0.03 MWh last 36 s, and the 20 s of the first
+    horizon show nothing.
+    """
     tr, r = event([genset(p0=9.0), held(out=0.03, p_n=20.0)], 4.0)
     assert tr.batteries["B"] == (pytest.approx(36.0, abs=1.0), "empty")
     assert r["ok"] is False and "battery B runs empty" in r["binding"]
@@ -127,15 +129,26 @@ def test_a_battery_that_ends_after_the_first_horizon_is_run_to_its_end():
 def test_a_battery_at_its_limit_by_the_hours_end_gives_no_free_relief(dp, p0, limit):
     """It charges with 5 MW and is full by the end: stopping at once would cover the 5 MW of lost import."""
     unit = dataclasses.replace(battery(p0=p0), **{limit: 0.0})
-    assert F.simulate([genset(), unit], F.step(dp), t_end=5.0).df[-1] == pytest.approx(0.0, abs=1e-6)
+    assert F.simulate([genset(), unit], F.step(dp), t_end=5.0).df[-1] == pytest.approx(
+        0.0, abs=1e-6
+    )
     (kept,) = F._on_schedule([unit], dp)
     df = F.simulate([genset(), kept], F.step(dp), t_end=20.0).df[-1]
-    assert abs(df) == pytest.approx(0.5, abs=0.01) and df * dp < 0.0      # 5 MW on 5 + 5 MW/Hz
-    assert (kept.lo if p0 < 0.0 else kept.hi) == p0                       # and it goes no further that way
+    assert (
+        abs(df) == pytest.approx(0.5, abs=0.01) and df * dp < 0.0
+    )  # 5 MW on 5 + 5 MW/Hz
+    assert (kept.lo if p0 < 0.0 else kept.hi) == p0  # and it goes no further that way
 
 
-@pytest.mark.parametrize("dp, unit", [(-5.0, held(into=0.0, p0=-5.0)), (5.0, held(out=0.0, p0=5.0)),
-                                      (5.0, held(into=1.0, p0=-5.0)), (5.0, held(into=0.0, p0=5.0))])
+@pytest.mark.parametrize(
+    "dp, unit",
+    [
+        (-5.0, held(into=0.0, p0=-5.0)),
+        (5.0, held(out=0.0, p0=5.0)),
+        (5.0, held(into=1.0, p0=-5.0)),
+        (5.0, held(into=0.0, p0=5.0)),
+    ],
+)
 def test_a_limit_that_adds_to_the_loss_or_is_not_reached_stays(dp, unit):
     assert F._on_schedule([unit], dp) == [unit]
 
@@ -263,10 +276,18 @@ def test_half_of_the_energy_columns_is_refused():
 @pytest.mark.parametrize("given, e_mwh", [(1.2, 1.2), (math.nan, 1.5 * F.BATTERY_ETA)])
 def test_a_ups_gives_its_load_what_the_solve_says_it_can(given, e_mwh):
     """The solve's own discharge loss where the table has it, else 95 %."""
-    ups = {**urow(energy_out_mwh=given), "unit_id": "UPS1", "soc_start_mwh": 1.5, "p_ups_it_mw": 20.0}
+    ups = {
+        **urow(energy_out_mwh=given),
+        "unit_id": "UPS1",
+        "soc_start_mwh": 1.5,
+        "p_ups_it_mw": 20.0,
+    }
     units, soc = F._units_at(ups_campus(), ups_rows(), pd.DataFrame([ups]), [])
     unit = next(u for u in units if u.name == "UPS1")
-    assert (unit.ups["it_mw"], unit.ups["e_mwh"]) == (20.0, pytest.approx(e_mwh)) and soc["UPS1"] == 1.5
+    assert (unit.ups["it_mw"], unit.ups["e_mwh"]) == (
+        20.0,
+        pytest.approx(e_mwh),
+    ) and soc["UPS1"] == 1.5
 
 
 # ── the whole study ────────────────────────────────────────────────────────
@@ -293,9 +314,15 @@ def _study(tmp_path, soc):
     )
 
 
-def test_the_critical_hours_and_every_hour_both_keep_the_schedule_at_the_opening(tmp_path, monkeypatch):
+def test_the_critical_hours_and_every_hour_both_keep_the_schedule_at_the_opening(
+    tmp_path, monkeypatch
+):
     seen, real = [], F._on_schedule
-    monkeypatch.setattr(F, "_on_schedule", lambda us, dp: seen.append(sys._getframe(1).f_code.co_name) or real(us, dp))
+    monkeypatch.setattr(
+        F,
+        "_on_schedule",
+        lambda us, dp: seen.append(sys._getframe(1).f_code.co_name) or real(us, dp),
+    )
     _study(tmp_path, 10.0)
     F.campus_frequency_study(ups_campus(), hourly(), [(2030, 0)])
     assert set(seen) == {"e1", "e1_every_hour"}
