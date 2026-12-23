@@ -598,7 +598,11 @@ def _range_causes(t: _Told, x: C.AssumedRange, meet: str = MEET) -> list[dict]:
     ranged = not set(machines) <= set(x.good_only)
     bad = " The figures are those of the bad case." if ranged else ""
     assumed = f"The failure data of {_quoted(t.machines(machines))} are assumed.{bad}"
-    each = "That alone decides" if len(alone) == 1 else "Each of them alone decides"
+    each = (
+        "This machine alone decides"
+        if len(alone) == 1
+        else "Each of them alone decides"
+    )
     said = {
         C.ONE_ALONE: f"{assumed} {each} whether {meet}",
         C.SEVERAL_TOGETHER: f"{assumed} Together they decide whether {meet}, and none does alone",

@@ -121,12 +121,38 @@ def test_a_reached_goal_stands_beside_not_validated():
     assert (a["why"]["rows"], a["validated"]) == ([], "")
 
 
-def test_a_figure_is_never_rounded_to_the_other_side_of_its_goal():
-    for value, limit, said in ((3.04, 3.02, "3.04"), (3.0, 3.02, "3.0"), (3.02, 3.02, "3.0")):  # fmt: skip
-        t = R(M.GOAL.targets[0], limit=limit)
-        text = W._Of(t, M.result()).show(value)
-        assert text == said or value == limit
-        assert (float(text) > limit) == (value > limit)
+@pytest.mark.parametrize(
+    ("template", "limit", "value", "said"),
+    [
+        # At most 3.02 hours a year, on both sides of it and on it.
+        (None, 3.02, 3.04, "3.04"),
+        (None, 3.02, 3.01, "3.0"),
+        (None, 3.02, 3.02, "3.02"),
+        # At least 99.97 % of the contract.
+        ("eh_concentrator_staged", 0.9997, 0.9996, "99.96"),
+        ("eh_concentrator_staged", 0.9997, 0.9998, "100.0"),
+        ("eh_concentrator_staged", 0.9997, 0.9997, "99.97"),
+    ],
+)
+def test_a_figure_is_never_rounded_to_the_other_side_of_its_goal(
+    template, limit, value, said, monkeypatch
+):
+    r = example(template, monkeypatch) if template else M.result()
+    goal = R(r.goal.targets[-1], limit=limit)
+    assert (C.INDICES[goal.index].rule == C.AT_LEAST) == bool(template)
+    assert W._Of(goal, r).show(value) == said
+
+
+def test_no_goal_of_several_is_reached_by_a_site_that_is_not_served(monkeypatch):
+    t = W._Told(example("eh_concentrator_staged", monkeypatch))
+    # Every figure lies within its goal: only the load that is not served speaks against it.
+    hours = dict(value=1.0, low=0.5, high=2.0)
+    share = dict(value=0.998, low=0.995, high=1.0)
+    rows = tuple(R(i, held_back=(), **(share if i.answers(t.goals[1].target) else hours)) for i in t.answer.indices)  # fmt: skip
+    t.answer = R(t.answer, indices=rows, target_states=(C.REACHED,) * 2, goal_state=C.REACHED)  # fmt: skip
+    assert {x["word"] for x in W._goal_rows(t)["rows"]} == {"reached"}
+    t.answer = R(t.answer, dispatch=C.NOT_SERVED, dispatch_reason="8 MW are short")
+    assert {x["word"] for x in W._goal_rows(t)["rows"]} == {"not reached"}
 
 
 def test_the_upgrades_are_named_with_every_answer_that_has_some():
@@ -1129,7 +1155,7 @@ def ranged(figure, *args, **kw):
 @pytest.mark.parametrize(
     ("cause", "deciding", "said"),
     [
-        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed. The figures are those of the bad case. That alone decides whether the figures meet the goal."),
+        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed. The figures are those of the bad case. This machine alone decides whether the figures meet the goal."),
         (C.ONE_ALONE, ((M.GAS, M.MORE_GAS), (M.OIL,)), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Each of them alone decides whether the figures meet the goal."),
         (C.SEVERAL_TOGETHER, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Together they decide whether the figures meet the goal, and none does alone."),
         (C.NO_BAD_CASE, ((M.GAS,),), "For “gas_1” no failures in operation are published, so only a good case was counted. The figures may be too good."),
@@ -1158,7 +1184,7 @@ def test_a_range_says_nothing_that_another_open_point_makes_untrue():
     sets = tuple(M.row(u, figure) for u in M.SETS)
     up = M.upgrade(sets, C.UNDECIDED, 0)
     lines = texts(answer(M.result(up=up))["why"])
-    assert any("That alone decides whether the figures meet the goal." in x for x in lines)  # fmt: skip
+    assert any("This machine alone decides whether the figures meet the goal." in x for x in lines)  # fmt: skip
     assert not any("decides whether the goal is reached" in x for x in lines)
     assert any("only a good case was counted" in x for x in lines)
 
@@ -1174,7 +1200,7 @@ def test_two_goals_open_for_two_causes_are_named(monkeypatch):
     )
     t.answer, t.state = SimpleNamespace(indices=found), C.NOT_DECIDED
     lines = [x["text"] for x in W._why(t)]
-    (first,) = [x for x in lines if "That alone" in x]
+    (first,) = [x for x in lines if "This machine alone" in x]
     (second,) = [x for x in lines if "Together they" in x]
     for text, g in ((first, a), (second, b)):
         years = [f"{g.inside} in {p.name}" for p in t.r.site.periods]
