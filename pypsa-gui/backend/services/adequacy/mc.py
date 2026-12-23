@@ -1250,14 +1250,20 @@ class _PocketRun:
             code |= (~up).astype(np.int32) << j
         n_state = 1 << len(names)
         cells = np.zeros(n_state, dtype=np.int64)
-        carried = np.array([
-            sum((np.asarray(mw, dtype=float) for j, mw in enumerate(p.feeder_mw)
-                 if not c >> j & 1), np.zeros(len(p.load)))
-            for c in range(n_state)])
-        short = np.asarray(p.load, dtype=float)[None, :] - carried > SHORTFALL_TOL
-        for h in np.flatnonzero(short.any(axis=0)):
-            cells += np.bincount(code[h], minlength=n_state) * short[:, h]
-        for c in np.flatnonzero(short.any(axis=1)):
+        ever = np.zeros(n_state, dtype=bool)
+        load = np.asarray(p.load, dtype=float)
+        # A block of hours at a time: all of them at once is 2 GB with 12
+        # feeders and three years.
+        for start in range(0, len(load), 256):
+            sl = slice(start, start + 256)
+            carried = np.zeros((n_state, len(load[sl])))
+            for j, mw in enumerate(p.feeder_mw):
+                carried[np.arange(n_state) >> j & 1 == 0] += np.asarray(mw, float)[sl]
+            short = load[sl] - carried > SHORTFALL_TOL
+            ever |= short.any(axis=1)
+            for i in np.flatnonzero(short.any(axis=0)):
+                cells += np.bincount(code[start + i], minlength=n_state) * short[:, i]
+        for c in np.flatnonzero(ever):
             key = (p.name, tuple(x for j, x in enumerate(names) if c >> j & 1))
             sink[key] = sink.get(key, 0) + int(cells[c])
         sink[p.name] = sink.get(p.name, 0) + int(cells.sum())

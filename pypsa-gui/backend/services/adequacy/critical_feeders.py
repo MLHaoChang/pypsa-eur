@@ -638,6 +638,32 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
     return units, stores, missing
 
 
+def _sends_unlimited(n, p: Pocket, units: list[str], stores: list[str], inputs) -> bool:
+    """Whether what the simulation lets the pocket send to the hub can exceed
+    what its feeders take: in some hour its units and stores can give more
+    than its own load plus the feeders' limits out of the pocket."""
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.copt import _availability_mw
+    from services.adequacy.mc import SHORTFALL_TOL
+
+    give = -np.clip(np.asarray(p.load, dtype=float), 0.0, None)
+    for u in inputs.units:
+        if u.name in units:
+            give = give + _availability_mw(u, len(give))
+    for s in inputs.storage:
+        if s.name in stores:
+            give = give + (
+                s.p_nom_mw if s.capacity_series is None else s.capacity_series
+            )
+    blocks = period_blocks(n.snapshots)
+    sizes = _sizes(n, "links", blocks)
+    for f in p.feeders:
+        ends = [str(n.links.at[f, e]) for e in ("bus0", "bus1")]
+        far = ends[ends[0] in p.pocket_buses]
+        give = give - _delivers(n, f, far, sizes[f], blocks)
+    return bool((give > SHORTFALL_TOL).any())
+
+
 def mc_pocket_name(p: Pocket) -> str:
     """The name a pocket's ``mc.PocketSpec`` carries, and so the key of its
     count in ``pocket_cut_cells_drawn`` (DC COH 29b)."""
@@ -713,6 +739,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
             )
         )
         p.sampled, p.bound = True, False
+        sends = _sends_unlimited(n, p, units, stores, inputs)
         for r in rows:
             if r["name"] in p.feeders and r["model"] == NO_CAPACITY:
                 r["upper_bound"] = False
@@ -720,6 +747,8 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
             elif r["name"] in p.feeders:
                 r["model"] = SAMPLED
                 r["upper_bound"] = False
+                if sends:
+                    r["sends_unlimited"] = True
                 r["reason"] = (
                     "sampled in the simulation: while it is out, the "
                     "must-stay-on bus runs on its own units and storage"
@@ -1236,12 +1265,13 @@ def certification_note(rows: list[dict]) -> str | None:
             f"{case if len(names) > 1 else ''}{_quoted(names)} can carry less than "
             f"the load of {bus}. Those hours count as shortfall, by the missing part"
         )
-        if any(r["model"] == SAMPLED for r in group):
-            text += (
-                f". What {bus} sends back to the hub is not limited by the feeders, "
-                "even where a feeder runs one way"
-            )
         said.append(text)
+    for buses in sorted({tuple(r["buses"]) for r in rows if r.get("sends_unlimited")}):
+        said.append(
+            f"The units and batteries of {_quoted(buses)} can give more than its "
+            "own load and its feeders take. The simulation does not limit what "
+            "goes back to the hub, so the hub can look better supplied than it is"
+        )
     for names in sorted({tuple(r["fails_with"]) for r in rows if r.get("fails_with")}):
         said.append(
             f"{_quoted(names)} each have a shared outage rate, which is not "

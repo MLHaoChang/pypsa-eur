@@ -155,6 +155,78 @@ def test_a_feeder_without_capacity_needs_no_outage_data():
     assert _terms(n) == pytest.approx((87.6, 876.0))
 
 
+def _own_unit(n, mw=1.0, rate=1e-9):
+    n.add(
+        "Generator",
+        "own",
+        bus="crit",
+        carrier="gas",
+        p_nom=mw,
+        marginal_cost=9.0,
+        outage_rate_value=rate,
+        outage_rate_basis="EFORd",
+        mttr_hours=8.0,
+    )
+    return n
+
+
+def test_a_feeder_without_capacity_does_not_stop_the_simulation_of_its_bus():
+    # Own unit 1 MW: 9 MW short while the good feeder is out, 10 %. The 0 MW feeder has no outage data and needs none.
+    n = _own_unit(_hub_with_one_critical_feeder(feeder_rate=0.1))
+    _second(n, "a_first", active=False, rate=float("nan"))
+    report = _run(n, _pack())
+    pay = report.sections["certification"].payload
+    assert {r["name"]: r["model"] for r in pay["critical_feeders"]} == {
+        "crit_feeder": "sampled",
+        "a_first": "no_capacity",
+    }
+    assert report.mc_lole_h == pytest.approx(876.0, rel=0.15)
+    assert pay["eue_mwh"] == pytest.approx(9 * report.mc_lole_h)
+
+
+def test_a_bus_whose_feeders_all_have_no_capacity_lives_on_its_own_unit():
+    n = _own_unit(_hub_with_one_critical_feeder(), mw=12.0, rate=0.1)
+    n.links["active"] = n.links.index != "crit_feeder"
+    report = _run(n, _pack())
+    assert report.mc_lole_h == pytest.approx(876.0, rel=0.15)
+    pay = report.sections["certification"].payload
+    assert pay["eue_mwh"] == pytest.approx(10 * report.mc_lole_h)
+
+
+@pytest.mark.parametrize(
+    "own, p_min, said",
+    [
+        # Load 10 MW. A one-way feeder takes nothing back.
+        (9.0, 0.0, False),
+        (12.0, 0.0, True),
+        # 20 MW × 0.5 can go back: 10 + 10.
+        (12.0, -0.5, False),
+        (25.0, -0.5, True),
+    ],
+)
+def test_the_note_names_a_bus_that_can_send_more_than_its_feeders_take(
+    own, p_min, said
+):
+    n = _own_unit(_hub_with_one_critical_feeder(), mw=own)
+    n.links.at["crit_feeder", "p_min_pu"] = p_min
+    note = _run(n, _pack()).sections["certification"].payload["critical_feeder_note"]
+    assert ("The units and batteries of “crit” can give more than" in note) is said
+
+
+def test_a_battery_counts_in_what_a_bus_can_send_back():
+    n = _hub_with_one_critical_feeder()
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="crit",
+        carrier="battery",
+        p_nom=15.0,
+        max_hours=4.0,
+    )
+    note = _run(n, _pack()).sections["certification"].payload["critical_feeder_note"]
+    assert "The units and batteries of “crit” can give more than" in note
+
+
 def test_the_part_that_is_missing_counts_even_with_every_feeder_in():
     n = _hub_with_one_critical_feeder()
     n.links.at["crit_feeder", "p_nom"] = 7.0
@@ -258,6 +330,53 @@ def test_a_feeder_is_chained_in_the_years_before_its_bus_has_a_unit(built, chain
     assert [(r["name"], r["chained"]) for r in rows] == [("crit_feeder", chained)]
 
 
+def test_a_feeder_supplies_nothing_until_the_link_before_it_is_built():
+    # ``mid`` gets its unit and the Link that reaches it in 2035.
+    n = _hub_with_one_critical_feeder()
+    n.add("Bus", "mid", carrier="AC")
+    n.add("Generator", "late", bus="mid", carrier="gas", p_nom=50.0)
+    _second(n, bus0="mid")
+    _second(n, "up", bus1="mid")
+    n = _staged(n)
+    for df, x in ((n.generators, "late"), (n.links, "up")):
+        df.at[x, "build_year"] = 2035
+        df.at[x, "lifetime"] = 40.0
+    rows, mw = cf.critical_feeders(
+        n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
+    )
+    assert not any(r["chained"] for r in rows)
+    carried = mw[("crit",), "crit_feeder_2"]
+    assert carried[:84].max() == 0.0 and carried[84:].min() == 20.0
+
+
+def test_a_link_without_capacity_that_leads_to_no_supply_is_not_named():
+    # The bus has a unit of its own; ``empty`` comes from a bus with nothing.
+    n = _own_unit(_hub_with_one_critical_feeder())
+    n.add("Bus", "nothing", carrier="AC")
+    _second(n, "empty", bus0="nothing", p_nom=0.0)
+    rows, _ = cf.critical_feeders(
+        n, hub_buses=["island", "crit", "nothing"], import_links=["import_poc"]
+    )
+    assert [r["name"] for r in rows] == ["crit_feeder"]
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_a_candidate_or_store_that_is_switched_off_is_no_supply(active):
+    n = _hub_with_one_critical_feeder()
+    n.add(
+        "Generator",
+        "cand",
+        bus="crit",
+        carrier="gas",
+        p_nom_extendable=True,
+        active=active,
+    )
+    assert [r["own_units"] for r in _rows(n)[0]] == [active]
+    n.remove("Generator", "cand")
+    n.add("Store", "tank", bus="crit", carrier="battery", e_nom=30.0, active=active)
+    assert [r["own_units"] for r in _rows(n)[0]] == [active]
+
+
 def test_a_feeder_that_comes_with_its_bus_s_unit_is_not_chained():
     n = _second(_hub_with_one_critical_feeder(), bus0="mid")
     n.add("Bus", "mid", carrier="AC")
@@ -307,12 +426,6 @@ def test_a_feeder_without_capacity_gives_a_chained_bus_no_figure():
         "none": "no_capacity",
     }
     assert cf.pocket_series(n, rows, feeder_mw=mw) == []
-
-
-@pytest.mark.parametrize("model, said", [("sampled", True), ("composed", False)])
-def test_only_a_simulated_bus_can_send_power_back(model, said):
-    row = {"name": "f", "model": model, "buses": ["crit"], "partial": True}
-    assert ("sends back to the hub" in cf.certification_note([row])) is said
 
 
 def test_a_unit_the_solve_did_not_build_is_no_supply_of_its_own():
@@ -376,6 +489,16 @@ def test_one_tagged_feeder_beside_an_untagged_one_shares_nothing():
     n.links["common_mode_rate"] = float("nan")
     n.links.at["crit_feeder", "common_mode_rate"] = 1e-3
     assert _run(n, _pack()).sections["certification"].payload["verdict"] == "pass"
+
+
+def test_a_tagged_feeder_that_leads_to_no_supply_shares_nothing():
+    n = _second(_hub_with_one_critical_feeder(), bus0="nothing")
+    n.add("Bus", "nothing", carrier="AC")
+    n.links["common_mode_rate"] = 1e-3
+    rows, _ = cf.critical_feeders(
+        n, hub_buses=["island", "crit", "nothing"], import_links=["import_poc"]
+    )
+    assert not any(r.get("fails_with") for r in rows)
 
 
 def test_more_than_twelve_feeders_get_no_figure_and_no_pass():
@@ -521,6 +644,77 @@ def test_the_hubs_own_battery_is_not_held_by_the_feeder(out_hours):
     # then load 20: 5 MW short for six hours, 30 of the 50 MWh.
     got = _one(_spec(), [5.0] * 6 + [20.0] * 6, [_unit("hub", 15.0)], [b], soc=0.0)
     assert got == pytest.approx((0.0, 0.0))
+
+
+def test_the_hubs_battery_charges_freely_beside_one_behind_a_short_feeder(out_hours):
+    out_hours(a=range(0, 12))
+    kw = dict(eff_store=1.0, eff_dispatch=1.0)
+    # As above, with an empty battery in the pocket that has 1 MW of room: of
+    # the 10 MW to spare it takes 1 and the hub's own the other 9.
+    stores = [
+        StorageSpec("bat", p_nom_mw=1.0, e_nom_mwh=1.0, **kw),
+        StorageSpec("hubbat", p_nom_mw=10.0, e_nom_mwh=50.0, **kw),
+    ]
+    residual = [5.0] * 6 + [20.0] * 6
+    got = _one(_spec(stores=("bat",)), residual, [_unit("hub", 15.0)], stores, soc=0.0)
+    assert got == pytest.approx((0.0, 0.0))
+
+
+def test_a_feeder_that_never_fails_has_its_own_path(out_hours):
+    # Load 10, 6 MW each. Feeder a is out in two hours: 4 MW short. Feeder b
+    # has an outage rate of 0 and stays in.
+    out_hours(a=[2, 3], b=[2, 3])
+    spec = _spec(load=10.0)
+    spec = PocketSpec(
+        **{**spec.__dict__, "feeders": (("a", 0.1, 10.0), ("b", 0.0, 10.0))}
+    )
+    assert _one(spec, 10.0, [_unit("hub", 50.0)]) == pytest.approx((2.0, 8.0))
+
+
+def test_plans_with_other_feeder_sizes_do_not_share_a_stored_result():
+    from services.adequacy.elcc import baseline_key
+
+    def key(mw):
+        inputs = MCInputs(
+            units=(_unit("hub", 50.0),),
+            residual=np.full(H, 5.0),
+            weights=np.ones(H),
+            periods=(("ALL", 0, H),),
+            storage=(),
+            nyears=1.0,
+            pockets=(_spec(mw=mw),),
+        )
+        return baseline_key(
+            inputs, draws=2, seed=0, cov_target=0.1, max_draws=2, batch=2
+        )
+
+    assert key((6.0, 6.0)) == key((6.0, 6.0))
+    assert key((6.0, 6.0)) != key((6.0, 4.0))
+
+
+def test_counting_the_combinations_of_twelve_feeders_stays_small():
+    import tracemalloc
+    from types import SimpleNamespace
+
+    hours, n_f = 26280, 12
+    rng = np.random.default_rng(0)
+    up = rng.random((n_f, hours, 2)) > 0.3
+    size = np.arange(1.0, n_f + 1)
+    spec = PocketSpec(
+        name="it",
+        feeders=tuple((f"f{i}", 0.1, 10.0) for i in range(n_f)),
+        load=np.full(hours, 50.0),
+        feeder_mw=tuple(np.full(hours, s) for s in size),
+    )
+    sink = {}
+    tracemalloc.start()
+    mc._PocketRun._count_states(SimpleNamespace(paths={"it": list(up)}), spec, sink)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 100e6
+    # The same count straight from the paths.
+    left = np.tensordot(size, up, axes=1)
+    assert sink["it"] == np.count_nonzero(50.0 - left > mc.SHORTFALL_TOL)
 
 
 @pytest.mark.parametrize("draw_seed", [1, 2])
