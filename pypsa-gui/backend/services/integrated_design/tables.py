@@ -290,7 +290,7 @@ def _fewer(t: W._Told, simulated: dict, unit: str, n: int) -> list[str]:
         cannot = "cannot serve its load"
         return [f"{start} the site {cannot}{also}, even when nothing fails."]
     if row.dispatch == C.NOT_SOLVED:
-        out.append(f"{start} it is not known whether the site can serve its load.")
+        out.append(f"{start}, it is not known whether the site can serve its load.")
     for g, i in zip(t.goals, t.worst):
         period = i.period if i else ""
         less, now = t.at(row, g, period), t.at(full, g, period)
@@ -365,7 +365,8 @@ def _reason(c: C.Compliance) -> str:
     if not c.reason or any(x.status in (C.OPEN, C.NOT_RUN) for x in c.checks):
         return ""
     why = W._clean(c.reason, 200)
-    return W._sentence(f"The grid checks are not decided: {why}" if c.checks else W._capital(why))  # fmt: skip
+    open_ = c.checks and c.status == C.OPEN
+    return W._sentence(f"The grid checks are not decided: {why}" if open_ else W._capital(why))  # fmt: skip
 
 
 def _check(x: C.Check) -> dict:

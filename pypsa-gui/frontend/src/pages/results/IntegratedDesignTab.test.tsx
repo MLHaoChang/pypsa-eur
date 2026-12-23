@@ -70,6 +70,17 @@ describe('IntegratedDesignView', () => {
     expect(screen.getByTestId('design-changed').textContent).toBe(all.unknown.text)
   })
 
+  it('says where the other periods of a goal are', () => {
+    show('two_goals_staged')
+    const goals = screen.getByTestId('design-goals').textContent
+    expect(goals).toContain('Worst period')
+    const title = all.two_goals_staged.answer!.tables.before ? 'Before and after' : 'Figures and cost'
+    expect(goals).toContain(`All periods are under “${title}”.`)
+    cleanup()
+    show('long_name')
+    expect(screen.getByTestId('design-goals').textContent).not.toMatch(/period/)
+  })
+
   it('judges no goal by colour and stresses no line when the result is out of date', () => {
     const two = all.two_goals_staged.answer!
     const answer = {
