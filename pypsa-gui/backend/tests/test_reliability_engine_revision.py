@@ -329,7 +329,9 @@ def test_every_surface_says_the_same_sentence():
 
 
 @pytest.mark.parametrize("made_with, old", [(None, True), (3, True), (4, False)])
-def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(made_with, old):
+def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
+    made_with, old
+):
     # Revision 4 (E4-06): such a feeder carries no more than its MW.
     for verdict in ("fail", "inconclusive", None):
         pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
