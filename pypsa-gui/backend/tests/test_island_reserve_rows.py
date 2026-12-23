@@ -450,13 +450,13 @@ def test_the_longest_of_the_periods_times_goes_on_record(slow_until):
 
 
 def test_a_charging_battery_that_trips_leaves_its_power_to_the_other():
-    """b keeps the room to take what c takes: with c at 6 MW and 1 MW of
+    """Battery b keeps the room to take what c takes: with c at 6 MW and 1 MW of
     losses, b charges at no more than its 10 MW less 7."""
-    n = _net(holding=-1.0, cyclic=False)
+    n = _net(holding=-100.0, cyclic=False)
     n.add("StorageUnit", "c", **n.storage_units.loc["b"].dropna().to_dict())
     # 12 MW that never charge at more than 6, so that c has room for b's own trip
     n.storage_units.loc["c", ["max_hours", "p_nom", "p_min_pu"]] = 100.0, 12.0, -0.5
-    n.storage_units.loc["c", "marginal_cost_storage"] = -100.0
+    n.storage_units.loc["c", "marginal_cost_storage"] = -200.0
     n.storage_units.loc[["b", "c"], "state_of_charge_initial"] = 5.0
     island = _sidecar(more={"c": dict(_BESS)}, island_loss_mw=1.0)
     _solve(n, island)
