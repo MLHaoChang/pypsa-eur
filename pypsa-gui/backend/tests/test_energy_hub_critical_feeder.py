@@ -623,12 +623,22 @@ def _sun_never_fails(n):
 
 def test_a_bound_under_the_goal_does_not_block_a_pass():
     # 1e-5 × 8,760 ≈ 0.09 h/yr even with the backup ignored: under 3 h/yr.
-    n = _with_must_take(_hub_with_one_critical_feeder(feeder_rate=1e-5))
-    report = _run(_sun_never_fails(n), _pack())
+    # A plain store keeps the feeder on its bound; solar without failure data would leave the goal undecided by itself.
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-5)
+    n.add("Store", "crit_store", bus="crit", e_nom=10.0)
+    report = _run(n, _pack())
     pay = report.sections["certification"].payload
     assert pay["verdict"] == "pass", report.sections["certification"].note
     assert pay["critical_feeders"][0]["lole_h"] == pytest.approx(0.0876, rel=0.02)
     assert pay["confident"] is True and pay["feeder_bound"] is None
+
+
+def test_solar_without_failure_data_leaves_the_goal_undecided_not_the_feeder():
+    n = _with_must_take(_hub_with_one_critical_feeder(feeder_rate=1e-5))
+    pay = _run(n, _pack()).sections["certification"].payload
+    assert pay["verdict"] == "inconclusive" and pay["feeder_bound"] is None
+    assert pay["no_failure_data"]["names"] == ["crit_pv"]
+    assert pay["no_failure_data"]["holds"] is True
 
 
 def test_the_bound_is_the_composed_figure_for_the_same_feeder():
