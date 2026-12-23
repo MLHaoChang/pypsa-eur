@@ -271,6 +271,9 @@ def test_the_option_and_its_section_say_the_supply_is_not_paid_for():
     table["selection"] = {"selected_id": "n1_generation"}
     assert R.redundancy_section_status(table) == ("ok", None)
     assert said() == []
+    # A study without the table is reviewed all the same.
+    for section in (None, {"status": "skipped", "payload": None}):
+        review_report({"sections": {"redundancy": section}})
 
 
 # ── cases the review found ────────────────────────────────────────────────
