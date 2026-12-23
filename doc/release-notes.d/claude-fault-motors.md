@@ -1,0 +1,3 @@
+* Feat(gridspine): a motor that a process unit states (rating and start method) now counts in the campus's maximum fault current and in the peak, so a switchboard can fail its rating that passed before. It counts with the motor's own start current, or 6 times its rated current where none is stated, also behind a soft starter. A variable-speed drive counts with 3 times, unless the campus file says that it cannot feed back (`drive_feeds_back: false`). The minimum fault current does not change.
+
+* Feat(gridspine): the verdict on a switchboard names the motors it counts and the loads without motor data, whose motors would raise the current.
