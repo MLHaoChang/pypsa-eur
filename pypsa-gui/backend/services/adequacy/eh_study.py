@@ -821,7 +821,7 @@ def _stage_mc_certify(st: _Study) -> None:
         **({"critical_parts": dict(scope["critical_parts"])}
            if scope.get("critical_parts") else {}),
         "critical_feeder_note": cf.certification_note(
-            feeders, scope.get("critical_parts")),
+            feeders, scope.get("critical_parts"), res.get("rare_outages") or ()),
         # Why a pass was withheld (F6'), or None: read by the review and the
         # Guided headline so they name the feeder, not "more draws".
         "feeder_bound": feeder_bound,
