@@ -366,6 +366,13 @@ class _Told:
         """A unit on offer by its label, one the site has by its name."""
         return _clean(self.offered[unit].label if unit in self.offered else unit)
 
+    def machine(self, m: C.Machine) -> str:
+        """A unit on offer has no component, and its name is the id of the candidate."""
+        return self.label(m.name) if m.component is None else _clean(m.name)
+
+    def machines(self, found: Iterable[C.Machine]) -> list[str]:
+        return list(dict.fromkeys(self.machine(m) for m in found))
+
     def money(self, amount: float) -> str:
         return _money(amount, self.r.currency)
 
@@ -537,11 +544,52 @@ def _why(t: _Told) -> list[dict]:
                     out.append(_line(x.text))
             for x in i.unjudged:
                 out.append(_line(_unjudged(g, x)))
-            free = dataclasses.replace(i, held_back=())
+            out += _range_causes(t, i.assumed_range)
+            free = dataclasses.replace(i, held_back=(), assumed_range=None)
             straddles |= C.target_state(g.target, free) != C.REACHED
     if straddles:
         out.append(_line(WHOLE_RANGE))
     return _once(out)
+
+
+def _range_causes(t: _Told, x: C.AssumedRange | None) -> list[dict]:
+    """Why assumed failure data leave a figure open, and what the reader can do: one sentence for each cause."""
+    if x is None:
+        return []
+    out = []
+    if x.cause == C.ONE_ALONE:
+        names = t.machines(m for group in x.deciding for m in group)
+        each = "That alone decides" if len(names) == 1 else "Each of them alone decides"
+        out.append(
+            f"The failure data of {_quoted(names)} are assumed, with a good and a bad case. {each} whether the goal is reached"
+        )
+    elif x.cause == C.SEVERAL_TOGETHER:
+        out.append(
+            f"The failure data of {_quoted(t.machines(x.machines))} are assumed, with a good and a bad case. Together they decide whether the goal is reached, and none does alone"
+        )
+    elif x.cause == C.CASE_NOT_DECIDED:
+        out.append(
+            f"The failure data of {_quoted(t.machines(x.machines))} are assumed, with a good and a bad case. For one of the two the simulation cannot decide yet whether the goal is reached"
+        )
+    elif x.cause == C.NOT_ALL_TRIED:
+        out.append(
+            "Assumed failure data decide whether the goal is reached. Which machine does is not known: not every one was tried alone"
+        )
+    lines = [_line(text, "assets") for text in out]
+    return [*lines, *_good_only(t, x)]
+
+
+def _good_only(t: _Told, x: C.AssumedRange | None) -> list[dict]:
+    """The machines that stand at their good case, for no bad one is published: the figure may be too good."""
+    if x is None or not x.good_only:
+        return []
+    names = _quoted(t.machines(x.good_only))
+    return [
+        _line(
+            f"For {names} no failures in operation are published, so only a good case was counted. The figures may be too good",
+            "assets",
+        )
+    ]
 
 
 def _once(lines: list[dict]) -> list[dict]:
@@ -639,6 +687,10 @@ def _beside(t: _Told) -> list[dict]:
             for k in rates
         )
     }
+    ranges = [i.assumed_range for g in t.goals for i in t.found(row, g)]
+    assumed |= {x for a in ranges if a for x in t.machines(a.machines)}
+    if t.state != C.NOT_DECIDED:  # else it stands among the reasons
+        out += _once([x for a in ranges for x in _good_only(t, a)])
     if assumed and t.goals:
         out.append(
             _line(

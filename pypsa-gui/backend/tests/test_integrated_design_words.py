@@ -176,7 +176,9 @@ def test_the_goal_is_one_sentence_whatever_it_counts():
 
 
 def test_a_failed_grid_check_is_said_in_the_headline_and_in_a_mark():
-    fault = C.Check("f", "Fault level", C.FAIL, "too high", "campus study", M.CALC)
+    fault = C.Check(
+        "f", "Fault level", C.FAIL, "too high", "campus study", M.CALC, assumed=()
+    )
     where = M.design(M.G)
     a = answer(M.result(compliance=M.compliance(where, C.FAIL, checks=(fault,))))
     assert a["headline"].endswith("reach the goal, but one grid check fails")
@@ -326,7 +328,7 @@ def test_a_range_at_its_worst_does_not_invent_the_end_of_the_simulation():
 
 
 def test_everything_that_refuses_the_word_is_listed():
-    open_ = C.Check("u", "Voltage unbalance", C.OPEN, "the load has no figure", "campus study", M.CALC)  # fmt: skip
+    open_ = C.Check("u", "Voltage unbalance", C.OPEN, "the load has no figure", "campus study", M.CALC, assumed=())  # fmt: skip
     where = M.design(M.G)
     lost = C.LeftOut("coupler", "Faults of the coupler are left out.", C.WORSE)
     a = answer(
@@ -720,7 +722,7 @@ def test_the_period_stands_at_a_figure_of_a_staged_site_only():
         figures = [M.index(*unsure, subject=t.subject, period=p.name, sized=sized) for t in targets for p in periods]  # fmt: skip
         sets = tuple(M.row(u, *figures, goal=goal, site=site) for u in M.SETS)
         up = M.upgrade(sets, C.UNDECIDED, 0, goal)
-        checks = tuple(C.Check("v", "Voltage", C.PASS, "why", "study", M.CALC, period=p.name) for p in periods)  # fmt: skip
+        checks = tuple(C.Check("v", "Voltage", C.PASS, "why", "study", M.CALC, assumed=(), period=p.name) for p in periods)  # fmt: skip
         passed = M.compliance(sets[0].design, checks=checks)
         return answer(M.result(up=up, goal=goal, site=site, compliance=passed))
 
@@ -920,7 +922,7 @@ def test_units_without_failure_data_are_one_or_several(monkeypatch):
 
 def test_a_failed_check_is_in_every_headline():
     where = M.design(M.NOTHING)
-    bad = C.Check("v", "Voltage", C.FAIL, "why", "campus study", M.CALC)
+    bad = C.Check("v", "Voltage", C.FAIL, "why", "campus study", M.CALC, assumed=())
     sets = M.rows(*[MISS] * 6)
     r = M.result(up=M.upgrade(sets, C.UNREACHABLE, 0), compliance=M.compliance(where, C.FAIL, checks=(bad,)))  # fmt: skip
     assert answer(r)["headline"].endswith("at most 3 h a year, and one grid check fails")  # fmt: skip
@@ -1052,3 +1054,70 @@ def test_a_design_with_a_part_of_its_price_says_that_part():
     t = W._Told(r)
     t.answer = R(M.row(M.GB, M.index(*HIT), capex=4.0), unpriced=("g",))
     assert W._verdict(t) == "€ 4 of upgrades and units without a price reach the goal"
+
+
+# ── assumed failure data with a good and a bad case ──────────────────────────
+
+
+def ranged(figure, *args, **kw):
+    """The answer of a search whose chosen set has these figures, with an assumed range of its machines."""
+    of = M.ranged(*args, **kw)
+    sets = tuple(M.row(u, M.index(*figure, assumed_range=of)) for u in M.SETS)
+    state = sets[0].goal_state
+    outcome = {C.REACHED: C.NOT_NEEDED, C.NOT_REACHED: C.UNREACHABLE}
+    return answer(M.result(up=M.upgrade(sets, outcome.get(state, C.UNDECIDED), 0)))
+
+
+@pytest.mark.parametrize(
+    ("cause", "deciding", "said"),
+    [
+        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed, with a good and a bad case. That alone decides whether the goal is reached."),
+        (C.ONE_ALONE, ((M.GAS, M.MORE_GAS), (M.OIL,)), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed, with a good and a bad case. Each of them alone decides whether the goal is reached."),
+        (C.SEVERAL_TOGETHER, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed, with a good and a bad case. Together they decide whether the goal is reached, and none does alone."),
+        (C.NO_BAD_CASE, ((M.GAS,),), "For “gas_1” no failures in operation are published, so only a good case was counted. The figures may be too good."),
+        (C.CASE_NOT_DECIDED, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed, with a good and a bad case. For one of the two the simulation cannot decide yet whether the goal is reached."),
+        (C.NOT_ALL_TRIED, (), "Assumed failure data decide whether the goal is reached. Which machine does is not known: not every one was tried alone."),
+    ],
+)  # fmt: skip
+def test_each_cause_of_an_assumed_range_has_its_sentence(cause, deciding, said):
+    a = ranged(HIT, (M.GAS, M.MORE_GAS, M.OIL), cause, deciding)
+    # The figures lie within the goal, so the range is not the reason.
+    assert texts(a["why"]) == [said]
+    assert a["why"]["rows"][0]["places"][0]["id"] == "assets"
+    assert a["marks"][0]["id"] == C.NOT_DECIDED
+    assert "This result rests on assumed failure data for “gas_1”, “gas_2” and “oil_1”." in texts(a["beside"])  # fmt: skip
+
+
+def test_every_cause_of_the_contract_is_said():
+    for cause in C.RANGE_CAUSES:
+        named = ((M.GAS,),) if cause in (C.ONE_ALONE, C.NO_BAD_CASE) else ()
+        assert texts(ranged(HIT, (M.GAS,), cause, named)["why"])
+
+
+def test_a_figure_that_may_be_too_good_says_so_whatever_the_goal_is():
+    said = "The figures may be too good."
+    missed = ranged(MISS, (M.GAS, M.OIL), good_only=(M.OIL,))
+    assert missed["marks"][0]["id"] == C.NOT_REACHED
+    (line,) = [x for x in texts(missed["beside"]) if x.endswith(said)]
+    assert "“oil_1”" in line and "gas_1" not in line
+    open_ = ranged(HIT, (M.GAS, M.OIL), good_only=(M.OIL,))
+    assert len([x for x in texts(open_["why"]) if x.endswith(said)]) == 1
+    assert not any(x.endswith(said) for x in texts(open_["beside"]))
+
+
+def test_two_cases_that_agree_leave_the_answer_as_it_is():
+    a = ranged(HIT, (M.GAS,))
+    assert a["marks"][0]["id"] == C.REACHED and texts(a["why"]) == []
+    assert "This result rests on assumed failure data for “gas_1”." in texts(a["beside"])  # fmt: skip
+
+
+def test_a_unit_on_offer_stands_with_its_label():
+    own = C.Machine(next(iter(M.G.counts)))
+    of = M.ranged((own,), C.ONE_ALONE, ((own,),))
+    sets = list(M.rows(MISS, MISS, *[HIT] * 4))
+    sets[2] = M.row(M.G, M.index(*UNSURE, assumed_range=of))
+    a = answer(M.result(sets, C.UNDECIDED, 3))
+    t = W._Told(M.result())
+    assert t.machine(own) == "Generator" and "“g”" not in json.dumps(
+        a, ensure_ascii=False
+    )
