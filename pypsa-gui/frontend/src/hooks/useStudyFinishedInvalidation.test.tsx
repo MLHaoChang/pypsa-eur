@@ -49,6 +49,20 @@ describe('useStudyFinishedInvalidation', () => {
   })
 })
 
+it('refreshes what the canvas draws, not the record or the report of the study', () => {
+  useUIStore.setState({ currentProject: 'Demo' })
+  const qc = new QueryClient()
+  const drawn = [nk('Demo', 'results', 'generators', 'lopf', 0), nk('Demo', 'results', 'lines', 'ac_pf', 'probe'), nk('Demo', 'results', 'vintage_results')]
+  const kept = [nk('Demo', 'results', 'eh_study'), nk('Demo', 'results', 'eh_reference_design'), nk('Other', 'results', 'vintage_results')]
+  for (const k of [...drawn, ...kept]) qc.setQueryData(k, {})
+  const hook = renderHook(({ s }) => useStudyFinishedInvalidation(s), { initialProps: { s: 'running' },
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> })
+  hook.rerender({ s: 'done' })
+  const stale = (k: unknown[]) => qc.getQueryState(k)?.isInvalidated
+  expect(drawn.map(stale)).toEqual([true, true, true])
+  expect(kept.map(stale)).toEqual([false, false, false])
+})
+
 // A5 (deferred spec 2026-09-28 §2.2; P22.9-FE note 7): `prev` survived a
 // project switch, so project A's last `running` sample followed by project B's
 // `done` read as a false running → done transition and invalidated B's status
