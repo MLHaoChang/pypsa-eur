@@ -14,10 +14,16 @@ before left them.
   backwards from the state each chain has in the first counted hour
   (``mc._run_up_chain``), on a stream of its own. Only the energy in the
   stores changes.
-* The run-up is as many repeats as cover ``REPAIRS`` times the longest repair
-  time, and as many more as the stores take from empty to the level at which
-  the hours without any outage repeat themselves.
-* The run-up starts at that level, reached from full.
+* The run-up starts at the level at which the hours without any outage repeat
+  themselves, reached from full.
+* It is long enough for that level not to matter. Stores that start full and
+  stores that start empty, with the same outages and maintenance windows, are
+  equally full after as many repeats as ``_met`` finds: a store can drain
+  slower than it refills. The run-up is twice as long, since the share of draws
+  that take longer shrinks by the same factor again.
+* It is at least as many repeats as cover ``REPAIRS`` times the longest repair
+  time and a refill from empty without outages: an outage too rare for the
+  draws of ``_met`` has that long to show.
 
 Nothing changes, bit for bit, without a store, or where a period's hours are a
 year or stand for themselves alone.
@@ -36,12 +42,17 @@ from services.adequacy.metrics import HOURS_PER_YEAR
 REPAIRS = 5.0
 #: Of a store's size: two levels that count as the same.
 LEVEL_TOL = 1e-6
+#: ``_met``: its draws, how many of 100 may still differ, and by how much of a
+#: store's size.
+TRIAL_DRAWS = 200
+TRIAL_SHARE = 0.01
+TRIAL_TOL = 1e-3
 
 
 NOT_REFILLED = (
-    "Storage does not refill within the modelled hours: whether it starts full or "
-    "empty still makes a difference after a year of them. The simulation starts "
-    "it at the level it reaches from full."
+    "The level of the storage does not settle: whether it starts full or empty still "
+    "makes a difference after a year of the modelled hours. The simulation starts it "
+    "at the level it reaches from full, a year before the hours it counts."
 )
 
 
@@ -113,11 +124,58 @@ def _quiet_areas(areas) -> tuple:
     )
 
 
+def copies(inputs, repeats: int) -> list:
+    """``[(share, inputs)]``: each copy of the hours in the year with
+    ``repeats`` repeats before it, those before it in the year where the
+    maintenance windows make them differ (E4-10)."""
+    if not inputs.planned_states:
+        return [(1.0, extend(inputs, repeats) if repeats else inputs)]
+    if not repeats or not inputs.planned_year:
+        runs = [(s, out, None) for s, out in inputs.planned_states]
+    else:
+        runs = histories(inputs.planned_states, inputs.planned_year, repeats)
+    return [
+        (s, extend(x, repeats, earlier=past) if repeats else x)
+        for s, out, past in runs
+        for x in (replace(inputs, planned_states=(), planned_out=out),)
+    ]
+
+
+def _met(inputs, run, areas, full: dict, most: int) -> int | None:
+    """After how many repeats stores that start full and stores that start
+    empty are equally full, with the same outages: in all but ``TRIAL_SHARE``
+    of the draws, whichever copy of the hours comes last. None: not after
+    ``most``."""
+    empty = {lab: [np.zeros_like(x) for x in v] for lab, v in full.items()}
+    which = [p[0] for p, x in zip(inputs.periods, repeated(inputs)) if x]
+    n = 1
+    while True:
+        there = tuple(extend_area(a, inputs, n - 1) if n > 1 else a for a in areas)
+        apart = 0.0
+        for share, x in copies(inputs, n - 1):
+            ends: list[dict] = [{}, {}]
+            for start, end in zip((full, empty), ends):
+                run(x, there, start, end, None, TRIAL_DRAWS)
+            differs = np.zeros(TRIAL_DRAWS, dtype=bool)
+            for lab in which:
+                for a, b, size in zip(ends[0][lab], ends[1][lab], full[lab]):
+                    differs |= np.any(
+                        np.abs(a - b) > TRIAL_TOL * size[:, None] + 1e-9, axis=0
+                    )
+            apart += abs(share) * differs.mean()
+        if apart <= TRIAL_SHARE:
+            return n
+        if n >= most:
+            return None
+        n = min(max(n + 1, n * 3 // 2), most)
+
+
 def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan | None:
     """The run-up of ``inputs``, or None where there is none. ``run(inputs,
-    areas, start, end)`` simulates one draw from the levels in ``start`` (None:
-    full) and puts those it ends with in ``end``. ``from_level``: start at this
-    share of the stores' size instead (tests)."""
+    areas, start, end, sizes, draws)`` simulates from the levels in ``start``
+    (None: full) and puts those it ends with in ``end`` and the stores' sizes in
+    ``sizes``. ``from_level``: start at this share of the stores' size instead
+    (tests)."""
     which = repeated(inputs)
     if not any(which):
         return None
@@ -129,7 +187,7 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     quiet, calm = _quiet(inputs), _quiet_areas(areas)
     full: dict = {}
     end: dict = {}
-    run(quiet, calm, None, end, full)
+    run(quiet, calm, None, end, full, 1)
     if not any(x.size for levels in full.values() for x in levels):
         return None
 
@@ -143,7 +201,7 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     def settle(level: dict, until: dict | None) -> tuple:
         for k in range(1, most + 1):
             after: dict = {}
-            run(quiet, calm, level, after, None)
+            run(quiet, calm, level, after, None, 1)
             if same(after, level if until is None else until):
                 return after, k
             level = after
@@ -152,9 +210,13 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     level, found = settle(end, None)
     nothing = {lab: [np.zeros_like(x) for x in v] for lab, v in full.items()}
     _, refill = settle(nothing, level)
-    refills = found is not None and refill is not None
+    met = None
+    if found is not None and refill is not None:
+        met = _met(inputs, run, areas, full, most)
+    refills = met is not None
     repair = _longest_repair(inputs, areas)
     repeats = max(math.ceil(REPAIRS * repair / shortest), 1) + (refill or most)
+    repeats = max(repeats, min(2 * met, most) if refills else most)
     if from_level is not None:
         level = {lab: [x * float(from_level) for x in v] for lab, v in full.items()}
     else:
@@ -164,6 +226,18 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
             for (lab, _, _), x in zip(inputs.periods, which)
         }
     return Plan(repeats, level, refills, repair)
+
+
+def kept(owner, key, make):
+    """``make()``, worked out once per ``owner`` (a frozen dataclass) and
+    ``key``: every batch of draws asks for the same plan."""
+    plans = owner.__dict__.get("_run_up_plans")
+    if plans is None:
+        plans = {}
+        object.__setattr__(owner, "_run_up_plans", plans)
+    if key not in plans:
+        plans[key] = make()
+    return plans[key]
 
 
 def plan_of(inputs, areas=()) -> Plan | None:
