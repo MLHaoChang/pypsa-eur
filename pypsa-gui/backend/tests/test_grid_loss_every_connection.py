@@ -292,3 +292,15 @@ def test_readiness_counts_the_solves_the_study_makes():
     n.remove("Link", list(n.links.index))
     ready = eh_readiness(n, default_weak_flexible_pack(), budget_solves=30, stages=stages, voll=500.0)
     assert ready["dtc"]["stress_cases"] == [] and ready["dtc"]["reason"]
+
+
+def test_a_connection_reads_as_the_campus_file_reads_it():
+    import pandas as pd
+
+    from gridspine.producers.campus import _connection_of
+
+    stated = ["Cable 1", " Cable 1 ", "", "  ", None, float("nan"), 7]
+    links = pd.DataFrame({"physical_connection": pd.Series(stated, dtype=object)}, index=[f"L{i}" for i in range(7)])
+    assert [D._connection_text(links, x) for x in links.index] == ["Cable 1", "Cable 1", "", "", "", "", ""]
+    for table in (links, links.drop(columns="physical_connection")):
+        assert [D._connection_text(table, x) for x in table.index] == [_connection_of(table, x) for x in table.index]

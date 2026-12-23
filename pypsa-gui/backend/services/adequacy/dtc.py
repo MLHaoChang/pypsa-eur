@@ -88,22 +88,28 @@ class IslandingCase:
     links: tuple[str, ...]
 
 
+def _connection_text(links, link_id) -> str:
+    """The Link's ``physical_connection``, "" when it states none: the campus file's reading of it
+    (``gridspine.producers.campus._connection_of``), kept here because the desktop app has no gridspine."""
+    text = links.at[link_id, "physical_connection"] if "physical_connection" in links.columns else None
+    return text.strip() if isinstance(text, str) else ""
+
+
 def islanding_cases(n, link_ids) -> list[IslandingCase]:
     """The contingencies for the import Links ``link_ids``: the whole grid lost, then each connection alone when there
     is more than one. Links that state the same ``physical_connection`` are one connection, and a listed Link takes
     its partners with it (its export half). A grid loss also takes every other Link between the same two buses and
     every Link tagged ``grid_export``. Fewer than all import Links of ``n`` are no grid loss."""
-    from gridspine.producers.campus import _connection_of
     from services.adequacy.site_peak import import_links
 
     connections: dict[str, tuple[str, ...]] = {}
     for link_id in dict.fromkeys(map(str, link_ids)):
         if n.links is None or link_id not in n.links.index:
             raise DtcStressError(f"islanding contingency Link {link_id!r} not found")
-        text = _connection_of(n.links, link_id)
+        text = _connection_text(n.links, link_id)
         connections.setdefault(
             text or f"link {link_id}",
-            tuple(str(x) for x in n.links.index if text and _connection_of(n.links, x) == text) or (link_id,))
+            tuple(str(x) for x in n.links.index if text and _connection_text(n.links, x) == text) or (link_id,))
     every = tuple(x for links in connections.values() for x in links)
     single = [IslandingCase("connection", next(x for x in links if x in set(map(str, link_ids))), links)
               for links in connections.values()]
