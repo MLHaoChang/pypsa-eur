@@ -577,7 +577,7 @@ function MilpProgress({ record, cancelling, onCancel, stale }: {
   return (
     <p data-testid="milp-progress" className={`text-[12px] mt-2 ${stale ? 'text-warn' : 'text-muted'}`}>
       {stale
-        ? `${ended}, but its result is stale. Run it again before using it.`
+        ? `${ended}, but its result is out of date. Run it again before using it.`
         : record.state === 'cancelled'
           ? `${ended}; the least-cost choice is kept.`
           : `${ended}; its choice is shown under Joint optimisation.`}
@@ -912,7 +912,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
       {!design && r.investment_out_of_date && (
         <p data-testid="grid-code-out-of-date" role="status"
            className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
-          Out of date: the checks with the purchased assets looked at the selected hours only, so they can fail at
+          Out of date: the checks with the purchased assets looked at the critical hours only, so they can fail at
           another hour. Run the study again before using them.
         </p>
       )}
@@ -951,7 +951,9 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   <tr key={c.check} data-testid={`compliance-${c.check}`} className="border-t border-border">
                     <td className="py-1 pr-3 whitespace-nowrap align-top">{CHECK_LABEL[c.check] ?? c.check}</td>
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_as_is, c.limit, c.limit_min, c.limit_max)} detail={c.detail} /></td>
-                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} /></td>
+                    <td className="pr-3 align-top">{invested && r.investment_out_of_date
+                      ? <Tag tone="neutral">out of date</Tag>
+                      : <StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
                       {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>
                     </td>

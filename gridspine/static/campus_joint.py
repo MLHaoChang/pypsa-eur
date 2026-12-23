@@ -46,6 +46,14 @@ from gridspine.static.campus_milp import (
 from gridspine.static.campus_taps import tap_table
 from gridspine.static.every_hour import HOURS_RULE, judge_hours
 
+#: The checks a purchase can fail, as the page names them.
+CHECK_WORDS = {
+    "transformer_loading": "transformer loading",
+    "cable_loading": "cable loading",
+    "pcc_reactive": "PCC reactive power",
+    "campus_voltage": "a voltage inside the campus",
+}
+
 
 @dataclasses.dataclass(frozen=True)
 class JointLimit:
@@ -53,6 +61,14 @@ class JointLimit:
 
     rounds: int = 5
     seconds: float = 3600.0
+
+    def words(self) -> str:
+        n, unit = (
+            (self.seconds / 3600, "hour")
+            if self.seconds >= 3600
+            else (self.seconds / 60, "minute")
+        )
+        return f"{self.rounds} round{'' if self.rounds == 1 else 's'} or {n:g} {unit}{'' if n == 1 else 's'}"
 
 
 @dataclasses.dataclass
@@ -188,8 +204,8 @@ def _joins(cand: _Candidate, chosen: list, before: set) -> tuple:
     if worst:
         (period, hour), check = (again or worst)[0]
         return [], (
-            f"{check.replace('_', ' ')} fails at period {period}, hour {hour}, though the choice was made "
-            "for that hour"
+            f"{CHECK_WORDS[check]} fails at period {period}, hour {hour}, though the choice was made for that hour, "
+            "so another round would not help"
         )
     return [], cand.fails[0][2]
 
@@ -351,7 +367,7 @@ def select_joint(
         why = f"cancelled in round {rounds}, before a purchase held at every hour"
     elif stop == "limit":
         why = (
-            f"the search limit ({limit.rounds} rounds, {limit.seconds:.0f} s) was reached before a purchase held "
+            f"the search limit ({limit.words()}) was reached before a purchase held "
             "at every hour"
         )
     keep = full

@@ -201,9 +201,9 @@ def test_a_pass_with_a_row_that_was_not_judged_is_unknown(tmp_path):
 def test_the_failing_outages_are_named_with_their_hours(tmp_path):
     _planning(tmp_path, verdict="fail", failures=4)
     assert (
-        "4 fail. c0 in 2030 fails at 41 of 168 hours, 107.5 % loading at worst (hour 158). "
-        "c1 in 2030 fails at 40 of 168 hours, 107.5 % loading at worst (hour 158). "
-        "c2 in 2030 fails at 39 of 168 hours, 107.5 % loading at worst (hour 158). 1 more fails."
+        "4 fail. “c0” in 2030 fails at 41 of 168 hours, 107.5 % loading at worst (hour 158). "
+        "“c1” in 2030 fails at 40 of 168 hours, 107.5 % loading at worst (hour 158). "
+        "“c2” in 2030 fails at 39 of 168 hours, 107.5 % loading at worst (hour 158). 1 more fails."
     ) in _card(tmp_path)[G.PLANNING_ID]["note"]
 
 

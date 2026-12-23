@@ -363,7 +363,7 @@ TOOLS = [
         "pcc_tap_control: campus|grid_operator, who moves the PCC transformer's "
         "taps; hours_total and hours_judged: the hours of the project and those "
         "the purchases were checked at), investment_out_of_date (true for an older run that checked "
-        "them at the selected hours only: say that they can fail at another hour "
+        "them at the critical hours only: say that they can fail at another hour "
         "and that the study must run again), taps and tap_hours_moved (the on-load tap positions the re-check "
         "used per hour and case, and how many hours moved one), "
         "library_is_default, stale, owner_assets_method (milp|least_cost: which "
@@ -410,7 +410,7 @@ TOOLS = [
         "values (literature or assumed), not quotes, until the user replaces them with quotes; a fallback keeps the "
         "least-cost choice; a cancelled job keeps the least-cost choice; stale true means out of "
         "date: the least-cost run it was based on has changed, or (no hours_total) it "
-        "was checked at the selected hours only. 409 for "
+        "was checked at the critical hours only. 409 for "
         "a project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],
