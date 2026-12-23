@@ -186,7 +186,7 @@ def grid_still_feeds(n, link_ids, critical=(), window: tuple[int, int] | None = 
             hours = _hours_in_service(n, comp, name, window)
             if not hours:
                 continue
-            label = f"{comp[:-1].capitalize()} {name}"
+            label = f"{comp[:-1].capitalize()} “{name}”"
             a, b = str(df.at[name, "bus0"]), str(df.at[name, "bus1"])
             if comp != "links":
                 if _link_value(n, name, "s_max_pu", hours, max, 1.0, comp)[0] <= 0:
@@ -206,7 +206,7 @@ def grid_still_feeds(n, link_ids, critical=(), window: tuple[int, int] | None = 
     for bus in todo:
         for there, label in ways.get(bus, ()):
             if there in site:
-                return ", ".join((*path[bus], label))
+                return ", then ".join((*path[bus], label))
             if there not in path:
                 path[there] = (*path[bus], label)
                 todo.append(there)

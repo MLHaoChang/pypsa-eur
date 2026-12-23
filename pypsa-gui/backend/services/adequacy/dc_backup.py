@@ -1477,8 +1477,8 @@ def assess(
             "outage_window_soc_is_perfect_foresight: the strings' charge entering "
             "the window is the re-dispatch's choice (they hold it outside)",
             "ride_through_seconds_in_energy_only",
-            "a second supply on a bus of its own, with no path from the grid bus of the "
-            "import links, stays in service: the network does not say that it is a grid",
+            "A second supply on its own bus, without a path from the grid side of the import links, stays in "
+            "service in this test. If it is a grid too, draw it as a link marked as grid import.",
         ],
     }
 

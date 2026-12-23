@@ -1334,7 +1334,7 @@ def test_a_no_curve_dc_backup_assessment_matches_master():
         ).read_text()
     )
     # The limit of a grid loss (E4-15) is a note of its own since; the rest is master's.
-    assert got["notes"].pop().startswith("a second supply on a bus of its own")
+    assert got["notes"].pop().startswith("A second supply on its own bus")
     assert _close(got, master) == []
 
 

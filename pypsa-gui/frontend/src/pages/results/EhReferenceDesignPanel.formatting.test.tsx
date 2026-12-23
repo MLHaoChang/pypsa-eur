@@ -82,14 +82,14 @@ describe('DtC tables', () => {
   })
 
   it('say that no row is a loss of the grid while it still feeds the site another way', async () => {
-    vi.mocked(resultsApi.getEhDtc).mockResolvedValue({ grid_still_feeds: 'Line town_line', contingencies: [
+    vi.mocked(resultsApi.getEhDtc).mockResolvedValue({ grid_still_feeds: 'Line “town_line”', contingencies: [
       { contingency: 'grid_import alone', kind: 'connection', status: 'ok', critical_unserved_mwh: 0 }] } as never)
     const user = userEvent.setup()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={client}><EhReferenceDesignPanel /></QueryClientProvider>)
     await user.click(screen.getByTestId('eh-reference-design-toggle'))
     expect((await screen.findByTestId('eh-dtc-stress-still-fed')).textContent).toBe(
-      'The grid still reaches the site through Line town_line, so no row shows the loss of the grid. ' +
+      'The grid still reaches the site through Line “town_line”, so no row shows the loss of the grid. ' +
       'Draw every grid connection as a link marked as grid import, then run the study again.')
     expect(screen.queryByTestId('eh-dtc-stress-counts')).toBeNull()
   })

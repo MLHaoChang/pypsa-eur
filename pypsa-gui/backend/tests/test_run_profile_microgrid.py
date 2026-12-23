@@ -1525,13 +1525,13 @@ def test_a_study_without_the_grid_loss_is_no_evidence(hub, monkeypatch):
 def test_a_stress_the_grid_still_fed_is_no_evidence_and_names_the_way(hub, monkeypatch):
     rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
     rows = [{**_stress_rows("subsea_tie alone")[0], "kind": "connection"}]
-    payload = {"contingencies": rows, "grid_still_feeds": "Line cable_2"}
+    payload = {"contingencies": rows, "grid_still_feeds": "Line “cable_2”"}
     MG._eh(monkeypatch, {"status": "ok", "note": None, "payload": payload})
     env = MG._env(hub, _stress_task(["subsea_tie alone"]))
     [result] = run_gates.evaluate([rule], env)
     assert result["verdict"] == "not_evaluated"
     said = run_gates._mg_critical_served(env)
-    assert "still reaches the site through Line cable_2" in str(vars(said))
+    assert "still reaches the site through Line “cable_2”" in str(vars(said))
 
 
 @pytest.mark.parametrize(

@@ -212,7 +212,7 @@ def test_a_second_way_in_that_nobody_marked_is_no_grid_loss(way, verdict):
         assert proof["window_unserved_mwh"] == pytest.approx(20.0, rel=1e-3)
     else:
         assert (
-            "way_2, Line tie" in proof["reason"]
+            "“way_2”, then Line “tie”" in proof["reason"]
             and proof["window_unserved_mwh"] is None
         )
         assert _cases(n, ["imp"]) == [("connection", "imp alone", ("imp",))]
@@ -261,7 +261,7 @@ def test_a_reversible_link_and_a_critical_bus_of_its_own_are_ways_in():
     n.add(
         "Link", "loop", bus0="flex", bus1="crit", p_nom=50.0, carrier="AC", eh_role=""
     )
-    assert D.grid_still_feeds(n, ["import_poc"]) == "Link back, Link loop"
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link “back”, then Link “loop”"
     n.remove("Link", ["back", "loop"])
     assert D.grid_still_feeds(n, ["import_poc"]) is None
     n.add("Bus", "ward", carrier="AC")
@@ -275,9 +275,9 @@ def test_a_reversible_link_and_a_critical_bus_of_its_own_are_ways_in():
         eh_role="",
     )
     assert D.grid_still_feeds(n, ["import_poc"]) is None
-    assert D.grid_still_feeds(n, ["import_poc"], ["ward"]) == "Link ward_feed"
+    assert D.grid_still_feeds(n, ["import_poc"], ["ward"]) == "Link “ward_feed”"
     n.buses["eh_critical"] = n.buses.index.isin(["crit", "ward"])
-    assert D.grid_still_feeds(n, ["import_poc"]) == "Link ward_feed"
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link “ward_feed”"
 
 
 def test_a_link_that_goes_out_with_the_grid_is_no_priority_caveat():
@@ -325,7 +325,7 @@ def _hub_with_a_second_way(periods=None):
 def test_a_way_counts_only_in_the_hours_and_the_years_of_the_outage():
     n = _hub_with_a_second_way()
     n.links_t.p_max_pu["way_2"] = [1.0, 0.0, 0.0, 1.0]
-    said = "Link way_2, Line inside"
+    said = "Link “way_2”, then Line “inside”"
 
     def feeds(window=None):
         return D.grid_still_feeds(n, ["import_poc"], (), window)
@@ -356,20 +356,20 @@ def test_a_way_counts_only_in_the_hours_and_the_years_of_the_outage():
 def test_a_way_the_solved_plan_did_not_build_is_none(monkeypatch):
     n = _hub_with_a_second_way()
     n.links.loc["way_2", ["p_nom", "p_nom_extendable", "p_nom_max"]] = [0.0, True, 40.0]
-    assert D.grid_still_feeds(n, ["import_poc"]) == "Link way_2, Line inside"
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link “way_2”, then Line “inside”"
     monkeypatch.setattr(type(n), "is_solved", True)
     n.lines["s_nom_opt"] = 10.0
     n.links["p_nom_opt"] = 0.0
     assert D.grid_still_feeds(n, ["import_poc"]) is None
     # off-grid sizing may still build it
     assert (
-        D.grid_still_feeds(n, ["import_poc"], sizing=True) == "Link way_2, Line inside"
+        D.grid_still_feeds(n, ["import_poc"], sizing=True) == "Link “way_2”, then Line “inside”"
     )
     assert [c.kind for c in D.islanding_cases(n, ["import_poc"], sizing=True)] == [
         "connection"
     ]
     n.links.at["way_2", "p_nom_opt"] = 5.0
-    assert D.grid_still_feeds(n, ["import_poc"]) == "Link way_2, Line inside"
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link “way_2”, then Line “inside”"
 
 
 def test_a_way_leaves_a_link_by_any_port_that_delivers():
@@ -385,7 +385,7 @@ def test_a_way_leaves_a_link_by_any_port_that_delivers():
         efficiency2=0.4,
         eh_role="",
     )
-    assert D.grid_still_feeds(n, ["import_poc"]) == "Link chp"
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link “chp”"
     n.links.at["chp", "efficiency2"] = -0.4
     assert D.grid_still_feeds(n, ["import_poc"]) is None
 
@@ -394,7 +394,7 @@ def test_the_grid_side_is_the_import_link_s_first_bus_or_its_marked_end():
     """The role names ``bus0`` whatever end is marked; without a role, the marked end is the grid's."""
     n = _hub_with_a_second_way()
     n.buses["eh_poc"] = n.buses.index == "crit"
-    assert D.grid_still_feeds(n, ["import_poc"]) == "Link way_2, Line inside"
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link “way_2”, then Line “inside”"
     n.remove("Link", ["import_poc", "crit_flex"])
     n.add(
         "Link", "tie", bus0="crit", bus1="grid", p_nom=50.0, p_min_pu=-1.0, carrier="AC"
@@ -403,7 +403,7 @@ def test_the_grid_side_is_the_import_link_s_first_bus_or_its_marked_end():
     n.links = n.links.drop(columns="eh_role")
     assert D.grid_still_feeds(n, ["tie", "way_2"]) is None
     n.add("Line", "over", bus0="grid", bus1="crit", s_nom=10.0, x=0.1)
-    assert D.grid_still_feeds(n, ["tie", "way_2"]) == "Line over"
+    assert D.grid_still_feeds(n, ["tie", "way_2"]) == "Line “over”"
 
 
 def test_an_import_link_known_by_its_carrier_alone_has_its_first_bus_on_the_grid_side():
@@ -412,13 +412,13 @@ def test_an_import_link_known_by_its_carrier_alone_has_its_first_bus_on_the_grid
     n.links["eh_role"], n.buses["eh_poc"] = "", False
     assert _cases(n, ["import_poc"]) == [("grid_loss", "import_poc", ("import_poc",))]
     n.add("Line", "over", bus0="grid", bus1="crit", s_nom=10.0, x=0.1)
-    assert D.grid_still_feeds(n, ["import_poc"]) == "Line over"
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Line “over”"
 
 
 def test_a_line_with_the_name_of_an_import_link_is_still_a_way():
     n = _weak_network()
     n.add("Line", "import_poc", bus0="grid", bus1="crit", s_nom=10.0, x=0.1)
-    assert D.grid_still_feeds(n, ["import_poc"]) == "Line import_poc"
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Line “import_poc”"
 
 
 def test_a_site_without_an_import_link_has_no_grid_to_lose():
@@ -446,7 +446,7 @@ def test_the_stress_names_the_way_the_grid_still_feeds():
     )
     n.add("Line", "town_line", bus0="grid", bus1="crit", s_nom=100.0, x=0.1)
     out = run()
-    assert out["grid_still_feeds"] == "Line town_line"
+    assert out["grid_still_feeds"] == "Line “town_line”"
     assert [(r["contingency"], r["kind"]) for r in out["contingencies"]] == [
         ("import_poc alone", "connection")
     ]
