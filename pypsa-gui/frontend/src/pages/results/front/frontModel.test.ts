@@ -68,6 +68,8 @@ describe('frontModel', () => {
     const base = degenerateRecord()
     const withNote = (note: string) => ({ ...base, result: { ...base.result!, maintenance_note: note } })
     expect(frontNotices(base)).toEqual([DEGENERATE_TEXT])
+    const range_note = 'Rare outages are not in the simulated ranges of #1.'
+    expect(frontNotices({ ...base, result: { ...base.result!, range_note } })).toEqual([DEGENERATE_TEXT, range_note])
     const [, one] = frontNotices(withNote('1 maintenance window stored, not modelled here'))
     expect(one).toMatch(/^This front ignored the maintenance window saved with the project/)
     expect(frontNotices(withNote('3 maintenance windows stored, not modelled here'))[1]).toContain('3 maintenance windows')

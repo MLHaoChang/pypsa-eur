@@ -823,6 +823,8 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
     cross-check simulates exactly the outages the adequacy MC does.
     ``step_h`` ``(H,)``: each step's length; the state an hour in was held
     for the step BEFORE it, so that step's hazards decide the change."""
+    if getattr(u, "certain_outage", False):
+        return _certain_outage_chain(stream, u, H, draws, blocks, out, step_h)
     q = float(u.q)
     if step_h is None:
         t = transition_probs(q, u.mttr_hours, name=u.name)
@@ -847,6 +849,65 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
             # p_repair. One uniform per (draw, hour) — the hazard applied
             # depends on the state, so the draw is reused, not re-drawn.
             state = (state & (col >= p_fail)) | (~state & (col < p_repair))
+            out[h] = state
+
+
+def with_certain_outage(chain):
+    """``chain`` (a unit, a common-cause or a common-mode event) marked so that
+    every draw holds an outage of it (``_certain_outage_chain``)."""
+    import copy
+
+    marked = copy.copy(chain)
+    object.__setattr__(marked, "certain_outage", True)
+    return marked
+
+
+def first_outage_chances(q, mttr_hours, steps: int, *, name: str = "",
+                         step_h=None) -> np.ndarray:
+    """``(steps,)``: the chance that a unit has been out by the end of each
+    step, from the chain ``_unit_chain`` runs. The last entry is the chance
+    that a draw holds an outage at all."""
+    if step_h is None:
+        fail = np.full(steps - 1, transition_probs(q, mttr_hours, name=name).p_fail)
+    else:
+        lengths, which = np.unique(np.asarray(step_h)[:steps - 1],
+                                   return_inverse=True)
+        fail = np.array([transition_probs(q, mttr_hours, name=name,
+                                          step_h=float(d)).p_fail
+                         for d in lengths])[which]
+    up = (1.0 - float(q)) * np.cumprod(np.concatenate(([1.0], 1.0 - fail)))
+    return 1.0 - up
+
+
+def _certain_outage_chain(stream, u, H, draws, blocks, out,  # noqa: N803
+                          step_h=None) -> None:
+    """``_unit_chain`` given that every draw holds an outage in every block:
+    the step at which the unit first goes down is drawn from its exact
+    distribution, it is up before, and runs its normal chain after. It reads
+    the unit's own ``stream`` in the same amount, so nothing else changes.
+    Weighted by ``first_outage_chances``'s last entry, a figure of these
+    draws is the part of the plain figure that comes from outages of ``u``."""
+    q = float(u.q)
+    lengths = {None} if step_h is None else {float(d) for d in np.unique(step_h)}
+    by_step = {d: transition_probs(q, u.mttr_hours, name=u.name,
+                                   **({} if d is None else {"step_h": d}))
+               for d in lengths}
+    u01 = stream.random((H, draws))
+    for _label, start, end in blocks:
+        by = first_outage_chances(
+            q, u.mttr_hours, end - start, name=u.name,
+            step_h=None if step_h is None else step_h[start:end])
+        # The first step's uniform picks the first outage; the later steps'
+        # uniforms are only read after it.
+        first = np.searchsorted(by, u01[start] * by[-1], side="right")
+        first = start + np.minimum(first, end - start - 1)
+        state = first != start
+        out[start] = state
+        for h in range(start + 1, end):
+            t = by_step[None if step_h is None else float(step_h[h - 1])]
+            col = u01[h]
+            state = (state & (col >= t.p_fail)) | (~state & (col < t.p_repair))
+            state = np.where(h < first, True, np.where(h == first, False, state))
             out[h] = state
 
 

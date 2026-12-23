@@ -144,6 +144,32 @@ def test_the_readers_of_a_studys_steps_survive_odd_values(odd):
         assert review_report({"sections": {"certification": section}})
 
 
+@pytest.mark.parametrize("made_with, old", [(None, True), (2, True), (3, False)])
+def test_an_older_pass_is_old_on_any_network(made_with, old):
+    # Revision 3: a pass may rest on an outage the runs hardly held.
+    def rec(verdict):
+        sections = {"certification": {"payload": {"verdict": verdict}}}
+        report = {"mc_lole_h": 1.0, "sections": sections}
+        return _record(report=report, **{R.ENGINE_KEY: made_with})
+
+    assert R.outdated(rec("pass"), _net()) is old
+    for verdict in ("fail", "inconclusive", None):
+        assert R.outdated(rec(verdict), _net()) is False
+        # Revision 2's own corrections do not mark a study made with it.
+        assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
+
+
+@pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
+@pytest.mark.parametrize("key", ["sections", "certification", "payload"])
+def test_a_damaged_certification_is_marked_and_raises_nothing(key, damaged):
+    report = damaged
+    for k in ("payload", "certification", "sections"):
+        if k == key or report is not damaged:
+            report = {k: report}
+    rec = _record(report={"mc_lole_h": 1.0, **report}, **{R.ENGINE_KEY: 2})
+    assert R.outdated(rec, _net()) is True
+
+
 @pytest.fixture
 def open_project(monkeypatch):
     """A project at revision 0 whose network is ``ctx.network``."""

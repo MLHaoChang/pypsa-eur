@@ -253,6 +253,22 @@ def review_report(report: dict, record: dict | None = None,
             why + " second feeder, a lower outage rate on the feeder or "
             "simulating the bus as its own area (the two-area treatment, "
             "issue 09) settles it; more simulation draws do not.")
+    elif verdict == "inconclusive" and isinstance(cert.get("rare_outages_held"), dict):
+        # An outage the runs hardly hold: only enough runs, or none within
+        # the cap, settle it; doubling them blindly does not.
+        from services.adequacy.rare_outages import quoted
+
+        held = cert["rare_outages_held"]
+        need = int(held["draws_needed"])
+        draws = int(cert.get("draws") or 500)
+        acts = ([_action("run_eh_study", rerun.with_(mc={"draws": need}),
+                         f"set simulation runs per check to {need} (was {draws})")]
+                if need <= _MC_MAX_DRAWS else [])
+        add("certification_inconclusive", "medium",
+            "Certification not decided: the runs hold too few outages of "
+            + quoted(held["names"]),
+            {**ev, "rare_outages": cert.get("rare_outages")},
+            "Not a failure. " + str(held["text"]), acts)
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can
         # resolve; doubling cannot settle a floor many times the target. The
@@ -573,6 +589,8 @@ def review_report(report: dict, record: dict | None = None,
         # Why an inconclusive verdict is held (GK A F6'), or None.
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
+        **({"rare_outages_held": cert["rare_outages_held"]}
+           if isinstance(cert.get("rare_outages_held"), dict) else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

@@ -647,6 +647,26 @@ def test_below_the_floor_offers_the_minimum_draws_not_double():
     _validate_action(act)
 
 
+def test_an_outage_too_rare_for_the_runs_offers_the_runs_it_needs_or_none():
+    def finding(need):
+        held = {"text": "So rare.", "names": ["grid_import"], "draws_needed": need}
+        out = review_report(_report(sections={"certification": {
+            "status": "ok", "payload": _floor_cert(
+                below_floor=False, draws=500, n_samples=500,
+                rare_outages_held=held)}}), RECORD)
+        assert out["summary"]["rare_outages_held"] == held
+        return _by_id(out, "certification_inconclusive")
+
+    f = finding(3585)
+    assert f["title"] == ("Certification not decided: the runs hold too few "
+                          "outages of “grid_import”")
+    assert f["recommendation"] == "Not a failure. So rare."
+    assert f["actions"] == []
+    act = finding(1500)["actions"][0]
+    assert act["args"]["mc"] == {"draws": 1500}
+    _validate_action(act)
+
+
 def test_below_the_floor_on_long_steps_names_a_full_step():
     # E4-03: part of a 3 h step can count, so the floor is no longer the
     # smallest shortfall; weighted 1 h steps keep the sentence.

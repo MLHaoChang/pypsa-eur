@@ -338,7 +338,9 @@ def _metrics(lole: float, *, floor: float = 1.0 / DRAWS,
         "eue_mwh": lole * 10.0,
         "eue_ci": (0.0, lole * 20.0),
         "by_period": by_period if by_period is not None
-        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0}},
+        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0,
+                      "lole_ci": (max(lole - 0.1, 0.0), lole + 0.1),
+                      "eue_ci": (0.0, lole * 20.0)}},
         "n_samples": DRAWS,
         "converged": True,
         "time_basis": "hours_per_horizon",
@@ -1256,8 +1258,9 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
         time.sleep(0.1)
     assert st.get("condition") in ("ok", "optimal"), st
 
+    # 64 draws: 32 hold under ten outages of a unit, too few to call it met.
     # ── the target, derived from the incumbent plan's own MC ──
-    r = client.post("/api/results/mc", json={"draws": 32, "seed": SEED})
+    r = client.post("/api/results/mc", json={"draws": 64, "seed": SEED})
     assert r.status_code == 200, r.text
     deadline = time.time() + 300
     while time.time() < deadline:
@@ -1269,11 +1272,11 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
     base_lole = float(mc["result"]["metrics"]["lole_hours"])
     assert base_lole > 0, "the incumbent plan already loses no load — no study"
     target = base_lole / 4.0
-    assert target > 1.0 / 32, "the derived target is under the resolution floor"
+    assert target > 1.0 / 64, "the derived target is under the resolution floor"
 
     # ── the cap loop: unreachable ──
     r = client.post("/api/results/coupling_loop",
-                    json={"target_lole_h": target, "draws": 32, "seed": SEED,
+                    json={"target_lole_h": target, "draws": 64, "seed": SEED,
                           "max_solves": 3, "eps0": 100.0})
     assert r.status_code == 200, r.text
     deadline = time.time() + 900
@@ -1287,7 +1290,7 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
         "the cap DID bind on this fixture — it is not S17-shaped")
 
     # ── the margin loop: met ──
-    r = client.post(LOOP_URL, json={"target_lole_h": target, "draws": 32,
+    r = client.post(LOOP_URL, json={"target_lole_h": target, "draws": 64,
                                     "seed": SEED, "max_solves": 3})
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=900.0)
