@@ -1449,3 +1449,26 @@ def test_dc17_the_frontier_record_names_the_ram_state_and_what_it_applied(
     else:
         assert ram["applied"] is None
         assert margins and all(m is None for m in margins)
+
+
+def test_stop_reaches_the_extra_runs_for_rare_outages(
+    client, install_network, monkeypatch
+):
+    """The replay itself never gets the flag; the runs `against_goal` adds do,
+    so Stop does not wait for all of them (Security (15))."""
+    from services.adequacy import coupling_loop_runner as runner
+
+    given = []
+    real = runner.against_goal
+    monkeypatch.setattr(
+        runner,
+        "against_goal",
+        lambda *a, **kw: given.append(kw["stop_event"]) or real(*a, **kw),
+    )
+    stubs = _Stubs(lole_seq=[0.5])
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    _poll(client)
+    assert len(given) == 1 and isinstance(given[0], threading.Event)

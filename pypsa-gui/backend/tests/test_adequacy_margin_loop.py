@@ -1551,3 +1551,25 @@ def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
     assert body["error"] == (
         "reserve margin: cannot read which generators are active in period ALL: stub")
     assert body.get("advice") is None and "max_solves" not in body["verdict"], body
+
+
+def test_stop_reaches_the_extra_runs_for_rare_outages(
+    client, install_network, monkeypatch
+):
+    """The replay itself never gets the flag; the runs `against_goal` adds do,
+    so Stop does not wait for all of them (Security (15))."""
+    from services.adequacy import margin_loop_runner as runner
+
+    given = []
+    real = runner.against_goal
+    monkeypatch.setattr(
+        runner,
+        "against_goal",
+        lambda *a, **kw: given.append(kw["stop_event"]) or real(*a, **kw),
+    )
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    _poll(client)
+    assert len(given) == 1 and isinstance(given[0], threading.Event)
