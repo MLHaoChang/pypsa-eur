@@ -1297,6 +1297,8 @@ export interface EhLeverTable {
   skipped_kinds?: string[]
   honesty_notes?: string[]
   aborted?: boolean
+  /** True when a later solve cleared the stored table and this is the kept study report's copy. */
+  stale?: boolean
   /** The base design's cost at the same target, on the same basis as each
    *  option's `cost_at_target_eur` (template-e2e 22 S3). */
   base_cost_eur?: number | null
@@ -1702,8 +1704,9 @@ export const resultsApi = {
         capacity_mw: number
         energy_mwh: number
         capacity_factor_pct: number
-        curtailment_mwh: number
-        curtailment_pct: number
+        // null where the row has no curtailment (storage, thermal plant, unlimited size).
+        curtailment_mwh: number | null
+        curtailment_pct: number | null
         // null (never 0) on an integer (MIP) solve: priced at bus prices
         // that are not prices — see price_limit.
         market_value_eur_per_mwh: number | null

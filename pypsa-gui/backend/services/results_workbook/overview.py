@@ -105,11 +105,13 @@ def _energy_served(n, lost_load: dict | None, result_df,
     the system LCOE divides like by like (GK B plan condition 3). A capture
     whose lost energy is unknown makes the figure unknown, never "demand
     minus 0"; with VOLL on, a missing capture is one that failed
-    (`_capture_and_remove_slacks` swallows its errors), not zero lost load."""
+    (`_capture_and_remove_slacks` swallows its errors), not zero lost load.
+    A load on a bus that counts tonnes is not energy and is left out."""
     import pandas as pd
 
     from services.compare.support import _per_period_groupby
     from services.period_utils import snapshot_weights
+    from services.process_products import tonne_buses
 
     sns = n.snapshots
     is_multi = isinstance(sns, pd.MultiIndex)
@@ -117,6 +119,9 @@ def _energy_served(n, lost_load: dict | None, result_df,
     p = result_df(n, "loads_t", "p")
     if p is None or getattr(p, "empty", True):
         return None, {}
+    tonnes = tonne_buses(n)
+    in_tonnes = n.loads.index[n.loads["bus"].astype(str).isin(tonnes)]
+    p = p.drop(columns=in_tonnes, errors="ignore")
     served = p.reindex(sns).fillna(0.0).astype(float).sum(axis=1)
     ll = (lost_load or {}).get("lost_load_t")
     if isinstance(lost_load, dict) and ll is None and lost_load.get("lost_load_total_mwh", 0.0) is None:
@@ -124,6 +129,8 @@ def _energy_served(n, lost_load: dict | None, result_df,
     if voll_on and ll is None:
         return None, {}
     if ll is not None and not getattr(ll, "empty", True):
+        # Columns are loads; in an older capture they are buses.
+        ll = ll.drop(columns=[*in_tonnes, *(tonnes - set(n.loads.index))], errors="ignore")
         served = served - ll.reindex(sns).fillna(0.0).astype(float).sum(axis=1)
     weighted = served.mul(w, axis=0)
     return float(weighted.sum()), _per_period_groupby(weighted, sns, is_multi)
