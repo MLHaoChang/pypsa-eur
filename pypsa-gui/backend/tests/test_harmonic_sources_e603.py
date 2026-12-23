@@ -229,7 +229,7 @@ def test_a_known_part_below_the_limit_is_a_floor_and_no_figure(tmp_path):
     n = _site(rated_mva=1.0, harmonic_source="6-pulse")
     known, _ = _two(tmp_path, n)
     assert known["verdict"] == "pass" and known["project_value"] > 0
-    assert "at least" not in known["note"] and "THD" in known["note"]
+    assert "t least" not in known["note"] and "THD" in known["note"]
     n.add("StorageUnit", "ups", bus="mv", carrier="battery", p_nom=5.0)
     thd, tdd = _two(tmp_path, n)
     for row in (thd, tdd):
@@ -237,9 +237,9 @@ def test_a_known_part_below_the_limit_is_a_floor_and_no_figure(tmp_path):
         assert "t least" in row["note"]
     # nothing known at all: no "at least 0 %"; everything declared linear: a stated 0 %
     nothing, _ = _two(tmp_path, _site())
-    assert "at least" not in nothing["note"] and "THD" not in nothing["note"]
+    assert "t least" not in nothing["note"] and "THD" not in nothing["note"]
     linear, _ = _two(tmp_path, _site(harmonic_source="linear"))
-    assert "THD 0 %" in linear["note"] and "at least" not in linear["note"]
+    assert "THD 0 %" in linear["note"] and "t least" not in linear["note"]
 
 
 def test_one_store_has_and_two_have_no_inputs(tmp_path):
