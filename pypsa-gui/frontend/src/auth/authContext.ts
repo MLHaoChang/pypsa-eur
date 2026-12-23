@@ -5,7 +5,8 @@
 import { createContext, useContext } from 'react'
 import type { AuthUser } from '../api/auth'
 
-export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated'
+/** 'unreachable': the server gave no usable answer about the session, so nobody knows whether it is still valid. */
+export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'unreachable'
 
 export interface AuthContextValue {
   user: AuthUser | null

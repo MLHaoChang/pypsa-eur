@@ -275,14 +275,14 @@ def test_per_run_case_staleness_and_a_not_established_delta(solved):
     over the case rows are not_established, not a formula."""
     rep = _report()
     current = {"present": True, "stale": False, "changed": []}
-    stale = {"present": True, "stale": True, "changed": ["finance"], "reason": "inputs_changed"}
+    stale = {"present": True, "stale": True, "changed": ["finance", "case_rules"], "reason": "inputs_changed"}
     scen = S.Scenarios(runs=[_run(solved, "A", ic_report=rep, case_state=current),
                              _run(solved, "B", ic_report=rep, case_state=stale),
                              _run(solved, "C")])
     ws = _sheet(_blob(solved, scen, rep, current))[1]
     runs = {ws.cell(r, 1).value: ws.cell(r, 3).value for r in range(1, ws.max_row + 1)}
     assert runs["A"] == "current" and runs["C"] == "none: run the investment case"
-    assert runs["B"].startswith("out of date (changed: finance)")
+    assert runs["B"].startswith("out of date (changed: finance, how the app works out this case)")
     _h, cols = _header(ws)
     row = _kpi_row(ws, "NPV, project post-tax at the WACC (EUR), horizon")
     assert ws.cell(row, cols["A"]).value == pytest.approx(rep.npv_at_wacc)
