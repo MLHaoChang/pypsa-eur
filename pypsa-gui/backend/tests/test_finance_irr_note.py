@@ -1,84 +1,161 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""IRR-NOTE-1: an IRR that hangs on a very small first payment is marked (finance ruling)."""
+"""IRR-NOTE-1: an IRR that hangs on the income after a very small first payment is marked."""
 
 import numpy as np
 import pytest
 from scipy.optimize import brentq
 
-from services.finance.irr_note import first_year_irr, note
+from services.finance.irr_note import early_income_irr, flag, note, notes
 from services.finance.metrics import irr
 
 
-def _case(first, year1):
-    """100 invested, `first` of it now and the rest in year 4, which then earns 16 a year. The
-    first payment earns `year1` in its first year and 0.5 after that."""
-    cash = np.array([-first, year1, 0.5, 0.5, 16 - (100 - first)] + [16.0] * 20)
-    investment = np.array([first, 0, 0, 0, 100 - first] + [0.0] * 20)
-    return cash, investment, irr(cash)[0]
+def _case(investment, income, years):
+    """Yearly amounts: ``{year: paid}`` and ``[(from, to, a year)]``."""
+    paid, earned = np.zeros(years), np.zeros(years)
+    for year, amount in investment.items():
+        paid[year] = amount
+    for start, end, amount in income:
+        earned[start : end + 1] += amount
+    cash = earned - paid
+    return cash, paid, irr(cash)[0]
 
 
-def _npv(rate, cash):
-    return sum(c / (1 + rate) ** t for t, c in enumerate(cash))
+def _year_one(investment, income):
+    return _case(investment, [(1, 1, income), (5, 19, 6)], 20)
 
 
-def test_a_tiny_payment_with_a_large_first_year_is_marked():
-    cash, investment, value = _case(3, 30)
-    found = first_year_irr(cash, investment, value)
-    assert found["first_payment_share"] == pytest.approx(0.03)
-    left = found["irr_without_first_year"]
-    # 899 % with the first year, 18 % without.
-    assert value == pytest.approx(8.99, abs=0.01) and left == pytest.approx(
-        0.18, abs=0.001
+# Finance's own results for the first three.
+@pytest.mark.parametrize(
+    "investment, income, years, value, without, marked",
+    [
+        ({0: 2, 4: 60}, [(1, 1, 8), (5, 19, 6)], 20, 0.0757, 0.0496, True),
+        ({0: 2, 5: 60}, [(1, 5, 2), (6, 20, 6)], 21, 0.0805, 0.0541, True),
+        ({0: 8, 5: 92}, [(1, 5, 0.96), (6, 25, 12)], 26, 0.1043, 0.0977, False),
+    ],
+)
+def test_the_income_before_the_next_large_investment(
+    investment, income, years, value, without, marked
+):
+    cash, paid, own = _case(investment, income, years)
+    assert own == pytest.approx(value, abs=5e-5)
+    later = max(investment)
+    left = np.where((np.arange(years) >= 1) & (np.arange(years) < later), 0.0, cash)
+    assert irr(left)[0] == pytest.approx(without, abs=5e-5)
+    found = early_income_irr(cash, paid, own)
+    assert (found is not None) is marked
+    if marked:
+        assert found["irr_without_early_income"] == irr(left)[0]
+        assert found["first_payment_share"] == pytest.approx(2 / 62)
+
+
+def test_a_small_stage_does_not_end_the_period_and_stays_paid():
+    investment = {0: 2, 2: 5, 5: 60}
+    cash, paid, own = _case(investment, [(1, 5, 3), (6, 20, 6)], 21)
+    found = early_income_irr(cash, paid, own)
+    by_hand = [-2, 0, -5, 0, 0, 3 - 60] + [6] * 15
+    assert found["irr_without_early_income"] == pytest.approx(irr(by_hand)[0])
+    assert found["large_later"] is True
+
+
+def test_an_investment_of_a_tenth_ends_the_period():
+    """10 of 100 in year 2 is large, 9.9 is not."""
+    for amount, last in ((10, 1), (9.9, 4)):
+        cash, paid, own = _case(
+            {0: 2, 2: amount, 5: 98 - amount}, [(1, 1, 16), (2, 5, 4), (6, 25, 8)], 26
+        )
+        left = [-p if 1 <= y <= last else c for y, (c, p) in enumerate(zip(cash, paid))]
+        found = early_income_irr(cash, paid, own)
+        assert found["irr_without_early_income"] == pytest.approx(irr(left)[0])
+
+
+def test_without_a_later_large_investment_only_the_first_year_goes():
+    investment = {0: 2, **{y: 4.9 for y in range(3, 23)}}
+    cash, paid, own = _case(investment, [(1, 1, 20), (2, 24, 8)], 25)
+    found = early_income_irr(cash, paid, own)
+    assert found["irr_without_early_income"] == pytest.approx(
+        irr([-2, 0, *cash[2:]])[0]
     )
-    assert _npv(left, [-3, 0, 0.5, 0.5, -81] + [16] * 20) == pytest.approx(0, abs=1e-6)
-
-
-def test_the_same_payment_with_even_cash_is_not():
-    assert first_year_irr(*_case(3, 0.5)) is None
+    assert "Without the first year's income the IRR would be" in note(
+        found, own, npv_established=True
+    )
 
 
 @pytest.mark.parametrize("first, marked", [(9.9, True), (10.1, False)])
 def test_the_share_limit(first, marked):
-    cash, investment, value = _case(first, 60)
-    left = irr(np.where(np.arange(len(cash)) == 1, 0.0, cash))[0]
-    assert value - left > 0.25 * value  # so only the share decides
-    assert (first_year_irr(cash, investment, value) is not None) is marked
+    cash, paid, own = _case({0: first, 4: 100 - first}, [(1, 1, 40), (5, 19, 10)], 20)
+    left = irr(np.where(np.arange(20) == 1, 0.0, cash))[0]
+    assert left is None or own - left > 0.25 * own  # so only the share decides
+    assert (early_income_irr(cash, paid, own) is not None) is marked
 
 
 @pytest.mark.parametrize("fall, marked", [(0.24, False), (0.26, True)])
 def test_the_fall_limit(fall, marked):
-    """The first year's cash that makes the IRR fall by just this share without it."""
-    left = _case(3, 0)[2]
-
-    def gap(year1):
-        return 1 - left / _case(3, year1)[2] - fall
-
-    year1 = brentq(gap, 1, 14)
-    assert (first_year_irr(*_case(3, year1)) is not None) is marked
+    """The income of year one that makes the IRR fall by just this share without it."""
+    investment = {0: 2, 4: 60}
+    left = _year_one(investment, 0)[2]
+    income = brentq(
+        lambda x: 1 - left / _year_one(investment, x)[2] - fall, 0.1, 12, xtol=1e-9
+    )
+    assert (early_income_irr(*_year_one(investment, income)) is not None) is marked
 
 
 def test_no_irr_left_is_marked():
-    """Without the first year the cash never turns positive."""
-    found = first_year_irr([-1.0, 5.0, -19.0], [1, 0, 19], 3.0)
-    assert found["irr_without_first_year"] is None
+    """Without the early income the cash never turns positive."""
+    found = early_income_irr([-1.0, 5.0, -19.0], [1, 0, 19], 3.0)
+    assert found["irr_without_early_income"] is None
     assert note(found, 3.0, npv_established=False) == (
-        "The first payment is 5.0 % of all investment. Without the first year's cash "
-        "there would be no IRR instead of 300.0 %."
+        "The first payment is 5.0 % of all investment. Without the income before the "
+        "next large investment there would be no IRR instead of 300.0 %."
     )
 
 
 @pytest.mark.parametrize("value", [None, -0.05, 0.0])
 def test_only_an_irr_above_zero(value):
-    cash, investment, _ = _case(3, 30)
-    assert first_year_irr(cash, investment, value) is None
+    cash, paid, _ = _year_one({0: 2, 4: 60}, 8)
+    assert early_income_irr(cash, paid, value) is None
 
 
-def test_the_words():
-    found = {"first_payment_share": 0.03, "irr_without_first_year": 0.09}
-    assert note(found, 0.24, npv_established=True) == (
-        "The first payment is 3.0 % of all investment. Without the first year's cash the IRR "
-        "would be 9.0 % instead of 24.0 %. The net present value is the better guide."
+def test_income_before_the_first_payment_is_no_first_year():
+    cash, paid, own = _case({1: 2, 5: 60}, [(0, 0, 0.1), (2, 2, 8), (6, 20, 6)], 21)
+    left = np.where(np.arange(21) == 2, 0.0, cash)
+    found = early_income_irr(cash, paid, own)
+    assert found["irr_without_early_income"] == irr(left)[0]
+
+
+@pytest.mark.parametrize(
+    "cash, paid",
+    [
+        ([1, 2, 3], [0, 0, 0]),  # nothing paid
+        ([-1, 2, 3], [0, 0, 0]),  # no investment
+        ([1, 2, 3], [1, 0, 0]),  # never negative
+        ([-1, -2, -3], [1, 0, 0]),  # never positive
+    ],
+)
+def test_a_case_with_no_such_payment_is_not_marked(cash, paid):
+    assert early_income_irr(cash, paid, 0.1) is None
+
+
+def test_the_words_travel_in_the_flags():
+    found = {
+        "first_payment_share": 0.03,
+        "irr_without_early_income": 0.09,
+        "large_later": True,
+    }
+    flags = ["payback_not_sustained", flag("project_pre_tax", found)]
+    words = (
+        "The first payment is 3.0 % of all investment. Without the income before the next "
+        "large investment the IRR would be 9.0 % instead of 24.0 %."
     )
-    assert "net present value" not in note(found, 0.24, npv_established=False)
+    metrics = {"project_pre_tax_irr": 0.24, "project_pre_tax_npv": -1.0}
+    assert notes(flags, metrics) == {
+        "project_pre_tax": words + " The net present value is the better guide."
+    }
+    alone = flag("project_pre_tax", {**found, "large_later": False})
+    assert (
+        "Without the first year's income" in notes([alone], metrics)["project_pre_tax"]
+    )
+    # An NPV that is not established is no guide.
+    metrics["project_pre_tax_npv"] = None
+    assert notes(flags, metrics) == {"project_pre_tax": words}

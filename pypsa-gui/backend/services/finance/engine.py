@@ -56,8 +56,8 @@ from services.finance.cashflow import Operating, build_operating
 from services.finance.debt import Debt, build_debt
 from services.finance.incentives import Incentives, build_incentives
 from services.finance.lcos import storage_lcos
-from services.finance.irr_note import first_year_irr
-from services.finance.irr_note import flag as first_year_flag
+from services.finance.irr_note import early_income_irr
+from services.finance.irr_note import flag as early_income_flag
 from services.finance.metrics import irr, npv, powers
 from services.finance.packs.base import JurisdictionPack
 from services.finance.replacements import on_axis, schedule
@@ -355,8 +355,8 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         flags_m.extend(f"{key}:{x}" for x in f)
         # Equity pays what debt does not.
         paid = op.capex + op.stage_capex - (debt.draws if key.startswith("equity") else 0.0)
-        if found := first_year_irr(s, paid, v):
-            flags_m.append(first_year_flag(key, found))
+        if found := early_income_irr(s, paid, v):
+            flags_m.append(early_income_flag(key, found))
         m[f"{key}_npv"] = npv(rate, s)
         if rate is None:
             flags_m.append(f"{key}_npv_not_established:{rate_name}_missing")

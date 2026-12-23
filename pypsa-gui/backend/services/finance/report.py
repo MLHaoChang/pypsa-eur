@@ -337,7 +337,7 @@ def _project_payload(result, case) -> dict[str, Any]:
         # Equity returns at the cost of equity; SAM's "project" return is this one.
         "equity_pre_tax_irr": _num(m.get("equity_pre_tax_irr")),
         "equity_post_tax_irr": _num(m.get("equity_post_tax_irr")),
-        # Beside an IRR that hangs on its first year (IRR-NOTE-1); left out where there is none.
+        # Beside an IRR that hangs on its early income (IRR-NOTE-1); left out where there is none.
         **({"irr_notes": notes} if (notes := irr_notes(result.flags, m)) else {}),
         "equity_pre_tax_npv": _num(m.get("equity_pre_tax_npv")),
         "equity_post_tax_npv": _num(m.get("equity_post_tax_npv")),
