@@ -229,7 +229,6 @@ class _Plan:
         """A way from ``a`` to ``b`` that carries ``low`` to ``high`` of ``size``."""
         if a not in buses or b not in buses or a == b or high <= 0:
             return
-        low = max(low, 0.0)
         worst = size * low if size > 0 and low > 0 else 0.0
         if a in self.electric and b in self.electric:
             # A size the solve has yet to choose is no limit.

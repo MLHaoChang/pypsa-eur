@@ -469,7 +469,7 @@ def test_a_feed_that_brings_power_from_a_far_unit():
     assert _uncounted(n) == []
 
 
-@pytest.mark.parametrize("fuel", ["well", "tank", "none"])
+@pytest.mark.parametrize("fuel", ["well", "tank", "dry well", "none"])
 def test_a_feed_that_brings_power_from_a_far_fuel_unit(fuel):
     n = _feed("Line")
     n.loads.at["hospital", "p_set"] = 0.0
@@ -479,10 +479,48 @@ def test_a_feed_that_brings_power_from_a_far_fuel_unit(fuel):
     n.add("Link", "chp", bus0="gas", bus1="crit", p_nom=100.0, efficiency=0.5, carrier="gas")  # fmt: skip
     if fuel == "well":
         n.add("Generator", "well", bus="gas", p_nom=200.0)
+    elif fuel == "dry well":
+        n.add("Generator", "well", bus="gas", p_nom=200.0, p_max_pu=0.0)
     elif fuel == "tank":
         n.add("Store", "tank", bus="gas", e_nom=1e6)
     named = {f[0] for f in _uncounted(n)}
-    assert ("feed" in named) is (fuel != "none")
+    assert ("feed" in named) is (fuel in ("well", "tank"))
+
+
+def _with_chp(n, source="gas"):
+    n.add("Bus", ["gas", "field"], carrier="gas")
+    n.add("Link", "chp", bus0="gas", bus1="crit", p_nom=20.0, efficiency=0.5, carrier="gas")  # fmt: skip
+    if source == "tank":
+        n.add("Store", "tank", bus="gas", e_nom=1e6)
+    else:
+        n.add("Generator", "well", bus=source, p_nom=200.0)
+
+
+@pytest.mark.parametrize("pipe, named", [([1.0, 1.0], []), ([1.0, 0.0], ["feed"])])
+def test_a_fuel_unit_stands_in_only_while_its_pipe_is_open(pipe, named):
+    n = _feed("Line")
+    _with_chp(n, "field")
+    n.add("Link", "pipe", bus0="field", bus1="gas", p_nom=200.0, carrier="gas")
+    _series(n, "links", "pipe", "p_max_pu", pipe)
+    assert [f[0] for f in _uncounted(n)] == named
+
+
+def test_an_electrolyser_changes_nothing():
+    n = _feed("Line")
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "electrolyser", bus0="island", bus1="h2", p_nom=20.0, efficiency=0.7, carrier="H2")  # fmt: skip
+    assert _uncounted(n) == [("feed", "lines", ["crit"], True)]
+
+
+def test_a_fuel_unit_helps_a_small_feed_for_sure_only_with_a_well():
+    n = _feed("Line")
+    n.lines.at["feed", "s_nom"] = 5.0
+    _with_chp(n)
+    assert _too_small(n) == []
+    n = _feed("Line")
+    n.lines.at["feed", "s_nom"] = 5.0
+    _with_chp(n, "tank")
+    assert _too_small(n) == [("feed", "lines", False)]
 
 
 def test_a_link_feeds_only_the_way_it_can_carry():
