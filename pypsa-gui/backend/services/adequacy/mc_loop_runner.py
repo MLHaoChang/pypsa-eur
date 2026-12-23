@@ -310,6 +310,7 @@ def start_mc(
         # outages sampled. Imported from the COPT so `/mc`'s lists and
         # `split_fleet`'s buckets cannot disagree about the same fleet.
         from services.adequacy.copt import is_flag_deterministic as _is_flag_deterministic, rate_is_zero as _rate_is_zero
+        from services.adequacy.copt import is_typed_zero as _is_typed_zero
         from services.adequacy.occurrence import RAM_NOTE, provenance_entry
         try:
             # The ONLY call in the codebase that may carry the flag: this
@@ -436,8 +437,7 @@ def start_mc(
                     # note to fall back on.
                     "rate_zero_units": [
                         str(u.name) for u in inputs.units
-                        if _rate_is_zero(u)
-                        and not _is_flag_deterministic(u)],
+                        if _is_typed_zero(u)],
                     "folded_units": [
                         {"name": str(u.name),
                          "folded_constant": float(u.folded_constant),

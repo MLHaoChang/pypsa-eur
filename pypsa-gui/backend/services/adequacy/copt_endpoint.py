@@ -55,7 +55,7 @@ def build_copt_payload(
         fleet_and_residual,
         is_flag_deterministic as _is_flag_deterministic,
         must_take_generators,
-        rate_is_zero as _rate_is_zero,
+        is_typed_zero as _is_typed_zero,
         screening_analysis,
     )
 
@@ -161,8 +161,7 @@ def build_copt_payload(
             # all. Same fleet, same q, different reason: two lists, both
             # disjoint from `profile_units` and from each other.
             "rate_zero_units": [u.name for u in units
-                                if _rate_is_zero(u)
-                                and not _is_flag_deterministic(u)],
+                                if _is_typed_zero(u)],
             # P7: library vs typed override — NOT folded_units[].source.
             "units_provenance": [
                 provenance_entry(

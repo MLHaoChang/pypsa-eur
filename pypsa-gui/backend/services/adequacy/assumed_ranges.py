@@ -110,6 +110,29 @@ class MachineClass:
     good_source: str
     bad_source: str = ""
     published: bool = False
+    #: The size of one machine, for a class whose assets are parks of many; None: the asset is one machine.
+    machine_mw: float | None = None
+
+
+#: From this many machines on, a park counts at its average share out in every hour: machines that fail one by one hardly
+#: ever leave it far from that share. Below it each machine is simulated.
+PARK_AVERAGE_FROM = 10
+
+#: Beside a case's typed rate, on the copy a case runs on only (``range_certificate.network_at``).
+MACHINE_COL = "_outage_machine_mw"
+
+
+def machine_mw_of(row) -> float | None:
+    """The size of one machine of the class a component row names."""
+    cls = CLASSES.get(str(row.get(CLASS_COL)).strip())
+    return cls.machine_mw if cls else None
+
+
+def machines(capacity_mw: float, machine_mw: float | None) -> int:
+    """How many whole machines a park of ``capacity_mw`` holds, at least one: rounding down averages less."""
+    if not machine_mw or not machine_mw > 0.0:
+        return 1
+    return max(1, math.floor(float(capacity_mw) / machine_mw + 1e-9))
 
 
 #: The ends GK A2 chose from ``.scratch/assumed-ranges/candidates.md``, fixed before any template ran with them.
@@ -161,6 +184,42 @@ CLASSES: dict[str, MachineClass] = {
         "Stops of whole ammonia plants at steady load, with the fewest hours lost to the loop (Goswami and Nand 2021, "
         "table 4, p. 3); a loop on varying hydrogen stops more often",
         "Stops and repair time of whole ammonia plants at steady load; a loop on varying hydrogen stops more often",
+    ),
+    "electrolyser": MachineClass(
+        "Electrolyser",
+        Range(End(7.3, 48.0), End(2.0, 1460.0)),
+        "The app's own assumption, no source",
+        "One pilot electrolyser in Australia, four months out in its first year, two of them for one part (Jemena, PDF pp. 4, "
+        "16 and 18)",
+    ),
+    "hydrogen_store_with_compressor": MachineClass(
+        "Hydrogen store with compressor",
+        Range(End(7.4, 14.0), End(1.7, 1008.0)),
+        "Hours lost to compressor and store at 26 filling stations (H2ME D5.38, slides 10 and 12), divided over the failures "
+        "of one test compressor (NREL tv019, slide 7)",
+        "One filling station out for 20 % of a year, planned stops included (SunLine, PDF p. 25), with six weeks of waiting "
+        "for parts per stop (NREL tv019, slide 10)",
+    ),
+    "wind_farm": MachineClass(
+        "Wind farm",
+        Range(End(1.9, 14.0), End(1.5, 158.0)),
+        "Per turbine: 241 turbines in Germany, 1993 to 2006 (Faulstich et al., table 2, PDF p. 4)",
+        "Per turbine: 92 turbines in Finland, 2000 to 2004 (Faulstich et al., table 2, PDF p. 4)",
+        published=True,
+        # The average of the turbines installed on land in Europe in 2025, larger than in the United States: fewer
+        # machines average less (WindEurope, "Wind energy in Europe: 2025 statistics", p. 33).
+        machine_mw=5.2,
+    ),
+    "solar_park": MachineClass(
+        "Solar park",
+        Range(End(0.33, 9.0), End(0.61, 776.0)),
+        "Per inverter: 132 inverters of a 46 MW plant, waits for spare parts left out (Politecnico di Torino 2021, table 3, "
+        "pp. 9 and 10)",
+        "Per inverter: 5.4 % of the sunny hours out, the worst in ten of 182 US solar projects, every cause included (VDE "
+        "Americas 2025); failures a year from an older survey (Lubin 2012, PDF p. 9)",
+        published=True,
+        # A string inverter; ten of them make a park of 1 MW.
+        machine_mw=0.1,
     ),
 }
 

@@ -170,15 +170,20 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
         q = float(chain.q)
         if q <= 0.0:
             continue
+        # Any of a park's k machines: at most k times the chance of one (``mc._park``).
+        k = getattr(chain, "machines", 1)
         chance, hours, mwh = [], [], []
         for _label, start, end in inputs.periods:
             if members and not any(_serves(u, start, end) for u in members):
                 p = 0.0
             else:
                 step_h = None if inputs.step_h is None else inputs.step_h[start:end]
-                p = touch_probability(q, chain.mttr_hours, end - start, step_h)
+                p = min(
+                    1.0,
+                    k * touch_probability(q, chain.mttr_hours, end - start, step_h),
+                )
             rare = 0.0 < n * p < MIN_DRAWN
-            per_hour = (p if store else q) if rare else 0.0
+            per_hour = (p if store else min(1.0, k * q)) if rare else 0.0
             w = weights[start:end]
             chance.append(p if rare else 0.0)
             hours.append(per_hour * float(w.sum()))

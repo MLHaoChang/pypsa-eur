@@ -65,11 +65,14 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
     out = n.copy()
     for (component, name), end in ends.items():
         df = getattr(out, component)
+        machine_mw = ranges.machine_mw_of(df.loc[name])
         never = end is None or end.out <= 0.0
         for col, value in (
             ("outage_rate_value", 0.0 if never else end.out),
             ("outage_rate_basis", "FOR"),
             ("mttr_hours", 1.0 if never else end.hours_to_repair),
+            # What a typed rate would lose: that the asset is a park.
+            (ranges.MACHINE_COL, float("nan") if machine_mw is None else machine_mw),
         ):
             if col not in df.columns:
                 df[col] = None if col == "outage_rate_basis" else float("nan")
@@ -93,7 +96,15 @@ def _drawn(frozen) -> set[str]:
 
 
 #: What tells two units of a fleet apart without changing what the simulation makes of them.
-_NOT_SHAPE = {"name", "q", "mttr_hours", "basis", "source", "library_citation"}
+_NOT_SHAPE = {
+    "name",
+    "q",
+    "mttr_hours",
+    "basis",
+    "source",
+    "library_citation",
+    "average_out",
+}
 
 
 def _shape(x) -> tuple:
@@ -132,6 +143,16 @@ def _alike(n, units, sides):
     return {u: key(u) for u in units}.__getitem__
 
 
+def _machines(sides) -> dict[str, tuple[int, bool]]:
+    """``{name: (machines, whether their average share counts)}`` of the parks in ``sides``."""
+    return {
+        str(u.name): (u.machines, u.average_out is not None)
+        for side in sides
+        for u in side.units
+        if u.machines > 1
+    }
+
+
 def fleet_ranges(n, inputs) -> tuple[dict, dict]:
     """``(units, alike)`` of the units and stores of ``inputs`` that are on a range; read under the network's lock."""
     names = {str(u.name).removeprefix("link:") for u in inputs.units}
@@ -153,25 +174,22 @@ def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
         if c in ("generators", "links")
     }
 
-    def at(x, end, **more):
-        return replace(x, q=0.0 if end is None else end.out, **more)
+    def share(end) -> float:
+        return 0.0 if end is None else end.out
 
     return replace(
         inputs,
         units=tuple(
-            at(
-                u,
-                e,
-                mttr_hours=e.hours_to_repair
-                if e and e.hours_to_repair
-                else u.mttr_hours,
+            u.at_rate(
+                share(e),
+                e.hours_to_repair if e and e.hours_to_repair else u.mttr_hours,
             )
             if (e := units.get(str(u.name), _KEEP)) is not _KEEP
             else u
             for u in inputs.units
         ),
         storage=tuple(
-            at(s, e) if (e := stores.get(str(s.name), _KEEP)) is not _KEEP else s
+            replace(s, q=share(e)) if (e := stores.get(str(s.name), _KEEP)) is not _KEEP else s
             for s in inputs.storage
         ),
     )
@@ -232,6 +250,7 @@ def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_eve
         if goal
         else None,
         shared=bool(inputs.common_cause),
+        parks=_machines([inputs]),
     )
     return found.result, goal, said
 
@@ -305,6 +324,7 @@ def _certify(st, once, fixed_plan) -> None:
         frozen.zonal_inputs.hub if frozen.zonal_inputs is not None else frozen.mc_inputs
     )
     areas = tuple(getattr(frozen.zonal_inputs, "areas", None) or ())
+    sides = [hub, *(a.grid for a in areas if a.grid is not None)]
     halted: list = []
 
     def run(ends) -> dict:
@@ -326,7 +346,7 @@ def _certify(st, once, fixed_plan) -> None:
             judge=lambda payload: payload["verdict"] or "none",
             # Everything this simulation lets fail is supply, a feeder or a store.
             failing_helps=dict.fromkeys(units, False),
-            alike=_alike(st.network, units, [hub, *(a.grid for a in areas)]),
+            alike=_alike(st.network, units, sides),
             turn_all=not _stores_alike(_stores(hub, areas)),
             time_left=lambda: next(turns, None) is not None,
         )
@@ -364,6 +384,7 @@ def _certify(st, once, fixed_plan) -> None:
             verdict=verdict,
             # The certificate counts no stored common-cause group; an import's own event is not one of machines.
             shared=False,
+            parks=_machines(sides),
         ),
     )
     st.mc_lole_h = payload["mc_lole_h"]
@@ -390,12 +411,25 @@ def _figures(lole: float, ci, years: float) -> dict:
 
 
 def _said(
-    found: ranges.Bracket, units: dict, good: dict, bad: dict, *, verdict, shared: bool
+    found: ranges.Bracket,
+    units: dict,
+    good: dict,
+    bad: dict,
+    *,
+    verdict,
+    shared: bool,
+    parks: dict,
 ) -> dict:
     """What a result says of its assumed ranges, beside the verdict."""
     said = {
         "units": [
-            _unit(name, comp, r, key) for (comp, name), (r, key) in units.items()
+            _unit(name, comp, r, key)
+            | (
+                {"machines": parks[name][0], "average": parks[name][1]}
+                if name in parks
+                else {}
+            )
+            for (comp, name), (r, key) in units.items()
         ],
         "good_case": good,
         "bad_case": bad,

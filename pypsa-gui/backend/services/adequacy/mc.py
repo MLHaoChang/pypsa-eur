@@ -852,6 +852,30 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
             out[h] = state
 
 
+def _park(stream, u, H, draws, blocks, step_h, cap, totals,  # noqa: N803
+          shock, out_mask) -> None:
+    """Add a park's equal machines to every array of ``totals``. Each machine
+    has its own stream below the park's, so their number changes no other
+    unit's outages; a common cause and a maintenance window take all of them.
+    With a certain outage of the park it is the first machine's: by symmetry
+    and the sum over the machines that bounds an outage of any of them."""
+    import copy
+
+    plain = u
+    if getattr(u, "certain_outage", False):
+        plain = copy.copy(u)
+        object.__setattr__(plain, "certain_outage", False)
+    up = np.empty((H, draws), dtype=bool)
+    for j, own in enumerate(stream.spawn(u.machines)):
+        _unit_chain(own, plain if j else u, H, draws, blocks, up, step_h)
+        if shock is not None:
+            up &= shock
+        if out_mask is not None:
+            up[out_mask] = False
+        for total in totals:
+            np.add(total, cap / u.machines, out=total, where=up)
+
+
 def with_certain_outage(chain):
     """``chain`` (a unit, a common-cause or a common-mode event) marked so that
     every draw holds an outage of it (``_certain_outage_chain``)."""
@@ -1067,6 +1091,11 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
 
         # One block of uniforms per unit, consumed identically whether or not
         # the unit is included — that identity IS the bit-identity guarantee.
+        if q > 0.0 and getattr(u, "machines", 1) > 1:
+            _park(children[i], u, H, draws, blocks, step_h, cap,
+                  [acc, *(parts[k] for k in mine)] if included else [],
+                  None if event is None else shock[event], out_mask)
+            continue
         if q > 0.0:
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
         else:

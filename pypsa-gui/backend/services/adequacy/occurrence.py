@@ -39,7 +39,13 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from services.adequacy.assumed_ranges import CLASS_COL, AssumedRangeError, range_of
+from services.adequacy.assumed_ranges import (
+    CLASS_COL,
+    MACHINE_COL,
+    AssumedRangeError,
+    machine_mw_of,
+    range_of,
+)
 from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
 
 VALID_BASES = ("FOR", "EFORd")
@@ -227,7 +233,8 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
       rate-basis property);
     * unset, but the asset asks for an assumed range (``assumed_ranges``) →
       ``source="assumed_range"`` with the bad end (the good one where no bad
-      end is known) and the ``Range`` itself in ``range``; a range that cannot
+      end is known), the ``Range`` itself in ``range`` and, for a park, the
+      size of one machine in ``machine_mw``; a range that cannot
       be read has a NaN rate, which every engine refuses by name;
     * unset, carrier in CARRIER_DEFAULTS → ``source="carrier_default"``;
     * otherwise → ``source="missing"`` with NaN values — excluded from
@@ -237,7 +244,7 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
     out = pd.DataFrame(
         {"rate": float("nan"), "basis": "", "mttr_hours": float("nan"),
          "source": "missing", "outages_in_availability": False,
-         "range": None},
+         "range": None, "machine_mw": float("nan")},
         index=df.index,
     )
     has_carrier = "carrier" in df.columns
@@ -260,6 +267,7 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
                 else (default.mttr_hours if default else float("nan")),
                 "asset",
             ]
+            out.at[name, "machine_mw"] = _as_float(row.get(MACHINE_COL))
         elif has_range and _is_set(row.get(CLASS_COL)):
             try:
                 ends = range_of(row)
@@ -271,6 +279,7 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
                 end.hours_to_repair if end else float("nan"), RANGE_SOURCE,
             ]
             out.at[name, "range"] = ends
+            out.at[name, "machine_mw"] = _as_float(machine_mw_of(row))
         elif default is not None:
             out.loc[name, ["rate", "basis", "mttr_hours", "source"]] = [
                 default.rate, default.basis, default.mttr_hours,

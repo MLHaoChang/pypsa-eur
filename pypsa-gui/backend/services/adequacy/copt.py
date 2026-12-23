@@ -62,6 +62,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pandas as pd
 
+from services.adequacy.assumed_ranges import PARK_AVERAGE_FROM, machines
 from services.adequacy.occurrence import (
     OutageRateError,
     _as_float,
@@ -114,6 +115,24 @@ class CoptUnit:
     # branch review, M4/M5): the row note and `deterministic_units` claim
     # the flag only when it is set.
     outages_in_availability: bool = field(default=False, compare=False)
+    # A park of ``machines`` equal machines, each failing on its own at ``q``
+    # (``assumed_ranges.machines``); the Monte Carlo draws each, inside this
+    # unit's own stream. The table keeps the park as one block.
+    machines: int = 1
+    # A park of so many that the share counts: the share out already taken off its capacity
+    # in every hour, with ``q`` 0. None: nothing taken off.
+    average_out: float | None = None
+
+    def at_rate(self, q: float, mttr_hours: float) -> CoptUnit:
+        """This unit at another outage rate; a park counted at its average
+        share gives up the new share instead of the old one."""
+        if self.average_out is None:
+            return replace(self, q=q, mttr_hours=mttr_hours)
+        f = (1.0 - q) / (1.0 - self.average_out)
+        cs = self.capacity_series
+        return replace(self, average_out=q, mttr_hours=mttr_hours,
+                       capacity_mw=self.capacity_mw * f,
+                       capacity_series=None if cs is None else cs * f)
 
 
 #: Exact per-hour mixture for up to this many profiled units (``2^K`` states
@@ -749,6 +768,14 @@ def fleet_weights(n):
     return _period_utils.snapshot_weights(n, "generators", sns=n.snapshots)
 
 
+def _as_park(unit: CoptUnit, k: int) -> CoptUnit:
+    """``unit`` as a park of ``k`` machines (``assumed_ranges``)."""
+    if k < PARK_AVERAGE_FROM:
+        return unit if k <= 1 else replace(unit, machines=k)
+    start = replace(unit, q=0.0, average_out=0.0, machines=k)
+    return start.at_rate(unit.q, unit.mttr_hours)
+
+
 def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                        demand_scaled_in_place: bool = False,
                        ) -> tuple[list[CoptUnit], pd.Series, pd.Series]:
@@ -820,7 +847,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
             cite = ""
             if str(row["source"]) == "carrier_default":
                 cite = _lib_cite(carrier) or ""
-            units.append(CoptUnit(
+            unit = CoptUnit(
                 name=str(g),
                 capacity_mw=cap if cf is None else cap * cf,
                 q=float(row["rate"]),
@@ -832,7 +859,10 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                                  else series * cf),
                 folded_constant=cf,
                 outages_in_availability=bool(row.get("outages_in_availability", False)),
-            ))
+            )
+            if not unit.outages_in_availability:
+                unit = _as_park(unit, machines(cap, row["machine_mw"]))
+            units.append(unit)
         else:
             # Must-take: available output at its given hourly availability,
             # times its capacity IN THAT HOUR (Phase 12d: the series in MW
@@ -953,11 +983,25 @@ RATE_ZERO_ROW_NOTE = (
     "construction")
 
 
+AVERAGE_ROW_NOTE = (
+    "no sampled outages: this park has many machines, so its average share "
+    "out is taken off its output in every hour instead")
+
+
 def deterministic_row_note(u) -> str:
-    """The note for a unit with no outages to sample — which of the two
+    """The note for a unit with no outages to sample — which of the three
     reasons applies (whole-branch review, M4)."""
+    if getattr(u, "average_out", None) is not None:
+        return AVERAGE_ROW_NOTE
     return (DETERMINISTIC_ROW_NOTE if getattr(u, "outages_in_availability", False)
             else RATE_ZERO_ROW_NOTE)
+
+
+def is_typed_zero(u) -> bool:
+    """Whether the user typed this unit's rate as 0: neither the flag nor a
+    park's average share made it one."""
+    return (rate_is_zero(u) and not is_flag_deterministic(u)
+            and getattr(u, "average_out", None) is None)
 
 
 def is_flag_deterministic(u) -> bool:
