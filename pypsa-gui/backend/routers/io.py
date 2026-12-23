@@ -305,8 +305,9 @@ def _per_unit(n):
         why = _one_line(e, 200)
         if unknown:
             why = f"the network does not have the type{'s' if len(unknown) > 1 else ''} "
-            why += ", ".join(_one_line(t, 40) for t in unknown[:3])
+            why += ", ".join(f"“{_one_line(t, 40)}”" for t in unknown[:3])
             why += f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
+            why += ". Choose another type for these branches"
         raise HTTPException(422, f"The branches' values cannot be read: {why}.") from e
     return m
 

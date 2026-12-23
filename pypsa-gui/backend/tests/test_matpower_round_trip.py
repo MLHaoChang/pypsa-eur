@@ -160,9 +160,9 @@ def _check(n, parsed=None, text=None):
     return _matpower_holds(n, parsed, text or io_router._matpower_text(n))
 
 
-def _read(n):
+def _read(n, text=None):
     m = pypsa.Network()
-    io_router._parse_matpower(m, io_router._matpower_text(n))
+    io_router._parse_matpower(m, text or io_router._matpower_text(n))
     return m
 
 
@@ -481,7 +481,9 @@ def test_a_gap_in_a_loads_series_is_left_out_and_said(client):
         1,
     )
     assert _rows(text, "bus")[3][2] == 12
-    assert "%% Loads without a figure for this snapshot, the missing part is 0: 1" in text
+    assert (
+        "%% Loads without a figure for this snapshot, the missing part is 0: 1" in text
+    )
 
 
 @pytest.mark.parametrize(
@@ -638,14 +640,15 @@ def test_the_refusal_of_unknown_types_is_short():
         io_router._matpower_text(n)
     assert (
         refused.value.detail
-        == "The branches' values cannot be read: the network does not have the type no such line."
+        == "The branches' values cannot be read: the network does not have the type “no such line”. "
+        "Choose another type for these branches."
     )
     for k in range(5):
         n.add("Line", f"odd{k}", bus0="mv", bus1="end", type=f"{k}\ud800" + "y" * 500)
     with pytest.raises(HTTPException) as refused:
         io_router._matpower_text(n)
     said = refused.value.detail
-    assert "the types no such line, 0 yyy" in said and said.endswith(" and 3 more.")
+    assert "the types “no such line”, “0 yyy" in said and " and 3 more. Choose" in said
     assert len(said) < 250 and said.encode()
 
 
@@ -779,3 +782,52 @@ def test_set_voltages_given_by_the_hour_are_those_of_the_files_hour():
         io_router._parse_matpower(m, text)
         assert m.buses["v_mag_pu_set"].iloc[0] == volts
         assert _matpower_holds(n, m, text) is True
+
+
+def test_a_generator_of_a_later_period_holds_no_voltage_yet():
+    n = _hours(periods=True)
+    n.add("Bus", "far", v_nom=20.0)
+    n.add("Line", "to far", bus0="mv", bus1="far", x=1.0, s_nom=9.0)
+    n.add("Generator", "later", bus="far", control="PV", p_nom=5.0, build_year=2040)
+    for period, kind in ((2030, 1), (2040, 2)):
+        at, _ = io_router._matpower_hour(n, period=period)
+        text = io_router._matpower_text(n, at)
+        assert _rows(text, "bus")[-1][1] == kind
+        assert _rows(text, "gen")[-1][7] == kind - 1
+        m = _read(n, text)
+        assert _check(n, m, text) is True
+        m.generators.loc[m.generators.index[-1], "active"] = period == 2030
+        assert _check(n, m, text) is False
+
+
+def test_the_chats_export_takes_the_hour_and_the_period_and_names_them(monkeypatch):
+    from services import chat_tools
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService.set_network(_hours(periods=True))
+    kept = []
+    monkeypatch.setattr(
+        chat_tools,
+        "_save_agent_export",
+        lambda content, *_: kept.append(content.decode()) or {"file_id": "f"},
+    )
+    got = chat_tools.export_matpower("2030-01-01T03:00", 2040)
+    at = got["exported_snapshot"]
+    assert (got["file_id"], at["snapshot"], at["period"], at["demand_mw"]) == (
+        "f",
+        "2030-01-01T03:00:00",
+        2040,
+        3,
+    )
+    assert "%% Snapshot: 2040 2030-01-01 03:00:00. Demand" in kept[0]
+
+
+def test_a_page_on_another_address_can_read_the_exports_headers():
+    from starlette.middleware.cors import CORSMiddleware
+
+    from main import app
+
+    cors = next(m for m in app.user_middleware if m.cls is CORSMiddleware)
+    assert {io_router.SNAPSHOT_HEADER, io_router.NOT_CARRIED_HEADER} <= set(
+        cors.kwargs["expose_headers"]
+    )
