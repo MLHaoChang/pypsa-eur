@@ -361,10 +361,11 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
         edited = True
     certified = report.get("certified")
     period = report.get("period_basis")
+    old_cost = old_shortfall_cost(report)
     return CompareStudy(
         state="current" if edited is False else "out_of_date",
-        cost_at_target_eur=(None if old_shortfall_cost(report)
-                            else _safe_float(report.get("cost_at_target_eur"), None)),
+        cost_at_target_eur=None if old_cost else _safe_float(report.get("cost_at_target_eur"), None),
+        cost_out_of_date=old_cost,
         period_basis=period if isinstance(period, str) else None,
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),

@@ -83,7 +83,7 @@
     "study_cost_per_mwh": {
       "name": "Cost per MWh served (study)",
       "unit": "€/MWh",
-      "basis": "The study's cost at the target divided by the electricity it served, both over the same years and with the same discounting. Energy shed is not counted. A hub that also makes a product has no such figure."
+      "basis": "The study's cost at the target divided by the electricity it served, both over the same years and with the same discounting. Energy shed is not counted. Income from exported electricity lowers it. A hub that also makes a product has no such figure."
     },
     "system_cost_per_mwh": {
       "name": "System cost per MWh delivered (before financing and tax)",

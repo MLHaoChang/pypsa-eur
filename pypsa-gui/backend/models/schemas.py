@@ -1221,6 +1221,8 @@ class CompareStudy(BaseModel):
     #: EUR, excluding the cost of shed load; ``period_basis`` says per year
     #: (``single_period``) or a multi-period NPV.
     cost_at_target_eur: float | None = None
+    #: The cost is withheld: an older rule worked it out.
+    cost_out_of_date: bool = False
     period_basis: str | None = None
     #: Unserved energy reached and allowed, ‱ of demand.
     achieved_ens_permyriad: float | None = None

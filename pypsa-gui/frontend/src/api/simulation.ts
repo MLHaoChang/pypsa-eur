@@ -1011,6 +1011,8 @@ export interface EhReferenceDesignReport {
   /** Decision 2: true only on a `pass` verdict; null = not established. */
   certified?: boolean | null
   cost_at_target_eur?: number | null
+  /** Why the cost at target is withheld: an older rule worked it out. */
+  cost_note?: string | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null

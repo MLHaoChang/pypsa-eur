@@ -167,6 +167,7 @@ def test_the_summary_figure_is_the_studys_cost_at_target(client, after_study):
     assert float(held["network"].snapshot_weightings.objective.iloc[0]) != 1.0
     dec = client.get("/api/results/objective_decomposition").json()
     assert dec["cost_before_shortfall_eur"] == pytest.approx(cost_at_target, abs=1.0)
+    assert dec["cost_before_shortfall_out_of_date"] is False
     assert client.get("/api/simulation/status").json()["objective"] == pytest.approx(
         dec["n_objective"]
     )
@@ -522,6 +523,7 @@ def test_the_summary_figure_with_an_objective_constant(client, after_study):
     dec = client.get("/api/results/objective_decomposition").json()
     assert dec["n_objective_constant"] == pytest.approx(constant)
     assert dec["cost_before_shortfall_eur"] == pytest.approx(cost_at_target, abs=1.0)
+    assert dec["cost_before_shortfall_out_of_date"] is False
     assert dec["lp_total"] - capture["lost_load_cost_eur"] == pytest.approx(
         cost_at_target + constant, abs=1.0
     )

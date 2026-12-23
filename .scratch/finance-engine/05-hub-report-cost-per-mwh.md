@@ -3,7 +3,7 @@
 
 # 05 (E1-28) — The hub report's cost per MWh is several times too high in a staged project
 
-Status: built
+Status: done (#3249)
 Found by: the search for E1-27 (years in every cost per unit).
 
 ## Symptom

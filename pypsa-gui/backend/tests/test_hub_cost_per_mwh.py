@@ -14,7 +14,7 @@ import pypsa
 import pytest
 
 from services.adequacy import eh_report as R
-from services.adequacy.report import cost_before_shortfall
+from services.adequacy.report import cost_before_shortfall, old_shortfall_capture
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig, run_simulation
 
@@ -119,6 +119,76 @@ def test_an_older_solve_with_unserved_energy_has_no_cost_before_shortfall():
     assert cost_before_shortfall(flat, {"lost_load_cost_eur": 100.0}) == 900.0
 
 
+def test_a_load_that_is_switched_off_is_not_served():
+    n = _hub(True)
+    n.add("Load", "later", bus="site", p_set=5.0, active=False)
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "offtake", bus="h2", p_set=1.0, active=False)
+    tea, _ = _cost_per_mwh(n, **STAGED)
+    assert tea.lcoe_eur_per_mwh == pytest.approx(PRICE)
+
+
+@pytest.mark.parametrize("periods", [False, True])
+@pytest.mark.parametrize("grid_mw", [20.0, 9.0])
+def test_the_energy_takes_the_weights_of_the_cost(periods, grid_mw):
+    """The three snapshot weights can be uploaded apart; the solve prices energy by `objective`."""
+    n = _hub(periods)
+    n.generators.loc["grid", "p_nom"] = grid_mw  # at 9 MW some goes unserved
+    n.snapshot_weightings["objective"] = [6000.0, 2000.0] * (len(n.snapshots) // 2)
+    settings = DISCOUNTED if periods else dict(voll=5000.0)
+    tea, lost = _cost_per_mwh(n, **settings)
+    assert (lost > 0) == (grid_mw < 11.0)
+    assert tea.lcoe_eur_per_mwh == pytest.approx(PRICE)
+
+
+@pytest.mark.parametrize(
+    ("carrier", "income", "product"),
+    [
+        ("H2", 50.0, True),
+        ("H2", 0.0, True),
+        ("heat", 50.0, True),
+        ("heat", 0.0, False),  # heat let go for nothing
+        ("AC", 50.0, False),  # exported electricity
+    ],
+)
+@pytest.mark.parametrize("sign", [-1.0, 1.0])
+def test_a_product_sold_without_a_load_is_a_product(carrier, income, product, sign):
+    n = _hub(False)
+    n.add("Carrier", "making")
+    n.add("Bus", "out", carrier=carrier)
+    n.add(
+        "Link",
+        "maker",
+        bus0="site",
+        bus1="out",
+        carrier="making",
+        p_nom=2.0,
+        p_min_pu=1.0,
+    )
+    taken = {
+        -1.0: {"p_min_pu": 0.0, "p_max_pu": 1.0},
+        1.0: {"p_min_pu": -1.0, "p_max_pu": 0.0},
+    }
+    n.add("Generator", "buyer", bus="out", p_nom=9.0, sign=sign, **taken[sign])
+    n.generators.loc["buyer", "marginal_cost"] = sign * income
+    tea, _ = _cost_per_mwh(n, voll=0.0)
+    assert (tea.lcoe_note == R.PRODUCT_HUB_NOTE) is product
+
+
+def test_hydrogen_kept_only_as_storage_leaves_the_figure():
+    """Made in the cheap hour and burnt in the dear one: the hub still serves only electricity."""
+    n = _hub(False)
+    n.add("Carrier", ["electrolysis", "fuel cell"])
+    n.add("Bus", "h2", carrier="H2")
+    n.generators_t.marginal_cost["grid"] = [30.0, 300.0]
+    n.add("Link", "ely", bus0="site", bus1="h2", carrier="electrolysis", p_nom=4.0)
+    n.add("Store", "tank", bus="h2", e_nom=1e6, e_cyclic=True)
+    n.add("Link", "fc", bus0="h2", bus1="site", carrier="fuel cell", p_nom=4.0)
+    tea, _ = _cost_per_mwh(n, voll=0.0)
+    assert n.links_t.p0["fc"].max() > 0
+    assert tea.lcoe_eur_per_mwh is not None
+
+
 def test_a_load_named_after_its_use_is_still_electricity():
     n = _hub(False)
     n.add("Carrier", "cooling")
@@ -194,6 +264,7 @@ def test_an_older_report_with_unserved_energy_withholds_its_cost_at_target():
     }
     out = R.mark_legacy_report(old)
     assert out["cost_at_target_eur"] is None
+    assert out["cost_note"] == R.OLD_COST_AT_TARGET_NOTE
     assert out["sections"]["cost"] == {
         "status": "not_established",
         "payload": None,
@@ -205,4 +276,40 @@ def test_an_older_report_with_unserved_energy_withholds_its_cost_at_target():
         {"achieved_ens_permyriad": 0.0},
         {"tea": {"electricity_only": True}},
     ):
-        assert R.mark_legacy_report(old | kept)["cost_at_target_eur"] == 5.0
+        out = R.mark_legacy_report(old | kept)
+        assert out["cost_at_target_eur"] == 5.0 and "cost_note" not in out
+
+
+@pytest.mark.parametrize(
+    ("note", "words"),
+    [
+        (
+            R.PRODUCT_HUB_NOTE,
+            "not established: the hub also makes something other than",
+        ),
+        (
+            R.OLD_COST_PER_MWH_NOTE,
+            "out of date: the study worked it out by an older rule,",
+        ),
+    ],
+)
+def test_the_word_report_says_once_why_there_is_no_figure(note, words):
+    from services.reports.evidence import _t_headline, _t_tea
+
+    tea = {"lcoe_eur_per_mwh": None, "lcoe_note": note}
+    for table in (_t_tea(tea), _t_headline({"tea": tea})):
+        row = dict(table.rows)["Cost per MWh served (study)"]
+        assert row.startswith(words) and row.count("established") <= 1
+    withheld = {"cost_at_target_eur": None, "cost_note": R.OLD_COST_AT_TARGET_NOTE}
+    row = dict(_t_headline(withheld).rows)["Cost at target"]
+    assert row.startswith("out of date: the study took too much off it")
+
+
+def test_the_results_summary_is_told_why_the_cost_is_missing():
+    n = _hub(True)
+    assert old_shortfall_capture(n, {"lost_load_cost_eur": 100.0}) is True
+    for capture in (None, {}, {"lost_load_cost_eur": 0.0}):
+        assert old_shortfall_capture(n, capture) is False
+    both = {"lost_load_cost_eur": 100.0, "lost_load_objective_eur": 60.0}
+    assert old_shortfall_capture(n, both) is False
+    assert old_shortfall_capture(_hub(False), {"lost_load_cost_eur": 100.0}) is False

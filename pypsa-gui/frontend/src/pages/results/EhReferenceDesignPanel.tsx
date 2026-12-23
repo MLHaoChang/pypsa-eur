@@ -1676,6 +1676,11 @@ export function EhReferenceDesignPanel() {
                     )}
                   </span>
                 )}
+                {report.cost_note && (
+                  <span data-testid="eh-report-cost-flag" className="text-muted">
+                    Cost@target out of date: run the study again
+                  </span>
+                )}
                 {cert && (
                   <span data-testid="eh-report-lole">
                     <span className="text-muted">MC LOLE </span>
@@ -1720,7 +1725,7 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note && (
-                  <span data-testid="eh-report-lcoe-flag" className="text-muted" title={report.tea.lcoe_note}>
+                  <span data-testid="eh-report-lcoe-flag" className="text-muted">
                     {figureName('study_cost_per_mwh')}{' '}
                     {report.tea.lcoe_out_of_date ? 'out of date: run the study again' : 'not established'}
                   </span>
@@ -1746,6 +1751,11 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
               </div>
+
+              {/* Why a cost above is missing. */}
+              {[report.cost_note, report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note].map(note => note && (
+                <p key={note} className="text-[10px] text-muted" data-testid="eh-report-cost-reason">{note}</p>
+              ))}
 
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
