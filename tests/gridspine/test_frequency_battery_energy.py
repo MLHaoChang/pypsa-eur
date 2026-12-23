@@ -1,8 +1,11 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""E3-02: a battery gives and takes only what it has stored. Every number is
-worked by hand."""
+"""
+E3-02: a battery gives and takes only what it has stored. Every number is
+worked by hand.
+"""
+
 import dataclasses
 import json
 import math
@@ -34,8 +37,14 @@ def test_an_empty_battery_leaves_the_genset_alone():
     """3 MW on a 10 MW genset at 4 %, 5 MW/Hz: 0.6 Hz with the battery empty, 0.3 Hz with it."""
     _, full = event([genset(), held()], 3.0)
     tr, empty = event([genset(), held(out=0.0)], 3.0)
-    assert full["df_qss_hz"] == pytest.approx(-0.3, abs=0.002) and empty["df_qss_hz"] == pytest.approx(-0.6, abs=0.002)
-    assert abs(tr.dp["B"]).max() == 0.0 and tr.batteries == {"B": (0.0, "empty")} and tr.saturated == {}
+    assert full["df_qss_hz"] == pytest.approx(-0.3, abs=0.002) and empty[
+        "df_qss_hz"
+    ] == pytest.approx(-0.6, abs=0.002)
+    assert (
+        abs(tr.dp["B"]).max() == 0.0
+        and tr.batteries == {"B": (0.0, "empty")}
+        and tr.saturated == {}
+    )
 
 
 @pytest.mark.parametrize("dp, gives", [(3.0, True), (-3.0, False)])
@@ -51,26 +60,41 @@ def test_an_empty_battery_still_takes_power():
 
 def test_an_empty_battery_alone_loses_the_island_and_the_row_says_why():
     _, r = event([held(out=0.0)], 3.0)
-    assert r["ok"] is False and r["binding"] == f"{F.COLLAPSE}; battery B is empty; {F.ENERGY_MOMENT}"
+    assert (
+        r["ok"] is False
+        and r["binding"] == f"{F.COLLAPSE}; battery B is empty; {F.ENERGY_MOMENT}"
+    )
     assert event([held()], 3.0)[1]["ok"] is True
 
 
 @pytest.mark.parametrize("mwh, ok", [(0.85, None), (1.0, True)])
-def test_a_battery_that_ends_before_the_late_genset_joins_leaves_the_event_open(mwh, ok):
+def test_a_battery_that_ends_before_the_late_genset_joins_leaves_the_event_open(
+    mwh, ok
+):
     """5 MW from 0.85 MWh last 612 s and from 1 MWh 720 s; the genset joins after 700 s, which is not simulated."""
     late = dataclasses.replace(genset(p0=0.0), name="C", join_s=700.0)
     _, r = event([held(out=mwh), late], 5.0)
-    assert r["ok"] is ok and r["note"].startswith("judged for the first 20 s: C joins after 700 s")
+    assert r["ok"] is ok and r["note"].startswith(
+        "judged for the first 20 s: C joins after 700 s"
+    )
     assert F.SHORT_BATTERY in r["note"]
     if ok is None:
-        assert r["binding"] == "not checked: a battery is empty or full after 10.2 min, before C joins after 700 s"
+        assert (
+            r["binding"]
+            == "not checked: a battery is empty or full after 10.2 min, before C joins after 700 s"
+        )
 
 
 def test_a_battery_that_runs_empty_stops_holding_the_island():
     """5 MW for 10 s: 50 MWs = 0.01389 MWh."""
     tr, r = event([held(out=50.0 / 3600.0)], 5.0)
-    assert tr.collapse == pytest.approx(10.0, abs=0.1) and tr.batteries["B"][1] == "empty"
-    assert r["binding"].startswith(F.COLLAPSE) and "battery B runs empty after 10 s" in r["binding"]
+    assert (
+        tr.collapse == pytest.approx(10.0, abs=0.1) and tr.batteries["B"][1] == "empty"
+    )
+    assert (
+        r["binding"].startswith(F.COLLAPSE)
+        and "battery B runs empty after 10 s" in r["binding"]
+    )
 
 
 def test_the_scheduled_power_counts_as_well():
@@ -82,7 +106,11 @@ def test_the_scheduled_power_counts_as_well():
 def test_the_other_units_take_over_when_a_battery_runs_empty():
     """The genset carries all 3 MW in the end: 0.6 Hz."""
     tr, r = event([genset(), held(out=0.002)], 3.0)
-    assert tr.collapse is None and r["df_qss_hz"] == pytest.approx(-0.6, abs=0.005) and tr.dp["B"][-1] == 0.0
+    assert (
+        tr.collapse is None
+        and r["df_qss_hz"] == pytest.approx(-0.6, abs=0.005)
+        and tr.dp["B"][-1] == 0.0
+    )
 
 
 def test_minutes_until_the_first_battery_is_empty():
@@ -90,27 +118,35 @@ def test_minutes_until_the_first_battery_is_empty():
     _, r = event([held(out=2.5)], 5.0)
     assert r["ok"] is True and r["lasts_min"] == pytest.approx(30.0, abs=0.05)
     assert r["note"] == F.SHORT_BATTERY
-    for u in (held(), held(out=5.1)):   # no limit, and 5 MW for 61 minutes
+    for u in (held(), held(out=5.1)):  # no limit, and 5 MW for 61 minutes
         r = event([u], 5.0)[1]
         assert math.isnan(r["lasts_min"]) and r["note"] == ""
 
 
 def test_a_battery_that_charges_lasts_until_it_is_full():
     """5 MW into 2.5 MWh: half an hour."""
-    assert event([held(into=2.5)], -5.0)[1]["lasts_min"] == pytest.approx(30.0, abs=0.05)
+    assert event([held(into=2.5)], -5.0)[1]["lasts_min"] == pytest.approx(
+        30.0, abs=0.05
+    )
 
 
 def test_a_battery_whose_energy_is_not_known_is_not_checked():
     _, r = event([genset(), held(out=math.nan, into=math.nan)], 3.0)
-    assert (r["ok"], r["binding"]) == (None, "not checked: battery B: its stored energy is not known")
+    assert (r["ok"], r["binding"]) == (
+        None,
+        "not checked: battery B: its stored energy is not known",
+    )
 
 
 def test_an_energy_limit_is_no_saturated_converter():
     """Neither a headroom cut nor an EMT flag comes from an empty battery."""
     run = F.simulate
     units = [genset(), held(out=0.0)]
-    cuts = F.cuts_for_event(units, lambda us, t: run(us, F.step(4.0), t_end=t),
-                            {**LIMITS, "steady_island": {**LIMITS["steady_island"], "qss_band_hz": 0.5}})
+    cuts = F.cuts_for_event(
+        units,
+        lambda us, t: run(us, F.step(4.0), t_end=t),
+        {**LIMITS, "steady_island": {**LIMITS["steady_island"], "qss_band_hz": 0.5}},
+    )
     assert cuts and not {c[0] for c in cuts} & {"headroom_up", "headroom_down"}
 
 
@@ -118,21 +154,35 @@ def test_an_energy_limit_is_no_saturated_converter():
 
 
 def urow(**kw):
-    return {"unit_id": "B", "soc_start_mwh": 10.0, "energy_out_mwh": math.nan, "energy_in_mwh": math.nan, **kw}
+    return {
+        "unit_id": "B",
+        "soc_start_mwh": 10.0,
+        "energy_out_mwh": math.nan,
+        "energy_in_mwh": math.nan,
+        **kw,
+    }
 
 
 class Campus:
     units = pd.DataFrame({"kind": ["bess"], "e_mwh": [20.0]}, index=["B"])
 
 
-@pytest.mark.parametrize("row, out, into", [
-    (urow(), 9.5, 10.0 / 0.95),                                        # assumed: 95 % each way, no floor
-    (urow(energy_out_mwh=7.2, energy_in_mwh=11.0), 7.2, 11.0),         # the solve's own
-    (urow(soc_start_mwh=0.0), 0.0, 20.0 / 0.95),
-    (urow(soc_start_mwh=20.0), 19.0, 0.0),
-    (urow(energy_out_mwh=0.019, energy_in_mwh=20.0), 0.0, 20.0),       # within 0.1 % of 20 MWh
-    (urow(energy_out_mwh=0.021, energy_in_mwh=20.0), 0.021, 20.0),
-    (urow(energy_out_mwh=20.0, energy_in_mwh=0.019), 20.0, 0.0)])
+@pytest.mark.parametrize(
+    "row, out, into",
+    [
+        (urow(), 9.5, 10.0 / 0.95),  # assumed: 95 % each way, no floor
+        (urow(energy_out_mwh=7.2, energy_in_mwh=11.0), 7.2, 11.0),  # the solve's own
+        (urow(soc_start_mwh=0.0), 0.0, 20.0 / 0.95),
+        (urow(soc_start_mwh=20.0), 19.0, 0.0),
+        (
+            urow(energy_out_mwh=0.019, energy_in_mwh=20.0),
+            0.0,
+            20.0,
+        ),  # within 0.1 % of 20 MWh
+        (urow(energy_out_mwh=0.021, energy_in_mwh=20.0), 0.021, 20.0),
+        (urow(energy_out_mwh=20.0, energy_in_mwh=0.019), 20.0, 0.0),
+    ],
+)
 def test_the_energy_a_battery_can_give_and_take(row, out, into):
     e = F._battery_energy(Campus, "B", row)
     assert (e["e_out"], e["e_in"]) == (pytest.approx(out), pytest.approx(into))
@@ -154,15 +204,28 @@ def test_the_every_hour_run_drops_only_a_limit_it_cannot_reach(mwh, limited):
 
 
 def _table(**kw):
-    return pd.DataFrame({"period": [2030], "hour": [0], "unit_id": ["B"], "soc_start_mwh": [10.0], "online": [1.0],
-                         "headroom_up_mw": [1.0], "headroom_down_mw": [1.0], "p_ups_it_mw": [math.nan], **kw})
+    return pd.DataFrame(
+        {
+            "period": [2030],
+            "hour": [0],
+            "unit_id": ["B"],
+            "soc_start_mwh": [10.0],
+            "online": [1.0],
+            "headroom_up_mw": [1.0],
+            "headroom_down_mw": [1.0],
+            "p_ups_it_mw": [math.nan],
+            **kw,
+        }
+    )
 
 
 def test_a_table_from_before_the_energy_columns_is_read_with_them_empty():
     out = validate_island_unit_hourly(_table())
     assert out["energy_out_mwh"].isna().all() and F.energy_assumed(Campus, out) == ["B"]
     out = validate_island_unit_hourly(_table(energy_out_mwh=[7.0], energy_in_mwh=[8.0]))
-    assert out["energy_out_mwh"].tolist() == [7.0] and F.energy_assumed(Campus, out) == []
+    assert (
+        out["energy_out_mwh"].tolist() == [7.0] and F.energy_assumed(Campus, out) == []
+    )
 
 
 def test_half_of_the_energy_columns_is_refused():
@@ -180,40 +243,71 @@ def _study(tmp_path, soc):
     iu = pd.read_csv(path)
     iu = iu[iu["unit_id"] != "BESS1"]
     keys = iu[["period", "hour"]].drop_duplicates()
-    bess = keys.assign(unit_id="BESS1", soc_start_mwh=soc, online=1.0, headroom_up_mw=0.0, headroom_down_mw=0.0)
+    bess = keys.assign(
+        unit_id="BESS1",
+        soc_start_mwh=soc,
+        online=1.0,
+        headroom_up_mw=0.0,
+        headroom_down_mw=0.0,
+    )
     pd.concat([iu, bess]).to_csv(path, index=False)
     D.island_frequency_campus(run)
-    return pd.read_csv(run / D.FREQ_EVENTS_CSV), json.loads((run / D.FREQ_SUMMARY_JSON).read_text())
+    return pd.read_csv(run / D.FREQ_EVENTS_CSV), json.loads(
+        (run / D.FREQ_SUMMARY_JSON).read_text()
+    )
 
 
 def test_an_empty_battery_turns_the_hours_events_into_named_failures(tmp_path):
     good, _ = _study(tmp_path, 10.0)
     bad, summary = _study(tmp_path, 0.0)
-    at = {n: d[(d["hour"] == HOUR[1]) & (d["event"] == "E2") & d["i_max_pu"].isna()].iloc[0] for n, d in
-          (("good", good), ("bad", bad))}
+    at = {
+        n: d[(d["hour"] == HOUR[1]) & (d["event"] == "E2") & d["i_max_pu"].isna()].iloc[
+            0
+        ]
+        for n, d in (("good", good), ("bad", bad))
+    }
     assert not F.failed(at["good"]["ok"]) and F.failed(at["bad"]["ok"])
     assert "BESS1" in at["bad"]["binding"] or F.NOT_VIABLE in at["bad"]["binding"]
-    assert summary["energy_assumed"] == ["BESS1"] and list(HOUR) in summary["failing_hours"]
+    assert (
+        summary["energy_assumed"] == ["BESS1"]
+        and list(HOUR) in summary["failing_hours"]
+    )
 
 
-@pytest.mark.parametrize("soc, says", [
-    (0.0, "battery BESS1 is empty"),                 # the hour has no island to start the events from
-    (0.05, "battery BESS1 runs empty after")])       # it starts, and is lost once the battery is empty
+@pytest.mark.parametrize(
+    "soc, says",
+    [
+        (
+            0.0,
+            "battery BESS1 is empty",
+        ),  # the hour has no island to start the events from
+        (0.05, "battery BESS1 runs empty after"),
+    ],
+)  # it starts, and is lost once the battery is empty
 def test_what_an_empty_battery_fails_gets_no_cut(tmp_path, soc, says):
     """A cut counts a battery's rated power, so it cannot mend an empty one."""
     _study(tmp_path, soc)
     cuts = D.cuts_campus(tmp_path / f"run{soc}")
     e2 = cuts[(cuts["event"] == "E2") & (cuts["hour"] == HOUR[1])]
-    assert len(e2) and set(e2["outcome"]) == {"not_fixable"} and not e2["feasible"].any()
-    assert e2["note"].str.startswith(says).all() and e2["note"].str.contains("more stored energy").all()
+    assert (
+        len(e2) and set(e2["outcome"]) == {"not_fixable"} and not e2["feasible"].any()
+    )
+    assert (
+        e2["note"].str.startswith(says).all()
+        and e2["note"].str.contains("more stored energy").all()
+    )
 
 
 @pytest.mark.parametrize("mwh, ok", [(0.02, False), (0.03, True)])
 def test_the_bridge_row_and_the_run_use_the_same_energy(mwh, ok):
-    """5 MW until the cold genset joins at 20 s: 100 MWs = 0.0278 MWh. The
-    genset takes over from there, and the row says what the run did."""
+    """
+    5 MW until the cold genset joins at 20 s: 100 MWs = 0.0278 MWh. The
+    genset takes over from there, and the row says what the run did.
+    """
     units = [held(out=mwh), dataclasses.replace(genset(), p0=0.0, join_s=20.0)]
-    tr = F.settled_run(units, lambda t, h: F.simulate(units, F.step(5.0), t_end=t, dt=h))
+    tr = F.settled_run(
+        units, lambda t, h: F.simulate(units, F.step(5.0), t_end=t, dt=h)
+    )
     row = F._gfm_bridge({}, units, tr)[0]
     assert (row["ok"], row["e_mwh"], row["join_s"]) == (ok, mwh, 20.0)
     assert (tr.collapse is None) is ok
