@@ -418,6 +418,39 @@ def test_a_job_cleared_from_the_queue_ends_its_stream(run):
 
 
 @pytest.mark.parametrize("where", ["replay", "live"])
+def test_no_line_is_sent_once_the_access_check_says_no(where):
+    q = BufferedLogQueue()
+    if where == "replay":
+        for n in range(5):
+            q.put(n)
+    got = []
+
+    async def may_send():
+        return len(got) < 2
+
+    async def read():
+        async for frame in log_events(
+            _Request(),
+            q,
+            may_send=may_send,
+            has_ended=lambda: False,
+            done=lambda: "DONE",
+        ):
+            got.append(frame)
+
+    async def go():
+        reading = asyncio.create_task(read())
+        await asyncio.sleep(0.05)
+        if where == "live":
+            for n in range(5):
+                q.put(n)
+        await asyncio.wait_for(reading, 5)
+
+    asyncio.run(go())
+    assert got == ["data: 0\n\n", "data: 1\n\n", "event: closed\ndata: {}\n\n"]
+
+
+@pytest.mark.parametrize("where", ["replay", "live"])
 def test_a_long_log_is_sent_in_parts(where):
     q = BufferedLogQueue()
     lines = 4000
