@@ -178,9 +178,24 @@ describe('SolveQueuePanel live log stream', () => {
 
     expect(screen.queryByText(/Log stream/)).toBeNull()
     expect(screen.getByText(/solver: iteration 1/)).toBeTruthy()
-    expect(screen.getByText(/The live log has ended\. Reload the page to continue\./)).toBeTruthy()
+    const notice = screen.getByText(
+      'The live log stopped here. The run itself may still be going on. Reload the page to see where it stands.')
+    const details = screen.getByTestId('job-log-details') as HTMLDetailsElement
+    expect(details.open).toBe(false)
+    expect(details.contains(notice)).toBe(false)
+    expect(notice.className).not.toContain('text-danger')
     expect(jobLogHistory).not.toHaveBeenCalled()
     expect(FakeEventSource.instances).toHaveLength(1)
+  })
+
+  it('says that the live log stopped when no line had arrived', async () => {
+    jobs = [job('running')]
+    renderPanel()
+    await userEvent.click(screen.getByTitle('Show this job’s log'))
+    act(() => { FakeEventSource.instances[0].emitClosed() })
+
+    expect(screen.getByText(/^The live log stopped here\./)).toBeTruthy()
+    expect(screen.queryByText('No log lines for this job.')).toBeNull()
   })
 
   it('tolerates a transient error while the job is confirmed still running', async () => {

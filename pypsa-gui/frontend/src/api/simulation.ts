@@ -2279,8 +2279,9 @@ export interface AssetEconomicsPayload {
   reading_notes?: string[]
 }
 
-/** The log's own last line when the server ends a live stream. */
-export const LIVE_LOG_ENDED = 'The live log has ended. Reload the page to continue.'
+/** Shown when the server ends a live stream; the run itself is not affected. */
+export const LIVE_LOG_ENDED =
+  'The live log stopped here. The run itself may still be going on. Reload the page to see where it stands.'
 
 export function createLogStream(
   onMessage: (line: string) => void,

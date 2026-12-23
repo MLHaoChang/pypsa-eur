@@ -187,10 +187,12 @@ export function canExpandJob(job: SolveJob): boolean {
 function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
   const [lines, setLines] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [closed, setClosed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     setError(null)
+    setClosed(false)
 
     if (!live) {
       // Terminal row: the retained log is a fixed snapshot. One REST read,
@@ -256,7 +258,7 @@ function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
       es.close()
       if (cancelled) return
       setError(null)
-      setLines(prev => [...prev, LIVE_LOG_ENDED])
+      setClosed(true)
     })
     es.onerror = () => {
       if (cancelled || doneReceived) return
@@ -308,8 +310,9 @@ function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
   return (
     <>
       {error && <div className="px-3 py-2 text-[11px] text-danger">{error}</div>}
+      {closed && <div role="status" className="px-3 py-2 text-[11px] text-muted">{LIVE_LOG_ENDED}</div>}
       {lines.length === 0 ? (
-        <div className="px-3 py-2 text-[11px] text-muted">No log lines for this job.</div>
+        !closed && <div className="px-3 py-2 text-[11px] text-muted">No log lines for this job.</div>
       ) : (
         <details className="border-t border-border" data-testid="job-log-details">
           <summary className="px-3 py-1.5 text-[11px] text-muted cursor-pointer hover:text-text">Details ({lines.length} log lines)</summary>

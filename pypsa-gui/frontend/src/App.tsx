@@ -474,9 +474,8 @@ export default function App() {
             appLog('ERROR', `Reconnect: ${reason}`)
           },
           () => {
-            const s = useSimulationStore.getState()
-            s.appendLog(LIVE_LOG_ENDED)
-            s.setStatus('idle')
+            appLog('WARN', LIVE_LOG_ENDED)
+            useSimulationStore.getState().setStatus('idle')
           },
         )
       } catch {

@@ -840,7 +840,7 @@ export default function AppHeader() {
       // The server ended the stream itself, without an outcome to report.
       () => {
         esCleanupRef.current = null
-        appendLog(LIVE_LOG_ENDED)
+        appLog('WARN', LIVE_LOG_ENDED)
         setStatus('idle')
         qcRef.invalidateQueries({ queryKey: ['solveQueue'] })
       },
