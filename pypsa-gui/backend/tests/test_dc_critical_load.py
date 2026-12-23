@@ -411,10 +411,19 @@ def test_the_note_is_there_only_while_the_bus_is_too_small(tmp_path):
 
     assert short_note(None) is None and short_note(tmp_path) is None
     assert "35.1 MW against 37.1 MW" in short_note(_old_project(tmp_path, **_STORED))
-    for fits in ({}, {"critical_share": 0.8}, {**_STORED, "pue_at_design": 1.38}):
+    plant = {**_STORED, "cooling": {"type": "dry"}}  # the plant carries its own bus
+    for fits in ({}, {"critical_share": 0.8}, {**_STORED, "pue_at_design": 1.38}, plant):
         assert short_note(_old_project(tmp_path, **fits)) is None
     (tmp_path / "eh_template.json").write_text("{")
     assert short_note(tmp_path) is None
+
+
+def test_the_refusal_names_the_typed_share_in_percent():
+    from services.dc_load_profile import check_critical_load
+
+    spec = DataCentreLoadSpec.model_validate({**T.dc_load_preset(SINGLE), "critical_share": 0.75})
+    with pytest.raises(DcLoadError, match=r"critical_share: 75 % of .* \(at least 79\.3 %\)"):
+        check_critical_load(spec)
 
 
 @pytest.mark.parametrize(
