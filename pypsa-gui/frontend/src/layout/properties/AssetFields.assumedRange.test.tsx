@@ -1,14 +1,20 @@
 // ASSUMED-RANGE-1: what the reliability studies assume for an asset without a forced-outage rate, in words under the choice.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import fixture from '../../test/fixtures/assetSchema.json'
 import type { AssetSchema } from '../../api/assetSchema'
-import { assumedRangesApi } from '../../api/assumedRanges'
 import { AssetFieldsEdit, assetReadoutItems } from './AssetFields'
 import type { FS } from './cardKit'
 
-const SCHEMA = (fixture as Record<string, unknown>).Link as AssetSchema
+const SCHEMA: AssetSchema = {
+  ...(fixture as Record<string, unknown>).Link as AssetSchema,
+  assumed_ranges: [
+    { key: 'grinding_mill', label: 'Grinding mill', good: { failures_per_year: 14, repair_hours: 2.4, source: 'Table 7' },
+      bad: { failures_per_year: 28.5, repair_hours: 22.6, source: 'Table 8' } },
+    { key: 'battery', label: 'Battery', good: { failures_per_year: 2, repair_hours: 5, source: 'Report' }, bad: null },
+  ],
+}
 const BASE: FS = { name: 'mill', bus0: 'mv', bus1: 'ore', p_nom: '5' }
 const OWN: FS = {
   outage_range: 'own', failures_per_year_good: '1', repair_hours_good: '10', failures_per_year_bad: '4', repair_hours_bad: '100',
@@ -21,13 +27,6 @@ function card(fs: FS) {
   </div></QueryClientProvider>)
 }
 
-beforeEach(() => {
-  vi.spyOn(assumedRangesApi, 'classes').mockResolvedValue([
-    { key: 'grinding_mill', label: 'Grinding mill', good: { failures_per_year: 14, repair_hours: 2.4, source: 'Table 7' },
-      bad: { failures_per_year: 28.5, repair_hours: 22.6, source: 'Table 8' } },
-    { key: 'battery', label: 'Battery', good: { failures_per_year: 2, repair_hours: 5, source: 'Report' }, bad: null },
-  ])
-})
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('the choice "Without failure data, assume"', () => {
