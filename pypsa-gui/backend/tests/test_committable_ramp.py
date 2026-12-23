@@ -392,13 +392,17 @@ def test_a_time_varying_limit_alone_is_covered():
     assert (m.constraints[R.OWN_DOWN].labels.sel(name="gt") == -1).all()
 
 
-def test_wrap_lp_is_a_no_op_without_a_covered_unit():
-    n = _net(ramp_limit_up=float("nan"), ramp_limit_down=float("nan"))
+def test_wrap_lp_is_a_no_op_without_an_on_off_unit():
+    """An on/off unit without a ramp limit still needs the rows of a relaxed plan (E1-32)."""
+    n = _net(committable=False)
 
     def user(n, sns):
         return None
 
     assert R.wrap_lp(n, user) is user
+    assert (
+        R.wrap_lp(n, user, island=True) is not user
+    )  # its generators are committed later
     assert R.wrap_lp(_net(), user) is not user
 
 

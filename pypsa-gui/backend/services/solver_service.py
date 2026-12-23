@@ -721,7 +721,10 @@ def build_lp_chain(network, config, log_queue):
     # component has a plain extendable generator; write those rows with the status. No-op when none is ramped.
     from services.solver import committable_ramp
 
-    extra_fn = committable_ramp.wrap_lp(network, extra_fn, log_queue)
+    # An island's generators are committed later, around the solve (`full_solve_uc`).
+    extra_fn = committable_ramp.wrap_lp(
+        network, extra_fn, log_queue, island=bool(getattr(config, "island_constraints", False))
+    )
     # Wrap whatever the user wrote (or nothing) with our auto-curtailment-cost
     # callback if any generator carries a non-zero `curtailment_cost`. This
     # mirrors the user's expectation that "set curtailment_cost on a renewable

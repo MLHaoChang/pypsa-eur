@@ -132,6 +132,122 @@ def test_a_fixed_plant_of_modules_ramps_per_module():
     assert _solve(n)[1] == [8.0, 9.0, 10.0]
 
 
+def _apart(load, count, **unit):
+    """The cost with each module as a unit of its own."""
+    n = _net(load, **unit)
+    row = n.generators.loc["u"]
+    keep = [c for c in row.index if c.startswith("ramp_limit")]
+    for k in range(1, count):
+        n.add(
+            "Generator",
+            f"u{k}",
+            bus="b",
+            p_nom=P,
+            committable=True,
+            p_min_pu=0.4,
+            marginal_cost=1.0,
+            up_time_before=0,
+            **row[keep],
+        )
+    return _solve(n)[0]
+
+
+SLOW = {
+    "ramp_limit_up": 0.1,
+    "ramp_limit_down": 0.1,
+    "ramp_limit_start_up": 0.4,
+    "ramp_limit_shut_down": 0.6,
+}
+
+
+def test_a_module_that_stops_or_starts_hides_no_ramp_of_the_others():
+    """One of two modules stops in the second hour and takes at least its minimum of 4 MW along; the one that
+    stays on rises by 1 MW an hour, not by those 4 on top."""
+    load = [10.0, 4.0, 16.0, 18.0, 6.0]
+    cost, plan = _solve(_net(load, modules=2, **SLOW))
+    assert cost == pytest.approx(1638.0) == pytest.approx(_apart(load, 2, **SLOW))
+    assert plan[1:3] == [4.0, 9.0]
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_a_plant_of_modules_costs_what_its_modules_cost_apart(seed):
+    pick = random.Random(seed).choice
+    count = pick([2, 3])
+    load = [float(pick(range(10 * count + 1))) for _ in range(5)]
+    limits = {
+        "ramp_limit_up": pick([0.1, 0.2, 0.4]),
+        "ramp_limit_down": pick([0.1, 0.2, 0.4]),
+        "ramp_limit_start_up": pick([0.4, 0.6]),
+        "ramp_limit_shut_down": pick([0.4, 0.6]),
+    }
+    plant, apart = (
+        _solve(_net(load, modules=count, **limits))[0],
+        _apart(load, count, **limits),
+    )
+    if (
+        seed == 3
+    ):  # its running modules swap load among each other, which the rows on their sum cannot see
+        assert plant < apart
+    else:
+        assert plant == pytest.approx(apart)
+
+
+def test_a_module_that_starts_hides_no_ramp_down_of_the_other():
+    """7 MW, 8, then nothing; a module stops from 4 MW at most. So the first runs at 5, goes down to 4 as the
+    second starts at 4, and 2 MW are bought. From 7 MW it could not get to 4 in the hour the second one starts."""
+    load = [7.0, 8.0, 0.0]
+    limits = {**SLOW, "ramp_limit_start_up": 1.0, "ramp_limit_shut_down": 0.4}
+    cost, plan = _solve(_net(load, modules=2, **limits))
+    assert cost == pytest.approx(213.0) == pytest.approx(_apart(load, 2, **limits))
+    assert plan == [5.0, 8.0, 0.0]
+
+
+def test_no_more_modules_start_than_are_on():
+    """5 MW, then 9: the module rises to 6, or one starts at 8 in its place. A second one on needs 10 MW."""
+    n = _net(
+        [5.0, 9.0], modules=3, p_min_pu=0.5, ramp_limit_up=0.1, ramp_limit_start_up=0.8
+    )
+    assert _solve(n)[0] == pytest.approx(5 + 8 + 100)
+
+
+def _from_hour_two(load, before, status, **unit):
+    """The first hour of a window that goes on from ``before`` MW with ``status`` units on."""
+    n = _net([before, before, *load], **unit)
+    hours = range(2)
+    n.generators_t.p = n.loads_t.p_set.rename(columns={"l": "u"}) * 1.0
+    n.generators_t.status = n.generators_t.p * 0.0
+    n.generators_t.status.loc[hours, "u"] = status
+    _solve(n, snapshots=n.snapshots[2:])
+    return n.generators_t.p["u"].iloc[2]
+
+
+def test_a_start_in_the_first_hour_of_a_window_keeps_the_start_limit():
+    start = {"ramp_limit_up": 0.6, "ramp_limit_start_up": 0.4}
+    assert _from_hour_two([6.0], 0.0, 0.0, **start) == pytest.approx(4.0)
+
+
+TWO = {"p_nom": 20.0, "p_nom_mod": P, "p_min_pu": 0.2}
+
+
+def test_a_module_started_in_the_first_hour_of_a_window_is_paid_for():
+    """4 to 8 MW needs a module to start in place of the running one: 1,000 for a start, or 200 to buy 2 MW."""
+    unit = {**TWO, "min_up_time": 1, "ramp_limit_start_up": 0.8}
+    assert _from_hour_two(
+        [8.0], 4.0, 1.0, **unit, start_up_cost=1000.0
+    ) == pytest.approx(6.0)
+    assert _from_hour_two([8.0], 4.0, 1.0, **unit) == pytest.approx(8.0)
+
+
+def test_a_module_below_its_minimum_before_a_window_may_stop():
+    """1 MW of a relaxed plan is a module on; it stops though it never held its minimum of 2 MW."""
+    assert _from_hour_two([0.0], 1.0, 0.1, **TWO) == pytest.approx(0.0)
+
+
+def test_a_part_of_a_module_before_a_window_counts_as_a_module_that_runs():
+    """12 MW of a relaxed plan is two modules on, so each rises by 2; not one on and one free to start."""
+    assert _from_hour_two([20.0], 12.0, 1.2, **TWO) == pytest.approx(16.0)
+
+
 def _cheapest(load, up, down, start, stop):
     """The cheapest plan by trying every on/off pattern, each one a small LP written by hand."""
     hours = range(len(load))
@@ -184,11 +300,8 @@ ONE = {"ramp_limit_start_up": 0.2, "ramp_limit_shut_down": 0.2}
         ({}, True),  # no limit typed for the start: 100 %, not 20 %
         (ONE, False),  # one limit for all: PyPSA's rows were right
         ({**ONE, "pv": True}, True),
-        (
-            {**ONE, "p_max_pu": [1.0, 0.5, 1.0]},
-            True,
-        ),  # a relaxed plan read the wrong hour's availability
         ({**ONE, "modules": 1}, False),
+        ({**ONE, "modules": 2}, True),
         ({**ONE, "p_nom": 20.0, "p_nom_mod": 10.0}, True),
         ({"committable": False}, False),
         ({"p_nom_extendable": True, "p_nom": 0.0}, False),  # PyPSA's big-M rows
@@ -202,6 +315,50 @@ def test_which_stored_plans_read_out_of_date(unit, reached):
     assert (rule in solve_rules.outdated(n, None)) is reached
     solve_rules.record(n, None)
     assert rule not in solve_rules.outdated(n, None)
+
+
+def _process(**unit):
+    """A process link, so that the app plans it relaxed."""
+    n = _net([5.0] * 3, kind="Link", **unit)
+    n.links["eh_process"] = True
+    return n
+
+
+NO_LIMIT = {"ramp_limit_up": float("nan"), "ramp_limit_down": float("nan")}
+SIZED = {"p_nom_extendable": True, "p_nom": 0.0, "p_nom_max": P}
+
+
+@pytest.mark.parametrize(
+    "unit, reached",
+    [
+        (ONE, True),  # the start term of PyPSA's row
+        (NO_LIMIT, False),
+        ({**NO_LIMIT, "p_max_pu": [1.0, 0.5, 1.0]}, True),
+        ({**NO_LIMIT, **SIZED}, True),
+        (
+            {**NO_LIMIT, **SIZED, "start_up_cost": 1.0},
+            False,
+        ),  # PyPSA writes no such row
+    ],
+)
+def test_which_relaxed_plans_read_out_of_date(unit, reached):
+    from services.solver_service import SolverConfig
+
+    n = _process(**unit)
+    assert R.touches(n, SolverConfig()) is reached
+    assert R.touches(n, SolverConfig(process_uc="binary")) is False
+
+
+@pytest.mark.parametrize("extendable, reached", [(False, True), (True, False)])
+def test_an_island_plan_with_a_generator_on_a_ramp_limit_reads_out_of_date(
+    extendable, reached
+):
+    """The island commits its generators of a fixed size for the solve only."""
+    from services.solver_service import SolverConfig
+
+    n = _net([5.0] * 3, **ONE, committable=False, p_nom_extendable=extendable)
+    assert R.touches(n, SolverConfig()) is False
+    assert R.touches(n, SolverConfig(island_constraints=True)) is reached
 
 
 def test_a_limit_that_varies_by_hour_reaches_the_plan():
@@ -314,6 +471,54 @@ def test_a_relaxed_plan_is_never_dearer_than_the_on_off_plan(seed):
     assert relaxed <= on_off + 1e-6
 
 
+def test_a_relaxed_plan_runs_a_unit_the_solve_sizes():
+    """E1-34: PyPSA's rows read its size as 0, so it never ran: 1,500 for bought power."""
+    n = _net([5.0] * 3, **NO_LIMIT, **SIZED, capital_cost=1.0)
+    assert _solve(n, **RELAXED)[0] == pytest.approx(5.0 + 15.0)
+
+
+def test_a_unit_without_a_ramp_limit_reads_the_availability_of_its_own_hour():
+    """GK A on #3259: 10 MW, then 5 because no more is available. On/off 75, relaxed 125."""
+    unit = {
+        **NO_LIMIT,
+        "p_max_pu": [1.0, 1.0, 0.5, 0.5, 0.5],
+        "start_up_cost": 50.0,
+        "shut_down_cost": 50.0,
+    }
+    load = [0.0, 10.0, 5.0, 5.0, 5.0]
+    assert _solve(_net(load, **unit))[0] == pytest.approx(75.0)
+    assert _solve(_net(load, **unit), **RELAXED)[0] <= 75.0 + 1e-6
+
+
+@pytest.mark.parametrize("path", ["island study", "survival check", "project solve"])
+def test_every_island_solve_has_the_rows(path, monkeypatch):
+    """The generator is on or off for the solve only; 0, then 5 MW for five hours costs 25 with the rows."""
+    import queue
+
+    from services.adequacy import island_survival
+    from services import solver_service
+    from services.solver import island
+
+    n = _net([0.0] + [5.0] * 5)
+    if (
+        path == "project solve"
+    ):  # its rows are chained before the generator is committed
+        n.generators["committable"] = False
+        monkeypatch.setattr(
+            solver_service, "_wrap_with_island", lambda n, fn, cfg, **kw: fn
+        )
+        cfg = solver_service.SolverConfig(island_constraints=True)
+        rows = solver_service.build_lp_chain(n, cfg, queue.SimpleQueue())
+        n.generators.loc["u", "committable"] = True
+        n.optimize(solver_name="highs", extra_functionality=rows, **RELAXED)
+    else:
+        solve = (
+            island._default_solve if path == "island study" else island_survival._solve
+        )
+        solve(n, None, **RELAXED)
+    assert n.objective == pytest.approx(25.0)
+
+
 def test_a_gas_turbine_candidate_reads_out_of_date_only_where_the_ramp_is_slow():
     # 30 % a minute is the whole module within an hour; a start of 5 minutes leaves 55. At one an hour,
     # nothing changed. A turbine of 1 % a minute had to stop from 40 % load or more.
@@ -321,3 +526,6 @@ def test_a_gas_turbine_candidate_reads_out_of_date_only_where_the_ramp_is_slow()
     for rate, reached in ((0.30, False), (0.01, True)):
         n.generators.loc["u", [R.RATE, R.START_H]] = [rate, 5 / 60]
         assert R.touches(n) is reached
+    # A start of half an hour leaves 50 %, less than the 60 % an hour: the stop, without a limit, still counts.
+    n.generators.loc["u", [R.RATE, R.START_H]] = [0.01, 0.5]
+    assert R.touches(n)
