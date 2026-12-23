@@ -770,8 +770,8 @@ OLD_COST_PER_MWH_NOTE = (
     "The study worked its cost per MWh out by an older rule, which can be several times too high. "
     "Run the study again.")
 OLD_UNIT_COST_NOTE = (
-    "The study counted every plant for all investment periods, also before it is "
-    "built, so this cost can be too high. Run the study again.")
+    "The study counted every plant for all investment periods, also before it was "
+    "built, so the cost could come out too high. Run the study again.")
 
 
 def _withhold_old_unit_costs(tea, periods: bool):
