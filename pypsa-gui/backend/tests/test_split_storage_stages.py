@@ -89,7 +89,7 @@ def _holds(n, hours=(4.0, 4.0)):
     return out
 
 
-MODES = [{}, {"solve_strategy": "myopic"}]
+MODES = [{}, {"solve_strategy": "myopic"}, {"solve_strategy": "myopic", "lf_aggregate_future": True}]
 BATTERY = {CHARGER: (12.0, 20.0), DISCHARGER: (12.0, 20.0), CELLS: (40.0, 200.0)}
 
 
@@ -159,7 +159,7 @@ def test_only_the_cells_that_still_stand_count(cfg):
     n.stores.loc[CELLS, ["build_year", "lifetime"]] = [2030, 5.0]
     _limit(n, CELLS, 200.0, 8.0)
     status, condition, _ = _solve(n, **cfg)
-    if cfg:   # the converters of 2030 are built by then, and 8 MWh of cells are too few for them
+    if cfg == MODES[1]:   # the converters of 2030 are built by then, and 8 MWh of cells are too few for them
         assert status == "error" and "in 2035" in condition and "cells hold 0–8 MWh" in condition
         return
     assert status == "ok", condition
@@ -234,18 +234,18 @@ def test_built_sizes_that_break_a_limit_stop_the_run_by_name():
     assert "in 2030" in str(_issues(n)[("split_storage_sizes", CELLS)]) and "minimum of 4 h" in str(_issues(n))
 
 
-def test_a_chain_of_three_periods_runs_through_on_rounded_sizes(monkeypatch):
-    """Each period reads what the last one built, here rounded as a stored result can be."""
+def test_a_chain_of_three_periods_runs_through_on_slightly_different_sizes(monkeypatch):
+    """Each period reads what the last one built, here 0.2 kW off, as a stored result can be."""
     from services.solver import myopic
 
     real = myopic._freeze_period_capacities
 
-    def rounded(n, *args):
-        for frame, col in ((n.links, "p_nom_opt"), (n.stores, "e_nom_opt")):
-            frame[col] = frame[col].round(4)
+    def off(n, *args):
+        built = (n.links.index == f"{CHARGER}@2030") & n.links["p_nom_extendable"]
+        n.links.loc[built, "p_nom_opt"] += 2e-4
         return real(n, *args)
 
-    monkeypatch.setattr(solver_service, "_freeze_period_capacities", rounded)
+    monkeypatch.setattr(myopic, "_freeze_period_capacities", off)
     n = _site(periods=(2030, 2035, 2040), loads=(20.0, 35.0, 50.0))
     for name in (CHARGER, DISCHARGER):
         _limit(n, name, 7.77777, 0.0, 0.0)   # later periods may add nothing: only the built sizes are left
