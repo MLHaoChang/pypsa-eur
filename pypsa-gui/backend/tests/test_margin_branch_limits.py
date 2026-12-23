@@ -15,7 +15,7 @@ from services.solver.adequacy import ReserveMarginError, reserve_margin_facts
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _asset, _cfg, _outage, _per
-from tests.test_margin_reach import BEHIND, SITE, _firm, _site
+from tests.test_margin_reach import BEHIND, SITE, _firm, _random_site, _site
 
 
 def _narrow(mw=10.0, *, straight=True):
@@ -248,3 +248,56 @@ def test_two_loads_that_peak_in_different_hours_count_with_their_average_parts()
     f = reserve_margin_facts(n, _cfg())
     assert _per(f)["n_peak_hours"] == 24
     assert _per(f)["firm_fixed_mw"] == pytest.approx(60 * 0.99 * 10 / 30)
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_a_further_unit_never_lowers_the_figure_and_a_shut_branch_never_raises_it(seed):
+    """Random sites with unequal availabilities (adequacy-loops issue 08)."""
+    rng = np.random.default_rng(seed)
+    n = _random_site(rng)
+    n.generators["outage_rate_value"] = rng.uniform(0.01, 0.6, len(n.generators))
+    before = _firm(n)
+    n.add("Generator", "more", bus=rng.choice(n.buses.index), carrier="gas", p_nom=30.0)
+    _outage(n, "generators", "more", float(rng.uniform(0.01, 0.9)))
+    more = _firm(n)
+    assert more >= before - 1e-9
+    for link in list(n.links_t.p_max_pu.columns):
+        n.links_t.p_max_pu.loc[n.snapshots[int(rng.integers(6))], link] = 0.0
+        f = reserve_margin_facts(n, _cfg())
+        after = _per(f)["firm_fixed_mw"]
+        assert after <= more + 1e-9
+        rows = reserve_margin_payload(n, f["stash"])["assets"]
+        assert sum(r["firm_mw"] for r in rows) == pytest.approx(after)
+        more = after
+
+
+def test_a_cable_to_be_sized_holds_in_both_of_two_periods_with_a_growing_load():
+    n = _site(imports=False)
+    n.links.loc["cable", ["bus1", "p_nom", "p_nom_extendable", "capital_cost"]] = [
+        "site",
+        0.0,
+        True,
+        1e3,
+    ]
+    n.generators["marginal_cost"] = 1.0
+    n.links.at["poc", "p_nom"] = 0.0
+    hours = n.snapshots
+    n.set_snapshots(pd.MultiIndex.from_product([(2030, 2040), hours]))
+    n.investment_periods = [2030, 2040]
+    n.loads_t.p_set = pd.DataFrame(
+        {"site_load": [45.0] * 24 + [60.0] * 24}, index=n.snapshots
+    )
+    cfg = _cfg()
+    facts = reserve_margin_facts(n, cfg)
+    n.optimize(
+        multi_investment_periods=True,
+        extra_functionality=_wrap_with_reserve_margin(n, None, cfg),
+        solver_name="highs",
+    )
+    built = n.links.p_nom_opt["cable"]
+    assert built == pytest.approx((1.1 * 60 - SITE) / 0.99, abs=1e-3)
+    first, second = reserve_margin_payload(n, facts["stash"])["by_period"]
+    for row in (first, second):
+        assert row["firm_mw"] == pytest.approx(SITE + 0.99 * built, abs=1e-3)
+        assert row["met"]
+    assert second["binding"] and not first["binding"]
