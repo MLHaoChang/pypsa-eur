@@ -1470,6 +1470,21 @@ def unstated_not_recorded(run: Path) -> bool:
     return _unstated_in_run(run, m["network_sha256"], m.get("campus_sha256"))
 
 
+@functools.lru_cache(maxsize=64)
+def _unbuilt_in_run(run: Path, *digests: str) -> bool:
+    """``cs.counted_unbuilt`` found a unit; kept per run, its manifest, hourly table and project (the digests)."""
+    with _netcdf_lock():
+        return bool(cs.counted_unbuilt(run))
+
+
+def _counted_unbuilt(run: Path) -> bool:
+    """The run gave a unit that its solve did not build a fault current, a reactive power and a bay."""
+    files = [run / cs.CAMPUS_MANIFEST, run / cs.HOURLY_CSV]
+    if files[0].is_file():
+        files.append(Path(json.loads(files[0].read_text()).get("network_path") or run / "gone"))
+    return all(f.is_file() for f in files) and _unbuilt_in_run(run, *map(_file_digest, files))
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1489,7 +1504,7 @@ def _stale(project, d: Path) -> bool:
         *_background_pins(project, d),
         *_contingency_pins(project, d),
         _layout_pin(project, d),
-    ]) or unstated_not_recorded(manifest.parent)
+    ]) or unstated_not_recorded(manifest.parent) or _counted_unbuilt(manifest.parent)
 
 
 def _layout_record(path: Path) -> str:

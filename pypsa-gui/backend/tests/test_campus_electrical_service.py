@@ -235,6 +235,24 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     ce._unstated_in_run.cache_clear()
 
 
+def test_results_that_counted_a_unit_the_solve_did_not_build_are_stale_until_the_next_run(hub):
+    """A run from before the limit of 1 W: the file's battery in service, the project's at a solver's remainder."""
+    ce.draft(hub)
+    n = hub_network(priced=True)
+    n.storage_units.loc["bess", "p_nom"] = 1.4e-14
+    n.storage_units_t.p[:] = 0.0
+    n.export_to_netcdf(str(project_registry.ensure_project_dir(hub) / "network.nc"))
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.HOURLY_CSV
+    table = pd.read_csv(path)
+    assert (table["status"] == 0).any()
+    table.assign(status=1).to_csv(path, index=False)
+    assert ce.get_state(hub)["stale"]
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+
+
 def test_only_the_project_the_run_read_is_searched_for_open_links(tmp_path, monkeypatch):
     """No file of the run, no project path, a project that is gone or changed since: each is reported on its own."""
     monkeypatch.setattr(ce.cs, "run_unstated", lambda r: {"C1": ["a", "b"]})

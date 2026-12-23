@@ -184,7 +184,7 @@ from gridspine.producers.campus import (  # noqa: F401  (the GUI reads not_built
 )
 from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
-from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
+from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
@@ -397,6 +397,24 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     for name in (ISLAND_UNIT_HOURLY_CSV, ISLAND_HOURLY_CSV):
         (run_dir / name).unlink(missing_ok=True)
     return {"periods": periods, "units": manifest["units"], "hours_per_period": manifest["hours_per_period"]}
+
+
+def counted_unbuilt(run_dir) -> list:
+    """The units that the run counts as in service and that its project's solve did not build: a run from before
+    ``P_TOL_MW`` was the limit gave them a fault current, a reactive power and a bay. Reads the project only
+    when a unit in service never has any power, as an unbuilt one."""
+    run_dir = Path(run_dir)
+    hourly = pd.read_csv(run_dir / HOURLY_CSV, dtype={"unit_id": str})
+    peak = hourly[hourly["status"] == 1].groupby("unit_id")["p_mw"].agg(lambda p: p.abs().max())
+    idle = set(peak.index[peak <= P_TOL_MW])
+    if not idle:
+        return []
+    try:
+        n = _unchanged_project(run_dir)
+    except ContractError:                     # changed since: the run is out of date for that
+        return []
+    names = {str(k): u.get("pypsa_name") for k, u in _run_campus_spec(run_dir)["campus"]["units"].items()}
+    return sorted(k for k in idle if names.get(k) and not_built(n, names[k]))
 
 
 def run_unstated(run_dir) -> dict:
@@ -2394,7 +2412,6 @@ def _gc03_fault_net(campus, block, *, keep_sgens: bool):
     import copy
 
     from gridspine.ingest.pandapower_source import registry_from_net
-    from gridspine.schema.campus import P_TOL_MW
     from gridspine.static.island_sc import genset_machine
 
     units = campus.units

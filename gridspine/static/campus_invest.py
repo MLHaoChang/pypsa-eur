@@ -855,7 +855,7 @@ def _bays(c, bus, built):
     n = sum(1 for t in (c.get("transformers") or {}).values() if bus in (str(t["hv_bus"]), str(t["lv_bus"])))
     n += sum(int(cb.get("parallel", 1)) for cb in (c.get("cables") or {}).values()
              if bus in (str(cb["from_bus"]), str(cb["to_bus"])))
-    n += sum(1 for k, u in c["units"].items() if str(u["bus"]) == bus and k in built)
+    n += sum(1 for k, u in c["units"].items() if str(u["bus"]) == bus and str(k) in built)
     n += sum(1 for x in c.get("compensation") or [] if str(x["bus"]) == bus)
     return n + (1 if str(c["pcc"]["bus"]) == bus else 0)
 

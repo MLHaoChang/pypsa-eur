@@ -6,6 +6,8 @@ At or below 1 W (``P_TOL_MW``) an asset is not built: no unit in the draft, and
 no hour in service for a unit that the campus file already has.
 """
 
+import copy
+
 import pandas as pd
 import pytest
 
@@ -131,6 +133,67 @@ def test_the_purchase_has_no_bay_for_a_unit_that_no_period_builds(tmp_path, buil
     ]
     # the transformer, DC load, PV plant, battery and office; the three others when built
     assert bays == (8 if built else 5)
+
+
+def purchases(run, n, spec):
+    """The run through to the purchase: its table."""
+    n.links.loc["electrolyser", ["marginal_cost"]] = 0.0
+    path = run.parent / f"{run.name}.nc"
+    n.export_to_netcdf(str(path))
+    cs.prepare_campus(run, spec, path)
+    cs.rank_campus(run)
+    cs.size_campus(run)
+    cs.invest_campus(run)
+    return pd.read_csv(run / cs.INVESTMENT_CSV)
+
+
+def test_units_named_by_numbers_keep_their_bays(tmp_path):
+    """YAML reads the name ``1:`` as a number, and the hourly table has texts."""
+    spec = draft_campus(hub(5.0)).spec
+    numbered = copy.deepcopy(spec)
+    units = numbered["campus"]["units"]
+    numbered["campus"]["units"] = {i: u for i, u in enumerate(units.values(), 1)}
+    first = purchases(tmp_path / "a", hub(5.0), spec)
+    second = purchases(tmp_path / "b", hub(5.0), numbered)
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_a_unit_of_the_first_period_only_keeps_its_bay(tmp_path):
+    """It was bought; that it is gone in the last period takes no bay away."""
+    n = hub(5.0, periods=[2030, 2040])
+    n.storage_units.loc["bess_new", ["build_year", "lifetime"]] = [2030, 10.0]
+    spec = draft_campus(hub(5.0, periods=[2030, 2040])).spec
+    table = purchases(tmp_path / "run", n, spec)
+    hourly = pd.read_csv(tmp_path / "run" / cs.HOURLY_CSV)
+    (uid,) = [
+        k for k, u in spec["campus"]["units"].items() if u["pypsa_name"] == "bess_new"
+    ]
+    status = hourly[hourly["unit_id"] == uid].groupby("period")["status"].max()
+    assert status.to_dict() == {2030: 1, 2040: 0}
+    bays = table.loc[table["need"] == "switchgear MV", "units"]
+    assert bays.max() == 8
+
+
+@pytest.mark.parametrize("mw, counted", [(DUST, True), (5.0, False)])
+def test_a_run_that_counted_a_unit_the_solve_did_not_build_is_found(
+    tmp_path, mw, counted
+):
+    """As the runs from before the limit did: status 1 at no power."""
+    run, path = tmp_path / "run", tmp_path / "n.nc"
+    hub(mw).export_to_netcdf(str(path))
+    spec = draft_campus(hub(5.0)).spec
+    cs.prepare_campus(run, spec, path)
+    assert cs.counted_unbuilt(run) == []
+    hourly = pd.read_csv(run / cs.HOURLY_CSV)
+    names = {k: u["pypsa_name"] for k, u in spec["campus"]["units"].items()}
+    old = hourly["unit_id"].map(names) == "bess_new"
+    hourly.loc[old, ["p_mw", "status"]] = [
+        0.0,
+        1,
+    ]  # a battery that stands still, built or not
+    hourly.to_csv(run / cs.HOURLY_CSV, index=False)
+    (uid,) = set(hourly.loc[old, "unit_id"])
+    assert cs.counted_unbuilt(run) == ([uid] if counted else [])
 
 
 def test_before_any_solve_an_extendable_unit_counts_as_built():
