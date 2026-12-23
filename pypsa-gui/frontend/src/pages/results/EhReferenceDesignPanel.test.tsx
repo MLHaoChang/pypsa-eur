@@ -1748,7 +1748,24 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     await openPanel()
     const flag = await screen.findByTestId('eh-report-lcoe-flag')
     expect(flag.textContent).toBe(`Cost per MWh served (study) ${words}`)
-    expect(flag.getAttribute('title')).toBe('The reason.')
+    expect(screen.getByTestId('eh-report-cost-reason').textContent).toBe('The reason.')
+  })
+
+  it('says under the headline why each cost of an older study is missing', async () => {
+    const report = {
+      ...REPORT, cost_at_target_eur: null, cost_note: 'The cost reason.',
+      tea: { lcoe_eur_per_mwh: null, lcoh_eur_per_kg: null, notes: null, lcoe_note: 'The other reason.',
+        lcoe_out_of_date: true },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-cost-flag')).textContent)
+      .toBe('Cost@target out of date: run the study again')
+    expect(screen.queryByTestId('eh-report-cost')).toBeNull()
+    expect(screen.getAllByTestId('eh-report-cost-reason').map(p => p.textContent))
+      .toEqual(['The cost reason.', 'The other reason.'])
   })
 
   it('says that the hydrogen cost of an older study is out of date', async () => {

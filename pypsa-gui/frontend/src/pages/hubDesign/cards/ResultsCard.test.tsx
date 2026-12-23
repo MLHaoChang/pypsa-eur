@@ -188,6 +188,14 @@ describe('ResultsCard product cost (issue 28)', () => {
       expect((await screen.findByTestId(id)).textContent).toContain(note)
     }
   })
+  it('says why the cost of an older study is missing, in its place', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+      study({ ...REPORT, cost_at_target_eur: null, cost_note: 'The reason.' }))
+    mount()
+    const tile = await screen.findByTestId('hub-results-cost')
+    expect(tile.textContent).toContain('Out of date')
+    expect(tile.textContent).toContain('The reason.')
+  })
   it('shows no ammonia tile for a design with no ammonia synthesis', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: {
       lcoh_eur_per_kg: 2.345, lcoh_status: 'ok', lcoa_eur_per_t: null, lcoa_status: 'skipped' } }))

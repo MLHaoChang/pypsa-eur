@@ -340,6 +340,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               <span className="font-mono text-text">{fmtCurrency(studyCost)}</span>
             </span>
           )}
+          {fromStudy && decompositionRead?.cost_before_shortfall_out_of_date && (
+            <span data-testid="summary-study-cost-old">
+              Cost before shortfall: not shown. This solve is from an older version of the app. Run the study again.
+            </span>
+          )}
           {!fromStudy && status.objective != null && (!inStrip('system_cost') || objectiveExplains) && (
             <span data-testid="summary-objective"
               title="The solve's own figure, as in the solve message and the status bar. The total system cost is every asset's annualised fixed cost plus operating cost, summed over the periods' years and not discounted; shed load is in neither.">

@@ -100,10 +100,12 @@ def test_an_older_study_with_unserved_energy_withholds_its_cost(
     monkeypatch.setattr(
         compare, "_saved_results_state", lambda _d: {"eh_study_record": record}
     )
-    assert _study(client, "Tool Baseline")["cost_at_target_eur"] is None
+    study = _study(client, "Tool Baseline")
+    assert (study["cost_at_target_eur"], study["cost_out_of_date"]) == (None, True)
     record["report"]["tea"] = {"electricity_only": True}
     study = _study(client, "Tool Baseline")
     assert study["cost_at_target_eur"] == REPORT["cost_at_target_eur"]
+    assert study["cost_out_of_date"] is False
 
 
 def test_a_child_edited_after_the_study_reads_out_of_date(client, studied):
