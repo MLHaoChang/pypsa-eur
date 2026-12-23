@@ -143,6 +143,18 @@ def test_a_consistent_pass_passes(tmp_path):
     )
 
 
+def test_a_pass_whose_rows_judged_fewer_hours_than_due_is_refused(tmp_path):
+    """The summary says every hour was judged, one row says 160 of 168."""
+    _planning(tmp_path)
+    path = next(tmp_path.rglob("campus_planning.csv"))
+    rows = pd.read_csv(path)
+    rows.loc[0, "hours_judged"] = 160
+    rows.to_csv(path, index=False)
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert row["verdict"] == "unknown"
+    assert "disagrees with its own counts" in row["note"]
+
+
 def test_the_same_outage_in_two_periods_says_that_each_period_counts(tmp_path):
     _planning(tmp_path, cases=2)
     table = tmp_path / "campus_electrical/run/campus_planning.csv"
