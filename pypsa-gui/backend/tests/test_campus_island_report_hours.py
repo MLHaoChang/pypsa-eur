@@ -155,7 +155,7 @@ def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved
     # a current file carries no such note, and any other difference is still off the contract
     _freq(run)
     assert not any("earlier version" in m for m in island_report(saved)["missing"])
-    _write(run, fname, old[:-1], [])
+    _write(run, fname, [c for c in old if c != "binding"], [])
     assert f"{fname} (columns differ from the contract)" in island_report(saved)["missing"]
 
 
