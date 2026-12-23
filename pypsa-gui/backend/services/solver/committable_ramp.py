@@ -22,7 +22,8 @@ cells of the unit and writes them from the units kept on and started. ``P`` is t
     down: p_{t−1} − p_t ≤ RD_t · P · (s_t − u_t) + RSD · P · (u_t − s_t + s_{t−1})
     only what is off can start, and what starts is on:   u_t ≤ N − s_{t−1},   u_t ≤ s_t
 
-with ``N`` the number of modules (1 for a whole unit). For a whole unit ``u`` is then exactly 1 at a start.
+with ``N`` the number of modules (1 for a whole unit). For a whole unit ``u`` is then exactly 1 at a start. Of
+several modules one may stop while an idle one starts in its place, which books a start.
 
 An unset limit is 1 (PyPSA's ``fillna(1.0)``); a row is left out where both its limits are unset or the unit
 is inactive. The first snapshot uses ``up_time_before`` and ``p_init`` as PyPSA does, or the previous
@@ -45,6 +46,8 @@ from xarray import DataArray
 
 logger = logging.getLogger(__name__)
 
+#: The solve rule (`solve_rules`) that makes a plan from before E1-32 read out of date.
+RULE, VERSION = "ramp_start_stop", 1
 #: The components with ramp rows and the attribute of their dispatch the hour before.
 COMPONENTS = {"Generator": "p", "Link": "p0"}
 
@@ -114,6 +117,44 @@ def units(n, comp: str = "Generator") -> pd.Index:
     sized = _flag(g["p_nom_extendable"]) & ~(_modules(g) > 0)
     limited = _has(c, _UP_LIMITS) | _has(c, _DOWN_LIMITS)
     return g.index[_flag(g["committable"]) & ~sized & limited]
+
+
+def _own_values(c, attr, names) -> pd.DataFrame:
+    """The limit per snapshot and unit; unset is 1, as PyPSA reads it."""
+    out = pd.DataFrame(index=c.snapshots, columns=names, dtype=float)
+    if attr in c.static.columns:
+        out[:] = pd.to_numeric(c.static.loc[names, attr], errors="coerce").to_numpy()
+    timed = c.dynamic.get(attr)
+    if timed is not None and len(timed.columns):
+        shared = names.intersection(timed.columns)
+        out[shared] = timed[shared].astype(float)
+    return out.fillna(1.0)
+
+
+def touches(n, cfg=None) -> bool:
+    """Whether the rows give another plan than before E1-32 (`solve_rules`): a covered unit whose start or stop
+    limit is not its ramp limit, or one of a fixed size that has modules or stands beside a plain unit the solve
+    sizes (PyPSA then read another size, or none)."""
+    for comp in COMPONENTS:
+        names = units(n, comp)
+        if names.empty:
+            continue
+        c = n.c[comp]
+        g = c.static
+        if RATE in g.columns and g.loc[names, RATE].notna().any():
+            return True
+        for ramp, edge in (_UP_LIMITS, _DOWN_LIMITS):
+            if (_own_values(c, ramp, names) != _own_values(c, edge, names)).any(
+                axis=None
+            ):
+                return True
+        fixed = names[~_flag(g.loc[names, "p_nom_extendable"])]
+        if len(fixed) and (
+            (_modules(g).loc[fixed] > 0).any()
+            or (_flag(g["p_nom_extendable"]) & ~_flag(g["committable"])).any()
+        ):
+            return True
+    return False
 
 
 def snapshot_hours(n) -> float:
