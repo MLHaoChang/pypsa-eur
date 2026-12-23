@@ -49,6 +49,7 @@ def _step_hub(step):
     n.add("Generator", "own", bus="site", p_nom=20.0)
     n.loads_t.p_set["load"] = pd.Series([1.0, step, 1.0, 1.0], index=n.snapshots)
     n.storage_units.loc["bess", ["p_nom_min", "p_nom_max"]] = 7.0
+    n.loads.loc["crit", "p_set"] = 0.001  # a site without a critical load is not judged
     return n
 
 

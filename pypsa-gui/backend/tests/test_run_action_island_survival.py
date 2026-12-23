@@ -349,7 +349,7 @@ def test_the_check_runs_only_with_its_own_valid_record(hub, monkeypatch, change)
     elif change == "short_digest":
         frozen["settings_digest"] = frozen["settings_digest"][:12]
     elif change == "version":
-        frozen["version"] = 2
+        frozen["version"] = 99
     elif change == "solves":
         frozen["solves"] = 0
     elif change == "kind":
