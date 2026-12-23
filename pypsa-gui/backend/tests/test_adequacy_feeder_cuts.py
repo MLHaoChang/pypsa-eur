@@ -287,3 +287,24 @@ def test_two_feeders_out_count_though_one_alone_costs_something(eff):
         blind += res["lole_ci"][1] < 2.0
         assert out["lole_ci"][1] > 2.0
     assert blind
+
+
+def test_the_outage_of_a_link_that_only_leads_out_has_a_line():
+    inputs = _two_links((20.0, 20.0), (0.0, 0.0))
+    [pocket] = inputs.pockets
+    pocket = replace(
+        pocket, outlets=(("o", 1e-3, 48.0),), back_mw=(*pocket.back_mw, np.full(H, 5.0))
+    )
+    lines = list(rare_outages._chains(replace(inputs, pockets=(pocket,)), ()))
+    assert [x[0] for x in lines] == ["o", "f and g"]
+    assert lines[0][3] == ("pockets", 0, (("o",), 1e-3, 48.0))
+
+
+@pytest.mark.parametrize(
+    "step, names", [(1.0, ["f", "g", "f and g"]), (4.0, ["f and g"])]
+)
+def test_a_store_sends_what_it_holds_over_the_whole_step(step, names):
+    # 5 MW and 12 MWh: 5 MW for an hour, 3 MW for four. 3.5 MW a way out.
+    inputs = _two_links((20.0, 20.0), (3.5, 3.5))
+    inputs = replace(inputs, storage=(_bat("b", 5.0, 12.0),), step_h=np.full(H, step))
+    assert [x[0] for x in rare_outages._chains(inputs, ())] == names
