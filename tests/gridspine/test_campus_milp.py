@@ -556,6 +556,18 @@ def test_switchgear_is_costed_per_bay_of_the_joint_choice_and_the_pcc_is_a_study
     assert out["scope"]["horizon"]["period_years"] == {2030: 1}                 # plan C14: one period, one year
 
 
+def test_the_milp_prices_a_board_with_todays_number_of_bays(tmp_path):
+    """A bay for 100 A costs less than one for 10 kA, but every feeder needs many of them."""
+    from gridspine.static.campus_milp import select_assets_milp
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    rated = lambda e, ka: {**e, "i_rated_ka": {"value": ka, "source": "assumed"}}
+    lib["switchgear"] = [rated(sg("SG_SMALL", 20.0, 31.5, 15e3), 0.1), rated(sg("SG_BIG", 20.0, 31.5, 20e3), 10.0)]
+    out = select_assets_milp(spec, table, sel, lib, req, PROFILE)
+    inv = out["investment"].set_index("need")
+    assert list(inv.loc[["switchgear MV1", "switchgear MV2"], "library_id"]) == ["SG_BIG", "SG_BIG"]
+    assert out["fallback"] is None and not out["milp_history"]["choice"].str.contains("SG_SMALL").any()
+
+
 def test_a_unit_that_exists_and_stands_at_zero_has_its_bay(tmp_path):
     """The case above with ``status`` 1 at 0 MW for the battery, PV and genset: switched off, but there.
     Its inverters then supply the reactive power, so no bank is bought."""

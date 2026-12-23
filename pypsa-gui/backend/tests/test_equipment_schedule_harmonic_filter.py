@@ -226,7 +226,12 @@ def test_each_filter_branch_has_a_bay_at_its_bus(tmp_path):
         return next(r for r in rows if r["asset"] == "MV1 switchgear")
 
     run = _run(tmp_path)
-    branch = {"asset": "ST filter, h 5", "rating": 5.0, "location": "MV1"}
+    branch = {
+        "kind": "filter",
+        "asset": "ST filter, h 5",
+        "rating": 5.0,
+        "location": "MV1",
+    }
     before = board([])
     after = board(
         [branch, branch, {**branch, "location": "PCC"}, {**branch, "rating": None}]
@@ -251,6 +256,7 @@ def test_a_filter_branch_has_bays_for_its_highest_continuous_current(
     sg = pd.read_csv(run / ce.cs.SWITCHGEAR_RATING_CSV, dtype={"bus": str})
     kv = float(sg.loc[sg["bus"] == "MV1", "vn_kv"].iloc[0])
     branch = {
+        "kind": "filter",
         "asset": "ST filter, h 5",
         "location": "MV1",
         "rating": amps / 1e3 * math.sqrt(3) * kv,
@@ -287,3 +293,17 @@ def test_the_capacitor_factor_is_listed_as_an_assumption_only_when_it_counts(tmp
     comp = pd.read_csv(run / ce.cs.SIZING_COMP_CSV)
     comp.assign(recommended_mvar=0.0).to_csv(run / ce.cs.SIZING_COMP_CSV, index=False)
     assert listed() == []
+
+
+@pytest.mark.parametrize(
+    "asset, bays",
+    [
+        ("capacitive compensation", 2),
+        ("inductive compensation", 1),
+        ("dynamic compensation", 1),
+    ],
+)
+def test_only_a_capacitive_compensation_carries_more_than_its_rating(asset, bays):
+    q = 1.0 * math.sqrt(3) * 20.0  # 1000 A: 1430 A for a capacitor bank
+    row = {"kind": "reactive", "asset": asset, "rating": q}
+    assert es._bank_bays(row, 20.0, {"i_rated_ka": {"value": 1.25}}) == bays

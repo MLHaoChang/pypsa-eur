@@ -563,10 +563,10 @@ def _bank_bays(row: dict, kv: float | None, entry: dict) -> int:
     """The bays of one filter or compensation row of the schedule, by the current it can carry for good."""
     if kv is None:
         return 1
-    if row["asset"] == "inductive compensation":
-        i_ka = row["rating"] / (math.sqrt(3) * kv)
-    else:
+    if row["kind"] == "filter" or row["asset"] == "capacitive compensation":
         i_ka = campus_bays.bank_current(row["rating"], kv, row.get("_i_ka") or 0.0)
+    else:  # a reactor or a converter takes no more than its rating
+        i_ka = row["rating"] / (math.sqrt(3) * kv)
     return campus_bays.bays_for(i_ka, entry)
 
 

@@ -401,3 +401,17 @@ def test_a_switchgear_without_a_rated_current_does_not_win_on_price():
     bays = lambda e: 1 if e is unrated else 5  # noqa: E731
     got = _switchgear_candidates(lib, 20.0, 1.0, 2.5, 50, bays)
     assert [c.items[0][1] for c in got] == [rated["id"], unrated["id"]]
+
+
+def test_the_cheapest_board_and_not_the_cheapest_bay_comes_first():
+    from gridspine.static.campus_invest import _switchgear_candidates
+    from gridspine.templates.campus_assets import load_asset_library
+
+    lib = load_asset_library()
+    cheap_bay, dear_bay = lib["switchgear"] = [
+        e for e in lib["switchgear"] if e["id"] in ("SG_20_25p0", "SG_20_31p5")
+    ]
+    assert cheap_bay["capex_eur"]["value"] < dear_bay["capex_eur"]["value"]
+    bays = lambda e: 4 if e is cheap_bay else 2  # noqa: E731
+    got = _switchgear_candidates(lib, 20.0, 1.0, 2.5, 50, bays)
+    assert [c.items[0][1] for c in got] == [dear_bay["id"], cheap_bay["id"]]

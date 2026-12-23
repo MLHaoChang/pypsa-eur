@@ -13,6 +13,8 @@ the library when there is none, and changes nothing else in its text.
 
 from __future__ import annotations
 
+import math
+
 import yaml
 from fastapi import HTTPException
 
@@ -41,15 +43,35 @@ def _dir(project):
     return ce.project_registry.project_dir(project) / ce.SUBDIR
 
 
+def _library(project) -> dict:
+    """The library a study buys from, checked: a stored one that cannot be used is refused in words."""
+    return ce.load_stored_library(ce.effective_library(_dir(project)))
+
+
+def _voltage(kv) -> float:
+    if isinstance(kv, bool) or not 0 < float(kv) < math.inf:
+        raise ValueError("not a voltage")
+    return float(kv)
+
+
 def _campus_levels(d) -> set[float] | None:
     """The voltages of the campus file's buses; None without a readable file."""
     try:
         c = yaml.safe_load((d / ce.CAMPUS_FILE).read_text())["campus"]
         return {
-            float(c["pcc"]["vn_kv"]),
-            *(float(b["vn_kv"]) for b in c["buses"].values()),
+            _voltage(c["pcc"]["vn_kv"]),
+            *(_voltage(b["vn_kv"]) for b in c["buses"].values()),
         }
-    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError, AttributeError):
+    except (
+        OSError,
+        yaml.YAMLError,
+        KeyError,
+        TypeError,
+        ValueError,
+        AttributeError,
+        OverflowError,
+        RecursionError,
+    ):
         return None
 
 
@@ -113,13 +135,10 @@ def by_entry(prices) -> dict[str, float]:
     return out
 
 
-def _library(project) -> dict:
-    return ce.cs.load_asset_library(ce.effective_library(_dir(project)))
-
-
-def library_levels(project) -> list[dict]:
-    """Every voltage of the library a study buys from, whether the campus has it or not."""
-    library = _by_level(_library(project))
+def library_levels(project, library: dict | None = None) -> list[dict]:
+    """Every voltage of the library a study buys from, whether the campus has it or not. ``library``: that one, when
+    it is loaded already."""
+    library = _by_level(library or _library(project))
     shipped = {
         e["id"]: e
         for e in ce.cs.load_asset_library(ce.cs.ASSET_LIBRARY_PATH)["switchgear"]
@@ -130,12 +149,13 @@ def library_levels(project) -> list[dict]:
     ]
 
 
-def get_bay_ratings(project) -> dict:
+def get_bay_ratings(project, library: dict | None = None) -> dict:
     """``{levels, not_priced_kv, price_year}``: the rated current and prices of a bay per voltage of the campus (of
     the library when there is no campus file), the campus voltages the library has no switchgear for, and the year of
     the library's money."""
     ce.require_capacity_expansion(project)
-    levels, year = library_levels(project), _library(project)["price_year"]
+    library = library or _library(project)
+    levels, year = library_levels(project, library), library["price_year"]
     campus = _campus_levels(_dir(project))
     if campus is None:
         return {"levels": levels, "not_priced_kv": [], "price_year": year}
@@ -226,13 +246,13 @@ def _declare(entry: dict, field: str, value: float) -> None:
         entry[field]["note"] = NOTE
 
 
-def library_with_ratings(
-    project, amps: dict[float, float], prices: dict[str, float] | None = None
-) -> str:
-    """The text of the project's library with these values, after every check; nothing is written."""
+def _edited(
+    project, amps: dict[float, float], prices: dict[str, float] | None
+) -> tuple[str, dict]:
+    """The project's library with these values, as text and as loaded, after every check."""
     ce.require_capacity_expansion(project)
+    want = _library(project)
     text = ce.effective_library(_dir(project)).read_text()
-    want = yaml.safe_load(text)
     levels = _by_level(want)
     entries = {e["id"]: e for e in want["switchgear"]}
     if not amps and not prices:
@@ -248,27 +268,32 @@ def library_with_ratings(
         eur[name] = _checked_price(entries[name], x)
     try:
         new = yaml.safe_load(edited := _with_values(text, ratings, eur))
-    except (
-        KeyError,
-        yaml.YAMLError,
-    ):  # two entries share one text by a YAML alias or merge key
-        new = None
-    for e in yaml.safe_load(text)["switchgear"]:
+    except (KeyError, TypeError, ValueError, yaml.YAMLError):
+        new = None  # two entries share one text by a YAML alias or merge key, or a number is written another way
+    for e in want["switchgear"]:
         kv = float(e["vn_kv"]["value"])
         if kv in ratings:
-            _declare(entries[e["id"]], FIELD, float(f"{ratings[kv] / 1e3:.10g}"))
+            _declare(e, FIELD, float(f"{ratings[kv] / 1e3:.10g}"))
         if e["id"] in eur:
-            _declare(entries[e["id"]], PRICE, eur[e["id"]])
+            _declare(e, PRICE, eur[e["id"]])
     if new != want:
         _refuse(
             "These values could not be written into this library's text. Change them in the equipment library."
         )
-    return edited
+    return edited, want
+
+
+def library_with_ratings(
+    project, amps: dict[float, float], prices: dict[str, float] | None = None
+) -> str:
+    """The text of the project's library with these values, after every check; nothing is written."""
+    return _edited(project, amps, prices)[0]
 
 
 def save_bay_ratings(
     project, amps: dict[float, float], prices: dict[str, float] | None = None
 ) -> dict:
     """Keep the user's rated current ``{kV: A}`` and price ``{entry id: EUR}`` per bay in the project's library."""
-    ce.save_library(project, library_with_ratings(project, amps, prices))
-    return get_bay_ratings(project)
+    text, library = _edited(project, amps, prices)
+    ce.save_library(project, text)
+    return get_bay_ratings(project, library)

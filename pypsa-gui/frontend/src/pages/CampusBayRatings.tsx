@@ -48,7 +48,13 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
     onSuccess: (d: SwitchgearBays) => { qc.setQueryData(BAYS_KEY(name), d); setTyped({}); onChanged() },
   })
   if (bays.isError) {
-    return <p className="text-[12px] text-danger mb-2">The switchgear bays could not be read. Try again in a moment.</p>
+    // a stored library that cannot be used: the backend says why, and trying again does not help
+    const refused = (bays.error as { response?: { status?: number } }).response?.status === 422
+    return (
+      <p className="text-[12px] text-danger mb-2">
+        {refused ? errorText(bays.error) : 'The switchgear bays could not be read. Try again in a moment.'}
+      </p>
+    )
   }
   if (!bays.data) return null
   const field = (key: string, kv: number, label: string, value: number | null, source: string | null, width: string) => (
