@@ -154,9 +154,10 @@ def campus_island_report(project_id: str, table: str | None = None) -> dict:
     tables = tables if isinstance(tables, list) else []
     available = [t["id"] for t in tables]
     if table is None:
+        many = len(tables) > 2
         # cut to two here: the fit works from the mean table, which the long ones raise
-        out = _b2b_fit({**payload, "tables": tables[:2]})
-        if len(tables) > 2:
+        out = _b2b_fit({**payload, "tables": tables[:2]} if many else payload)
+        if many:
             out["truncated"] = {
                 **out.get("truncated", {}),
                 "tables": {"total": len(tables), "shown": len(out["tables"])},
