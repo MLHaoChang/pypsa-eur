@@ -183,6 +183,20 @@ installations have) or ``none``. IEC 60909-0 lets a bypassed capacitor be
 neglected in short-circuit calculations, so the fault-level paths short it
 (``static/series_caps.bypass_for_faults``); load flow and the harmonic and sub-synchronous scans keep Xc.
 
+**Switches** between buses (``switches``) and their ``interlocks`` are read by
+``schema/switches.py``, which holds their fields and rules. Each contact is a
+pandapower bus-bus switch of the same name (a transfer switch has two,
+``name~1`` and ``name~2``), in the normal position. A bus must have a path to
+the PCC in some position, not in the normal one. ``build_campus`` refuses a
+campus with switches unless its caller names itself as a reader that knows
+them (``schema/switches.refuse_switches``).
+
+A load may say how it takes an interruption: ``ride_through_s``, the longest
+one it survives, and ``restart_time_h``, both tagged. A battery may say
+``takes_over_without_gap`` (untagged, true or false; true needs grid-forming
+control in its island block). None has a default. They are kept on
+``Campus.load_interruption``; no calculation reads them yet.
+
 Any element may carry ``pypsa_name``, the name it has in the capacity-
 expansion project. It is a plain string and not a value, so it is untagged.
 It is how the project's hourly results find the element (plan C2).
@@ -224,6 +238,15 @@ from gridspine.schema.island import (
     validate_unit_island,
 )
 from gridspine.schema.network import validate_canonical
+from gridspine.schema.switches import (
+    BLOCKS,
+    INTERRUPTION_FIELDS,
+    check_load_interruption,
+    check_switching,
+    contacts,
+    refuse_switches,
+    unfed_buses,
+)
 from gridspine.schema.transformer import VECTOR_GROUP, check_tap
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import check_basis, operating_r
@@ -259,7 +282,7 @@ REGISTRY_KIND = {"bess": "storage", "ups": "storage", "pv": "res", "wind": "res"
 WINDING_TOLERANCE = 0.10
 
 _TOP = frozenset({"name", "f_hz", "pcc", "buses", "transformers", "cables", "units", "compensation", "island",
-                  "relays", "earthing_transformers", "vendor_models", "series_capacitors"})
+                  "relays", "earthing_transformers", "vendor_models", "series_capacitors", *BLOCKS})
 #: A relay (island plan I5): the branch it protects, the bus whose fault it
 #: must see, its pickups (tagged: the phase ``i_pickup_ka`` and the
 #: earth-fault ``i_pickup_e_ka``, at least one) and its timing. An instantaneous relay is
@@ -400,6 +423,16 @@ class Campus:
     plant: object = None
     #: What each load is, ``{load unit: LoadKind}``; only loads that state ``load_kind`` appear.
     load_kinds: dict = dataclasses.field(default_factory=dict)
+    #: The switches, ``{name: row}``, and their interlocks, as
+    #: ``schema/switches.check_switching`` gives them; empty when there are none.
+    switches: dict = dataclasses.field(default_factory=dict)
+    interlocks: dict = dataclasses.field(default_factory=dict)
+    #: The names of the transformers and cables, which an interlock or an
+    #: outage may name.
+    branches: frozenset = frozenset()
+    #: ``{unit: fields}`` for each load and battery
+    #: (``schema/switches.check_load_interruption``).
+    load_interruption: dict = dataclasses.field(default_factory=dict)
 
     @property
     def series_caps(self) -> list:
@@ -460,7 +493,7 @@ def _series_capacitors(caps, buses, idx, net, rows, edges):
         # the marker static/series_caps.py reads (fault paths bypass, walkers refuse)
         net.impedance.loc[i, SC.MARK] = True
         net.impedance.loc[i, SC.PROTECTION] = protection
-        edges.append((a, b))
+        edges.append((a, b, str(cname)))
         out.append({"name": str(cname), "from_bus": a, "to_bus": b, "xc_ohm": xc, "source": source,
                     "protection": protection, "pypsa_name": cs.get("pypsa_name")})
     return pd.DataFrame(out, columns=_SERIES_CAP_COLUMNS).set_index("name") if out else _empty_series_capacitors()
@@ -690,7 +723,7 @@ def _bus_kv(where, buses, name):
 
 def _connected_from(start, edges, buses):
     adj = {b: set() for b in buses}
-    for a, b in edges:
+    for a, b, *_ in edges:
         adj[a].add(b)
         adj[b].add(a)
     seen, todo = {start}, deque([start])
@@ -709,9 +742,11 @@ def campus_f_hz(c) -> int:
     return f_hz
 
 
-def build_campus(spec) -> Campus:
+def build_campus(spec, reader=None) -> Campus:
     """Validate a campus description (the mapping, see the module docstring)
-    and build its pandapower net."""
+    and build its pandapower net. ``reader`` is the ``__name__`` of a caller
+    that knows switches; for any other a campus with switches is refused."""
+    refuse_switches(spec, reader)
     if not isinstance(spec, dict) or not isinstance(spec.get("campus"), dict):
         raise ContractError("a campus description needs a top-level 'campus' mapping")
     c = spec["campus"]
@@ -775,6 +810,9 @@ def build_campus(spec) -> Campus:
     if dup:
         raise ContractError(f"campus: duplicate element name(s) {dup}; transformer, cable and unit names share one namespace")
     validate_canonical(pd.Series(list(buses)), pd.Series(element_names))
+    branches = {*map(str, trafos), *map(str, cables)}
+    switching = check_switching(c.get("switches"), c.get("interlocks"), buses=buses, branches=branches,
+                                others=set(element_names) - branches, campus_name=name)
 
     pcc_bus = str(pcc["bus"])
     pv = {f: _tagged(f"pcc.{pcc_bus}", f, pcc, rows) for f in _PCC_FIELDS}
@@ -830,7 +868,7 @@ def build_campus(spec) -> Campus:
             net, idx[hv], idx[lv], sn_mva=v["sn_mva"], vn_hv_kv=v["vn_hv_kv"], vn_lv_kv=v["vn_lv_kv"],
             vkr_percent=v["vkr_percent"], vk_percent=v["vk_percent"], pfe_kw=v["pfe_kw"],
             i0_percent=v["i0_percent"], name=str(tname), **tap_kw)
-        edges.append((hv, lv))
+        edges.append((hv, lv, str(tname)))
         for side, (field, r_field) in _TRAFO_EARTHING.items():
             if field not in ts:
                 if r_field in ts:
@@ -873,7 +911,7 @@ def build_campus(spec) -> Campus:
             net, idx[a], idx[b], length_km=v["length_km"], r_ohm_per_km=r_lf,
             x_ohm_per_km=v["x_ohm_per_km"], c_nf_per_km=v["c_nf_per_km"], max_i_ka=v["max_i_ka"],
             endtemp_degree=LINE_ENDTEMP_DEGREE, parallel=parallel, name=str(cname), r20_ohm_per_km=r20)
-        edges.append((a, b))
+        edges.append((a, b, str(cname)))
 
     et_rows = []
     for ename, es in ets.items():
@@ -887,14 +925,23 @@ def build_campus(spec) -> Campus:
                              else _empty_earthing_transformers())
 
     series_capacitors = _series_capacitors(scaps, buses, idx, net, rows, edges)
+    for sname, row in switching.switches.items():
+        for contact, a, b, closing in contacts(sname, row):
+            pp.create_switch(net, idx[a], idx[b], et="b", closed=row["normal_position"] == closing, name=contact)
+            edges.append((a, b, sname, closing))
+        rows.extend({"element": sname, "param": f, "value": v["value"], "source": v["source"]}
+                    for f, v in row.items() if isinstance(v, dict))
     reachable = _connected_from(pcc_bus, edges, buses)
     stranded = sorted(set(buses) - reachable)
     if stranded:
         raise ContractError(f"campus: bus(es) {stranded} are not connected to the PCC {pcc_bus!r}")
+    unfed = unfed_buses(switching, pcc_bus, edges, buses)
+    if unfed:
+        raise ContractError(f"campus: bus(es) {unfed} are not connected to the PCC {pcc_bus!r} in any position "
+                            "the switches and interlocks allow")
 
     unit_rows, reg_rows, island_units = [], [{"unit_id": GRID_NAME, "bus": pcc_bus, "kind": "ext_grid"}], {}
-    torsional_modes, torsional_mode_sources = {}, {}
-    load_kinds = {}
+    torsional_modes, torsional_mode_sources, load_interruption, load_kinds = {}, {}, {}, {}
     for uname, us in units.items():
         where = f"units.{uname}"
         if not isinstance(us, dict):
@@ -906,7 +953,7 @@ def build_campus(spec) -> Campus:
         if LOAD_KIND in us and kind != "load":
             raise ContractError(f"{where}.{LOAD_KIND}: only a load has a load kind; this is a {kind}")
         _fields(where, us, required,
-                ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island",
+                ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island", *INTERRUPTION_FIELDS.get(kind, ()),
                  *((TORSIONAL_MODES_KEY,) if kind == "genset" else ()), *((LOAD_KIND,) if kind == "load" else ())))
         _share(where, us)
         if LOAD_KIND in us:
@@ -944,6 +991,11 @@ def build_campus(spec) -> Campus:
                     rows.append({"element": uname, "param": f, "value": float(val), "source": block["sources"][f]})
         elif kind == "ups":
             raise ContractError(f"{where}: a ups needs its island block, which names the loads it protects (it_load)")
+        if kind in INTERRUPTION_FIELDS:
+            fields = load_interruption[uname] = check_load_interruption(where, kind, us,
+                                                                        island_units.get(uname, {}).get("control"))
+            rows.extend({"element": uname, "param": f, "value": v["value"], "source": v["source"]}
+                        for f, v in fields.items() if isinstance(v, dict))
 
     _shares_sum(units)
 
@@ -983,7 +1035,8 @@ def build_campus(spec) -> Campus:
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
                   tie_normally_open=tie_open, vendor_models=vendor_models,
                   series_capacitors=series_capacitors, torsional_modes=torsional_modes,
-                  torsional_mode_sources=torsional_mode_sources, load_kinds=load_kinds)
+                  torsional_mode_sources=torsional_mode_sources, load_kinds=load_kinds, switches=switching.switches,
+                  interlocks=switching.interlocks, branches=switching.branches, load_interruption=load_interruption)
     if "plant" in pcc:
         campus.plant = _plant(campus, pcc["plant"], pcc_bus)
     return campus

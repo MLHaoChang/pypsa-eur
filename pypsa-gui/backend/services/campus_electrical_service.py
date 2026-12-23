@@ -95,7 +95,7 @@ import pandas as pd
 import yaml
 from fastapi import HTTPException
 
-from services import grid_code_setting, project_registry, site_facts
+from services import campus_island_sync, grid_code_setting, project_registry, site_facts
 from services.provenance_graph import Pin, pin_broken, pin_stale
 # DC 14 S3: the layout pin's records (beside the campus file, in the run).
 from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
@@ -109,7 +109,9 @@ try:
     from gridspine.drivers import campus_study as cs
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
+    from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
+    from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS, DC_LOAD_CSV
     from gridspine.handoff import harmonic_filter_export as hfe
@@ -123,6 +125,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
+    from gridspine.static.frequency import RUNNING_RULE
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -131,7 +134,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = SWITCH_BLOCKS = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -661,6 +664,21 @@ def _strength(run: Path, profile: str, profile_dirs) -> None:
 
     _gc03_screen(run, (cs.STRENGTH_CSV, cs.STRENGTH_GROUPS_CSV, STRENGTH_META, STRENGTH_ERROR), "strength",
                  call, STRENGTH_ERROR, STRENGTH_META)
+
+
+def islanding_outages(v) -> list:
+    """The islanding outages a strength table cell lists (written as a Python list), else []."""
+    import ast
+
+    if isinstance(v, list):
+        return v
+    if not isinstance(v, str) or not v.strip():
+        return []
+    try:
+        out = ast.literal_eval(v)
+    except (ValueError, SyntaxError):
+        return [v]
+    return list(out) if isinstance(out, (list, tuple)) else [out]
 
 
 def _gc03_results(run: Path, meta_file: str, error_file: str, tables: dict) -> dict | None:
@@ -1305,13 +1323,19 @@ def _states_discount_rate(project) -> bool:
 
 
 def _project_rate(cfg) -> float:
+    """The project's rate, made real: the campus library's costs are constant money, like the sizing's."""
+    from services.solver.periodized_costs import rates_in_force
+
     rate = getattr(cfg, "discount_rate", None)
     if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate < 1:
         raise HTTPException(
             status_code=422,
             detail=f"the project's discount rate {rate!r} (solver config) must lie in [0, 1) for the campus "
                    "asset library; change it in the solver settings")
-    return float(rate)
+    try:
+        return rates_in_force(cfg).real()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
 
 
 def _engine_library(project, d: Path) -> tuple:
@@ -1326,6 +1350,8 @@ def _engine_library(project, d: Path) -> tuple:
     it is never used to convert a cost: the library's costs stay in the
     library's price year, with no escalation, and ``price_year_mismatch`` says
     when the two differ. Raises ``ContractError`` when the library does not load."""
+    from services.solver.periodized_costs import rates_in_force
+
     path = _effective_library(d)
     lib = cs.load_asset_library(path)
     cfg = _saved_solver_config(project)
@@ -1344,6 +1370,8 @@ def _engine_library(project, d: Path) -> tuple:
              "library_price_year": library_year,
              "price_year_mismatch": year is not None and year != library_year,
              "currency": lib["currency"]}
+    if overridden and (inflation := rates_in_force(cfg).inflation):
+        basis["inflation_rate"] = inflation
     return text, overridden, basis
 
 
@@ -1418,8 +1446,27 @@ def _stale(project, d: Path) -> bool:
         *_library_pins(project, d),
         *_background_pins(project, d),
         *_contingency_pins(project, d),
+        *_planning_pins(d),
         _layout_pin(project, d),
+        Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
+            lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
+        *_running_rule_pins(d / "run"),
     ])
+
+
+def _running_rule_pins(run: Path) -> list[Pin]:
+    """The rule for which gensets count in the island checks, against the one
+    applied now: a pin for each summary the run wrote, stale when it was made
+    under another rule, or names none, or cannot be read."""
+    pins = []
+    for name in (cs.FREQ_SUMMARY_JSON, cs.ISLAND_STATIC_SUMMARY_JSON):
+        if (run / name).is_file():
+            try:
+                stored = json.loads((run / name).read_text()).get("running_rule")
+            except (OSError, ValueError, AttributeError):
+                stored = None
+            pins.append(Pin(name, stored, lambda: RUNNING_RULE))
+    return pins
 
 
 def _layout_record(path: Path) -> str:
@@ -1551,6 +1598,9 @@ def get_state(project) -> dict:
         # {element name: kind}: what a load of the file is when the file does not state its load_kind.
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
+        "island_notes": campus_island_sync.notes(project),
+        # Why the run does not describe the island settings of now, in words; None when it does.
+        "island_out_of_date": campus_island_sync.out_of_date(d / "run", _island_paths(project)[0]) if results else None,
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
         "results": results,
@@ -1942,6 +1992,28 @@ def state_load_kinds(project, units: dict) -> None:
     site_facts.state_kinds(_site_kinds_or_none(project), units)
 
 
+def _refuse_dropping_switches(path: Path) -> None:
+    """Refuse a new draft over a campus file with switches or interlocks: the
+    draft writes neither, so they would be lost without a word. A file that
+    is no campus is searched for the two words instead."""
+    if not path.is_file():
+        return
+    raw = path.read_bytes()
+    try:
+        spec = yaml.safe_load(raw)
+    except (yaml.YAMLError, ValueError):
+        spec = None
+    campus = spec.get("campus") if isinstance(spec, dict) else None
+    if isinstance(campus, dict):
+        found = [key for key in SWITCH_BLOCKS if campus.get(key) or spec.get(key)]
+    else:
+        found = [key for key in SWITCH_BLOCKS if key.encode() in raw]
+    if found:
+        raise HTTPException(status_code=422, detail=f"The campus file has {' and '.join(found)}, which a new draft would "
+                            "delete. Copy them if you need them later, take them out of the file and save it, "
+                            "then select “Draft again”.")
+
+
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
@@ -1953,6 +2025,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     d = project_registry.project_dir(project) / SUBDIR
     if (d / CAMPUS_FILE).is_file() and not overwrite:
         raise HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to replace your edits")
+    _refuse_dropping_switches(d / CAMPUS_FILE)
     with _netcdf_lock():
         try:
             island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
@@ -1978,10 +2051,12 @@ def draft(project, overwrite: bool = False) -> dict:
     campus file it replaces, so a 60 Hz campus gets 60 Hz line capacitance."""
     from services import dc_layout
 
-    text, skipped, layout = _planned_draft(project, overwrite)
     d = campus_dir(project)
-    _write_campus(project, text)
-    (d / NOTES_FILE).write_text(json.dumps(skipped))
+    with campus_file_lock(project):
+        text, skipped, layout = _planned_draft(project, overwrite)
+        _write_campus(project, text)
+        (d / NOTES_FILE).write_text(json.dumps(skipped))
+        campus_island_sync.keep_record(project, {})      # drawn from the settings of now
     # The layout pin's record: only here, never at preview (GK A (54) Q1).
     sha = dc_layout.digest(layout)
     if sha is None:
@@ -1995,8 +2070,15 @@ def save_campus(project, text: str) -> dict:
     """Validate the description by building it, then keep it."""
     require_capacity_expansion(project)
     check_campus_text(text)
-    _write_campus(project, text)
+    with campus_file_lock(project):
+        _write_campus(project, text)
     return {"campus_yaml": text}
+
+
+def campus_file_lock(project):
+    """Held by every writer of the campus file: an edit of the island settings writes it too, and reads it
+    first. Not re-entrant."""
+    return _lock(_island_paths(project)[0])
 
 
 def check_campus_text(text: str) -> dict:
@@ -2317,14 +2399,27 @@ def save_island(project, config: dict, base: str | None = None) -> dict:
 
 def _write_island(project, config: dict) -> None:
     """The one island writer (PUT, PATCH, preset): every check
-    ``checked_island_text`` makes, the atomic write, and the stale study gone.
+    ``checked_island_text`` makes, the change carried into the campus file
+    (``campus_island_sync``), both files or neither, and the stale study gone.
     The caller holds ``_lock(sidecar)``."""
     from services.atomic_io import atomic_write_text
+    from services.campus_island_tuning import write_island_files
 
     text = checked_island_text(project, config)
     sidecar, study = _island_paths(project)
-    atomic_write_text(sidecar, text)
-    study.unlink(missing_ok=True)
+    old_text = sidecar.read_text() if sidecar.is_file() else None
+    try:
+        old = None if old_text is None else json.loads(old_text)
+    except ValueError:
+        old = None
+    campus_text, record = campus_island_sync.carry_over(project, old, json.loads(text))
+    if campus_text is None:
+        atomic_write_text(sidecar, text)
+        study.unlink(missing_ok=True)
+    else:
+        write_island_files(sidecar, campus_dir(project) / CAMPUS_FILE, study, old_text, text, campus_text)
+    if record is not None:
+        campus_island_sync.keep_record(project, record)
 
 
 def _revision(raw: bytes | None) -> str | None:
@@ -2523,6 +2618,7 @@ def run_island_study(project, scenarios=None) -> dict:
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
     from services.solver.island import IslandRefusal, campus_f_hz, island_study
+    from services.solver.periodized_costs import make_rates_real
 
     require_capacity_expansion(project)
     sidecar, study_path = _island_paths(project)
@@ -2541,6 +2637,11 @@ def run_island_study(project, scenarios=None) -> dict:
     with _netcdf_lock():
         n = pypsa.Network(str(nc))
     try:
+        # The variants are plain solves, without the cost fill of the project's own (REAL-RATE-1).
+        make_rates_real(n, _solver_config(project))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
+    try:
         out = island_study(n, island, scenarios=scenarios)
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -2552,12 +2653,22 @@ def run_island_study(project, scenarios=None) -> dict:
     return out
 
 
-def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
+def _island_settings(project) -> str | None:
+    """The island sidecar's text; None without one."""
+    sidecar, _ = _island_paths(project)
+    return sidecar.read_text() if sidecar.is_file() else None
+
+
+def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings: str | None, layout=None) -> list:
     """The I3a island hourly tables beside ``campus_hourly.csv`` (campus
     island plan; owner option A): gridspine's contracts, valued by
     ``services/solver/island.island_hourly`` from the saved project. Written
     only when the project has an island sidecar; otherwise an earlier run's
-    tables are removed, so nothing stale is read as this run's."""
+    tables are removed, so nothing stale is read as this run's.
+
+    ``settings``: the sidecar's text, read with the campus file; the run keeps
+    it (``_stale``), beside what the two files hold differently, which is
+    returned (``campus_island_sync``)."""
     from services.adequacy.island_config import (
         ISLAND_HOURLY_CSV,
         ISLAND_UNIT_HOURLY_CSV,
@@ -2567,19 +2678,27 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
     from services.solver.island import IslandRefusal, campus_f_hz, island_hourly
 
     paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV)
-    island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
-    if island is None:
-        for path in paths:
+    kept, differ = run_dir / SIDECAR_NAME, run_dir / campus_island_sync.DIFFERENCES_FILE
+    differ.unlink(missing_ok=True)
+    if settings is None:
+        for path in (*paths, kept):
             path.unlink(missing_ok=True)
-        return
+        return []
+    kept.write_text(settings)
+    island = load_island_config(kept)
     ids = cs.units_by_pypsa_name((spec.get("campus") or {}).get("units", {}))
     try:
+        n = cs.load_solved_network(nc)
+        differences = campus_island_sync.compare_at_run(n, load_island_config(kept), spec["campus"], layout)
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
-        tables = island_hourly(cs.load_solved_network(nc), island, unit_ids=ids)
+        tables = island_hourly(n, island, unit_ids=ids)
     except IslandRefusal as exc:
         raise ContractError(str(exc)) from exc
     for path, df in zip(paths, tables):
         path.write_text(df.to_csv(index=False))
+    if differences:
+        differ.write_text(json.dumps(differences, indent=2))
+    return differences
 
 
 def _island_hours_files() -> tuple:
@@ -2587,11 +2706,11 @@ def _island_hours_files() -> tuple:
     GFM settings recommended from them (GFM-b), so a rerun reads none stale."""
     return (*cs.ISLAND_STATIC_CSV.values(), cs.ISLAND_STATIC_SUMMARY_JSON,
             cs.FREQ_E1_HOURLY_CSV, cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
-            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
+            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_WHOLE_GENSET_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
             cs.WORKERS_JSON, cs.GFM_SETTINGS_JSON)
 
 
-def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
+def _run_island_hours(run_dir: Path, should_stop=None, differences=()) -> bool:
     """The island-hours checks of a ranked run (campus island plan I9b;
     owner, 2026-10-14: inside the Run, whenever the campus has island data).
     The steady state and short circuit (I4, I5, I5b) run when a unit has an
@@ -2601,7 +2720,8 @@ def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
     True when the frequency check ran, so its cuts are due (``_run_cuts``).
     The hours run over ``parallel.workers()`` processes; ``should_stop`` is
     asked between them, and a True ends the run there
-    (``CampusRunAborted``)."""
+    (``CampusRunAborted``). ``differences``: what the island settings and
+    the campus file hold differently; a check held to one is not judged."""
     from services.adequacy.island_config import ISLAND_UNIT_HOURLY_CSV
 
     for name in _island_hours_files():
@@ -2609,11 +2729,13 @@ def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
     island = cs.load_run_campus(run_dir).island
     if not island["units"]:
         return False
-    cs.island_static_campus(run_dir)
+    differences = campus_island_sync.requirement_differences(differences)
+    cs.island_static_campus(run_dir, differences=differences)
     if island["requirements"] is None or not (run_dir / ISLAND_UNIT_HOURLY_CSV).is_file():
         return False
     with _aborted_on_stop("island_checks"):
-        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop)
+        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop,
+                                   differences=differences)
     return True
 
 
@@ -2788,9 +2910,12 @@ def _recover_run(published: Path) -> None:
         _remove_tree(backup)
 
 
-def _publish_run(work: Path, published: Path) -> None:
-    """Replace ``published`` with ``work``. Both are in one directory, so each
-    rename is atomic. The previous study stays in place until this returns."""
+def _publish_run(work: Path, published: Path, settings: dict) -> None:
+    """Replace ``published`` with ``work`` and save the settings it was made
+    with, both or neither. Both folders are in one directory, so each rename
+    is atomic. The previous study stays in place until this returns."""
+    from services import atomic_io
+
     backup = published.with_name(_RUN_BACKUP)
     _remove_tree(backup)
     moved = False
@@ -2799,8 +2924,10 @@ def _publish_run(work: Path, published: Path) -> None:
         moved = True
     try:
         work.rename(published)
+        atomic_io.atomic_write_text(published.with_name(SETTINGS_FILE), json.dumps(settings))
     except BaseException:
-        if moved and not published.exists() and backup.exists():
+        _remove_tree(published)
+        if moved:
             backup.rename(published)
         raise
     _remove_tree(backup)
@@ -2819,7 +2946,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     after sizing. An abort or a refusal before that leaves the previous study
     byte for byte, so its critical hours are never shown with another run's
     sizing or purchases. A refusal while investing still publishes the new
-    sizing and clears the purchases (``_clear_investment``)."""
+    sizing with its settings and clears the purchases (``_clear_investment``)."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     campus = d / CAMPUS_FILE
@@ -2829,9 +2956,11 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     study_run = settings.pop(_STUDY_SOLVE_KEY, None)
     s = _settings(settings, profiles(project), project)
     nc = _job_network(project, study_run)
-    spec = yaml.safe_load(campus.read_text())
-    # Read with the campus file: the layout this campus was drafted from.
-    drafted = _layout_record(d / LAYOUT_DRAFTED_FILE)
+    with _lock(_island_paths(project)[0]):     # an edit of the island settings writes both files under it
+        spec = yaml.safe_load(campus.read_text())
+        island_settings = _island_settings(project)
+        # Read with the campus file: the layout this campus was drafted from.
+        drafted = _layout_record(d / LAYOUT_DRAFTED_FILE)
     published = d / "run"
     work = d / _RUN_PARTIAL
     criteria = SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"])
@@ -2853,14 +2982,15 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("prepare")
                 with _netcdf_lock():
                     cs.prepare_campus(work, spec, nc)
-                    _write_island_tables(project, work, spec, nc)
+                    differences = _write_island_tables(project, work, spec, nc, island_settings,
+                                                       project_layout(project))
                 load_kinds = _run_load_kinds(project, nc, spec["campus"]["units"])  # of the network just prepared
                 if drafted != "none":
                     (work / LAYOUT_USED_FILE).write_text(json.dumps({"sha256": drafted}))
                 stage("rank")
                 cs.rank_campus(work, k=s["k"])
                 stage("island_checks")
-                frequency = _run_island_hours(work, should_stop)
+                frequency = _run_island_hours(work, should_stop, differences)
                 stage("cuts")
                 if frequency:
                     _run_cuts(work, should_stop)
@@ -2894,7 +3024,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 _strength(work, s["profile"], profile_dirs)
             except ContractError as exc:
                 raise _unprocessable(exc)
-            _publish_run(work, published)
+            _publish_run(work, published, s)
             # The earlier run's purchases belong to its sizing, not this one's.
             _clear_investment(published)
             if s["invest"]:
@@ -2917,7 +3047,6 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 except BaseException:
                     _clear_investment(published)
                     raise
-            (d / SETTINGS_FILE).write_text(json.dumps(s))
         finally:
             # A failure here must not hide the abort or the refusal.
             if work.exists() or work.is_symlink():
@@ -3328,14 +3457,17 @@ def psse_bundles(project) -> dict:
     than the last edit, and ``skipped``/``error`` when the run wrote none;
     ``PSSE_CITATION_KEYS`` (GC-04e) say which plant the packs hold and which
     model set they cite, or why none (all None when the campus declares no plant); ``control_settings`` is
-    `control_settings_sheet`."""
+    `control_settings_sheet`. Per case, ``shunts``: whether it holds the campus's capacitor banks and shunt reactors
+    (`_shunts_of`)."""
     listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS,
                        filter_missing=FILTER_NOT_IN_PSCAD)
     root = _psse_root(project)
+    banks = _run_has_banks(root.parent)
     for b in listing["bundles"]:                                    # the per-unit model assignment (DC 48)
         manifest = _bundle_manifest(root / b["name"], root)
         b["assignment"] = _with_load_kinds(_model_assignment(root / b["name"], root), manifest)
         b["load_kinds_known"] = _load_kinds_known(manifest)
+        b["shunts"] = _shunts_of(manifest, banks)
     try:                                                            # the sheet beside the packs (DC 10a)
         listing["control_settings"] = control_settings_sheet(project)
     except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs
@@ -3355,6 +3487,27 @@ def _bundle_manifest(bundle: Path, root: Path) -> dict | None:
         logger.warning("campus %s unreadable", f, exc_info=True)
         return None
     return manifest if isinstance(manifest, dict) else None
+
+
+def _shunts_of(manifest: dict | None, banks: bool | None) -> str:
+    """``written``: the case holds the campus's banks and reactors. ``left_out``: the campus has some, and the case was
+    written before it could hold them (E2-21). ``none``: the campus has none. ``unknown``: the case's manifest, or the
+    run's campus where the manifest does not name them, cannot be read. ``banks``: `_run_has_banks`."""
+    if manifest is None:
+        return "unknown"
+    if "shunts" in manifest:
+        return "written"
+    return {None: "unknown", True: "left_out", False: "none"}[banks]
+
+
+def _run_has_banks(run: Path) -> bool | None:
+    """Whether the run's campus has a capacitor bank or a shunt reactor; None when its file cannot be read."""
+    try:
+        entries = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"].get("compensation") or []
+        return any(e["kind"] in ("capacitor_bank", "shunt_reactor") for e in entries)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+        logger.warning("campus of run %s unreadable", run, exc_info=True)
+        return None
 
 
 def _load_kinds_known(manifest: dict | None) -> bool | None:
@@ -3555,7 +3708,7 @@ def powerfactory_bundle_zip(project, name: str) -> tuple:
 #: The sheet's row statuses, in the order the listing counts them (`control_settings.FORMAT`).
 SHEET_STATUSES = ("set", "ok", "flagged", "not checked", "needs EMT")
 #: The listing of no pick (`control_settings_sheet`).
-_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "intent": None, "outcome": None, "sheet_ok": None,
+_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "state_reason": None, "intent": None, "outcome": None, "sheet_ok": None,
              "sheet_flag_count": None, "chosen_at": None, "job_id": None, "status_counts": dict.fromkeys(SHEET_STATUSES, 0),
              "files": []}
 _SHEET_MEDIA = {"control_settings.csv": "text/csv; charset=utf-8", "control_settings.json": "application/json"}
@@ -3574,11 +3727,54 @@ def _run_pins(project) -> tuple:
     return (network if isinstance(network, str) else None), (used["profile"] if used else None)
 
 
+def _saved_link(path: Path, name: str, network_sha256: str | None) -> dict | None:
+    """The `chosen_sheet.LINK_COLUMNS` of link ``name`` in the project's saved network, read from the file's
+    columns without loading it. None when the file is not the ``network_sha256`` the comparison ran on, is being
+    written (a polled read never waits on the writer) or cannot be read, or the link is not in it."""
+    import xarray as xr
+
+    from services.compare.chosen_sheet import LINK_COLUMNS
+
+    lock = _netcdf_lock()
+    if network_sha256 is None or not lock.acquire(blocking=False):
+        return None
+    try:
+        if _file_digest(path) != network_sha256:
+            return None
+        with xr.open_dataset(path) as ds:
+            at = [str(x) for x in ds["links_i"].values].index(name)
+            return {c: float(ds[f"links_{c}"].values[at]) if f"links_{c}" in ds else default
+                    for c, default in LINK_COLUMNS.items()}
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError):  # RuntimeError: the netCDF library's
+        return None
+    finally:
+        lock.release()
+
+
+def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
+    """``(state, state_reason)`` of the pick. ``stale``: ``inputs`` when the run's network or grid code differs, else
+    ``transformer_cost`` when its comparison left the transformer out of the costs (`chosen_sheet.cost_left_out`).
+    An older pick whose costs cannot be checked is ``unknown`` with ``transformer_cost``, never ``fresh``."""
+    from services.compare import chosen_sheet
+
+    network, grid_code = _run_pins(project)
+    state = chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)
+    if state == chosen_sheet.STALE:
+        return state, "inputs"
+    ran = chosen["fingerprint"].get("network_sha256")
+    left_out = chosen_sheet.cost_left_out(chosen, lambda name: _saved_link(pdir / NETWORK_FILE, name, ran))
+    if left_out is None:
+        return chosen_sheet.UNKNOWN, "transformer_cost"
+    return (chosen_sheet.STALE, "transformer_cost") if left_out else (state, None)
+
+
 def control_settings_sheet(project) -> dict:
-    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, intent, outcome,
-    sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is `chosen_sheet.state` against the
-    latest campus run: ``stale`` when the run's network or grid code differs from the comparison's, ``unknown``
-    when either side does not say (no pick, no run, an unreadable pick), never ``fresh`` then. ``error`` says why
+    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, state_reason, intent, outcome,
+    sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is read against the
+    latest campus run (`_sheet_state`): ``stale`` when the run's network or grid code differs from the comparison's
+    (``state_reason`` ``inputs``) or the comparison left the transformer out of its costs (``transformer_cost``),
+    ``unknown`` when that cannot be read (no pick, no run, an unreadable pick, an older pick whose link cannot be
+    read: ``transformer_cost``), never ``fresh`` then. ``error`` says why
     a pick cannot be read; a pick is then not offered for download."""
     from services.compare import chosen_sheet
 
@@ -3592,7 +3788,6 @@ def control_settings_sheet(project) -> dict:
         return out
     if chosen is None:
         return out
-    network, grid_code = _run_pins(project)
     d = chosen_sheet.sheet_dir(pdir)
     try:
         rows = json.loads((d / chosen_sheet.SHEET_JSON).read_text(encoding="utf-8")).get("rows") or []
@@ -3604,10 +3799,11 @@ def control_settings_sheet(project) -> dict:
         out["error"] = f"The picked control-settings sheet cannot be read: {exc}"
         out["status_counts"] = dict.fromkeys(SHEET_STATUSES, 0)
         return out
+    state, reason = _sheet_state(project, pdir, chosen)
     out.update(chosen=True, intent=chosen.get("intent"), outcome=chosen.get("outcome"),
                sheet_ok=chosen.get("sheet_ok"), sheet_flag_count=chosen.get("sheet_flag_count"),
                chosen_at=chosen.get("chosen_at"), job_id=chosen.get("job_id"), files=files,
-               state=chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code))
+               state=state, state_reason=reason)
     return out
 
 
@@ -3633,8 +3829,7 @@ def control_settings_file(project, name: str) -> tuple:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OSError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
-    network, grid_code = _run_pins(project)
-    return data, _SHEET_MEDIA[name], chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)
+    return data, _SHEET_MEDIA[name], _sheet_state(project, pdir, chosen)[0]
 
 
 # ── the harmonic emission screen, with the background harmonics at the PCC (grid-compliance 29; GC-05) ──
@@ -3849,6 +4044,16 @@ def _background_used(run: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return used if isinstance(used, dict) else None
+
+
+def _planning_pins(d: Path) -> list[Pin]:
+    """The rule the run's planning screen judged by against this version's: a run whose screen read the
+    loading at one end only reads out of date. None for a run without a readable planning summary."""
+    try:
+        meta = json.loads((d / "run" / PLANNING_META).read_text())
+    except (OSError, ValueError):
+        return []
+    return [Pin("planning_rules", meta.get("rules"), lambda: JUDGING_RULES)] if isinstance(meta, dict) else []
 
 
 def _background_pins(project, d: Path) -> list[Pin]:

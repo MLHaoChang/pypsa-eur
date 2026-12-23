@@ -349,6 +349,7 @@ def _transformers(run: Path, spec: dict, lib: dict) -> list:
             "worst_period",
             "worst_hour",
             "recommended_unit_mva",
+            "unconverged_hours",
             "units",
             "unit_rating_mva",
         ),
@@ -375,6 +376,14 @@ def _transformers(run: Path, spec: dict, lib: dict) -> list:
             f"{flow} + {_fmt(r.margin, '.0%')} margin = {_fmt(r.required_unit_mva, '.1f', ' MVA')} per unit, "
             f"period {_fmt(r.worst_period, '.0f')} hour {_fmt(r.worst_hour, '.0f')}"
         )
+        unsolved = _num(r.unconverged_hours)
+        if unsolved:
+            left_out = (
+                "1 hour without a load-flow solution is"
+                if unsolved == 1
+                else (f"{unsolved:.0f} hours without a load-flow solution are")
+            )
+            governing += f". Not confirmed: {left_out} left out."
         rated, units = _num(r.recommended_unit_mva), _num(r.units)
         units = int(units) if units is not None else None
         hit = [
@@ -785,7 +794,9 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     from services.dc_layout import LAYOUT_USED_FILE
 
     run = Path(run_dir)
-    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"]
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    cs.refuse_switches(spec, __name__)
+    spec = spec["campus"]
     kept = run / RATINGS_LIBRARY_FILE
     lib = load_asset_library(kept if kept.is_file() else library_path)
     filters, filter_assumptions = _filters(run)

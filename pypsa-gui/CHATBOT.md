@@ -365,6 +365,23 @@ run and the stream emits `error_kind='approval_unavailable'`. A card
 withdrawn because the conversation's scope changed ends at once with
 `error_kind='confirmation_revoked'` instead of waiting for its timeout.
 
+## How many chats can run at once
+
+A running turn takes one place, from its start until its last step has ended.
+Waiting for the model, a tool or an approval card counts.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `PYPSA_GUI_CHAT_MAX_TURNS` | 100 | Turns running at once in one server process |
+| `PYPSA_GUI_CHAT_MAX_TURNS_PER_USER` | 20 | Turns running at once for one signed-in user; the desktop app has no such limit |
+
+Both take a whole number from 1 to 1000. Any other value is logged and the
+default is used. They are read when the server starts.
+
+When no place is free, the message is refused with
+`error_kind='chat_server_busy'` before a session is created and before anything
+is recorded. The panel marks it "Not sent" and offers "Try again".
+
 ## Error flows
 
 The error banner above the message list recognises:
@@ -409,12 +426,23 @@ transition:
 | Transition | Behaviour |
 |---|---|
 | Routine re-save (loaded == name) | no change |
-| Save-As (`?rebind=true`) | chat.jsonl **moved** to new project dir; cache invalidated |
+| Save-As and Duplicate (`?rebind=true`) | chat.jsonl **copied** to new project dir, the original keeps its own (owner decision CHAT-COPY-1); cache invalidated |
 | Save-a-Copy (`?rebind=false`) | chat.jsonl **copied** to new project dir; active session continues on the source |
 | `create_scenario` | chat.jsonl **copied** to scenario dir |
 | `rename_project` | filesystem rename handles the file; persist_path cache invalidated |
 | `create_project_snapshot` | chat.jsonl **included** in snapshot bundle |
 | `restore_project_snapshot` | active chat.jsonl **overwritten** from snapshot bundle; cache invalidated |
+
+A save over another project removes that project's chat history only with
+`?force=true`, which the app sends only after its overwrite warning. Without it
+the overwritten project keeps its own chat and none is copied in. A save that
+names the project it has open (`expect`) always keeps the chat, also after a
+reset or a file import.
+
+The approval card of a forced `save_project` says whether the chat goes too. It
+reads `open_project` from the `tool_pending_confirmation` frame, the project the
+server has open, not the tab's. If that project changes while the card waits,
+the approval is revoked.
 
 All lineage operations are best-effort: a failure copying chat history
 NEVER aborts the underlying project save / rename / restore.
