@@ -43,7 +43,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from services.finance.case import (
-    CONTRACT_CLASS, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
+    CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
 from services.finance.cashflow import Operating, build_operating, whole_lines
 from services.finance.debt import Debt, build_debt
@@ -585,6 +585,8 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     out: dict[str, float | str | None] = {"solved_ppa_price": None, "solve_ppa_status": None}
     lines = [ln for t in case.templates for ln in t.lines if ln.contract_id is not None or
              ln.stream == "ppa_settlement"]
+    # The market revenue a contract replaces does not move with the contract's price (E5-09).
+    lines = [ln for ln in lines if ln.source != CONTRACT_MARKET_SOURCE]
     if sp.contract_id is not None:
         lines = [ln for ln in lines if ln.contract_id == sp.contract_id]
     else:
