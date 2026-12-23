@@ -562,7 +562,7 @@ def _beside(t: _Told) -> list[dict]:
     if up.count < up.of and t.goals:
         out.append(
             _line(
-                f"Simulated: the {up.count:,} cheapest of {up.of:,} sets of units. More would take too long"
+                f"Simulated: {up.count:,} of {up.of:,} sets of units, the cheapest first. More would take too long"
             )
         )
     return out
