@@ -395,6 +395,58 @@ mpc.branch = [
     assert n.shunt_impedances.at["shunt_2", "b"] * 33**2 == pytest.approx(19)
 
 
+@pytest.mark.parametrize("kv", ["0", "132"])
+def test_a_case_file_without_voltages_in_kv_has_the_same_flow(kv):
+    """MATPOWER's own 14-bus case states 0 kV at every bus."""
+    text = f"""mpc.baseMVA = 100;
+mpc.bus = [
+ 1 3 0 0 0 0 1 1 0 {kv} 1 1.1 0.9;
+ 2 1 0 0 0 19 1 1 0 {kv} 1 1.1 0.9;
+ 3 1 40 10 0 0 1 1 0 {kv} 1 1.1 0.9;
+];
+mpc.gen = [
+ 1 40 0 99 -99 1.06 100 1 100 0;
+];
+mpc.branch = [
+ 1 2 0.02 0.06 0.05 0 0 0 0 0 1;
+ 2 3 0 0.2 0 0 0 0 0.978 0 1;
+];"""
+    n = pypsa.Network()
+    io_router._parse_matpower(n, text)
+    volts = np.abs(_flow(n))
+    # Solved by hand from the admittance matrix in per unit (Newton, no PyPSA).
+    np.testing.assert_allclose(volts, _solved_apart(), atol=1e-6)
+
+
+def _solved_apart():
+    from scipy.optimize import fsolve
+
+    tap, line, trafo = 0.978, 1 / (0.02 + 0.06j), 1 / 0.2j
+    y = np.array(
+        [
+            [line + 0.025j, -line, 0],
+            [-line, line + 0.025j + 0.19j + trafo / tap**2, -trafo / tap],
+            [0, -trafo / tap, trafo],
+        ]
+    )
+
+    def missing(x):
+        v = np.array([1.06, x[0] + 1j * x[1], x[2] + 1j * x[3]])
+        s = v * np.conj(y @ v) + np.array([0, 0, 0.4 + 0.1j])
+        return [s[1].real, s[1].imag, s[2].real, s[2].imag]
+
+    x = fsolve(missing, [1.0, 0.0, 1.0, 0.0], xtol=1e-12)
+    return np.abs([1.06, x[0] + 1j * x[1], x[2] + 1j * x[3]])
+
+
+def test_a_generator_row_that_ends_early_is_read():
+    n = pypsa.Network()
+    text = "mpc.bus = [\n 1 3 0 0 0 0 1 1.02 0 132;\n];\nmpc.gen = [\n 1 40 0;\n];"
+    io_router._parse_matpower(n, text)
+    assert n.generators.at["gen_1", "control"] == "Slack"
+    assert n.buses.at["bus_1", "v_mag_pu_set"] == 1.02
+
+
 def test_a_type_that_does_not_exist_is_refused_by_name():
     n = _pair()
     n.transformers.loc["t", "type"] = "gone"

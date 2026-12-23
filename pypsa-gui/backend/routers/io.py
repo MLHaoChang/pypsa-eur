@@ -707,7 +707,9 @@ def _parse_matpower(n, text: str) -> None:
         bus_name = f"bus_{bus_i}"
         bus_map[bus_i] = bus_name
         bus_types[bus_i] = row[1] if len(row) > 1 else 1
-        n.add("Bus", bus_name, v_nom=float(row[9]) if len(row) > 9 else 1.0,
+        # MATPOWER's own cases state 0 kV where the voltage is not given; per unit it makes no difference.
+        v_nom = (row[9] if len(row) > 9 else 0.0) or 1.0
+        n.add("Bus", bus_name, v_nom=v_nom,
               v_mag_pu_set=row[7] if len(row) > 9 else 1.0)
         # MATPOWER embeds demand at the bus rather than in a separate table.
         pd, qd = (float(row[2]) if len(row) > 2 else 0), (float(row[3]) if len(row) > 3 else 0)
@@ -715,7 +717,7 @@ def _parse_matpower(n, text: str) -> None:
             n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd)
         # Gs and Bs are MW drawn and MVAr given at 1 pu.
         if len(row) > 9 and (row[4] or row[5]):
-            n.add("ShuntImpedance", f"shunt_{bus_i}", bus=bus_name, g=row[4] / row[9] ** 2, b=row[5] / row[9] ** 2)
+            n.add("ShuntImpedance", f"shunt_{bus_i}", bus=bus_name, g=row[4] / v_nom ** 2, b=row[5] / v_nom ** 2)
 
     costs = _section("gencost")
     for i, row in enumerate(_section("gen")):
@@ -728,7 +730,8 @@ def _parse_matpower(n, text: str) -> None:
         # The first generator that is on at a reference bus is the slack; one that is off holds no voltage.
         control = {3: "Slack", 2: "PV"}.get(bus_types.get(bus_i), "PQ") if active else "PQ"
         if control != "PQ":
-            n.buses.at[bus_map[bus_i], "v_mag_pu_set"] = row[5]
+            if len(row) > 5:
+                n.buses.at[bus_map[bus_i], "v_mag_pu_set"] = row[5]
             if control == "Slack":
                 bus_types[bus_i] = 2
         n.add("Generator", f"gen_{i+1}",
