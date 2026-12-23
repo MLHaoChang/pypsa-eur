@@ -136,3 +136,36 @@ def test_the_island_report_lists_what_counts_as_assumed(word):
     }
     assert bool(report._requirements(island)["assumed_rows"]) is is_assumed(word)
     assert bool(report._units(island)["assumed_rows"]) is is_assumed(word)
+
+
+def test_the_comparison_reads_the_project_at_the_files_frequency(hub, monkeypatch):  # noqa: F811
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
+    spec["campus"]["f_hz"] = 60.0
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    seen, real = [], ce.cs.draft_from_project
+    ce._read_site_values.cache_clear()
+    monkeypatch.setattr(
+        ce.cs,
+        "draft_from_project",
+        lambda *a, **k: (seen.append(k.get("f_hz")), real(*a, **k))[1],
+    )
+    ce.get_state(hub)
+    assert seen == [60.0]
+
+
+def test_a_size_an_island_trial_solves_anew_is_not_left_as_the_users(hub):  # noqa: F811
+    from services import campus_island_cuts as cuts
+
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
+    uid, unit = next(
+        (k, u) for k, u in spec["campus"]["units"].items() if u["kind"] == "pv"
+    )
+    want = dict(unit["p_mw"])
+    unit["p_mw"] = {"value": want["value"] * 0.9, "source": "user"}
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    changed = cuts.refresh_ratings(hub)
+    assert any(c["unit"] == uid and c.get("field") == "p_mw" for c in changed)
+    after = yaml.safe_load(ce.get_state(hub)["campus_yaml"])["campus"]["units"][uid][
+        "p_mw"
+    ]
+    assert after == want

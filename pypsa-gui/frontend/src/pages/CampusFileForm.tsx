@@ -86,22 +86,33 @@ const UNITS: [string, string][] = [
   ['_ohm_per_km', 'Ω/km'], ['_nf_per_km', 'nF/km'], ['_mwh', 'MWh'], ['_mw', 'MW'], ['_mva', 'MVA'], ['_km', 'km'], ['_ka', 'kA'],
 ]
 
-/** What the project and its solve give now for the element at the path of a value, by field. */
-const SiteItem = createContext<SiteValues[string][string] | undefined>(undefined)
+/** What the project and its solve give now for the element at the path of a value, by field; null: a draft made now
+ *  would leave the element out. */
+const SiteItem = createContext<SiteValues[string][string] | null | undefined>(undefined)
 const SiteValuesNow = createContext<SiteValues>({})
 
 /** A value the draft took over that the project or its last solve now gives otherwise. */
 function BehindNote({ path, value }: { path: Path; value: { value: unknown; source: unknown } }) {
   const field = String(path[path.length - 1])
-  const now = useContext(SiteItem)?.[field]
+  const item = useContext(SiteItem)
+  const now = item?.[field]
   const inFile = Number(value.value)
-  if (!now || (value.source !== 'result' && value.source !== 'project')) return null
+  if (!(String(value.source) in ONLY_THE_APP)) return null
+  if (item === null && value.source === 'result' && field === 'p_mw' && inFile > 0) {
+    return (
+      <p data-testid={`campus-behind-${keyOf(path)}`} className="text-warn max-w-[340px]">
+        The last solve no longer builds this. The study still uses {Number(inFile.toPrecision(4))} MW from this file. To follow the solve, draft the file again.
+      </p>
+    )
+  }
+  if (!now) return null
   if (Math.abs(now.value - inFile) <= 1e-3 * Math.abs(now.value)) return null  // rounding, not another value
   const unit = UNITS.find(([end]) => field.endsWith(end))?.[1]
   const n = (v: number) => `${Number(v.toPrecision(4))}${unit ? ` ${unit}` : ''}`
   return (
     <p data-testid={`campus-behind-${keyOf(path)}`} className="text-warn max-w-[340px]">
-      {now.source === 'result' ? 'The last solve' : 'The project'} now gives {n(now.value)}. The study still uses {n(inFile)} from this
+      {now.source === 'calculated' ? `Calculated from the project as it is now, this is ${n(now.value)}.`
+        : `${now.source === 'result' ? 'The last solve' : 'The project'} now gives ${n(now.value)}.`} The study still uses {n(inFile)} from this
       file. To use the new value, enter it above.
     </p>
   )
@@ -223,7 +234,8 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
   if (isObj(value)) {
     const load = isLoadUnit(path, value)
     // a share of an element is the layout's: the project gives the whole, so there is nothing to compare
-    const item = path[0] === 'campus' && value.pypsa_share === undefined ? site[String(path[1])]?.[String(value.pypsa_name)] : undefined
+    const item = path[0] === 'campus' && value.pypsa_share === undefined && typeof value.pypsa_name === 'string'
+      ? site[String(path[1])]?.[value.pypsa_name] ?? (path[1] === 'units' && site.units ? null : undefined) : undefined
     return (
       <SiteItem.Provider value={item}>
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>

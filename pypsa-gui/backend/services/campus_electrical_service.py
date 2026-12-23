@@ -111,7 +111,7 @@ try:
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
-    from gridspine.schema.sources import PROJECT, RESULT, USER
+    from gridspine.schema.sources import CALCULATED, PROJECT, RESULT, USER
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS, DC_LOAD_CSV
     from gridspine.handoff import harmonic_filter_export as hfe
@@ -2006,10 +2006,21 @@ def state_load_kinds(project, units: dict) -> None:
     state_default_load_pf(units)
 
 
+def _stated_f_hz(project) -> float | None:
+    """The frequency the campus file states; None without one, and a draft then finds it as a first draft does."""
+    from services.solver.island import IslandRefusal, campus_f_hz
+
+    d = project_registry.project_dir(project)
+    try:
+        stated = yaml.safe_load((d / SUBDIR / CAMPUS_FILE).read_text())["campus"]["f_hz"]
+        return campus_f_hz(d) if stated is not None else None
+    except (OSError, yaml.YAMLError, KeyError, TypeError, IslandRefusal):
+        return None
+
+
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
-    from services.solver.island import IslandRefusal, campus_f_hz
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     require_capacity_expansion(project)
@@ -2020,13 +2031,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     with _netcdf_lock():
         try:
             island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
-            f_hz = None
-            if (d / CAMPUS_FILE).is_file():
-                try:
-                    stated = yaml.safe_load((d / CAMPUS_FILE).read_text())["campus"]["f_hz"]
-                    f_hz = campus_f_hz(project_registry.project_dir(project)) if stated is not None else None
-                except (yaml.YAMLError, KeyError, TypeError, IslandRefusal):
-                    pass                      # no stated frequency: draft as a first draft
+            f_hz = _stated_f_hz(project)
             layout = project_layout(project)
             result = cs.draft_from_project(nc, island=island, f_hz=f_hz, layout=layout)
         except (ContractError, dc_layout.DcLayoutError) as exc:
@@ -2737,15 +2742,15 @@ def _site_demands_or_none(project) -> dict:
 
 
 @functools.lru_cache(maxsize=32)
-def _read_site_values(nc_key: tuple) -> dict:
+def _read_site_values(nc_key: tuple, f_hz: float | None) -> dict:
     with _netcdf_lock():
-        spec = cs.draft_from_project(nc_key[0]).spec["campus"]
+        spec = cs.draft_from_project(nc_key[0], f_hz=f_hz).spec["campus"]
     out = {}
     for section, items in (*((s, spec.get(s) or {}) for s in ("units", "transformers", "cables")), ("pcc", {"": spec["pcc"]})):
         for item in items.values():
             # the power factor has its own note (``site_load_demands``), which knows the Mvar behind it
             values = {f: v for f, v in item.items()
-                      if f != "pf" and isinstance(v, dict) and v.get("source") in (RESULT, PROJECT)}
+                      if f != "pf" and isinstance(v, dict) and v.get("source") in (RESULT, PROJECT, CALCULATED)}
             if values and item.get("pypsa_name"):
                 out.setdefault(section, {})[item["pypsa_name"]] = values
     return out
@@ -2755,7 +2760,7 @@ def _site_values_or_none(project) -> dict:
     """What a draft made now would take over from the project and its solve, ``{section: {project name: {field:
     {value, source}}}}``, so that the form can say where the file is behind. Never fails the state."""
     try:
-        return _read_site_values(_file_key(_network(project)))
+        return _read_site_values(_file_key(_network(project)), _stated_f_hz(project))
     except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
         logger.warning("campus values not read from the project %s", project.name, exc_info=True)
         return {}

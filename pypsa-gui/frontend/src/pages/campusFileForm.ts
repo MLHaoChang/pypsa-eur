@@ -2,6 +2,7 @@
 // `campus`; every number in it is `{value, source}` (gridspine/ingest/campus.py).
 // These helpers walk the parsed tree so the form can show plain labels and write
 // the same tree back; the YAML text itself is read and written by the caller.
+import { isMap, isScalar, type Document } from 'yaml'
 import { sentenceCase } from '../plainNames'
 
 export type Tree = unknown
@@ -45,6 +46,16 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** A `{value, source}` number. */
 export const isTagged = (v: unknown): v is { value: unknown; source: unknown } =>
   isObj(v) && 'value' in v && 'source' in v
+
+/** Set a value of the YAML document key by key, so that a comment on a line stays when its number and source change. */
+export function setInDocument(doc: Document, path: Path, value: unknown): void {
+  const node = doc.getIn(path, true)
+  if (!isMap(node) || !isObj(value)) { doc.setIn(path, value); return }
+  for (const key of node.items.map(i => String(isScalar(i.key) ? i.key.value : i.key))) {
+    if (!(key in value)) doc.deleteIn([...path, key])
+  }
+  for (const [k, v] of Object.entries(value)) setInDocument(doc, [...path, k], v)
+}
 
 /** A typed value from the text of an input: a number when the field held one, else the text. */
 export function parseEdit(text: string, previous: unknown): unknown {

@@ -1,3 +1,5 @@
+import { parseDocument } from 'yaml'
+import { setInDocument } from './campusFileForm'
 import { afterEach, expect, it, vi, describe } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
@@ -304,4 +306,30 @@ describe('where a value comes from (E7-07)', () => {
     rerender(<CampusFileForm tree={pcc('assumed')} onSet={() => {}} onRemove={() => {}} />)
     expect(container.textContent).not.toContain('taken as the highest')
   })
+
+  it('names a calculated value that no longer fits the new size, or the file could not be saved', () => {
+    render(<CampusFileForm tree={file('s_mva', 10.53, 'calculated')} onSet={() => {}} onRemove={() => {}}
+                           siteValues={{ units: { bess: { s_mva: { value: 12.632, source: 'calculated' } } } }} />)
+    expect(screen.getByTestId(/^campus-behind-/).textContent)
+      .toBe('Calculated from the project as it is now, this is 12.63 MVA. The study still uses 10.53 MVA from this file. To use the new value, enter it above.')
+  })
+
+  it.each([
+    ['result', { units: { pv: {} } }, true],
+    ['project', { units: { pv: {} } }, false],
+    ['user', { units: { pv: {} } }, false],
+    ['result', {}, false], // the project could not be read: nothing is known
+  ] as const)('says when the solve no longer builds a %s unit', (source, now, want) => {
+    render(<CampusFileForm tree={file('p_mw', 10, source)} siteValues={now} onSet={() => {}} onRemove={() => {}} />)
+    expect(screen.queryByTestId(/^campus-behind-/)?.textContent ?? null)
+      .toBe(want ? 'The last solve no longer builds this. The study still uses 10 MW from this file. To follow the solve, draft the file again.' : null)
+  })
+})
+
+it('an edit keeps the comment on its line and removes the keys the new value lacks', () => {
+  const doc = parseDocument('campus:\n  pcc:\n    sk_max_mva: {value: 1500, source: assumed} # operator letter, March\n    bus: A\n')
+  setInDocument(doc, ['campus', 'pcc', 'sk_max_mva'], { value: 1600, source: 'user' })
+  expect(String(doc)).toMatch(/sk_max_mva: \{ ?value: 1600, source: user ?\} # operator letter, March/)
+  setInDocument(doc, ['campus', 'pcc'], { sk_max_mva: { value: 1600, source: 'user' }, name: 'B' })
+  expect(doc.toJS()).toEqual({ campus: { pcc: { sk_max_mva: { value: 1600, source: 'user' }, name: 'B' } } })
 })

@@ -774,7 +774,7 @@ export interface CampusState {
   run_job?: CampusRunJob | null
 }
 
-export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' }>>>
+export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
 export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
