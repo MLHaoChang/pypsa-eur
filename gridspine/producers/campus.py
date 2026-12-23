@@ -68,7 +68,7 @@ Translation, in the order the draft is built:
   results find it (plan C2).
 
 Duck-typed on the network object: only ``buses``, ``generators``,
-``storage_units``, ``loads``, ``links``, ``lines``, ``loads_t.p_set`` and
+``storage_units``, ``loads``, ``links``, ``lines``, ``loads_t`` and
 ``meta`` are read, and pypsa is never imported here.
 ``producers/pypsa_nodal.py`` stays the only module that loads a network file.
 """
@@ -486,6 +486,12 @@ def _claim(eid, taken, what):
     return eid
 
 
+def _peak_load(n, lname) -> float:
+    """A load's highest power, from the series the hourly results take (``_injection``): the served power of a solve,
+    which has the plan's load growth in it, else the set point."""
+    return -float(_injection(n, "loads", "loads_t", lname, lname, solved=False).min())
+
+
 def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
     """Add the unit tree (D2) in place of the critical bus: the feeder's MV bus
     → one MV cable per unit → unit MV bus → one transformer per class
@@ -495,10 +501,9 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
     kv = float(n.buses.at[tree.mv, "v_nom"])
     mv_id = bus_ids[tree.mv]
     bus_taken = set(bus_ids.values())
-    p_set_t = getattr(getattr(n, "loads_t", None), "p_set", pd.DataFrame())
     peaks = {}
     for src, lname in tree.loads.items():
-        peak = float(p_set_t[lname].max()) if lname in p_set_t.columns else float(n.loads.at[lname, "p_set"])
+        peak = _peak_load(n, lname)
         if peak <= 0:
             skipped.append(f"load {lname}: never draws power")
         else:
@@ -878,7 +883,6 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         pypsa_ids[sname] = [eid]
         spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
 
-    p_set_t = getattr(getattr(n, "loads_t", None), "p_set", pd.DataFrame())
     loads = n.loads
     for lname in loads.index:
         if tree is not None and lname in tree.loads.values():
@@ -887,7 +891,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if bus not in bus_ids:
             skipped.append(f"load {lname}: on non-electrical bus {bus}")
             continue
-        peak = float(p_set_t[lname].max()) if lname in p_set_t.columns else float(loads.at[lname, "p_set"])
+        peak = _peak_load(n, lname)
         if peak <= 0:
             skipped.append(f"load {lname}: never draws power")
             continue

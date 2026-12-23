@@ -21,6 +21,10 @@ from services.adequacy.ram_inputs import mw_note_field
 OUT_OF_DATE_TEXT = (
     "Out of date: the inputs changed after the last run. Run again to see the figures."
 )
+CORRECTED_FRONT_TEXT = (
+    "Out of date: an app update corrected the reliability calculation after the "
+    "study ran. Run the study again to refresh."
+)
 SOURCE_WORDS = {"front": "Front study", "eh_study": "Energy Hub study"}
 NOT_READ = "not read"
 FAIL_INFEASIBLE = "No design meets this level"
@@ -186,7 +190,7 @@ def _notices(res: dict) -> list[str]:
     for a in (d.get("axes") or {}).values():
         if isinstance(a, dict) and a.get("text"):
             out.append(a["text"])
-    for k in ("reliability_basis_note", "warning"):
+    for k in ("reliability_basis_note", "range_note", "warning"):
         if res.get(k):
             out.append(res[k])
     return out
@@ -212,7 +216,11 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
         "source": source,
         "source_words": SOURCE_WORDS.get(source, source),
         "applicable": source == "front" and record.get("applicable", True) is not False,
-        "out_of_date": (f"Out of date: {note}" if note else OUT_OF_DATE_TEXT)
+        "out_of_date": CORRECTED_FRONT_TEXT
+        if record.get("corrected_since_study") is True
+        else f"Out of date: {note}"
+        if note
+        else OUT_OF_DATE_TEXT
         if record.get("edited_since_study") is True
         else None,
         "error": record.get("error"),

@@ -397,7 +397,8 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _empty(
         "get_vintage_results",
-        "Per-vintage p_nom_opt aggregates from the most recent solve. Safety: read.",
+        "Per-vintage p_nom_opt aggregates from the most recent solve; `study` has the sizes a finished "
+        "Guided study chose. Safety: read.",
     ),
     _t(
         "get_timeseries",
@@ -981,11 +982,12 @@ TOOLS: list[dict[str, Any]] = [
         "The per-asset outage-rate PROVENANCE ledger for a project, "
         "reconciled against the live network. Returns {entries, version, "
         "provenance: {sourced, unsourced, drifted, orphaned, counts}}. "
-        "`unsourced` is the finding to lead with: those assets carry a rate "
-        "that OVERRIDES the carrier library with no recorded source, so any "
-        "LOLE / COPT / FMEA number resting on them is an unexplained claim. "
-        "`drifted` means the recorded measurement no longer matches what the "
-        "engines will read. `provenance` is null (with a note) when this "
+        "`unsourced` is the finding to lead with: those assets carry a rate, "
+        "basis or repair time of their own (`values`) with no recorded source, "
+        "so any LOLE / COPT / FMEA number resting on them is an unexplained "
+        "claim. `drifted` means a recorded value (`differs`) is not what the "
+        "engines read. `counts` counts assets per list; an asset can be in "
+        "both. `provenance` is null (with a note) when this "
         "project is not the one in the foreground — a reconciliation against "
         "someone else's network would be worse than none. Safety: read.",
         {"name": {"type": "string"}},
@@ -3056,8 +3058,11 @@ TOOLS: list[dict[str, Any]] = [
         "the study; ac = exact to 1 MW, computed on request), capacity_mw "
         "(AC; null on dc rows), dc_estimate_mw, binding_kind "
         "(thermal_intact, thermal_n1, v_low_*/v_high_*, n1_divergence, "
-        "ac_divergence, none_up_to_cap = at least the cap, never infinity), "
-        "binding_element, binding_contingency and binding_preexisting. When "
+        "ac_divergence, none_up_to_cap = at least the cap, never infinity, "
+        "not_judged = no figure, because an outage has no load flow solution "
+        "before anything connects), binding_element, binding_contingency, "
+        "binding_preexisting and not_evaluated (the outages left out: name "
+        "them). When "
         "binding_preexisting is true the limit was ALREADY violated before "
         "connection: say the bus is blocked by an existing overload and do "
         "not present the MW figure as headroom. Filter with bus, kind and "
@@ -3100,7 +3105,8 @@ TOOLS: list[dict[str, Any]] = [
         "the on-site unit stays), facility_trip, q_lead / q_lag (the DCC Art. "
         "15(1)(a) reactive range, +/-0.48 x max(import, export)), and scr_onsite "
         "/ scr_load (reported, not gated). Each row has status pass|fail|"
-        "reported, value, unit, limit, detail, the clause applied and its source "
+        "not_judged (an outage has no load flow solution before the site "
+        "connects: say so, it is not a pass)|reported, value, unit, limit, detail, the clause applied and its source "
         "(code = stated by the regulation; assumed = an engineering choice, e.g. "
         "the 3 % rapid-voltage-change limit, which RfG/DCC do not set). This is a "
         "steady-state screen, not a compliance certificate: fault ride-through "

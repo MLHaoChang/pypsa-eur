@@ -51,6 +51,8 @@ __all__ = [
     "blocking_study_detail",
     "study_in_flight_detail",
     "refuse_edit_during_live_study",
+    "corrected_since",
+    "corrected_since_field",
     "edited_since",
     "finished_study_record",
 ]
@@ -201,6 +203,55 @@ def out_of_date_field(record) -> dict:
     every other payload keeps its keys."""
     found = out_of_date_note(record)
     return {"out_of_date_note": found} if found else {}
+
+
+def corrected_since(record, *, ctx=None) -> bool:
+    """Whether an app update corrected the reliability calculation after this
+    energy-hub study ran, so its figures may be wrong although nobody edited
+    the project (``engine_revision.outdated``, E4-02 and E4-03). A cause of its
+    own beside ``edited_since``, which stays about edits. ``ctx`` is the
+    project the record belongs to (the active one when None)."""
+    from services.adequacy.engine_revision import outdated
+
+    if not isinstance(record, dict) or record.get("status") == "running":
+        return False
+    if ctx is None:
+        try:
+            ctx = PyPSAService.get_active_context()
+        except Exception:  # noqa: BLE001  no project proves nothing
+            ctx = None
+    n = getattr(ctx, "network", None)
+    if not outdated(record, n):
+        return n is not None and outdated(record) and _inputs_moved(record, ctx)
+    return True
+
+
+def _inputs_moved(record, ctx) -> bool:
+    """Whether the open network is not provably the one the study read, so it
+    proves nothing about it: the report's input digest is missing or differs.
+    While a write is in flight the last network speaks (as every polled read)."""
+    from services.provenance_graph import runs
+    from services.study_chain import _quiet
+
+    stamp = (record.get("report") or {}).get("input_stamp")
+    digest = stamp.get("digest") if isinstance(stamp, dict) else None
+    if not digest:
+        return True
+    settled, current = runs.settled_input_fingerprint(
+        ctx, lambda: _quiet(ctx), recorded=digest
+    )
+    return settled and current != digest
+
+
+def corrected_since_field(record, *, ctx=None) -> dict:
+    """``{"corrected_since_study": True, "corrected_since_text": …}`` (the
+    cause in words) for a payload of that study, or ``{}``: only a study from
+    before a correction carries the keys."""
+    from services.adequacy.engine_revision import CORRECTED_TEXT
+
+    if not corrected_since(record, ctx=ctx):
+        return {}
+    return {"corrected_since_study": True, "corrected_since_text": CORRECTED_TEXT}
 
 
 def edited_since(

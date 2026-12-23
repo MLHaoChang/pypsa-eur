@@ -90,10 +90,10 @@ def test_the_campaign_lives_in_the_project_context_not_a_module_global():
 
     C.start("x", 10)
     ctx = PyPSAService.get_active_context()
-    assert C._CAMPAIGN_KEY in ctx.solver_state
+    assert ctx.solver_state[C._CAMPAIGN_KEY] is not None
     assert not hasattr(C, "_ACTIVE"), "the module global is gone"
     C.end()
-    assert C._CAMPAIGN_KEY not in ctx.solver_state
+    assert ctx.solver_state[C._CAMPAIGN_KEY] is None
 
 
 @pytest.mark.parametrize("budget", [0, -1, C.MAX_BUDGET_SOLVES + 1])

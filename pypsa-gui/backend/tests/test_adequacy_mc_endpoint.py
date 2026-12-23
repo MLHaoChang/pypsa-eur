@@ -221,7 +221,7 @@ def _poll(client, timeout: float = 300.0) -> dict:
         r = client.get("/api/results/mc")
         assert r.status_code == 200, r.text
         body = r.json()
-        if body.get("status") in ("done", "failed"):
+        if body.get("status") in ("done", "failed", "aborted"):
             return body
         time.sleep(0.05)
     raise AssertionError(f"the MC run never finished: {body!r}")
@@ -313,6 +313,26 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
 
 
 # ── ★ the mutual-exclusion mesh ───────────────────────────────────────────
+
+
+def test_a_run_stopped_in_its_first_batch_is_stopped_without_a_result(
+    client, install_network, session_state, monkeypatch
+):
+    from services.adequacy import mc
+
+    install_network(_network())
+    real = mc._simulate_blocks
+
+    def stopped(inputs, **kw):
+        kw["stop_event"].set()
+        return real(inputs, **kw)
+
+    monkeypatch.setattr(mc, "_simulate_blocks", stopped)
+    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert (body["status"], body["result"]) == ("aborted", None)
+    assert "before its first batch" in body["error"]
 
 
 def test_409_mesh_between_mc_frontier_sweep_and_solve(
@@ -847,3 +867,41 @@ def test_installed_is_the_capacity_the_mc_draws_with_its_basis():
         if got is not None:
             assert got == solved_capacity(n.generators.loc[name])
     assert _installed(n, "nope") is None
+
+
+def _undrawn_connection() -> pypsa.Network:
+    """100 MW behind one connection that is out for 500 h once in 1,000 years: 2,000 draws of a week hold no such
+    outage, so the simulation alone sees no shortfall, while the outage is worth 0.01 h."""
+    n = _network()
+    n.remove("Generator", ["g1", "g2"])
+    n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
+    n.add(
+        "Generator",
+        "connection",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        outage_rate_value=0.00005,
+        outage_rate_basis="FOR",
+        mttr_hours=500.0,
+    )
+    n.loads["p_set"] = 100.0
+    return n
+
+
+def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
+    client, install_network
+):
+    """Through the endpoint, so that a merge that drops the rule there is seen (second pass (18))."""
+    install_network(_undrawn_connection())
+    _set_goal(target_lole_h=0.005 * 8760 / 168)  # 0.005 h in the week
+    r = client.post(
+        "/api/results/mc", json={"draws": 200, "seed": 5, "cov_target": COV}
+    )
+    assert r.status_code == 200, r.text
+    result = _poll(client)["result"]
+    metrics, goal = result["metrics"], result["goal"]
+    assert metrics["lole_hours"] == 0.0 and metrics["lole_ci"][1] > 0.005
+    assert [r["name"] for r in metrics["rare_outages"]] == ["connection"]
+    assert goal["verdict"] == "not_confident" and goal["confident"] is False
+    assert goal["held_by"] == ["connection"]

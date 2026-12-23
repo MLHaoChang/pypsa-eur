@@ -273,6 +273,7 @@ def report_body(
     return {
         "business_case_hash": bc.hash,
         "inputs_digest": config_digest(raw),
+        "case_rules": line_rules(raw, result.case.inputs.tax_pack_id),
         "ic_assumptions_hash": ic_hash,
         "ic_case_hash": ic_case_hash,
         **study_rules.mark(),
@@ -321,12 +322,25 @@ def _reads_a_staged_link(inputs_raw: dict | None, network) -> bool:
     return any(linked_id(ln.get("quantity_source")) in staged_ids for ln in lines)
 
 
+def line_rules(inputs_raw: dict | None, tax_pack_id: str | None) -> dict[str, int]:
+    """{rule: version} of the app's own rules that reach this business case, as
+    `investment_case_runner.case_rules`: `write_off` 1 (E5-07), for a German declining-balance line."""
+    inputs = inputs_raw.get("inputs") if isinstance(inputs_raw, dict) else None
+    lines = inputs.get("lines") if isinstance(inputs, dict) else None
+    declining = any(
+        isinstance(x, dict) and x.get("depreciation") == "declining_balance"
+        for x in (lines if isinstance(lines, list) else ())
+    )
+    return {"write_off": 1} if declining and tax_pack_id == "eu_de" else {}
+
+
 def staleness(
     stored: dict | None,
     *,
     inputs_raw: dict | None,
     ic_current: tuple[str | None, str | None],
     network=None,
+    tax_pack_id: str | None = None,
 ) -> dict:
     """Whether the stored report still describes the current inputs and investment case.
     `ic_current` is (the current IC key, why it is None): None when no current IC report
@@ -341,6 +355,8 @@ def staleness(
     changed = []
     if stored.get("inputs_digest") != config_digest(inputs_raw):
         changed.append("business_case_inputs")
+    if (stored.get("case_rules") or {}) != line_rules(inputs_raw, tax_pack_id):
+        changed.append("case_rules")
     cur, why = ic_current
     if cur is None:
         return {

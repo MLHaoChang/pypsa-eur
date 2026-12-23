@@ -300,9 +300,11 @@ def test_a_study_without_ammonia_keeps_its_tea_block_but_the_new_null_fields():
     assert dump == {
         "lcoe_eur_per_mwh": 10.0,
         "lcoh_eur_per_kg": None,
-        "notes": "LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)",
+        "notes": "LCOE: the cost at the reliability target, without the cost of shed load, "
+        "divided by the energy served",
         "lcoh_status": "skipped",
         "lcoh_note": "LCOH skipped: the network has no electrolyser Links",
+        "years_in_service": True,
     }
 
 

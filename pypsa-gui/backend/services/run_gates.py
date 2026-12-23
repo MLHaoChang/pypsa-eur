@@ -534,6 +534,8 @@ def _eh_record(env):
         if note := study_state.out_of_date_note(record, ctx=env.ctx):
             return NoEvidence("inputs_changed", note)
         return NoEvidence("inputs_changed", "the network was edited after the run's EH study, or the study recorded no revision")
+    if study_state.corrected_since(record, ctx=env.ctx):
+        return NoEvidence("inputs_changed", "an app update corrected the reliability calculation after the run's EH study")
     return record
 
 

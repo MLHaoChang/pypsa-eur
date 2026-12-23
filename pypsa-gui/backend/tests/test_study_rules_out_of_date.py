@@ -306,7 +306,7 @@ def test_the_business_case_route_reads_the_project_s_own_links(
     monkeypatch.setattr(
         results,
         "_state",
-        {"investment_case_report": {"x": 1}},
+        {"investment_case_report": {"x": 1}, "solver_config": None},
     )
     stored = {"inputs_digest": config_digest(_case()), "ic_assumptions_hash": "ic"}
     assert results._bc_staleness_now(stored, (("ic",), None))["stale"] is False
@@ -314,3 +314,19 @@ def test_the_business_case_route_reads_the_project_s_own_links(
     assert results._bc_staleness_now(stored, (("ic",), None))["changed"] == [
         "app_update"
     ]
+
+
+def test_one_reason_for_a_front_that_a_correction_and_a_rule_reach():
+    """The correction of the Monte Carlo (#3111) speaks first, then a rule's reason, then the edit."""
+    from services.adequacy import front_words as W
+
+    record = {"status": "done", "edited_since_study": True, "out_of_date_note": NOTE}
+    both = {**record, "corrected_since_study": True}
+    assert (
+        W.describe_front(both, "eh_front", 1)["out_of_date"] == W.CORRECTED_FRONT_TEXT
+    )
+    assert (
+        W.describe_front(record, "eh_front", 1)["out_of_date"] == f"Out of date: {NOTE}"
+    )
+    edited = {"status": "done", "edited_since_study": True}
+    assert W.describe_front(edited, "eh_front", 1)["out_of_date"] == W.OUT_OF_DATE_TEXT
