@@ -159,6 +159,7 @@ def test_only_the_power_of_a_part_may_be_missing():
     assert stored_flow.notes({**NOTES, "no_balance": -1}) is None
     assert stored_flow.notes({**NOTES, "single_buses": ["w", 1]}) is None
     assert stored_flow.notes({**NOTES, "balancing": [[]]}) is None
+    assert stored_flow.notes({**NOTES, "balancing": [5]}) is None
 
 
 @pytest.mark.parametrize(
