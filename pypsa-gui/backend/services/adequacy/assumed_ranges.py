@@ -1,0 +1,186 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+Units without published failure data, run at a good and a bad end
+(ASSUMED-RANGE-1, owner, 23 December 2026; rules of GK A2 (14)).
+
+A range has two ends, each a failure rate and a repair time. The bad end is the
+highest rate observed in operation with the longest repair observed, even from
+two sources; the good end the reverse, and may be a design target.
+
+``bracket`` runs all bad ends together and all good ends together. The result
+is decided only when both agree. It knows no engine: the caller gives a
+function that runs one case with the same draws and seed each time.
+
+* All bad against all good is a true bracket without a store, with one store,
+  or with stores alike in power, energy and efficiency (tested, not proven).
+  With unlike stores the caller asks for every turn (``turn_all``) and the
+  result is "checked by these runs, not proven".
+* The range covers hours, energy and yearly amounts, not the number of outages.
+* Shared failures without data are not covered.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Hashable, Mapping
+from dataclasses import dataclass
+
+HOURS_PER_YEAR = 8760.0
+
+PASS, FAIL, INCONCLUSIVE = "pass", "fail", "inconclusive"
+
+
+class AssumedRangeError(ValueError):
+    """A range that cannot be used; the message says why, for the user."""
+
+
+@dataclass(frozen=True)
+class End:
+    """One end of a range: ``failures_per_year`` of calendar time, each with ``hours_to_repair``."""
+
+    failures_per_year: float
+    hours_to_repair: float
+
+    def __post_init__(self):
+        f, h = self.failures_per_year, self.hours_to_repair
+        if not (math.isfinite(f) and math.isfinite(h) and f >= 0.0 and h >= 0.0):
+            raise AssumedRangeError(
+                "failures a year and hours to repair must be numbers of 0 or more"
+            )
+        if f > 0.0 and h == 0.0:
+            raise AssumedRangeError("a unit that fails needs a repair time above 0 h")
+        if f * h >= HOURS_PER_YEAR:
+            raise AssumedRangeError(
+                f"{f:g} failures a year of {h:g} h each leave no hour of the year running"
+            )
+
+    @property
+    def out(self) -> float:
+        """The share of the year without the unit, repairs only."""
+        return self.failures_per_year * self.hours_to_repair / HOURS_PER_YEAR
+
+
+@dataclass(frozen=True)
+class Range:
+    """``bad`` is None where nothing was observed in operation: the unit's goal then stays "not decided"."""
+
+    good: End
+    bad: End | None
+
+    def __post_init__(self):
+        g, b = self.good, self.bad
+        if b is not None and (
+            b.failures_per_year < g.failures_per_year
+            or b.hours_to_repair < g.hours_to_repair
+        ):
+            raise AssumedRangeError(
+                f"the bad end ({b.failures_per_year:g} failures a year, {b.hours_to_repair:g} h) is "
+                f"better than the good end ({g.failures_per_year:g} a year, {g.hours_to_repair:g} h)"
+            )
+
+
+@dataclass(frozen=True)
+class Bracket:
+    """``result``: the run at the bad ends, its ranges widened over all runs. ``cause`` of an
+    "inconclusive": ``units`` (``deciding`` names them, alike units together), ``several``,
+    ``draws`` (a run is not decided by itself), ``not_looked`` (turns missing or not
+    decided) or ``no_bad_end`` (``deciding`` names the units)."""
+
+    result: dict
+    good: dict
+    verdict: str
+    cause: str | None = None
+    deciding: tuple[tuple[str, ...], ...] = ()
+    proven: bool = True
+
+
+def bracket(
+    run: Callable[[dict[str, End | None]], dict],
+    units: Mapping[str, Range],
+    *,
+    judge: Callable[[dict], str],
+    failing_helps: Mapping[str, bool],
+    alike: Callable[[str], Hashable] | None = None,
+    turn_all: bool = False,
+    time_left: Callable[[], bool] = lambda: True,
+    ranges: tuple[str, ...] = ("lole_ci", "eue_ci"),
+) -> Bracket:
+    """``run({unit: End, or None for "never fails"})`` at both ends, and each unit's turn where needed.
+
+    ``judge`` reads one result: "pass", "fail" or "inconclusive". ``failing_helps`` says per unit
+    whether its failures help the goal (a mill that uses less power): its bad end is then never
+    failing. A unit left out is an error. Units with the same ``alike`` key are turned once.
+    """
+    unsaid = [u for u in units if not isinstance(failing_helps.get(u), bool)]
+    if unsaid:
+        raise AssumedRangeError(
+            f"whether failures of {', '.join(unsaid)} help the goal is not said"
+        )
+
+    def ends(at_bad) -> dict[str, End | None]:
+        out: dict[str, End | None] = {}
+        for u, r in units.items():
+            if failing_helps[u]:
+                out[u] = None if at_bad(u) else (r.bad or r.good)
+            else:
+                out[u] = (r.bad or r.good) if at_bad(u) else r.good
+        return out
+
+    bad = run(ends(lambda u: True))
+    good = run(ends(lambda u: False))
+    runs = [bad, good]
+    at_bad, at_good = judge(bad), judge(good)
+    agree = at_bad == at_good
+
+    groups: dict[Hashable, list[str]] = {}
+    for u in units:
+        groups.setdefault(alike(u) if alike else u, []).append(u)
+    swing = not agree and INCONCLUSIVE not in (at_bad, at_good)
+    deciding, turns, looked = [], [], True
+    if swing or turn_all:
+        for members in groups.values():
+            one = members[0]
+            pair = []
+            for at in (lambda u: u != one, lambda u: u == one):
+                if not time_left():
+                    break
+                pair.append(run(ends(at)))
+            runs += pair
+            if len(pair) < 2:
+                looked = False
+                break
+            said = [judge(r) for r in pair]
+            turns += said
+            if (
+                said[0] != at_bad
+                and INCONCLUSIVE not in (said[0], at_bad)
+                or said[1] != at_good
+                and INCONCLUSIVE not in (said[1], at_good)
+            ):
+                deciding.append(tuple(members))
+
+    result = dict(bad)
+    for key in ranges:
+        found = [r[key] for r in runs if r.get(key)]
+        if found:
+            result[key] = [min(x[0] for x in found), max(x[1] for x in found)]
+
+    def done(verdict, cause=None, named=()):
+        return Bracket(result, good, verdict, cause, tuple(named), not turn_all)
+
+    said = [at_bad, at_good, *turns]
+    no_end = [(u,) for u, r in units.items() if r.bad is None and not failing_helps[u]]
+    if turn_all and not looked:
+        return done(INCONCLUSIVE, "not_looked")
+    if no_end and FAIL not in (at_bad, at_good):
+        return done(INCONCLUSIVE, "no_bad_end", no_end)
+    if agree and set(said) == {at_bad} and at_bad != INCONCLUSIVE:
+        return done(at_bad)
+    if INCONCLUSIVE in (at_bad, at_good):
+        return done(INCONCLUSIVE, "draws")
+    if not looked:
+        return done(INCONCLUSIVE, "not_looked")
+    if deciding:
+        return done(INCONCLUSIVE, "units", deciding)
+    return done(INCONCLUSIVE, "not_looked" if INCONCLUSIVE in turns else "several")
