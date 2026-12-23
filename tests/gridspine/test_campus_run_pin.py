@@ -29,7 +29,9 @@ import yaml
 NEW_FILES = {"campus_lf_line.csv"}
 _VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256")}
 #: Keys a file gained later (issue 26: the site class, next to the limit it decides); the rest stays pinned.
-_NEW_KEYS = {"campus_requirement.json": ("generating_plant", "site_class_stated", "site_class")}
+_NEW_KEYS = {
+    "campus_requirement.json": ("generating_plant", "site_class_stated", "site_class")
+}
 
 
 def _canon(x):
