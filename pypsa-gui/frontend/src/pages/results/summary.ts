@@ -13,17 +13,22 @@ export interface CostView {
   total: number
   capital: number          // annualised capital cost, fixed O&M included (`capex`)
   operating: number        // `opex`
+  co2: number              // what the CO₂ price costs, inside `operating`
   /** Annualised capital of capacity built by this solve (`capex_expansion`); horizon only. */
   newBuild: number | null
   period: number | string | null
 }
 
+/** The CO₂ price's cost in one period: its own component (`cost_breakdown.CO2_COMPONENT`). */
+export const co2Cost = (rows: Array<{ component: string; opex: number }>) =>
+  rows.find(r => r.component === 'CO2 price')?.opex ?? 0
+
 /** The cost card: `cost_breakdown`'s horizon fields, or the selected period's `by_period` row. */
 export function costView(cost: CostBreakdown | null | undefined, period: Period): CostView | null {
   if (!cost) return null
   const row = period != null ? cost.by_period.find(p => samePeriod(p.period, period)) : undefined
-  if (row) return { total: row.total, capital: row.capex, operating: row.opex, newBuild: null, period: row.period }
-  return { total: cost.total, capital: cost.capex, operating: cost.opex, newBuild: cost.capex_expansion, period: null }
+  if (row) return { total: row.total, capital: row.capex, operating: row.opex, co2: co2Cost(row.by_component), newBuild: null, period: row.period }
+  return { total: cost.total, capital: cost.capex, operating: cost.opex, co2: cost.co2_cost ?? 0, newBuild: cost.capex_expansion, period: null }
 }
 
 export interface EmissionsPayload {

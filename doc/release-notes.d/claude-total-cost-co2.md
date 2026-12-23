@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): "Total system cost" now includes what a CO2 price costs, as the solve does. Until now it left that cost out and still said that it matched the optimised cost. The cost of the CO2 price has its own line, and the penalty for unserved energy stands beside the total, because nobody pays it. Projects without a CO2 price keep their total.

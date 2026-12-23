@@ -286,6 +286,23 @@ describe('the Summary binds the figures it shows (A5.2 S6a)', () => {
   })
 })
 
+describe('what stands inside and beside the total cost (CO2-TOTAL-1)', () => {
+  it('names the CO₂ price inside it and the unserved penalty outside', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, co2_cost: 1000 })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('of which CO₂ price'))
+    expect(cost.textContent).toContain('Penalty for unserved energy, not in the total')
+  })
+  it('leaves both lines out when there is neither', async () => {
+    api.getLostLoad.mockResolvedValue({ total_mwh: 0, total_cost_eur: 0, voll_eur_per_mwh: 3000, shed_hours: { total: 0, by_period: {} } })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('Operating cost'))
+    expect(cost.textContent).not.toMatch(/CO₂ price|Penalty/)
+  })
+})
+
 describe('the Summary under the headline strip (ui-modern 03)', () => {
   const STRIP = { kind: 'energy_hub', cards: [
     { id: 'system_cost', value: 1e7, unit: 'currency/yr', state: 'ready', reason: null, formula_id: null, detail: null },

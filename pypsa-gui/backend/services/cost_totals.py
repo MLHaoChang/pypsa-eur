@@ -162,8 +162,9 @@ def horizon_cost_cells(n, cfg) -> list[CostCell] | None:
     fixed O&M as ``fixed_opex``; its operational expenditure as
     ``variable_opex``, or ``unserved_energy`` on an involuntary VOLL slack's
     carrier (a carrier a slack shares with a real generator stays
-    ``variable_opex`` and is flagged ``unserved_energy_not_separated``); and
-    the Edge commercial terms. None when the network has no usable
+    ``variable_opex`` and is flagged ``unserved_energy_not_separated``);
+    the Edge commercial terms; and the cost of a CO2 price as
+    ``variable_opex``. None when the network has no usable
     statistics."""
     # Local import: services.solver_service imports plenty of this package, and
     # routers.results imports solver_service — keep this module leaf-ish.
@@ -282,5 +283,11 @@ def horizon_cost_cells(n, cfg) -> list[CostCell] | None:
     for label, period, cx, ox in commercial_cost_terms(
             n, getattr(cfg, "commercial", None))["items"]:
         cell(f"commercial:{label}", "", period, [(lc.CAPEX, cx), (lc.VARIABLE_OPEX, ox)])
+
+    # The CO2 price, taken off the network after the solve like the commercial terms
+    # (owner decision CO2-TOTAL-1). The penalty for unserved energy stays outside.
+    from services.co2_override import co2_cost_items
+    for carrier, period, v in co2_cost_items(n, cfg):
+        cell(f"co2:{carrier}", "", period, [(lc.VARIABLE_OPEX, v)])
 
     return cells

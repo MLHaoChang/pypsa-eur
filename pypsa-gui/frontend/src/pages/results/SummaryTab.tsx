@@ -31,7 +31,7 @@ import ContingencyResult from './ContingencyResult'
 import FirmPowerResult from './FirmPowerResult'
 import { solveWords } from './solveWords'
 import HeadlineStrip, { useHeadlineKpis } from './HeadlineStrip'
-import { COST_WORDS, totalCostWords } from './headlineWords'
+import { COST_WORDS, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
 import {
   currencyInScaleOf, gridSupplyWords, objectiveBasis, objectiveConstant, objectiveGapReasons, objectiveName,
   totalCostBasis,
@@ -364,13 +364,14 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       />
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]">
         <Card title="Cost" testId="summary-cost" link="capex" linkLabel="Capacity expansion" onOpen={onOpenTab}
-          hint="From /results/cost_breakdown (n.statistics(): annualised capital cost with fixed O&M, plus operating cost). Shed load is not included; see Adequacy.">
+          hint="From /results/cost_breakdown (n.statistics(): annualised capital cost with fixed O&M, plus operating cost with the cost of a CO₂ price). The penalty for unserved energy is not included.">
           {c ? (
             <>
               {!inStrip('system_cost') && <Headline value={totalCostWords(c.total).value}
                 sub={[`total system cost ${totalCostBasis(multiPeriod && c.period == null)}`, totalCostWords(c.total).note].filter(Boolean).join(' ')} />}
               <Line label={COST_WORDS.capital} value={fmtCurrency(c.capital)} />
               <Line label="Operating cost" value={fmtCurrency(c.operating)} />
+              {c.co2 > 0 && <Line label="of which CO₂ price" value={fmtCurrency(c.co2)} />}
               {/* Horizon only (new build is not split per period). A null on
                   the horizon is a failed expansion compute: it reads as
                   unavailable, never a missing line (ui-modern 06). */}
@@ -381,6 +382,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
                     <p className="text-[11px] text-muted text-right">{FIGURE_NOT_COMPUTED}</p>
                   )}
                 </span>
+              )}
+              {c.period == null && (ll?.total_cost_eur ?? 0) > 0 && (
+                <Line label={`${UNSERVED_PENALTY}, not in the total`} value={fmtCurrency(ll!.total_cost_eur!)} />
               )}
             </>
           ) : <Absent>{unreadable('cost_breakdown') ? unreadableText('The cost breakdown')

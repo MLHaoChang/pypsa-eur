@@ -785,7 +785,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    scalar + surcharge. Bumping only the scalar silently dropped the
         #    CO2 cost of every series; writing scalar + surcharge into the
         #    table overwrote the user's series.
-        from services.co2_override import co2_price_applies
+        from services.co2_override import co2_price_applies, co2_price_series
         co2_priced, has_per_period_price = co2_price_applies(n, cfg)
         if co2_priced and not n.generators.empty and not n.carriers.empty:
             co2 = n.carriers["co2_emissions"] if "co2_emissions" in n.carriers.columns else pd.Series(dtype=float)
@@ -793,19 +793,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
             if not co2.empty:
                 gens = n.generators
                 if has_per_period_price:
-                    # Build per-snapshot price series keyed by period.
-                    raw_dict = cfg.co2_price_per_period or {}
-                    period_price: dict[int, float] = {}
-                    for k, v in raw_dict.items():
-                        try:
-                            period_price[int(k)] = float(v)
-                        except (TypeError, ValueError):
-                            continue
-                    period_lvl = n.snapshots.get_level_values(0)
-                    price_series = pd.Series(
-                        [period_price.get(int(p), cfg.co2_price) for p in period_lvl],
-                        index=n.snapshots, dtype=float,
-                    )
+                    price_series = co2_price_series(n, cfg)
                 # A generator whose t per MWh el varies by snapshot (`services.co2_override.intensity_series`:
                 # an override, whatever its carrier says, else its hourly efficiency) is priced snapshot by
                 # snapshot, as every emissions view counts it; every other emitter keeps its carrier's
@@ -858,8 +846,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                             n.generators_t.marginal_cost[g] = base_mc[g] + surcharge[g]
                         undo_actions.append(("t_marginal_cost", saved_t_mc, list(new_cols)))
                         by_period_msg = ", ".join(
-                            f"{p}: {period_price.get(p, cfg.co2_price):.1f}"
-                            for p in sorted(set(int(x) for x in period_lvl))
+                            f"{int(p)}: {v:.1f}"
+                            for p, v in price_series.groupby(level=0).first().items()
                         )
                         phase(
                             f"Applied per-period CO2 price ({by_period_msg} EUR/tCO2) to "

@@ -17,6 +17,9 @@ export const COST_WORDS = {
   capital: 'Capital cost per year',
   newBuild: 'New-build capital cost',
 } as const
+/** The two lines beside the total (CO2-TOTAL-1): one inside it, one outside. */
+export const CO2_PRICE_COST = 'Cost of the CO₂ price'
+export const UNSERVED_PENALTY = 'Penalty for unserved energy'
 export const UNSERVED_ENERGY = 'Unserved energy'
 /** The CO₂ limit goal's card (DC review 02): the tile and Guided's figure. */
 export const CO2_EMISSIONS = 'CO₂ emissions'

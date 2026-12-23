@@ -92,6 +92,10 @@ def _class_lifetime(by_class: dict[str, float | None], comp_class: str) -> float
     return by_class.get(comp_class, 0.0)
 
 
+#: The component a CO2 price's cost is listed under.
+CO2_COMPONENT = "CO2 price"
+
+
 def compute_cost_breakdown(n, cfg):
     """
     CAPEX + OPEX broken out per component class, carrier and period.
@@ -108,9 +112,9 @@ def compute_cost_breakdown(n, cfg):
       - per-carrier breakdown,
       - and a grand total.
 
-    The grand total here is the right thing to call "Total system cost"; the
-    LOPF objective value alone is inferior because it can include additional
-    penalty terms or omit certain costs depending on solver config.
+    The grand total here is the right thing to call "Total system cost": it
+    holds what a CO2 price costs, and leaves out the penalty for unserved
+    energy, which the LOPF objective includes and nobody pays.
 
     Two CAPEX bases, and they are not interchangeable:
 
@@ -459,6 +463,15 @@ def compute_cost_breakdown(n, cfg):
         _yrs = _years_for_period(_period) if _period is not None else 1.0
         _accumulate("Commercial", _label, _period, _cx * _yrs, _ox * _yrs)
 
+    # The CO2 price is taken off the marginal costs after the solve, so `n.statistics()` misses it too
+    # (owner decision CO2-TOTAL-1): its own component, by the carrier that emits.
+    from services.co2_override import co2_cost_items
+    co2_cost_total = 0.0
+    for _carrier, _period, _v in co2_cost_items(n, cfg):
+        _v *= _years_for_period(_period) if _period is not None else 1.0
+        co2_cost_total += _v
+        _accumulate(CO2_COMPONENT, _carrier.lower(), _period, 0.0, _v)
+
     # AS-12: the PCS oversize and STATCOM capital costs are LP-only terms (the sizes are not components), so
     # `n.statistics()` misses them. `cost_items` reads the persisted sizes, already x `fom_horizon_factor(n)` as
     # the objective charged them, so no years weighting here. Each carries the period it is booked in (AS-14),
@@ -724,6 +737,9 @@ def compute_cost_breakdown(n, cfg):
         # never contain FOM.
         "fom": fom_total,
         "total": capex_total + opex_total,
+        # What the CO2 price costs, already inside `opex` and `total`. The penalty for unserved energy is in
+        # neither: it is no money paid, and `/results/lost_load` carries it.
+        "co2_cost": co2_cost_total,
         # Renewable-curtailment penalty (Σ curtailment_t × curtailment_cost).
         # Zero unless the user set curtailment_cost > 0 on at least one
         # renewable generator. Already weighted by snapshot × period years.

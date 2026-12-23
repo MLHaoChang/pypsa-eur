@@ -100,6 +100,25 @@ def co2_price_applies(n, cfg) -> tuple[bool, bool]:
     return (getattr(cfg, "co2_price", 0.0) or 0.0) > 0 or per_period, per_period
 
 
+def co2_price_series(n, cfg) -> pd.Series:
+    """EUR per tonne at each snapshot: the period's own price where ``cfg`` lists one, else
+    the single price. The solve and `co2_cost_items` both price with it."""
+    scalar = cfg.co2_price
+    if not co2_price_applies(n, cfg)[1]:
+        return pd.Series(scalar, index=n.snapshots, dtype=float)
+    by_period: dict[int, float] = {}
+    for k, v in cfg.co2_price_per_period.items():
+        try:
+            by_period[int(k)] = float(v)
+        except (TypeError, ValueError):
+            continue
+    return pd.Series(
+        [by_period.get(int(p), scalar) for p in n.snapshots.get_level_values(0)],
+        index=n.snapshots,
+        dtype=float,
+    )
+
+
 def priced_by_hourly_efficiency(n, cfg) -> list[str]:
     """The emitters a CO2 price in ``cfg`` charges by their hourly efficiency. Solves
     from before E1-06 charged them by the single value, so the input fingerprint
@@ -115,3 +134,55 @@ def priced_by_hourly_efficiency(n, cfg) -> list[str]:
         if carrier in fuel_t.index
         and t_per_mwh_series(n, g, float(fuel_t[carrier])) is not None
     ]
+
+
+def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
+    """What a CO2 price in ``cfg`` costs over the solved dispatch, as ``(carrier, period,
+    EUR)`` on the basis of ``n.statistics()``: weighted by the snapshots, not by the
+    period's years, period None on a flat network. The solve puts the price on the
+    marginal and stand-by costs and takes it off again (`solver.assumptions`), so the
+    statistics of a solved network do not hold it. `tests/test_co2_in_the_total.py`
+    ties this sum to the solve's own objective for every way of pricing."""
+    from services import fuel_curve
+
+    p = n.generators_t.p
+    if not co2_price_applies(n, cfg)[0] or p.empty:
+        return []
+    fuel_t = (
+        n.carriers["co2_emissions"]
+        if "co2_emissions" in n.carriers.columns
+        else pd.Series(dtype=float)
+    )
+    fuel_t = fuel_t[fuel_t > 0]
+    if fuel_t.empty:  # the solve prices nothing then, an override included
+        return []
+    weight = n.snapshot_weightings.objective.reindex(n.snapshots).fillna(0.0)
+    periods = (
+        n.snapshots.get_level_values(0)
+        if isinstance(n.snapshots, pd.MultiIndex)
+        else None
+    )
+    price = co2_price_series(n, cfg)
+    no_load = fuel_curve.no_load_fuel_t(n)
+    out: dict[tuple[str, object], float] = {}
+    for g, gen in n.generators.iterrows():
+        carrier = gen["carrier"]
+        per_fuel = float(fuel_t.get(carrier, 0.0))
+        if g not in p.columns or (per_fuel == 0 and not has_override(n, g)):
+            continue
+        flat = flat_t_per_mwh(gen, per_fuel)
+        series = intensity_series(n, g, per_fuel, flat)
+        if series is None and not gen["efficiency"] > 0:
+            continue  # the solve leaves it unpriced too
+        tonnes = p[g].reindex(n.snapshots).fillna(0.0) * (
+            flat if series is None else series
+        )
+        if g in no_load.columns:
+            tonnes = tonnes + no_load[g] * per_fuel
+        eur = tonnes * price * weight
+        sums = {None: eur.sum()} if periods is None else eur.groupby(periods).sum()
+        for period, v in sums.items():
+            if v:
+                key = (str(carrier), period if period is None else int(period))
+                out[key] = out.get(key, 0.0) + float(v)
+    return [(carrier, period, v) for (carrier, period), v in out.items()]

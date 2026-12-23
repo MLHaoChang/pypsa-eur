@@ -6,19 +6,19 @@ import type { CostBreakdown } from '../../api/simulation'
 import { capacityRows, costView, hasGridSupply, emissionsView, reserveMarginVerdict, vollOf, type EmissionsPayload } from './summary'
 
 const COST = {
-  capex: 900, capex_expansion: 300, opex: 100, total: 1000,
+  capex: 900, capex_expansion: 300, opex: 100, total: 1000, co2_cost: 25,
   by_period: [
     { period: 2030, capex: 400, opex: 60, total: 460, by_component: [] },
-    { period: 2040, capex: 500, opex: 40, total: 540, by_component: [] },
+    { period: 2040, capex: 500, opex: 40, total: 540, by_component: [{ component: 'CO2 price', capex: 0, opex: 5 }] },
   ],
 } as unknown as CostBreakdown
 
 describe('costView', () => {
   it('reads the horizon totals, with the new-build capital', () => {
-    expect(costView(COST, null)).toEqual({ total: 1000, capital: 900, operating: 100, newBuild: 300, period: null })
+    expect(costView(COST, null)).toEqual({ total: 1000, capital: 900, operating: 100, co2: 25, newBuild: 300, period: null })
   })
   it('reads the selected period, where new build is not split per period', () => {
-    expect(costView(COST, '2040')).toEqual({ total: 540, capital: 500, operating: 40, newBuild: null, period: 2040 })
+    expect(costView(COST, '2040')).toEqual({ total: 540, capital: 500, operating: 40, co2: 5, newBuild: null, period: 2040 })
   })
   it('a failed expansion compute is a null new build on the horizon, not a zero', () => {
     // ui-modern 06: `capex_expansion` is null when the expansion compute raised.

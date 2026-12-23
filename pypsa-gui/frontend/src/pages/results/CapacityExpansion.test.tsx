@@ -538,6 +538,27 @@ it('splits the cost build-up into existing and new build when the split was comp
   expect(rows[1][1]).toBe(1_000)
 })
 
+it('shows the CO₂ price inside the total and the unserved penalty beside it (CO2-TOTAL-1)', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...unavailablePayload(), co2_cost: 200_000 })
+  vi.mocked(resultsApi.getEconomicsByCarrier).mockResolvedValue({
+    available: true, unavailable_reason: null,
+    by_carrier: { AC: { lost_load_cost_meur: { total: 3, by_period: {} } } },
+  } as never)
+  renderPage()
+  const rows = await waterfallRows()
+  expect(rows.map(r => r[0])).toEqual(['Existing CAPEX', 'New-build CAPEX', 'OPEX', 'CO₂ price', 'Total'])
+  expect([rows[2][1], rows[3][1]]).toEqual([300_000, 200_000])
+  expect(kpiCard('Cost of the CO₂ price').textContent).toContain('in the total')
+  expect(kpiCard('Penalty for unserved energy').textContent).toContain('not in the total')
+})
+
+it('shows neither tile without a CO₂ price and without unserved energy', async () => {
+  renderPage()
+  await waterfallRows()
+  expect(screen.queryByText('Cost of the CO₂ price')).toBeNull()
+  expect(screen.queryByText('Penalty for unserved energy')).toBeNull()
+})
+
 it('shows the Fuel & run hours section only when the cost breakdown carries a fuel-curve generator', async () => {
   const plain = await resultsApi.getCostBreakdown()
   vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({

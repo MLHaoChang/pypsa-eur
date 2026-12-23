@@ -128,6 +128,16 @@ def _energy_served(n, lost_load: dict | None, result_df,
     return float(weighted.sum()), _per_period_groupby(weighted, sns, is_multi)
 
 
+def _co2(period_row) -> float | None:
+    """The CO2 price's cost in one period (M EUR), None without that period."""
+    from services.results.cost_breakdown import CO2_COMPONENT
+
+    if period_row is None:
+        return None
+    return sum(c["opex"] for c in period_row["by_component"]
+               if c["component"] == CO2_COMPONENT) / 1e6
+
+
 def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
                      price_limit: str | None = None) -> OverviewFigures:
     """The Overview's numbers, each from the service the Results tabs read. `price_limit` is the
@@ -199,7 +209,11 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         Line("fuel", "Fuel", "M EUR", None, {p: None for p in periods}, "not separable",
              "PyPSA's marginal cost does not separate fuel from variable O&M"),
         cb_line("system_cost", "Total system cost", "total",
-                "annualised capex + opex as the LP objective counts them"),
+                "annualised capex + opex with the cost of a CO2 price; the penalty for unserved energy "
+                "is not in it"),
+        *([Line("co2_cost", "  of which CO2 price", "M EUR", cb["co2_cost"] / 1e6,
+                {p: _co2(cb_pp.get(p)) for p in periods}, "cost_breakdown.co2_cost", None)]
+          if cb.get("co2_cost") else []),
         Line("energy_served", "Energy served", "GWh",
              None if energy_mwh is None else energy_mwh / 1e3,
              {p: (energy_pp[p] / 1e3 if p in energy_pp else None) for p in periods},
@@ -338,8 +352,8 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
     put(ws, rec, 1, "Reconciliation: total system cost − (annualised capex + opex)")
     put(ws, rec, unit_col, "M EUR")
     put(ws, rec, src_col, "residual between cost_breakdown.total (n.statistics, the LP's "
-                          "costs) and economics_by_carrier's capex + opex: opex there also "
-                          "counts storage charging at bus prices, the curtailment penalty and "
+                          "costs) and economics_by_carrier's capex + opex: opex there leaves out "
+                          "the CO2 price and also counts storage charging at bus prices, the curtailment penalty and "
                           "lost load at VOLL; a non-zero residual is these, not a lost cost")
     live(rec, lambda c: f"={c}{cost}-({c}{cap}+{c}{op})", (cost, cap, op),
          "an input row is not established")
