@@ -385,3 +385,34 @@ def test_the_fields_refuse_values_far_outside_the_possible_range(component):
         E.coerce_eh_value(component, "rated_mva", 1000001)
     with pytest.raises(ValueError, match="order 5 is above 1,000 %"):
         E.coerce_eh_value(component, "harmonic_spectrum", "5:1001")
+
+
+def test_unserved_load_is_no_equipment(tmp_path):
+    from gridspine.ingest.harmonic_sources import VIRTUAL
+    from services.adequacy.slack import SLACK_CARRIERS
+
+    assert VIRTUAL == SLACK_CARRIERS
+    n = _site(harmonic_source="linear")
+    before = _two(tmp_path, n)
+    for carrier in sorted(VIRTUAL):
+        n.add("Generator", f"g_{carrier}", bus="mv", carrier=carrier, p_nom=5.0)
+    assert _two(tmp_path, n) == before
+
+
+def test_the_count_is_of_all_missing_sources_and_follows_the_network(tmp_path):
+    n = _many(300)
+    rows = _rows(G.grid_readiness(tmp_path, n, PROFILE))
+    for rid, key in (
+        ("harmonic_distortion", "harmonics"),
+        ("current_distortion", "tdd"),
+    ):
+        assert rows[rid][key]["no_input_count"] == 301
+        assert len(rows[rid][key]["no_input_units"]) == 5
+    # the next answer reads the network again
+    n.loads["harmonic_source"] = "linear"
+    rows = _rows(G.grid_readiness(tmp_path, n, PROFILE))
+    for rid, key in (
+        ("harmonic_distortion", "harmonics"),
+        ("current_distortion", "tdd"),
+    ):
+        assert rows[rid]["verdict"] == "pass" and rows[rid][key]["no_input_count"] == 0
