@@ -329,6 +329,14 @@ def _electrical_design(run, project) -> ViewData | None:
             d.keys.append(Key(label, unit, by if _periods(n) else {HORIZON: by[HORIZON]}))
     elif res.get("investment") is None:
         d.notes.append(f"{run.name}: the last run did not invest; no costs.")
+    if res.get("investment") is not None:
+        n_out = res.get("not_costed")
+        d.keys.append(Key("Items not costed", "count", {HORIZON: n_out}))
+        if n_out is None:
+            d.notes.append(f"{run.name}: how many items are not costed is not recorded; run the study again.")
+        elif n_out:
+            d.notes.append(f"{run.name}: {n_out} {'item is' if n_out == 1 else 'items are'} not costed and not in "
+                           "these costs; the Investment table gives each reason.")
     d.keys.append(Key("Unresolved needs", "count",
                       {HORIZON: None if res.get("unresolved") is None
                        else len(res.get("unresolved") or [])}))

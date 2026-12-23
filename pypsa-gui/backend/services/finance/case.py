@@ -567,11 +567,14 @@ class CampusSummary:
     `(name, provenance, illustrative)` (the campus library's tag; `illustrative`
     is true for an `assumed` cost), and the needs the same run could not meet as
     `(need, reason)` (flagged `campus_needs_unresolved`; the case is still built).
+    `not_costed` is how many items the study left out of its costs, None when it
+    does not say.
     Plain, already-cut strings from the route; never interpreted here."""
 
     study_method: str | None = None
     assets: tuple[tuple[str, str | None, bool | None], ...] = ()
     unresolved: tuple[tuple[str, str], ...] = ()
+    not_costed: int | None = None
 
 
 @dataclass(frozen=True)

@@ -1186,8 +1186,8 @@ def get_equipment_schedule_xlsx(proj: AuthorizedProject = ProjectAccessDep, db: 
 def owner_assets(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
     """What the investment run bought, as the extra owner assets of the
     investment case: ``{"assets": [...], "source_hash": str | None, "stale": bool,
-    "study_method": "milp" | "least_cost" | None, "unresolved": [{"need", "reason"}]}``
-    (``owner_assets_response``); no assets, no hash, no method and no unresolved
+    "study_method": "milp" | "least_cost" | None, "unresolved": [{"need", "reason"}],
+    "not_costed": int | None}`` (``owner_assets_response``); no assets, no hash, no method and no unresolved
     need before an investment run. Read only."""
     return ce.owner_assets_response(_row(proj, db))
 

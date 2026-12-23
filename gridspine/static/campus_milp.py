@@ -210,7 +210,7 @@ from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
     ParallelRules, _apply, _compliance, _dispatch_table, _failures, _investment, _pcc_table,
-    open_candidates, ranked_annual,
+    not_costed_count, open_candidates, ranked_annual,
     select_assets, study_from, taps_dispatch, with_measures,
 )
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
@@ -1346,6 +1346,6 @@ def _result(c8, prob, best, hist, c8_cost, stop):
                "iterations": int(hist["iteration"].max())}
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"], "unresolved": [],
-            "pcc": _pcc_table(study), "short_circuit": study.short_circuit, "scope": {**c8["scope"], "horizon": horizon},
+            "pcc": _pcc_table(study), "short_circuit": study.short_circuit, "scope": {**c8["scope"], "horizon": horizon, "not_costed": not_costed_count(investment)},
             "taps": study.taps,
             "milp_history": hist, "comparison": _comparison(c8, prob, best), "fallback": None, "summary": summary}

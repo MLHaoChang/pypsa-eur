@@ -1504,7 +1504,7 @@ def test_the_response_is_the_assets_the_hash_and_the_stale_flag(hub):
 
 def test_an_empty_run_answers_no_assets_no_hash_and_not_stale(hub):
     assert ce.owner_assets_response(hub) == {"assets": [], "source_hash": None, "stale": False, "study_method": None,
-                                             "unresolved": []}
+                                             "unresolved": [], "not_costed": None}
 
 
 def test_the_response_is_stale_after_the_discount_rate_changes_and_fresh_after_a_rerun(hub):

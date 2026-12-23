@@ -212,6 +212,7 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
+from gridspine.static.campus_not_costed import NOT_COSTED, not_costed, not_costed_count
 from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
@@ -234,6 +235,8 @@ COLUMNS = ["need", "library_id", "kind", "units", "length_km", "invest_period", 
            "annualised_eur_per_a", "existing", "status", "reason", "action",
            # plan C14: one row per purchase
            "purchase", "build_year", "service_to", "replaces", "lineage", "commissioned", "commissioned_source"]
+#: The cost fields of the investment table; empty where the study says nothing about the cost.
+COST_COLUMNS = ("capex_eur", "opex_eur_per_a", "annualised_eur_per_a")
 #: The flag on an added unit whose vector group, or an existing unit's, is not given.
 VG_ASSUMED = "vector group assumed compatible (not given)"
 _PARALLEL_NOTE = ("A transformer vendor's application note on paralleling (Rex Power Magnetics, read 2026-10-12); "
@@ -1185,13 +1188,13 @@ def _priced_item(entry, library, kind, units, length):
             "lifetime_a": value(entry["lifetime_a"])}
 
 
-def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kept", renew=True):
+def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kept", renew=True, unpriced=0.0):
     """The keep rows of existing assets ``members`` (``[(name, spec)]``) of
     ``need`` and their renewals (plan C14): one keep row per library entry
     and commissioning year, then its renewals, bought like for like when its
     own life ends. ``item_kind`` is the library kind of an item (a
     compensation entry's own kind). A member without a priced library entry
-    is kept with its replacement unpriced."""
+    is kept with its replacement unpriced; ``unpriced`` is what its cost fields say."""
     first = hz.periods[0]
     groups = {}
     for name, spec in members:
@@ -1223,6 +1226,8 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
         if e is None:
             why = ("no library_id" if not lid else f"library_id {lid} is not in the library the run used")
             keep["reason"] = f"replacement unpriced: {why}, so its lifetime and price are unknown"
+            if not lid:
+                keep.update(dict.fromkeys(COST_COLUMNS, unpriced))
             hz.notes.append(f"{who} ({need}): replacement unpriced: {why}")
             out.append(keep)
             continue
@@ -1320,13 +1325,17 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
                 rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": ""})
     needed = {n.key for n in needs}
     for name, cb in (c.get("cables") or {}).items():
-        if cb.get("existing") and cb.get("library_id") and f"cable {name}" not in needed:
-            rows += _existing_rows(f"cable {name}", [(str(name), cb)], "cable", hz, library, lib_by_id)
+        if cb.get("existing") and f"cable {name}" not in needed:
+            rows += _existing_rows(f"cable {name}", [(str(name), cb)], "cable", hz, library, lib_by_id, unpriced=math.nan)
     new = {x for names in added.values() for x in names}
     for x in c.get("compensation") or []:
-        if x.get("library_id") and str(x["name"]) not in new:
+        if str(x["name"]) not in new:
             rows += _existing_rows(f"compensation {x['name']}", [(str(x["name"]), x)], x["kind"], hz, library,
-                                   lib_by_id)
+                                   lib_by_id, unpriced=math.nan)
+    rows += [{"need": need, "library_id": None, "kind": "none", "units": 0, "length_km": math.nan,
+              "invest_period": periods[0], **dict.fromkeys(COST_COLUMNS, math.nan), "existing": False,
+              "status": NOT_COSTED, "reason": reason, "action": "", "lifetime_a": math.inf}
+             for need, reason in not_costed(c, study, library, bays, {r["need"] for r in rows})]
     inv = pd.DataFrame(rows, columns=[*COLUMNS, "lifetime_a"])
     for col in ("purchase", "build_year", "commissioned"):
         inv[col] = pd.array(inv[col].astype(float), dtype="Int64")
@@ -1519,6 +1528,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             "unresolved": unresolved, "pcc": _pcc_table(study), "short_circuit": study.short_circuit,
             "taps": study.taps,
             "scope": {"pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": parallel.scope(),
-                      "pcc_tap_control": pcc_tap_control, "horizon": horizon},
+                      "pcc_tap_control": pcc_tap_control, "horizon": horizon,
+                      "not_costed": not_costed_count(investment)},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
                                     bays, not fails and not unresolved, (spans, span_source))}

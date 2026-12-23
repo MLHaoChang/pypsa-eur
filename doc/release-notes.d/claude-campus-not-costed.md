@@ -1,0 +1,5 @@
+* Feat(pypsa-gui): The grid study's investment table has a row for every cable and every switchgear board it does not cost, with the reason: nothing to buy because the loading or the stated rating is enough, no price in the equipment library at that voltage, or a bay the grid operator pays. Their cost is empty, never €0. The study page, the results workbook, the investment case with its Excel file and the assistant say how many items the costs leave out. No cost changes. A result from before this says the number was not recorded; run the study again to see it.
+
+* Fix(pypsa-gui): An existing cable or compensation without a library entry was left out of the investment table without a word. It has a row now that says its replacement has no price.
+
+* Fix(pypsa-gui): A unit of the campus with the name "grid connection" was taken for the grid's own switchgear bay. Each has its own bay now.

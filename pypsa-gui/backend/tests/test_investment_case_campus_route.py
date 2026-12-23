@@ -748,7 +748,7 @@ def test_unresolved_needs_flag_the_case_list_the_needs_and_keep_the_assets(
     payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"]["project"]["payload"]
     assert "campus_needs_unresolved" in payload["flags"]
     # Listed once (a repeated need and reason is one line), with the method it came from.
-    assert payload["campus_study"] == {"study_method": "least_cost", "unresolved": [NEED]}
+    assert payload["campus_study"] == {"study_method": "least_cost", "unresolved": [NEED], "not_costed": None}
 
 
 def test_a_study_with_only_an_unresolved_need_builds_without_extras_and_is_flagged(
@@ -982,7 +982,8 @@ def test_the_report_rows_carry_the_cost_tag_and_the_case_hash_ignores_no_summary
     assert (_extra_assets_block(case)[0]["provenance"], _extra_assets_block(case)[0]["illustrative"]) \
         == (None, None)
     assert _campus_study_block(summary) == {"study_method": "least_cost",
-                                            "unresolved": [{"need": "reactive", "reason": "why"}]}
+                                            "unresolved": [{"need": "reactive", "reason": "why"}],
+                                            "not_costed": None}
     plain = S.to_finance_case("s2")
     assert finance_case_hash(dataclasses.replace(plain, campus=None)) == finance_case_hash(plain)
     assert finance_case_hash(dataclasses.replace(plain, campus=summary)) != finance_case_hash(plain)

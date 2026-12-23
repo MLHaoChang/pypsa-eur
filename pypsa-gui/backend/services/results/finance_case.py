@@ -217,7 +217,7 @@ from services.commercial.lp_bindings import same_party
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
-    ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
+    CampusSummary, ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
     TemplateLine,
 )
 from services.finance.cashflow import esc_class_for
@@ -2853,6 +2853,9 @@ def _canon(o):
         # campus-IC 02/05: no campus summary keeps the hash.
         if isinstance(o, FinanceCase) and o.campus is None:
             del out["campus"]
+        # E6-09: a campus study that does not say how many items it left out of its costs keeps the hash.
+        if isinstance(o, CampusSummary) and o.not_costed is None:
+            del out["not_costed"]
         # campus-IC 04 (GK point 5): an extra without a lineage keeps its hash.
         # DC chain 45: a storage year without cycling keeps its hash.
         if isinstance(o, StorageYear):

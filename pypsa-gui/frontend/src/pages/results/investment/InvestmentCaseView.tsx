@@ -298,6 +298,13 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
             : `${c.illustrative} of ${c.rows.length} campus costs are`} assumed in the campus asset
           {' '}library, not quotes.</p>
       )}
+      {c.notCosted !== 0 && (
+        <p className={c.notCosted == null ? 'text-muted' : ''} data-testid="ic-campus-not-costed">
+          {c.notCosted == null
+            ? 'How many campus items are not costed was not recorded: run the grid study again to see them.'
+            : `${c.notCosted === 1 ? '1 campus item is' : `${c.notCosted} campus items are`} not costed and not in this case: the grid study’s Investment table gives the reasons.`}
+        </p>
+      )}
       {c.lifeNotes.map((t, i) => (
         <p key={i} className="text-muted" data-testid="ic-campus-life">{t}</p>
       ))}

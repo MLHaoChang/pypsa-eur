@@ -3118,6 +3118,11 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
             else "none",
             "text": _cut(cf.get("basis"), 300),
             "notes": [_cut(x, 300) for x in (cf.get("notes") or [])[:4]]}
+    # What the campus study left out of its costs, and so out of these figures (E6-09).
+    campus = p.get("campus_study")
+    if isinstance(campus, dict) and campus.get("not_costed") != 0:
+        left_out = campus.get("not_costed")
+        out["campus_items_not_costed"] = _NE if left_out is None else left_out
     be = p.get("island_breakeven")
     if isinstance(be, dict):
         out["island_breakeven"] = {k: _ne(be.get(k), 2) for k in (

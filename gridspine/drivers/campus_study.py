@@ -195,7 +195,7 @@ from gridspine.static.campus_flow import (
     solve_cases,
 )
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
-from gridspine.static.campus_bays import FEEDER_COLUMNS, BayRule, worst_currents
+from gridspine.static.campus_bays import BayRule, currents_table, read_currents, worst_currents
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
 from gridspine.static.campus_milp import select_assets_milp
@@ -975,8 +975,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     _write_text_atomic(run_dir / LF_LINE_CSV,
                        pd.DataFrame(line_rows, columns=["period", "hour", "case", "cable", "i_ka"]).to_csv(index=False))
     worst = worst_currents(flows)
-    _write_text_atomic(run_dir / FEEDER_CSV, pd.DataFrame([(*k, i_ka) for k, i_ka in worst.items()], columns=FEEDER_COLUMNS)
-                       .to_csv(index=False))
+    _write_text_atomic(run_dir / FEEDER_CSV, currents_table(worst).to_csv(index=False))
     if campus.series_capacitors.empty:  # GC-01f: no file for a campus without one, and none left from before
         (run_dir / LF_SERIES_CAP_CSV).unlink(missing_ok=True)
     else:
@@ -1025,8 +1024,7 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profil
         built = frozenset(hourly.loc[hourly["status"] == 1, "unit_id"])
     else:
         built = frozenset(map(str, c.get("units") or {}))
-    rows = pd.read_csv(run_dir / FEEDER_CSV, dtype={"bus": str, "feeder": str}) if (run_dir / FEEDER_CSV).is_file() else None
-    currents = {} if rows is None else {(r.bus, r.feeder): r.i_ka for r in rows.itertuples(index=False)}
+    currents = read_currents(run_dir / FEEDER_CSV) if (run_dir / FEEDER_CSV).is_file() else {}
     unsolved = 0
     if (run_dir / LF_PCC_CSV).is_file():
         unsolved = int((pd.read_csv(run_dir / LF_PCC_CSV)["converged"].astype(str) != "True").sum())

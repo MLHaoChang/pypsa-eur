@@ -39,10 +39,10 @@ import type { ReactNode } from 'react'
 import { PageSection, Tag } from '../components/PageKit'
 
 const STATUS_TEXT: Record<InvestStatus, string> = {
-  chosen: 'chosen', kept: 'kept', not_needed: 'not needed', unresolved: 'unresolved',
+  chosen: 'chosen', kept: 'kept', not_needed: 'not needed', unresolved: 'unresolved', not_costed: 'not costed',
 }
 const STATUS_TONE: Record<InvestStatus, 'ok' | 'err' | 'neutral' | 'accent'> = {
-  chosen: 'ok', kept: 'accent', not_needed: 'neutral', unresolved: 'err',
+  chosen: 'ok', kept: 'accent', not_needed: 'neutral', unresolved: 'err', not_costed: 'neutral',
 }
 
 /** A wide table scrolls sideways inside its section, as the gridspine panel's
@@ -235,6 +235,21 @@ function IcUnresolvedLine({ count }: { count: number }) {
   )
 }
 
+/** What a total leaves out, said wherever it stands (E6-09). */
+function NotCostedLine({ count, table, testid = 'invest-not-costed' }: {
+  count: number | null | undefined; table: string; testid?: string
+}) {
+  if (count === 0) return null
+  return (
+    <p data-testid={testid} className="text-[12px] mt-2">
+      {count == null
+        ? 'How many items are not costed was not recorded for this run. Run the study again to see them.'
+        : `${count === 1 ? '1 item is' : `${count} items are`} not costed and not in these costs: see ${
+          count === 1 ? 'its reason' : 'their reasons'} in the ${table} table.`}
+    </p>
+  )
+}
+
 /** The hub's cost to set beside one electrical period, or null when it has none there. */
 function hubFor(hub: HubCost | null, period: number, periods: number): number | null {
   if (!hub) return null
@@ -300,6 +315,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
 
       <PageSection title="Cost per period" hint="the electrical annualised cost, per year, beside the hub's system cost">
         <CostTable cost={cost} hub={hub} />
+        <NotCostedLine count={r.not_costed} table="Investment" />
         <p className="text-[11px] text-muted mt-2">
           Reported alongside the hub's cost; the hub's optimisation is unchanged. Unresolved needs are priced but
           not summed.
@@ -401,6 +417,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
             </tbody>
           </table>
         </TableScroll>
+        <NotCostedLine count={m.not_costed} table="joint optimisation’s" testid="milp-not-costed" />
         {m.investment && <InvestmentTable rows={m.investment} testid="milp-invest" />}
         <MilpHistoryList rows={m.history ?? []} />
       </PageSection>
@@ -459,7 +476,7 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
                 {x.library_id ? <span title={x.library_id}>{assetLabel(x.library_id)}</span> : '—'}
                 {x.length_km != null && <span className="text-muted"> · {x.length_km} km</span>}
               </td>
-              <td className="pr-3 tabular-nums">{x.units}</td>
+              <td className="pr-3 tabular-nums">{x.status === 'not_costed' ? '—' : x.units}</td>
               <td data-testid="invest-bought" className="pr-3 tabular-nums whitespace-nowrap">{boughtText(x)}</td>
               <td className="pr-3 tabular-nums">{x.library_id == null ? '—' : (x.invest_period ?? '—')}</td>
               <td className="pr-3 tabular-nums text-right">{formatEur(x.capex_eur)}</td>

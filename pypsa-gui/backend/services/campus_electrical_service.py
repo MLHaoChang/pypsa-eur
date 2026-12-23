@@ -1132,6 +1132,18 @@ def _unresolved(investment):
     return [{"need": r["need"], "reason": r["reason"]} for r in investment if r["status"] == "unresolved"]
 
 
+def _invest_scope(run_dir: Path):
+    """The investment's own scope record, None when the run wrote none."""
+    path = run_dir / cs.INVEST_SCOPE_JSON
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+def _not_costed(run_dir: Path):
+    """How many items of the investment table in ``run_dir`` are not costed, as the engine counted them; None when
+    it is not recorded: the run did not invest, or it is from before the count."""
+    return (_invest_scope(run_dir) or {}).get("not_costed")
+
+
 def _tap_hours_moved(taps):
     """How many selected hours moved a tap in any case (plan C15), or None
     when the run did not invest."""
@@ -1218,8 +1230,9 @@ def _results(run: Path):
         "tap_hours_moved": _tap_hours_moved(taps),
         # Who pays the bay of the grid connection: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
-        "scope": (json.loads((run / cs.INVEST_SCOPE_JSON).read_text())
-                  if investment is not None and (run / cs.INVEST_SCOPE_JSON).is_file() else None),
+        "scope": _invest_scope(run) if investment is not None else None,
+        # The items the total cost does not contain (E6-09); None for a run from before they had a row.
+        "not_costed": _not_costed(run) if investment is not None else None,
         # Part three D1a: the rate, money year and currency the costs were annualised on, and where
         # each came from. None when the run did not invest.
         "cost_basis": (json.loads((run / COST_BASIS_FILE).read_text())
@@ -1681,6 +1694,9 @@ INVESTMENT_NOTES = (
     "for the existing units kept at zero cost), keep, replace or renew. A unit is added only when it can run in parallel "
     "with the existing ones under the tolerances in scope.parallel, which are assumed, not from a standard; a "
     "vector group that is not given is assumed compatible and the row says so.",
+    "The costs hold only what is bought or renewed. A cable or switchgear that needs no purchase, or that the library "
+    "has no price for, has a row with the status not_costed, empty costs and its reason; not_costed counts them. "
+    "Empty is not 0. null means not recorded: the run is from before the count, run the study again.",
 )
 
 
@@ -1701,7 +1717,7 @@ def get_investment(project) -> dict:
     return {
         "investment": res["investment"], "cost": res["cost"], "unresolved": res["unresolved"],
         "history": res["history"], "compliance_invested": res["compliance_invested"], "scope": res["scope"],
-        "taps": res["taps"], "tap_hours_moved": res["tap_hours_moved"],
+        "not_costed": res["not_costed"], "taps": res["taps"], "tap_hours_moved": res["tap_hours_moved"],
         "hub_cost": state["hub_cost"], "hub_cost_reason": state["hub_cost_reason"],
         "library_is_default": _library_text(campus_dir(project))[1], "cost_basis": res["cost_basis"],
         "stale": state["stale"], "owner_assets_method": state["owner_assets_method"],
@@ -1908,6 +1924,10 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     return _owner_assets(*_owner_source(project), replacements=replacements)
 
 
+#: The statuses of an investment row. Another one is refused: whether it is a purchase is not known.
+_INVEST_STATUSES = ("chosen", "kept", "not_needed", "unresolved", "not_costed")
+
+
 def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> list:
     table, used = run_dir / cs.INVESTMENT_CSV, run_dir / USED_LIBRARY_FILE
     if not table.is_file() or not used.is_file():
@@ -1917,7 +1937,14 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     digest = _study_hash(method, run_dir)
     seen: dict = {}
     out = []
-    bought = [r for r in pd.read_csv(table).to_dict(orient="records")
+    table_rows = pd.read_csv(table).to_dict(orient="records")
+    for r in table_rows:
+        if r["status"] not in _INVEST_STATUSES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{r['need']}: the investment table has a row with a status the investment case does not know "
+                       f"(known: {', '.join(_INVEST_STATUSES)})")
+    bought = [r for r in table_rows
               if not (bool(r["existing"]) or r["status"] == "unresolved" or not isinstance(r["library_id"], str))]
     renewal = [r.get("action") == "renew" for r in bought]
     rows = [r for r, again in zip(bought, renewal) if not again]          # the first purchases keep their names
@@ -1994,14 +2021,18 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     the case is not compliant without them, so the IC flags it. ``[]`` when
     there are none or the run has no investment. It is read from
     ``campus_investment.csv``, which ``source_hash`` already covers, so the
-    list never changes without the hash changing."""
+    list never changes without the hash changing.
+
+    ``not_costed`` (additive) is how many items that same run left out of its
+    costs, None when it is not recorded (``_not_costed``)."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     method, run_dir = _owner_source(project)
     assets = _owner_assets(method, run_dir, replacements=replacements)
     stale = False if method == "milp" else bool(_results(d / "run")) and _stale(project, d)
     return {"assets": assets, "source_hash": _study_hash(method, run_dir), "stale": stale,
-            "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir)}
+            "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir),
+            "not_costed": _not_costed(run_dir)}
 
 
 def project_layout(project) -> dict | None:
@@ -3149,6 +3180,7 @@ def _milp_results(milp_dir: Path):
         "compliance_invested": _read_csv(milp_dir / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(milp_dir / cs.MILP_HISTORY_CSV),
         "comparison": _read_csv(milp_dir / cs.MILP_COMPARISON_CSV),
+        "not_costed": _not_costed(milp_dir),
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
@@ -3198,13 +3230,13 @@ def get_milp(project) -> dict:
     """The joint optimisation, for the copilot: the job's record (None when
     none has run since the backend started), the last finished job's summary,
     why it stopped, its fallback reason, the comparison per need with the
-    least-cost choice, and whether it is stale, with the caveats."""
+    least-cost choice, how many items neither cost holds, and whether it is stale, with the caveats."""
     require_capacity_expansion(project)
     m = _milp_state(project, campus_dir(project))
     res = m["results"] or {}
     return {"status": m["status"], "summary": res.get("summary"), "stop": res.get("stop"),
-            "fallback": res.get("fallback"), "comparison": res.get("comparison"), "stale": m["stale"],
-            "notes": list(MILP_NOTES)}
+            "fallback": res.get("fallback"), "comparison": res.get("comparison"), "not_costed": res.get("not_costed"),
+            "stale": m["stale"], "notes": list(MILP_NOTES)}
 
 
 def milp_job_status(project):

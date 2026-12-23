@@ -156,7 +156,7 @@ def test_the_owner_assets_of_a_project_with_no_run_are_empty_with_no_hash_over_h
     resp = client.get("/api/campus-electrical/Router Hub/owner-assets")
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"assets": [], "source_hash": None, "stale": False, "study_method": None,
-                           "unresolved": []}
+                           "unresolved": [], "not_costed": None}
 
 
 # ── the joint optimisation as a background job (plan C12) ──────────────────

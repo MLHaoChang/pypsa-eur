@@ -35,6 +35,7 @@ row says "bay current not checked": that is no pass.
 """
 
 import dataclasses
+import enum
 import math
 
 import pandas as pd
@@ -44,8 +45,17 @@ from gridspine.static.contingency import V_MIN_PU
 from gridspine.templates.campus_assets import value
 from gridspine.templates.grid_codes import band_for
 
+class _Grid(enum.Enum):
+    """The grid connection's feeder. No name in a campus file equals it, so a unit named so keeps its own bay."""
+
+    FEEDER = "grid connection"
+
+    def __str__(self) -> str:
+        return self.value
+
+
 #: The feeder of the grid operator's connection at the PCC.
-GRID_FEEDER = "grid connection"
+GRID_FEEDER = _Grid.FEEDER
 #: Names the reason lists before it says how many more there are.
 MOST_NAMES = 5
 #: The current of a capacitor bank at the breaker, in rated currents: 1.3 for the overload it may carry for good
@@ -87,10 +97,27 @@ def worst_currents(flows: dict) -> dict:
         return {}
     return (
         pd.concat(frames, ignore_index=True)
-        .groupby(["bus", "feeder"])["i_ka"]
+        .groupby(["bus", "feeder"], sort=False)["i_ka"]
         .max()
         .to_dict()
     )
+
+
+def currents_table(currents: dict) -> pd.DataFrame:
+    """``worst_currents`` as the run keeps it: ``grid`` marks the grid connection's own feeder."""
+    rows = [(bus, str(f), i_ka, f is GRID_FEEDER) for (bus, f), i_ka in currents.items()]
+    return pd.DataFrame(rows, columns=[*FEEDER_COLUMNS, "grid"])
+
+
+def read_currents(path) -> dict:
+    """``currents_table`` of a run, back as ``{(bus, feeder): kA}``. A run from before the ``grid`` column names the
+    grid connection's feeder in ``feeder``."""
+    t = pd.read_csv(path, dtype={"bus": str, "feeder": str}, keep_default_na=False)
+    grid = t["grid"].astype(str) == "True" if "grid" in t else t["feeder"] == str(GRID_FEEDER)
+    return {
+        (bus, GRID_FEEDER if g else f): float(i_ka)
+        for bus, f, i_ka, g in zip(t["bus"], t["feeder"], t["i_ka"], grid)
+    }
 
 
 def feeders(campus: dict, bus: str, built, grid_side: bool = True) -> list:
@@ -157,7 +184,7 @@ def rated_currents(campus: dict, bus: str) -> dict:
 
 
 def _quoted(feeder: str) -> str:
-    return feeder if feeder == GRID_FEEDER else f"“{feeder}”"
+    return str(feeder) if feeder is GRID_FEEDER else f"“{feeder}”"
 
 
 def bank_current(q_mvar: float, kv: float, total_ka: float = 0.0) -> float:
@@ -249,6 +276,9 @@ class BayRule:
             said.append(
                 "Bays side by side share the current only when each has its own cable"
             )
+        for name, earth in (campus.get("earthing_transformers") or {}).items():
+            if str(earth["bus"]) == bus:
+                said.append(f"the earthing transformer {_quoted(str(name))} has no bay of its own in this count")
         unknown = [f for f, i_ka in amps.items() if i_ka is None]
         if unknown:
             names = ", ".join(_quoted(f) for f in unknown[:MOST_NAMES])

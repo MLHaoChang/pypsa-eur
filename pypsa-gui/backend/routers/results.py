@@ -2449,6 +2449,8 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
         parts["unresolved"] = [dict(u) for u in unresolved]
     if summary is not None and summary.study_method is not None:
         parts["study_method"] = summary.study_method
+    if summary is not None and summary.not_costed is not None:
+        parts["not_costed"] = summary.not_costed
     tags = [[n, p, i] for n, p, i in (summary.assets if summary is not None else ())
             if (p, i) != (None, None)]
     if tags:
@@ -2535,6 +2537,13 @@ def _ic_unresolved(resp: dict) -> list[dict] | None:
     return out
 
 
+def _ic_not_costed(resp: dict) -> int | None:
+    """How many items the study left out of its costs; None when it does not say (an older run or producer) or says
+    something that is no count."""
+    n = resp.get("not_costed")
+    return n if type(n) is int and n >= 0 else None
+
+
 def _ic_cost_tags(assets: list) -> list | str:
     """campus-IC 02: each asset's `(name, provenance, illustrative)` from its
     `meta`, a missing key as None; `provenance` is text (cut), `illustrative`
@@ -2565,9 +2574,12 @@ def _ic_campus_summary(resp: dict, tags: list, unresolved: list):
     method = method if method in _IC_STUDY_METHODS else None
     needs = dict.fromkeys((u["need"][:_IC_NEED_CUT], u["reason"][:_IC_REASON_CUT])
                           for u in unresolved)
-    if method is None and not needs and all((p, i) == (None, None) for _n, p, i in tags):
+    not_costed = _ic_not_costed(resp)
+    if method is None and not needs and not_costed is None \
+            and all((p, i) == (None, None) for _n, p, i in tags):
         return None
-    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs))
+    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs),
+                         not_costed=not_costed)
 
 
 def _ic_asset_label(a, i: int) -> str:

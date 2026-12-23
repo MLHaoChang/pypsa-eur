@@ -109,7 +109,7 @@ export interface Requirement {
 
 // ── the investment step (plan C9) ───────────────────────────────────────────
 
-export type InvestStatus = 'chosen' | 'kept' | 'not_needed' | 'unresolved'
+export type InvestStatus = 'chosen' | 'kept' | 'not_needed' | 'unresolved' | 'not_costed'
 
 /** What a row does (plan C13): a new asset, units added next to existing ones,
  *  existing units kept, or a group or cable bought where existing ones stood;
@@ -126,9 +126,10 @@ export interface InvestmentRow {
   units: number
   length_km: number | null
   invest_period: number | null
-  capex_eur: number
-  opex_eur_per_a: number
-  annualised_eur_per_a: number
+  /** The costs are null for an item without a price: not known, never 0. */
+  capex_eur: number | null
+  opex_eur_per_a: number | null
+  annualised_eur_per_a: number | null
   existing: boolean
   status: InvestStatus
   reason: string | null
@@ -406,6 +407,8 @@ export interface CampusResults {
   history: HistoryRow[] | null
   unresolved: UnresolvedNeed[] | null
   scope: InvestScope | null
+  /** How many items the costs leave out; null (absent) when the run did not record it. */
+  not_costed?: number | null
   /** Null when the run did not invest. */
   cost_basis?: CostBasis | null
   /** The on-load taps of the re-check and how many critical hours moved one
@@ -482,6 +485,8 @@ export interface MilpResults {
   compliance_invested: InvestedComplianceRow[] | null
   history: MilpHistoryRow[] | null
   comparison: MilpComparisonRow[] | null
+  /** As in `CampusResults`. */
+  not_costed?: number | null
   summary: MilpSummary
   fallback: string | null
   stop: MilpStop

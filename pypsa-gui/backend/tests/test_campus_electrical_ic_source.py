@@ -104,7 +104,7 @@ def test_without_assets_there_is_no_method(hub):
     assert ce.get_state(hub)["owner_assets_method"] is None
     ce.run(hub, {**SETTINGS, "invest": False})
     assert ce.owner_assets_response(hub) == {"assets": [], "source_hash": None, "stale": False, "study_method": None,
-                                             "unresolved": []}
+                                             "unresolved": [], "not_costed": None}
     assert ce.get_state(hub)["owner_assets_method"] is None
 
 

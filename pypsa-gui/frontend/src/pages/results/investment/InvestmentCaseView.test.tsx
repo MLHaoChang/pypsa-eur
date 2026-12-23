@@ -501,6 +501,25 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
       expect(line).not.toMatch(/MILP/)
     })
 
+  it.each([
+    [3, '3 campus items are not costed and not in this case: the grid study’s Investment table gives the reasons.'],
+    [1, '1 campus item is not costed and not in this case: the grid study’s Investment table gives the reasons.'],
+    [undefined, 'How many campus items are not costed was not recorded: run the grid study again to see them.'],
+  ])('says how many campus items the case leaves out (%s)', async (count, words) => {
+    await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                         campus_study: { study_method: 'least_cost', unresolved: [], not_costed: count } })
+    expect(screen.getByTestId('ic-campus-not-costed').textContent).toBe(words)
+  })
+
+  it('says it when the study bought nothing, and says nothing when no item is left out', async () => {
+    await renderCampus({ campus_study: { study_method: null, unresolved: [], not_costed: 3 } })
+    expect(screen.getByTestId('ic-campus-not-costed')).toBeTruthy()
+    cleanup()
+    await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                         campus_study: { study_method: 'least_cost', unresolved: [], not_costed: 0 } })
+    expect(screen.queryByTestId('ic-campus-not-costed')).toBeNull()
+  })
+
   it('tags assumed costs and says they are generic defaults', async () => {
     await renderCampus({
       extra_assets: [campusAsset('campus:TR_132_33_40#1'),
