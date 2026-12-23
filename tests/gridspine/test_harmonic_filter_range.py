@@ -504,6 +504,9 @@ def test_a_typical_minimum_is_no_level_to_pass_on():
     clean = _site(500, 900, 47, 20, {5: 0.5, 7: 0.3}, sk_typical=True)
     row = hf.design(clean).rows.iloc[0]
     assert row["verdict"] == hf.NOT_EVALUATED and hf.SK_MIN_TYPICAL in row["note"]
+    rows = hf.design(_site(500, 900, 47, 20, sk_typical=True)).rows
+    read = rows[["tdd_verdict", "voltage_verdict", "resonance_verdict", "duty_verdict"]]
+    assert not {"pass", "clear"} & set(read.to_numpy().ravel())
 
 
 def test_the_voltage_is_judged_when_no_current_standard_is_named():
@@ -561,3 +564,139 @@ def test_the_reason_names_what_uses_most_of_its_limit():
     assert "TDD" in said([4.0, 4.0], 5.0, [3.4, 3.4])["text"]
     assert "TDD" in said([None, None], 5.0, [1.0, 1.0])["text"]
     assert said([None, None], None, [1.0, 1.0]) == {}
+    assert said([0.0, 4.0], None, [0.1, 1.0])["order"] == 5  # a limit of 0
+    assert said([0.0, 4.0], None, [0.0, 1.0])["order"] == 7
+
+
+def _with_a_set(monkeypatch, *found):
+    """The path of the resonances with a set in; without one there is none."""
+    monkeypatch.setattr(
+        hf,
+        "_sweep",
+        lambda *a, filters=None, **k: found if filters else ("clear", "", None),
+    )
+
+
+def test_a_resonance_between_the_ends_holds_a_set_back(monkeypatch):
+    _with_a_set(monkeypatch, "flag", "the path over order 5", 5)
+    d = hf.design(_site(500, 700, 47, 20))
+    assert d.chosen is None and set(d.rows["verdict"]) == {"reject"}
+    clear_ends = ~d.rows["blocking"].str.contains(" resonance at h ")
+    assert clear_ends.any()
+    said = d.rows.loc[clear_ends, "blocking"].str.contains("the path over order 5")
+    assert said.all()
+
+
+def test_a_resonance_that_cannot_be_followed_passes_no_set(monkeypatch):
+    _with_a_set(monkeypatch, "unknown", "lost", None)
+    d = hf.design(_site(500, 700, 47, 20))
+    assert d.chosen is None and "unknown" in set(d.rows["verdict"])
+    assert not {"pass", "clear"} & set(d.rows["resonance_verdict"])
+
+
+def test_with_a_source_missing_only_what_it_cannot_mend_rejects(monkeypatch):
+    _with_a_set(monkeypatch, "flag", "the path over order 5", 5)
+    site = _site(500, 700, 47, 20)
+    site.units = pd.concat(
+        [
+            site.units,
+            site.units.assign(unit="other", harmonic_spectrum=[{}], rated_mva=5.0),
+        ],
+        ignore_index=True,
+    )
+    rows = hf.design(site).rows
+    over = (rows[["tdd_verdict", "voltage_verdict", "duty_verdict"]] == "fail").any(
+        axis=1
+    )
+    assert over.any() and not over.all()
+    assert set(rows.loc[over, "verdict"]) == {"reject"}
+    assert set(rows.loc[~over, "verdict"]) == {"unknown"}
+
+
+def test_a_duty_the_range_cannot_settle_is_not_judged(monkeypatch):
+    def settled(value, upper):
+        w = rg.fr.Worst(value, 500.0, upper)
+        monkeypatch.setattr(rg, "duty_use", lambda *a: w)
+        monkeypatch.setattr(hf, "duty", lambda *a, **k: {"over": ["here"]})
+        bound = {"over": ["v_rms"], "v": 1.0}
+        parts = [(rg.fr.Terms([1j], 0.0, [5], VN), "admittance", [1.0])]
+        return hf._duty_over_range(None, parts, [5], 1, 1, None, 400, 600, bound)
+
+    assert settled(0.99, 1.01) == ({"over": [], "v": 1.0}, False)
+    assert settled(1.01, 1.02) == ({"over": ["here"]}, True)
+
+
+def test_generation_named_either_way_holds_the_strictest_row():
+    def blocking(column=False, **over):
+        site = _site(1000, 1500, 40, 20, **over)
+        if column:
+            site.units["generation"] = True
+        return list(hf.design(site).rows["blocking"])
+
+    named = blocking(generation=({"component": "Generator", "unit": "genset"},))
+    assert named == blocking(column=True) != blocking()
+
+
+@pytest.mark.parametrize(
+    "limits, i_h, background, bank, orders, alone",
+    [
+        # the voltage of the 5th is about 1 % per MVA at 500 MVA, of the 7th 1.4 %
+        ({"thd_pct": 2.0}, {5: 1.5}, {7: 1.6}, None, [5], []),  # the two together
+        ({"thd_pct": 2.0}, {5: 1.0, 7: 0.9}, {5: 1.6}, None, [7], []),
+        ({"thd_pct": 2.0}, {5: 0.5}, {7: 3.0}, None, [], ["THD"]),  # not the plant
+        ({"thd_pct": 2.0}, {5: 3.0}, {7: 3.0}, None, [5], ["THD"]),  # each by itself
+        ({"thd_pct": 2.0}, {}, {3: 0.5}, 55.0, [], []),  # no plant to filter
+        # an order the site's own bank lifts is no reason to filter the plant's
+        ({"orders_pct": {3: 2.0, 7: 5.0}}, {7: 0.01}, {3: 0.5}, 55.0, [], []),
+        # the order over its limit, not the one with the largest voltage
+        ({"orders_pct": {5: 2.0, 7: 9.0}}, {5: 2.5, 7: 3.0}, {}, None, [5], []),
+    ],
+)
+def test_which_orders_ask_for_a_filter(limits, i_h, background, bank, orders, alone):
+    site = _site(
+        495,
+        505,
+        47,
+        20,
+        limits=hm.Limits(**limits),
+        background_pct=background,
+        bank=bank,
+    )
+    before = hf._voltage_before(
+        site, rg.SiteImpedance(site.net, site.poc_bus), i_h, 505.0
+    )
+    assert before["verdict"] == "fail"
+    assert (before["orders"], before["background"]) == (orders, alone)
+
+
+def test_an_order_counts_as_over_against_its_own_limit():
+    flat = [("none", rg.fr.Terms(np.full(2, 1e9 + 0j), 0.0, [5, 11], VN), [np.ones(2)])]
+    limits = hm.Limits(orders_pct={5: 2.0, 11: 0.5})
+
+    def over(i_h):
+        return rg.voltage(flat, [5, 11], i_h, {}, limits, "iec", 500.0, 500.0)[1]
+
+    assert over({5: 1.5}) == []  # 1.5 % of 2 %
+    assert over({5: 1.5, 11: 0.35}) == [11]  # 0.77 % of 0.5 %
+
+
+def test_a_small_bank_of_the_site_is_seen_and_none_is_an_open_end():
+    def ohm(**over):
+        site = _site(500, 900, 47, 20, **over)
+        ((_, terms, _),) = rg.SiteImpedance(site.net, site.poc_bus).terms([5])[-1:]
+        return abs(terms.z_f[0])
+
+    assert ohm(bank=0.5) == pytest.approx(VN**2 / (5 * 0.5), rel=1e-6)
+    assert ohm() > 1e6
+
+
+def test_the_orders_move_with_the_systems_frequency():
+    def verdict(h_r):
+        return rg.swept_resonances(lambda z: {"a": [h_r]}, [10], 1.1, 0.5, 0.1, 50.0)[0]
+
+    assert [verdict(h) for h in (10.0, 10.8, 11.2, 12.0)] == [
+        "clear",
+        "flag",
+        "flag",
+        "clear",
+    ]

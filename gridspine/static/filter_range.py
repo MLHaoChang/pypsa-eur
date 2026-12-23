@@ -82,7 +82,7 @@ def _describe(orders, limits, total_limit, at, name):
 
     def describe(sk):
         v = at(sk)
-        uses = [0.0 if lim is None else (x / lim if lim > 0 else math.inf * (x > 0)) for x, lim in zip(v, limits)]
+        uses = [0.0 if lim is None or x <= 0 else (x / lim if lim > 0 else math.inf) for x, lim in zip(v, limits)]
         i = int(np.argmax(uses)) if uses else 0
         rss = float(np.sqrt((v**2).sum()))
         if total_limit is not None and (not uses or rss / total_limit >= uses[i]):
