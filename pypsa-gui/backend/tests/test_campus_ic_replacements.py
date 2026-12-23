@@ -418,7 +418,8 @@ def test_the_route_folds_each_lineage_into_its_first_purchase(hub):  # noqa: F81
 
 def test_a_table_without_lineage_folds_nothing_and_keeps_its_digest(hub):  # noqa: F811
     """Issue test 1, e: a producer table from before C14 gives the same list
-    either way; the case and the digest are what they were."""
+    either way; the digest is what it was, but for the mark of a preliminary
+    cost (MILP-FRESH-2)."""
     import routers.results as R
     from services import campus_electrical_service as ce
     from tests.test_campus_electrical_service import fake_investment, purchase_rows
@@ -432,7 +433,8 @@ def test_a_table_without_lineage_folds_nothing_and_keeps_its_digest(hub):  # noq
     bare = [{k: v for k, v in a.items() if k != "meta"} for a in resp["assets"]]
     tags = R._ic_cost_tags(resp["assets"])
     summary = R._ic_campus_summary(resp, tags, [])
-    old = R._ic_campus_digest(resp["source_hash"], False, (), bare, [], summary)
+    assert src.flags == ("campus_cost_preliminary",)
+    old = R._ic_campus_digest(resp["source_hash"], False, src.flags, bare, [], summary)
     for a in resp["assets"]:            # a pre-C14 table states no lineage
         assert a["meta"]["lineage"] is None
     assert src.digest == old
