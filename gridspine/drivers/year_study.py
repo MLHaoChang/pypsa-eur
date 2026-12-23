@@ -586,7 +586,7 @@ def study_dispatch(
                         net, n2_set, dispatch, loads, hour, registry
                     )
                 else:
-                    n1, n2 = unsolved_rows(n1_set, hour), unsolved_rows(n2_set, hour)
+                    n1, n2 = unsolved_rows(net, n1_set, hour), unsolved_rows(net, n2_set, hour)
                     thresholds[hour] = None  # nothing solved to measure it on
                 screening[hour] = pd.concat([n1, n2], ignore_index=True)
                 # Written to the STUDY directory as soon as the hour is screened,

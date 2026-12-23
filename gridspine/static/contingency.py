@@ -610,11 +610,22 @@ def _unit_index(work) -> dict:
     return {work[t].at[i, "name"]: (t, i) for t in ("sgen", "gen") for i in work[t].index}
 
 
-def unsolved_rows(contingencies, hour) -> pd.DataFrame:
-    """The rows of an hour whose own load flow has no solution: no outage of it has one either."""
+def unsolved_rows(net, contingencies, hour) -> pd.DataFrame:
+    """The rows of an hour whose own load flow has no solution, so no outage of it is
+    judged. An outage that cuts the grid in two says so: that is topology."""
     cset = validate_contingency_set(contingencies)
-    return validate_contingency_results(pd.DataFrame(
-        [_row(cid, int(hour), converged=False, islanded=False) for cid in cset["contingency_id"]]))
+    branch = {f"{f}-{t}-{c}": at for (f, t, c), at in _branch_index(net).items()}
+    base = unsupplied_buses(net)
+    rows = []
+    for r in cset.itertuples(index=False):
+        work = copy.copy(net)
+        for etype, eidx in (branch[e] for e in r.element_ids if e in branch):
+            if etype != "series_cap":                 # its outage is a bypass
+                work[etype] = work[etype].copy()
+                work[etype].at[eidx, "in_service"] = False
+        cut = r.kind != "unit" and bool(unsupplied_buses(work) - base)
+        rows.append(_row(r.contingency_id, int(hour), converged=False, islanded=cut))
+    return validate_contingency_results(pd.DataFrame(rows))
 
 
 def _as_rows(outcomes: dict, hour) -> dict:

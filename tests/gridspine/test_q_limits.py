@@ -26,6 +26,7 @@ from gridspine.static.connection import Facility, assess_connection
 from gridspine.static.contingency_set import branch_contingencies, take_out
 from gridspine.static.loadflow import branch_keys, run_lf
 from gridspine.templates.grid_codes import load_grid_code
+from tests.gridspine.test_contingency import ISLANDING
 
 
 def _grid(name, share=1.0):
@@ -399,7 +400,8 @@ def test_the_connection_check_judges_nothing_in_such_an_hour_and_still_reports_t
 
 
 def test_every_outage_of_such_an_hour_is_recorded_as_not_solved(stuck):
-    rows = CON.unsolved_rows(branch_contingencies(stuck), 7)
+    rows = CON.unsolved_rows(stuck, branch_contingencies(stuck), 7)
+    assert set(rows.loc[rows["islanded"], "contingency_id"]) == ISLANDING
     assert len(rows) == len(branch_contingencies(stuck)) and (rows["hour"] == 7).all()
     assert not rows["converged"].any() and rows["max_branch_loading_pct"].isna().all()
 
@@ -422,7 +424,8 @@ def test_a_study_records_such_an_hour_and_finishes(tmp_path):
     )
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["status"] == "completed" and manifest["non_converged_hours"] == [0]
-    assert manifest["screening"]["0"]["n1_diverged"] == manifest["screening"]["0"]["n1_rows"]
+    n1 = manifest["screening"]["0"]
+    assert n1["n1_islanded"] == len(ISLANDING) and n1["n1_diverged"] == n1["n1_rows"] - len(ISLANDING)
     assert manifest["n2_prune_threshold_measured"] == {"0": None}
     row = ranked_snapshots(out).iloc[0]
     assert stage_status(out)["hours_without_solution"] == [0]
