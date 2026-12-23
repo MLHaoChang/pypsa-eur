@@ -628,8 +628,10 @@ def snapshot_hash(mc_inputs) -> str:
     for row, cs in sorted(
             ((str(s.name), float(s.p_nom_mw), float(s.e_nom_mwh),
               float(getattr(s, "q", 0.0))),
-             b"" if getattr(s, "capacity_series", None) is None
+             (b"" if getattr(s, "capacity_series", None) is None
              else _np.asarray(s.capacity_series, dtype=_np.float64).tobytes())
+             + (b"" if getattr(s, "connected", None) is None
+                else b"\x1e" + _np.asarray(s.connected, dtype=bool).tobytes()))
             for s in mc_inputs.storage):
         h.update(("\x1f".join(repr(v) for v in row) + "\x1e").encode() + cs + b"\x1e")
     h.update(b"\x1d")

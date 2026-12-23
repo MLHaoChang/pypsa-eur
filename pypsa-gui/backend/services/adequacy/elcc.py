@@ -309,6 +309,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
                  f"{float(st.eff_store)!r}\x1f{float(st.eff_dispatch)!r}\x1f"
                  f"{float(getattr(st, 'q', 0.0))!r}\x1e".encode())
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
+        if getattr(st, "connected", None) is not None:  # only then, so every other key stays as it was
+            h.update(b"\x1c" + np.asarray(st.connected, dtype=bool).tobytes())
         h.update(b"\x1e")
     h.update(b"\x1d")
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())

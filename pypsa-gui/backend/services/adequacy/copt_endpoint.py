@@ -13,6 +13,7 @@ from services.adequacy.run_assumptions import (
     common_cause_row,
     maintenance_row,
     voll_is_set,
+    supply_reach_row,
     voll_missing_row,
 )
 from services.adequacy.worksheet import mark_legacy_delta_eue
@@ -50,6 +51,7 @@ def build_copt_payload(
     """
     from services.adequacy.activity import activity_summary as _activity_summary
     from services.adequacy.activity import period_blocks as _period_blocks
+    from services.adequacy.connected import connected, reach_notes
     from services.adequacy.copt import (
         K_EXACT,
         fleet_and_residual,
@@ -67,7 +69,9 @@ def build_copt_payload(
         # Whole-branch review S1: an outage rate outside [0, 1) is
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
-        units, residual, w = fleet_and_residual(n, cfg=cfg)
+        seen = connected(n, cfg)
+        units, residual, w = fleet_and_residual(n, cfg=cfg, seen=seen)
+        reach = reach_notes(n, seen, units)
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
         n_must_take = len(must_take_generators(n))
@@ -121,7 +125,8 @@ def build_copt_payload(
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
-        "assumptions": ([] if priced else [voll_missing_row()]) + _cc_rows(project_dir),
+        "assumptions": ([] if priced else [voll_missing_row()]) + _cc_rows(project_dir)
+        + [supply_reach_row(note) for note in reach],
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,

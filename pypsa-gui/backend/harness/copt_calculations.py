@@ -124,13 +124,18 @@ def _weights(n):
 
 
 def _must_take_varies(n):
-    """True when the walk gives any must-take generator a per-period capacity."""
+    """True when the walk gives any must-take generator a per-period capacity, or
+    one has no open path to a load in some hour, or a grid's demand is not all
+    counted (E4-38): the recalculation adds up plain series."""
+    from services.adequacy.connected import connected
     from services.adequacy.copt import _membership_walk
     from services.adequacy.metrics import electrical_columns
 
     electrical = set(electrical_columns(n, list(n.buses.index)))
-    return any(row["source"] == "missing" and series is not None
-               for _g, _cap, series, row in _membership_walk(n, electrical))
+    seen = connected(n)
+    return any(row["source"] == "missing"
+               and (series is not None or (seen is not None and seen.at(n.generators.at[g, "bus"]) is not None))
+               for g, _cap, series, row in _membership_walk(n, electrical))
 
 
 REFUSED_BASIS_CAP = 20  # entries a refusal forwards; the rest is only counted

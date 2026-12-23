@@ -111,6 +111,59 @@ def fleet_side(n, scope):
     return _hub_side_copy(n, scope.excluded_buses)
 
 
+def reach_matters(n) -> bool:
+    """Whether some supply of ``n`` has no open path to a load in some hour, or
+    loads lie apart, on either side of its import Links (E4-38): only then do a
+    study's figures from before that rule differ. Read without a copy of the
+    network, since the screens ask again and again."""
+    from services.adequacy.connected import electrical_demand, reach_of
+    from services.adequacy.slack import slack_generator_mask
+
+    scope = loop_scope(n)
+    if scope.reach_notes or any(
+        m.model == "islanded" and m.reason for m in scope.link_models
+    ):
+        return True
+    split = scope.mode == "hub_side"
+    away = set(scope.excluded_buses) if split else set()
+    without = [("links", x) for x in scope.import_links] if split else []
+    loads = [
+        (load, str(n.loads.at[load, "bus"]), mw > 0)
+        for load, mw in electrical_demand(n)
+        if (mw > 0).any()
+    ]
+    slack = slack_generator_mask(n.generators) if len(n.generators) else {}
+    gens = [str(n.generators.at[g, "bus"]) for g in n.generators.index if not slack[g]]
+    supplies = {
+        *gens,
+        *n.storage_units["bus"].astype(str),
+        *n.stores["bus"].astype(str),
+    }
+    firm = firm_backup_units(n)[2]
+    supplies |= {str(n.links.at[x, "bus1"]) for x in firm if x in n.links.index}
+    sides = [([w for w in loads if w[1] not in away], supplies - away)]
+    areas: dict = {}
+    for m in scope.link_models:
+        info = scope.link_grid.get(m.name)
+        if split and info is not None and m.model not in ("islanded", "excluded"):
+            areas.setdefault(info["comp"], []).append(
+                (m.name, info["bus"], np.ones(len(n.snapshots), dtype=bool))
+            )
+    sides += [
+        (ports, supplies & set(map(str, scope.grid_components[c])))
+        for c, ports in areas.items()
+    ]
+    for wants, here in sides:
+        if not wants:
+            continue
+        reached, separated = reach_of(n, wants, without)
+        if separated is not None or not all(
+            b in reached and reached[b].all() for b in here
+        ):
+            return True
+    return False
+
+
 _KIND_FRAMES = {
     "generator": ("generators",),
     "vre": ("generators",),
@@ -185,6 +238,7 @@ def assemble_fleet(
     ``vre_assets`` is ``snapshot_inputs``' (the must-take profiles kept for
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
+    from services.adequacy.connected import connected
     from services.adequacy.mc import snapshot_inputs
 
     notes: list[str] = []
@@ -205,9 +259,12 @@ def assemble_fleet(
             elif m.model == "islanded":
                 notes.append(
                     f"import Link {m.name}: no capacity in any hour; not counted"
+                    if not m.reason
+                    else f"import Link {m.name}: not counted in any hour — {m.reason}"
                 )
             elif m.model == "excluded":
                 notes.append(f"import Link {m.name}: not counted — {m.reason}")
+        notes += scope.reach_notes
     elif scope.import_links:
         # AL-6: a trusted Link that does not separate the sides is a
         # branch inside the copper plate, not supply.
@@ -220,7 +277,9 @@ def assemble_fleet(
         demand_scaled_in_place=demand_scaled_in_place,
     )
     firm_units, firm_notes, firm_cands = firm_backup_units(
-        side, keep_zero_capacity=keep_zero_capacity
+        side,
+        keep_zero_capacity=keep_zero_capacity,
+        seen=connected(side, cfg, demand_scaled_in_place=demand_scaled_in_place),
     )
     if firm is None and not candidates and not firm_cands and not notes:
         return inputs  # AL-5: byte-equal
@@ -231,7 +290,7 @@ def assemble_fleet(
         inputs,
         units=tuple(inputs.units) + tuple(import_units) + tuple(firm_units),
         residual=residual,
-        fleet_notes=tuple(notes + firm_notes),
+        fleet_notes=tuple(notes + firm_notes) + tuple(inputs.fleet_notes),
         supply_links=tuple(candidates + firm_cands),
     )
 
@@ -375,9 +434,12 @@ def _fuel_exclusions(
     return why, fuel
 
 
-def firm_backup_units(n, *, keep_zero_capacity: bool = False):
-    """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3)."""
+def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
+    """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3).
+    ``seen``: ``connected``'s answer; a Link counts in the hours in which the
+    bus it feeds reaches a load (E4-38)."""
     from services.adequacy.activity import ActivityContext, period_blocks
+    from services.adequacy.connected import supply_notes
     from services.adequacy.copt import CoptUnit
     from services.adequacy.eh_stages import _series
     from services.adequacy.energization import capped_mw
@@ -477,6 +539,14 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
         # Never below zero: a negative efficiency in some hour is no delivery
         # then, not a load the unit adds while it is up.
         delivered = np.clip(sending * eff, 0.0, None)
+        when = None if seen is None else seen.at(ldf.at[lk, "bus1"])
+        if when is not None:
+            notes += supply_notes(
+                n,
+                seen,
+                [(lk, ldf.at[lk, "bus1"], float(delivered.max()) if H else 0.0)],
+            )
+            delivered = delivered * when
         c_max = float(delivered.max()) if H else 0.0
         if c_max <= 0.0 and not keep_zero_capacity:
             continue

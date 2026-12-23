@@ -657,6 +657,11 @@ def _mc_point(
         )
         if left_out(hub, rec["n_samples"], areas=areas):
             rec["rare_outages_left_out"] = True
+        if any(
+            getattr(x, "separated", None) is not None
+            for x in (hub, *(a.grid for a in areas))
+        ):
+            rec["loads_apart"] = True
         return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
@@ -1266,6 +1271,16 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
     if rare:
         result["range_note"] = (
             f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
+        )
+    apart = [f"#{p['index'] + 1}" for p in ok if (p.get("mc") or {}).get("loads_apart")]
+    if apart:
+        result["range_note"] = " ".join(
+            x
+            for x in (
+                result.get("range_note"),
+                f"No open branch joins some of the loads in {', '.join(apart)}, so their shortfall can be higher than shown.",
+            )
+            if x
         )
     mark_dominance(points, basis)
     _flag_indistinct(points, basis)

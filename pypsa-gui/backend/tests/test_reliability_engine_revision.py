@@ -143,6 +143,26 @@ def test_a_damaged_certification_is_marked_and_raises_nothing(key, damaged):
     assert R.outdated(rec, _net()) is True
 
 
+@pytest.mark.parametrize("made_with", [3, 4, 5])
+def test_a_study_from_before_the_open_path_rule_is_old_only_where_it_matters(
+    made_with,
+):
+    # Revision 6 (E4-38): some supply has no open path to a load, or loads lie apart.
+    from tests.test_supply_connected import hand_case
+
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, hand_case(1.0)) is False
+    assert R.outdated(rec, hand_case(0.0)) is True
+    assert R.outdated(rec, hand_case(1.0, role=True)) is False
+    assert R.outdated(rec, hand_case(0.0, role=True)) is True
+    apart = _net()
+    apart.add("Load", "camp", bus="c", p_set=1.0)
+    assert R.outdated(rec, apart) is True
+    assert R.outdated(rec) is True  # no network at hand proves nothing
+    now = _record(**{R.ENGINE_KEY: R.ENGINE_REVISION})
+    assert R.outdated(now, hand_case(0.0)) is False
+
+
 @pytest.mark.parametrize("odd", ["text", 5, 0, True, 1.5, [1], ["text"], [None]])
 def test_a_record_it_cannot_read_counts_as_old(odd):
     reports = [{"pipeline": odd}, {"pipeline": {"stages": odd}}]

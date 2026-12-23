@@ -170,12 +170,12 @@ class PlanDraws:
             return [low, None]
         return [low, max(mean, min(high, self._horizon_h))]
 
-    def _held_by(self) -> list[str]:
+    def _held_by(self) -> list[ro.RareOutage]:
         """The outages too rare to draw that alone keep the plan from passing: the largest, until the rest fit."""
         lines = sorted(self.lines, key=lambda r: -sum(r.hours))
         out = []
         while lines and self._decide(sum(sum(r.hours) for r in lines)) != "pass":
-            out.append(lines.pop(0).name.removeprefix("link:"))
+            out.append(lines.pop(0))
         return out
 
     def goal(self, res: dict) -> dict:
@@ -192,9 +192,13 @@ class PlanDraws:
         if self.verdict is None:
             out["settle_draws"] = self.needed()
             if out["settle_draws"] is None:
-                out["held_by"] = self._held_by() if self._decide(0.0) == "pass" else []
+                held = self._held_by() if self._decide(0.0) == "pass" else []
+                out["held_by"] = [r.name.removeprefix("link:") for r in held]
+                out["held_apart"] = any(r.kind == ro.APART for r in held)
                 out["settle_reason"] = (
-                    "an outage too rare to draw decides"
+                    lv.APART_REASON
+                    if out["held_apart"]
+                    else "an outage too rare to draw decides"
                     if out["held_by"]
                     else "the estimate lies on the goal itself"
                 )

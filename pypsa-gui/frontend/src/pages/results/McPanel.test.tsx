@@ -496,6 +496,15 @@ describe('McPanel ELCC table', () => {
       .toBe('Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.')
   })
 
+  it('says that loads apart make the baseline too low, and nothing of rare outages', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, rare_outages: [{ name: 'camp / hall', kind: 'separated parts' }] } } })
+    await openPanel()
+    expect((await screen.findByTestId('elcc-loads-apart')).textContent)
+      .toBe('No open branch joins some of the loads, so the baseline shortfalls of this table can be too low.')
+    expect(screen.queryByTestId('elcc-rare-outages')).toBeNull()
+  })
+
   it('states that credits do not add up', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
     await openPanel()

@@ -63,6 +63,7 @@ from services.adequacy.mc import (
     clock_field,
     mc_adequacy,
     sample_capacity,
+    store_power,
 )
 
 #: The grid area's substream key, appended to the batch seed's spawn key.
@@ -276,6 +277,8 @@ class _AreaState:
         (self.n_s, self.p_nom, self.e_nom, self.eff_s,
          self.eff_d) = block_store_arrays(self.stores, start, end,
                                           any_series=self.any_series)
+        self.power = store_power(self.stores, self.p_nom, start, end,
+                                 any_series=self.any_series)
         self.soc = (np.repeat((self.e_nom * self.soc_frac)[:, None],
                               self.draws, axis=1)
                     if self.n_s else np.zeros((0, self.draws)))
@@ -285,6 +288,7 @@ class _AreaState:
         Grid-first → ``(offered, imp)`` in hub-side MW for hour ``h``;
         also leaves the hour's grid state for ``support`` / ``charge``.
         """
+        self.p_nom = self.power(h)
         offered = self.link_t[h] + self.firm[h]
         if self.cm_up is not None:
             # A common-mode event takes the Links AND the grid down together.
@@ -456,8 +460,9 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     by_time = hub.step_h is not None  # as ``mc._simulate_blocks``
     out: dict = {}
     for label, start, end in hub.periods:
-        n_store, p_nom, e_nom, eff_s, eff_d = block_store_arrays(
+        n_store, p_full, e_nom, eff_s, eff_d = block_store_arrays(
             all_stores, start, end, any_series=any_series)
+        power = store_power(all_stores, p_full, start, end, any_series=any_series)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         lole = np.zeros(draws, dtype=np.float64)
         eue = np.zeros(draws, dtype=np.float64)
@@ -469,6 +474,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             run.start_block(all_stores, start, end, any_series=any_series)
         for h in range(start, end):
             _check_stop(stop_event)
+            p_nom = power(h)
             offers = [a.offer(h) for a in areas]
             # Summed in Link-position order, like sample_capacity's: the
             # hub's units, then each area's import — so unbound areas replay

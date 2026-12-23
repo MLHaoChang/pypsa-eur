@@ -259,8 +259,9 @@ export interface McMetrics {
   warning?: string
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
-  /** What outages the draws hardly hold add to the upper ends above; absent without any. */
-  rare_outages?: { name: string }[]
+  /** What outages the draws hardly hold add to the upper ends above; absent without any. The kind
+   *  `separated parts` is no outage: loads that no open branch joins (E4-38). */
+  rare_outages?: { name: string; kind?: string }[]
 }
 
 /** One ELCC row — nine keys, always all present (spec §3, [v1.2]). */

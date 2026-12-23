@@ -57,7 +57,7 @@ def _rare_held(cert: dict) -> dict | None:
     names = held.get("names")
     names = [_stored_text(x, 80) for x in names[:200]] if isinstance(names, list) else []
     need = _num(held.get("draws_needed"))
-    return {"text": text, "names": [x for x in names if x],
+    return {"text": text, "names": [x for x in names if x], **({"apart": True} if held.get("apart") is True else {}),
             "draws_needed": int(need) if need is not None and need >= 1 else None}
 
 
@@ -303,6 +303,8 @@ def review_report(report: dict, record: dict | None = None,
                          f"set simulation runs per check to {need} (was {draws})")]
                 if need and need <= _MC_MAX_DRAWS else [])
         add("certification_inconclusive", "medium",
+            "Certification not decided: no open branch joins some of the loads"
+            if rare_held.get("apart") else
             "Certification not decided: the runs hold too few outages"
             + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},

@@ -27,7 +27,7 @@ from collections.abc import Collection, Iterable, Mapping
 
 import numpy as np
 
-__all__ = ["BRANCHES", "open_hours", "reach", "reach_through", "way_mw"]
+__all__ = ["BRANCHES", "fed_hours", "open_hours", "reach", "reach_through", "way_mw"]
 
 BRANCHES = ("lines", "transformers", "links")
 
@@ -40,19 +40,21 @@ def _number(row, col) -> float:
     return 0.0 if math.isnan(v) else v
 
 
-def _size(n, comp: str, name, planning: bool) -> float:
-    """The branch's size in MW or MVA (module docstring). A size of 0 is one
+def _size(
+    n, comp: str, name, planning: bool, nom: str | None = None, flow: str = "p0"
+) -> float:
+    """The branch's (or supply's) size in MW or MVA (module docstring). A size of 0 is one
     the solve chose only when the solve covered the branch: otherwise it is
     PyPSA's default."""
     from services.adequacy.scr_gate import _solved
 
     row = getattr(n, comp).loc[name]
-    nom = "p_nom" if comp == "links" else "s_nom"
+    nom = nom or ("p_nom" if comp == "links" else "s_nom")
     if not bool(row.get(f"{nom}_extendable", False)):
         return max(_number(row, nom), 0.0)
     if not planning:
         opt = _number(row, f"{nom}_opt")
-        flows = getattr(n, f"{comp}_t").get("p0")
+        flows = getattr(n, f"{comp}_t").get(flow)
         if opt > 0 or (_solved(n) and flows is not None and name in flows.columns):
             return max(opt, 0.0)
     return max(_number(row, f"{nom}_max"), 0.0)
@@ -193,4 +195,39 @@ def reach_through(n, ways, targets) -> dict[str, np.ndarray]:
             if (more != out[a]).any():
                 out[a] = more
                 queue.append(a)
+    return out
+
+
+def fed_hours(
+    n, bus: str, *, without: Collection[tuple[str, str]] = (), planning: bool = False
+) -> np.ndarray:
+    """The hours in which some supply can get to ``bus``: a generator that is
+    no slack, or a storage, of a size above 0 with an open path to the bus."""
+    from services.adequacy.slack import slack_generator_mask
+
+    gets_there = reach(n, [bus], without=without, planning=planning)
+    out = np.zeros(len(n.snapshots), dtype=bool)
+    slack = slack_generator_mask(n.generators) if len(n.generators) else {}
+    for comp, nom, flow in (
+        ("generators", "p_nom", "p"),
+        ("storage_units", "p_nom", "p"),
+        ("stores", "e_nom", "e"),
+    ):
+        df = getattr(n, comp)
+        for name in df.index:
+            when = gets_there.get(str(df.at[name, "bus"]))
+            if (
+                when is None
+                or not when.any()
+                or (comp == "generators" and bool(slack.get(name, False)))
+            ):
+                continue
+            if _size(n, comp, name, planning, nom, flow) <= 0:
+                continue
+            has = _active_hours(n, comp, name) & when
+            out |= (
+                has & (_per_hour(n, comp, name, "p_max_pu", 1.0) > 0)
+                if comp == "generators"
+                else has
+            )
     return out

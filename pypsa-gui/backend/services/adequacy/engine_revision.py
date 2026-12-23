@@ -17,13 +17,18 @@ it.
 Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
+
+Revision 6 (E4-38): a supply counts only while an open branch path joins it to
+a load, and loads that nothing open joins hold a pass back. An older study is
+marked when that is so for some supply or load of its network
+(``link_supply.reach_matters``), or when that network is not at hand.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 3
+ENGINE_REVISION = 6
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -47,13 +52,27 @@ def outdated(record, n=None) -> bool:
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     made_with = record.get(ENGINE_KEY)
-    if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
+    made_with = made_with if isinstance(made_with, int) else 0
+    if made_with >= ENGINE_REVISION:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    if _may_have_passed(record["report"]):
+    if made_with < 3 and _may_have_passed(record["report"]):
         return True
-    return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
+    if made_with < 2 and not _unaffected(n):
+        return True
+    return _reach_matters(n)
+
+
+def _reach_matters(n) -> bool:
+    if n is None:
+        return True
+    from services.adequacy.link_supply import reach_matters
+
+    try:
+        return reach_matters(n)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
 
 
 def corrected_fields(payload) -> dict:

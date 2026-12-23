@@ -1,0 +1,396 @@
+"""
+What an outage study counts of a network it does not simulate (E4-38).
+
+The simulation and the analytic outage table add supply and demand up. That is
+right only where the supply can reach the demand. ``connected`` reads that off
+the branches (``supply_reach``) for one study's electrical loads:
+
+* a supply counts in the hours in which an open path leads from it to a load
+  with demand in that hour, and is named with the shut branches otherwise;
+* loads in **separated parts**, with no open branch between them, are added up
+  all the same, so one part's surplus covers another's shortfall. The shortage
+  is then at least the one computed: above a goal it is a miss, below it nothing
+  is decided (GK A2 (14)). ``rare_outages`` puts the hours on the upper end.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+
+import numpy as np
+
+from services.adequacy.supply_reach import (
+    BRANCHES,
+    fed_hours,
+    reach,
+    reach_through,
+    way_mw,
+)
+
+__all__ = [
+    "Connected",
+    "SeparatedLoads",
+    "connected",
+    "critical_reach",
+    "electrical_demand",
+    "import_hours",
+    "reach_notes",
+    "reach_of",
+    "supply_notes",
+]
+
+
+#: A study names this many supplies one by one.
+MOST_NOTES = 20
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class SeparatedLoads:
+    """The hours in which loads with demand lie in parts that no open branch
+    joins, and the parts of the most such hours, as their loads' names."""
+
+    hours: np.ndarray
+    parts: tuple[tuple[str, ...], ...]
+
+    @property
+    def name(self) -> str:
+        """The parts in short: “camp / hall, offices”, three loads of each at most."""
+        said = [
+            ", ".join(p[:3]) + (f" and {len(p) - 3} more" if len(p) > 3 else "")
+            for p in self.parts
+        ]
+        return " / ".join(said[:4]) + (
+            f" / {len(said) - 4} more parts" if len(said) > 4 else ""
+        )
+
+    @property
+    def note(self) -> str:
+        total, some = len(self.hours), int(self.hours.sum())
+        when = (
+            "in every time step"
+            if some == total
+            else f"in {some} of {total} time steps"
+        )
+        return (
+            f"No open branch joins “{self.name}” {when}. All supply is added up as if they were joined, so the "
+            "real shortfall can be higher than the one shown."
+        )
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class Connected:
+    reached: dict[str, np.ndarray]
+    separated: SeparatedLoads | None
+    ways: tuple[tuple[str, dict], ...]  # (branch name, its MW per hour and way)
+    served: frozenset[str]
+    joined: dict[str, np.ndarray] | None = (
+        None  # with ``ports``: the hours a bus is in one part with one
+    )
+
+    def at(self, bus) -> np.ndarray | None:
+        """The hours in which a supply at ``bus`` counts; None when all."""
+        when = self.reached.get(str(bus))
+        return None if when is None or when.all() else when
+
+
+def electrical_demand(
+    n, cfg=None, *, demand_scaled_in_place: bool = False
+) -> list[tuple[str, np.ndarray]]:
+    """``(load, MW per hour)`` of the loads on electrical buses, as the
+    engines read them (``demand.demand_frame_for``)."""
+    from services.adequacy.demand import demand_frame_for
+    from services.adequacy.metrics import electrical_columns
+
+    if n.loads is None or n.loads.empty:
+        return []
+    buses = set(electrical_columns(n, list(n.buses.index)))
+    frame = demand_frame_for(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
+    out = []
+    for load in n.loads.index:
+        if str(n.loads.at[load, "bus"]) not in buses:
+            continue
+        if frame is not None and load in getattr(frame, "columns", []):
+            mw = frame[load].reindex(n.snapshots).to_numpy(dtype=float)
+        else:
+            try:
+                mw = np.full(len(n.snapshots), float(n.loads.at[load, "p_set"]))
+            except (TypeError, ValueError):
+                continue
+        out.append((str(load), np.nan_to_num(mw)))
+    return out
+
+
+def connected(
+    n, cfg=None, *, demand_scaled_in_place: bool = False, ports=None
+) -> Connected | None:
+    """``Connected`` for the loads of ``n``; None where no load has demand,
+    since nothing then says what a supply should reach. ``ports``: ``{name:
+    bus}`` through which a neighbouring area is fed, in place of the loads (a
+    grid behind its import Links)."""
+    everywhere = np.ones(len(n.snapshots), dtype=bool)
+    if ports:
+        wants = [(str(name), str(bus), everywhere) for name, bus in ports.items()]
+    else:
+        demand = electrical_demand(
+            n, cfg, demand_scaled_in_place=demand_scaled_in_place
+        )
+        wants = [
+            (load, str(n.loads.at[load, "bus"]), mw > 0)
+            for load, mw in demand
+            if (mw > 0).any()
+        ]
+    if not wants:
+        return None
+    ways = tuple(
+        (str(name), way_mw(n, comp, name))
+        for comp in BRANCHES
+        for name in getattr(n, comp).index
+    )
+    targets = _targets(wants)
+    opened = [_open(w) for _name, w in ways]
+    joined = None
+    if ports:
+        joined = reach_through(
+            n,
+            [*opened, *({(b, a): w for (a, b), w in o.items()} for o in opened)],
+            targets,
+        )
+    return Connected(
+        reach_through(n, opened, targets),
+        _separated(n, wants, opened),
+        ways,
+        frozenset(targets),
+        joined,
+    )
+
+
+def _targets(wants) -> dict[str, np.ndarray]:
+    """``{bus: hours it is worth reaching}``. In an hour in which nobody needs
+    power a store may still charge for a later one: then any load will do."""
+    out: dict[str, np.ndarray] = {}
+    if wants:
+        idle = ~np.logical_or.reduce([when for _name, _bus, when in wants])
+        for _name, bus, when in wants:
+            out[bus] = out.get(bus, idle) | when
+    return out
+
+
+def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None]]:
+    """``{Link: (hours it brings power in, why not in the others)}`` for the
+    import Links ``{name: (grid bus, site bus)}``: a supply must be able to
+    feed it, and an open path must lead from it to a load, both without the
+    import Links themselves."""
+    without = [("links", name) for name in links]
+    always = np.ones(len(n.snapshots), dtype=bool)
+    demand = electrical_demand(n)
+    wants = [
+        (load, str(n.loads.at[load, "bus"]), mw > 0)
+        for load, mw in demand
+        if (mw > 0).any()
+    ]
+    reached = reach(n, _targets(wants), without=without) if wants else {}
+    out = {}
+    for name, (grid, site) in links.items():
+        fed, on = (
+            fed_hours(n, str(grid), without=without),
+            reached.get(str(site), always),
+        )
+        why = [
+            *(
+                []
+                if fed.all()
+                else [f"no supply on the grid side has an open path to “{grid}”"]
+            ),
+            *([] if on.all() else [f"no open path leads from “{site}” to a load"]),
+        ]
+        out[name] = (fed & on, " and ".join(why) or None)
+    return out
+
+
+def critical_reach(
+    n, loads, without
+) -> tuple[dict[str, np.ndarray], SeparatedLoads | None]:
+    """``reach_of`` the named ``loads``, in a plan still to be sized."""
+    demand = n.get_switchable_as_dense("Load", "p_set")
+    wants = [
+        (
+            str(x),
+            str(n.loads.at[x, "bus"]),
+            demand[x].fillna(0.0).to_numpy(dtype=float) > 0,
+        )
+        for x in loads
+    ]
+    return reach_of(n, wants, without, planning=True)
+
+
+def reach_of(
+    n, wants, without, *, planning: bool = False
+) -> tuple[dict[str, np.ndarray], SeparatedLoads | None]:
+    """For ``wants`` (``(name, bus, hours it needs supply)``), without the branches ``without``: the hours each bus
+    has an open path to one of them, and where they lie in parts that nothing open joins."""
+    targets = _targets(wants)
+    gone = {(comp, str(name)) for comp, name in without}
+    opened = [
+        _open(way_mw(n, comp, name, planning=planning))
+        for comp in BRANCHES
+        for name in getattr(n, comp).index
+        if (comp, str(name)) not in gone
+    ]
+    return reach_through(n, opened, targets), _separated(n, wants, opened)
+
+
+def _separated(n, wants, opened) -> SeparatedLoads | None:
+    """Loads are in one part when branches open in the hour join them,
+    whichever way they carry. ``wants``: ``(load, bus, hours with demand)``."""
+    edges: dict[tuple[str, str], np.ndarray] = {}
+    for branch in opened:
+        for (a, b), when in branch.items():
+            key = (min(a, b), max(a, b))
+            edges[key] = edges.get(key, False) | when
+    if len({bus for _load, bus, _when in wants}) < 2:
+        return None
+    rows = np.array([*edges.values(), *(when for _load, _bus, when in wants)])
+    patterns, of_hour = np.unique(rows, axis=1, return_inverse=True)
+    of_hour = np.asarray(of_hour).ravel()
+    hours, found = np.zeros(len(n.snapshots), dtype=bool), []
+    for k in range(patterns.shape[1]):
+        root: dict[str, str] = {}
+
+        def find(b, root=root):
+            while root.get(b, b) != b:
+                b = root[b]
+            return b
+
+        for (a, b), is_open in zip(edges, patterns[: len(edges), k]):
+            if is_open:
+                root[find(a)] = find(b)
+        parts: dict[str, list[str]] = {}
+        for (load, bus, _when), on in zip(wants, patterns[len(edges) :, k]):
+            if on:
+                parts.setdefault(find(bus), []).append(load)
+        if len(parts) > 1:
+            here = of_hour == k
+            hours |= here
+            found.append(
+                (int(here.sum()), tuple(sorted(tuple(p) for p in parts.values())))
+            )
+    return SeparatedLoads(hours, max(found)[1]) if found else None
+
+
+def _open(branch: dict) -> dict:
+    return {way: mw > 0 for way, mw in branch.items()}
+
+
+def supply_notes(n, seen: Connected | None, supplies) -> list[str]:
+    """One sentence per supply ``(name, bus, MW)`` that does not count in some
+    hour, with the shut branches on its way, or that counts for more than the
+    branches it leaves by can carry."""
+    if seen is None:
+        return []
+    from services.adequacy.rare_outages import quoted
+
+    away = _outlets(n, seen)
+    shut_from: dict[str, list[str]] = {}
+    out = []
+    for name, bus, mw in supplies:
+        if mw <= 0:
+            continue
+        bus = str(bus)
+        when = seen.at(bus)
+        if when is not None:
+            total = len(when)
+            missing = total - int(when.sum())
+            hours = (
+                "any hour" if missing == total else f"{missing} of {total} time steps"
+            )
+            if bus not in shut_from:
+                shut_from[bus] = _shut_on_the_way(n, seen, bus, ~when)
+            shut = shut_from[bus]
+            why = (
+                f"no open path leads from it to a load ({quoted(shut)} {'is' if len(shut) == 1 else 'are'} shut)"
+                if shut
+                else "no branch leads from it to a load"
+            )
+            out.append(f"Supply “{name}” is not counted in {hours}: {why}.")
+        if bus in seen.served or (when is not None and not when.any()):
+            continue  # a load on its own bus takes some of it
+        most = float((away[bus] if when is None else away[bus][when]).min())
+        if mw > most * (1 + 1e-9):
+            out.append(
+                f"Supply “{name}” ({mw:,.4g} MW) is counted in full, although the open branches at its "
+                f"bus carry {most:,.4g} MW at most."
+            )
+    return out
+
+
+def reach_notes(
+    n, seen: Connected | None, units, storage=(), store_buses=()
+) -> list[str]:
+    """``supply_notes`` for a study's whole fleet, and the note of its separated loads."""
+    from services.adequacy.copt import must_take_generators, solved_capacity
+
+    if seen is None:
+        return []
+    gens = n.generators
+    supplies = [
+        *((u.name, gens.at[u.name, "bus"], u.capacity_mw) for u in units),
+        *(
+            (g, gens.at[g, "bus"], solved_capacity(gens.loc[g]))
+            for g in must_take_generators(n)
+        ),
+        *((s.name, bus, s.p_nom_mw) for s, bus in zip(storage, store_buses)),
+    ]
+    notes = supply_notes(n, seen, supplies)
+    if len(notes) > MOST_NOTES:
+        notes = [
+            *notes[:MOST_NOTES],
+            f"The same holds for more supplies: {len(notes) - MOST_NOTES} further notes are left out.",
+        ]
+    return notes + ([seen.separated.note] if seen.separated is not None else [])
+
+
+def _outlets(n, seen: Connected) -> dict[str, np.ndarray]:
+    """Per bus, the MW per hour that its open branches can carry away together."""
+    out = {str(b): np.zeros(len(n.snapshots)) for b in n.buses.index}
+    for _name, branch in seen.ways:
+        most: dict[str, np.ndarray] = {}
+        for (a, _b), mw in branch.items():
+            most[a] = np.maximum(most.get(a, 0.0), mw)
+        for a, mw in most.items():
+            if a in out:
+                out[a] = out[a] + mw
+    return out
+
+
+def _shut_on_the_way(n, seen: Connected, bus: str, cut) -> list[str]:
+    """The branches that are shut in some hour of ``cut`` where the supply
+    could still get to one of their ends but not to the other."""
+    backwards = [
+        {(b, a): when for (a, b), when in _open(w).items()} for _name, w in seen.ways
+    ]
+    gets_to = reach_through(n, backwards, {bus: cut})
+    names = [(comp, name) for comp in BRANCHES for name in getattr(n, comp).index]
+    out = []
+    for (comp, name), (label, branch) in zip(names, seen.ways):
+        df = getattr(n, comp)
+        ends = [
+            str(df.at[name, c])
+            for c in df.columns
+            if c.startswith("bus") and c[3:].isdigit()
+        ]
+        ends = [b for b in ends if b in gets_to]
+        if not ends:
+            continue
+        ways = [(ends[0], b) for b in ends[1:]]
+        if comp != "links":
+            ways += [(b, a) for a, b in ways]
+        if any(
+            (
+                gets_to[a]
+                & ~gets_to[b]
+                & ~(branch.get((a, b), 0.0) > np.zeros(len(cut)))
+            ).any()
+            for a, b in ways
+        ):
+            out.append(label)
+    return out

@@ -750,7 +750,7 @@ def fleet_weights(n):
 
 
 def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
-                       demand_scaled_in_place: bool = False,
+                       demand_scaled_in_place: bool = False, seen=None,
                        ) -> tuple[list[CoptUnit], pd.Series, pd.Series]:
     """
     Apply the membership rule to a network: returns (COPT units, residual
@@ -772,9 +772,17 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     applied through ``services.adequacy.demand`` — unless the caller says the
     transforms are already in place. ``cfg=None`` reads the raw frame, which
     is the LP's basis whenever no scaler is configured.
+
+    E4-38: a supply counts only in the hours in which an open path leads from
+    it to a load (``connected``; ``seen`` is its answer when the caller has
+    it). A unit keeps its place and its size, and its availability is 0 in the
+    other hours, so every unit draws the outages it always drew.
     """
+    from services.adequacy.connected import connected
     from services.adequacy.metrics import electrical_columns
 
+    if seen is None:
+        seen = connected(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
     gens = n.generators
     buses = n.buses
     loads = n.loads
@@ -791,6 +799,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     refused: list[str] = []
     for g, cap, series, row in _membership_walk(
             n, elec_buses, keep_zero_capacity=keep_zero_capacity):
+        when = None if seen is None else seen.at(gens.at[g, "bus"])
         if row["source"] != "missing":
             # Whole-branch review S1: a rate outside [0, 1) reaches here from
             # a bundle or netCDF the schemas never saw. Convolving it turns
@@ -820,6 +829,9 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
             cite = ""
             if str(row["source"]) == "carrier_default":
                 cite = _lib_cite(carrier) or ""
+            profile = _occurrence_profile(p_max_pu_t, g, snapshots)
+            if when is not None:
+                profile = when.astype(np.float64) if profile is None else profile * when
             units.append(CoptUnit(
                 name=str(g),
                 capacity_mw=cap if cf is None else cap * cf,
@@ -827,7 +839,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 basis=str(row["basis"]), mttr_hours=float(row["mttr_hours"]),
                 source=str(row["source"]),
                 library_citation=cite,
-                profile=_occurrence_profile(p_max_pu_t, g, snapshots),
+                profile=profile,
                 capacity_series=(series if cf is None or series is None
                                  else series * cf),
                 folded_constant=cf,
@@ -857,6 +869,8 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 if not math.isfinite(static):
                     static = 1.0
                 avail = pd.Series(max(static, 0.0) * cap_h, index=snapshots)
+            if when is not None:
+                avail = avail * when
             must_take = must_take.add(avail, fill_value=0.0)
 
     refuse_bases(refused, "generator(s)")
@@ -876,6 +890,15 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
         for l in loads.index:
             if str(loads.at[l, "bus"]) not in elec_buses:
                 continue
+            if seen is not None and seen.joined is not None:
+                # a grid behind its import Links: what is apart from them neither feeds nor drains them
+                apart = ~seen.joined[str(loads.at[l, "bus"])]
+                if apart.any():
+                    here = (p_set_t[l].reindex(snapshots).fillna(0.0)
+                            if p_set_t is not None and l in getattr(p_set_t, "columns", [])
+                            else pd.Series(float(loads.at[l, "p_set"] or 0.0), index=snapshots))
+                    demand = demand.add(here * ~apart, fill_value=0.0)
+                    continue
             if p_set_t is not None and l in getattr(p_set_t, "columns", []):
                 demand = demand.add(p_set_t[l].reindex(snapshots).fillna(0.0),
                                     fill_value=0.0)

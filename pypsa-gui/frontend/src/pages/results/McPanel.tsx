@@ -776,7 +776,12 @@ export function McPanel() {
                   </tbody>
                 </table>
               </div>
-              {!!m?.rare_outages?.length && (
+              {m?.rare_outages?.some(r => r.kind === 'separated parts') && (
+                <p className="text-[10px] text-muted" data-testid="elcc-loads-apart">
+                  No open branch joins some of the loads, so the baseline shortfalls of this table can be too low.
+                </p>
+              )}
+              {m?.rare_outages?.some(r => r.kind !== 'separated parts') && (
                 <p className="text-[10px] text-muted" data-testid="elcc-rare-outages">
                   Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.
                 </p>

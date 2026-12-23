@@ -751,7 +751,9 @@ def _stage_mc_certify(st: _Study) -> None:
         note = rare_text(held, int(res["n_samples"]), mc_mod.MAX_DRAWS)
         rare_held = {"text": note,
                      "names": [x["name"] for x in held],
-                     "draws_needed": max(x["draws_needed"] for x in held)}
+                     "draws_needed": (None if any(x["draws_needed"] is None for x in held)
+                                      else max(x["draws_needed"] for x in held)),
+                     "apart": any(x["draws_needed"] is None for x in held)}
     # template-e2e 21: a target under the floor is not a straddle; the
     # verdict text and Improve state the floor and the fewest draws.
     is_below = below_floor(target_h, floor)

@@ -128,6 +128,11 @@ class StorageSpec:
     source: str = "missing"
     # P7: citation when ``source == "carrier_default"``.
     library_citation: str = ""
+    # E4-38: ``(H,)`` bool, the hours in which an open path leads from the
+    # store to a load; None when that is every hour. In the others it neither
+    # gives nor takes, and its energy stays.
+    connected: np.ndarray | None = field(default=None, compare=False,
+                                         hash=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -174,6 +179,10 @@ class MCInputs:
     # ``step_clock``'s disclosure, for ``mc_adequacy``'s ``clock``; None when
     # the steps are one hour and the ``stores`` weights say so too.
     clock: dict | None = field(default=None, compare=False)
+    # E4-38: the hours in which loads lie in parts that no open branch joins
+    # (``connected.SeparatedLoads``), which the copper plate adds up all the
+    # same; None when there are none.
+    separated: object | None = field(default=None, compare=False)
 
     def __post_init__(self):
         _check_step_h(self.step_h, np.asarray(self.residual).size)
@@ -493,7 +502,8 @@ def _hours_text(values) -> str:
 
 
 def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
-                    demand_scaled_in_place: bool = False) -> MCInputs:
+                    demand_scaled_in_place: bool = False,
+                    ports=None) -> MCInputs:
     """
     Freeze a network into MCInputs. Call this ONCE under the PyPSAService lock;
     everything downstream is lock-free (spec §1).
@@ -524,9 +534,13 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
 
     # Phase 12c-0: the LP's demand basis, threaded to the one place demand
     # is built (the fifteenth finding).
+    # E4-38: which supply reaches a load, and when. ``ports`` is ``connected``'s.
+    from services.adequacy.connected import connected, reach_notes
+
+    seen = connected(n, cfg, demand_scaled_in_place=demand_scaled_in_place, ports=ports)
     units, residual, weights = fleet_and_residual(
         n, keep_zero_capacity=keep_zero_capacity, cfg=cfg,
-        demand_scaled_in_place=demand_scaled_in_place)
+        demand_scaled_in_place=demand_scaled_in_place, seen=seen)
     snapshots = n.snapshots
 
     # np.ascontiguousarray on .to_numpy(copy=True): no view onto a pandas block
@@ -537,6 +551,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         np.asarray(weights.reindex(snapshots).to_numpy(), dtype=np.float64))
 
     storage: list[StorageSpec] = []
+    store_buses: list[str] = []
     from services.solver import bess_roles
     from services.solver.storage_inventory import SPLIT, list_storages, storage_notes
     entries = list_storages(n)
@@ -646,7 +661,9 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 basis=str(occ["basis"] or ""),
                 source=str(occ["source"]),
                 library_citation=cite,
+                connected=None if seen is None else seen.at(e.bus),
             ))
+            store_buses.append(str(e.bus))
         refuse_bases(bad_bases, "storage asset(s)")
         if bad_rates:
             raise OutageRateError(
@@ -699,8 +716,9 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             except (KeyError, TypeError, ValueError):
                 static = 1.0
             avail = np.full(len(snapshots), static, dtype=np.float64)
-        profiles[str(name)] = np.ascontiguousarray(
-            np.asarray(avail, dtype=np.float64) * cap_h)
+        mw = np.asarray(avail, dtype=np.float64) * cap_h
+        when = None if seen is None else seen.at(gens.at[name, "bus"])
+        profiles[str(name)] = np.ascontiguousarray(mw if when is None else mw * when)
 
     stores_w = n.snapshot_weightings["stores"].reindex(snapshots).to_numpy(
         dtype=np.float64)
@@ -716,6 +734,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         nyears=float(horizon_years(n)),
         vre_profiles=profiles,
         storage_notes=tuple(notes),
+        fleet_notes=tuple(reach_notes(n, seen, units, storage, store_buses)),
+        separated=None if seen is None else seen.separated,
     )
 
 
@@ -1594,13 +1614,28 @@ class _PocketRun:
         return short
 
 
+def store_power(stores, p_nom, start: int, end: int, *, any_series: bool):
+    """``power(h)``: ``p_nom`` of ``block_store_arrays`` in step ``h``, 0 for a
+    store that no open path joins to a load then (E4-38)."""
+    if all(getattr(s, "connected", None) is None for s in stores):
+        return lambda h: p_nom
+    kept = _block_stores(stores, start, end, any_series=any_series)
+    on = np.array([np.ones(end - start) if s.connected is None else s.connected[start:end]
+                   for s in kept], dtype=np.float64).reshape(len(kept), end - start)
+    return lambda h: p_nom * on[:, h - start]
+
+
 def _block_store_names(stores, start: int, end: int, *, any_series: bool) -> list:
     """The names of the stores ``block_store_arrays`` keeps in this block, in
     its order (its row order)."""
+    return [s.name for s in _block_stores(stores, start, end, any_series=any_series)]
+
+
+def _block_stores(stores, start: int, end: int, *, any_series: bool) -> list:
     if not any_series:
-        return [s.name for s in stores]
+        return list(stores)
     from services.adequacy.activity import block_capacity
-    return [s.name for s in stores
+    return [s for s in stores
             if block_capacity(s.p_nom_mw, s.capacity_series, start, end) > 0.0]
 
 
@@ -1672,7 +1707,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
 
     out: dict = {}
     for label, start, end in inputs.periods:
-        n_store, p_nom, e_nom, eff_s, eff_d = _store_arrays(start, end)
+        n_store, p_full, e_nom, eff_s, eff_d = _store_arrays(start, end)
+        power = store_power(all_stores, p_full, start, end, any_series=any_series)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         # float64 accumulators: EUE sums 8760 terms of very different
         # magnitudes and float32 would lose the small ones (global constraint).
@@ -1690,6 +1726,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
 
         for h in range(start, end):
             _check_stop(stop_event)
+            p_nom = power(h)
             deficit = residual[h] - cap_t[h] - firm
             if run is not None:
                 deficit = run.split(h, deficit)

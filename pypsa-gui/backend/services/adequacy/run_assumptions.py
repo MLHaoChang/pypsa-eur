@@ -293,6 +293,20 @@ def voll_missing_row() -> dict:
     )
 
 
+def supply_reach_row(note: str) -> dict:
+    """A supply the outage figures leave out for want of an open path to a
+    load, or loads they add up although nothing joins them (E4-38)."""
+    return _row(
+        "supply_reach",
+        "Supply and loads that no open branch joins",
+        None,
+        note,
+        "derived",
+        "read from the branches' sizes and limits, hour by hour",
+        ASSET_SECTION,
+    )
+
+
 def common_cause_row(note: str) -> dict:
     """The row a surface that does not model the project's stored
     common-cause groups carries (DC chain 72 PR 1b): ``note`` is

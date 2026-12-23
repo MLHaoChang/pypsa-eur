@@ -552,7 +552,7 @@ def test_only_the_outages_that_hold_a_plan_back_are_named():
     )
     assert [r.name for r in plan.rare] == ["u0", "u1"]
     assert plan(np.zeros(500)) is False
-    assert plan._held_by() == ["u0"]
+    assert [r.name for r in plan._held_by()] == ["u0"]
 
 
 # ── How often the rule is wrong ───────────────────────────────────────────

@@ -55,6 +55,10 @@ __all__ = [
 ]
 
 
+#: Why no number of draws settles a plan whose loads lie apart (E4-38).
+APART_REASON = "no open branch joins some of the loads"
+
+
 def event_hours(weights, n_samples, draws) -> float | None:
     """One more sampled draw as heavy as the heaviest seen, never less than
     one shortfall hour at the heaviest snapshot: ``max(w_max, d_max) / n``.
@@ -128,11 +132,15 @@ def lole_verdict(
         # the simulation's own range is above it too.
         arm = math.inf if event_h is None else lole + float(event_h) + rare_h
         held = deciding_outages(rare_outages, min(hi, arm) - target)
-        need = max(int(r["draws_needed"]) for r in held)
+        apart = any(r["draws_needed"] is None for r in held)
+        need = max(int(r["draws_needed"] or 0) for r in held)
         if min(hi, arm) - rare_h <= target:
             # The simulation alone would pass: these lines hold it back.
             out["held_by"] = [r["name"] for r in held]
-        if need > max_draws:
+        if apart:
+            out["held_apart"] = "held_by" in out
+            out["settle_draws"], out["settle_reason"] = None, APART_REASON
+        elif need > max_draws:
             out["settle_draws"], out["settle_reason"] = (
                 None,
                 (f"beyond the limit of {int(max_draws)} draws"),
@@ -262,7 +270,11 @@ def not_confident_copy(
         from services.adequacy.rare_outages import quoted
 
         names = quoted(goal["held_by"])
-        event_clause = f"the draws hold too few outages of {names} to rule them out"
+        event_clause = (
+            f"no open branch joins {names}, so a surplus in one part may hide a shortfall in another"
+            if goal.get("held_apart")
+            else f"the draws hold too few outages of {names} to rule them out"
+        )
     settle = settle_text(goal)
     if goal.get("limit_draws"):
         said = _undecided_text(mc, goal, target_h, lever, years)
@@ -303,6 +315,11 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
         return head + (
             "The estimate lies on the goal itself, so more draws would not decide it. "
             "Plan a little more supply, or allow more shortfall. "
+        )
+    if goal.get("held_apart"):
+        return head + (
+            f"No open branch joins {quoted(goal['held_by'])}, so a surplus in one part may hide a shortfall in "
+            "another. Join the parts, or study each one on its own. "
         )
     return head + (
         f"Outages of {quoted(goal['held_by'])} are too rare to draw "
