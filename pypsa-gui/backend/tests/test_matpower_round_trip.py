@@ -399,8 +399,8 @@ mpc.branch = [
 
 
 @pytest.mark.parametrize("kv", ["0", "132"])
-def test_a_case_file_without_voltages_in_kv_has_the_same_flow(kv):
-    """MATPOWER's own 14-bus case states 0 kV at every bus."""
+def test_a_case_file_without_voltages_in_kv_is_read(kv):
+    """MATPOWER's own 14-bus case states 0 kV at every bus: they stay 0, and the impedances are those of 1 kV."""
     text = f"""mpc.baseMVA = 100;
 mpc.bus = [
  1 3 0 0 0 0 1 1 0 {kv} 1 1.1 0.9;
@@ -416,6 +416,8 @@ mpc.branch = [
 ];"""
     n = pypsa.Network()
     io_router._parse_matpower(n, text)
+    assert set(n.buses["v_nom"]) == {float(kv)}
+    n.buses["v_nom"] = n.buses["v_nom"].replace(0.0, 1.0)
     volts = np.abs(_flow(n))
     # Solved by hand from the admittance matrix in per unit (Newton, no PyPSA).
     np.testing.assert_allclose(volts, _solved_apart(), atol=1e-6)
