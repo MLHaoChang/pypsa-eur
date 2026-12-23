@@ -570,7 +570,7 @@ def test_a_pcc_voltage_failure_is_reported_at_once_and_buys_nothing(tmp_path):
     got = row(out, "reactive")
     assert got["status"] == "unresolved" and got["reason"].startswith("pcc_voltage")
     assert SET_POINT in got["reason"]
-    assert pd.isna(got["library_id"]) and got["capex_eur"] == 0.0           # nothing bought for it
+    assert pd.isna(got["library_id"]) and pd.isna(got["capex_eur"])         # nothing bought for it, so no cost
     assert not out["spec"]["campus"].get("statcoms") and not out["spec"]["campus"].get("capacitor_banks")
     assert float(out["cost"]["capex_eur"].sum()) == 0.0
     assert [u["need"] for u in out["unresolved"]] == ["reactive"]
