@@ -235,7 +235,7 @@ def test_the_key_holds_the_rules_of_the_settings_and_of_the_network():
         "packs": {},
     }
     parts = assumptions_digest(**base, network_rules=COUNTED)[1]
-    assert parts["case_rules"] == {"lcoe": 1, "write_off": 1, "running_costs": 1}
+    assert parts["case_rules"] == {"lcoe": 2, "write_off": 1, "running_costs": 1}
 
 
 def test_an_operational_gap_stored_before_the_weight_is_stale():
