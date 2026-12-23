@@ -15,6 +15,7 @@ import threading
 import pytest
 
 from services.adequacy.portfolio import network_fingerprint
+from services.adequacy import sizing_loop as sl
 from services.adequacy import sizing_loop_runner as slr
 from services.solver_service import SolverConfig
 from services.study_chain import feedback as F
@@ -256,3 +257,76 @@ def test_a_larger_frozen_transformer_raises_the_plan_cost_and_flags_no_drop():
     first, second = (r["plan"]["cost_eur"] for r in out["rounds"])
     assert second - first > 0.9 * 25.0 * unit_cost
     assert "cost_drop" not in out["rounds"][1] and out["warnings"] == []
+
+
+def _scripted_sizing(*runs):
+    """The real inner loop on scripted solves: one list of ``(cost, trafo check)`` per planning run."""
+    left = list(runs)
+
+    def sizing(*_args, **kw):
+        rows = left.pop(0)
+
+        def solve(state):
+            cost = rows[state["round"] - 1][0]
+            return {"status": "ok", "cost_eur": cost, "sizes": {"trafo": 103.0}}
+
+        def forward(_result, state):
+            ok = rows[state["round"] - 1][1]
+            cut = {} if ok else {"p_floor_mw": float(state["round"])}
+            return [
+                {
+                    "name": "trafo",
+                    "ok": ok,
+                    "lever": "cut",
+                    "cut": cut,
+                    "library": {"trafo": 125.0},
+                }
+            ]
+
+        return sl.run_sizing_loop(
+            solve, forward, max_rounds=9, freeze_after=2, capacity_tol=-1.0
+        )
+
+    return sizing
+
+
+def _two_plans(first, second):
+    _, t = _setup(sizing=_scripted_sizing(first, second))
+    calls = []
+
+    def check(_plan, _state):
+        calls.append(1)
+        ok = {"ok": True, "evaluated": 1, "source": "test"}
+        return (
+            ok if len(calls) > 1 else ok | {"ok": False, "derates": {"genset_new": 0.9}}
+        )
+
+    out = F.run_feedback(t.plan, [("ram", check)], derate_targets={"genset_new"})
+    assert [r["plan"]["status"] for r in out["rounds"]] == ["converged", "converged"]
+    return out
+
+
+FROZEN = [(1.0e6, False), (1.0e6, False), (1.05e6, False), (1.05e6, True)]
+UNFROZEN = [(1.001e6, True)]
+
+
+@pytest.mark.parametrize(
+    "first,second,missing", [(FROZEN, UNFROZEN, 2), (UNFROZEN, FROZEN, 1)]
+)
+def test_a_cost_without_the_transformer_round_up_is_not_compared(
+    first, second, missing
+):
+    """A plan can settle before its transformer size is frozen. Its cost then lacks the round-up to 125 MVA, and
+    next to one that has it, it reads as a fall: "a cut was lost"."""
+    out = _two_plans(first, second)
+    row = out["rounds"][1]
+    assert out["warnings"] == [] and "cost_drop" not in row and "cost_change" not in row
+    assert row["cost_note"] == (
+        f"The cost is not compared with round 1: the cost of round {missing} does not hold the final transformer sizes."
+    )
+
+
+def test_a_fall_between_two_costs_with_the_round_up_is_still_flagged():
+    out = _two_plans(FROZEN, [(c * 0.95, ok) for c, ok in FROZEN])
+    assert out["rounds"][1]["cost_drop"]["to"] == pytest.approx(1.05e6 * 0.95)
+    assert "a cut was lost" in out["warnings"][0]
