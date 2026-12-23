@@ -1,0 +1,388 @@
+"""
+E4-28: what a must-stay-on bus sends back to the hub is at most what its Links
+take in that direction. The figures are worked out by hand (see the comments)
+or against an hour-by-hour dispatch written for this test.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from services.adequacy import critical_feeders as cf
+from services.adequacy import mc
+from services.adequacy.copt import CoptUnit
+from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
+from tests.test_adequacy_feeder_sizes import _own_unit, _second
+from tests.test_energy_hub_critical_feeder import (
+    _hub_with_one_critical_feeder,
+    _pack,
+    _run,
+)
+
+H = 12
+
+
+@pytest.fixture
+def out_hours(monkeypatch):
+    """Fix the outage hours of units and Links, the same in every draw."""
+
+    def fix(**hours):
+        def chain(stream, u, H, draws, blocks, out, step_h=None):  # noqa: N803
+            out[:] = True
+            out[list(hours.get(u.name, ()))] = False
+
+        monkeypatch.setattr(mc, "_unit_chain", chain)
+
+    return fix
+
+
+def _unit(name, mw, q=0.0):
+    return CoptUnit(name=name, capacity_mw=mw, q=q, mttr_hours=10.0)
+
+
+def _store(name, mw, mwh):
+    return StorageSpec(
+        name, p_nom_mw=mw, e_nom_mwh=mwh, eff_store=1.0, eff_dispatch=1.0
+    )
+
+
+def _pocket(load, into, back, *, outlets=(), **kw):
+    """One feeder ``f`` of ``into`` MW; ``back``: MW through it and each outlet."""
+
+    def series(x):
+        return np.broadcast_to(np.asarray(x, float), (H,)).copy()
+
+    return PocketSpec(
+        name="it",
+        feeders=(("f", 0.1, 10.0),),
+        load=series(load),
+        feeder_mw=(series(into),),
+        outlets=tuple((x, 0.1, 10.0) for x in outlets),
+        back_mw=tuple(series(b) for b in back),
+        **kw,
+    )
+
+
+def _run_hours(spec, residual, units, storage=(), soc=1.0, step=None, draws=2):
+    dt = step or 1.0
+    inputs = MCInputs(
+        units=tuple(units),
+        residual=np.broadcast_to(np.asarray(residual, float), (H,)).copy(),
+        weights=np.full(H, dt),
+        periods=(("ALL", 0, H),),
+        storage=tuple(storage),
+        nyears=H * dt / 8760.0,
+        pockets=(spec,),
+        step_h=None if step is None else np.full(H, step),
+    )
+    lole, eue = simulate(inputs, draws=draws, seed=0, initial_soc_frac=soc)
+    return float(lole[0]), float(eue[0])
+
+
+@pytest.mark.parametrize(
+    "back, hours, mwh",
+    [
+        # Grid out for 4 h. 37.5 MW behind an 80 MW feeder with a 50 MW / 200
+        # MWh battery (150 of it needed there), 5 MW of cooling in the hub.
+        (0.0, 4.0, 20.0),
+        (80.0, 0.0, 0.0),
+        (3.0, 4.0, 8.0),
+    ],
+)
+@pytest.mark.parametrize("step", [None, 1.0])
+def test_a_battery_behind_a_one_way_feeder_does_not_feed_the_hub(
+    out_hours, back, hours, mwh, step
+):
+    out_hours(grid=range(2, 6))
+    spec = _pocket(37.5, 80.0, [back], stores=("bat",))
+    got = _run_hours(
+        spec, 42.5, [_unit("grid", 100.0, 0.1)], [_store("bat", 50.0, 200.0)], step=step
+    )
+    assert got == pytest.approx((hours, mwh))
+
+
+@pytest.mark.parametrize("outward", [False, True])
+@pytest.mark.parametrize("step", [None, 1.0])
+def test_units_send_back_what_the_links_take(out_hours, outward, step):
+    # 20 MW of units, 10 MW of load, 4 MW back: through the feeder itself or
+    # through a second Link that only leads out. The hub lacks 8 - 4 MW.
+    out_hours()
+    spec = (
+        _pocket(10.0, 20.0, [0.0, 4.0], outlets=("away",), units=("own",))
+        if outward
+        else _pocket(10.0, 20.0, [4.0], units=("own",))
+    )
+    got = _run_hours(spec, 18.0, [_unit("own", 20.0)], step=step)
+    assert got == pytest.approx((H, H * 4.0))
+
+
+@pytest.mark.parametrize("step", [None, 1.0])
+def test_what_cannot_leave_charges_the_pockets_battery(out_hours, step):
+    # As above, 6 MW stay in the pocket: 36 MWh in six hours. Then the unit is
+    # out and the feeder too: 10 MW for 3.6 h from the battery, 24 MWh short.
+    # The hub lacks 4 MW for six hours and 8 MW for six.
+    out_hours(own=range(6, 12), f=range(6, 12))
+    spec = _pocket(10.0, 20.0, [4.0], units=("own",), stores=("bat",))
+    got = _run_hours(
+        spec,
+        18.0,
+        [_unit("own", 20.0, 0.1)],
+        [_store("bat", 50.0, 500.0)],
+        soc=0.0,
+        step=step,
+    )
+    assert got == pytest.approx((H, 6 * 4 + 6 * 8 + 24))
+
+
+def test_an_outlet_that_is_out_takes_nothing(out_hours):
+    out_hours(away=[3, 4])
+    spec = _pocket(10.0, 20.0, [0.0, 8.0], outlets=("away",), units=("own",))
+    got = _run_hours(spec, 18.0, [_unit("own", 20.0)])
+    assert got == pytest.approx((2.0, 16.0))
+
+
+def test_an_outlet_does_not_feed_the_pocket(out_hours):
+    # The only feeder is out for two hours; the outlet stays in.
+    out_hours(f=[3, 4])
+    spec = _pocket(10.0, 20.0, [0.0, 8.0], outlets=("away",))
+    assert _run_hours(spec, 10.0, [_unit("hub", 50.0)]) == pytest.approx((2.0, 20.0))
+
+
+@pytest.mark.parametrize("step", [None, 1.0])
+def test_a_battery_closes_the_pockets_gap_first_and_then_helps_the_hub(out_hours, step):
+    # The hub has nothing for its 5 MW; the feeder brings 6 of the pocket's 10.
+    # The battery gives 4, takes the 6 off the hub and sends 3 back: 2 short.
+    out_hours()
+    spec = _pocket(10.0, 6.0, [3.0], stores=("bat",))
+    got = _run_hours(spec, 15.0, [], [_store("bat", 50.0, 1000.0)], step=step)
+    assert got == pytest.approx((H, H * 2.0))
+
+
+@pytest.mark.parametrize("step", [None, 1.0])
+def test_two_batteries_share_the_way_back(out_hours, step):
+    out_hours()
+    spec = _pocket(10.0, 20.0, [3.0], stores=("x", "y"))
+    stores = [_store("x", 50.0, 1000.0), _store("y", 50.0, 1000.0)]
+    got = _run_hours(spec, 18.0, [], stores, step=step)
+    assert got == pytest.approx((H, H * 5.0))
+
+
+def _reference(h, own, up_f, up_o, load, into, back, residual, hub, bat, soc):
+    """One hour by hand: ``(pocket short, hub short, battery MWh after)``."""
+    carried = into if up_f else 0.0
+    out = back[0] * up_f + back[1] * up_o
+    gap = load - own
+    power, energy = bat
+    if gap > carried:  # the battery serves the pocket, then takes the hub's part
+        give = min(gap - carried, power, soc)
+        soc, power = soc - give, power - give
+        pocket, brought, sent = gap - carried - give, carried, 0.0
+    else:
+        pocket, brought = 0.0, max(gap, 0.0)
+        sent = min(max(-gap, 0.0), out)
+        take = min(max(-gap, 0.0) - sent, power, energy - soc)
+        soc, power = soc + take, power - take
+    need = residual - load + brought - sent - hub
+    if need > 0:
+        give = min(need, power, soc, brought + out - sent)
+        return pocket, need - give, soc - give
+    take = min(-need, power, energy - soc, carried - brought + sent)
+    return pocket, 0.0, soc + take
+
+
+@pytest.mark.parametrize("case", range(60))
+def test_against_an_hourly_dispatch_written_for_this_test(out_hours, case):
+    rng = np.random.default_rng(case)
+    gone = {x: np.flatnonzero(rng.random(H) < 0.3) for x in ("f", "away", "own", "hub")}
+    out_hours(**gone)
+    load, into, b0, b1 = (rng.integers(0, 15, H).astype(float) for _ in range(4))
+    rest = rng.integers(0, 12, H).astype(float)
+    own, hub = float(rng.integers(0, 20)), float(rng.integers(5, 25))
+    bat = (float(rng.integers(1, 12)), float(rng.integers(5, 60)))
+    spec = _pocket(
+        load, into, [b0, b1], outlets=("away",), units=("own",), stores=("bat",)
+    )
+    got = _run_hours(
+        spec,
+        load + rest,
+        [_unit("own", own, 0.1), _unit("hub", hub, 0.1)],
+        [_store("bat", *bat)],
+        soc=0.5,
+    )
+    soc, hours, mwh = bat[1] / 2, 0.0, 0.0
+    for h in range(H):
+        a, b, soc = _reference(
+            h,
+            own * (h not in gone["own"]),
+            h not in gone["f"],
+            h not in gone["away"],
+            load[h],
+            into[h],
+            (b0[h], b1[h]),
+            load[h] + rest[h],
+            hub * (h not in gone["hub"]),
+            bat,
+            soc,
+        )
+        hours += a > 1e-9 or b > 1e-9
+        mwh += a + b
+    assert got == pytest.approx((hours, mwh), abs=1e-6)
+
+
+def test_a_way_back_that_is_wide_enough_changes_no_draw():
+    # Real outages, two feeders, two batteries: bit for bit without the limit.
+    n_h = 600
+    base = dict(
+        name="it",
+        feeders=(("a", 0.2, 10.0), ("b", 0.2, 10.0)),
+        load=np.full(n_h, 5.0),
+        units=("own",),
+        stores=("bat",),
+        feeder_mw=(np.full(n_h, 30.0),) * 2,
+    )
+
+    def run(back):
+        inputs = MCInputs(
+            units=(_unit("own", 7.0, 0.2), _unit("hub", 6.0, 0.1)),
+            residual=np.full(n_h, 9.0),
+            weights=np.ones(n_h),
+            periods=(("ALL", 0, n_h),),
+            storage=(_store("bat", 4.0, 8.0), _store("hubbat", 3.0, 9.0)),
+            nyears=n_h / 8760.0,
+            pockets=(PocketSpec(**base, back_mw=back),),
+        )
+        return simulate(inputs, draws=50, seed=1)
+
+    free, wide = run(()), run((np.full(n_h, 40.0),) * 2)
+    none = run((np.zeros(n_h),) * 2)
+    assert all(np.array_equal(a, b) for a, b in zip(free, wide))
+    assert none[1].sum() > free[1].sum()
+
+
+@pytest.mark.parametrize(
+    "bad", [dict(back_mw=()), dict(back_mw=(np.zeros(H),)), dict(feeder_mw=())]
+)
+def test_sizes_back_that_do_not_fit_are_refused(bad):
+    good = _pocket(1.0, 2.0, [0.0, 1.0], outlets=("away",))
+    with pytest.raises(ValueError):
+        PocketSpec(**{**good.__dict__, **bad})
+
+
+def test_the_stored_result_depends_on_the_way_back():
+    from services.adequacy.elcc import baseline_key
+
+    def key(back):
+        inputs = MCInputs(
+            units=(_unit("hub", 50.0),),
+            residual=np.full(H, 5.0),
+            weights=np.ones(H),
+            periods=(("ALL", 0, H),),
+            storage=(),
+            nyears=1.0,
+            pockets=(_pocket(5.0, 6.0, [back]),),
+        )
+        return baseline_key(
+            inputs, draws=2, seed=0, cov_target=0.1, max_draws=2, batch=2
+        )
+
+    assert key(1.0) == key(1.0) != key(2.0)
+
+
+# ── from the network ────────────────────────────────────────────────────
+
+
+def _backs(n):
+    back = cf.critical_feeders(
+        n, hub_buses=["island", "crit"], import_links=["import_poc"]
+    )[2]
+    return {x: float(mw.max()) for x, (_, _, mw) in back[("crit",)].items()}
+
+
+def test_every_link_out_of_the_pocket_counts_with_its_loss():
+    n = _hub_with_one_critical_feeder()
+    assert _backs(n) == {}  # one way
+    n.links.at["crit_feeder", "p_min_pu"] = -0.5
+    n.links.at["crit_feeder", "efficiency"] = 0.9
+    # Run in reverse 10 MW reach the hub's end and 9 the pocket's: the smaller.
+    _second(n, "away", bus0="crit", bus1="island", p_nom=8.0, efficiency=0.5)
+    _second(n, "gain", bus0="crit", bus1="island", p_nom=2.0, efficiency=3.0)
+    assert _backs(n) == pytest.approx({"crit_feeder": 9.0, "away": 4.0, "gain": 2.0})
+
+
+@pytest.mark.parametrize(
+    "p_min, away, mwh",
+    [(0.0, None, 8760 * 5.0), (-0.05, None, 8760 * 4.0), (0.0, 3.0, 8760 * 2.0)],
+)
+def test_a_study_holds_the_limit(p_min, away, mwh):
+    # The hub's own plants give 45 MW for a load of 50; the must-stay-on bus
+    # needs 10 of its 30 MW and could cover the rest.
+    n = _own_unit(_hub_with_one_critical_feeder(feeder_rate=1e-9), mw=30.0)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = 22.5
+    n.links.at["crit_feeder", "p_min_pu"] = p_min
+    if away:
+        _second(n, "away", bus0="crit", bus1="island", p_nom=away, rate=1e-9)
+    inputs = _certified_inputs(n)
+    lole, eue = simulate(inputs, draws=2, seed=0)
+    assert eue.mean() == pytest.approx(mwh, rel=1e-3)
+
+
+def _certified_inputs(n):
+    from services.adequacy import eh_stages as S
+
+    kept = {}
+    real = cf.mc_pocket_specs
+
+    def spy(n_, rows, pockets, inputs):
+        kept["specs"], kept["inputs"] = real(n_, rows, pockets, inputs), inputs
+        return kept["specs"]
+
+    cf.mc_pocket_specs, _ = spy, S
+    try:
+        _run(n, _pack())
+    finally:
+        cf.mc_pocket_specs = real
+    from dataclasses import replace
+
+    return replace(kept["inputs"], pockets=kept["specs"])
+
+
+@pytest.mark.parametrize("p_min, verdict", [(0.0, "inconclusive"), (-1.0, "pass")])
+def test_a_bus_that_is_not_simulated_and_could_send_more_gets_no_pass(p_min, verdict):
+    # A must-take solar plant: the simulation nets it off the load, so it
+    # cannot follow it into the pocket, and the hub counts it in full.
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
+    n.links.at["crit_feeder", "p_min_pu"] = p_min
+    n.add("Carrier", "solar")
+    n.add(
+        "Generator",
+        "pv",
+        bus="crit",
+        carrier="solar",
+        p_nom=15.0,
+        p_max_pu=np.linspace(0.0, 1.0, len(n.snapshots)),
+    )
+    sec = _run(n, _pack()).sections["certification"]
+    [row] = sec.payload["critical_feeders"]
+    assert row["model"] == "unsampled"
+    assert sec.payload["verdict"] == verdict, sec.note
+    assert (
+        "can give more than its own load and its feeders take" in (sec.note or "")
+    ) is (verdict != "pass")
+
+
+def test_a_fail_stays_a_fail_there():
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = 31.0
+    n.generators.loc[["gen_a", "gen_b"], "outage_rate_value"] = 0.05
+    n.add("Carrier", "solar")
+    n.add(
+        "Generator",
+        "pv",
+        bus="crit",
+        carrier="solar",
+        p_nom=15.0,
+        p_max_pu=np.linspace(0.0, 1.0, len(n.snapshots)),
+    )
+    sec = _run(n, _pack()).sections["certification"]
+    assert sec.payload["verdict"] == "fail"

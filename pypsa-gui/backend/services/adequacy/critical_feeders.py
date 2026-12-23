@@ -120,6 +120,10 @@ class Pocket:
     # delivers per snapshot (inf: size not known). Empty: ``u`` decides alone.
     q: dict[str, float] = field(default_factory=dict)
     feeder_mw: dict[str, np.ndarray] = field(default_factory=dict)
+    # E4-28: per Link that can carry power from the pocket to the hub (a feeder
+    # or not) its outage rate and repair time (None: not known) and the MW per
+    # snapshot the hub gets through it at most.
+    back: dict[str, tuple] = field(default_factory=dict)
     # Only these combinations count (``bound_undrawn``); None: all.
     only_out: list[tuple[str, ...]] | None = None
 
@@ -196,6 +200,25 @@ def _delivers(n, lk: str, side_bus: str, size: np.ndarray, blocks) -> np.ndarray
     return out
 
 
+def _reaches_hub(n, lk: str, end: str, size: np.ndarray, blocks) -> np.ndarray:
+    """MW the hub gets at most through Link ``lk`` from a pocket at its
+    ``end``, per snapshot: never more than what leaves the pocket, so an
+    efficiency only lowers it, whichever way the Link runs (E4-28)."""
+    from services.adequacy.eh_stages import LINK_EFFICIENCY_DEFAULT, link_attr_series
+
+    if end == "bus0":
+        pu = link_attr_series(n, lk, "p_max_pu", 1.0)[0]
+    else:
+        pu = -link_attr_series(n, lk, "p_min_pu", 0.0)[0]
+    eff = link_attr_series(n, lk, "efficiency", LINK_EFFICIENCY_DEFAULT)[0]
+    pu = pu * np.minimum(eff, 1.0)
+    out = np.zeros(len(n.snapshots))
+    for (_, start, stop), mw in zip(blocks, size):
+        on = pu[start:stop] > 0
+        out[start:stop][on] = mw * pu[start:stop][on]
+    return out
+
+
 def _on_supply_paths(
     n,
     buses: list[str],
@@ -252,9 +275,10 @@ def critical_feeder_rows(
 
 def critical_feeders(
     n, *, hub_buses: list[str], import_links: list[str]
-) -> tuple[list[dict], dict]:
+) -> tuple[list[dict], dict, dict]:
     """The rows described in the module docstring, sorted by Link name, and
-    ``{(pocket buses, Link): MW per snapshot}`` for ``pocket_series``."""
+    for ``pocket_series`` ``{(pocket buses, Link): MW per snapshot}`` and
+    ``{pocket buses: Pocket.back}``."""
     from services.adequacy.activity import period_blocks
     from services.adequacy.eh_stages import (
         _branch_edges,
@@ -274,11 +298,11 @@ def critical_feeders(
     # supplying unit the fleet walk already samples, not a feeder.
     buses = [str(b) for b in electrical_columns(n, [str(b) for b in hub_buses])]
     if not buses or "eh_critical" not in n.buses.columns:
-        return [], {}
+        return [], {}, {}
     crit = {b for b in buses if _truthy(n.buses.at[b, "eh_critical"])}
     ldf = getattr(n, "links", None)
     if not crit or ldf is None or ldf.empty:
-        return [], {}
+        return [], {}, {}
     inside = set(buses)
     skip = {str(x) for x in import_links}
     internal = [
@@ -347,6 +371,7 @@ def critical_feeders(
     cut = set(usable) | relevant | empty
     rows: list[dict] = []
     feeder_mw: dict = {}
+    back: dict = {}
     comp, groups = comps(cut)
     fed = {i for i, g in groups.items() if g & supplied}
     for i, g in sorted(groups.items(), key=lambda kv: sorted(kv[1])):
@@ -456,6 +481,12 @@ def critical_feeders(
                 if not on:
                     mw[start:stop] = 0.0
             feeder_mw[tuple(sorted(g)), lk] = mw
+        # Every Link to the hub, also one that only leads out of the pocket.
+        back[tuple(sorted(g))] = {
+            lk: (*usable.get(lk, (None, None)), mw)
+            for lk, (end, _) in ends.items()
+            if (mw := _reaches_hub(n, lk, end, sizes[lk], blocks)).any()
+        }
         bounded = model == UNSAMPLED and not chained and not too_many
         for lk in unbuilt:
             rows.append(
@@ -520,7 +551,7 @@ def critical_feeders(
                     "eue_mwh": None,
                 }
             )
-    return sorted(rows, key=lambda r: r["name"]), feeder_mw
+    return sorted(rows, key=lambda r: r["name"]), feeder_mw, back
 
 
 def pocket_series(
@@ -530,11 +561,12 @@ def pocket_series(
     cfg=None,
     demand_scaled_in_place: bool = False,
     feeder_mw: dict | None = None,
+    back: dict | None = None,
 ) -> list[Pocket]:
     """One ``Pocket`` per composed pocket and per bounded one (``bound``),
     with its load per snapshot read on the MC's own demand basis
     (``demand.demand_frame_for``) and what each feeder carries
-    (``feeder_mw``, from ``critical_feeders``). A pocket whose loads are all
+    and gives back (``feeder_mw``, ``back``, from ``critical_feeders``). A pocket whose loads are all
     switched off is not evaluated: no ``Pocket``, and its rows say why."""
     from services.adequacy.demand import (
         demand_frame_for,
@@ -568,6 +600,7 @@ def pocket_series(
                     for f in r["feeders"]
                     if feeder_mw and (key, f) in feeder_mw
                 },
+                back=dict((back or {}).get(key, {})),
             )
         if r.get("q") is not None and not r.get("dead"):
             pockets[key].q[str(r["name"])] = float(r["q"])
@@ -661,30 +694,45 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
     return units, stores, missing
 
 
-def _sends_unlimited(n, p: Pocket, units: list[str], stores: list[str], inputs) -> bool:
-    """Whether what the simulation lets the pocket send to the hub can exceed
-    what its feeders take: in some hour its units and stores can give more
-    than its own load plus the feeders' limits out of the pocket."""
+def _can_send_more(n, p: Pocket) -> bool:
+    """Whether the units and batteries at the pocket's buses, at full size,
+    exceed its load and what the hub can get back through its Links (E4-28).
+    Asked for a pocket that is not simulated: the hub counts them in full."""
     from services.adequacy.activity import period_blocks
-    from services.adequacy.copt import _availability_mw
     from services.adequacy.mc import SHORTFALL_TOL
 
-    give = -np.clip(np.asarray(p.load, dtype=float), 0.0, None)
-    for u in inputs.units:
-        if u.name in units:
-            give = give + _availability_mw(u, len(give))
-    for s in inputs.storage:
-        if s.name in stores:
-            give = give + (
-                s.p_nom_mw if s.capacity_series is None else s.capacity_series
-            )
     blocks = period_blocks(n.snapshots)
-    sizes = _sizes(n, "links", blocks)
-    for f in p.feeders:
-        ends = [str(n.links.at[f, e]) for e in ("bus0", "bus1")]
-        far = ends[ends[0] in p.pocket_buses]
-        give = give - _delivers(n, f, far, sizes[f], blocks)
-    return bool((give > SHORTFALL_TOL).any())
+    inside = set(p.pocket_buses)
+    give = np.zeros(len(blocks))
+    for comp, end in (
+        ("generators", "bus"),
+        ("storage_units", "bus"),
+        ("stores", "bus"),
+        ("links", "bus1"),
+    ):
+        df = getattr(n, comp, None)
+        if df is None or df.empty:
+            continue
+        sizes = _sizes(n, comp, blocks)
+        for x in df.index:
+            if str(df.at[x, end]) not in inside or (
+                comp == "links"
+                and (str(x) in p.feeders or str(df.at[x, "bus0"]) in inside)
+            ):
+                continue
+            # A Store has no power rating: no limit.
+            give += (
+                np.where(sizes[str(x)] > 0, np.inf, 0.0)
+                if comp == "stores"
+                else (sizes[str(x)])
+            )
+    take = np.clip(np.asarray(p.load, dtype=float), 0.0, None)
+    for _, _, mw in p.back.values():
+        take = take + mw
+    return any(
+        (mw - take[start:stop] > SHORTFALL_TOL).any()
+        for (_, start, stop), mw in zip(blocks, give)
+    )
 
 
 def mc_pocket_name(p: Pocket) -> str:
@@ -728,6 +776,8 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
         units, stores, missing = _carried_supply(n, p, unit_names, store_names)
         if missing:
             continue
+        # Its Links that only lead out; one without outage data counts as out.
+        outlets = [x for x in p.back if x not in p.feeders and p.back[x][0] is not None]
         if not units and not stores:
             # GK A E3: its own supply is only a battery the MC credits no
             # hourly discharge (a load-side UPS), so it has nothing of its
@@ -759,10 +809,16 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 )
                 if p.feeder_mw
                 else (),
+                outlets=tuple((x, *map(float, p.back[x][:2])) for x in outlets),
+                back_mw=tuple(
+                    p.back[x][2] if x in p.back else np.zeros(len(p.load))
+                    for x in [str(r["name"]) for r in live or feeder_rows[:1]] + outlets
+                )
+                if p.feeder_mw
+                else (),
             )
         )
         p.sampled, p.bound = True, False
-        sends = _sends_unlimited(n, p, units, stores, inputs)
         for r in rows:
             if r["name"] in p.feeders and r["model"] == NO_CAPACITY:
                 r["upper_bound"] = False
@@ -770,14 +826,17 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
             elif r["name"] in p.feeders:
                 r["model"] = SAMPLED
                 r["upper_bound"] = False
-                if sends:
-                    r["sends_unlimited"] = True
                 r["reason"] = (
                     "sampled in the simulation: while it is out, the "
                     "must-stay-on bus runs on its own units and storage"
                 )
                 # Its hours are the MC's, not a closed-form figure.
                 r["lole_h"] = r["eue_mwh"] = None
+    for p in pockets:
+        if p.own_units and p.bound and _can_send_more(n, p):
+            for r in rows:
+                if r["name"] in p.feeders:
+                    r["sends_unlimited"] = True
     return tuple(specs)
 
 
@@ -1110,16 +1169,28 @@ def bounded_verdict(
     # E4-06: what else has no bound, one sentence each.
     together = sorted({tuple(r["fails_with"]) for r in rows if r.get("fails_with")})
     many = sorted({tuple(r["buses"]) for r in rows if r.get("too_many")})
-    unbounded = [
-        f"{_quoted(names)} can fail together: each has a shared outage "
-        "rate, which the study does not simulate for feeders inside the hub. "
-        "Feeders without a shared cause would settle it"
-        for names in together
-    ] + [
-        f"{_quoted(buses)} has more than {MAX_FEEDERS} feeders, too many to go through every "
-        "combination of outages. Fewer feeders would settle it"
-        for buses in many
-    ]
+    unbounded = (
+        [
+            f"{_quoted(names)} can fail together: each has a shared outage "
+            "rate, which the study does not simulate for feeders inside the hub. "
+            "Feeders without a shared cause would settle it"
+            for names in together
+        ]
+        + [
+            f"{_quoted(buses)} has more than {MAX_FEEDERS} feeders, too many to go through every "
+            "combination of outages. Fewer feeders would settle it"
+            for buses in many
+        ]
+        + [
+            f"The units and batteries of {_quoted(buses)} can give more than its own "
+            "load and its feeders take, and this bus is not simulated, so the hub can "
+            "look better supplied than it is. Outage data for its feeders and units "
+            "would settle it"
+            for buses in sorted(
+                {tuple(r["buses"]) for r in rows if r.get("sends_unlimited")}
+            )
+        ]
+    )
     no_bound = sorted(
         set(chained)
         | {str(f) for names in together for f in names}
@@ -1292,8 +1363,9 @@ def certification_note(rows: list[dict]) -> str | None:
     for buses in sorted({tuple(r["buses"]) for r in rows if r.get("sends_unlimited")}):
         said.append(
             f"The units and batteries of {_quoted(buses)} can give more than its "
-            "own load and its feeders take. The simulation does not limit what "
-            "goes back to the hub, so the hub can look better supplied than it is"
+            "own load and its feeders take. This bus is not simulated, so nothing "
+            "limits what goes back to the hub, and the hub can look better "
+            "supplied than it is"
         )
     for names in sorted({tuple(r["fails_with"]) for r in rows if r.get("fails_with")}):
         said.append(

@@ -41,7 +41,7 @@ def _second(n, name="crit_feeder_2", **kw):
 def _rows(n):
     return cf.critical_feeders(
         n, hub_buses=["island", "crit"], import_links=["import_poc"]
-    )
+    )[:2]
 
 
 def _terms(n):
@@ -193,50 +193,6 @@ def test_a_bus_whose_feeders_all_have_no_capacity_lives_on_its_own_unit():
     assert pay["eue_mwh"] == pytest.approx(10 * report.mc_lole_h)
 
 
-@pytest.mark.parametrize(
-    "own, p_min, said",
-    [
-        # Load 10 MW. A one-way feeder takes nothing back.
-        (9.0, 0.0, False),
-        (12.0, 0.0, True),
-        # 20 MW × 0.5 can go back: 10 + 10.
-        (12.0, -0.5, False),
-        (25.0, -0.5, True),
-    ],
-)
-def test_the_note_names_a_bus_that_can_send_more_than_its_feeders_take(
-    own, p_min, said
-):
-    n = _own_unit(_hub_with_one_critical_feeder(), mw=own)
-    n.links.at["crit_feeder", "p_min_pu"] = p_min
-    note = _run(n, _pack()).sections["certification"].payload["critical_feeder_note"]
-    assert ("The units and batteries of “crit” can give more than" in note) is said
-
-
-def test_a_feeder_laid_from_the_bus_takes_back_what_it_carries_forwards():
-    # From crit to the hub, 20 MW in reverse and nothing forwards: one way.
-    n = _own_unit(_hub_with_one_critical_feeder(), mw=12.0)
-    n.links.at["crit_feeder", "p_min_pu"] = -1.0
-    _second(n, bus0="crit", bus1="island", p_min_pu=-1.0, p_max_pu=0.0)
-    n.links["active"] = n.links.index != "crit_feeder"
-    note = _run(n, _pack()).sections["certification"].payload["critical_feeder_note"]
-    assert "The units and batteries of “crit” can give more than" in note
-
-
-def test_a_battery_counts_in_what_a_bus_can_send_back():
-    n = _hub_with_one_critical_feeder()
-    n.add(
-        "StorageUnit",
-        "bat",
-        bus="crit",
-        carrier="battery",
-        p_nom=15.0,
-        max_hours=4.0,
-    )
-    note = _run(n, _pack()).sections["certification"].payload["critical_feeder_note"]
-    assert "The units and batteries of “crit” can give more than" in note
-
-
 def test_the_part_that_is_missing_counts_even_with_every_feeder_in():
     n = _hub_with_one_critical_feeder()
     n.links.at["crit_feeder", "p_nom"] = 7.0
@@ -314,7 +270,7 @@ def test_supply_behind_a_feeder_is_judged_in_each_period():
     n = _staged(n)
     n.generators.at["late", "build_year"] = 2035
     n.generators.at["late", "lifetime"] = 40.0
-    rows, mw = cf.critical_feeders(
+    rows, mw, _ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "far"], import_links=["import_poc"]
     )
     [p] = cf.pocket_series(n, rows, feeder_mw=mw)
@@ -334,7 +290,7 @@ def test_a_feeder_is_chained_in_the_years_before_its_bus_has_a_unit(built, chain
     n = _staged(n)
     n.generators.at["late", "build_year"] = built
     n.generators.at["late", "lifetime"] = 40.0
-    rows, _ = cf.critical_feeders(
+    rows, *_ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
     )
     assert [(r["name"], r["chained"]) for r in rows] == [("crit_feeder", chained)]
@@ -351,7 +307,7 @@ def test_a_feeder_supplies_nothing_until_the_link_before_it_is_built():
     for df, x in ((n.generators, "late"), (n.links, "up")):
         df.at[x, "build_year"] = 2035
         df.at[x, "lifetime"] = 40.0
-    rows, mw = cf.critical_feeders(
+    rows, mw, _ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
     )
     assert not any(r["chained"] for r in rows)
@@ -364,7 +320,7 @@ def test_a_link_without_capacity_that_leads_to_no_supply_is_not_named():
     n = _own_unit(_hub_with_one_critical_feeder())
     n.add("Bus", "nothing", carrier="AC")
     _second(n, "empty", bus0="nothing", p_nom=0.0)
-    rows, _ = cf.critical_feeders(
+    rows, *_ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "nothing"], import_links=["import_poc"]
     )
     assert [r["name"] for r in rows] == ["crit_feeder"]
@@ -396,7 +352,7 @@ def test_a_feeder_that_comes_with_its_bus_s_unit_is_not_chained():
     for df, x in ((n.generators, "late"), (n.links, "crit_feeder_2")):
         df.at[x, "build_year"] = 2035
         df.at[x, "lifetime"] = 40.0
-    rows, _ = cf.critical_feeders(
+    rows, *_ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
     )
     assert not any(r["chained"] for r in rows)
@@ -415,7 +371,7 @@ def test_a_must_stay_on_bus_with_no_link_at_all_has_no_row():
     n.add("Bus", "alone", carrier="AC")
     n.buses.at["alone", "eh_critical"] = True
     n.add("Generator", "own", bus="alone", carrier="gas", p_nom=5.0)
-    rows, _ = cf.critical_feeders(
+    rows, *_ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "alone"], import_links=["import_poc"]
     )
     assert [r["name"] for r in rows] == ["crit_feeder"]
@@ -428,7 +384,7 @@ def test_a_feeder_without_capacity_gives_a_chained_bus_no_figure():
     n.links.at["crit_feeder", "bus0"] = "mid"
     _second(n, "up", bus0="island", bus1="mid")
     _second(n, "none", p_nom=0.0)
-    rows, mw = cf.critical_feeders(
+    rows, mw, _ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
     )
     assert {r["name"]: r["model"] for r in rows} == {
@@ -505,7 +461,7 @@ def test_a_tagged_feeder_that_leads_to_no_supply_shares_nothing():
     n = _second(_hub_with_one_critical_feeder(), bus0="nothing")
     n.add("Bus", "nothing", carrier="AC")
     n.links["common_mode_rate"] = 1e-3
-    rows, _ = cf.critical_feeders(
+    rows, *_ = cf.critical_feeders(
         n, hub_buses=["island", "crit", "nothing"], import_links=["import_poc"]
     )
     assert not any(r.get("fails_with") for r in rows)

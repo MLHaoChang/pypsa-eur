@@ -184,6 +184,7 @@ class FleetScope:
     critical_feeders: list = field(default_factory=list)
     # E4-06: what each carries per snapshot, for ``pocket_series``; not payload.
     critical_feeder_mw: dict = field(default_factory=dict)
+    critical_back_mw: dict = field(default_factory=dict)
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
 
@@ -376,7 +377,8 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                              boundary=boundary,
                              keep_zero_capacity=keep_zero_capacity)
     ex = set(scope.excluded_buses)
-    scope.critical_feeders, scope.critical_feeder_mw = critical_feeders(
+    (scope.critical_feeders, scope.critical_feeder_mw,
+     scope.critical_back_mw) = critical_feeders(
         n, hub_buses=[str(b) for b in n.buses.index if str(b) not in ex],
         import_links=list(scope.import_links))
     return scope
@@ -1280,7 +1282,8 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
     from services.adequacy import critical_feeders as cf
 
     pockets = cf.pocket_series(network, scope.critical_feeders, cfg=cfg,
-                               feeder_mw=scope.critical_feeder_mw)
+                               feeder_mw=scope.critical_feeder_mw,
+                               back=scope.critical_back_mw)
     cf.name_partial_feeders(scope.critical_feeders, pockets)
     years = float(getattr(inputs, "nyears", 0.0) or 0.0)
     w = np.asarray(getattr(inputs, "weights", ()), dtype=float)
