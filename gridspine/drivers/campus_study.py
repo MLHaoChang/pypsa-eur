@@ -193,6 +193,7 @@ from gridspine.ranking.campus import campus_metrics, island_metrics, select_camp
 from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import load_yaml
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
@@ -417,7 +418,7 @@ def campus_tables(run_dir):
 def _run_campus_spec(run_dir):
     """The campus description a prepared run stores (``campus.yaml``), as read;
     refused when it has switches (``schema/switches.refuse_switches``)."""
-    spec = yaml.safe_load(_require(Path(run_dir), CAMPUS_YAML).read_text())
+    spec = load_yaml(_require(Path(run_dir), CAMPUS_YAML).read_bytes())
     refuse_switches(spec, __name__)
     return spec
 
