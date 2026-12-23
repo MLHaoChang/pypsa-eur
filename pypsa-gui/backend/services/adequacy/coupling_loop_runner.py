@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
+from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -495,6 +496,7 @@ def start_coupling_loop(
         "status": "running",
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         "target_lole_h": target,
@@ -518,11 +520,10 @@ def start_coupling_loop(
         "final": None,
         "nearest": None,
         "verdict": None,
-        "warning": MC_WARNING_V1
-        + " "
-        + LOOP_WARNING_V1
-        + sized_on
-        + missing_note(no_data),
+        "warning": with_loads_off(
+            MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(no_data),
+            inputs.loads_off,
+        ),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -782,8 +783,13 @@ def start_coupling_loop(
             missing = (
                 plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
             )
-            warning = (
-                MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(missing)
+            warning = with_loads_off(
+                MC_WARNING_V1
+                + " "
+                + LOOP_WARNING_V1
+                + sized_on
+                + missing_note(missing),
+                inputs.loads_off,
             )
             if any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
