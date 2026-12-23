@@ -4911,7 +4911,7 @@
      "load_flow": "uses"
     },
     "group": "general",
-    "guide": null,
+    "guide": "## What it means\n\nThis names the cable or transformer the link is part of. Links with the same text are one connection, such as the import link and the export link of one grid connection. The campus is then drafted with one cable or transformer for them, and the outage check takes them out together. Give each link a text of its own when they are separate connections. The dispatch does not read it.\n\n## Example\n\nAn import link of 20 MW and an export link of 70 MW both say \"grid connection\": they are one cable, rated for 70 MW.\n",
     "id": "link.physical_connection",
     "kind": "text",
     "legacy_group": "identity",
@@ -10141,7 +10141,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "aefc5ef54e06c263f00b52312a87d3bc22a24b78e588fd2d09f539a9b35b92b0"
+  "version": "6914cfb7fd68fb5fdce40e2d7709624bd0172abcdbb213c94e26574768a89960"
  },
  "schemas": {
   "Bus": {
@@ -12103,7 +12103,7 @@
        "blank": "empty",
        "derived": false,
        "group": "identity",
-       "help": "The cable or transformer this link is part of. Links with the same text are one connection, such as the import and the export link of one grid connection: the campus is drafted with one cable for them, and an outage takes them all. Give each link a text of its own when they are separate connections. The solve does not read this.",
+       "help": "The cable or transformer that this link is part of. Links with the same text are one connection, for example the import and the export link of one grid connection. The campus is drafted with one cable for them, and an outage takes them all. Give links that are separate connections a different text each. This does not change the solve.",
        "key": "physical_connection",
        "key_param": false,
        "kind": "text",
