@@ -157,7 +157,7 @@ def test_units_named_by_numbers_keep_their_bays(tmp_path):
     first = purchases(tmp_path / "a", hub(5.0), spec)
     second = purchases(tmp_path / "b", hub(5.0), numbered)
     names = {
-        f"{i} has": f"{k} has" for i, k in enumerate(units, 1)
+        f"“{i}” has": f"“{k}” has" for i, k in enumerate(units, 1)
     }  # the reason names the unit
     second["reason"] = second["reason"].replace(names, regex=True)
     pd.testing.assert_frame_equal(first, second)
