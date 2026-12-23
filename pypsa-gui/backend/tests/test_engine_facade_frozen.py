@@ -26,7 +26,8 @@ and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
 `assemble_finance_sections`; and LG-03 PR1 of 2026-12-18: the
 `series_semantics` keyword of `bind_commercial`; and LG-03 PR2 of 2026-12-18: the
 `currency` keyword of `put_flat_export_series`, `series_semantics.resolve`,
-`monetary_refusal` and `SemanticsRefused`; and CAMPUS-DEPR-1 of 2026-12-22:
+`monetary_refusal` and `SemanticsRefused`; and REAL-RATE-1 of 2026-12-22: the `inflation`
+keyword of `materialise_poc_prices`; and CAMPUS-DEPR-1 of 2026-12-22:
 `ExtraOwnerAsset.voltage_kv` and `only_plant`).
 
 Every facade name is imported and its call signature pinned with
@@ -62,7 +63,8 @@ SIGNATURES: dict[str, str] = {
     "services.results.billing.compute_billing_preview": "(n, cfg, tariff) -> 'dict | None'",
     "services.commercial.lp_bindings.materialise_poc_prices":
         "(n, commercial: 'dict | CommercialConfig | None', *, log=None, "
-        "solve_strategy: 'str' = 'full', multi_period: 'bool' = False) -> 'Applied'",
+        "solve_strategy: 'str' = 'full', multi_period: 'bool' = False, "
+        "inflation: 'float' = 0.0) -> 'Applied'",
     # IC engine ask 5 (2026-10-13): a written dispatch recorded as an engine solve.
     "services.commercial.lp_bindings.record_dispatch_as_solve":
         "(n, commercial: 'dict | CommercialConfig') -> 'pd.DataFrame'",

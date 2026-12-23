@@ -238,6 +238,16 @@ def test_levers_section_status_rejects_identical_costs():
     assert "differentiate" in (note or "")
 
 
+def test_costs_that_differ_only_by_rounding_are_not_a_choice():
+    def options(*costs):
+        return {"options": [{"status": "ok", "cost_at_target_eur": c} for c in costs]}
+
+    # The H2 hub's three storage durations, as solved.
+    tie = options(6461640.152822559, 6461640.15282256, 6461640.152822559)
+    assert L.levers_section_status(tie)[0] == "not_established"
+    assert L.levers_section_status(options(6461640.0, 6461641.0))[0] == "ok"
+
+
 def test_levers_section_status_rejects_ineffective_islanded_import():
     table = {
         "aborted": False,
