@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The outage-data record compares every value it holds with the model: the outage rate, the kind of rate and the repair time. It used to look at the rate only and said "sourced" when the record gave a repair time of 50 hours and the model 500. A repair time or a kind of rate entered on an asset without a recorded source is now reported as well.

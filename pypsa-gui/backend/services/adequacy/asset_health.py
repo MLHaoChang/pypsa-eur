@@ -40,7 +40,12 @@ import math
 import pathlib
 import re
 
-from services.adequacy.occurrence import VALID_BASES, resolve_outage_params
+from services.adequacy.occurrence import (
+    VALID_BASES,
+    _as_float,
+    _is_set,
+    resolve_outage_params,
+)
 from services.atomic_io import atomic_write_text
 
 SIDECAR_NAME = "asset_health.json"
@@ -243,6 +248,23 @@ def save_asset_health(project_dir: pathlib.Path, entries: list) -> dict:
     return state
 
 
+_WORDS = {"outage_rate_value": "outage rate", "outage_rate_basis": "rate basis",
+          "mttr_hours": "repair time"}
+#: A repair time typed without a rate: ``resolve_outage_params`` takes the
+#: library's rate and repair time as a pair.
+_UNREAD = ("; the repair time typed on the asset is not used, because the asset "
+           "has no outage rate of its own")
+
+
+def _names(fields) -> str:
+    words = [_WORDS[f] for f in fields]
+    return " and ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
+
+
+def _same(a, b) -> bool:
+    return a == b if isinstance(a, str) else _close(a, b)
+
+
 def _close(a: float | None, b: float | None) -> bool:
     if a is None or b is None:
         return a is None and b is None
@@ -251,21 +273,52 @@ def _close(a: float | None, b: float | None) -> bool:
     return math.isclose(a, b, rel_tol=_DRIFT_RTOL, abs_tol=_DRIFT_RTOL)
 
 
+#: The recorded values, in the order a report names them.
+_FIELDS = ("outage_rate_value", "outage_rate_basis", "mttr_hours")
+
+
+def _typed(row, field: str) -> float | str | None:
+    """What stands on the asset itself in ``field``; None when nothing does."""
+    value = row.get(field)
+    if not _is_set(value):
+        return None
+    return str(value) if field == "outage_rate_basis" else _as_float(value)
+
+
+def _read(resolved, typed: dict) -> dict:
+    """What the engines read for one asset, per recorded field. The rate only
+    when it is the asset's own: the carrier library explains itself."""
+    if str(resolved["source"]) == "missing":
+        return dict.fromkeys(_FIELDS)
+    mttr = _as_float(resolved["mttr_hours"])
+    return {
+        "outage_rate_value": (float(resolved["rate"])
+                              if typed["outage_rate_value"] is not None else None),
+        "outage_rate_basis": str(resolved["basis"]),
+        "mttr_hours": mttr if math.isfinite(mttr) else None,
+    }
+
+
 def provenance_report(n, entries: list[dict]) -> dict:
     """
-    Reconcile the ledger against a network.
+    Reconcile the ledger against a network, value by value: the rate, its
+    basis and the repair time.
 
     Four findings, each a different remedy:
 
-      * ``unsourced``  — the network carries an ASSET-level rate (it overrides
-        the carrier library) with no ledger entry. This is the finding the
-        module exists for: an unexplained override.
-      * ``drifted``    — the ledger and the network disagree on the number, so
-        one of them is stale and the provenance no longer describes what the
-        engines will read.
+      * ``unsourced``  — the asset carries a value of its own (it overrides
+        the carrier library) that no ledger entry records: ``values`` names
+        them. This is the finding the module exists for: an unexplained
+        override.
+      * ``drifted``    — a recorded value is not the one the engines read, so
+        one of them is stale: ``differs`` names each with both values.
       * ``orphaned``   — the ledger names an asset the network does not have
         (renamed, deleted, or the wrong project).
-      * ``sourced``    — matched, current, explained.
+      * ``sourced``    — every value recorded, matched and current.
+
+    Each list holds an asset at most once, and ``counts`` counts its rows. An
+    asset can be both drifted and unsourced, so the counts do not add up to a
+    number of assets.
 
     Pure: reads both sides, writes neither.
     """
@@ -283,37 +336,48 @@ def provenance_report(n, entries: list[dict]) -> dict:
             continue
         for name in df.index:
             key = (component, str(name))
+            asset = {"component": component, "name": str(name)}
             entry = by_key.get(key)
-            is_asset_level = str(resolved.at[name, "source"]) == "asset"
-            if entry is None:
-                if is_asset_level:
-                    unsourced.append({
-                        "component": component, "name": str(name),
-                        "outage_rate_value": float(resolved.at[name, "rate"]),
-                        "reason": (
-                            "this rate overrides the carrier library and has "
-                            "no recorded source"),
-                    })
-                continue
-            matched.add(key)
-            network_rate = (float(resolved.at[name, "rate"])
-                            if is_asset_level else None)
-            if not _close(entry["outage_rate_value"], network_rate):
-                drifted.append({
-                    "component": component, "name": str(name),
-                    "recorded": entry["outage_rate_value"],
-                    "on_network": network_rate,
-                    "reason": (
-                        "the recorded measurement no longer matches the value "
-                        "the engines will read"),
+            typed = {f: _typed(df.loc[name], f) for f in _FIELDS}
+            read = _read(resolved.loc[name], typed)
+            if entry is not None:
+                matched.add(key)
+            recorded = {f: (entry or {}).get(f) for f in _FIELDS}
+            unread = typed["mttr_hours"] is not None and typed["outage_rate_value"] is None
+
+            blank = {f: v for f, v in typed.items()
+                     if v is not None and recorded[f] is None}
+            if blank:
+                unsourced.append({
+                    **asset,
+                    "outage_rate_value": blank.get("outage_rate_value"),
+                    "values": blank,
+                    "reason": ("no recorded source for the asset's own "
+                               + _names(blank) + (_UNREAD if unread else "")),
                 })
-            else:
+
+            differs = [{"field": f, "recorded": recorded[f], "on_network": read[f]}
+                       for f in _FIELDS
+                       if recorded[f] is not None and not _same(recorded[f], read[f])]
+            if differs:
+                drifted.append({
+                    **asset,
+                    "recorded": recorded["outage_rate_value"],
+                    "on_network": read["outage_rate_value"],
+                    "differs": differs,
+                    "reason": (
+                        f"recorded {_names(d['field'] for d in differs)}: not what "
+                        "the engines will read"
+                        + (_UNREAD if unread else "")),
+                })
+            elif entry is not None and not blank:
                 sourced.append({
-                    "component": component, "name": str(name),
+                    **asset,
                     "outage_rate_value": entry["outage_rate_value"],
                     "method": entry["method"],
                     "measured_at": entry["measured_at"],
                     "confidence": entry["confidence"],
+                    **({"note": _UNREAD[2:]} if unread else {}),
                 })
 
     for key, entry in by_key.items():

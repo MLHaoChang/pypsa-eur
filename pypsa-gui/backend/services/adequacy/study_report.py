@@ -337,8 +337,8 @@ def _evidence_gaps(n, health: dict | None) -> list[dict]:
                 "kind": "provenance", "code": "outage_rate_unsourced",
                 "subject": f"{counts['unsourced']} asset(s)",
                 "detail": (
-                    "carry a failure rate that overrides the carrier library "
-                    "with no recorded source — every reliability number here "
+                    "carry an outage rate, rate basis or repair time of their "
+                    "own with no recorded source — every reliability number here "
                     "rests on them"),
             })
         if counts.get("drifted"):
@@ -346,8 +346,8 @@ def _evidence_gaps(n, health: dict | None) -> list[dict]:
                 "kind": "provenance", "code": "outage_rate_drifted",
                 "subject": f"{counts['drifted']} asset(s)",
                 "detail": (
-                    "have a recorded measurement that no longer matches the "
-                    "value the engines read"),
+                    "have a recorded outage rate, rate basis or repair time "
+                    "that is not the value the engines read"),
             })
     return gaps
 
