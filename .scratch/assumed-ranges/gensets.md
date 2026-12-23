@@ -22,7 +22,7 @@ Today, without a source: 5 % and 48 h for each 3 MW diesel engine (both microgri
 
 **Good end: failures and hours from one survey each.** Diesel: the Army survey's packaged engines in continuous use. Gas: the DOE survey's engines of 800 kW to 3 MW.
 
-**A site with its own records should enter its own figure.** NERC's engines ran 7 to 21 % of the time in power plants; a well kept site engine can be much better. That is the way out of "not decided", and the note beside the assumed range says so.
+**A site with its own records should enter its own figure.** NERC's engines ran 7 to 21 % of the time in power plants; a well kept site engine can be much better. That is the way out of "not decided", and the note beside the range in the app has to say so.
 
 ## Decided by GK A2
 
