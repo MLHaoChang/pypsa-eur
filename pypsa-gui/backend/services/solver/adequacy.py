@@ -1905,7 +1905,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         late = False
         try:
             built = at_most = flow.firm({}, until) if flow is not None else None
-            if flow is not None and flow.open and not flow.simple:
+            if flow is not None and flow.open:
                 at_most = flow.firm(largest, until)
         except TimeoutError:
             late, flow, max_achievable = True, None, math.inf

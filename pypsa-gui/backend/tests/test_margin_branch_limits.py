@@ -155,6 +155,23 @@ def test_the_check_and_the_results_name_the_load_that_limits():
     assert payload["by_period"][0]["deciding"]["buses"] == []
 
 
+def test_what_can_still_be_built_at_the_load_counts_in_what_reaches_it():
+    n = _narrow()
+    n.add("Generator", "new", bus="site", carrier="gas", p_nom_extendable=True)
+    n.generators.loc["new", ["p_nom_max", "capital_cost", "marginal_cost"]] = 5.0, 1e5, 1.0
+    _outage(n, "generators", "new", 0.0)
+    per = _per(reserve_margin_facts(n, _cfg()))
+    assert per["max_achievable_mw"] == pytest.approx(64.4)
+    assert per["deciding"]["reaches_mw"] == pytest.approx(64.4)
+    n.generators.at["new", "p_nom_max"] = np.inf  # and the price where nothing but the load side is sized
+    cfg = _cfg()
+    n.optimize(
+        extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
+    )
+    (row,) = reserve_margin_payload(n, n._reserve_margin_targets)["by_period"]
+    assert row["price_eur_per_mw"] == pytest.approx(1e5, rel=0.02)
+
+
 def test_the_results_name_the_hour_its_cause_and_the_next_one():
     """The cable is shut in one hour. In the others the import holds the site down."""
     n = _site([1.0] * 7 + [0.0] + [1.0] * 16)
