@@ -834,10 +834,16 @@ MASTER_IC_DIGESTS = {
     "eh_datacenter": "48271a4ac7a291511362ca2535ac7e96",
     "eh_datacenter_staged": "22aeaab84ff4e842e66d7a157063424a",
 }
+# The same with the rule `lcoe_upkeep` (E5-28): the LCOE of a stored case left out the upkeep of what the
+# project buys, so it has to read out of date.
+IC_DIGESTS = {
+    "eh_datacenter": "5639b51e5db48bce6674c9814ceea580",
+    "eh_datacenter_staged": "01143c8aa22817d9e07964d56fe8dadd",
+}
 
 
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
-def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid):
+def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid, monkeypatch):
     import contextlib
     import json
 
@@ -859,7 +865,12 @@ def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid):
         )
         return h
 
-    assert digest(tmp_path / "plain") == MASTER_IC_DIGESTS[tid]
+    from services.results import finance_case
+
+    with monkeypatch.context() as m:
+        m.setattr(finance_case, "network_rules", lambda n: {})
+        assert digest(tmp_path / "no_rule") == MASTER_IC_DIGESTS[tid]
+    assert digest(tmp_path / "plain") == IC_DIGESTS[tid]
     d = tmp_path / "keys"
     d.mkdir()
     (d / "metadata.json").write_text(
@@ -872,4 +883,4 @@ def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid):
             }
         )
     )
-    assert digest(d) == MASTER_IC_DIGESTS[tid]
+    assert digest(d) == IC_DIGESTS[tid]
