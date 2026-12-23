@@ -117,6 +117,23 @@ def test_a_rule_that_needs_a_project_without_a_margin_is_settled_by_a_new_run(
     assert _planning(_state(made, 1))["freshness"] == "fresh"
 
 
+def test_a_project_changed_so_that_a_rule_reaches_it_only_now_is_not_current(
+    made, monkeypatch
+):
+    from services import ic_sensitivity as ics
+
+    _new_rule(monkeypatch, lambda n, _cfg: bool((n.loads.p_set > 1e6).any()))
+    _run(made, slots=(1,))
+    assert _planning(_state(made, 1))["freshness"] == "fresh"
+    ctx = ics._load_saved(str(made.dirs[0]), made.names[0])
+    ctx.network.loads["p_set"] = 2e6
+    probe = study_chain.context_probe(ctx)
+    assert probe.solve_rules["later_rule"] == 1
+    planning = _planning(BC.comparison_state(made.dirs[0], made.names[0], probe))
+    assert planning["status"] == "out_of_date"
+    assert "solve_rules" in planning["stale_because"]
+
+
 def test_an_open_scenario_is_judged_by_the_rules_too(made, monkeypatch):
     from services import ic_sensitivity as ics
 
