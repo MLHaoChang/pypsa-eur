@@ -24,6 +24,9 @@ margin) and the load (1444 A) need two bays of 1250 A each, 4 -> 6 bays at
 45,800 EUR, and the cost table follows. With the cable the counts and costs
 stay, as its three runs share two bays; only the reason is new. The pins of
 those three files are from that change, everything else is master's.
+
+E6-09 (step B) adds the count ``not_costed`` to ``campus_invest_scope.json``. The hash is taken without it, and the
+count is tested by itself: in the hub every item has a cost.
 """
 
 from __future__ import annotations
@@ -39,7 +42,10 @@ import yaml
 
 #: Files a run gains with the ratings work and with the bay rule; everything else is pinned.
 NEW_FILES = {"campus_lf_line.csv", "campus_feeder_currents.csv"}
-_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256")}
+_VOLATILE = {
+    "campus_manifest.json": ("network_path", "network_sha256"),
+    "campus_invest_scope.json": ("not_costed",),
+}
 
 
 def _canon(x):
@@ -177,5 +183,7 @@ MASTER = {
 @pytest.mark.parametrize("cabled", [False, True], ids=["hub", "hub_with_cable"])
 def test_the_run_files_are_as_master_wrote_them(tmp_path, cabled):
     got = run_hashes(tmp_path, cabled)
+    scope = json.loads((tmp_path / "run" / "campus_invest_scope.json").read_text())
+    assert scope["not_costed"] == 0
     assert NEW_FILES <= set(got)
     assert {k: v for k, v in got.items() if k not in NEW_FILES} == MASTER[cabled]
