@@ -482,6 +482,9 @@ export interface CouplingIteration {
   binding: string | null
   /** true when the plan hash repeated and the metrics were REUSED, not sampled. */
   plateau: boolean
+  /** Present when the same value was solved a second time without presolve,
+   *  because the first solve did not say whether a plan exists. */
+  presolve_off?: boolean
   /** null when the iterate was never evaluated (failed / infeasible solve). */
   mc: CouplingMcBlock | null
 }
@@ -489,9 +492,16 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
+/** `budget_exhausted` only: what ended the search other than its budget. Solves
+ *  that did not finish, or a last miss that only more draws can settle. */
+export type LoopUnsolved = 'no_result' | 'not_decided' | null
+
+export type LoopProof = 'tightest_missed' | 'bracket_closed' | 'none_feasible' | 'undecided' | null
+
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
   status: CouplingLoopStatus
+  unsolved?: LoopUnsolved
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
@@ -502,6 +512,8 @@ export interface CouplingLoopPayload {
   draws: number
   seed: number
   eps0: number
+  /** The user's own cap when the study started; null when they set none. */
+  own_cap?: number | null
   max_solves: number
   restore: 'base' | 'final'
   base_restored: boolean
@@ -515,6 +527,12 @@ export interface CouplingLoopPayload {
   /** 95% CI upper bound cleared the target. Reported, never iterated for. */
   confident: boolean
   eps_star: number | null
+  /** Which search ran; missing on a record from before both sides were tried. */
+  search_version?: number
+  /** false when the plan without this standard already meets the goal. */
+  standard_needed?: false | null
+  /** What a verdict without a plan rests on (`services/adequacy/coupling.py`). */
+  proof?: LoopProof
   /** Smallest NONZERO LOLE these draws can resolve; null when unknowable. */
   resolution_floor_h: number | null
   solves_used: number
@@ -582,14 +600,14 @@ export interface MarginIteration {
   /** null on every non-solved iterate — an infeasible solve has no cost. */
   cost_eur: number | null
   ens_mwh: number | null
-  /** ALWAYS null for this lever (spec §2.2): the margin has no energy cap,
-   *  and the route returns `cap_mwh=None` deliberately so the controller's
-   *  ENERGY_FLOOR test stays a genuine no-op instead of ending every run
-   *  `unreachable` after one solve. */
+  /** ALWAYS null for this lever (spec §2.2): the margin has no energy cap. */
   cap_mwh: number | null
   binding: string | null
   /** true when the plan hash repeated and the metrics were REUSED. */
   plateau: boolean
+  /** Present when the same value was solved a second time without presolve,
+   *  because the first solve did not say whether a plan exists. */
+  presolve_off?: boolean
   /** null when the iterate was never evaluated (failed / refused solve). */
   mc: CouplingMcBlock | null
 }
@@ -609,14 +627,15 @@ export interface MarginLoopPayload {
   /** The badge/column suffix — "%" here, "‱" on the cap loop. */
   lever_unit: string
   status: MarginLoopStatus
+  unsolved?: LoopUnsolved
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   basis: string
   horizon_years?: number | null
   draws: number
   seed: number
-  /** The margin the search STARTED from — measured by the probing solve
-   *  (spec §2.3), never a user parameter. Null until the probe lands. */
+  /** The first margin tried after the start, just past the one the starting
+   *  plan already holds. Null when the search never went past its start. */
   margin0: number | null
   /** The smallest margin at which the incumbent plan is already tight. */
   margin_tight: number | null
@@ -626,7 +645,7 @@ export interface MarginLoopPayload {
   // the schema's own cap)`. Distinct from `margin_ceiling`, which is the
   // FLEET's reach and is null when every extendable is unbounded — the
   // panel used to show only that one and read "ceiling unbounded" beside
-  // a verdict saying the search is bounded above by 500%.
+  // a verdict saying the search goes up to 500%.
   search_ceiling?: number | null
   max_solves: number
   restore: 'base' | 'final'
@@ -641,12 +660,21 @@ export interface MarginLoopPayload {
   confident: boolean
   /** The CERTIFIED MARGIN (a fraction), not `x` and not a cap. */
   lever_star: number | null
+  /** Which search ran; missing on a record from before both sides were tried. */
+  search_version?: number
+  /** false when the plan without this standard already meets the goal. */
+  standard_needed?: false | null
+  /** What a verdict without a plan rests on (`services/adequacy/coupling.py`). */
+  proof?: LoopProof
   resolution_floor_h: number | null
   solves_used: number
-  /** The probing solve is OUTSIDE the controller's budget (amendment
-   *  v1.1(5)): folding it into `solves_used` would break the budget's
-   *  meaning, hiding it would misreport the wall-clock. */
+  /** The starting solve, which `solves_used` (the search's budget) leaves out. */
   probe_solves: number
+  /** Its row: the plan at the user's own margin, or without one (`lever_value`
+   *  0). Null until it lands; missing on an older record. */
+  start?: MarginIteration | null
+  /** The user's own margin when the study started; null when they set none. */
+  own_margin?: number | null
   /** REBOUND by the worker between iterates — the list GROWS mid-run. */
   iterations: MarginIteration[]
   final: MarginIteration | null

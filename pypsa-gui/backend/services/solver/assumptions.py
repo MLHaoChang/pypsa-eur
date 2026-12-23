@@ -26,6 +26,7 @@ changed.
 """
 import contextlib
 import contextvars
+import dataclasses
 import math
 
 import pandas as pd
@@ -434,6 +435,20 @@ def _resolve_presolve_kwargs(solver_name: str, enabled: bool, user_options: dict
     if key not in base:
         base[key] = on_val if enabled else off_val
     return base
+
+
+def without_presolve(config):
+    """``config`` with the solver's presolve off, everything else kept (the
+    limits too). None when it is off already or the solver has no such switch."""
+    entry = _PRESOLVE_KEYS_BY_SOLVER.get(str(config.solver_name).lower())
+    if entry is None:
+        return None
+    key, _, off_val = entry
+    options = dict(config.solver_options or {})
+    if options.get(key, None if config.presolve_enabled else off_val) == off_val:
+        return None
+    return dataclasses.replace(config, presolve_enabled=False,
+                               solver_options={**options, key: off_val})
 
 
 _DISPATCH_FIX_ACCESSORS = ("generators_t", "storage_units_t", "stores_t")

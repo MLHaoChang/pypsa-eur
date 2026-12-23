@@ -13,6 +13,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { rowNote, rowSolveWords, SOLVED_AGAIN_HINT } from './solveWords'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, ciRange, trim } from './McPanel'
 import { signFirstEuro } from '../../utils/format'
@@ -193,6 +194,8 @@ export interface LeverCopy {
   field: string
   /** How the certified value is named before a run has produced one. */
   symbol: string
+  /** "cap" | "margin". */
+  noun: string
   /** The value AS IT MUST BE TYPED into that config field — not as it is
    *  badged. The margin badge reads "135.7%"; the field takes 1.357. */
   format: (v: number) => string
@@ -225,7 +228,7 @@ export function leverSpelling(v: number): string {
 
 /** The energy-cap lever — the loop this module was written for. */
 export const CAP_LEVER: LeverCopy = {
-  field: 'ens_cap_permyriad', symbol: 'ε*', format: leverSpelling,
+  field: 'ens_cap_permyriad', symbol: 'ε*', noun: 'cap', format: leverSpelling,
 }
 
 /**
@@ -246,7 +249,7 @@ export const CAP_LEVER: LeverCopy = {
  */
 export function restoreSentence(
   mode: 'base' | 'final', leverStar: number | null | undefined,
-  lever: LeverCopy = CAP_LEVER,
+  lever: LeverCopy = CAP_LEVER, needed?: false | null, own?: number | null,
 ): string {
   const v = leverStar != null && isFinite(leverStar)
     ? lever.format(leverStar) : lever.symbol
@@ -257,6 +260,15 @@ export function restoreSentence(
       + 'the verdict is about. Applied only on a met verdict, and only if the '
       + 'network was not edited during the run. Anything else leaves your '
       + 'network unchanged.'
+  }
+  if (needed === false) {
+    return 'Leave your settings alone: the study runs on a copy, so your original '
+      + 'network is left unchanged. The plan needs no new setting.'
+  }
+  if (own != null && own === leverStar) {
+    return 'Leave your settings alone: the study runs on a copy, so your original '
+      + `network is left unchanged. The plan uses the ${lever.noun} you already have; solve the `
+      + 'network if you have not done so since you set it.'
   }
   return 'Leave your settings alone: the study runs on a copy, so your original '
     + 'network is left unchanged and does not hold the certified plan. '
@@ -408,9 +420,9 @@ export function LoopPanel() {
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
             Solves the plan under an energy cap, runs the sequential MC on the
-            plan that solve produced, retunes the cap and re-solves — until the
-            plan meets your target on the <strong>MC's own LOLE</strong> rather
-            than on the LP proxy's shed energy. Each iterate is a full capacity
+            plan that solve produced, and retunes the cap to find the loosest one
+            whose plan meets your target on the <strong>MC's own LOLE</strong>{' '}
+            rather than on the LP proxy's shed energy. Each iterate is a full capacity
             expansion plus a sampling run, so a study is minutes to tens of
             minutes; it runs on a copy, so you can keep editing the network.
           </p>
@@ -477,7 +489,7 @@ export function LoopPanel() {
             >
               <span className={restore === 'base' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">base</span>
-                {' — '}{restoreSentence('base', payload?.eps_star, CAP_LEVER)}
+                {' — '}{restoreSentence('base', payload?.eps_star, CAP_LEVER, payload?.standard_needed, payload?.own_cap)}
               </span>
               <span className={restore === 'final' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">final</span>
@@ -510,7 +522,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status)}
+                  {loopStatusWord(payload.status, payload.unsolved)}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field
@@ -612,11 +624,12 @@ export function LoopPanel() {
                     <tr key={`${i}:${r.eps_permyriad}`}
                         className="border-t border-border/50 align-top"
                         data-testid={`loop-iter-${i}`}>
-                      <td className="py-0.5 pr-3 text-right">{compact(r.eps_permyriad)}</td>
+                      {/* 10,000‱ is all of the demand: the plan without a cap. */}
+                      <td className="py-0.5 pr-3 text-right whitespace-nowrap">
+                        {r.eps_permyriad >= 10_000 ? 'no cap' : compact(r.eps_permyriad)}
+                      </td>
                       <td className="py-0.5 pr-3 font-sans">
-                        {r.solve_status}
-                        {r.condition && r.condition !== r.solve_status
-                          ? ` (${r.condition})` : ''}
+                        {rowSolveWords(r, rows[i + 1])}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">{r.binding ?? '—'}</td>
                       <td className="py-0.5 pr-3 text-right"
@@ -630,8 +643,9 @@ export function LoopPanel() {
                           the plan hash repeated, so the MC would have been
                           bit-identical. Marking it is the difference between
                           "measured twice" and "measured once". */}
-                      <td className="py-0.5 font-sans text-muted">
-                        {r.plateau ? 'plateau (metrics reused)' : ''}
+                      <td className="py-0.5 font-sans text-muted"
+                          title={r.presolve_off ? SOLVED_AGAIN_HINT : undefined}>
+                        {rowNote(r)}
                       </td>
                     </tr>
                   ))}

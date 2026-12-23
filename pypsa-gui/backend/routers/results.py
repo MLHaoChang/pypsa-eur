@@ -2388,7 +2388,8 @@ def post_front(body: _FrontRequest):
 
 @results_router.post("/front/apply")
 def post_front_apply(body: _FrontApplyRequest):
-    """Fix the network at one solved point (nominal = size, extendable off):
+    """Fix the network at one solved point (nominal = size, extendable off; an
+    asset the point does not build is set inactive and named in ``left_out``):
     one undo step, one revision bump. 409 when the network changed since the
     study or ``expected_revision`` is not current; 422 when the point cannot
     be applied. Nothing is written on a refusal."""

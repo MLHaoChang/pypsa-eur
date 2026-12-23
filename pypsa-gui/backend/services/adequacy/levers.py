@@ -24,6 +24,7 @@ from models.energy_hub import (
     AvailabilityTarget,
     ImportOverlaySpec,
 )
+from services.adequacy.sweep import refuse_stopped
 
 IMPORT_ROLES = EH_IMPORT_ROLES
 
@@ -397,6 +398,7 @@ def compare_lever_scenarios(
                 cfg_i, nn, lock, stop_event, log_queue,
                 state_update=lambda **kw: sink.update(kw),
             )
+            status, condition = refuse_stopped(nn, status, condition, sink)
             # A preflight refusal builds no LP: not a solve (E2E review M2).
             if condition != "validation_failed":
                 solves_attempted += 1

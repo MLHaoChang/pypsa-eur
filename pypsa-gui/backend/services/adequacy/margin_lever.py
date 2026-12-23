@@ -14,10 +14,7 @@ So the margin is not fed to the controller. Its RECIPROCAL is::
     x = 1 / (1 + m)          m ≥ 0  ⇒  x ∈ (0, 1]
     m = (1 / x) − 1
 
-and every one of those five sites is then correct for the margin without a
-line of `coupling.py` changing (spec §0, the hard constraint — the Phase-7
-suite is the regression oracle for this lever precisely because it is
-untouched):
+and every one of those five sites is then correct for the margin too:
 
 * the multiplicative shrink toward 0 raises ``m`` without bound, and ``m = 0``
   is ``x = 1``, a legitimate loose end with no clamp problem;

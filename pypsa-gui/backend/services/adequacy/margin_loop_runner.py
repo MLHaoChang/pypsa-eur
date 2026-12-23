@@ -19,9 +19,22 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
+from services.adequacy.coupling import SEARCH_VERSION, nothing_solved_copy, unsolved_end
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
+from services.adequacy.loop_words import (
+    MARGIN,
+    answer_copy,
+    budget_copy,
+    hours,
+    next_looser_copy,
+    own_setting_copy,
+    percent,
+    proof_copy,
+    undecided_copy,
+)
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
+from services.solver.assumptions import without_presolve
 
 logger = logging.getLogger("pypsa_gui.results")
 
@@ -62,8 +75,8 @@ PROBE_MARGIN = 1e-4
 
 
 class MarginLoopRequest(_BaseModel):
-    # No `m0`: the starting margin is not a user parameter but a MEASUREMENT
-    # (§2.3, the probing solve). A user-supplied start would be the one number
+    # No `m0`: the search starts at the project's own margin, or without one,
+    # and measures its next step there (§2.3). A user-supplied start would be the one number
     # in this request that can silently make the study worthless — too small
     # and the search walks through a region where the plan does not change,
     # too large and it overshoots the bracket entirely.
@@ -93,7 +106,7 @@ def start_margin_loop(
     all, and the lever that buys firm capacity the LP sees no deterministic
     reason to build is the margin.
 
-    ASYNCHRONOUS BY CONSTRUCTION: one probing solve plus up to ``max_solves``
+    ASYNCHRONOUS BY CONSTRUCTION: one starting solve plus up to ``max_solves``
     full capacity expansions with an MC evaluation each, plus the closing
     restore.
 
@@ -116,7 +129,6 @@ def start_margin_loop(
         raise HTTPException(422, _no_location)
 
     import dataclasses
-    import queue as _queue
     import time
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
@@ -134,6 +146,7 @@ def start_margin_loop(
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
+        closing_solve,
         FINAL_WITHHELD,
         RESTORE_NOT_NEEDED,
         enter_private_study,
@@ -195,8 +208,8 @@ def start_margin_loop(
             422,
             f"max_solves must be between 1 and {MAX_LOOP_SOLVES} (got "
             f"{max_solves}) — each solve is a full capacity expansion, so the "
-            "budget is the wall-clock promise this request makes (the probing "
-            "solve of the informed step is one more, outside it)")
+            "budget is the wall-clock promise this request makes (the starting "
+            "solve is one more, outside it)")
 
     restore = getattr(body, "restore", None) or "base"
     if restore not in ("base", "final"):
@@ -278,9 +291,9 @@ def start_margin_loop(
     # the preflight reads it at a NOMINAL margin. Only `required_mw` scales
     # with that number; the peaks, the derates, the unpriceable list and
     # `max_achievable_mw` — everything read below — do not.
-    m_user = _prm_margin(base_cfg) or 0.0
-    probe_margin = max(m_user, PROBE_MARGIN)
-    facts_cfg = dataclasses.replace(base_cfg, reserve_margin=probe_margin)
+    own_margin = _prm_margin(base_cfg) or None
+    start_margin = max(own_margin or 0.0, PROBE_MARGIN)
+    facts_cfg = dataclasses.replace(base_cfg, reserve_margin=start_margin)
     with lock:
         try:
             facts = reserve_margin_facts(n, facts_cfg)
@@ -356,6 +369,19 @@ def start_margin_loop(
     # The search's own upper bound: the fleet ceiling, or the schema's `le=5`
     # when the fleet is unbounded.
     m_ceiling = min(m_max, MAX_MARGIN)
+    # The search's two ends in the controller's coordinate, with the exact
+    # margins they stand for: `to_margin(to_x(m))` has float noise. The loosest
+    # is where it starts, the user's own margin when there is one: a standard
+    # the user chose is never lowered, also not to the ceiling.
+    x_start = to_x(start_margin)
+    x_tightest = min(to_x(m_ceiling), x_start)
+    _exact = {to_x(m_ceiling): m_ceiling, x_start: start_margin}
+
+    def _margin_at(x: float) -> float:
+        return _exact.get(float(x), to_margin(x))
+
+    _ceiling_is = ("the largest your candidate set can reach" if m_max <= MAX_MARGIN
+                   else "the largest the solver settings allow")
 
     # ── the bindings (§2.1) ───────────────────────────────────────────────
 
@@ -415,85 +441,20 @@ def start_margin_loop(
                     f"whole fleet tops out at {reach:,.1f} MW")
         return None
 
-    # The at-ceiling iterate's goal verdict ("miss" / "not_confident") once
-    # it failed, else None: the refusal below words itself from it.
-    _ceiling_missed: list = [None]
-    _last_at_ceiling = [False]
-    # IEEE 39-bus review, F1. The CLAMP below evaluates `m_ceiling` when the
-    # controller's step overshoots the fleet ceiling — but the controller
-    # records the coordinate it ASKED for (`coupling.py:_row`), and that
-    # coordinate is what `_translate`, `lever_star`, the verdict and the
-    # `restore="final"` config write all read. Measured on the stressed
-    # IEEE 39 network (ceiling 19.9 %): rows 15.75 % -> 363 % -> 131.5 %,
-    # verdict "verified at a reserve margin of 131.5%", `reserve_margin` left
-    # at 1.315, and the closing re-solve refused by the study's own preflight
-    # (`reserve_margin_unreachable`). The margin ACTUALLY solved is recorded
-    # here, keyed by the controller's `x`, and consulted at the two places a
-    # coordinate becomes a user-facing margin. The controller never solves one
-    # `x` twice and the pre-controller probe never becomes a row, so the map is
-    # unambiguous; an `x` not in it (a solve refused before it ran) still
-    # translates exactly as before.
-    _solved_margin: dict[float, float] = {}
-
-    def solve_at(x: float) -> dict:
-        _last_at_ceiling[0] = False
+    def solve_at(x: float, presolve: bool = True) -> dict:
         """One capacity-expansion solve at the margin ``x`` stands for, read
         out exactly as ``run_frontier_sweep`` reads its points. Solve failures
         come back as a status — the controller is specified never to see an
         exception from here, and a raise would cost the whole study."""
-        m = to_margin(x)
+        m = _margin_at(x)
         out = {"status": None, "condition": None, "cost_eur": None,
                "ens_mwh": None, "cap_mwh": None, "binding": None,
                "report": None}
 
-        if m > MAX_MARGIN * (1.0 + 1e-9):
-            # The controller's blind step multiplies the margin by ~4 per
-            # iterate, so it can walk past the schema's own bound in two
-            # steps. Solving there would build a plan against a margin the
-            # config schema refuses — and `restore="final"` would then persist
-            # a value the next PUT rejects. Stopping is honest and free.
-            out.update(
-                status="error",
-                condition=(
-                    f"infeasible: a reserve margin of {m:.1%} is beyond the "
-                    f"configured maximum of {MAX_MARGIN:.0%} — the search has "
-                    "run out of lever, not out of budget"))
-            return out
-
-        # THE CLAMP, and it is the difference between a verdict and a guess.
-        # The controller's blind step multiplies the margin ~4x per iterate, so
-        # from a small start it can leap clean over `m_ceiling` — and an
-        # over-ceiling solve fails validation, gets relabelled `infeasible`
-        # below, and the nesting logic then (correctly, given what it was told)
-        # concludes every stricter margin is infeasible too. The loop reports
-        # `unreachable` having never evaluated the reachable region at all.
-        # Found live in S19.3: ceiling 271%, last evaluated margin 18%, verdict
-        # "unreachable" — with a plan that meets the target sitting between
-        # them. Clamping makes the strictest REACHABLE margin the thing that
-        # gets evaluated, so an `unreachable` verdict is one this study
-        # actually verified.
-        if m > m_ceiling:
-            if _ceiling_missed[0]:
-                # Already evaluated AT the ceiling and it missed, or was not
-                # confidently met. Nothing stricter exists to try, so this is
-                # a real refusal rather than another clamp to the same plan.
-                outcome = (
-                    "could not be confirmed to meet"
-                    if _ceiling_missed[0] == "not_confident"
-                    else "still missed")
-                out.update(
-                    status="error",
-                    condition=(
-                        f"infeasible: the strictest reachable margin "
-                        f"({m_ceiling:.1%}) was evaluated and {outcome} the "
-                        "target — the candidate set, not the search, is the "
-                        "limit"))
-                return out
-            m = m_ceiling
-            _last_at_ceiling[0] = True
-        _solved_margin[float(x)] = float(m)
         sink: dict = {}
-        _solve_once(dataclasses.replace(base_cfg, reserve_margin=m),
+        _solve_once(dataclasses.replace(
+                        base_cfg if presolve else without_presolve(base_cfg),
+                        reserve_margin=m),
                     n, lock, None, sink)
         status = sink.get("_status")
         condition = sink.get("_condition")
@@ -552,54 +513,16 @@ def start_margin_loop(
             cost_eur=(None if rep["cost"].get("total_system_cost_eur") is None
                       else float(rep["cost"]["total_system_cost_eur"])),
             ens_mwh=ens,
-            # §2.2, and it is LOAD-BEARING. The controller ends the search
-            # with `unreachable` when `cap_mwh is not None and cap_mwh <
-            # ENERGY_FLOOR_MWH`. On a margin-only report `cap_mwh` is `0.0` —
-            # the ENS cap's per-period loop never runs, so `SystemTarget.
-            # cap_mwh` is emitted as its initialised zero — so passing it
-            # through fires that test on the FIRST miss and every run ends
-            # `unreachable` after one solve, indistinguishable in the payload
-            # from the real thing. None makes the test a genuine no-op, which
-            # is the only correct reading for a lever with no energy cap.
+            # §2.2: a margin-only report emits its cap as an initialised zero,
+            # and this lever has no energy cap.
             cap_mwh=None,
             binding=binding,
+            # A margin that does not bind leaves the plan as it is up to the
+            # margin the plan itself holds.
+            same_plan_to=(None if binding == "system_cap" or (held := _held_margin(rep)) is None
+                          else to_x(max(held, m))),
         )
         return out
-
-    def _solved_margin_at(x: float) -> float | None:
-        """What ``solve_at`` would ACTUALLY solve at ``x``, without solving —
-        the controller's optional ``solved_value`` probe (B1 / IEEE 39-bus
-        review, F5).
-
-        The clamp above maps every coordinate whose margin exceeds the fleet
-        ceiling onto that one ceiling, so the refinement bisection can ask for
-        a NEW coordinate that stands for a standard already solved: a full
-        capacity expansion plus its MC, spent rebuilding the met endpoint's
-        own plan and stopped only by the plan-hash check afterwards. Two
-        ceiling iterates with identical cost and identical MC LOLE are what
-        that looks like in the record (measured on the stressed IEEE 39-bus
-        network).
-
-        It MIRRORS `solve_at`'s decision tree rather than approximating it,
-        and returns None wherever that function answers without solving —
-        None is "nothing would be solved here", which the controller reads as
-        "cannot tell" and pays the solve for. Both branches are cheap and
-        pure: `to_margin` is arithmetic and the ceiling was computed before
-        the study started.
-        """
-        try:
-            m = float(to_margin(x))
-        except ValueError:
-            return None
-        if m > MAX_MARGIN * (1.0 + 1e-9):
-            return None                       # refused: out of lever
-        if m > m_ceiling:
-            if _ceiling_missed[0]:
-                return None                   # refused: the ceiling missed
-            return float(m_ceiling)
-        return m
-
-    solve_at.solved_value = _solved_margin_at
 
     eval_state: dict = {"floor": floor_h}
 
@@ -627,74 +550,61 @@ def start_margin_loop(
 
     evaluate.plan_hash = _plan_hash
 
-    def _position_x0() -> tuple[float, float | None]:
-        """§2.3 — the informed step, done by PRE-POSITIONING x0 rather than by
-        changing the controller.
+    def _held_margin(report) -> float | None:
+        """The margin a solved plan holds: `min` over the periods of firm
+        capacity over peak, since the first period to bind is the binding one."""
+        held: list[float] = []
+        for row in ((report or {}).get("reserve_margin") or {}).get("by_period") or []:
+            try:
+                peak = float(row.get("peak_mw") or 0.0)
+                firm = float(row.get("firm_mw") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if peak > 0 and math.isfinite(firm):
+                held.append(firm / peak - 1.0)
+        return min(held, default=None)
 
-        With `cap_mwh=None` the controller's informed term is skipped and
-        `_tighten` degrades to the blind `x/4`, which in margin terms is
-        `m: 0 → 3` — a large but safe first jump that spends a solve learning
-        nothing when the incumbent plan already carries a comfortable margin.
-        So the route measures the incumbent first:
+    # The start's report, for the informed step that follows it, and the error
+    # of a solve that raised (a margin that cannot read the network).
+    _start_report: list = [None]
+    _raised: list = [None]
 
-            m_tight = min over P of (firm_mw_P / peak_mw_P) − 1
-            x0      = to_x(m_tight · (1 + STEP_OVERSHOOT))
+    def solve(x: float, presolve: bool = True) -> dict:
+        try:
+            res = solve_at(x, presolve)
+        except Exception as exc:
+            _raised[0] = str(exc)
+            raise
+        if x == x_start:
+            _start_report[0] = res.get("report")
+        return res
 
-        `m_tight` is the smallest margin at which the incumbent plan is TIGHT
-        — at exactly that value the plan is feasible, unchanged, same hash,
-        same LOLE, and flagged `binding` while nothing moved — so the step
-        must STRICTLY exceed it, hence the overshoot. The aggregate is `min`
-        because the first period to bind is the binding one; `max` would step
-        past it and overshoot the bracket entirely.
+    if without_presolve(base_cfg) is not None:
+        solve.without_presolve = lambda x: solve(x, presolve=False)
 
-        Returns ``(x0, m_tight)``.
-        """
-        res = solve_at(to_x(probe_margin))
-        tights: list[float] = []
-        if res.get("status") in ("ok", "optimal"):
-            rows = ((res.get("report") or {}).get("reserve_margin") or {}).get(
-                "by_period") or []
-            for row in rows:
-                try:
-                    peak = float(row.get("peak_mw") or 0.0)
-                    firm = float(row.get("firm_mw") or 0.0)
-                except (TypeError, ValueError):
-                    continue
-                if peak > 0 and math.isfinite(firm):
-                    tights.append(firm / peak - 1.0)
-        if not tights:
-            # No measurement (a failed probe, or a report with no usable
-            # period): fall back to the user's own margin and let the
-            # controller's blind step do the searching. A guess here would be
-            # a worse start than no start.
-            logger.info("margin loop: no tight margin measurable from the "
-                        "probing solve; starting from the configured margin")
-            m_start = min(max(probe_margin, STEP_OVERSHOOT), m_ceiling)
-            return to_x(max(m_start, PROBE_MARGIN)), None
-        m_tight = min(tights)
-        base = max(m_tight, 0.0)
-        m_start = base * (1.0 + STEP_OVERSHOOT)
-        if not m_start > base:
-            # `base == 0`: the incumbent is tight at (or below) a zero margin,
-            # where a multiplicative overshoot is still zero — and a margin of
-            # 0 installs no standard at all. The smallest step that changes
-            # anything is the overshoot itself.
-            m_start = STEP_OVERSHOOT
-        m_start = max(min(m_start, m_ceiling), PROBE_MARGIN)
-        return to_x(m_start), m_tight
+    def after_start() -> float:
+        """§2.3, the informed step: the first margin after a start that did
+        not pass lies just past the one the starting plan already holds. At
+        exactly that margin the plan is unchanged, so the step must exceed it.
+        Without a measurement it is a small margin over the start's own."""
+        m_tight = _held_margin(_start_report[0])
+        base = max(start_margin if m_tight is None else m_tight, 0.0)
+        # The overshoot itself when the base is zero, or the step is lost.
+        m0 = min(max(base * (1.0 + STEP_OVERSHOOT), STEP_OVERSHOOT), m_ceiling)
+        write_if_current(study_ctx, KEY, record, margin0=m0, margin_tight=m_tight)
+        return x_tightest if m0 == m_ceiling else to_x(m0)
 
     def _translate(row: dict) -> dict:
         """§2.6: the controller's `eps_permyriad` IS the substitution's `x`,
         an internal coordinate with no meaning to a user — 0.76 is not a
         margin, not a percentage and not a per-myriad ENS cap. Every row is
         translated on its way into the record, so `x` never reaches the wire
-        at all.
-
-        F1 (IEEE 39-bus review): the margin SOLVED, not the one the
-        controller asked for — they differ on a clamped iterate."""
+        at all."""
         return {
-            "lever_value": _solved_margin.get(
-                float(row["eps_permyriad"]), to_margin(row["eps_permyriad"])),
+            # A start that does not bind is the plan without any margin.
+            "lever_value": (
+                0.0 if own_margin is None and row["eps_permyriad"] == x_start
+                and row["binding"] == "voll" else _margin_at(row["eps_permyriad"])),
             "solve_status": row["solve_status"],
             "condition": row["condition"],
             "cost_eur": row["cost_eur"],
@@ -703,6 +613,7 @@ def start_margin_loop(
             "binding": row["binding"],
             "plateau": row["plateau"],
             "mc": row["mc"],
+            **({"presolve_off": True} if row.get("presolve_off") else {}),
         }
 
     # ── the record (closed over, never reached through `solver_state`) ──────────
@@ -735,8 +646,8 @@ def start_margin_loop(
         # (whole-branch review, B2). The two are different numbers whenever
         # the fleet is unbounded or reaches past the schema's own cap, and
         # the panel showed only the first: "ceiling unbounded" beside an
-        # `unreachable` verdict whose own sentence says "the search is
-        # bounded above by 500%". Both true, one about the fleet and one
+        # `unreachable` verdict whose own sentence says "the search goes up
+        # to 500%". Both true, one about the fleet and one
         # about the search, and read together in one panel they contradict.
         # The verdict copy below reads this same value, so the two cannot
         # drift.
@@ -746,13 +657,20 @@ def start_margin_loop(
         "base_restored": False,
         "confident": False,
         "lever_star": None,
+        "search_version": SEARCH_VERSION,
+        "standard_needed": None,
+        "proof": None,
+        "bracket": None,
         "resolution_floor_h": floor_h,
         "solves_used": 0,
-        # The probing solve of §2.3 is OUTSIDE the controller's budget, so it
+        # The starting solve of §2.3 is OUTSIDE the controller's budget, so it
         # is reported separately rather than folded into `solves_used`: the
         # budget is a promise about the search, and a user timing the run
         # should be able to account for every solve it made.
         "probe_solves": 0,
+        # Its row: the plan at the user's own margin, or without one.
+        "start": None,
+        "own_margin": own_margin,
         "iterations": [],
         "final": None,
         "nearest": None,
@@ -779,25 +697,19 @@ def start_margin_loop(
         every second can watch its own earlier history change. A fresh list
         per iterate makes every snapshot immutable by construction.
         """
-        # Did the iterate that just finished sit AT the ceiling and miss? If
-        # so no stricter margin exists to try, and `solve_at` refuses the next
-        # request outright rather than clamping to the same plan forever.
-        # Adequacy loops 04: a not-confident iterate keeps the search going
-        # like a miss, so at the ceiling it leaves nothing stricter to try.
-        mc = row.get("mc") or {}
-        verdict = (mc.get("goal") or {}).get("verdict")
-        if _last_at_ceiling[0] and verdict in ("miss", "not_confident"):
-            _ceiling_missed[0] = verdict
         translated = _translate(row)
         write_if_current(study_ctx, KEY, record, update=lambda r: r.update(
             iterations=r["iterations"] + [translated]))
+
+    def on_start(row: dict) -> None:
+        write_if_current(study_ctx, KEY, record, start=_translate(row), probe_solves=1)
 
     # The solver's own word on the closing re-solve, for the payload. A cell
     # rather than a return value because `_restore_closing` returns a bool
     # that four call sites already read (12e shipped-code review, S1).
     _restore_word: list = [None]
 
-    def _restore_closing(met: bool, m_star) -> bool:
+    def _restore_closing(met: bool, m_star, unneeded: bool = False) -> bool:
         """The closing step — the route's job, on EVERY path.
 
         template-e2e 59 (2): every iterate solved the study's PRIVATE copy, so
@@ -810,16 +722,17 @@ def start_margin_loop(
         (`final_apply_allowed`); otherwise it is withheld (`FINAL_WITHHELD`).
         """
         from services.adequacy.sweep import restore_is_clean
-        from services.solver_service import run_simulation
 
-        use_final = (restore == "final" and met and m_star is not None)
+        # `unneeded`: as the coupling loop's twin.
+        use_final = restore == "final" and met and (m_star is not None or unneeded)
         if not use_final:
             _restore_word[0] = RESTORE_NOT_NEEDED
             return True
         # The private solving context is undone FIRST, so the live re-solve
         # finds its project (`solve_target_context`), not the study's copy.
         private_stack[0].close()
-        final_cfg = dataclasses.replace(base_cfg, reserve_margin=float(m_star))
+        final_cfg = (base_cfg if unneeded else
+                     dataclasses.replace(base_cfg, reserve_margin=float(m_star)))
         with shared_lock:
             # Persisted through the normal config path (read-modify-write
             # under the solver-state lock, exactly as PUT /solver_config does)
@@ -832,14 +745,13 @@ def start_margin_loop(
                                            private_revision[0]):
                     _restore_word[0] = FINAL_WITHHELD
                     return True
-                solver_state["solver_config"] = dataclasses.replace(
-                    solver_state["solver_config"], reserve_margin=float(m_star))
-                # LC-40 hold (see `dirty_state.hold`).
-                dirty_state.hold(record, study_ctx)
+                if not unneeded:
+                    solver_state["solver_config"] = dataclasses.replace(
+                        solver_state["solver_config"], reserve_margin=float(m_star))
+                    # LC-40 hold (see `dirty_state.hold`).
+                    dirty_state.hold(record, study_ctx)
             try:
-                status, condition = run_simulation(
-                    final_cfg, live_n, shared_lock, _threading.Event(),
-                    _queue.SimpleQueue(), state_update=state_update)
+                word = closing_solve(final_cfg, live_n, shared_lock, state_update)
             except Exception as exc:                          # noqa: BLE001
                 logger.exception(
                     "margin loop: The final re-solve failed: the network is "
@@ -849,7 +761,6 @@ def start_margin_loop(
                 return False
         # The CONDITION, through the shared predicate — see the coupling
         # loop's twin for why the status is the wrong half to read.
-        word = str(condition or status)
         _restore_word[0] = word
         if not restore_is_clean(word):
             logger.warning(
@@ -870,19 +781,29 @@ def start_margin_loop(
             "certified plan meets BOTH standards.")
 
     def _verdict_copy(status: str, m_star, rows=None, nearest=None,
-                      base_restored: bool = True) -> str:
+                      base_restored: bool = True, *, proof=None, bracket=None,
+                      final=None, unneeded: bool = False) -> str:
+        goal = hours(target, basis)
         if status == "not_confident" and nearest is not None:
             # Adequacy loops 04 (D3/D4): never met; the study ran on a copy,
             # so the user's own network was never touched.
             return not_confident_copy(
                 nearest["mc"], target,
-                f"a reserve margin of {nearest['lever_value']:.1%}",
+                f"a reserve margin of {percent(nearest['lever_value'])}",
                 base_restored=base_restored)
+        if unneeded or (status == "met" and m_star is not None and m_star == own_margin):
+            return own_setting_copy(
+                MARGIN, final, target, basis, own=own_margin, restore=restore,
+                word=_restore_word[0], base_restored=base_restored,
+                other_standard=bool(_both_standards_clause()),
+            ) + _both_standards_clause()
         if status == "met" and m_star is not None:
+            at = percent(m_star) + answer_copy(MARGIN, final, rows)
+            looser = next_looser_copy(MARGIN, bracket, rows, target, basis)
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
-                    f"A plan meeting {target:g} h was verified at a reserve "
-                    f"margin of {m_star:.1%}, but not applied: your network "
+                    f"A plan meeting the goal of {goal} was verified at a reserve "
+                    f"margin of {at}, but not applied: your network "
                     "was edited during the run. Nothing was written to your "
                     "solver settings and nothing was re-solved. To keep it, set "
                     f"reserve_margin = {format_lever_value(m_star)} and "
@@ -891,8 +812,8 @@ def start_margin_loop(
                 # GK A (53) 3: the setting was written, the live re-solve
                 # did not put the plan in place; say so, never "applied".
                 return (
-                    f"A plan meeting {target:g} h was verified at a reserve "
-                    f"margin of {m_star:.1%}, and reserve_margin = "
+                    f"A plan meeting the goal of {goal} was verified at a reserve "
+                    f"margin of {at}, and reserve_margin = "
                     f"{format_lever_value(m_star)} was written to your solver "
                     "settings, but the final re-solve failed, so your "
                     "network does not hold that plan yet. Re-solve to hold "
@@ -900,15 +821,16 @@ def start_margin_loop(
                     + _both_standards_clause())
             if restore == "final":
                 return (
-                    f"A plan meeting {target:g} h was verified at a reserve "
-                    f"margin of {m_star:.1%}, and that margin has been "
+                    f"A plan meeting the goal of {goal} was verified at a reserve "
+                    f"margin of {at}, and that margin has been "
                     f"APPLIED to your solver settings (reserve_margin = "
                     f"{format_lever_value(m_star)}) and re-solved — the "
                     "network you are holding "
-                    "is the certified plan." + _both_standards_clause())
+                    "is the certified plan." + looser
+                    + _both_standards_clause())
             return (
-                f"A plan meeting {target:g} h was verified at a reserve "
-                f"margin of {m_star:.1%}. The study ran on a copy, so your "
+                f"A plan meeting the goal of {goal} was verified at a reserve "
+                f"margin of {at}. The study ran on a copy, so your "
                 "network is unchanged and does not hold that plan. "
                 # `format_lever_value`, never `%g`: the panel's own
                 # restore explainer prints this same number two lines
@@ -920,21 +842,21 @@ def start_margin_loop(
                 # need not reproduce the certified plan.
                 f"To keep it, set reserve_margin = "
                 f"{format_lever_value(m_star)} and re-solve."
-                + _both_standards_clause())
+                + looser + _both_standards_clause())
         if status == "unreachable":
-            ceiling = (f"{m_ceiling:.1%}" if math.isfinite(m_ceiling)
-                       else "unbounded")
-            reason = (
-                "the largest margin your candidate set can reach"
-                if m_max <= MAX_MARGIN else
-                "the largest margin the configuration schema allows")
-            return (
-                "No reserve margin this search could reach produced a plan "
-                f"that met {target:g} h on the MC's own LOLE. The search is "
-                f"bounded above by {ceiling} — {reason} — and beyond it no "
-                "plan exists at all: the margin is refused by the same "
-                "blocking preflight the solver runs, rather than by an "
-                "infeasible LP. Under that ceiling, three mechanisms produce "
+            if proof == "none_feasible" and own_margin is not None \
+                    and own_margin > m_ceiling:
+                return (
+                    f"Your own reserve margin, {percent(own_margin)}, is above "
+                    f"{percent(m_ceiling)}, {_ceiling_is}. No plan can hold it, so "
+                    "the reliability target was not tested. Lower the margin, "
+                    "raise the largest size of a candidate, or add candidates.")
+            solved_to = proof_copy(MARGIN, proof, bracket, rows, basis, own=own_margin)
+            if proof == "none_feasible":
+                return solved_to
+            return solved_to + (
+                f"The search goes up to {percent(m_ceiling)}, {_ceiling_is}. "
+                "Below it, three mechanisms produce "
                 "a miss and they call for different responses: (a) the added "
                 "firm capacity is DERATED by the same outage data the MC "
                 "samples, so a fleet of unreliable units buys less than its "
@@ -950,12 +872,14 @@ def start_margin_loop(
             return ("The study was aborted between iterates. Any iterates "
                     "already evaluated are shown; the study ran on a copy, so "
                     "your network is unchanged.")
+        if status == "budget_exhausted" and proof == "undecided":
+            return undecided_copy(MARGIN, rows, target, basis)
         if status == "budget_exhausted":
-            return (
-                f"The solve budget ({max_solves}) was spent without verifying "
-                "a plan that meets the target. Nothing here says the target "
-                "is unreachable — only that this search did not reach it. "
-                "Raise max_solves.")
+            # The start is one solve outside the budget.
+            unsolved = nothing_solved_copy(rows, max_solves + 1)
+            if unsolved is not None:
+                return unsolved
+            return budget_copy(MARGIN, max_solves, bracket)
         return ("The study did not complete. The iterates recorded below are "
                 "what it managed before it stopped.")
 
@@ -964,13 +888,13 @@ def start_margin_loop(
         err: str | None = None
         try:
             try:
-                x0, m_tight = _position_x0()
-                write_if_current(study_ctx, KEY, record, probe_solves=1,
-                                 margin0=to_margin(x0), margin_tight=m_tight)
                 res = run_coupling_loop(
-                    solve_at, evaluate, target_lole_h=target, eps0=x0,
-                    max_solves=max_solves, stop_event=stop_event,
-                    on_iteration=on_iteration)
+                    solve, evaluate, target_lole_h=target,
+                    eps0=x_start, max_solves=max_solves, stop_event=stop_event,
+                    on_iteration=on_iteration, tightest=x_tightest,
+                    loosest=x_start, start=x_start, on_start=on_start,
+                    after_start=after_start)
+                err = _raised[0]
             except BaseException as exc:                      # noqa: BLE001
                 # The controller is total by construction; this is the belt
                 # for a broken binding above, and it must never leave the
@@ -980,23 +904,19 @@ def start_margin_loop(
         finally:
             status = (res or {}).get("status") or "failed"
             x_star = (res or {}).get("eps_star")
-            m_star = None
-            if x_star is not None:
-                try:
-                    # F1: the margin that iterate actually solved (they differ
-                    # when the ceiling clamp fired), so the verdict names — and
-                    # `restore="final"` persists — a margin the preflight
-                    # accepts.
-                    m_star = _solved_margin.get(float(x_star),
-                                                to_margin(x_star))
-                except ValueError:                            # noqa: BLE001
-                    logger.exception("margin loop: unusable eps_star %r",
-                                     x_star)
+            m_star = _margin_at(x_star) if x_star is not None else None
+            start_row = (res or {}).get("start")
+            # At the smallest margin a plan that does not bind is the plan
+            # without a margin; one that binds is not.
+            unneeded = (status == "met" and own_margin is None and x_star == x_start
+                        and res["final"]["binding"] == "voll")
+            if unneeded:
+                m_star = None
             try:
                 # Only "met" keeps the plan; "not_confident" (adequacy loops
                 # 04, D4) leaves the user's own config like every other
                 # status, since its nearest iterate is not the met plan.
-                base_restored = _restore_closing(status == "met", m_star)
+                base_restored = _restore_closing(status == "met", m_star, unneeded)
             except BaseException:                             # noqa: BLE001
                 logger.exception("margin loop: the restore itself raised")
                 base_restored = False
@@ -1007,6 +927,7 @@ def start_margin_loop(
 
             src_rows = (res or {}).get("iterations")
             nearest_out = None
+            start_out = _translate(start_row) if start_row else record["start"]
             if src_rows is None:
                 rows_out = record["iterations"]
                 final_out = None
@@ -1018,16 +939,21 @@ def start_margin_loop(
                 # broken binding could make even that equal), and picking the
                 # wrong one would report a different iterate as the answer.
                 final_out = next(
-                    (out for src, out in zip(src_rows, rows_out)
-                     if src is final_src), None)
+                    (out for src, out in zip([start_row, *src_rows], [start_out, *rows_out])
+                     if src is not None and src is final_src), None)
                 nearest_src = (res or {}).get("nearest")
                 nearest_out = next(
-                    (out for src, out in zip(src_rows, rows_out)
-                     if src is nearest_src), None)
+                    (out for src, out in zip([start_row, *src_rows], [start_out, *rows_out])
+                     if src is not None and src is nearest_src), None)
 
+            all_rows = [*([start_out] if start_out else []), *rows_out]
+            bracket = (res or {}).get("bracket")
+            if bracket is not None:
+                bracket = {k: _margin_at(v) if k in ("tight", "loose") and v is not None
+                           else v for k, v in bracket.items()}
             warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
             if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
-                   for r in rows_out):
+                   for r in all_rows):
                 warning += " " + MARGIN_MULTI_PERIOD_WARNING_V1
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
@@ -1037,20 +963,30 @@ def start_margin_loop(
                 study_ctx, KEY, record,
                 status=status,
                 iterations=rows_out,
+                start=start_out,
                 final=final_out,
                 nearest=nearest_out,
                 confident=bool((res or {}).get("confident")),
+                # E8-10: the chip must not say the budget was spent.
+                unsolved=(unsolved_end(all_rows, max_solves + 1, res["proof"])
+                          if status == "budget_exhausted" else None),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields(nearest_out, final_out),
                 lever_star=m_star,
+                standard_needed=False if unneeded else None,
+                proof=(res or {}).get("proof"),
+                bracket=bracket,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
-                verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                      base_restored=bool(base_restored)),
+                verdict=_verdict_copy(
+                    status, m_star, all_rows,
+                    nearest_out, base_restored=bool(base_restored),
+                    proof=(res or {}).get("proof"), bracket=bracket, final=final_out,
+                    unneeded=unneeded),
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

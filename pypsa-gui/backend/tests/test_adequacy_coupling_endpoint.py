@@ -592,7 +592,7 @@ def test_restore_final_leaves_the_certified_cap_applied(
     the run still reports ``met`` and ``eps_star`` — only the config the user
     reads back is silently the old one.
     """
-    stubs = _Stubs(lole_seq=[0.5])  # iterate 0 meets → eps_star = eps0
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses, eps0 meets
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
     assert (
@@ -601,7 +601,13 @@ def test_restore_final_leaves_the_certified_cap_applied(
 
     r = client.post(
         LOOP_URL,
-        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "restore": restore},
+        json={
+            "target_lole_h": 1.0,
+            "draws": DRAWS,
+            "seed": SEED,
+            "max_solves": 2,
+            "restore": restore,
+        },
     )
     assert r.status_code == 200, r.text
 
@@ -680,6 +686,9 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
     assert client.get("/api/simulation/solver_config").json() == before
     goal = nearest["mc"]["goal"]
     assert goal["event_h"] == pytest.approx(0.2)
+    assert {k: body[k] for k in ("event_h", "settle_draws", "settle_reason")} == {
+        k: goal[k] for k in ("event_h", "settle_draws", "settle_reason")
+    }
     for k in ("event_h", "settle_draws", "settle_reason"):
         assert body[k] == goal[k], (k, body)
     assert body["verdict"] == not_confident_copy(
@@ -762,7 +771,7 @@ def test_the_final_hold_moves_the_counter_but_not_its_own_loop_stale(
     while a study stored before the run reads stale."""
     from services import dirty_state, study_state
 
-    stubs = _Stubs(lole_seq=[0.5])
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
     ctx = session_ctx(client)
@@ -770,7 +779,13 @@ def test_the_final_hold_moves_the_counter_but_not_its_own_loop_stale(
     earlier = {"status": "done", "network_revision": before}
     r = client.post(
         LOOP_URL,
-        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "restore": "final"},
+        json={
+            "target_lole_h": 1.0,
+            "draws": DRAWS,
+            "seed": SEED,
+            "max_solves": 2,
+            "restore": "final",
+        },
     )
     assert r.status_code == 200, r.text
     body = _poll(client)
@@ -787,11 +802,14 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     study is a CAP and a VERDICT, not a metric, and labelling it "mc" would
     misuse the sibling convention every other adequacy payload follows. The
     engine label belongs to the per-iterate MC blocks, which carry it."""
-    stubs = _Stubs(lole_seq=[0.5])
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 2},
+    )
     assert r.status_code == 200, r.text
     body = _poll(client)
 
@@ -803,7 +821,7 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     assert body["confident"] is True
     assert body["eps_star"] == pytest.approx(100.0)
     assert body["draws"] == DRAWS and body["seed"] == SEED
-    assert body["solves_used"] == 1
+    assert body["solves_used"] == 2
     assert body["error"] is None
     # v1.2 §3: the ROUTE lifts the floor out of the evaluation's metrics.
     assert body["resolution_floor_h"] == pytest.approx(1.0 / DRAWS)
@@ -813,7 +831,7 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     # single-period fixture ⇒ no multi-period clause
     assert "per period" not in body["warning"]
 
-    row = body["iterations"][0]
+    row = body["iterations"][1]
     assert set(row) == {
         "eps_permyriad",
         "solve_status",
@@ -839,9 +857,10 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     # about the call changed — but the explicitness is the point, and
     # `test_F1j_no_replay_call_site_can_forward_the_stop_flag` enforces it
     # statically over the source.
-    assert stubs.mc_kwargs == [
-        {"draws": DRAWS, "seed": SEED, "max_draws": DRAWS, "stop_event": None}
-    ]
+    assert (
+        stubs.mc_kwargs
+        == [{"draws": DRAWS, "seed": SEED, "max_draws": DRAWS, "stop_event": None}] * 2
+    )
 
 
 def test_a_multi_period_evaluation_adds_the_per_period_caveat(
@@ -869,10 +888,7 @@ def test_an_unreachable_verdict_names_all_three_mechanisms(
 ):
     """[N6]: the user's NEXT ACTION differs by mechanism, so a bare
     "unreachable" is unactionable. All three are named."""
-    stubs = _Stubs(lole_seq=[9.0])
-    stubs.solve_once = lambda cfg, n, lock, lq, sink: sink.update(
-        {"_status": "warning", "_condition": "infeasible", "adequacy_report": None}
-    )
+    stubs = _Stubs(lole_seq=[9.0])  # the cap binds and every plan misses
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
@@ -883,6 +899,8 @@ def test_an_unreachable_verdict_names_all_three_mechanisms(
     assert "foresight" in verdict
     assert "demand response" in verdict or "dsr" in verdict
     assert "storage" in verdict
+    assert body["proof"] == "tightest_missed"
+    assert "expected shortfall of 9 h" in verdict, "says what was solved"
     assert body["final"] is None and body["eps_star"] is None
 
 
@@ -1120,7 +1138,8 @@ def test_end_to_end_against_a_real_network_and_real_solves(client, install_netwo
                 <= row["mc"]["lole_ci"][1]
             )
     if body["status"] == "met":
-        assert body["eps_star"] is not None
+        # None only when the plan without a cap is the answer.
+        assert (body["eps_star"] is None) == (body["standard_needed"] is False)
         assert body["final"]["mc"]["lole_hours"] <= 4.0
     # The floor is lifted from a REAL evaluation, not recomputed off the body.
     if any(r["mc"] for r in body["iterations"]):
@@ -1132,8 +1151,8 @@ def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(client, install_netw
     """★-adjacent, and only provable end-to-end: the duck-typed
     ``evaluate.plan_hash`` of spec v1.2 §1.
 
-    A target under what this fixture can reach makes iterate 0 miss; the
-    informed step then drops ε to the hard backstop, the LP builds the SAME
+    A target under what this fixture can reach makes the plan without a cap
+    and iterate 1 miss; the informed step then drops ε to the hard backstop, the LP builds the SAME
     plan (the cap never bound — ``binding == "voll"``), and the ROUTE's
     ``plan_hash`` attribute lets the controller recognise the plateau from the
     SNAPSHOT ALONE and skip the sampling entirely. The SKIP itself is bitten
@@ -1150,18 +1169,18 @@ def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(client, install_netw
         LOOP_URL,
         json={
             "target_lole_h": 0.1,
-            "draws": DRAWS,
+            "draws": 400,  # enough for a clear miss
             "seed": SEED,
-            "max_solves": 2,
+            "max_solves": 3,
             "eps0": 50.0,
         },
     )
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=600.0)
 
-    assert body["solves_used"] == 2, body
-    first, second = body["iterations"][0], body["iterations"][1]
-    assert first["plateau"] is False
+    assert body["solves_used"] == 3, body
+    without, first, second = body["iterations"]
+    assert without["plateau"] is False
     assert second["eps_permyriad"] < first["eps_permyriad"]
     assert second["binding"] != "system_cap", (
         "the plateau pre-test only applies while the cap is NOT binding"
@@ -1200,10 +1219,10 @@ def test_the_verdict_names_the_cap_the_panel_tells_you_to_type(
 
     Bite (verified): `{eps_star:g}` in either verdict branch.
     """
-    # An eps0 that iterate 0 already meets, with EIGHT significant figures —
+    # An eps0 that already meets the goal, with EIGHT significant figures —
     # six would round-trip through `%g` and the test would go blind.
     eps0 = 0.034728149
-    stubs = _Stubs(lole_seq=[0.5])
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
@@ -1214,6 +1233,7 @@ def test_the_verdict_names_the_cap_the_panel_tells_you_to_type(
             "draws": DRAWS,
             "seed": SEED,
             "eps0": eps0,
+            "max_solves": 2,
             "restore": restore,
         },
     )
@@ -1297,7 +1317,7 @@ def test_dc17_a_fresh_ram_floor_reaches_every_iterate_but_only_eps_is_held(
         },
     )
     monkeypatch.setattr(frontier, "prm_peaks", lambda n, cfg: {"ALL": 100.0})
-    stubs = _Stubs(lole_seq=[0.5])
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses
     margins = []
     solve = stubs.solve_once
 
@@ -1310,7 +1330,13 @@ def test_dc17_a_fresh_ram_floor_reaches_every_iterate_but_only_eps_is_held(
     _setup(client, install_network)
     r = client.post(
         LOOP_URL,
-        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "restore": "final"},
+        json={
+            "target_lole_h": 1.0,
+            "draws": DRAWS,
+            "seed": SEED,
+            "max_solves": 2,
+            "restore": "final",
+        },
     )
     assert r.status_code == 200, r.text
     body = _poll(client)

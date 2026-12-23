@@ -11,6 +11,7 @@ import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvali
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { CHART_GRID, downloadCSV, refLine } from './shared'
+import { solveWords, stopWords } from './solveWords'
 import { signFirstEuro } from '../../utils/format'
 
 // The cost-vs-availability frontier (spec §5.6, Phase 5) — the trade-off the
@@ -77,6 +78,21 @@ const eur = (v: number) => {
       : signFirstEuro(v, a.toLocaleString(undefined, { maximumFractionDigits: 0 }))
 }
 
+/** Whether the solver proved that no plan meets the target. */
+const noPlan = (status: string) => /infeasible(?!_or_unbounded)/.test(status)
+
+/** Why a swept target has no point. Only an infeasible solve is an answer. */
+export function noPointWords(status: string): string {
+  if (noPlan(status)) return `no plan meets this target (${status})`
+  if (status === 'cost_not_established') return 'no result: the cost is not established'
+  if (status === 'no_report') return 'no result: the solve reported no reliability figures'
+  if (status.includes('infeasible_or_unbounded')) {
+    return 'no result: the solver found no plan, and did not prove that none exists'
+  }
+  const stop = stopWords(status)
+  return `no result: the solve ${stop ?? `${solveWords(status)} (${status})`}`
+}
+
 /**
  * The economic reading of the curve. `knee` is the index of the step where
  * marginal system cost first exceeds VoLL × marginal ENS avoided. Index 0
@@ -103,6 +119,9 @@ export function kneeMessage(
   const ok = rows.filter(r => r.status === 'ok' && r.point)
   if (knee == null || ok.length < 2 || !voll) {
     if (ok.length < 2) return null
+    if (rows.some(r => !r.point && !noPlan(r.status))) {
+      return 'No economic knee among the targets with a result. The targets without a result may hide one.'
+    }
     // F3: a flat curve is not "every step still buys more than it costs" —
     // no step bought anything, and tighter targets cannot change that. Say
     // which standard is already doing the work when one is in force.
@@ -173,7 +192,10 @@ export function FrontierPanel({ goalMwh }: {
     [rows],
   )
   const okRows = rows.filter(r => r.status === 'ok' && r.point)
-  const unreachable = rows.filter(r => r.status !== 'ok')
+  // Only an infeasible solve says that no plan meets the target. Any other
+  // ending (a limit, an error) says nothing about it (E8-10).
+  const unreachable = rows.filter(r => noPlan(r.status))
+  const unsolved = rows.filter(r => r.status !== 'ok' && !noPlan(r.status))
   const knee = payload?.knee
   const kneePt = knee != null && okRows[knee]?.point
     ? { ens: okRows[knee].point!.achieved_ens_mwh,
@@ -316,7 +338,7 @@ export function FrontierPanel({ goalMwh }: {
                         </>
                       ) : (
                         <td colSpan={4} className="pl-3 font-sans text-warn">
-                          no plan meets this target ({r.status})
+                          {noPointWords(r.status)}
                         </td>
                       )}
                     </tr>
@@ -331,6 +353,15 @@ export function FrontierPanel({ goalMwh }: {
               {unreachable.length} target{unreachable.length > 1 ? 's are' : ' is'} unreachable
               and shown as such rather than interpolated over — a standard no plan can meet
               is a real answer.
+            </p>
+          )}
+
+          {unsolved.length > 0 && (
+            <p className="text-[10px] text-muted">
+              {unsolved.length} target{unsolved.length > 1 ? 's have' : ' has'} no result. That says
+              nothing about whether a plan can meet {unsolved.length > 1 ? 'them' : 'it'}.
+              {unsolved.some(r => stopWords(r.status))
+                && ' Raise or remove the limit in the solver settings and run the cost curve again.'}
             </p>
           )}
         </div>

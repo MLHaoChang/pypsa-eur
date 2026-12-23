@@ -266,6 +266,12 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
   )
 }
 
+/** The assets a design leaves out, five at most. */
+function leftOutNames(names: string[]): string {
+  const rest = names.length - 5
+  return names.slice(0, 5).map(n => `“${n}”`).join(', ') + (rest > 0 ? ` and ${rest} more` : '')
+}
+
 /** The front of one or two records, with the source switch when both exist. */
 export function FrontView({ front, eh, testId, runStudy, readOnly = false, guidedBackLabel, defaultSource }: {
   front: FrontRecord | null
@@ -356,6 +362,11 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
               className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
               <StatePill state="stale" />
               <p className="text-[11px] text-text">{OUT_OF_DATE_TEXT}</p>
+              {!!record.applied?.left_out?.length && (
+                <p className="text-[11px] text-text">
+                  Not built in this design, so set to inactive in the network: {leftOutNames(record.applied.left_out)}. Undo brings {record.applied.left_out.length > 1 ? 'them' : 'it'} back.
+                </p>
+              )}
               {appliedHere
                 ? <StateAction action={{ label: 'Run the solve', onClick: requestRunSolve }} />
                 : runStudy && <StateAction action={runStudy} />}

@@ -12,6 +12,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { rowNote, rowSolveWords, SOLVED_AGAIN_HINT } from './solveWords'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
 import {
@@ -24,8 +25,7 @@ import {
 // ── The margin-driven planning loop (Phase 9, margin-loop spec §3) ──────────
 //
 // The SAME search as LoopPanel's, on the OTHER lever. The backend substitutes
-// `x = 1/(1+m)` so `services/adequacy/coupling.py` — which must not be
-// modified, and is not — drives a planning RESERVE MARGIN instead of an energy
+// `x = 1/(1+m)` so `services/adequacy/coupling.py` drives a planning RESERVE MARGIN instead of an energy
 // cap, and translates every row back to a margin before storing it.
 //
 // ★ WHY THIS IS A SIBLING AND NOT A `lever` PROP ON LoopPanel.
@@ -64,6 +64,7 @@ export const MARGIN_LEVER: LeverCopy = {
   // `lever` (see `leverCopy`), which is the backend's word, not this file's.
   field: 'reserve_margin',
   symbol: 'm*',
+  noun: 'margin',
   format: leverSpelling,
 }
 
@@ -112,7 +113,7 @@ export function leverPct(v: number, unit: string): string {
  * `search_ceiling` is where the search actually stops, `min(fleet, the
  * schema's cap)`, and is always a number. On an unbounded fleet the chip read
  * "ceiling unbounded" while the `unreachable` verdict two lines below said
- * "the search is bounded above by 500% — the largest margin the configuration
+ * "the search goes up to 500%, the largest margin the configuration
  * schema allows". Both true, about different numbers, and contradictory as a
  * pair.
  *
@@ -199,8 +200,8 @@ export function MarginLoopPanel() {
 
   const run = useMutation({
     mutationFn: () => {
-      // No `m0`: the starting margin is a MEASUREMENT the route takes with a
-      // probing solve (spec §2.3), and the request schema refuses to take one.
+      // No `m0`: the search starts at the project's own margin, or without
+      // one, and the request schema refuses to take a start.
       const body: MarginLoopRequestBody = {
         restore,
       }
@@ -224,7 +225,10 @@ export function MarginLoopPanel() {
       queryKey: nk(currentProject, 'results', 'margin_loop') }),
   })
 
-  const rows: MarginIteration[] = payload?.iterations ?? []
+  // The start is a solved plan like the others, so it is the table's first row.
+  const start = payload?.start ?? null
+  const rows: MarginIteration[] = [...(start ? [start] : []), ...(payload?.iterations ?? [])]
+  const solves = payload ? payload.solves_used + payload.probe_solves : 0
   const floor = payload?.resolution_floor_h ?? null
 
   return (
@@ -244,11 +248,11 @@ export function MarginLoopPanel() {
             The same coupled search as the loop above, driving the{' '}
             <strong>planning reserve margin</strong> instead of an energy cap:
             solve the plan at a margin, run the sequential MC on the plan that
-            solve produced, raise the margin and re-solve — until the plan
-            meets your target on the <strong>MC's own LOLE</strong>. Your ENS
-            cap, if you set one, is left in force for every iterate and is
-            never rewritten. One probing solve measures where the search should
-            start; it is reported separately from the solve budget.
+            solve produced, and retune the margin to find the lowest one whose
+            plan meets your target on the <strong>MC's own LOLE</strong>. Your
+            ENS cap, if you set one, is left in force for every iterate and is
+            never rewritten. The search starts at your own margin, or without
+            one if you set none.
           </p>
 
           {/* ── the goal (h/yr; the backend puts it on the horizon basis) ── */}
@@ -318,7 +322,7 @@ export function MarginLoopPanel() {
             >
               <span className={restore === 'base' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">base</span>
-                {' — '}{restoreSentence('base', payload?.lever_star, lever)}
+                {' — '}{restoreSentence('base', payload?.lever_star, lever, payload?.standard_needed, payload?.own_margin)}
               </span>
               <span className={restore === 'final' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">final</span>
@@ -332,8 +336,8 @@ export function MarginLoopPanel() {
           {!payload && (
             <p className="text-[10px] text-muted" data-testid="margin-loop-not-run">
               No reserve-margin loop has been run in this session. Nothing below
-              is a result of zero: there is no result. A run costs one probing
-              solve plus up to {MAX_LOOP_SOLVES} full capacity expansions with a
+              is a result of zero: there is no result. A run costs up to{' '}
+              {MAX_LOOP_SOLVES + 1} full capacity expansions with a
               sampling study each, and it runs on a copy of the network.
             </p>
           )}
@@ -349,7 +353,7 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status)}
+                  {loopStatusWord(payload.status, payload.unsolved)}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -387,17 +391,12 @@ export function MarginLoopPanel() {
                     <ShieldCheck size={10} /> confident
                   </span>
                 )}
-                {/* The probe is OUTSIDE the budget (amendment v1.1(5)): the
-                    budget is a promise about the SEARCH, and a user timing the
-                    run must be able to account for every solve it made. */}
+                {/* Every solve the run made, the start included. */}
                 <span
                   className="text-[10px] text-muted font-mono"
                   data-testid="margin-loop-solves-used"
                 >
-                  {payload.solves_used} solve
-                  {payload.solves_used === 1 ? '' : 's'}
-                  {' + '}{payload.probe_solves} probe solve
-                  {payload.probe_solves === 1 ? '' : 's'}
+                  {solves} solve{solves === 1 ? '' : 's'}
                 </span>
                 <span
                   className={'text-[10px] font-mono '
@@ -419,18 +418,17 @@ export function MarginLoopPanel() {
                   {payload.verdict}
                 </p>
               )}
-              {/* Where the search STARTED and why — both measured, neither
-                  chosen. `margin_tight` is the smallest margin at which the
-                  incumbent plan is already tight; the start overshoots it,
-                  because at exactly that value nothing moves. */}
+              {/* The first margin tried after the start and why: the starting
+                  plan already holds `margin_tight`, and at exactly that value
+                  nothing moves, so the search steps just past it. */}
               {payload.margin0 != null && (
                 <span
                   className="text-[10px] text-muted font-mono"
                   data-testid="margin-loop-start"
                 >
-                  start {leverPct(payload.margin0, leverUnit)}
+                  first margin tried {leverPct(payload.margin0, leverUnit)}
                   {payload.margin_tight != null && (
-                    <> (measured tight at{' '}
+                    <> (the starting plan already holds{' '}
                       {leverPct(payload.margin_tight, leverUnit)})</>
                   )}
                 </span>
@@ -483,12 +481,10 @@ export function MarginLoopPanel() {
                           MarginIteration. Nothing nullable reaches
                           `leverPct`/`compact` from this row. */}
                       <td className="py-0.5 pr-3 text-right">
-                        {leverPct(r.lever_value, leverUnit)}
+                        {r === start && payload.own_margin == null ? 'no margin' : leverPct(r.lever_value, leverUnit)}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">
-                        {r.solve_status}
-                        {r.condition && r.condition !== r.solve_status
-                          ? ` (${r.condition})` : ''}
+                        {rowSolveWords(r, rows[i + 1])}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">{bindingLabel(r.binding)}</td>
                       <td className="py-0.5 pr-3 text-right"
@@ -498,8 +494,12 @@ export function MarginLoopPanel() {
                       <td className="py-0.5 pr-3" data-testid={`margin-loop-iter-${i}-lole`}>
                         {loleCell(r.mc, unit, floor)}
                       </td>
-                      <td className="py-0.5 font-sans text-muted">
-                        {r.plateau ? 'plateau (metrics reused)' : ''}
+                      <td className="py-0.5 font-sans text-muted"
+                          title={r.presolve_off ? SOLVED_AGAIN_HINT : undefined}>
+                        {r === start && (
+                          <div>Start: {payload.own_margin == null ? 'no margin' : 'your own margin'}</div>
+                        )}
+                        {rowNote(r)}
                       </td>
                     </tr>
                   ))}

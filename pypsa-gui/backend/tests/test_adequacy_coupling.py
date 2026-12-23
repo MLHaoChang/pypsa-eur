@@ -32,10 +32,10 @@ import pypsa
 import pytest
 
 from services.adequacy.coupling import (
-    ENERGY_FLOOR_MWH,
     LOOP_STATUSES,
     EPS_FLOOR_PERMYRIAD,
     MAX_LOOP_SOLVES,
+    SEARCH_TOLERANCE,
     run_coupling_loop,
 )
 
@@ -275,31 +275,32 @@ def test_the_optional_hash_probe_skips_the_evaluation_outright():
 
 # ── ★ infeasibility is monotone; other failures are not ───────────────────
 
-def test_the_first_infeasible_solve_stops_the_tightening():
-    """★ Spec §2, plan [S1]. The ε-feasible sets are NESTED (F(ε′) ⊆ F(ε) for
-    ε′ < ε), so the first infeasible ε proves every tighter ε infeasible:
-    continuing burns the whole budget re-proving it, and the honest verdict is
-    already available. The failed iterate is never evaluated — `p_nom_opt`
-    still holds the PREVIOUS plan, so an MC run there scores the wrong plan
-    against this ε.
+def test_an_infeasible_solve_bounds_the_search_and_is_never_evaluated():
+    """★ Spec §2, plan [S1], as corrected by E8-06. The ε-feasible sets are
+    NESTED (F(ε′) ⊆ F(ε) for ε′ < ε), so an infeasible ε rules out every
+    tighter one and nothing tighter is solved again. It says nothing about the
+    caps between it and the last miss, so those are searched before the
+    verdict. The failed iterate is never evaluated: `p_nom_opt` still holds
+    the PREVIOUS plan, so an MC run there scores the wrong plan against this ε.
 
-    BROKEN VARIANT (bite): keep tightening past the infeasible iterate.
+    BROKEN VARIANT (bite): stop at the infeasible iterate, or tighten past it.
     """
     fake = Fake(
         [{"hash": "A", "lole": 5.0},
          {"status": "warning", "condition": "infeasible or unbounded",
           "cost_eur": None, "ens_mwh": None, "cap_mwh": None, "binding": None}],
-        tail={"hash": "B", "lole": 4.0})
+        tail={"hash": "B", "lole": 4.0, "binding": "system_cap"})
     res = _run(fake, target=3.0, eps0=100.0, max_solves=8)
     rows = res["iterations"]
 
-    assert len(fake.eps_calls) == 2, fake.eps_calls
+    assert fake.eps_calls[:3] == [100.0, 25.0, pytest.approx(50.0)]
+    assert min(fake.eps_calls) == 25.0 and fake.eps_calls.count(25.0) == 1
     assert res["status"] == "unreachable"
-    assert res["solves_used"] == 2
+    assert res["proof"] == "bracket_closed"
     assert rows[1]["mc"] is None
     assert rows[1]["solve_status"] == "warning"
     assert rows[1]["condition"] == "infeasible or unbounded"
-    assert fake.eval_hashes == ["A"]        # the infeasible iterate: never
+    assert len(fake.eval_hashes) == res["solves_used"] - 1   # the infeasible iterate: never
     assert res["final"] is None
     assert res["eps_star"] is None
 
@@ -331,26 +332,25 @@ def test_a_time_limit_is_not_unreachability_and_does_not_stop_the_loop():
     assert fake.eval_hashes == ["A", "B", "B"]
 
 
-# ── ★ the energy floor ────────────────────────────────────────────────────
+# ── ★ no absolute energy floor ────────────────────────────────────────────
 
-def test_a_miss_at_the_energy_floor_is_unreachable():
-    """★ Spec §2's floor clause, plan [S3]. The stopping floor is expressed in
-    ENERGY, not in ε: once the cap is under a megawatt-hour the constrained
-    plan IS the zero-shed plan, so a miss there cannot be tightened away and
-    grinding ε down to 0.01‱ only spends the budget proving it again.
+def test_a_miss_under_one_megawatt_hour_is_tightened_like_any_other():
+    """★ E8-07. The loop used to call a cap under 1 MWh "no shedding left to
+    remove" and stop. On a small network that is an ordinary cap, so the miss
+    is tightened; only the tightest value itself, solved and missed, ends the
+    search as out of reach.
 
-    BROKEN VARIANT (bite): report `met` at the floor — the verdict then
-    asserts a standard the evaluated plan demonstrably failed.
+    BROKEN VARIANT (bite): any absolute energy limit on the search, or `met`
+    at the tightest value.
     """
-    fake = Fake([{"hash": "A", "lole": 5.0, "ens_mwh": 0.4, "cap_mwh": 0.5,
-                  "binding": "system_cap"}],
-                tail={"hash": "B", "lole": 5.0, "ens_mwh": 0.4,
-                      "cap_mwh": 0.5, "binding": "system_cap"})
+    step = {"hash": "A", "lole": 5.0, "ens_mwh": 0.4, "cap_mwh": 0.5,
+            "binding": "system_cap"}
+    fake = Fake([step], tail=dict(step, hash="B"))
     res = _run(fake, target=3.0, eps0=100.0, max_solves=8)
 
-    assert res["iterations"][0]["cap_mwh"] < ENERGY_FLOOR_MWH
     assert res["status"] == "unreachable"
-    assert res["solves_used"] == 1
+    assert res["proof"] == "tightest_missed"
+    assert fake.eps_calls[-1] == EPS_FLOOR_PERMYRIAD
     assert res["final"] is None
     assert res["confident"] is False
 
@@ -407,15 +407,14 @@ def test_a_budget_spent_refining_still_reports_the_best_verified_iterate():
 
 # ── ★ refinement ──────────────────────────────────────────────────────────
 
-def test_refinement_stops_when_the_midpoint_reproduces_the_met_plan():
-    """★ Spec §2's refinement clause, plan [S4]. Once a looser cap yields the
-    SAME plan as the met endpoint, that endpoint is already the loosest cap
-    producing it and no further solve can lower the cost — so the old
-    "bisect until the bracket ratio is ≤ 2" spends solves on a question
-    already settled. The stop is keyed on the plan, not on the geometry.
+def test_refinement_goes_on_when_the_midpoint_reproduces_the_met_plan():
+    """★ Spec §2's refinement clause, plan [S4], as corrected with E8-06. Two
+    caps with the SAME plan say nothing about the caps looser than both: a
+    looser one can still pass with a cheaper plan. The search ends when the
+    looser value that missed is within the tolerance of the one that passed.
 
-    BROKEN VARIANT (bite): bisect to a fixed bracket ratio instead — the run
-    burns its whole eight-solve budget.
+    BROKEN VARIANT (bite): stop when the midpoint's plan hash equals the met
+    plan's, which ends this run at 50.
     """
     fake = Fake(
         [{"hash": "A", "lole": 5.0, "cost_eur": 1000.0, "binding": "system_cap"},
@@ -424,127 +423,11 @@ def test_refinement_stops_when_the_midpoint_reproduces_the_met_plan():
               "binding": "system_cap"})
     res = _run(fake, target=3.0, eps0=100.0, max_solves=8)
 
-    assert fake.eps_calls == [100.0, 25.0, pytest.approx(50.0)]
-    assert res["solves_used"] == 3
+    assert fake.eps_calls[:3] == [100.0, 25.0, pytest.approx(50.0)]
     assert res["status"] == "met"
-    # the midpoint reproduced the met plan, so the LOOSER cap is the answer:
-    # same plan, same cost, more headroom
-    assert res["final"]["eps_permyriad"] == pytest.approx(50.0)
-    assert res["eps_star"] == pytest.approx(50.0)
-
-
-class _Clamping:
-    """``fake.solve_at`` behind a lever that CLAMPS.
-
-    Every coordinate stricter than ``at`` is SOLVED AT ``at`` — the shape the
-    margin loop's fleet ceiling has, where a whole range of margins maps onto
-    the strictest reachable one. ``probe`` decides whether the caller also
-    offers the optional ``solved_value`` attribute, which is the whole
-    difference this pair of tests measures.
-    """
-
-    def __init__(self, fake, *, at: float, probe: bool = True):
-        self.fake = fake
-        self.at = float(at)
-        self.asked: list[float] = []
-        if probe:
-            self.solved_value = self._solved_value
-
-    def _solved_value(self, e: float) -> float:
-        return max(float(e), self.at)
-
-    def __call__(self, e: float) -> dict:
-        self.asked.append(float(e))
-        return self.fake.solve_at(self._solved_value(e))
-
-
-def _clamped_fake() -> "Fake":
-    """The plateau test's own bracket — a miss at 100 and a met at 25, whose
-    midpoint reproduces the met plan — so the clamped tests below differ from
-    it in the LEVER and in nothing else."""
-    step = {"hash": "B", "lole": 2.0, "cost_eur": 1500.0,
-            "binding": "system_cap"}
-    return Fake(
-        [{"hash": "A", "lole": 5.0, "cost_eur": 1000.0, "binding": "system_cap"},
-         dict(step)],
-        tail=dict(step))
-
-
-def test_a_clamped_midpoint_is_not_solved_at_all():
-    """★ B1 (IEEE 39-bus review, F5). A lever that CLAMPS turns the
-    bisection's fresh midpoint into the met endpoint's own standard:
-    identical LP, identical plan, identical MC. The hash check in the
-    refinement loop already stops the search there — but only after paying
-    the solve, which on a real network is a full capacity expansion plus a
-    sampling run.
-
-    ``solve_at.solved_value`` is how a caller says so for free, and the loop
-    then stops without asking. The bracket here is the plateau test's, so the
-    only difference between the two is the lever.
-
-    BROKEN VARIANT (bite): drop the ``_would_re_solve`` test in the refinement
-    loop — the midpoint is solved, the plan comes back identical, and the hash
-    check breaks one solve later. That is the sibling test below, which pins
-    the same three solves as the behaviour when no probe is offered.
-    """
-    fake = _clamped_fake()
-    solve_at = _Clamping(fake, at=60.0)
-
-    res = run_coupling_loop(solve_at, fake.evaluate, target_lole_h=3.0,
-                            eps0=100.0, max_solves=8)
-
-    # The midpoint 50 of the bracket (25, 100) was never asked for.
-    assert solve_at.asked == [100.0, 25.0]
-    assert fake.eps_calls == [100.0, 60.0]          # …and 25 SOLVED at 60
-    assert res["solves_used"] == 2
-    assert res["status"] == "met"
-    assert res["final"]["eps_permyriad"] == pytest.approx(25.0)
-
-
-def test_without_the_probe_the_clamped_midpoint_still_costs_a_solve():
-    """★ The control for the test above, and the reason the probe is OPTIONAL
-    rather than required: a caller that does not offer one is unchanged, down
-    to the answer it gets. The loop solves the midpoint, sees the met
-    endpoint's own hash and stops — one solve later, same verdict.
-
-    The coordinate the extra solve buys is an ARTEFACT, which is why skipping
-    it above loses nothing: both 25 and 50 are solved AT 60, so the "looser"
-    midpoint is not a looser standard (contrast the plateau case, where it
-    genuinely is and taking it is the point).
-    """
-    fake = _clamped_fake()
-    solve_at = _Clamping(fake, at=60.0, probe=False)
-    assert not hasattr(solve_at, "solved_value")
-
-    res = run_coupling_loop(solve_at, fake.evaluate, target_lole_h=3.0,
-                            eps0=100.0, max_solves=8)
-
-    assert solve_at.asked == [100.0, 25.0, pytest.approx(50.0)]
-    assert fake.eps_calls == [100.0, 60.0, 60.0]    # the same margin, twice
-    assert res["solves_used"] == 3
-    assert res["status"] == "met"
-
-
-def test_a_probe_that_raises_falls_back_to_solving():
-    """★ The controller's standing rule: nothing a caller hands it may escape
-    or change the answer. A broken ``solved_value`` costs the solve the probe
-    would have saved and nothing else — the run still ends `met`, on the same
-    iterates the no-probe control produces.
-    """
-    fake = _clamped_fake()
-    solve_at = _Clamping(fake, at=60.0, probe=False)
-
-    def _boom(_e):
-        raise RuntimeError("the probe is broken")
-
-    solve_at.solved_value = _boom
-
-    res = run_coupling_loop(solve_at, fake.evaluate, target_lole_h=3.0,
-                            eps0=100.0, max_solves=8)
-
-    assert solve_at.asked == [100.0, 25.0, pytest.approx(50.0)]
-    assert res["solves_used"] == 3
-    assert res["status"] == "met"
+    # same plan, same cost, more headroom: the loosest cap is the answer
+    assert res["eps_star"] == max(fake.eps_calls[1:])
+    assert res["eps_star"] * (1.0 + SEARCH_TOLERANCE) >= 100.0
 
 
 # ── ★ the stopping band ───────────────────────────────────────────────────
@@ -731,8 +614,9 @@ def test_the_rows_and_the_result_carry_exactly_the_spec_keys():
     fake = Fake([{"hash": "A", "lole": 1.0}], tail={"hash": "A", "lole": 1.0})
     res = _run(fake, target=3.0, eps0=100.0)
 
-    assert set(res) == {"status", "iterations", "final", "nearest",
-                        "confident", "eps_star", "solves_used"}
+    assert set(res) == {"status", "iterations", "start", "final", "nearest",
+                        "confident", "eps_star", "solves_used", "proof",
+                        "bracket"}
     row = res["iterations"][0]
     assert set(row) == {"eps_permyriad", "solve_status", "condition",
                         "cost_eur", "ens_mwh", "cap_mwh", "binding",

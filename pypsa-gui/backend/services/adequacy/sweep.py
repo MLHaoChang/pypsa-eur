@@ -352,8 +352,7 @@ def _solve_once(cfg, n, lock, log_queue, sink: dict) -> None:
         log_queue if log_queue is not None else queue.SimpleQueue(),
         state_update=lambda **kw: sink.update(kw),
     )
-    sink["_status"] = status
-    sink["_condition"] = condition
+    sink["_status"], sink["_condition"] = refuse_stopped(n, status, condition, sink)
 
 
 # The solver words that mean the foreground really is the user's plan again.
@@ -386,6 +385,26 @@ def restore_is_clean(word) -> bool:
     if word is None:
         return False
     return str(word).startswith(_RESTORE_CLEAN_PREFIXES)
+
+
+def refuse_stopped(n, status, condition, sink: dict) -> tuple:
+    """``(status, condition)`` of one study solve, for a study that compares its
+    figures with another solve's (E8-10, T6).
+
+    linopy's status "ok" also covers a solve that ended before its optimum. The
+    main run may keep such a plan and say so; a study may not compare it. It
+    reads "warning" here, with the condition and the MIP's gap where the solver
+    gives one, and ``sink`` is emptied so no figure of that plan is left to
+    read. Every other ending, a failure included, is returned unchanged."""
+    if status not in ("ok", "optimal") or restore_is_clean(condition or status):
+        return status, condition
+    from services.adequacy.sizing_loop_runner import _achieved_gap
+
+    word = str(condition)
+    # A run made of several solves (":") keeps only the last one's model.
+    gap = None if ":" in word else _achieved_gap(n)
+    sink.clear()
+    return "warning", word if gap is None else f"{word} (gap {gap:.3g})"
 
 
 def _restore_base_guarded(network, lock, cfg, log_queue, final_state_update):

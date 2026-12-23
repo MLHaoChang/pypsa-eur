@@ -72,9 +72,7 @@ const MC_WEEK: McStatus = {
  * reads `eps_permyriad` off one of these rows reads `undefined`.
  *
  * ★ And `cap_mwh` is `null` on every row (spec §2.2): the margin lever has no
- * energy cap at all, and the backend's `solve_at` returns `cap_mwh=None`
- * deliberately, because passing the report's `0.0` through fires the
- * controller's ENERGY_FLOOR test on the first miss.
+ * energy cap at all.
  */
 function iterate(
   m: number, over: Partial<MarginIteration> = {},
@@ -372,7 +370,7 @@ describe('MarginLoopPanel empty state', () => {
       .toBeGreaterThan(30)
     // The budget is a number, not the parameter's name (UX assessment D-2).
     const notRun = screen.getByTestId('margin-loop-not-run').textContent ?? ''
-    expect(notRun).toMatch(/up to\s+8 full capacity expansions/)
+    expect(notRun).toMatch(/up to\s+9 full capacity expansions/)
     expect(notRun).not.toContain('max_solves')
     expect(screen.queryByTestId('margin-loop-iterations')).toBeNull()
     expect(screen.queryByTestId('margin-loop-verdict')).toBeNull()
@@ -484,6 +482,13 @@ describe('MarginLoopPanel verdict', () => {
     expect(chip.getAttribute('data-status')).toBe('unreachable')
   })
 
+  it.each([['no_result', 'No result'], ['not_decided', 'Not decided'], [null, 'Budget used up']] as const)(
+    'names how a search without an answer ended: %s', async (unsolved, word) => {
+      vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...UNREACHABLE, status: 'budget_exhausted', unsolved })
+      await openPanel()
+      expect((await screen.findByTestId('margin-loop-status')).textContent).toBe(word)
+    })
+
   // ★ Bite: render `lever_star` with the cap's `‱` suffix, or raw.
   it('badges the certified MARGIN as a percentage', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(MET)
@@ -533,17 +538,65 @@ describe('MarginLoopPanel verdict', () => {
       .toMatch(/0\.0575/)
   })
 
-  // ★ Bite: report `solves_used` alone. The probing solve of §2.3 is OUTSIDE
-  // the controller's budget (amendment v1.1(5)) — a user timing the run must
-  // be able to account for every solve it made, and folding the probe into
-  // the budget would misreport both numbers.
-  it('reports the probe solve separately from the search budget', async () => {
+  // ★ Bite: report `solves_used` alone. The starting solve is outside the
+  // search's budget, and a user timing the run must be able to account for
+  // every solve it made (UX (68): the start counts in the number of solves).
+  it('counts the start in the number of solves', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(MET)
     await openPanel()
-    const s = (await screen.findByTestId('margin-loop-solves-used')).textContent ?? ''
-    expect(s).toMatch(/4/)
-    expect(s).toMatch(/probe/i)
-    expect(s).toMatch(/1/)
+    expect((await screen.findByTestId('margin-loop-solves-used')).textContent).toBe('5 solves')
+  })
+
+  it.each([[0, null, 'Start: no margin'], [0.0001, null, 'Start: no margin'], [0.15, 0.15, 'Start: your own margin']])(
+    'shows the starting plan at %s as the first row', async (own, set, words) => {
+      const start = iterate(own, { binding: 'voll' })
+      vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, start, own_margin: set })
+      await openPanel()
+      const first = (await screen.findByTestId('margin-loop-iter-0')).textContent ?? ''
+      expect(first).toContain(words)
+      expect(first).toMatch(set == null ? /^no margin/ : /^15%/)
+      expect(screen.getByTestId('margin-loop-iterations').textContent?.match(/Start:/g)).toHaveLength(1)
+      expect(screen.getByTestId('margin-loop-iter-3').textContent).toContain(leverPct(1.357, '%'))
+    })
+
+  it('names the start on the first row while nothing else has landed', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...RUNNING_3, start: iterate(0), solves_used: 0, iterations: [] })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-iter-0')).textContent).toContain('Start: no margin')
+    expect(screen.getByTestId('margin-loop-solves-used').textContent).toBe('1 solve')
+  })
+
+  it('says why a margin was solved a second time, and "presolve" only in the tooltip', async () => {
+    const unclear = iterate(0.2, { solve_status: 'warning', condition: 'infeasible_or_unbounded',
+      cost_eur: null, binding: null, mc: null })
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...MET, start: unclear, iterations: [iterate(0.2, { presolve_off: true })] })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-iter-0')).textContent)
+      .toContain('no result: infeasible or unbounded, solved again below')
+    const second = screen.getByTestId('margin-loop-iter-1')
+    expect(second.textContent).toContain('Solved again, because the first answer did not say whether a plan exists')
+    expect(second.textContent).not.toMatch(/presolve/)
+    expect(second.querySelector('[title*="presolve"]')).not.toBeNull()
+  })
+
+  it('asks for no setting the user already has', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, own_margin: MET.lever_star })
+    await openPanel()
+    const copy = (await screen.findByTestId('margin-loop-restore-explain')).textContent ?? ''
+    expect(copy).toContain('The plan uses the margin you already have; solve the network if you have not done so since you set it.')
+    expect(copy).not.toContain('To keep that plan, set')
+  })
+
+  it('names no setting to apply when no margin is needed', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...MET, standard_needed: false, lever_star: null, verdict: 'No reserve margin is needed: …' })
+    await openPanel()
+    const copy = (await screen.findByTestId('margin-loop-restore-explain')).textContent ?? ''
+    expect(copy).toContain('The plan needs no new setting.')
+    expect(copy).not.toContain('To keep that plan, set')
+    expect(screen.queryByTestId('margin-loop-lever-star')).toBeNull()
   })
 
   // ★ Bite: drop the ceiling chip. The search is BOUNDED above by the fleet's
@@ -816,7 +869,7 @@ describe('MarginLoopPanel not-run copy', () => {
     await openPanel()
     const copy = (await screen.findByTestId('margin-loop-not-run')).textContent ?? ''
     expect(copy).not.toContain('max_solves')
-    expect(copy).toMatch(/up to 8 full capacity expansions/)
+    expect(copy).toMatch(/up to 9 full capacity expansions/)
   })
 })
 

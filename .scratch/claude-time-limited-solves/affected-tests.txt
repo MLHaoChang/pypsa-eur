@@ -1,0 +1,6 @@
+# affected-tests 2026-12-22 11:38:28 393 files, 3 jobs
+tests/test_ac_pf_convergence_unknown.py  PASS  23p 0f  22s
+tests/test_ac_pf_link_dispatch.py  PASS  8p 0f  24s
+tests/test_adequacy_abort.py  PASS  28p 0f  19s
+tests/test_adequacy_activity.py  PASS  26p 0f  33s
+tests/test_adequacy_campaign.py  PASS  34p 0f  37s

@@ -317,8 +317,8 @@ def hard_uc() -> pypsa.Network:
     return one_bus((1,) * UC_HOURS, rng.uniform(20, 140, UC_HOURS), gens)
 
 
-def failed_on_the_limit(state):
-    assert (state['status'], state['condition']) == ('failed', 'time_limit'), state
+def failed_on_the_limit(state, condition='time_limit'):
+    assert (state['status'], state['condition']) == ('failed', condition), state
     assert state['objective'] is None
     assert state['failure']['category'] == 'time_limit'
     assert any('without a feasible solution' in line for line in log_lines())
@@ -376,7 +376,8 @@ def test_a_limit_stop_without_an_incumbent_fails_at_every_call_site(seam, solver
     else:
         solver_stops('__call__', incumbent=False)
         solve = seam(_analytic_network(), **MULTI, solve_strategy='myopic')
-    failed_on_the_limit(solve())
+    # A myopic run also names the period that stopped (E8-10).
+    failed_on_the_limit(solve(), 'time_limit: period 2030' if call_site == 'myopic' else 'time_limit')
     if call_site == 'sclopf':
         assert any('SCLOPF' in line for line in log_lines())
     if call_site == 'myopic':
@@ -384,9 +385,20 @@ def test_a_limit_stop_without_an_incumbent_fails_at_every_call_site(seam, solver
 
 
 def test_a_limit_stop_with_an_incumbent_completes_but_never_reads_as_optimal(seam, solver_stops):
+    # A MIP: its incumbent is a feasible plan. A stopped LP has none (E8-10, the next test).
     solver_stops('__call__', incumbent=True)
-    loads, cost = (10, 20), 2.0
-    state = seam(one_bus((1, 1), loads, {'G': dict(p_nom=50, marginal_cost=cost)}))()
+    loads = (10, 4, 10, 4)
+    gens = {'A': dict(committable=True, up_time_before=0, **UC['A']), 'Peaker': dict(UC['Peaker'])}
+    state = seam(one_bus((1,) * 4, loads, gens), mip_gap=0.0)()
     assert (state['status'], state['condition']) == ('completed', 'time_limit'), state
-    assert state['objective'] == pytest.approx(cost * sum(loads))
-    assert run_record() == {'objective': pytest.approx(cost * sum(loads)), 'condition': 'time_limit'}
+    assert state['objective'] == pytest.approx(uc_optimum(loads))
+    assert run_record() == {'objective': pytest.approx(uc_optimum(loads)), 'condition': 'time_limit'}
+
+
+def test_a_limit_stop_of_an_lp_with_a_finite_objective_is_a_failed_run(seam, solver_stops):
+    solver_stops('__call__', incumbent=True)
+    state = seam(one_bus((1, 1), (10, 20), {'G': dict(p_nom=50, marginal_cost=2.0)}))()
+    assert (state['status'], state['condition']) == ('failed', 'time_limit'), state
+    assert state['objective'] is None
+    assert state['failure']['category'] == 'time_limit'
+    assert any('no feasible plan to show' in line for line in log_lines())

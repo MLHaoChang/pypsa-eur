@@ -508,6 +508,13 @@ describe('LoopPanel verdict', () => {
       .toMatch(/REWORDED-BY-BACKEND/)
   })
 
+  it.each([['no_result', 'No result'], ['not_decided', 'Not decided'], [null, 'Budget used up']] as const)(
+    'names how a search without an answer ended: %s', async (unsolved, word) => {
+      vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...UNREACHABLE, status: 'budget_exhausted', unsolved })
+      await openPanel()
+      expect((await screen.findByTestId('loop-status')).textContent).toBe(word)
+    })
+
   it('shows the machine-readable status as a chip beside it', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(UNREACHABLE)
     await openPanel()
@@ -670,6 +677,38 @@ describe('LoopPanel iteration table', () => {
     expect(first).toMatch(/9\.11–9\.54/)  // MC-LOLE as a range
     // a plateau iterate is MARKED — its metrics were reused, not sampled
     expect(screen.getByTestId('loop-iter-1').textContent).toMatch(/plateau/i)
+  })
+
+  it('says why a cap was solved a second time, and "presolve" only in the tooltip', async () => {
+    const unclear = iterate(25, { solve_status: 'warning', condition: 'infeasible_or_unbounded',
+      cost_eur: null, binding: null, mc: null })
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(
+      { ...MET, iterations: [unclear, iterate(25, { presolve_off: true })] })
+    await openPanel()
+    expect((await screen.findByTestId('loop-iter-0')).textContent)
+      .toContain('no result: infeasible or unbounded, solved again below')
+    const second = screen.getByTestId('loop-iter-1')
+    expect(second.textContent).toContain('Solved again, because the first answer did not say whether a plan exists')
+    expect(second.textContent).not.toMatch(/presolve/)
+    expect(second.querySelector('[title*="presolve"]')).not.toBeNull()
+  })
+
+  it('asks for no setting the user already has', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, own_cap: MET.eps_star })
+    await openPanel()
+    const copy = (await screen.findByTestId('loop-restore-explain')).textContent ?? ''
+    expect(copy).toContain('The plan uses the cap you already have; solve the network if you have not done so since you set it.')
+    expect(copy).not.toContain('To keep that plan, set')
+  })
+
+  it('names no setting to apply when no energy cap is needed', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(
+      { ...MET, standard_needed: false, eps_star: null, verdict: 'No energy cap is needed: …' })
+    await openPanel()
+    const copy = (await screen.findByTestId('loop-restore-explain')).textContent ?? ''
+    expect(copy).toContain('The plan needs no new setting.')
+    expect(copy).not.toContain('To keep that plan, set')
+    expect(screen.queryByTestId('loop-eps-star')).toBeNull()
   })
 
   // ★ Bite: render `±` in the MC-LOLE column (same variant as the pure test
@@ -844,5 +883,16 @@ describe('adequacy loops 04: a not-confident finish', () => {
       .toMatch(/at or below the LOLE goal, but not by enough to call it a pass\./)
     expect(screen.queryByTestId('loop-confident')).toBeNull()
     expect(chip.textContent).not.toMatch(/met/i)
+  })
+})
+
+describe('the plan without a cap', () => {
+  it('reads "no cap" in the table, not 10000', async () => {
+    const [first, ...rest] = MET.iterations
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(
+      { ...MET, iterations: [{ ...first, eps_permyriad: 10_000 }, ...rest] })
+    await openPanel()
+    expect(await screen.findByRole('cell', { name: 'no cap' })).toBeTruthy()
+    expect(screen.queryByRole('cell', { name: '10000' })).toBeNull()
   })
 })

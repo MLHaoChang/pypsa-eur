@@ -287,6 +287,10 @@ def _class_of(table: str) -> str:
     raise HTTPException(422, f"capacities of {table} cannot be applied")
 
 
+#: At or under this size (MW or MWh) a design does not build the asset.
+_UNBUILT = 1e-6
+
+
 def _apply_rows(
     record: dict | None, index: int, expected_revision: int, expect: dict | None = None
 ) -> dict:
@@ -371,22 +375,34 @@ def _apply_rows(
         rows.setdefault(_class_of(table), []).append(
             {
                 "name": key.split(":", 1)[1],
-                "updates": {nom: float(size), f"{nom}_extendable": False},
+                # A fixed size of 0 is refused by every later solve. An asset
+                # the design leaves out keeps its limits and is set inactive.
+                "updates": {nom: float(size), f"{nom}_extendable": False}
+                if size > _UNBUILT
+                else {nom: 0.0, "active": False},
             }
         )
     return rows
 
 
+def _left_out_size(row: dict) -> list[str]:
+    """The solved-size column of an asset the design leaves out, else none. A
+    solve skips an inactive asset, so the last plan's size would stay there
+    and count in every reader of the solved sizes."""
+    if "active" not in row["updates"]:
+        return []
+    return [f"{next(c for c in row['updates'] if c != 'active')}_opt"]
+
+
 def _snapshot_rows(n, rows: dict) -> list:
-    """The current nominal and extendable values of every row the apply
-    writes, to put back if a later class's bulk edit refuses."""
+    """The current values of every cell the apply writes, to put back if a later class's bulk edit refuses."""
     from services.network_bulk import _COMPONENT_ATTRS
 
     saved = []
     for cls, cls_rows in rows.items():
         df = getattr(n, _COMPONENT_ATTRS[cls])
         for r in cls_rows:
-            for col in r["updates"]:
+            for col in [*r["updates"], *_left_out_size(r)]:
                 saved.append((df, r["name"], col, df.at[r["name"], col]))
     return saved
 
@@ -408,7 +424,7 @@ def apply_front_point(
     state_update=None,
 ) -> dict:
     """Fix every extendable asset at the point's size (nominal = size,
-    extendable off), through the bulk edit and its validators, as ONE undo
+    extendable off), and set one the point does not build inactive, through the bulk edit and its validators, as ONE undo
     step and ONE revision bump. All or nothing: every check runs under the
     mutation lock before the first write (``refuse_busy``, the study mesh,
     under the solver-state lock as `_publish_study` takes it); an undo step
@@ -419,7 +435,7 @@ def apply_front_point(
     produced; ``state_update`` then resets the solve status."""
     from services import dirty_state
     from services.dispatch_status import clear_dispatch
-    from services.network_bulk import apply_bulk_update
+    from services.network_bulk import _COMPONENT_ATTRS, apply_bulk_update
     from services.network_undo import push_undo_snapshot
 
     lock = PyPSAService.get_lock()
@@ -439,6 +455,12 @@ def apply_front_point(
         try:
             for cls, cls_rows in rows.items():
                 apply_bulk_update({"component_class": cls, "rows": cls_rows})
+            # The bulk edit takes inputs only, and a solved size is a result.
+            for cls, cls_rows in rows.items():
+                df = getattr(n, _COMPONENT_ATTRS[cls])
+                for r in cls_rows:
+                    for col in _left_out_size(r):
+                        df.at[r["name"], col] = 0.0
             rev = dirty_state.bump_revision()
             dirty_state.mark_dirty()
             cleared = clear_dispatch(n)
@@ -453,13 +475,22 @@ def apply_front_point(
             raise
         finally:
             dirty_state.bump_inputs()
+        left_out = [
+            r["name"] for rs in rows.values() for r in rs if "active" in r["updates"]
+        ]
         # The chosen point, read by both results surfaces (Guided §10 and
         # Expert): which design was put on the network, at which revision.
-        record["applied"] = {"index": index, "network_revision": rev, "at": time.time()}
+        record["applied"] = {
+            "index": index,
+            "network_revision": rev,
+            "at": time.time(),
+            "left_out": left_out,
+        }
     if cleared and state_update is not None:
         state_update(status="idle", condition=None, objective=None, solve_time=None)
     return {
         "applied": index,
-        "fixed": sum(len(r) for r in rows.values()),
+        "fixed": sum(len(r) for r in rows.values()) - len(left_out),
+        "left_out": left_out,
         "network_revision": rev,
     }

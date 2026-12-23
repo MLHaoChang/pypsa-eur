@@ -90,7 +90,7 @@ def gens(session_ctx):
 
     def _read(client):
         g = session_ctx(client).network.generators
-        return g[["p_nom", "p_nom_extendable"]].copy()
+        return g[["p_nom", "p_nom_extendable", "p_nom_max", "active"]].copy()
 
     return _read
 
@@ -282,6 +282,104 @@ def test_apply_fixes_the_point_in_one_undo_step_and_one_bump(
     assert u.status_code == 200, u.text
     after_undo = gens(client)
     pd.testing.assert_frame_equal(after_undo, before, check_dtype=False)
+
+
+def test_a_design_that_leaves_an_asset_out_can_be_solved(
+    gens, client, install_network, session_ctx
+):
+    """The uncapped design is all gas. A fixed size of 0 refused every later
+    solve; the asset it leaves out is inactive and keeps its limits."""
+    _setup(client, install_network)
+    rec = _run(client)
+    i = next(
+        k
+        for k, p in enumerate(rec["result"]["points"])
+        if p["point"]["capacities"]["generators:clean"] < 1e-6
+    )
+    r = client.post(
+        f"{URL}/apply",
+        json={"index": i, "expected_revision": _revision(session_ctx, client)},
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["fixed"], r.json()["left_out"]) == (1, ["clean"])
+    assert client.get(URL).json()["applied"]["left_out"] == ["clean"]
+    g = gens(client)
+    assert (g.at["clean", "active"], g.at["clean", "p_nom"]) == (False, 0.0)
+    assert g.at["clean", "p_nom_extendable"] and g.at["clean", "p_nom_max"] == 1000.0
+    assert g.at["gas", "active"] and not g.at["gas", "p_nom_extendable"]
+
+    assert client.post("/api/simulation/run").status_code == 200
+    deadline = time.time() + 60
+    while (s := client.get("/api/simulation/status").json())["running"]:
+        assert time.time() < deadline
+        time.sleep(0.05)
+    assert (s["status"], s["condition"]) == ("completed", "optimal"), s
+    n = session_ctx(client).network
+    assert n.generators_t.p["gas"].to_numpy() == pytest.approx(100.0)
+    cost = client.get("/api/results/copt")
+    assert cost.status_code == 200, cost.text
+
+
+def test_a_left_out_asset_does_not_count_with_its_old_size(
+    client, install_network, session_ctx
+):
+    """The user's own plan had built the asset. The next solve skips an
+    inactive asset, so its old size stayed and the costs counted it."""
+    network = _net()
+    network.generators.loc["clean", "p_nom_opt"] = 30.0
+    _setup(client, install_network, network)
+    rec = _run(client)
+    i = next(
+        k
+        for k, p in enumerate(rec["result"]["points"])
+        if p["point"]["capacities"]["generators:clean"] < 1e-6
+    )
+    body = {"index": i, "expected_revision": _revision(session_ctx, client)}
+    r = client.post(f"{URL}/apply", json=body)
+    assert (r.status_code, r.json()["left_out"]) == (200, ["clean"]), r.text
+    sizes = session_ctx(client).network.generators["p_nom_opt"]
+    assert sizes["clean"] == 0.0
+
+    assert client.post("/api/simulation/run").status_code == 200
+    deadline = time.time() + 60
+    while (s := client.get("/api/simulation/status").json())["running"]:
+        assert time.time() < deadline
+        time.sleep(0.05)
+    assert (s["status"], s["condition"]) == ("completed", "optimal"), s
+    cost = client.get("/api/results/cost_breakdown")
+    assert cost.status_code == 200, cost.text
+    cost = cost.json()
+    assert cost["capex_expansion"] == 0.0
+    assert cost["capex_lifetime"] == pytest.approx(71.43e6, rel=1e-3), "gas alone"
+
+
+def test_a_refusal_puts_the_left_out_assets_old_size_back(
+    client, install_network, session_ctx, monkeypatch
+):
+    from services import dispatch_status
+
+    network = _net()
+    network.generators.loc["clean", "p_nom_opt"] = 30.0
+    _setup(client, install_network, network)
+    rec = _run(client)
+    i = next(
+        k
+        for k, p in enumerate(rec["result"]["points"])
+        if p["point"]["capacities"]["generators:clean"] < 1e-6
+    )
+    seen = []
+
+    def refuse(n):
+        seen.append(n.generators.at["clean", "p_nom_opt"])
+        raise RuntimeError("refused after the sizes were written")
+
+    monkeypatch.setattr(dispatch_status, "clear_dispatch", refuse)
+    body = {"index": i, "expected_revision": _revision(session_ctx, client)}
+    with pytest.raises(RuntimeError, match="refused after"):
+        client.post(f"{URL}/apply", json=body)
+    g = session_ctx(client).network.generators.loc["clean"]
+    assert seen == [0.0]
+    assert (g["p_nom_opt"], g["active"], g["p_nom_extendable"]) == (30.0, True, True)
 
 
 def test_a_wrong_revision_is_refused_and_writes_nothing(
