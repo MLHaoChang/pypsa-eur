@@ -524,6 +524,10 @@ def _has(names: list[str]) -> str:
     return f"{_quoted(names)} {'has' if len(names) == 1 else 'have'}"
 
 
+#: What assumed failure data decide, for the figures of the only goal.
+MEET = "the figures meet the goal"
+
+
 def _why(t: _Told) -> list[dict]:
     """Why it is not decided."""
     if t.state != C.NOT_DECIDED:
@@ -537,7 +541,7 @@ def _why(t: _Told) -> list[dict]:
                 "assets",
             )
         )
-    straddles = False
+    straddles, ranges = False, {}
     for g in t.goals:
         for i in t.found(t.answer, g):
             if C.target_state(g.target, i) != C.NOT_DECIDED:
@@ -551,18 +555,28 @@ def _why(t: _Told) -> list[dict]:
                     out.append(_line(x.text))
             for x in i.unjudged:
                 out.append(_line(_unjudged(g, x)))
-            out += _range_causes(t, i.assumed_range)
+            if i.assumed_range:
+                figure = f"{g.inside}{t.in_(i.period)}"
+                ranges.setdefault(i.assumed_range, []).append(figure)
             free = dataclasses.replace(i, held_back=(), assumed_range=None)
             straddles |= C.target_state(g.target, free) != C.REACHED
+    for x, figures in ranges.items():
+        named = t.many or len(ranges) > 1
+        out += _range_causes(t, x, _meets(figures) if named else MEET)
     if straddles:
         out.append(_line(WHOLE_RANGE))
     return _once(out)
 
 
-def _range_causes(t: _Told, x: C.AssumedRange | None) -> list[dict]:
-    """Why assumed failure data leave a figure open, and what the reader can do: one sentence for each cause."""
-    if x is None:
-        return []
+def _meets(figures: list[str]) -> str:
+    return f"{_and(figures)} {'meets its goal' if len(figures) == 1 else 'meet their goals'}"
+
+
+def _range_causes(t: _Told, x: C.AssumedRange, meet: str = MEET) -> list[dict]:
+    """Why assumed failure data leave a figure open, and what the reader can do: one sentence for each cause.
+
+    It speaks of the figures and not of the goal as a whole, which something else can hold open too: a unit without
+    failure data, a machine without a bad case, another goal. ``meet`` names the figures where there are others."""
     alone = [m for group in x.deciding for m in group]
     machines = alone if x.cause == C.ONE_ALONE else x.machines
     # A machine without a bad case is not said to stand at it; ``_good_only`` has its own line.
@@ -571,10 +585,10 @@ def _range_causes(t: _Told, x: C.AssumedRange | None) -> list[dict]:
     assumed = f"The failure data of {_quoted(t.machines(machines))} are assumed.{bad}"
     each = "That alone decides" if len(alone) == 1 else "Each of them alone decides"
     said = {
-        C.ONE_ALONE: f"{assumed} {each} whether the goal is reached",
-        C.SEVERAL_TOGETHER: f"{assumed} Together they decide whether the goal is reached, and none does alone",
-        C.CASE_NOT_DECIDED: f"{assumed} In the good or the bad case the simulation cannot decide yet whether the goal is reached",
-        C.NOT_ALL_TRIED: "Assumed failure data decide whether the goal is reached. Which machine does is not known: not every one was tried alone",
+        C.ONE_ALONE: f"{assumed} {each} whether {meet}",
+        C.SEVERAL_TOGETHER: f"{assumed} Together they decide whether {meet}, and none does alone",
+        C.CASE_NOT_DECIDED: f"{assumed} In the good or the bad case the simulation cannot decide yet whether {meet}",
+        C.NOT_ALL_TRIED: f"Assumed failure data decide whether {meet}. Which machine does is not known: not every one was tried alone",
     }.get(x.cause)
     return [*([_line(said, "assets")] if said else []), *_good_only(t, x)]
 

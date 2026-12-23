@@ -69,6 +69,34 @@ describe('IntegratedDesignView', () => {
     expect(screen.getByTestId('design-changed').textContent).toBe(all.unknown.text)
   })
 
+  it('judges no goal by colour and stresses no line when the result is out of date', () => {
+    const two = all.two_goals_staged.answer!
+    const answer = {
+      ...two, text: 'A sentence under the headline.', switchgear: all.switchgear_decides.answer!.switchgear,
+      goals: { ...two.goals, rows: two.goals.rows.map((r, i) => ({ ...r, state: i % 2 ? 'reached' as const : 'not_reached' as const })) },
+    }
+    const look = (state: 'current' | 'out_of_date') => {
+      cleanup()
+      render(<IntegratedDesignView design={{ ...all.two_goals_staged, state, answer }} />)
+      const box = screen.getByTestId('design-answer')
+      return {
+        box, table: within(screen.getByTestId('design-goals')).getByRole('table').className,
+        lines: ['design-why', 'design-switchgear'].map(id => screen.getByTestId(id).className),
+        text: screen.getByText(answer.text).className,
+      }
+    }
+    const now = look('current')
+    expect(now.box.querySelector('table .text-success')).toBeTruthy()
+    expect(now.box.querySelector('table .text-danger')).toBeTruthy()
+    for (const x of [now.table, now.text, ...now.lines]) expect(x).toMatch(/text-text/)
+    const old = look('out_of_date')
+    expect(old.box.querySelector('table .text-success, table .text-danger, table .text-warn')).toBeNull()
+    for (const x of [old.table, old.text, ...old.lines]) {
+      expect(x).toContain('text-muted')
+      expect(x).not.toMatch(/text-text/)
+    }
+  })
+
   it('colours a mark by its id, and only for a result that is current', () => {
     const plain = markTone('no_goal', true)
     expect(markTone('reached', true)).toContain('success')
@@ -193,7 +221,7 @@ describe('IntegratedDesignTab', () => {
   })
 
   it('names a refused read as one, and drops an answer that can no longer be checked', async () => {
-    get.mockResolvedValueOnce({ data: all.reached })
+    get.mockResolvedValue({ data: all.reached })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const { container } = render(<QueryClientProvider client={client}><IntegratedDesignTab /><IntegratedDesignLine open={() => {}} /></QueryClientProvider>)
     await screen.findByTestId('design-summary-line')
@@ -203,6 +231,27 @@ describe('IntegratedDesignTab', () => {
     await waitFor(() => expect(container.querySelector('[data-state="unavailable"]')).toBeTruthy())
     expect(screen.queryByTestId('design-answer')).toBeNull()
     expect(screen.queryByTestId('design-summary-line')).toBeNull()
+  })
+
+  it.each(['guided', 'expert'] as const)('reads again after any edit, by the edit counter of the project: %s', async uiMode => {
+    useUIStore.setState({ uiMode })
+    let revision = 1
+    let design = all.reached
+    get.mockImplementation(async (url: string) => ({ data: url.includes('undo') ? { depth: 0, unsaved: false, network_revision: revision } : design }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5000 } } })
+    const ui = <QueryClientProvider client={client}><IntegratedDesignTab /></QueryClientProvider>
+    const { unmount } = render(ui)
+    await screen.findByTestId('design-answer')
+    await waitFor(() => expect(client.getQueryData(['undoInfo', 'My site'])).toBeTruthy())
+    expect(screen.queryByTestId('design-changed')).toBeNull()
+    revision = 2; design = all.out_of_date
+    await client.invalidateQueries({ queryKey: ['undoInfo', 'My site'] })
+    await screen.findByTestId('design-changed')
+    // An edit made while the page was closed is seen when it opens again, however soon.
+    unmount()
+    design = all.app_updated
+    render(ui)
+    await waitFor(() => expect(screen.getByTestId('design-changed').textContent).toContain(all.app_updated.because[0]))
   })
 
   it('asks for nothing without a project', () => {
