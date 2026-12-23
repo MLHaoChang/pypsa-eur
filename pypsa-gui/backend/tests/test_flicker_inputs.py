@@ -209,6 +209,30 @@ def test_a_ups_too_small_for_the_swing_whose_walk_in_is_not_known_is_not_a_plain
     assert "“UPS battery” is not counted, because its walk-in time is not known. " in row["note"]
 
 
+def test_a_unit_without_its_inputs_beside_such_a_ups_never_reads_above_the_limit(tmp_path, monkeypatch):
+    from services.adequacy import smoothing
+
+    monkeypatch.setattr(smoothing, "_walk_in_s", lambda block: None)
+    monkeypatch.setitem(globals(), "WEAK_GRID_MVA", 10000.0)
+
+    def edit(n):
+        _hours(4.0)(n)
+        n.add("Link", "crusher", bus0="dc_mv", bus1="it_bus", p_nom=1.0)
+        n.links["eh_process"] = [x == "crusher" for x in n.links.index]
+
+    row = _storage_row(tmp_path, edit)
+    assert row["verdict"] == "unknown" and row["project_value"] < row["limit"]
+    assert row["flicker"]["no_input_units"] == ["crusher"]
+    assert "Without it the flicker of the units that could be calculated is below the limit. " in row["note"]
+    assert "above the limit." not in row["note"]
+
+
+def test_without_a_figure_the_note_gives_the_cause_and_what_to_do():
+    assert G._not_counted_words(["ups"], True, None, False) == (
+        "“UPS” is not counted, because its walk-in time is not known. "
+        "Set the walk-in time in the island settings, then check again")
+
+
 def test_a_short_phase_leaves_out_only_the_ups_without_its_walk_in():
     lat = [{"unit": "bess", "kind": "bess"}, {"unit": "ups", "kind": "ups"}, {"unit": "gone", "kind": "ups"}]
     ph = {"units": ["bess", "ups"], "latency": lat, "missing": ["UPS walk-in not known"]}
@@ -254,6 +278,6 @@ def test_the_smoothing_words_for_one_and_for_several_units():
         "“BESS a” takes nothing off the swing: too little power or energy is left after its backup duty")
     assert G._smoothing_words({"units": ["bess_a", "ups_b"], "reserve_mwh": 0.0}, env) == (
         "“BESS a” and “UPS b” take nothing off the swing: no energy is left after their backup duty")
-    assert G._not_counted_words(["bess_a", "bess_b", "ups_c"], True, True) == (
+    assert G._not_counted_words(["bess_a", "bess_b", "ups_c"], True, False, True) == (
         "“BESS a”, “BESS b” and “UPS c” are not counted, because the UPS walk-in time is not known; "
         "the flicker is below the limit without them")

@@ -1185,8 +1185,10 @@ def _not_counted(phase: dict, after: dict | None) -> tuple[list[str], bool] | No
     return (units, missing) if units else None
 
 
-def _not_counted_words(units: list[str], no_walk_in: bool, below: bool) -> str:
-    """Why a battery or UPS isn't counted in the flicker row, what that does to the result, and what to do."""
+def _not_counted_words(units: list[str], no_walk_in: bool, above: bool | None, complete: bool) -> str:
+    """Why a battery or UPS isn't counted in the flicker row, what that does to the result, and what to do.
+    ``above``: the figure without it is over the limit, None with no figure; ``complete``: the figure holds every
+    unit."""
     many = len(units) > 1
     if no_walk_in:
         why = "the UPS walk-in time is not known" if many else "its walk-in time is not known"
@@ -1196,10 +1198,14 @@ def _not_counted_words(units: list[str], no_walk_in: bool, below: bool) -> str:
         fix = "Correct the ramp limit in the study basis"
     without = "them" if many else "it"
     said = f"{_quoted(units)} {'are' if many else 'is'} not counted, because {why}"
-    if below:
+    if above is None:
+        return f"{said}. {fix}, then check again"
+    if above:
+        return (f"{said}. Without {without} the flicker is above the limit. With {without}, it may be lower. "
+                f"{fix}, then check again")
+    if complete:
         return f"{said}; the flicker is below the limit without {without}"
-    return (f"{said}. Without {without} the flicker is above the limit. With {without}, it may be lower. "
-            f"{fix}, then check again")
+    return f"{said}. Without {without} the flicker of the units that could be calculated is below the limit"
 
 
 def _flicker_row(inp: _Inputs) -> dict:
@@ -1306,7 +1312,9 @@ def _flicker_row(inp: _Inputs) -> dict:
     if not_counted is not None:
         # Without it the row can still pass; above the limit it is not known whether the battery would help.
         verdict = "pass" if verdict == "pass" else "unknown"
-        smoothing = _not_counted_words(*not_counted, verdict == "pass")
+        shown = p if by_pst else plt
+        above = None if shown is None else _judge(shown, limit, RULE_FLICKER) != "pass"
+        smoothing = _not_counted_words(*not_counted, above, verdict == "pass")
     if smoothing is not None:
         notes.insert(0 if p is None else 1, smoothing)          # it is what moves the result: right after the figures
     row = _row(rid, req, rule=RULE_FLICKER, limit=limit, unit=unit, source=source,
