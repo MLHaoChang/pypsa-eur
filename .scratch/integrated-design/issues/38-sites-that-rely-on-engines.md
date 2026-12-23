@@ -3,7 +3,7 @@
 
 # 38 Sites that rely on engines: measures on offer, records typed in, and the reason in the result
 
-Status: needs-info (owner: may a second kind be offered); figures by the planning lead, 23 December, checked by GK A2 the same day; its conditions are below
+Status: ready-for-agent after issue 37; SECOND-ENGINE-1 decided on 23 December under the night rule (the owner can still reverse it). Plan: `../issue-38-plan.md`, in review. Figures by the planning lead, checked by GK A2 where the text says so
 Size: M, two PRs (offer; records and wording)
 Review: GK A2, finance gatekeeper, UX
 Blocked by: 37, the chosen bad end for engines, code for several engines failing together. Offer: 06
@@ -122,6 +122,18 @@ Taken here: each transformer has its own 132 kV breaker, hangs on its own sectio
 - **Price, library, 2025 euros:** 132/33 kV 50 MVA 1,548,000 (40 MVA: 1,453,600; the row goes up to 100 MVA, only 33/11 kV ends at 40), plus bays 343,600 and 69,000: **EUR 1.96 million.** 50 MVA because 40 MW need more than 40 MVA at a power factor below 1. Plus or minus 30 %. Missing: what the operator charges, a second line, the work on the standing 132 kV side. Another published price for a 110 kV transformer bay is 2.0 million (`../cost-path.md`): then about 3.6 million, still below one engine.
 - **A spare transformer on site** instead: 192 h to put it in, an IEEE estimate of 1979 for work around the clock; a US utility group says 1 week. That is 5.0 h/yr plus the breaker's 4.0: 4 + 3 gives 1.5, 7 of one kind 2.8 to 3.0, 4 + 2 about 3.2. A spare fetched within a month: 19 h/yr. It costs at most the 1.55 million of the unit. The second one in service is better: it also covers a lost section and has a breaker of its own.
 - The connection stays at 40 MW. Whether two transformers allow more is the operator's to say.
+
+## Conditions of SECOND-ENGINE-1 (coordinator, 23 December). They hold over the text below.
+
+1. The result never reads a plain "Reached", also not in the report, the export or the assistant, but "Reached, if the two types share no cause of failure".
+2. 3 + 2 on the microgrid stays "not decided".
+3. The best design of one type stands beside it, with cost and hours.
+4. Every missing price is named, not only the store's. A price taken from the first type is marked assumed. The sum reads "at least EUR ..." and the design is not called the cheapest.
+5. The data centre's 4 + 2 counts only once GK A2 has checked it; the staged data centre is calculated in the plan and needs the same check.
+6. Offered from the network, never by template name; no sentence about it where there are no engines.
+7. One switch turns the offer off.
+8. The second type has its **own fuel store.** On a site with a gas line, a second type on that line does not meet this: the table for the data centre holds for a type with its own store.
+9. The sea cable as a standby stays out until the owner allows it.
 
 ## Conditions
 
