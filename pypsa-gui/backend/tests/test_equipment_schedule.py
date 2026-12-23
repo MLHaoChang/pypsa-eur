@@ -256,7 +256,7 @@ def test_every_kind_with_rating_source_and_criterion(tmp_path):
     assert (
         mv1["governing"]
         == "Thermal short-circuit current 21.36 kA, period 2040. Fault duration 1 s · rated duration 1 s."
-        " 1 of the bays is for the compensation in this schedule, bay current not checked."
+        " 1 of the bays is for the compensation in this schedule."
     )
     # MV1: TR1, TR2 lv ends, the cable with its two runs, BESS1 and the compensation this schedule lists: 5 bays
     assert mv1["quantity"] == 5
@@ -935,7 +935,7 @@ def test_a_partly_evaluated_bus_names_its_skipped_period_and_keeps_both_flags(tm
     assert es.flags_of(mv1["flag"]) == ["declared_below_chosen", "partly_evaluated"]
     assert mv1["governing"].endswith(
         "period 2040. Period 2050 had no fault level. Fault duration 1 s · rated duration 1 s."
-        " 1 of the bays is for the compensation in this schedule, bay current not checked."
+        " 1 of the bays is for the compensation in this schedule."
     )
     assert mv1["rating"] == 31.5
 

@@ -17,6 +17,7 @@ from gridspine.static.campus_bays import (
     GRID_FEEDER,
     NOT_CHECKED,
     BayRule,
+    bank_current,
     feeder_currents,
     feeders,
     rated_currents,
@@ -213,6 +214,47 @@ def test_a_load_gets_the_margin_on_its_peak_and_on_its_load_flow_current():
         assert note.startswith(
             f"DC_LOAD has 2 bays: {amps} A with the 20 % margin, above the 1150 A of one"
         )
+
+
+def _with_bank(kind, amps):
+    campus = campus_spec()["campus"]
+    campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0
+    q = {"value": amps / 1e3 * math.sqrt(3) * 20.0, "source": "assumed"}
+    campus["compensation"] = [{"name": "CAP", "bus": "MV2", "kind": kind, "q_mvar": q}]
+    return campus
+
+
+@pytest.mark.parametrize(
+    "kind, amps, bays",
+    [
+        ("capacitor_bank", 961.0, 1),  # 1.3 x 961 A = 1249 A
+        ("capacitor_bank", 962.0, 2),  # 1.3 x 962 A = 1251 A
+        ("statcom", 1250.0, 1),  # a converter limits its own current
+        ("statcom", 1251.0, 2),
+        ("shunt_reactor", 1250.0, 1),
+    ],
+)
+def test_only_a_capacitor_bank_carries_more_than_its_rated_current(kind, amps, bays):
+    """GK ruling on E6-10, after the maximum permissible current of IEC 60871-1."""
+    campus, rule = _with_bank(kind, amps), BayRule(UNITS, 0.2)
+    solved = {("MV2", "CB1"): 0.1, ("MV2", "CAP"): amps / 1e3}
+    assert rule.per_feeder(campus, "MV2", entry(1250.0), solved)["CAP"] == bays
+    note = rule.note(campus, "MV2", entry(1250.0), solved)
+    if bays == 1:
+        assert note == ""
+    elif kind == "capacitor_bank":
+        assert note.startswith(
+            "CAP has 2 bays: a capacitor bank can carry 1251 A for good, above the 1250 A of one"
+        )
+    else:
+        assert note.startswith("CAP has 2 bays: its rated current is 1251 A")
+
+
+def test_a_filters_calculated_current_counts_when_it_is_the_larger_one():
+    q = 1.0 * math.sqrt(3) * 20.0  # 1000 A
+    assert bank_current(q, 20.0) == pytest.approx(1.3)
+    assert bank_current(q, 20.0, 1.2) == pytest.approx(1.3)
+    assert bank_current(q, 20.0, 1.35) == pytest.approx(1.35)
 
 
 def low_ka(rule, campus):

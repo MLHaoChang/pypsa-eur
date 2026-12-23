@@ -17,9 +17,12 @@ cable. The design current is
   cable's runs, with the design margin;
 - for a load the larger of that and its peak, both with the margin: a demand
   may grow;
-- for a unit with a nameplate and for a compensation entry the larger of its
+- for a unit with a nameplate, a STATCOM and a shunt reactor the larger of its
   load-flow and its rated current, both without the margin: it cannot deliver
-  more for long.
+  more for long;
+- for a capacitor bank ``CAPACITOR_OVERCURRENT`` times its rated current, or
+  its load-flow current if that is larger: its current rises with the voltage
+  and with harmonics, and nothing limits it.
 
 The peak and the rating count (``rated_currents``) because the study solves
 the ranked hours only.
@@ -43,6 +46,9 @@ from gridspine.templates.grid_codes import band_for
 
 #: The feeder of the grid operator's connection at the PCC.
 GRID_FEEDER = "grid connection"
+#: What a capacitor bank must carry for good, in rated currents. Assumed: from the maximum permissible current of
+#: IEC 60871-1 as GK GridSpine remembers it; the clause's text was not at hand.
+CAPACITOR_OVERCURRENT = 1.3
 FEEDER_COLUMNS = ["bus", "feeder", "i_ka"]
 NOT_CHECKED = "bay current not checked"
 _AT_BUS = ("sgen", "load", "shunt", "ext_grid")
@@ -124,10 +130,16 @@ def _is_load(campus: dict, feeder: str) -> bool:
     return unit is not None and "s_mva" not in unit
 
 
+def _capacitors(campus: dict) -> set:
+    comp = campus.get("compensation") or []
+    return {str(x["name"]) for x in comp if x.get("kind") == "capacitor_bank"}
+
+
 def rated_currents(campus: dict, bus: str) -> dict:
     """
     ``{feeder: kA}`` at rated voltage for the units and compensation at ``bus``: a unit's rated apparent power,
     a load's peak at its power factor, a compensation entry's reactive power.
+    A capacitor bank's is without ``CAPACITOR_OVERCURRENT``.
     """
     mva = {
         str(k): value(u["s_mva"]) if "s_mva" in u else value(u["p_mw"]) / value(u["pf"])
@@ -138,6 +150,18 @@ def rated_currents(campus: dict, bus: str) -> dict:
         if str(x["bus"]) == bus:
             mva[str(x["name"])] = value(x["q_mvar"])
     return {f: s / (math.sqrt(3) * _kv(campus, bus)) for f, s in mva.items()}
+
+
+def bank_current(q_mvar: float, kv: float, total_ka: float = 0.0) -> float:
+    """The kA that the bay of a capacitor bank or a filter branch carries; ``total_ka`` is its calculated total current."""
+    return max(CAPACITOR_OVERCURRENT * q_mvar / (math.sqrt(3) * kv), total_ka)
+
+
+def bays_for(i_ka: float, entry: dict) -> int:
+    """The bays of the library's switchgear ``entry`` that carry ``i_ka``; one where it gives no rated current."""
+    if "i_rated_ka" not in entry:
+        return 1
+    return max(1, math.ceil(i_ka / value(entry["i_rated_ka"]) - 1e-9))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -151,8 +175,9 @@ class BayRule:
 
     def amps(self, campus: dict, bus: str, currents: dict) -> dict:
         """``{feeder: kA}`` at ``bus``, the design current; None where neither a load flow nor a rating gives it."""
-        rated = rated_currents(campus, bus)
-        out = {}
+        rated, out = rated_currents(campus, bus), {}
+        for f in _capacitors(campus) & set(rated):
+            rated[f] *= CAPACITOR_OVERCURRENT
         for f in feeders(campus, bus, self.built, self.grid_side):
             known = [x for x in (currents.get((bus, f)), rated.get(f)) if x is not None]
             nameplate = f in rated and not _is_load(campus, f)
@@ -163,13 +188,7 @@ class BayRule:
     def per_feeder(self, campus: dict, bus: str, entry: dict, currents: dict) -> dict:
         """``{feeder: bays}`` at ``bus`` with the library's switchgear ``entry``."""
         amps = self.amps(campus, bus, currents)
-        if "i_rated_ka" not in entry:
-            return dict.fromkeys(amps, 1)
-        rated = value(entry["i_rated_ka"])
-        return {
-            f: max(1, math.ceil((i_ka or 0.0) / rated - 1e-9))
-            for f, i_ka in amps.items()
-        }
+        return {f: bays_for(i_ka or 0.0, entry) for f, i_ka in amps.items()}
 
     def count(self, campus: dict, bus: str, entry: dict, currents: dict) -> int:
         return sum(self.per_feeder(campus, bus, entry, currents).values())
@@ -205,6 +224,8 @@ class BayRule:
                     why = (
                         f"{amps[f] * 1e3:.0f} A with the {self.margin * 100:g} % margin"
                     )
+                elif f in _capacitors(campus):
+                    why = f"a capacitor bank can carry {amps[f] * 1e3:.0f} A for good"
                 elif amps[f] > rated[f]:
                     why = f"its load-flow current is {amps[f] * 1e3:.0f} A"
                 else:

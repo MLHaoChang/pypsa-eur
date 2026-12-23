@@ -38,6 +38,7 @@ import yaml
 try:
     from gridspine.drivers import campus_study as cs
     from gridspine.producers.campus import LAYOUT_CLASS_TAG
+    from gridspine.static import campus_bays
     from gridspine.static import harmonic_filter as hf
     from gridspine.templates.campus_assets import (
         library_entries,
@@ -45,7 +46,9 @@ try:
         value,
     )
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = hf = library_entries = load_asset_library = value = LAYOUT_CLASS_TAG = None
+    cs = hf = campus_bays = library_entries = load_asset_library = value = (
+        LAYOUT_CLASS_TAG
+    ) = None
 
 COLUMNS = [
     "kind",
@@ -142,6 +145,7 @@ ASSUMPTION_LABELS = {
     "margin": "Margin",
     "bays": "Switchgear bays",
     "bay_rated_current": "Rated current per switchgear bay",
+    "capacitor_overcurrent": "Highest continuous current of a capacitor bank or filter",
     "filter_price": "Harmonic filter price per Mvar",
     "cable_r_basis": "Cable resistance for voltage drop",
 }
@@ -541,6 +545,36 @@ def _bay_ratings(rows: list, lib: dict) -> list:
     ]
 
 
+def _bank_bays(row: dict, kv: float | None, entry: dict) -> int:
+    """The bays of one filter or compensation row of the schedule, by the current it can carry for good."""
+    if kv is None:
+        return 1
+    if row["asset"] == "inductive compensation":
+        i_ka = row["rating"] / (math.sqrt(3) * kv)
+    else:
+        i_ka = campus_bays.bank_current(row["rating"], kv, row.get("_i_ka") or 0.0)
+    return campus_bays.bays_for(i_ka, entry)
+
+
+def _capacitor_assumption(spec: dict, rows: list) -> list:
+    banks = any(
+        x.get("kind") == "capacitor_bank" for x in spec.get("compensation") or []
+    )
+    if not banks and not any(
+        r["kind"] in ("filter", "reactive") and r["quantity"] for r in rows
+    ):
+        return []
+    return [
+        {
+            "applies_to": "switchgear",
+            "name": "capacitor_overcurrent",
+            "value": campus_bays.CAPACITOR_OVERCURRENT,
+            "unit": "times its rated current",
+            "source": "assumed",
+        }
+    ]
+
+
 def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> list:
     """One row per bus. ``filters`` and ``reactive`` are the schedule's own filter and compensation rows: each
     branch and bank it lists is one more feeder at its bus."""
@@ -562,6 +596,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
     operator = _operator_pays(run)
     bus_kv = _bus_kv(spec)
     bank_bus = _compensation_bus(spec) if reactive else None
+    by_id = {e["id"]: e for e in lib["switchgear"]}
     rows = []
     for r in sg.itertuples(index=False):
         n, grid_side = _num(r.bays), _num(r.grid_side_bays) or 0
@@ -572,23 +607,35 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
         elif operator and grid_side:
             n -= grid_side
             said.append("The grid operator pays the bay of the grid connection")
+        kv = _num(r.vn_kv)
+        if kv is None:  # a bus voltage is an input: take it from the campus file
+            kv = _num(bus_kv.get(str(r.bus)))
+        entry = by_id.get(_text(r.chosen_id), {})
+        checked = "i_rated_ka" in entry and kv is not None
         branches = sum(
-            f["rating"] is not None and f["location"] == r.bus for f in filters
+            _bank_bays(f, kv, entry)
+            for f in filters
+            if f["rating"] is not None and f["location"] == r.bus
         )
-        banks = r.bus == bank_bus and sum(x["quantity"] or 0 for x in reactive)
+        banks = sum(
+            _bank_bays(x, kv, entry)
+            for x in reactive
+            if r.bus == bank_bus and x["quantity"]
+        )
         for more, what in ((branches, "harmonic filter"), (banks, "compensation")):
             if n is not None and more:
                 n += more
                 said.append(
                     f"{more} of the bays {'is' if more == 1 else 'are'} for the {what} in this schedule"
-                    + (", bay current not checked" if rated is not None else "")
+                    + (
+                        ", bay current not checked"
+                        if rated is not None and not checked
+                        else ""
+                    )
                 )
         n = None if n is None else int(n)
         capex = _num(r.capex_eur) if rated is not None else None
         skipped = _text(r.skipped_periods) and _text(r.flag) != "not_evaluated"
-        kv = _num(r.vn_kv)
-        if kv is None:  # a bus voltage is an input: take it from the campus file
-            kv = _num(bus_kv.get(str(r.bus)))
         if kv is not None and not library_entries(lib, "switchgear", vn_kv=kv):
             said.append(
                 f"Bays not priced at {kv:g} kV: the library has no switchgear there"
@@ -784,6 +831,14 @@ def _no_filter(source: str, governing: str) -> list:
     ]
 
 
+def _branch_current(b: dict) -> float | None:
+    """A filter branch's total current with its harmonics, kA: the design's ratio on the rated current."""
+    ratio, q, kv = (
+        _num(b.get(k)) for k in ("i_rms_ratio", "q_rated_mvar", "v_rated_kv")
+    )
+    return None if None in (ratio, q, kv) else ratio * q / (math.sqrt(3) * kv)
+
+
 def _filters(run: Path) -> tuple[list, list]:
     """The harmonic filter rows and their assumptions (DC review 08), from the design as the results read
     it (``_harmonic_filter_results``). Only a chosen set builds (W1): one row per branch, priced per
@@ -838,6 +893,7 @@ def _filters(run: Path) -> tuple[list, list]:
                 capex_eur=None if q is None else q * price,
             )
         )
+        out[-1]["_i_ka"] = _branch_current(b)
     assumption = {
         "applies_to": "filter",
         "name": "filter_price",
@@ -878,10 +934,15 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
         rows = _fold(rows)
     for r in rows:
         r.pop("_worst", None)
+        r.pop("_i_ka", None)
     rows.sort(key=lambda r: KINDS.index(r["kind"]))
     assumptions = _assumptions(run)
     if assumptions:
-        assumptions += [BAYS_ASSUMPTION, *_bay_ratings(rows, lib)]
+        assumptions += [
+            BAYS_ASSUMPTION,
+            *_bay_ratings(rows, lib),
+            *_capacitor_assumption(spec, rows),
+        ]
     assumptions += filter_assumptions
     assumptions = [
         {

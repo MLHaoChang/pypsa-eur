@@ -9,6 +9,7 @@ no capex. The designs are the engine's own (``harmonic_filter.design``) on a one
 
 from __future__ import annotations
 
+import math
 import hashlib
 import json
 
@@ -225,7 +226,7 @@ def test_each_filter_branch_has_a_bay_at_its_bus(tmp_path):
         return next(r for r in rows if r["asset"] == "MV1 switchgear")
 
     run = _run(tmp_path)
-    branch = {"rating": 5.0, "location": "MV1"}
+    branch = {"asset": "ST filter, h 5", "rating": 5.0, "location": "MV1"}
     before = board([])
     after = board(
         [branch, branch, {**branch, "location": "PCC"}, {**branch, "rating": None}]
@@ -233,6 +234,56 @@ def test_each_filter_branch_has_a_bay_at_its_bus(tmp_path):
     assert (before["quantity"], after["quantity"]) == (4, 6)
     assert after["capex_eur"] == pytest.approx(before["capex_eur"] * 6 / 4)
     assert (
-        "2 of the bays are for the harmonic filter in this schedule, bay current not checked."
+        "2 of the bays are for the harmonic filter in this schedule."
         in after["governing"]
     )
+
+
+@pytest.mark.parametrize(
+    "amps, total_ka, bays",
+    [(961.0, None, 1), (962.0, None, 2), (961.0, 1.251, 2)],
+)
+def test_a_filter_branch_has_bays_for_its_highest_continuous_current(
+    tmp_path, amps, total_ka, bays
+):
+    """1.3 times its rated current, or its calculated total current with the harmonics when that is higher."""
+    run = _run(tmp_path)
+    sg = pd.read_csv(run / ce.cs.SWITCHGEAR_RATING_CSV, dtype={"bus": str})
+    kv = float(sg.loc[sg["bus"] == "MV1", "vn_kv"].iloc[0])
+    branch = {
+        "asset": "ST filter, h 5",
+        "location": "MV1",
+        "rating": amps / 1e3 * math.sqrt(3) * kv,
+        "_i_ka": total_ka,
+    }
+
+    def board(filters):
+        rows = es._switchgear(
+            run, {"buses": {}, "pcc": {}}, load_asset_library(), filters
+        )
+        return next(r for r in rows if r["asset"] == "MV1 switchgear")["quantity"]
+
+    assert board([branch]) - board([]) == bays
+
+
+def test_a_branchs_total_current_is_the_designs_ratio_on_its_rated_current():
+    b = {"i_rms_ratio": 1.2, "q_rated_mvar": 10.0, "v_rated_kv": 20.0}
+    assert es._branch_current(b) == pytest.approx(1.2 * 10.0 / (math.sqrt(3) * 20.0))
+    assert es._branch_current({**b, "v_rated_kv": None}) is None
+
+
+def test_the_capacitor_factor_is_listed_as_an_assumption_only_when_it_counts(tmp_path):
+    run = _run(tmp_path)
+
+    def listed():
+        return [
+            (a["label"], a["value"], a["source"])
+            for a in es.build(run)["assumptions"]
+            if a["name"] == "capacitor_overcurrent"
+        ]
+
+    row = ("Highest continuous current of a capacitor bank or filter", 1.3, "assumed")
+    assert listed() == [row]  # the run recommends compensation
+    comp = pd.read_csv(run / ce.cs.SIZING_COMP_CSV)
+    comp.assign(recommended_mvar=0.0).to_csv(run / ce.cs.SIZING_COMP_CSV, index=False)
+    assert listed() == []
