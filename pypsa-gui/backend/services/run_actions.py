@@ -1979,7 +1979,9 @@ def _before_measures(detail: str) -> str:
     load flow solution are those before them."""
     from services import campus_electrical_service as ce
 
-    return detail.replace(f"{ce.UNSOLVED} in ", f"{ce.UNSOLVED} before the measures in ")
+    return detail.replace(
+        f"{ce.UNSOLVED} in ", f"{ce.UNSOLVED} before the measures in "
+    )
 
 
 def _text(v):
