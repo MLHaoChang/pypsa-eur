@@ -16,7 +16,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from services.adequacy.assumed_ranges import End, Range, together
+from services.adequacy.assumed_ranges import End, Range, end_row, together
 from services.adequacy.bop import BOP_LIBRARY, fuel_kind
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.metrics import HOURS_PER_YEAR
@@ -95,6 +95,40 @@ def contract(n, bus: str) -> str:
     """What is stated at ``bus`` of the gas contract: "yes" (the supplier may cut the gas), "no" or ""."""
     said = _text(n.buses.loc[bus], CONTRACT_COL).lower()
     return said if said in ("yes", "no") else ""
+
+
+def site_buses(n) -> list[str]:
+    """The electrical buses on the site's own side of its grid connection."""
+    from services.adequacy.link_supply import loop_scope
+    from services.adequacy.metrics import electrical_columns
+
+    away = set(loop_scope(n).excluded_buses)
+    return [str(b) for b in electrical_columns(n, list(n.buses.index)) if str(b) not in away]
+
+
+def state(n) -> dict:
+    """What the card "Gas supply" shows. A value that differs between the site's buses is None and listed in ``mixed``."""
+    buses = site_buses(n)
+    units = on_gas(n, buses)
+    at = list(dict.fromkeys(b for _c, b in units.values()))
+    out: dict = {"machines": [u.removeprefix("link:") for u in units], "mixed": []}
+    for key, col, read in (
+        ("country", COUNTRY_COL, lambda row, c: _text(row, c).upper()),
+        ("can_be_cut", CONTRACT_COL, lambda row, c: _text(row, c).lower()),
+        ("outages_per_year", RATE_COL, _number),
+        ("outage_hours", HOURS_COL, _number),
+    ):
+        values = {read(n.buses.loc[b], col) for b in at}
+        out[key] = values.pop() if len(values) == 1 else None
+        if values:
+            out["mixed"].append(key)
+    data, code = failure_data(n, units)
+    typed = isinstance(data, End)
+    out["good"] = None if typed else end_row(data.good, GOOD_SOURCE)
+    out["bad"] = end_row(data, "Your values") if typed else end_row(data.bad, bad_source(data.bad))
+    out["country_has_figure"] = code in _COUNTRIES
+    out["countries_with_figures"] = sorted(_COUNTRIES)
+    return out
 
 
 def in_doubt(n, inputs, buses=None) -> dict[str, str]:

@@ -43,7 +43,9 @@ DC_AC_RATIO_MAX = 3.0
 
 PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
     "Bus": {"mwh_per_t": "float_nonneg", "product_value": "float_nonneg",
-            "lost_production_value": "float_nonneg", "temperature_c": "float_signed", "pressure_bar": "float_nonneg"},
+            "lost_production_value": "float_nonneg", "temperature_c": "float_signed", "pressure_bar": "float_nonneg",
+            "gas_supply_can_be_cut": "text", "gas_outages_per_year": "float_nonneg",
+            "gas_outage_hours": "float_nonneg"},
     "Generator": {"process_role": "process_role", "dc_ac_ratio": "dc_ac_ratio",
                   # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's external-grid strength.
                   "rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",

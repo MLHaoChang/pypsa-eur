@@ -157,6 +157,20 @@ class BusCreate(BaseModel):
     temperature_c: float | None = None
     # Steam level: the header pressure of a steam bus, barg (issue 15); written only when sent.
     pressure_bar: float | None = None
+    # The site's gas supply (E4-42): whether the supplier may cut it, and the user's own record of its failures.
+    gas_supply_can_be_cut: str | None = None
+    gas_outages_per_year: float | None = None
+    gas_outage_hours: float | None = None
+
+
+class GasSupply(BaseModel):
+    """What the user states of the site's gas supply; a key left out keeps its value."""
+
+    model_config = ConfigDict(extra="forbid")
+    country: Annotated[str, Field(pattern=r"^([A-Za-z]{2})?$")] | None = None
+    can_be_cut: Literal["yes", "no", ""] | None = None
+    outages_per_year: Annotated[float, Field(ge=0, le=8760, allow_inf_nan=False)] | None = None
+    outage_hours: Annotated[float, Field(gt=0, le=8760, allow_inf_nan=False)] | None = None
 
 
 class CarrierCreate(BaseModel):
@@ -262,7 +276,7 @@ LINK_LAZY_COLUMNS = frozenset({"eh_process", "criticality_tier", "throughput_uni
                                "single_phase_share", "motor_kw", "start_method", "i_start_pu",
                                "ride_through_curve", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"})
 BUS_LAZY_COLUMNS = frozenset({"mwh_per_t", "product_value", "lost_production_value", "temperature_c",
-                              "pressure_bar"})
+                              "pressure_bar", "gas_supply_can_be_cut", "gas_outages_per_year", "gas_outage_hours"})
 # The fuel curve (homer-parity 02a, `services.fuel_curve`) is written only when sent: a generator without one
 # keeps no column for it and its own marginal_cost.
 GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load",

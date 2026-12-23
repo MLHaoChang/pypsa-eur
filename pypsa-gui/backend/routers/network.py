@@ -12,6 +12,7 @@ from models.schemas import (
     LOAD_LAZY_COLUMNS,
     BusCreate,
     CarrierCreate,
+    GasSupply,
     GeneratorCreate,
     ImpedanceRescaleRequest,
     LengthsFromGeometryRequest,
@@ -28,7 +29,7 @@ from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session, optional_user
 from services import active_project, attribute_catalog, provenance_graph
-from services.adequacy import assumed_ranges
+from services.adequacy import assumed_ranges, gas_line
 from services.asset_schema import fields as asset_fields
 from services.asset_schema.schema import CLASS_ATTR
 from services.transient_rows import filter_transient_names
@@ -288,6 +289,31 @@ def create_bus(bus: BusCreate):
 @router.put("/buses/{name}")
 def update_bus(name: str, bus: BusCreate):
     return apply_update_bus(name, bus, update_component=_update_component)
+
+
+@router.get("/gas_supply")
+def get_gas_supply() -> dict:
+    """The site's gas supply as the reliability runs read it, and the machines that depend on it."""
+    n = PyPSAService.get_network()
+    with PyPSAService.get_lock():
+        return gas_line.state(n)
+
+
+@router.put("/gas_supply")
+def put_gas_supply(body: GasSupply) -> dict:
+    """One answer for the site: written on every electrical bus on its own side of the grid connection."""
+    said = body.model_dump(exclude_unset=True)
+    columns = {"country": gas_line.COUNTRY_COL, "can_be_cut": gas_line.CONTRACT_COL,
+               "outages_per_year": gas_line.RATE_COL, "outage_hours": gas_line.HOURS_COL}
+    row = {columns[k]: ("" if v is None and k in ("country", "can_be_cut") else v) for k, v in said.items()}
+    if row.get("country"):
+        row["country"] = row["country"].upper()
+    n = PyPSAService.get_network()
+    with PyPSAService.get_lock():
+        buses = gas_line.site_buses(n)
+    for name in buses if row else ():
+        update_bus(name, BusCreate(name=name, **row))
+    return get_gas_supply()
 
 
 @router.delete("/buses/{name}", status_code=204)

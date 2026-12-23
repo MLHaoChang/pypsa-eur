@@ -678,6 +678,15 @@ BUS: tuple[FieldSpec, ...] = (
               kind="enum", options=("PQ", "PV", "Slack")),
     FieldSpec("country", "identity", "Country", "ISO country code, for grouping, country-level statistics and "
               "policy constraints.", kind="text"),
+    FieldSpec("gas_supply_can_be_cut", "identity", "Supplier may cut the gas", "Whether the contract of the site's gas "
+              "supply lets the supplier cut it. Yes: a reliability goal counts as reached only if the site also reaches "
+              "it without gas. Empty: not stated. Read by the reliability runs only.", kind="enum",
+              options=("yes", "no"), options_plain=("Yes", "No")),
+    FieldSpec("gas_outages_per_year", "identity", "Failures of the gas supply", "How often a year the gas supply of the "
+              "site fails, from your own record. It counts only with the hours without gas; empty: the good and bad case "
+              "of the country. Read by the reliability runs only.", "1/yr"),
+    FieldSpec("gas_outage_hours", "identity", "Hours without gas", "How long the site is without gas each time the "
+              "supply fails, from your own record.", "h", "h"),
     FieldSpec("unit", "identity", "Unit", "What the bus carries, for a product bus: MWh for an energy product (H2, "
               "NH3) or t for a material (ore, concentrate). Empty for an electrical bus, which reads as MW.",
               kind="text"),
@@ -770,7 +779,7 @@ _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime
 
 # M5: per class. `empty` sends "" (a text column the write model types `str = ""`: an emptied country or display
 # name is a decision, and null would be refused); GlobalConstraint's optional columns clear to null.
-_EMPTY_BY_CLASS = {"Bus": {"country", "sub_network", "unit"}, "Carrier": {"nice_name", "color", "unit"},
+_EMPTY_BY_CLASS = {"Bus": {"country", "sub_network", "unit", "gas_supply_can_be_cut"}, "Carrier": {"nice_name", "color", "unit"},
                    "Generator": {"process_role", "harmonic_source", "harmonic_spectrum"},
                    "Load": {"harmonic_source", "harmonic_spectrum"},
                    "Link": {"bus2", "bus3", "bus4", "criticality_tier", "harmonic_source", "harmonic_spectrum",
@@ -780,7 +789,8 @@ _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investm
                                  "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva", "sk_max_mva",
                                  "sk_min_mva", "rx_max", "rx_min"},
                    "Load": {"rated_mva"},
-                   "Bus": {"mwh_per_t", "product_value", "lost_production_value", "temperature_c", "pressure_bar"},
+                   "Bus": {"mwh_per_t", "product_value", "lost_production_value", "temperature_c", "pressure_bar",
+                           "gas_outages_per_year", "gas_outage_hours"},
                    "Link": {"rated_mva", "flicker_step_mva", "flicker_changes_per_min",
                             "single_phase_share", "motor_kw", "i_start_pu", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"}}
 

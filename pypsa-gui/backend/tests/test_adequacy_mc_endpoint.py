@@ -27,6 +27,7 @@ import pytest
 
 from services.adequacy.elcc import MAX_ELCC_ASSETS
 from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
+from tests.firm_gas import firm_gas
 
 # Small enough that a full ELCC bisection is a couple of seconds, large enough
 # that the LOLE of this fixture is many multiples of the resolution floor.
@@ -872,7 +873,7 @@ def test_installed_is_the_capacity_the_mc_draws_with_its_basis():
 
 def _ranged(*names, bad=(20.0, 60.0)):
     """Either unit carries the load alone; a unit without a range never fails."""
-    n = _network()
+    n = firm_gas(_network())
     n.generators["p_nom"] = 120.0
     n.generators["outage_rate_value"] = 0.0
     for g in names:
@@ -1084,6 +1085,7 @@ def _on_gas(contract):
     n = _ranged()
     n.generators["carrier"] = "gas"
     n.buses["country"], n.buses["gas_supply_can_be_cut"] = "DE", contract
+    n.buses = n.buses.drop(columns=["gas_outages_per_year", "gas_outage_hours"])
     return n
 
 

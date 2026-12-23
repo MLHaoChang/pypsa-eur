@@ -26,6 +26,7 @@ from services.adequacy import archetypes as A
 from services.adequacy import eh_study as S
 from services.adequacy import mc as MC
 from services.solver_service import SolverConfig
+from tests.firm_gas import firm_gas
 
 CERT_STAGES = ("apply_pack", "ens_solve", "mc_certify", "assemble")
 
@@ -57,8 +58,7 @@ def _cert_network(*, hours: int = 168, units: int = 4, unit_mw: float = 40.0,
     n.buses["eh_poc"] = False
     n.buses["eh_critical"] = False
     n.buses.at["hub", "eh_critical"] = True
-    # The hand figures here are of the units alone; the gas supply line has its own tests.
-    n.buses["gas_outages_per_year"], n.buses["gas_outage_hours"] = 0.0, 1.0
+    firm_gas(n)
     if tag == "role":
         n.links.at["import", "eh_role"] = "grid_import"
     elif tag == "poc":
