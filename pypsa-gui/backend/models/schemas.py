@@ -1828,6 +1828,11 @@ class ResultsSummary(BaseModel):
     # The frontend uses this top-level flag to render a "scenario not
     # solved" badge instead of charts.
     has_solve: bool = False
+    # True when the app now solves this project by a corrected rule that its
+    # stored solve did not have (`services/solver/solve_rules.py`). Compare
+    # says so above both sides: a plan from before a rule beside one from
+    # after it would show the correction as a difference between the projects.
+    solve_outdated: bool = False
     # Phase 1.
     capacity: CapacityComparison | None = None
     dispatch: DispatchComparison | None = None
