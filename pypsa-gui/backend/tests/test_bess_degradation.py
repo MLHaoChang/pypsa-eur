@@ -184,7 +184,9 @@ def _case(
         contingency_share=0.0,
         analysis_years=12,
         escalation={"opex": 0.0, "tariff": 0.0, "export": 0.0, "capex": 0.0},
-        degradation_by_asset={"bess": [0.0]},  # no capacity lost: these tests are about the life
+        degradation_by_asset={
+            "bess": [0.0]
+        },  # no capacity lost: these tests are about the life
         tax_losses="offset_other_income",
         financing_fee_tax="not_deducted",
         wacc_nominal=0.07,

@@ -137,7 +137,9 @@ def discount_rate_step(finance: dict, delta: float) -> dict:
     return {**finance, "wacc_nominal": new}
 
 
-def degradation_step(finance: dict, delta: float, *, storages: Collection[str] = ()) -> tuple[dict, list[str]]:
+def degradation_step(
+    finance: dict, delta: float, *, storages: Collection[str] = ()
+) -> tuple[dict, list[str]]:
     """(the finance inputs with every stated degradation rate moved by
     `delta`, floored at 0; the assets whose rate the floor held). A list of
     yearly steps moves entry by entry. Refused `no_degradation` when no
@@ -159,8 +161,12 @@ def degradation_step(finance: dict, delta: float, *, storages: Collection[str] =
         return got
 
     for asset, v in rates.items():
-        out[asset] = v if asset in curve else (
-            [move(x, asset) for x in v] if isinstance(v, list) else move(v, asset)
+        out[asset] = (
+            v
+            if asset in curve
+            else (
+                [move(x, asset) for x in v] if isinstance(v, list) else move(v, asset)
+            )
         )
     return {**finance, "degradation_by_asset": out}, floored
 

@@ -376,7 +376,10 @@ def capacity_by_year(case: FinanceCase, tl, asset: str):
     if report is None or states_a_rate(spec):
         return degradation_factor(0.0 if spec is None else spec, k)
     years = _years(case, asset, cod)
-    fades = [report.params.calendar_fade + cycle_fade(report.params, y.cycle_counts) for y in years]
+    fades = [
+        report.params.calendar_fade + cycle_fade(report.params, y.cycle_counts)
+        for y in years
+    ]
     out, lost = np.zeros(tl.n), 0.0
     for i, t in enumerate(tl.years):
         if not k[i]:
