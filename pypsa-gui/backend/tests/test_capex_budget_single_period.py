@@ -439,12 +439,8 @@ def test_a_study_on_the_plans_sizes_is_not_stopped_by_the_budget():
 # ── the built plan against the budget ─────────────────────────────────────
 
 
-@pytest.mark.parametrize("beside", [None, _idle])
-@pytest.mark.parametrize("strategy", ["full", "myopic"])
-def test_a_plan_that_costs_more_than_its_budget_is_no_result(
-    monkeypatch, strategy, beside
-):
-    """The row is taken out of the optimisation: the check after it reads the built sizes, not the row."""
+def _without_the_budget_row(monkeypatch):
+    """Takes the row out of the optimisation: the check after it reads the built sizes, not the row."""
     import linopy
 
     real = linopy.Model.add_constraints
@@ -454,25 +450,45 @@ def test_a_plan_that_costs_more_than_its_budget_is_no_result(
             return None
         return real(self, *a, name=name, **kw)
 
-    n = _net(2030, staged=strategy == "myopic")
+    monkeypatch.setattr(linopy.Model, "add_constraints", without)
+
+
+def _run(n, cfg):
+    log, lines = queue.SimpleQueue(), []
+    end = run_simulation(cfg, n, threading.RLock(), threading.Event(), log)
+    while not log.empty():
+        lines.append(str(log.get()))
+    return end, lines
+
+
+@pytest.mark.parametrize("beside", [None, _idle])
+@pytest.mark.parametrize("way", ["full", "myopic", "n-1"])
+def test_a_plan_that_costs_more_than_its_budget_is_no_result(monkeypatch, way, beside):
+    n = _net(2030, staged=way == "myopic")
     if beside:
         beside(n)  # 100 MW that shrinks does not pay for the overrun
     cfg = _cfg({"2030": 4e6}, n)
-    cfg.solve_strategy = strategy
+    cfg.solve_strategy = "myopic" if way == "myopic" else "full"
     cfg.investment_periods = [int(p) for p in n.investment_periods]
-    held = n.copy()
-    status, why = run_simulation(
-        cfg, held, threading.RLock(), threading.Event(), queue.SimpleQueue()
-    )
+    if way == "n-1":
+        n.add("Bus", "c", carrier="AC")
+        n.add("Line", ["w1", "w2"], bus0="b", bus1="c", x=0.1, r=0.01, s_nom=50.0)
+        cfg.sclopf = cfg.sclopf_include_all_lines = True
+    (status, why), lines = _run(n.copy(), cfg)
     assert status == "ok", why
-    monkeypatch.setattr(linopy.Model, "add_constraints", without)
-    log = queue.SimpleQueue()
-    status, why = run_simulation(cfg, n, threading.RLock(), threading.Event(), log)
+    assert any("SCLOPF" in x for x in lines) is (way == "n-1")
+    _without_the_budget_row(monkeypatch)
+    (status, why), lines = _run(n, cfg)
     assert (status, why) == ("error", "capex_budget_exceeded")
     from services.failure_taxonomy import classify_failure
 
     assert classify_failure(status, why)["title"] == "Investment budget not held"
-    lines = []
-    while not log.empty():
-        lines.append(str(log.get()))
     assert any("€10,000,000" in x and "€4,000,000" in x for x in lines)
+
+
+@pytest.mark.parametrize("load, over", [(4.02, True), (4.0, False)])
+def test_a_plan_just_above_its_budget_is_no_result_either(monkeypatch, load, over):
+    _without_the_budget_row(monkeypatch)
+    n = _net(2030, load=load)
+    (status, why), _ = _run(n, _cfg({"2030": 4e6}, n))
+    assert (why == "capex_budget_exceeded") is over, (status, why)
