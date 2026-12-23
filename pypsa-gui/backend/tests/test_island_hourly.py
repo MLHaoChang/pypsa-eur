@@ -377,6 +377,20 @@ def test_a_battery_below_its_floor_gives_nothing_and_an_unreadable_floor_is_left
     assert r[["energy_out_mwh", "energy_in_mwh"]].isna().all() and r["soc_start_mwh"] == pytest.approx(30.0)
 
 
+def test_results_without_a_stored_energy_say_so_and_do_not_call_a_battery_empty():
+    """PyPSA's default for the state of charge is NaN; a solve that leaves a battery empty writes zeros."""
+    n = _solved(cyclic=False, soc_init=0.0)
+    n.storage_units_t.state_of_charge = n.storage_units_t.state_of_charge.iloc[:, :0]
+    unit, _ = island_hourly(n, _sidecar())
+    stores = unit[unit["unit_id"].isin(["bess", "ups"])]
+    assert len(stores) == 4
+    assert stores[["soc_start_mwh", "energy_out_mwh", "energy_in_mwh"]].isna().all().all()
+    n.storage_units_t.state_of_charge = pd.DataFrame(0.0, index=n.snapshots, columns=["bess", "ups"])
+    unit, _ = island_hourly(n, _sidecar())
+    stores = unit[unit["unit_id"].isin(["bess", "ups"])]
+    assert (stores[["soc_start_mwh", "energy_out_mwh"]] == 0.0).all().all()
+
+
 # ── DC 14b: an element a deployment-unit layout splits over several units ────
 
 _ADDITIVE = ("soc_start_mwh", "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", "energy_out_mwh", "energy_in_mwh")

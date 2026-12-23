@@ -490,7 +490,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
             # the time to bridge is then endless, so ``ok`` says nothing of the energy
             read(hour, False, stopped.get(hour, EVENT_WORDS["E4"]))
         elif not F.passed(row["ok"]) and row["e_mwh"] != row["e_mwh"]:
-            # gridspine compares an unknown energy too, and writes ``ok`` False
+            # gridspine leaves ``ok`` empty; a study from before E3-02 says False for a UPS
             _add(unjudged, (words, "the energy stored in it is not known"), hour)
         elif F.passed(row["ok"]) and row["until_s"] < row["join_s"] - 1e-6:
             if (*hour, row["scenario"], "E1") not in failed_events:
