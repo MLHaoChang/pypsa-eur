@@ -453,3 +453,120 @@ def test_a_store_outage_moves_no_contract_to_another_product():
     contract = system.demand[system.products["nh3"][0]][h].sum()
     assert before["h2"] > 1000.0 > 100.0 > before["nh3"]
     assert abs(after["nh3"] - before["nh3"]) < 0.01 * contract
+
+
+# ── chains and outages too rare to be drawn ───────────────────────────────
+
+
+def test_a_chain_from_a_known_state_forgets_it_as_a_markov_chain_does():
+    """Down at first: the chance to be down is q + (1 - q) x (1 - both odds)^h."""
+    from services.adequacy.mc import transition_probs
+
+    unit = SimpleNamespace(name="m", q=0.2, mttr_hours=10.0)
+    odds = transition_probs(unit.q, unit.mttr_hours, name="m")
+    keeps = 1.0 - odds.p_fail - odds.p_repair
+    rng = np.random.default_rng(5)
+    for out in (True, False):
+        paths = np.array([G._path(rng, unit, 60, out) for _ in range(6000)])
+        assert np.all(paths[:, 0] == out)
+        expected = unit.q + (float(out) - unit.q) * keeps ** np.arange(60)
+        assert np.abs(paths.mean(axis=0) - expected).max() < 0.03
+
+
+def _pair():
+    """Two electrolysers of half the size, each enough for half the contract."""
+    n = _hub(0.0)
+    n.links["p_nom"] /= 2.0
+    row = n.links.loc["electrolyser"]
+    n.add(
+        "Link", "second", **{k: row[k] for k in ("bus0", "bus1", "p_nom", "efficiency")}
+    )
+    n.links[["outage_rate_value", "mttr_hours"]] = 0.02, 48.0
+    n.links["outage_rate_basis"] = "FOR"
+    return n
+
+
+def _room(beta: float = 0.5):
+    from services.adequacy.common_cause import CommonCauseGroup
+
+    members = ("link:electrolyser", "link:second")
+    return CommonCauseGroup("room", "shared_switchgear", members, beta)
+
+
+def test_a_common_cause_is_one_chain_that_takes_out_all_its_members():
+    machines = read_system(_pair()).machines
+    alone = chains_of(machines)
+    assert [(c.kind, c.machines) for c in alone] == [
+        ("machine", ("link:electrolyser",)),
+        ("machine", ("link:second",)),
+    ]
+    *own, event = chains_of(machines, [_room()])
+    assert [c.machines for c in own] == [c.machines for c in alone]
+    assert event.kind == "event"
+    assert event.machines == ("link:electrolyser", "link:second")
+    assert all(0.0 < c.chain.q < 0.02 for c in own)
+
+
+def test_the_worst_state_begins_with_the_common_cause_too():
+    """Only the shared outage exists: it alone has to stop both, and a machine meant to run keeps it off."""
+    system = read_system(_pair())
+    event = chains_of(system.machines, [_room()])[-1]
+    seed, dispatch = np.random.SeedSequence(1), P.Dispatch(system)
+    missed, _made_up = G._worst_year([event], seed, 0, dispatch, (0, 0, frozenset()))[
+        "h2"
+    ]
+    kept, _made_up = G._worst_year(
+        [event], seed, 0, dispatch, (0, 0, frozenset({"link:second"}))
+    )["h2"]
+    assert missed > kept
+    # What both miss is a multiple of the full contract: neither machine runs while the cause lasts.
+    assert missed / CONTRACT == pytest.approx(round(missed / CONTRACT), abs=1e-6)
+
+
+def test_an_outage_is_too_rare_when_the_runs_hold_too_few_of_it():
+    from services.adequacy.rare_outages import MIN_DRAWN, touch_probability
+
+    chains = [
+        G.Chain("machine", SimpleNamespace(name=x, q=q, mttr_hours=100.0), (x,))
+        for x, q in (("often", 0.02), ("rare", 1e-6))
+    ]
+    chance = touch_probability(1e-6, 100.0, YEAR)
+    often, rare = G.too_rare(chains, 400, YEAR)
+    assert (often, rare) == (0.0, chance)
+    enough = int(np.ceil(MIN_DRAWN / chance)) + 1
+    assert G.too_rare(chains, enough, YEAR) == [0.0, 0.0]
+
+
+@pytest.mark.parametrize("looks", [1, 10])
+def test_the_line_of_the_rare_outages_by_hand(monkeypatch, looks):
+    """W without the rare machines; their line is their chance x W with them, and each W has half of W's error."""
+    rng = np.random.default_rng(3)
+    base, more = rng.exponential(0.01, (2, 5)), rng.exponential(0.04, (2, 5))
+    asked = []
+
+    def worst_years(system, chains, spread, *, seed):
+        asked.append(list(chains))
+        values = more if len(chains) == 3 else base
+        return {"h2": {"in_time": (values, 0.0), "with_make_up": (values / 2, 0.1)}}
+
+    monkeypatch.setattr(G, "worst_years", worst_years)
+    error = G.ERRORS[2] / looks
+
+    found = G.product_lines(None, "ab", [0.0, 0.0], None, seed=None, looks=looks)["h2"]
+    assert asked == [["a", "b"]]
+    assert found["in_time"] == (G.worst_end(base, error), 0.0)
+    assert found["with_make_up"] == (G.worst_end(base / 2, error, 0.1), 0.0)
+
+    asked.clear()
+    rare = [0.0, 0.003, 0.002]
+    found = G.product_lines(None, "abc", rare, None, seed=None, looks=looks)["h2"]
+    assert asked == [["a"], ["a", "b", "c"]]
+    half = error / 2.0
+    assert found["in_time"] == (
+        G.worst_end(base, half),
+        pytest.approx(0.005 * G.worst_end(more, half)),
+    )
+    assert found["with_make_up"] == (
+        G.worst_end(base / 2, half, 0.1),
+        pytest.approx(0.005 * G.worst_end(more / 2, half, 0.1)),
+    )
