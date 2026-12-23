@@ -152,3 +152,9 @@ The comparison site, real starts at 0.01 %, corrected ramp rows (`tank_size.py`,
 By hand: the plant stays off for at least 8 h and delivery takes 2.08 t/h, so about 17 t is the least. 2030 and 2035 are the same in every row. Today's method with no tank runs the plant below its minimum in all 168 hours of 2027.
 
 With the 50 t tank, measured by GK A on the whole case: NPV before tax 55.5 m EUR with today's method and 56.2 with real starts (without the tank 61 and 87); IRR 20.7 and 19.9 %; ammonia 400 and 410 EUR/t. The PR shows the tank's effect and that of real starts separately.
+
+## Building on #3254 (GK A, 23 December)
+
+- `run_simulation(uc_check=False)` leaves out the start and stop check in comparison solves. A plan with real starts records no check. After a fallback the study's main solve runs it and the study's comparison solves leave it out.
+- Exception: the investment case's comparison site runs it after a fallback, since its result is the measured gap.
+- #3254's release note says the ammonia study takes about half as long. With real starts that is no longer true: this PR's release note states its own measured run time.
