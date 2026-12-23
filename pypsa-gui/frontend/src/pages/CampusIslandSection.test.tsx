@@ -96,6 +96,22 @@ describe('island section: the report', () => {
       .toContain('hub LP')
   })
 
+  it('puts what the governor model says above the frequency result', () => {
+    const summary = (rows: (string | null)[][]) => ({ ...REPORT, tables: [...REPORT.tables,
+      { id: 'freq_summary', group: 'frequency' as const, title: 'Island frequency: what fails', model: 'm', caveat: CAVEAT,
+        columns: ['item', 'value'], rows, assumed_rows: [] }] })
+    renderReport(summary([['failing_hours', 'none'], ['governor_notes', 'GEN1: a note'], ['governor_notes', 'GEN2: a note']]))
+    const warning = screen.getByTestId('island-governor-notes')
+    expect([...warning.querySelectorAll('p')].map(x => x.textContent)).toEqual(['GEN1: a note', 'GEN2: a note'])
+    const table = screen.getByTestId('island-table-freq_summary')
+    expect(warning.compareDocumentPosition(table)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(table.textContent).not.toContain('a note')
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(1)
+    cleanup()
+    renderReport(summary([['failing_hours', 'none']]))
+    expect(screen.queryByTestId('island-governor-notes')).toBeNull()
+  })
+
   it('starts every requirement row with a capital', async () => {
     renderReport()
     const table = await screen.findByTestId('island-table-requirements')

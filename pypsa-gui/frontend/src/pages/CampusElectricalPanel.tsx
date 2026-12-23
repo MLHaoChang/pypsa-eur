@@ -28,7 +28,7 @@
 // run asked for.
 import { CaseDownloadButton } from '../components/downloads/CampusCaseDownloads'
 import { EmtResults } from './CampusEmtResults'
-import { ModelAssignment } from './CampusModelAssignment'
+import { incompleteWords, ModelAssignment } from './CampusModelAssignment'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -726,6 +726,9 @@ export function CampusPsseSection({ name }: { name: string }) {
   const [failure, setFailure] = useState<string | null>(null)
   const d = psse.data
   const oldCases = oldCaseNotice(d?.bundles ?? [])
+  // Said once above the list when every case lacks the same, else beside each case that lacks something.
+  const gaps = (d?.bundles ?? []).map(b => incompleteWords(b.incomplete))
+  const sharedGap = gaps.length > 1 && gaps[0] != null && gaps.every(g => g === gaps[0])
   let body: ReactNode
   if (psse.isError) body = <p data-testid="psse-error" className="text-[12px] text-warn">The PSS/E cases could not be loaded. Reload the page to try again.</p>
   else if (!d) body = <p className="text-[12px] text-muted">Loading the PSS/E cases</p>
@@ -752,6 +755,9 @@ export function CampusPsseSection({ name }: { name: string }) {
           Each case holds its hour before reactive correction: {d.bundles.some(b => b.shunts === 'written') && 'the capacitor banks and shunt reactors are switched off, and '}the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction.
         </p>
       )}
+      {sharedGap && (
+        <p data-testid="psse-incomplete" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{incompleteWords(d.bundles[0].incomplete, true)}</p>
+      )}
       <ul className="space-y-1">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
@@ -761,6 +767,9 @@ export function CampusPsseSection({ name }: { name: string }) {
             <CaseDownloadButton tool="psse" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
               when={caseWhenAria(b)} />
            </div>
+           {!sharedGap && incompleteWords(b.incomplete) && (
+             <p data-testid={`psse-incomplete-${b.name}`} className="text-[12px] text-warn mt-0.5">{incompleteWords(b.incomplete)}</p>
+           )}
            <ModelAssignment rows={b.assignment} guided={guided} />
            <EmtResults name={name} bundle={b.name} />
           </li>
