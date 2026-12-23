@@ -2519,7 +2519,7 @@ def _lole_row(inp: _Inputs) -> dict:
         from services.adequacy.front_words import CORRECTED_FRONT_TEXT
         return unknown(CORRECTED_FRONT_TEXT)
     if inp.study_edited is not False:
-        return unknown("Stale: the network was edited, or an app update changed the calculation, since the study. Run it again" if inp.study_edited
+        return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
     ci = payload.get("lole_ci") or []
     lo, hi = (_num(ci[0]), _num(ci[1])) if len(ci) == 2 else (None, None)
