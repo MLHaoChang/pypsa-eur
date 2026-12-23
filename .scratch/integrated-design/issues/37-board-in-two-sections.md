@@ -112,7 +112,9 @@ These rows use the typed 3 % for the gas engines. At their bad end, and by how t
 
 **They hold for a new board only. For a board that already stands** (coordinator, 23 December; the owner has been told):
 - The design is shown with its hours and the price "at least EUR ..., the rebuild and its outage are not in it".
-- Empty fields take the rebuild's price and the length of its outage. Until both are filled in, the design is never called the cheapest.
+- **Three fields, all empty by default** (finance gatekeeper, 23 December): the rebuild's price, its outage in hours, and what that outage costs in EUR (0 is allowed but has to be entered). Until all three are filled in, the design is never called the cheapest, and the result names what is missing.
+- Price and outage cost are two one-off lines in the year of the rebuild. The outage cost is an expense, not part of the asset. The value of lost load is not used for it.
+- The hours and MWh of the outage are shown for information, with "Planned outage, not part of the reliability figure."
 - If no design with a complete price reaches the goal, the answer says that first and then shows this one.
 - Whether a board stands is a fact of the site, shown and editable.
 
@@ -125,7 +127,7 @@ The result names the remedy without a figure or a price, and says how much of th
 - Two sections, load on one: that section's fault still counts for it.
 - Load on both: one section's fault does not count, a coupler fault that takes both does.
 - A site with one unit on the board: not offered.
-- A board that stands: never the cheapest while the price or the outage of the rebuild is empty; with both filled in it is ranked by its full cost.
+- A board that stands: never the cheapest while one of the three fields is empty, an entered 0 counts as filled in; with all three it is ranked by its full cost. The outage's hours do not change the reliability figure, its cost does not enter the asset's value.
 
 ## Templates (ALL-TEMPLATES-1)
 
