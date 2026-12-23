@@ -107,6 +107,15 @@ def test_the_state_says_what_the_project_gives_now(hub):  # noqa: F811
     assert "pf" not in state["site_values"]["units"][name]
 
 
+def test_a_stated_power_factor_is_left_to_its_own_note(hub):  # noqa: F811
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])["campus"]["units"]
+    names = {u["pypsa_name"] for u in spec.values() if u["kind"] == "load"}
+    _edit_network(hub, lambda n: n.loads.__setitem__("q_set", 2.0))
+    state = ce.get_state(hub)
+    assert names & set(state["site_load_demands"])
+    assert all("pf" not in fields for fields in state["site_values"]["units"].values())
+
+
 def test_values_that_cannot_be_read_never_fail_the_state(hub, monkeypatch):  # noqa: F811
     ce.draft(hub)
     ce._read_site_values.cache_clear()
