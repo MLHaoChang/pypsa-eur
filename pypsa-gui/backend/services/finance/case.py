@@ -514,7 +514,7 @@ class ExtraOwnerAsset:
         if not isinstance(self.existing_renewal, bool):
             bad("existing_renewal", f"{self.existing_renewal!r} is not a bool")
         if not isinstance(self.stands_for, tuple) or not all(isinstance(x, str) and x for x in self.stands_for):
-            bad("stands_for", f"{self.stands_for!r} is not a tuple of names")
+            bad("stands_for", "must be a tuple of network element names")
         if self.service_to is not None:
             to = _real(self.service_to)
             if to is None or to <= self.build_year:
