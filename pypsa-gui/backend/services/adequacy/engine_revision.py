@@ -25,13 +25,17 @@ whatever it says.
 Revision 5 (E4-35): where a week stands for the year, storage enters it as the
 outages before left it (``run_up``), not full. An older study is spared only
 when its network has no storage, or none of its hours stand for others.
+
+Revision 6 (E4-34, E4-36): the hub supplies what the feeders of a must-stay-on
+bus lose, and a battery behind a Link in such a hub charges with what the Link
+carries. An older study of a hub with must-stay-on feeders is marked.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 5
+ENGINE_REVISION = 6
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -62,8 +66,9 @@ def outdated(record, n=None) -> bool:
     report = record["report"]
     return (
         (made_with < 2 and not _proved(_unaffected, n))
-        or (made_with < 4 and (_may_have_passed(report) or _has_critical_feeders(report)))
-        or not _proved(_no_run_up, n)
+        or (made_with < 4 and _may_have_passed(report))
+        or _has_critical_feeders(report)
+        or (made_with < 5 and not _proved(_no_run_up, n))
     )
 
 
@@ -108,12 +113,16 @@ def _may_have_passed(report) -> bool:
 
 
 def _has_critical_feeders(report) -> bool:
-    """Whether the certification lists feeders of a must-stay-on bus; only
-    asked where its payload was readable (``_may_have_passed``)."""
+    """Whether the certification lists feeders of a must-stay-on bus; a damaged
+    one that cannot be read may."""
     part = report
-    for key in ("sections", "certification", "payload"):
-        part = (part or {}).get(key)
-    return bool((part or {}).get("critical_feeders"))
+    for key in ("sections", "certification", "payload", "critical_feeders"):
+        if part is None:
+            return False
+        if not isinstance(part, dict):
+            return True
+        part = part.get(key)
+    return bool(part)
 
 
 def _proved(claim, n) -> bool:

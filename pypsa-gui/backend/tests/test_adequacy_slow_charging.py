@@ -19,7 +19,7 @@ from services.adequacy import mc
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
 from tests.test_adequacy_feeder_sizes import _second
-from tests.test_adequacy_hub_parts import _held
+from tests.test_adequacy_hub_parts import _gen, _held
 from tests.test_energy_hub_critical_feeder import (
     _hub_with_one_critical_feeder,
     _pack,
@@ -86,7 +86,7 @@ def test_the_part_is_named_and_no_longer_not_checked():
     assert parts["simulated"] == [{"buses": ["side"], "links": ["side_link"]}]
     assert parts["not_checked"] is None
     assert (
-        "The batteries at “side” are simulated with what “side_link” can carry"
+        "The storage at “side” is simulated with what “side_link” can carry"
         in payload["critical_feeder_note"]
     )
 
@@ -115,9 +115,57 @@ def test_a_part_the_hub_is_connected_through_is_not_simulated():
     n.add("Bus", "far", carrier="AC")
     n.add("Load", "hut", bus="far", p_set=0.5)
     _second(n, "far_link", bus0="side", bus1="far", p_nom=1.0, rate=1e-9)
-    assert "“far” and “side”" in _unchecked(n)["not_checked"] or (
-        "“side”" in _unchecked(n)["not_checked"]
-    )
+    assert "the batteries at “side” can be emptier" in _unchecked(n)["not_checked"]
+
+
+def test_two_parts_with_a_link_between_them_are_not_both_simulated():
+    # The Link has one outage and one size: it cannot stand in two places.
+    n = _shop()
+    n.add("Bus", "yard", carrier="AC")
+    n.add("StorageUnit", "bat2", bus="yard", p_nom=10.0, max_hours=10.0)
+    _second(n, "yard_link", bus0="island", bus1="yard", p_nom=1.0, rate=1e-9)
+    _second(n, "tie", bus0="side", bus1="yard", p_nom=1.0, rate=1e-9)
+    assert _unchecked(n)["not_checked"]
+
+
+# ── a part that supplies the hub ────────────────────────────────────────────
+
+
+def _plant(bus, *, town=60.0, hub=57.0, plant=5.0, rate=1e-3):
+    """8 h a night the hub lacks ``town - hub`` MW, which a plant behind its own
+    one-way Link sends; the Link is out for 500 h at a time. A small battery
+    there charges with little."""
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-9)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [hub - 1.0, 1.0]
+    n.generators.loc[["gen_a", "gen_b"], "outage_rate_value"] = 1e-9
+    n.loads_t.p_set["town"] = np.where(NIGHT, town - 10.0, 5.0)
+    n.add("Bus", bus, carrier="AC")
+    _gen(n, "plant", bus, plant)
+    n.add("StorageUnit", "bat", bus=bus, p_nom=plant + 3.0, max_hours=1.0)
+    _second(n, "plant_link", bus0=bus, bus1="island", p_nom=plant, rate=rate)
+    n.links.at["plant_link", "mttr_hours"] = 500.0
+    return n
+
+
+@pytest.mark.parametrize("bus", ["aplant", "zplant"])
+def test_a_rare_outage_of_the_link_to_a_plant_counts_for_the_hub(bus):
+    # 1e-3 of the 2,920 night hours: 2.92 h, which 200 draws hardly hold. The
+    # name of the bus changes nothing.
+    n = _plant(bus)
+    _, payload, note = _held(n, target=2.0)
+    assert payload["critical_parts"]["simulated"][0]["buses"] == [bus]
+    assert payload["lole_ci"][1] > 2.92 * 0.95
+    assert payload["verdict"] == "inconclusive" and "“plant_link”" in note
+    assert _held(n, target=6.0)[1]["verdict"] == "pass"
+
+
+def test_a_link_that_brings_the_hub_nothing_adds_no_line():
+    # The same battery and load, but nothing can come back over the Link.
+    n = _shop(rate=1e-4)
+    n.links.at["side_link", "p_min_pu"] = 0.0
+    _, payload, _ = _held(n)
+    names = [x["name"] for x in payload.get("rare_outages") or []]
+    assert "side_link" not in names
 
 
 # ── the simulation itself ───────────────────────────────────────────────────

@@ -331,12 +331,13 @@ def _slow_to_charge(hub: _Hub, part: _Part) -> tuple[float, float] | None:
     return float(wanted[worst]), float(room[worst])
 
 
-def _apart(hub: _Hub, net, mask: int) -> tuple | None:
+def _apart(hub: _Hub, net, mask: int, taken=frozenset()) -> tuple | None:
     """E4-36: a part the simulation can keep apart like a must-stay-on bus, so
     that its Links limit what charges its stores and what they give back:
     ``(Pocket, PocketSpec)``. None for one of several groups, one that the
     hub's other groups are connected through, one with an import, and one with
-    a Link that can fail together with others."""
+    a Link that can fail together with others or is one of ``taken``: a Link
+    has one outage and one size, so it is simulated in one place only."""
     from services.adequacy.critical_feeders import Pocket, mc_pocket_name
     from services.adequacy.mc import PocketSpec
 
@@ -350,10 +351,10 @@ def _apart(hub: _Hub, net, mask: int) -> tuple | None:
     for (_, lk), (a, b), into, lost in hub.links:
         if at not in (a, b):
             continue
-        if len(net.together) > 1 and lk in net.together:
+        if lk in taken or (len(net.together) > 1 and lk in net.together):
             return None
         come, arrive = into if a == at else into[::-1]
-        if net.rate.get(lk, 1.0) < 1.0:  # taken as always out: it carries nothing
+        if net.rate.get(lk, 1.0) < 1.0:  # else taken as always out: carries nothing
             share = 1.0 / (1.0 + lost)
             feeders[lk] = (float(net.rate[lk]), come, arrive / share, share)
     if not feeders:
@@ -486,6 +487,29 @@ def short_parts(
     def risky(keys) -> int:
         return sum(hub.rate[x] < 1.0 for x in keys)
 
+    # E4-36, before any part is judged: what is simulated on its own counts as
+    # that wherever it stands. Of two groups that each could be, the one with
+    # less supply is; the names only decide between equals.
+    if apart is not None:
+        taken = {f for p in pockets for f in (*p.feeders, *p.back)}
+        for i in sorted(
+            range(len(hub.groups)), key=lambda i: (float(hub.gives[i].sum()), i)
+        ):
+            mask = 1 << i
+            if mask == everything or any(mask & crit for crit in counted.values()):
+                continue
+            if set(hub.pieces(everything & ~mask)) <= set(counted):
+                continue
+            part = _Part(hub, mask)
+            if not _slow_to_charge(hub, part):
+                continue
+            if alone := _apart(hub, net, mask, taken):
+                apart.append(alone)
+                counted[mask] = mask
+                taken |= set(alone[0].feeders)
+                come = sum(part.into.values(), np.zeros(hub.hours))
+                hub.charges[i] = np.minimum(hub.charges[i], come)
+
     for mask in sorted(range(1, everything), key=lambda m: (m.bit_count(), m)):
         if hub.pieces(mask) != [mask] or any(
             mask & ~whole == 0 and mask & crit for whole, crit in counted.items()
@@ -494,15 +518,7 @@ def short_parts(
         if set(hub.pieces(everything & ~mask)) <= set(counted):
             continue  # only what must-stay-on buses send back: ``PocketSpec``
         part = _Part(hub, mask)
-        slow = _slow_to_charge(hub, part)
-        if slow and apart is not None and (alone := _apart(hub, net, mask)):
-            apart.append(alone)
-            counted[mask] = mask
-            at = mask.bit_length() - 1
-            come = sum(part.into.values(), np.zeros(hub.hours))
-            hub.charges[at] = np.minimum(hub.charges[at], come)
-            continue
-        if slow:
+        if slow := _slow_to_charge(hub, part):
             wanted, room = slow
             links = [x for _, x in part.into]
             by = (

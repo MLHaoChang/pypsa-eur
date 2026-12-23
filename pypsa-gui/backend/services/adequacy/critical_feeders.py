@@ -902,17 +902,18 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
 def feeder_losses(pockets: list[Pocket]) -> np.ndarray | float:
     """E4-34: MW per snapshot the hub gives beyond the load of the must-stay-on
     buses that are not simulated on their own: what their feeders lose, all in
-    service and loaded in proportion to their sizes."""
+    service and loaded in proportion to their sizes. While the better of two is
+    out the other loses more than this: hours as rare as its outages."""
+    from services.adequacy.mc import taken_per_mw
+
     out = 0.0
     for p in pockets:
         if p.sampled or not p.arrives:
             continue
-        # A feeder without a size takes the load before any other.
-        mw = {f: np.minimum(x, 1e12) for f, x in p.feeder_mw.items()}
-        arrive = sum(mw.values())
-        take = sum(x / p.arrives[f] for f, x in mw.items())
-        lost = np.divide(take, arrive, out=np.ones(len(p.load)), where=arrive > 0.0) - 1.0
-        out = out + np.minimum(np.clip(p.load, 0.0, None), arrive) * lost
+        names = list(p.feeder_mw)
+        lost = taken_per_mw(p.feeder_mw.values(), [p.arrives[f] for f in names]) - 1.0
+        arrive = np.minimum(np.clip(p.load, 0.0, None), sum(p.feeder_mw.values()))
+        out = out + arrive * lost
     return out
 
 
@@ -1560,7 +1561,7 @@ def certification_note(rows: list[dict], short: dict | None = None) -> str | Non
         )
     for x in apart:
         said.append(
-            f"The batteries at {_quoted(x['buses'])} are simulated with what "
+            f"The storage at {_quoted(x['buses'])} is simulated with what "
             f"{_quoted(x['links'])} can carry"
         )
     if never_out:

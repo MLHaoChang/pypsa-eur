@@ -233,6 +233,9 @@ class PocketSpec:
     back_eff: tuple = ()
     in_eff: tuple = ()
     extra: np.ndarray | None = None
+    #: Names of ``feeders`` and ``outlets`` out in every draw at some time
+    #: (``with_certain_outage``), for ``rare_outages``.
+    certain: tuple = ()
 
     def __post_init__(self):
         # GK A C5: the units' own chain check for every feeder, and a load
@@ -276,8 +279,18 @@ class PocketSpec:
         for mw in (*self.feeder_mw, *self.back_mw, *self.back_eff, *self.in_eff,
                    *extra):
             if np.shape(mw) != load.shape or not np.all(np.asarray(mw) >= 0):
-                raise ValueError(f"pocket {self.name}: a feeder's size must be a "
-                                 "non-negative (H,) series")
+                raise ValueError(f"pocket {self.name}: a feeder's size and the supply "
+                                 "of its own must be a non-negative (H,) series")
+
+
+def taken_per_mw(mw, share):
+    """What Links take per MW they deliver, loaded in proportion to ``mw``, the
+    MW each can deliver; ``share``: how much of what each takes arrives. One
+    without a size (inf) takes the load before any other."""
+    mw = [np.minimum(x, 1e12) for x in mw]
+    arrive = sum(mw)
+    take = sum(x / e for x, e in zip(mw, share))
+    return np.divide(take, arrive, out=np.ones(np.shape(arrive)), where=take > arrive)
 
 
 def _check_step_h(step_h, H: int) -> None:  # noqa: N803
@@ -358,9 +371,12 @@ def _pocket_cuts(pockets, H, draws, seed, blocks,  # noqa: N803
             if float(q) <= 0.0:
                 up[:] = True
             else:
-                _unit_chain(stream, SimpleNamespace(name=str(name), q=float(q),
-                                                    mttr_hours=float(mttr)),
-                            H, draws, blocks, up, step_h, **_with(run_up))
+                chain = SimpleNamespace(name=str(name), q=float(q),
+                                        mttr_hours=float(mttr))
+                if name in getattr(p, "certain", ()):
+                    chain = with_certain_outage(chain)
+                _unit_chain(stream, chain, H, draws, blocks, up, step_h,
+                            **_with(run_up))
             if i < len(p.feeders):
                 cut &= ~up
             if paths is not None:
@@ -1733,13 +1749,9 @@ class _PocketRun:
         proportion to their sizes."""
         p = self.pockets[k]
         up = self.paths[p.name]
-        # A feeder without a size takes the load before any other.
-        mw = [np.where(u[h], min(float(m[h]), 1e12), 0.0)
-              for u, m in zip(up, p.feeder_mw)]
-        arrive = sum(mw)
-        take = sum(m / float(e[h]) for m, e in zip(mw, p.in_eff))
-        return np.divide(take, arrive, out=np.ones(np.shape(arrive)),
-                         where=take > arrive)
+        return taken_per_mw([np.where(u[h], float(m[h]), 0.0)
+                             for u, m in zip(up, p.feeder_mw)],
+                            [float(e[h]) for e in p.in_eff])
 
     def split(self, h: int, deficit):
         self.own_def, self.alone, self.room, self.give = [], [], [], []

@@ -177,9 +177,12 @@ def test_a_battery_that_can_only_give_gives_no_pass(back, verdict, monkeypatch):
     n.add("StorageUnit", "bat", bus="yard", p_nom=5.0, max_hours=4.0)
     _second(n, "yard_link", bus0="yard", bus1="island", p_nom=20.0, rate=1e-9)
     n.links.at["yard_link", "p_min_pu"] = back
+    # The simulation never charges it, so every night of the year is short.
     assert _held(n)[1]["verdict"] == verdict
     monkeypatch.setattr(hp, "_apart", lambda *_a: None)
-    note = _held(n)[2]
+    _, payload, note = _held(n)
+    # Where it cannot, no figure and no pass.
+    assert payload["verdict"] == ("inconclusive" if back == 0.0 else "pass")
     assert ("without a Link that leads there only 0 MW reach" in note) is (back == 0.0)
 
 

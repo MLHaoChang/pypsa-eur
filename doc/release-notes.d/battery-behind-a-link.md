@@ -1,2 +1,3 @@
 * Fix(pypsa-gui): In a hub with must-stay-on buses, the reliability simulation now charges a battery behind a Link with no more than the Link can carry once the load behind it is served, and the battery gives back no more than the Link takes. Until now such a site got no verdict, because the simulation charged the battery as if it stood beside the hub's units. Where the simulation cannot do this, for example with a Link behind a Link, the study still gives no pass and says why.
+
 * Fix(pypsa-gui): What the feeders of a must-stay-on bus lose on the way now has to come from the hub in the reliability simulation. Until now the hub had to supply only the load itself.

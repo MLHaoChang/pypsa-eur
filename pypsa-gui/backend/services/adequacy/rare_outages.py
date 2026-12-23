@@ -23,6 +23,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -113,8 +114,9 @@ def _serves(unit, start: int, end: int) -> bool:
 
 
 def _chains(inputs, areas):
-    """``(name, kind, chain, place, members)`` of everything the run draws except a pocket's feeders, which keep
-    their closed form (``critical_feeders.bound_undrawn``)."""
+    """``(name, kind, chain, place, members)`` of everything the run draws. A pocket's feeders have a closed form for
+    the pocket's own load (``critical_feeders.bound_undrawn``). That says nothing of the hub, which loses what the
+    pocket's units and stores send it: a Link that can bring the hub something is listed here as well (E4-36)."""
     for i, u in enumerate(inputs.units):
         yield u.name, "unit", u, ("units", i), [u]
     for i, ev in enumerate(inputs.common_cause):
@@ -125,6 +127,16 @@ def _chains(inputs, areas):
             ("common_cause", i),
             [inputs.units[int(m)] for m in ev.members],
         )
+    for k, p in enumerate(inputs.pockets):
+        if not (p.units or p.stores or p.extra is not None):
+            continue
+        for j, (name, q, mttr) in enumerate((*p.feeders, *p.outlets)):
+            chain = SimpleNamespace(name=str(name), q=float(q), mttr_hours=float(mttr))
+            # Without ``back_mw`` nothing limits what the pocket sends.
+            sent = SimpleNamespace(
+                capacity_series=p.back_mw[j] if p.back_mw else None, capacity_mw=np.inf
+            )
+            yield chain.name, "feeder", chain, ("pockets", k, chain.name), [sent]
     for k, a in enumerate(areas):
         if a.grid is not None:
             for j, u in enumerate(a.grid.units):
@@ -169,6 +181,12 @@ def _with_certain(inputs, areas, place: tuple) -> tuple:
             inputs, **{where: _marked(getattr(inputs, where), at[0])}
         ), areas
     k, j = at
+    if where == "pockets":
+        pockets = tuple(
+            dataclasses.replace(p, certain=(*p.certain, j)) if i == k else p
+            for i, p in enumerate(inputs.pockets)
+        )
+        return dataclasses.replace(inputs, pockets=pockets), areas
     area = areas[k]
     if where == "grid":
         area = dataclasses.replace(
