@@ -13,8 +13,12 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.commercial.connection import OPERATIONAL_ATTR
 from services.solver import capex_budget, solve_rules
-from services.solver.objective import _wrap_with_capex_budget
+from services.solver.objective import (
+    _a_broken_budget_is_a_failure,
+    _wrap_with_capex_budget,
+)
 from services.solver_service import SolverConfig, run_simulation
 from services.validation_service import _check_capex_budget
 
@@ -492,3 +496,73 @@ def test_a_plan_just_above_its_budget_is_no_result_either(monkeypatch, load, ove
     n = _net(2030, load=load)
     (status, why), _ = _run(n, _cfg({"2030": 4e6}, n))
     assert (why == "capex_budget_exceeded") is over, (status, why)
+
+
+@pytest.mark.parametrize(
+    "years, staged, budget, over",
+    [
+        ((2040,), False, {"2030": 4e6}, True),  # one budget, one period: any year
+        ((2035,), True, {"2030": 4e6}, False),  # its own period has no budget
+        ((2030,), True, {"2030": 4e6}, True),
+        ((2040,), True, {"2040": 4e6}, False),  # no period of this solve
+        ((2035, 2030), False, {"2030": 11e6, "2035": 4e6}, True),
+        ((2035, 2030), False, {"2030": 11e6, "2035": 11e6}, False),
+    ],
+)
+def test_the_built_plan_is_counted_against_the_budget_that_covers_it(
+    years, staged, budget, over
+):
+    n, said = _net(*years, staged=staged), []
+    n.generators["p_nom_opt"] = n.generators.p_nom.where(
+        ~n.generators.p_nom_extendable, 10.0
+    )
+
+    def after(status="ok"):
+        cfg = _cfg(budget, n)
+        return _a_broken_budget_is_a_failure(n, cfg, status, "optimal", said.append)
+
+    failed = ("error", "capex_budget_exceeded")
+    assert after() == (failed if over else ("ok", "optimal"))
+    assert len(said) == over
+    # A solve that failed keeps its own reason, and a study on the plan's sizes is not judged.
+    assert after("warning") == ("warning", "optimal")
+    setattr(n, OPERATIONAL_ATTR, True)
+    assert after() == ("ok", "optimal")
+
+
+def test_an_asset_that_ends_before_the_first_period_is_not_named():
+    n = _net(2010, 2010, staged=True)
+    n.generators.loc[["new0", "new1"], "lifetime"] = [20.0, 21.0]
+    message = _codes(n, {"2030": 4e6})[NOT_COVERED].message
+    assert "“new1” (2010)" in message and "new0" not in message
+    assert (
+        capex_budget.outside_the_periods(_net(2028), _cfg({"2030": 4e6, "2035": 4e6}))
+        == []
+    )
+
+
+def _budget_log(n, cfg):
+    log, lines = queue.SimpleQueue(), []
+    fn = _wrap_with_capex_budget(n, None, cfg, log_queue=log)
+    if fn is not None:
+        n.generators["discount_rate"] = 0.07
+        n.optimize.create_model()
+        fn(n, n.snapshots)
+    while not log.empty():
+        lines.append(str(log.get()))
+    return lines
+
+
+def test_the_log_says_which_cost_was_converted_and_when_no_budget_applies():
+    n = _net(2030, 2030)
+    n.generators.loc["new1", ["overnight_cost", "capital_cost"]] = [float("nan"), 5e4]
+    converted = [
+        x
+        for x in _budget_log(n, _cfg({"2030": 4e6}))
+        if "was converted to upfront" in x
+    ]
+    assert len(converted) == 1 and "'new1'" in converted[0]
+    assert _budget_log(n, _cfg({})) == []
+    cfg = _cfg({"2030": 4e6})
+    cfg.fixed_sizes = "nameplate"
+    assert any(capex_budget.NOT_APPLIED in x for x in _budget_log(n, cfg))
