@@ -496,7 +496,7 @@ def _relay_current(campus, relay, sources, gfl_min_case, override):
 SEES = "sees the fault"
 
 
-def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.DataFrame:
+def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_built=None) -> pd.DataFrame:
     """One row per relay with a phase pickup: the current it sees in the island's minimum case
     (``relay_ka``; ``initial_ka`` before decay), the fault's total there
     (``fault_total_ka``) and what bypasses the relay (``bypass_ka``), the
@@ -505,8 +505,9 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
     current with the largest source out (``relay_n1_ka``, reported only: a
     feeder whose only source is out carries no fault to clear), and the
     current at each GFM current limit in ``sensitivity`` (default: the
-    requirements' ``i_max_sensitivity_pu``). A screening, not a protection
-    study."""
+    requirements' ``i_max_sensitivity_pu``). ``as_built``: the campus of the
+    grid-connected figures, where ``campus`` holds only running units. A
+    screening, not a protection study."""
     from gridspine.static.campus_sc import campus_fault_levels
 
     req = campus.island.get("requirements")
@@ -518,7 +519,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
     sources = _sources(campus, online)
     largest = max(sorted(sources), key=lambda u: sources[u]) if sources else None
     rest = {u: v for u, v in sources.items() if u != largest}
-    grid = campus_fault_levels(campus, set(campus.units.index)).set_index("bus")
+    grid = campus_fault_levels(as_built or campus, set(campus.units.index)).set_index("bus")
     rows = []
     for _, r in campus.relays.iterrows():
         if not r["i_pickup_ka"] == r["i_pickup_ka"]:          # an earth-fault relay only (island_sc_seq)

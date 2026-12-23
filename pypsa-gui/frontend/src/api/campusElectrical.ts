@@ -330,6 +330,8 @@ export interface HubCost {
 export interface CostBasis {
   discount_rate: number
   discount_rate_from: 'project solver config' | 'asset library'
+  /** The inflation taken out of the project's rate to give `discount_rate`; absent when none was. */
+  inflation_rate?: number
   price_year: number
   price_year_from: 'project finance inputs' | 'asset library'
   library_price_year: number
@@ -958,6 +960,8 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
+  /** A sentence on how to read the table, shown above it (below a summary). */
+  note?: string
 }
 
 export interface IslandReport { caveat: string; tables: IslandTable[]; missing: string[] }
@@ -1020,6 +1024,8 @@ export interface CutTrial {
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
+  /** What the verdict was read from; absent on an older trial, whose stored "pass" only meant that no cut was proposed. */
+  judged?: { passes?: boolean; results: number; not_judged: string[] }
 }
 
 /** One GFM converter's settings (gridspine `gfm_tuning._settings_of`). */

@@ -123,6 +123,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
+    from gridspine.static.frequency import RUNNING_RULE
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -131,7 +132,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1320,13 +1321,19 @@ def _states_discount_rate(project) -> bool:
 
 
 def _project_rate(cfg) -> float:
+    """The project's rate, made real: the campus library's costs are constant money, like the sizing's."""
+    from services.solver.periodized_costs import rates_in_force
+
     rate = getattr(cfg, "discount_rate", None)
     if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate < 1:
         raise HTTPException(
             status_code=422,
             detail=f"the project's discount rate {rate!r} (solver config) must lie in [0, 1) for the campus "
                    "asset library; change it in the solver settings")
-    return float(rate)
+    try:
+        return rates_in_force(cfg).real()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
 
 
 def _engine_library(project, d: Path) -> tuple:
@@ -1341,6 +1348,8 @@ def _engine_library(project, d: Path) -> tuple:
     it is never used to convert a cost: the library's costs stay in the
     library's price year, with no escalation, and ``price_year_mismatch`` says
     when the two differ. Raises ``ContractError`` when the library does not load."""
+    from services.solver.periodized_costs import rates_in_force
+
     path = _effective_library(d)
     lib = cs.load_asset_library(path)
     cfg = _saved_solver_config(project)
@@ -1359,6 +1368,8 @@ def _engine_library(project, d: Path) -> tuple:
              "library_price_year": library_year,
              "price_year_mismatch": year is not None and year != library_year,
              "currency": lib["currency"]}
+    if overridden and (inflation := rates_in_force(cfg).inflation):
+        basis["inflation_rate"] = inflation
     return text, overridden, basis
 
 
@@ -1437,7 +1448,23 @@ def _stale(project, d: Path) -> bool:
         _layout_pin(project, d),
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
+        *_running_rule_pins(d / "run"),
     ])
+
+
+def _running_rule_pins(run: Path) -> list[Pin]:
+    """The rule for which gensets count in the island checks, against the one
+    applied now: a pin for each summary the run wrote, stale when it was made
+    under another rule, or names none, or cannot be read."""
+    pins = []
+    for name in (cs.FREQ_SUMMARY_JSON, cs.ISLAND_STATIC_SUMMARY_JSON):
+        if (run / name).is_file():
+            try:
+                stored = json.loads((run / name).read_text()).get("running_rule")
+            except (OSError, ValueError, AttributeError):
+                stored = None
+            pins.append(Pin(name, stored, lambda: RUNNING_RULE))
+    return pins
 
 
 def _layout_record(path: Path) -> str:
@@ -2557,6 +2584,7 @@ def run_island_study(project, scenarios=None) -> dict:
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
     from services.solver.island import IslandRefusal, campus_f_hz, island_study
+    from services.solver.periodized_costs import make_rates_real
 
     require_capacity_expansion(project)
     sidecar, study_path = _island_paths(project)
@@ -2574,6 +2602,11 @@ def run_island_study(project, scenarios=None) -> dict:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     with _netcdf_lock():
         n = pypsa.Network(str(nc))
+    try:
+        # The variants are plain solves, without the cost fill of the project's own (REAL-RATE-1).
+        make_rates_real(n, _solver_config(project))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
     try:
         out = island_study(n, island, scenarios=scenarios)
     except IslandRefusal as exc:
@@ -2639,7 +2672,7 @@ def _island_hours_files() -> tuple:
     GFM settings recommended from them (GFM-b), so a rerun reads none stale."""
     return (*cs.ISLAND_STATIC_CSV.values(), cs.ISLAND_STATIC_SUMMARY_JSON,
             cs.FREQ_E1_HOURLY_CSV, cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
-            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
+            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_WHOLE_GENSET_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
             cs.WORKERS_JSON, cs.GFM_SETTINGS_JSON)
 
 

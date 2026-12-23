@@ -133,6 +133,11 @@ def test_two_values_of_the_pickup_leave_the_pickup_and_its_bridge_unjudged(tmp_p
         and len(bridge)
         and bridge["ok"].isna().all()
     )
+    # whether the pickup completed is that of one of the two values only
+    assert (
+        events["pickup_complete"].isna().all()
+        and bridge["pickup_complete"].isna().all()
+    )
     assert set(events["binding"]) == {
         "not judged: the island settings and the campus file hold different values for the pickup blocks: 4 MW and 2 / 2 MW"
     }
@@ -220,3 +225,58 @@ def test_two_values_of_the_fault_sources_leave_no_relay_passing(tmp_path):
     run = _relay_run(tmp_path / "blind", 1.5)
     D.island_static_campus(run, differences=difference)
     assert all("blind" in r["verdict"] for r in _verdicts(run).values())
+
+
+def _open_tie(rows, two, *, blocks=2.0, former=True):
+    """The hour of ``test_open_tie_running`` with its tie open, one requirement with two values."""
+    from tests.gridspine import test_open_tie_running as OT
+
+    camp = F.campus_frequency_study(
+        OT.build_campus(OT.spec_(blocks=blocks, former=former)),
+        rows.assign(period=OT.HOUR[0], hour=OT.HOUR[1]),
+        [OT.HOUR],
+        tie_open=[OT.HOUR],
+        unclear=F.two_values(two),
+    )
+    return camp, OT.base(camp)
+
+
+def test_off_the_grid_a_load_step_with_two_values_is_not_judged_and_the_unit_trip_is():
+    from tests.gridspine.test_open_tie_running import alone
+
+    study, ev = _open_tie(alone(), {"pickup_blocks": ([2.0], [4.0])})
+    assert ev.at["E2", "ok"] is None and ev.at["E2", "binding"].startswith(F.NOT_JUDGED)
+    reruns = study.events[
+        (study.events["event"] == "E2") & study.events["i_max_pu"].notna()
+    ]
+    assert len(reruns) and reruns["ok"].isna().all()
+    assert F.failed(ev.at["E3", "ok"])
+
+
+def test_no_advice_to_keep_a_genset_running_rests_on_a_check_that_is_not_judged():
+    """
+    With one value GEN1 kept running passes this hour (``test_open_tie_running``). With two values of
+    the load step nothing breaks with it, but that is no pass; "no genset is enough" would be wrong too.
+    """
+    from tests.gridspine.test_open_tie_running import alone
+
+    study, _ = _open_tie(alone(), {"pickup_blocks": ([2.0], [4.0])})
+    (h,) = study.keep_running.to_dict("records")
+    assert pd.isna(h["unit"]) and h["note"] == F.KEEP_NOT_JUDGED
+
+
+def test_no_genset_is_enough_is_still_said_where_another_limit_shows_it():
+    from tests.gridspine.test_open_tie_running import rows_
+
+    study, ev = _open_tie(rows_(), {ROCOF: (2.0, 1.0)}, blocks=40.0)
+    assert F.failed(ev.at["E2", "ok"])
+    (h,) = study.keep_running.to_dict("records")
+    assert h["note"] == F.KEEP_NONE
+
+
+def test_an_island_that_cannot_form_fails_whatever_the_load_step_is():
+    from tests.gridspine.test_open_tie_running import rows_
+
+    _, ev = _open_tie(rows_(), {"pickup_blocks": ([2.0], [4.0])}, former=False)
+    assert ev["ok"].map(F.failed).all()
+    assert ev["binding"].str.startswith(F.NOT_VIABLE).all()
