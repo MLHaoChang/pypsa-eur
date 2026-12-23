@@ -248,7 +248,7 @@ def test_first_dimensioning_is_a_sum_of_its_own():
 
 @pytest.mark.parametrize(
     ("value", "shown"),
-    [(0.04, "< 0.1"), (0.0, "0.0"), (3.04, "3.04"), (2.9996, "2.9996"), (3.0, "3.0"), (12.34, "12.3")],
+    [(0.04, "< 0.1"), (0.1, "0.1"), (0.0, "0.0"), (3.04, "3.04"), (2.9996, "2.9996"), (3.0, "3.0"), (12.34, "12.3")],
 )  # fmt: skip
 def test_a_figure_is_never_rounded_to_nothing_or_onto_the_limit(value, shown):
     r = M.result()
@@ -850,11 +850,74 @@ def test_switchgear_does_not_decide_alone_while_something_else_is_open():
     def of(second):
         sets = tuple(M.row(u, tight, second, goal=goal) for u in M.SETS)
         up = M.upgrade(sets, C.UNDECIDED, 0, goal)
-        return [x["decides"] for x in answer(M.result(up=up, goal=goal))["switchgear"]["rows"]]  # fmt: skip
+        return answer(M.result(up=up, goal=goal))["switchgear"]["rows"]
 
+    decides = lambda rows: [x["decides"] for x in rows]  # noqa: E731
     whole = M.index(0.05, 0.02, 3.06, subject=C.ALL_LOAD, sized=sized)
-    assert of(whole) == [True, True]
-    assert of(M.index(2.0, 1.0, 6.0, subject=C.ALL_LOAD)) == [False]
+    both = of(whole)
+    assert decides(both) == [True, True]
+    # With the name of the goal in front the line is longer than any other, and still whole.
+    assert all(x["text"].endswith("a switchboard in two sections would.") for x in both)
+    assert decides(of(M.index(2.0, 1.0, 6.0, subject=C.ALL_LOAD))) == [False]
+
+
+def of_a_product(label, low, sized=()):
+    """A site with a goal on a product of this name beside one on its load."""
+    made = R(M.H2, label=label)
+    goal = C.Goal(C.CAPEX, (M.LOLE3, M._sold(made)), (made,))
+    share = {**M.SHARE_OF_CONTRACT, "subject": C.PRODUCT, "product": made.id}
+    sold = M.index(0.995, low, 0.999, **share, sized=sized)
+    sets = tuple(M.row(u, M.index(*HIT), sold, goal=goal) for u in M.SETS)
+    outcome = C.NOT_NEEDED if low >= 0.99 else C.UNDECIDED
+    return M.result(up=M.upgrade(sets, outcome, 0, goal), goal=goal)
+
+
+def test_a_product_stands_in_a_sentence_as_the_project_spells_it():
+    r = of_a_product("Green H₂", 0.985)
+    (_, sold) = (W._Of(t, r) for t in r.goal.targets)
+    assert (sold.name, sold.inside) == ("Green H₂ delivered", "“Green H₂” delivered")
+    # The load has no name of the project in it.
+    assert W._Of(M.LOLE3, r).inside == "expected shortfall of the critical load"
+
+
+def test_a_switchgear_line_is_whole_with_the_longest_name():
+    fault = R(SWITCHGEAR, adds=0.01)
+    (x,) = answer(of_a_product("N" * 300, 0.982, (fault,)))["switchgear"]["rows"]
+    assert x["decides"] is True and "N…" in x["text"]
+    assert x["text"].endswith("a switchboard in two sections would.")
+
+
+def test_first_dimensioning_is_added_only_to_a_price_that_is_there():
+    first = (C.Dimensioned("Cable", 5.0, "MW", 2e6, M.CALC),)
+    sets = M.rows(*[HIT] * 6, sizes=C.sizes_id(first))
+    base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
+    lines = texts(answer(M.result(sets, C.NOT_NEEDED, 0, baseline=base))["beside"])
+    alone = "The equipment needed even when nothing fails costs € 2 m on top."
+    assert [x for x in lines if "even when nothing fails" in x] == [alone]
+
+
+def test_a_goal_on_hours_below_the_contract_can_be_worse():
+    count = C.Target(
+        "hours_below_contract", C.EXPORT, C.AT_MOST, 2.0, "h/yr", M.ASSUMED
+    )
+    goal = C.Goal(C.CAPEX, (count,))
+    seen = M.index(1.0, 0.5, 1.5, "hours_below_contract", C.EXPORT)
+    sets = tuple(M.row(u, seen, goal=goal) for u in M.SETS)
+    a = answer(M.result(up=M.upgrade(sets, C.NOT_NEEDED, 0, goal), goal=goal))
+    assert "the real figures can be worse" in a["missing"]["rows"][0]["text"]
+
+
+def test_units_without_failure_data_are_one_or_several(monkeypatch):
+    r = held_back(example("eh_ipp_hybrid", monkeypatch))
+    said = lambda x: next(t for t in texts(answer(x)["missing"]) if t.startswith("No failure data"))  # noqa: E731  # fmt: skip
+    assert " it " in said(r) and " them " not in said(r)
+    two = ("roof solar", "wind")
+    base = R(r.baseline, no_outage_data=two)
+    more = C.LeftOut("wind", "Wind has no outage data.", C.WORSE)
+    row = r.upgrade.row
+    row = R(row, indices=tuple(R(i, held_back=(*i.held_back, more)) for i in row.indices))  # fmt: skip
+    r = R(r, baseline=R(base, result=row), upgrade=R(r.upgrade, simulated=(row,)))
+    assert " them " in said(r) and " it " not in said(r)
 
 
 def test_a_failed_check_is_in_every_headline():
