@@ -122,7 +122,7 @@ function Line({ label, value, tone }: { label: string; value: ReactNode; tone?: 
   return (
     <div className="flex items-baseline justify-between gap-2 text-[11px]">
       <span className="text-muted">{label}</span>
-      <span className={`font-mono tabular-nums ${color}`}>{value}</span>
+      <span className={`font-mono tabular-nums whitespace-nowrap ${color}`}>{value}</span>
     </div>
   )
 }
