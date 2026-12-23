@@ -109,7 +109,7 @@ def _cells(n, cfg):
         if stated is None or math.isinf(stated):
             continue
         try:
-            rate = effective_discount_rate(None, rates_on(n, cfg))
+            rate = effective_discount_rate(row.get("discount_rate"), rates_on(n, cfg))
         except UnusableRealRate:  # the solve refuses it with both inputs named
             rate = None
         yield (
