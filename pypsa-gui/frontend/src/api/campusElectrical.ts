@@ -307,6 +307,8 @@ export interface InvestScope {
   horizon?: HorizonScope
   /** How many hours the purchases were checked at: every hour of the project (E9-01). */
   hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
 }
 
 /** One transformer's tap in one hour and case of the re-check (plan C15,
@@ -427,7 +429,7 @@ export interface CampusResults {
 // ── the joint optimisation (MILP) as a background job (plan C12) ────────────
 // `POST /{name}/milp` starts it (202 with the record), `GET /{name}/milp` is the
 // record (null when no job has run since the backend started), `POST
-// /{name}/milp/cancel` asks it to stop, keeping the best point found so far.
+// /{name}/milp/cancel` asks it to stop, keeping the least-cost choice.
 
 export type MilpJobState = 'running' | 'done' | 'cancelled' | 'failed'
 /** Why the loop ended (`summary.stop`). */
@@ -487,6 +489,8 @@ export interface MilpSummary {
   iterations: number
   /** Every hour of the project, all of them checked; absent in a run from before E9-01. */
   hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
   /** The hours the joint choice was made for. */
   hours_in_set?: number
   rounds?: number
@@ -1656,7 +1660,7 @@ export const campusApi = {
   milpStatus: (project: string) =>
     client.get<MilpJobRecord | null>(`${base(project)}/milp`, quiet).then(r => r.data ?? null),
 
-  /** Ask the running job to stop; it keeps the best point found so far. */
+  /** Ask the running job to stop; it keeps the least-cost choice. */
   cancelMilp: (project: string) =>
     client.post<{ state: MilpJobState; cancelling: boolean }>(`${base(project)}/milp/cancel`, undefined, quiet)
       .then(r => r.data),

@@ -267,7 +267,10 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         )}
         {!r.investment_out_of_date && r.scope?.hours_total != null && (
           <p data-testid="invest-hours" className="text-[12px] mb-2">
-            Checked at every hour of the project ({r.scope.hours_total}).
+            {(r.scope.hours_judged ?? r.scope.hours_total) < r.scope.hours_total
+              ? `Checked at ${r.scope.hours_judged} of the project's ${r.scope.hours_total} hours: the others have no load `
+                + 'flow solution, so nothing here counts as passed for them.'
+              : `Checked at every hour of the project (${r.scope.hours_total}).`}
           </p>
         )}
         <p className="text-[11.5px] text-muted mb-2">
@@ -362,7 +365,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
   return (
     <div data-testid="campus-milp">
       <PageSection title="Joint optimisation" hint="every asset chosen together (MILP), beside the least-cost choice">
-        {milp.stale && (
+        {milp.stale && s.hours_total != null && (
           <p data-testid="milp-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
             The least-cost run this was based on has changed since. Run the joint optimisation again before using
             these numbers.
@@ -434,7 +437,9 @@ function MilpHours({ s }: { s: MilpSummary }) {
   return (
     <p data-testid="milp-hours" className="text-[12px] mb-1">
       The purchase shown is from the {s.plant_from === 'joint' ? 'joint optimisation' : 'least-cost choice'} and was
-      checked at every hour of the project ({s.hours_total}). The joint optimisation chose for {s.hours_in_set} of them
+      checked at {(s.hours_judged ?? s.hours_total) < s.hours_total
+        ? `${s.hours_judged} of the project's ${s.hours_total} hours: the others have no load flow solution, so nothing here counts as passed for them`
+        : `every hour of the project (${s.hours_total})`}. The joint optimisation chose for {s.hours_in_set} of them
       ({rounds} of at most {s.limit_rounds}){s.plant_from === 'joint' ? ', so its cost is optimal for those hours only' : ''}.
     </p>
   )

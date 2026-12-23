@@ -64,6 +64,13 @@ describe('Grid code & connection', () => {
     expect(screen.queryByTestId('trafo-GRID_IMPORT')).toBeNull()
   })
 
+  it('says that checks with purchases from before every hour was checked are out of date', async () => {
+    const older = hubState(true)
+    api.campusState.mockResolvedValue({ ...older, results: { ...older.results!, investment_out_of_date: true } })
+    mount(<GridCodeTab />)
+    expect((await screen.findByTestId('grid-code-out-of-date')).textContent).toMatch(/^Out of date: .*selected hours only/)
+  })
+
   it('says not run yet, with one link to the Grid study, instead of an empty table', async () => {
     api.campusState.mockResolvedValue(hubState(false))
     mount(<GridCodeTab />)

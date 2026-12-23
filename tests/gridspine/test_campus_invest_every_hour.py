@@ -212,6 +212,10 @@ def test_an_hour_without_a_solution_is_never_a_pass(run):
     flows = ["pcc_reactive", "campus_voltage", "transformer_loading"]
     assert "pass" not in set(checks.loc[flows, "status_with_measures"])
     assert any("7" in u["reason"] for u in out["unresolved"])
+    assert (out["scope"]["hours_judged"], out["scope"]["hours_total"]) == (H - 1, H)
+    joint = _joint(run)
+    for said in (joint["summary"], joint["scope"]):
+        assert (said["hours_judged"], said["hours_total"]) == (H - 1, H)
 
 
 def test_the_last_purchase_is_judged_at_an_hour_that_every_earlier_step_passed(
@@ -358,6 +362,48 @@ def test_at_the_limit_the_least_cost_choice_stands_and_says_so(
     assert _bought(out) == _bought(cs.invest_campus(run))
 
 
+def test_a_grid_voltage_no_purchase_can_change_ends_the_search_at_once(
+    run, monkeypatch
+):
+    orig = campus_joint.select_assets
+
+    def outside(*a, **kw):
+        out = orig(*a, **kw)
+        c = out["compliance"]
+        at = c["check"] == "pcc_voltage"
+        c.loc[at, "status_with_measures"] = "fail"
+        c.loc[at, "detail_with_measures"] = "1.2 p.u. at hour 7"
+        return out
+
+    monkeypatch.setattr(campus_joint, "select_assets", outside)
+    out = _joint(run)
+    s = out["summary"]
+    assert (s["stop"], s["rounds"], s["plant_from"]) == ("not_held", 0, "least_cost")
+    assert out["fallback"] == (
+        "no purchase changes the voltage at the grid connection: 1.2 p.u. at hour 7"
+    )
+
+
+def test_the_same_check_at_the_same_hour_twice_ends_the_search_and_another_check_does_not(
+    monkeypatch,
+):
+    a, b, c = (2030, 3), (2030, 9), (2030, 11)
+    rounds = iter(
+        [
+            [(a, "transformer_loading"), (b, "cable_loading")],
+            [(a, "campus_voltage"), (c, "cable_loading")],
+            [(a, "campus_voltage"), ((2030, 5), "cable_loading")],
+        ]
+    )
+    monkeypatch.setattr(campus_joint, "_worst_hours", lambda cand: next(rounds))
+    cand = type("C", (), {"fails": [("x", "cable_loading", "", 0)]})()
+    before = set()
+    assert campus_joint._joins(cand, [a], before) == ([b], "")
+    assert campus_joint._joins(cand, [a, b], before) == ([c], "")
+    new, why = campus_joint._joins(cand, [a, b, c], before)
+    assert new == [] and why.startswith("campus voltage fails at period 2030, hour 3")
+
+
 def test_an_hour_of_the_set_that_fails_again_ends_the_search(run, monkeypatch):
     orig = campus_joint._recheck
 
@@ -371,7 +417,7 @@ def test_an_hour_of_the_set_that_fails_again_ends_the_search(run, monkeypatch):
     out = _joint(run)
     s = out["summary"]
     assert (s["stop"], s["plant_from"]) == ("not_held", "least_cost")
-    assert "pcc reactive still fails at period 2030, hour" in out["fallback"]
+    assert "pcc reactive fails at period 2030, hour" in out["fallback"]
     assert set(_checks(out)["status_with_measures"]) <= {"pass", "not_rated", "unknown"}
 
 

@@ -521,7 +521,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
       <p className="text-[11.5px] text-muted mt-2">
         The joint optimisation chooses every asset together instead of one need at a time, starting from the
         least-cost choice and re-checking each step by AC load flow. It takes minutes on a real site and runs in the
-        background; you can cancel it and keep the best choice found so far.
+        background; if you cancel it, the least-cost choice is kept.
         {!hasLeastCost && ' It needs a least-cost run first: run the study with assets bought from the library.'}
       </p>
       {milp.record && (
@@ -577,10 +577,9 @@ function MilpProgress({ record, cancelling, onCancel, stale }: {
   return (
     <p data-testid="milp-progress" className={`text-[12px] mt-2 ${stale ? 'text-warn' : 'text-muted'}`}>
       {stale
-        ? `${ended}, but the least-cost run it started from has changed since: its result is stale. Run it again `
-          + 'before using it.'
+        ? `${ended}, but its result is stale. Run it again before using it.`
         : record.state === 'cancelled'
-          ? `${ended}; the best choice it had found is shown under Joint optimisation.`
+          ? `${ended}; the least-cost choice is kept.`
           : `${ended}; its choice is shown under Joint optimisation.`}
     </p>
   )
@@ -910,6 +909,13 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         </p>
       )}
       {design && <CampusInvestmentSection state={state} />}
+      {!design && r.investment_out_of_date && (
+        <p data-testid="grid-code-out-of-date" role="status"
+           className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
+          Out of date: the checks with the purchased assets looked at the selected hours only, so they can fail at
+          another hour. Run the study again before using them.
+        </p>
+      )}
 
       {grid && <PageSection
         panelSection="grid_code_results"

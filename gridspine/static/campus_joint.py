@@ -35,6 +35,7 @@ from gridspine.static.campus_invest import (
     ranked_annual,
     select_assets,
     study_from,
+    unsolved_hours,
     with_measures,
 )
 from gridspine.static.campus_milp import (
@@ -162,25 +163,32 @@ def _worst_hours(cand: _Candidate) -> list:
         elif check == "pcc_reactive":
             q = study.q.assign(size=study.q["q_final_mvar"].abs())
             out.append((peak(q, "size"), check))
-        elif check in ("pcc_voltage", "campus_voltage"):
+        elif check == "campus_voltage":
             r = cand.compliance.set_index("check").loc[check]
             out.append(((int(r["worst_period"]), int(r["worst_hour"])), check))
     return out
 
 
-def _joins(cand: _Candidate, chosen: list) -> tuple:
-    """``(hours to add, "")`` after a round that does not hold, or ``([], why the search ends)``."""
+def _joins(cand: _Candidate, chosen: list, before: set) -> tuple:
+    """
+    ``(hours to add, "")`` after a round that does not hold, or ``([], why
+    the search ends)``. ``before`` holds the ``((period, hour), check)`` that
+    failed in the round before, and gets this round's.
+    """
     lost = [f[2] for f in cand.fails if f[1] == "load_flow"]
     if lost:
         return [], f"the purchase has no load flow solution at every hour: {lost[0]}"
     worst = _worst_hours(cand)
     new = list(dict.fromkeys(h for h, _ in worst if h not in chosen))
-    if new:
+    again = [w for w in worst if w[0] in chosen and w in before]
+    before.clear()
+    before.update(worst)
+    if new and not again:
         return new, ""
     if worst:
-        (period, hour), check = worst[0]
+        (period, hour), check = (again or worst)[0]
         return [], (
-            f"{check.replace('_', ' ')} still fails at period {period}, hour {hour}, though the choice was made "
+            f"{check.replace('_', ' ')} fails at period {period}, hour {hour}, though the choice was made "
             "for that hour"
         )
     return [], cand.fails[0][2]
@@ -283,6 +291,13 @@ def select_joint(
 
     capped = dataclasses.replace(run, should_stop=ends)
     history, why, stop, held, rounds, in_set = [], "", "", None, 0, len(chosen)
+    before = set()
+    pcc = full["compliance"].set_index("check").loc["pcc_voltage"]
+    if pcc["status_with_measures"] == "fail":
+        why, stop = (
+            f"no purchase changes the voltage at the grid connection: {pcc['detail_with_measures']}",
+            "not_held",
+        )
     while not why and held is None:
         if rounds == limit.rounds or ends():
             stop = "cancelled" if cancelled() else "limit"
@@ -327,7 +342,7 @@ def select_joint(
         if not cand.fails:
             held = cand
             break
-        new, why = _joins(cand, chosen)
+        new, why = _joins(cand, chosen, before)
         chosen += new
         if why:
             stop = "not_held"
@@ -382,7 +397,7 @@ def select_joint(
         "c8_feasible": bool(state.feasible),
         "iterations": sum(int(h["iteration"].max()) for h in history if len(h)),
         "hours_total": len(hours),
-        "hours_judged": len(hours),
+        "hours_judged": len(hours) - len(unsolved_hours((held or state).study)),
         "hours_in_set": in_set,
         "rounds": rounds,
         "seconds": round(seconds, 1),

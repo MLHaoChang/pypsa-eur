@@ -426,6 +426,12 @@ describe('the hours the purchases were checked at', () => {
     expect(screen.queryByTestId('invest-out-of-date')).toBeNull()
   })
 
+  it('says how many hours have no solution, and claims nothing for them', async () => {
+    api.state.mockResolvedValue(stateWith(results({ scope: { pcc_switchgear: 'campus', hours_total: 168, hours_judged: 167 } })))
+    renderPanel()
+    expect((await screen.findByTestId('invest-hours')).textContent).toMatch(/^Checked at 167 of the project's 168 hours: .*nothing here counts as passed/)
+  })
+
   it('reads purchases checked at the selected hours only as out of date', async () => {
     api.state.mockResolvedValue(stateWith(results({ investment_out_of_date: true })))
     renderPanel()
@@ -513,6 +519,13 @@ describe('the joint optimisation beside the least-cost choice', () => {
     expect((await screen.findByTestId('milp-hours')).textContent).toMatch(/^Out of date: .*selected hours only/)
   })
 
+  it('gives an older result one reason for being out of date', async () => {
+    api.state.mockResolvedValue(withMilp({ results: milpResults(), stale: true }))
+    renderPanel()
+    await screen.findByTestId('milp-hours')
+    expect(screen.queryByTestId('milp-stale')).toBeNull()
+  })
+
   it("says the margin rule is the owner's, never met by inverter Q, and that costs are not quotes", async () => {
     api.state.mockResolvedValue(withMilp({ results: milpResults() }))
     renderPanel()
@@ -573,7 +586,8 @@ describe('the joint optimisation beside the least-cost choice', () => {
   })
 
   it('warns when the least-cost run it was based on has changed', async () => {
-    api.state.mockResolvedValue(withMilp({ results: milpResults(), stale: true }))
+    const summary = { ...milpResults().summary, hours_total: 168, hours_in_set: 19 }
+    api.state.mockResolvedValue(withMilp({ results: milpResults({ summary }), stale: true }))
     renderPanel()
     expect((await screen.findByTestId('milp-stale')).textContent).toMatch(/has changed since/)
   })

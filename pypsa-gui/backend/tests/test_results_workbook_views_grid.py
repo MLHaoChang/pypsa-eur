@@ -386,6 +386,18 @@ def test_electrical_design_costs_per_period_with_the_second_period(net, projects
 
 
 
+@pytest.mark.parametrize("view", ["grid_code", "electrical_design"])
+@pytest.mark.parametrize("older", [True, False])
+def test_purchases_checked_at_the_selected_hours_only_read_out_of_date(net, projects, monkeypatch, view, older):
+    from services import campus_electrical_service as ce
+    state = _hub_state(1.0)
+    state["results"]["investment_out_of_date"] = older
+    monkeypatch.setattr(ce, "get_state", lambda p: state)
+    ws = _wb(_build(net, [view], project_for=projects.project_for))[TITLES[view]]
+    said = [c for row in ws.iter_rows(values_only=True) for c in row if "purchases, and the checks" in str(c)]
+    assert bool(said) is older
+
+
 def test_electrical_design_sums_only_whole_capex_and_never_annualised_cost(net, projects,
                                                                           monkeypatch):
     from services import campus_electrical_service as ce

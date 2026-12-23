@@ -4,7 +4,7 @@
 Part one *recommends* a transformer size and a compensation rating. This
 module *buys* them: it picks, for every need the study finds, the cheapest
 library candidate, puts the choice on a copy of the campus file, re-solves
-every selected hour and case with it, and escalates a need to its next
+every hour it is given, and every case, with it, and escalates a need to its next
 candidate while a check fails. The "with measures" column of the compliance
 report is then a real AC result.
 
@@ -18,7 +18,7 @@ report is then a real AC result.
 * **The reactive gap**, capacitive and inductive: part one's compensation in
   Mvar at the worst hour. It is always a need; at a gap of zero its only
   candidate is "none" until a check fails on it.
-* **Every cable** whose loading exceeds 100 % in any selected hour or case.
+* **Every cable** whose loading exceeds 100 % in any of those hours or cases.
 * **Every bus** whose fault level exceeds its switchgear rating, **and every
   bus without a rating** for which the library has switchgear at its
   voltage. The second is a choice: the switchgear has to be bought and its
@@ -81,7 +81,7 @@ A cable or bus that first fails in a re-check becomes a need then.
    are replaced by n units of the library type, every value copied with its
    tag; compensation entries are added at ``compensation_bus``; cables are
    re-conductored or paralleled; buses get the ``ik_rated_ka`` chosen.
-3. The copy is built and every selected hour is re-solved, intact and N-1,
+3. The copy is built and every one of those hours is re-solved, intact and N-1,
    with its reactive dispatch in place (``reactive_need(residual=False)``:
    inverters, then STATCOMs, then steps; nothing virtual). Where a campus
    voltage is then out of its band, the on-load taps are set (plan C15,
@@ -423,17 +423,14 @@ def _study_hour(context, key):
 
 
 def _study(campus, hours, rows_of, installed, req, criteria, recheck, profile=None,
-           pcc_tap_control="campus", run: HourRun = HourRun(), given=None) -> _Study:
+           pcc_tap_control="campus", run: HourRun = HourRun()) -> _Study:
     """Part one's calculation on ``campus``. ``recheck`` dispatches the real
     equipment only and solves every case with that dispatch in place; with
     ``profile`` it also sets the on-load taps (plan C15, ``campus_taps``).
-    ``run`` says how the hours are run. ``given`` (``{hour: a _study_hour
-    result}``) are hours solved already, taken as they are."""
-    given = given or {}
+    ``run`` says how the hours are run."""
     context = (campus, rows_of, req, recheck, profile, pcc_tap_control)
-    todo = [h for h in hours if h not in given]
-    ran = {**given, **judge_hours(todo, _study_hour, _hour_context, context, alike=run.alike, n_workers=run.workers,
-                                  should_stop=run.should_stop, progress=run.progress)} if todo else given
+    ran = judge_hours(hours, _study_hour, _hour_context, context, alike=run.alike, n_workers=run.workers,
+                      should_stop=run.should_stop, progress=run.progress)
     tapper = _hour_context(*context)[-1]
     reactive, flows, taps, hunted = {}, {}, [], []
     for key in hours:
@@ -1038,8 +1035,7 @@ def _failures(study, compliance, needs, req, criteria):
         if peak > 100.0 + 1e-9:
             out.append((f"cable {name}", "cable_loading", f"{name}: loading up to {peak:.1f} %", 0))
     if not study.converged:
-        bad = [k for k, r in study.reactive.items() if not r.converged] + \
-              [k for k, cs in study.flows.items() if not all(f.converged for f in cs.values())]
+        bad = unsolved_hours(study)
         where = "; ".join(period_hours(p, [h for q, h in bad if q == p]) for p in sorted({p for p, _ in bad}))
         return [*out, (None, "load_flow", f"the re-solve did not converge at {where}", 0)]
     q = study.q[study.q["converged"].astype(bool)]
@@ -1412,6 +1408,12 @@ def _cost(inv, hz):
     return pd.DataFrame(cost, columns=["period", "capex_eur", "capex_replacement_eur", "annualised_eur_per_a"])
 
 
+def unsolved_hours(study: _Study) -> list:
+    """The ``(period, hour)`` of ``study`` where the dispatch or a case has no load flow solution."""
+    return [k for k, r in study.reactive.items()
+            if not r.converged or not all(f.converged for f in study.flows[k].values())]
+
+
 def with_measures(as_is, compliance) -> pd.DataFrame:
     """The as-is compliance with the re-checked one as its "with measures"
     columns: status, value and detail, and where that value was read
@@ -1459,7 +1461,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                   max_iter: int = MAX_ITER, pcc_switchgear: bool = True,
                   parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus",
                   period_years=None, run: HourRun = HourRun()) -> dict:
-    """Least-cost assets for ``campus_spec`` at the selected hours, AC-checked
+    """Least-cost assets for ``campus_spec`` at the hours of ``selection``, AC-checked
     (module docstring). ``profile`` is a grid-code profile or its name.
 
     Returns ``investment``, ``cost``, ``compliance``, ``dispatch``, ``spec``

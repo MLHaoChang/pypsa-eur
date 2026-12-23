@@ -124,7 +124,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
-    from gridspine.static.every_hour import judged_every_hour
+    from gridspine.static.every_hour import out_of_date
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -699,6 +699,12 @@ def _gc03_results(run: Path, meta_file: str, error_file: str, tables: dict) -> d
     return {**json.loads(meta.read_text()), **{k: _read_csv(run / f) or [] for k, f in tables.items()}}
 
 
+def _planning_results(run: Path) -> dict | None:
+    """The outage (N-1) screen of ``run``. ``out_of_date``: an older screen looked at two hours per period."""
+    got = _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV})
+    return got if got is None or got.get("verdict") == "error" else {**got, "out_of_date": out_of_date(got)}
+
+
 _DIPS_INPUTS_CACHE: dict = {}
 
 
@@ -1199,7 +1205,7 @@ def invested_every_hour(run: Path) -> bool:
         scope = json.loads((run / cs.INVEST_SCOPE_JSON).read_text())
     except (OSError, ValueError):
         return False
-    return isinstance(scope, dict) and judged_every_hour(scope)
+    return isinstance(scope, dict) and not out_of_date(scope)
 
 
 def _results(run: Path):
@@ -1261,7 +1267,7 @@ def _results(run: Path):
         # GC-08: the SSTI UIF screen and the sub-synchronous scan (``_ssti_screens_results``).
         "ssti_screens": _ssti_screens_results(run),
         # GC-03: the planning-criteria screen (TRGC 15) and SCR/ESCR/WSCR per PoC and stage.
-        "planning": _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV}),
+        "planning": _planning_results(run),
         "strength": _gc03_results(run, STRENGTH_META, STRENGTH_ERROR,
                                   {"rows": cs.STRENGTH_CSV, "groups": cs.STRENGTH_GROUPS_CSV}),
     }
@@ -3130,7 +3136,7 @@ def _milp_results(milp_dir: Path):
     meta = json.loads(summary.read_text())
     return {
         "investment": _read_csv(milp_dir / cs.INVESTMENT_CSV),
-        "taps": _taps(milp_dir / cs.INVEST_TAPS_CSV)["taps"],
+        **_taps(milp_dir / cs.INVEST_TAPS_CSV),
         "cost": _read_csv(milp_dir / cs.COST_CSV),
         "compliance_invested": _read_csv(milp_dir / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(milp_dir / cs.MILP_HISTORY_CSV),
@@ -3149,7 +3155,7 @@ def _milp_stale(project, d: Path) -> bool:
     if _stale(project, d):
         return True
     try:
-        if not judged_every_hour(json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]):
+        if out_of_date(json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]):
             return True                                        # an older result: checked at the selected hours only
         basis = json.loads((d / MILP_SUBDIR / MILP_BASIS_FILE).read_text())
 

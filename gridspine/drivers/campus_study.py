@@ -204,7 +204,7 @@ from gridspine.static.campus_flow import (
 )
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
-from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets
+from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
 from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_ratings import (
     CableAssumptions,
@@ -218,7 +218,7 @@ from gridspine.static.campus_ratings import (
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.static.every_hour import HOURS_RULE, alike_hours, judge_hours
 from gridspine.static.parallel import used
-from gridspine.static.planning_hours import INTACT_UNSOLVED, LOAD_LOST_TOL_MW, outage_table, period_hours
+from gridspine.static.planning_hours import FAIL, INTACT_UNSOLVED, LOAD_LOST_TOL_MW, PASS, outage_table, period_hours
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
 from gridspine.templates.campus_assets import load_asset_library
@@ -1072,7 +1072,8 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
                             parallel=parallel, **kw)
     _record_workers(run_dir, "invest", used(workers, len(hours)))
     out["scope"] = {**out["scope"], "hours_rule": HOURS_RULE, "hours_total": len(hours),
-                    "hours_judged": len(hours)}
+                    "hours_judged": out["summary"]["hours_judged"] if method == "milp"
+                    else len(hours) - len(unsolved_hours(out["state"].study))}
     build_campus(out["spec"])                                # the invested file must build before it is written
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
@@ -2124,9 +2125,10 @@ STRENGTH_GROUPS_CSV = "campus_strength_groups.csv"
 #: PoCs of the SCR screen. A genset is not a converter, so not a PoC (GENSET_SK_NOTE).
 IBR_KINDS = ("pv", "wind", "fuel_cell", "bess", "ups")
 #: Per-case verdicts in ``campus_planning.csv``.
-PLANNING_CASE_FAIL, PLANNING_CASE_PASS = "fail", "pass"
+PLANNING_CASE_FAIL, PLANNING_CASE_PASS = FAIL, PASS
 #: Summary verdicts: "not_evaluated" when nothing was screened, and
-#: "incomplete" when an imported contingency was left out; neither is a pass.
+#: "incomplete" when an imported contingency was left out, an hour of the project
+#: is missing or an outage was not judged; neither is a pass.
 PLANNING_VERDICTS = ("pass", "fail", "incomplete", "not_evaluated")
 NO_EMERGENCY_NOTE = "Judged on normal ratings: no emergency rating given"
 UNIT_Q_NOTE = ("converter Q held at 0 (unity power factor), as in the campus load flow: "

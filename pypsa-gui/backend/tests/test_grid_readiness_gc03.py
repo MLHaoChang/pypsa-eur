@@ -173,6 +173,8 @@ def test_a_screen_of_two_hours_per_period_is_out_of_date_never_a_verdict(
         table.drop(columns=["hours_due", "failing_hours"]).to_csv(
             run / "campus_planning.csv", index=False
         )
+    if lacks == "mark":  # what the page and the chat read
+        assert ce._planning_results(run)["out_of_date"] is True
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert row["note"].startswith("Out of date: this run screened each outage at two")

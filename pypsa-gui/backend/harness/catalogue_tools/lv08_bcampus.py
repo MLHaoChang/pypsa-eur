@@ -78,7 +78,7 @@ TOOLS = [
     ),
     _t(
         "campus_cancel_milp",
-        "Ask a hub project's running joint optimisation (MILP) to stop; it keeps the best choice found so far. Returns {state, cancelling}; 404 when no job ran since the backend started. Safety: write.",
+        "Ask a hub project's running joint optimisation (MILP) to stop; it keeps the least-cost choice. Returns {state, cancelling}; 404 when no job ran since the backend started. Safety: write.",
         {"project_id": {"type": "string"}},
         ["project_id"],
     ),

@@ -252,7 +252,7 @@ def cancel_milp(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Ask the running job to stop; it keeps the best point found so far."""
+    """Ask the running job to stop; it keeps the least-cost choice."""
     _check_lock(proj, db, user)
     return ce.cancel_milp_job(_row(proj, db))
 

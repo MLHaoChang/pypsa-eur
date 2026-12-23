@@ -39,7 +39,10 @@ TOOLS = [
         "when it is above 0 they are passed to the investment case as a flag "
         "(the case is not compliant without them): say so. "
         "When stale is true the campus or the project changed since the run: say "
-        "so before quoting numbers. It is a steady-state study, not a compliance "
+        "so before quoting numbers. investment_out_of_date and "
+        "planning.out_of_date (the outage screen) mean that part looked at a few "
+        "hours only: never quote its pass, say the study must run again. "
+        "It is a steady-state study, not a compliance "
         "certificate. 409 for a project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],
@@ -405,8 +408,9 @@ TOOLS = [
         "design margin is the owner's rule, judged on the least-cost dispatch "
         "and never met by extra inverter reactive power; costs are reference "
         "values (literature or assumed), not quotes, until the user replaces them with quotes; a fallback keeps the "
-        "least-cost choice; a cancelled job keeps the best choice it had; when "
-        "stale is true the least-cost run it was based on has changed. 409 for "
+        "least-cost choice; a cancelled job keeps the least-cost choice; stale true means out of "
+        "date: the least-cost run it was based on has changed, or (no hours_total) it "
+        "was checked at the selected hours only. 409 for "
         "a project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],
