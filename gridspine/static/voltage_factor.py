@@ -24,7 +24,10 @@ LEDGER = (
 
 def c_factor(vn_kv, case):
     """The voltage factor of a fault at a bus of ``vn_kv`` in ``case``
-    (``max`` or ``min``)."""
+    (``max`` or ``min``). The maximum is the same at every
+    voltage, so ``vn_kv`` may be None there; a minimum needs it."""
+    if case == "max":
+        return C_HV["max"]
     return (C_LV if vn_kv <= LV_KV else C_HV)[case]
 
 
