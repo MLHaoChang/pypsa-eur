@@ -66,7 +66,7 @@ def _wait(condition, timeout=120):
         if condition():
             return True
         time.sleep(0.1)
-    jobs = [(str(j['id']), j.get('project_name') or j.get('project_id'), j['status']) for j in solve_queue.list_jobs()]
+    jobs = [(str(j['id']), j['project_id'], j['status']) for j in solve_queue.list_jobs()]
     workers = [t.name for t in threading.enumerate() if t.name.startswith('solve-queue-dispatcher')]
     raise AssertionError(f'timed out; jobs: {jobs}; queue threads: {workers}')
 
