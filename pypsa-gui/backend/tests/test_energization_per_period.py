@@ -486,7 +486,10 @@ def test_d2a_an_unscheduled_network_keeps_its_pre_02b_key_and_reads_fresh():
     assert E.schedule_digest(n) is None
 
 
-def test_d2a_the_fingerprint_of_an_unscheduled_template_is_pre_02b():
+def test_d2a_the_fingerprint_of_an_unscheduled_template_is_pre_02b(monkeypatch):
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch)  # E5-31 moved the gas gensets alone
     n = at_the_nominal_rate(build_eh_datacenter())
     assert E.energization_frame(n) is None
     assert (
@@ -494,10 +497,13 @@ def test_d2a_the_fingerprint_of_an_unscheduled_template_is_pre_02b():
     )  # master's digest with the gas efficiency at the pack's 0.41 (DC review 03)
 
 
-def test_d2a_a_build_shares_no_snapshot_index_with_an_earlier_one():
+def test_d2a_a_build_shares_no_snapshot_index_with_an_earlier_one(monkeypatch):
     # A frame's index is named in place downstream (a live solve does); the next
     # build must not inherit the name through a shared module-level index, or
     # its exact fingerprint moves (CI shard order exposed it on #1874).
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch)  # E5-31 moved the gas gensets alone
     build_eh_datacenter().loads_t.p_set.index.name = "snapshot"
     n = at_the_nominal_rate(build_eh_datacenter())
     assert n.loads_t.p_set.index.name is None
