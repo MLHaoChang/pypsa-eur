@@ -99,6 +99,38 @@ def test_the_feeders_alone_can_miss_the_goal():
     assert lf.feeders_alone(n, plan, 100.0, 1.0) is None
 
 
+def test_a_feeder_that_misses_the_goal_in_its_bad_case_only_asks_for_its_own_data():
+    """GK A2: the staged microgrid's feeder is out 1.95 h a year in the good case and 5.83 h in the bad case."""
+    n = _staged_microgrid()
+    plan = lf.snapshot(n, cfg=SolverConfig())
+    said = lf.feeders_alone(n, plan, 3.0 * 18, 18.0)
+    assert said.startswith(
+        "No plan can be shown to reach the goal of at most 3 h a year until you enter"
+    )
+    assert "“hospital_feeder”" in said and "can't reach" not in said
+    assert "1.95 h a year in the good case and 5.83 h in the bad case" in said
+    # Under the good case too, the goal can't be reached.
+    assert "More supply can't reach" in lf.feeders_alone(n, plan, 1.0 * 18, 18.0)
+
+
+def test_every_step_of_a_search_counts_the_same_hours_behind_the_feeders():
+    """So the feeders never decide which plan wins."""
+    n = _hub(feeder_rate=1e-4)
+    n.add("Generator", "own", bus="crit", carrier="gas", p_nom=10.0)
+    n.generators.loc["own", ["outage_rate_value", "mttr_hours"]] = [0.05, 10.0]
+    plain = _hub(feeder_rate=1e-4)
+    for net, drawn in ((plain, 0), (n, 1)):
+        a = lf.snapshot(net)
+        elsewhere = net.generators.index[net.generators["bus"] != "crit"]
+        net.generators.loc[elsewhere, "p_nom"] *= 0.7
+        b = lf.snapshot(net)
+        assert a.added_h == b.added_h and (a.added_h > 0) == (not drawn)
+        assert len(a.inputs.pockets) == len(b.inputs.pockets) == drawn
+        for x, y in zip(a.inputs.pockets, b.inputs.pockets):
+            assert x.feeders == y.feeders
+            assert np.array_equal(x.load, y.load)
+
+
 @pytest.mark.parametrize("what", ["Link", "Generator", "StorageUnit"])
 def test_a_loop_that_may_build_at_the_pocket_is_not_refused(what):
     n = _hub(feeder_rate=0.01)

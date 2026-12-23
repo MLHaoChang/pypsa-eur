@@ -12,7 +12,8 @@ calls a plan "met" that the study then rejects. So each plan a loop prices goes 
 * one that can be neither drawn nor added holds a "met" back (``bounded_verdict``).
 
 More supply does not help a bus that is cut off. Where the feeders alone miss the goal, ``feeders_alone`` says so before
-the first solve.
+the first solve; where only the bad case of their assumed failure data does, it says that their own data must be
+entered first.
 """
 
 from __future__ import annotations
@@ -101,8 +102,26 @@ def _can_change(n, pocket) -> bool:
     return False
 
 
+def _good_case_hours(n, plan: Plan, pockets) -> float:
+    """The hours behind ``pockets`` with their feeders at the good end of their assumed failure data."""
+    from services.adequacy.range_certificate import network_at, ranged_units
+
+    feeders = {f for p in pockets for f in p.feeders}
+    ends = {
+        k: r.good
+        for k, (r, _key) in ranged_units(n).items()
+        if k[0] == "links" and k[1] in feeders
+    }
+    if not ends:
+        return plan._hours(pockets)
+    good = snapshot(network_at(n, ends))
+    same = {tuple(p.buses) for p in pockets}
+    return good._hours([p for p in good.added if tuple(p.buses) in same])
+
+
 def feeders_alone(n, plan: Plan, target_h: float, years: float) -> str | None:
-    """Why no plan of this loop can reach the goal, where the feeders alone miss it; else None. Hours per horizon."""
+    """Why no plan of this loop can reach the goal, or be shown to, where the feeders alone miss it; else None. Hours
+    per horizon."""
     fixed = [p for p in plan.added if not _can_change(n, p)]
     hours = plan._hours(fixed)
     if not hours > target_h:
@@ -113,6 +132,16 @@ def feeders_alone(n, plan: Plan, target_h: float, years: float) -> str | None:
     feeders = [f for p in fixed for f in p.feeders]
     buses = [b for p in fixed for b in p.buses]
     one = len(feeders) == 1
+    good = _good_case_hours(n, plan, fixed)
+    if good <= target_h:
+        # GK A2: only the bad case misses, so nothing says that the goal can't be reached.
+        return (
+            f"No plan can be shown to reach the goal of at most {target_h / per_year:g} h a year until you enter the failure "
+            f"rate{'' if one else 's'} and repair time{'' if one else 's'} of {quoted(feeders)}. The load at "
+            f"{quoted(buses)} depends on {'this feeder' if one else 'these feeders'}, whatever is built elsewhere. With the "
+            f"assumed failure data the load is without electricity {good / per_year:.3g} h a year in the good case and "
+            f"{hours / per_year:.3g} h in the bad case. A second feeder can settle it too."
+        )
     return (
         f"More supply can't reach the goal of at most {target_h / per_year:g} h a year. The load at {quoted(buses)} depends "
         f"on {quoted(feeders)}, and {'this feeder is' if one else 'these feeders are'} out so often that the load is "
