@@ -98,6 +98,54 @@ def test_a_thread_that_outlives_its_request_is_unknown(ctx):
     assert cu.unsaved_by(ctx) == {cu.UNKNOWN}
 
 
+def test_a_work_without_a_user_is_unknown(ctx):
+    with cu.working(None, ctx):
+        dirty_state.mark_dirty(ctx)
+    assert cu.unsaved_by(ctx) == {cu.UNKNOWN}
+
+
+@pytest.mark.parametrize("name, value", [("network_revision", 7), ("input_generation", 7),
+                                         ("results_unsaved", True)])
+def test_a_counter_moved_in_place_is_seen(ctx, name, value):
+    setattr(ctx, name, value)
+    assert cu.unsaved_by(ctx) == {cu.UNKNOWN}
+
+
+def test_settings_that_cannot_be_compared_count_as_changed(ctx):
+    class Config:
+        def __eq__(self, other):
+            raise ValueError("no answer")
+
+    ctx.solver_state["solver_config"] = Config()
+    cu.agreed(ctx)
+    ctx.solver_state["solver_config"] = Config()
+    assert cu.unsaved_by(ctx) == {cu.UNKNOWN}
+
+
+def test_a_stand_in_without_a_record_is_left_alone(ctx):
+    cu.agreed(object())
+    cu.undo_changed(object())
+    with cu.working(A) as work:
+        work.use(object())
+        work.use(None)
+        assert cu._NOTES == []
+
+
+def test_an_unannounced_change_beside_a_save_with_no_user_is_unknown(ctx):
+    note = cu.note_save("org:1", ctx)
+    ctx.user_ts[("loads", "p_set", "x")] = _series()
+    dirty_state.bump_revision(ctx)
+    cu.drop_note(note)
+    assert cu.unsaved_by(ctx) == {cu.UNKNOWN}
+
+
+def test_an_unannounced_change_before_the_users_own_edit_is_theirs(ctx):
+    with cu.working(A, ctx):
+        ctx.user_ts[("loads", "p_set", "x")] = _series()
+        dirty_state.bump_revision(ctx)
+    assert cu.unsaved_by(ctx) == {A}
+
+
 def test_results_without_a_name_are_unknown(ctx):
     ctx.results_unsaved = True
     cu.agreed(ctx)
@@ -307,6 +355,33 @@ def test_the_work_follows_a_switch_and_keeps_where_it_began(ctx):
     assert not cu.in_use(new)
 
 
+def test_a_context_is_noted_once(ctx):
+    with cu.working(A, ctx) as work:
+        work.use(ctx)
+        assert len(cu._NOTES) == 1
+
+
+def test_a_finished_work_takes_no_note(ctx):
+    with cu.working(A) as work:
+        pass
+    work.use(ctx)
+    work.use_key("org:1")
+    assert cu._NOTES == []
+
+
+def test_a_key_is_no_use_of_a_context(ctx):
+    with cu.working(A) as work:
+        work.use_key("org:1")
+        assert not cu.in_use(ctx)
+
+
+def test_a_save_is_noted_for_its_key_and_its_context(ctx):
+    note = cu.note_save("org:1", ctx)
+    assert cu.in_use(ctx) and cu.in_use(key="org:1")
+    cu.drop_note(note)
+    assert not cu.in_use(ctx) and not cu.in_use(key="org:1")
+
+
 def test_a_key_is_noted_until_the_work_ends():
     with cu.working(A) as work:
         work.use_key("org:1")
@@ -438,6 +513,11 @@ def test_a_counter_reports_a_marked_context_and_never_raises(ctx, marked):
         with cu.working(A) as work:
             bump(ctx)
             assert work.reported and work.met_replaced()
+
+
+def test_a_counter_of_a_marked_context_with_no_work_goes_on(ctx, marked):
+    dirty_state.bump_revision(ctx)
+    assert cu.current() is None
 
 
 def test_a_work_knows_its_own_mark(ctx, marked):

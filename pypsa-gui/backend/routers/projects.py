@@ -3394,8 +3394,10 @@ def _save_context(ctx, name: str, *args, **kwargs):
     no reports and takes neither here.
     """
     context_use.refuse_replaced(ctx)
-    with context_use.saving(ctx), contextlib.ExitStack() as held:
+    # `noted` outlives `held`: the note stands until the save has ended.
+    with contextlib.ExitStack() as noted, contextlib.ExitStack() as held:
         held.enter_context(ctx.mutation_lock)
+        noted.enter_context(context_use.saving(ctx))
         loaded = ctx.loaded_project
         if loaded is None or loaded == name:
             held.close()

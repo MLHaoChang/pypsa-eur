@@ -82,12 +82,23 @@ def test_a_saved_copy_clears_nothing(opened):
     assert opened["a_id"] in cu.unsaved_by(opened["ctx"])
 
 
-def test_a_save_that_leaves_the_series_out_clears_nothing(opened):
+def test_a_save_that_moves_the_project_to_its_new_folder_clears_the_users(opened):
+    _bus(opened["a"], "x")
+    r = opened["a"].post("/api/projects/Moved", params={"rebind": True})
+    assert r.status_code == 200, r.text
+    [held] = [c for c in PyPSAService._contexts.values() if c.loaded_project == "Moved"]
+    assert cu.unsaved_by(held) == frozenset()
+
+
+@pytest.mark.parametrize("left_out", ["series", "settings"])
+def test_a_save_that_leaves_something_out_clears_nothing(opened, left_out):
     from routers.projects import _save_context
 
     _bus(opened["a"], "x")
+    config = opened["ctx"].solver_state["solver_config"]
     _save_context(opened["ctx"], "P1", storage_dir=opened["shared"]["P1_dir"],
-                  persist_user_ts=False)
+                  **({"persist_user_ts": False} if left_out == "series"
+                     else {"solver_config_override": config}))
     assert opened["a_id"] in cu.unsaved_by(opened["ctx"])
 
 
@@ -126,6 +137,15 @@ def test_a_solver_setting_names_its_user(opened):
 def test_each_way_to_open_a_project_starts_with_nobody(opened, how):
     _open(opened["a"], opened["shared"]["P2"], how)
     assert cu.unsaved_by(_ctx(opened["shared"], "P2")) == frozenset()
+
+
+def test_an_imported_project_starts_with_nobody(opened):
+    data = opened["a"].get("/api/projects/P1/bundle").content
+    r = opened["a"].post("/api/projects/import_bundle?name=Imported",
+                         files={"file": ("p.pypsaproj.zip", data, "application/zip")})
+    assert r.status_code in (200, 201), r.text
+    [held] = [c for c in PyPSAService._contexts.values() if c.loaded_project == "Imported"]
+    assert cu.unsaved_by(held) == frozenset()
 
 
 def test_a_solve_that_outlives_its_request_is_unknown(opened, monkeypatch):
@@ -362,11 +382,11 @@ def test_an_error_of_the_handler_stays_its_own(opened):
 
     def handler():
         _retire(opened["ctx"])
-        raise HTTPException(418, "own")
+        raise HTTPException(400, "own")
 
     main.app.post("/api/network/_probe")(handler)
     try:
-        assert opened["b"].post("/api/network/_probe").status_code == 418
+        assert opened["b"].post("/api/network/_probe").status_code == 400
     finally:
         main.app.router.routes.pop()
 

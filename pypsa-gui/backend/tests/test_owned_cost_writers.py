@@ -462,6 +462,9 @@ def test_a_bundle_import_rederives_a_stale_cost_from_the_parts(
     assert dirty_state.is_dirty(
         session_ctx(client)
     )  # memory now differs from the bundle's file
+    from services import context_use
+
+    assert context_use.unsaved_by(session_ctx(client))
 
 
 def test_a_bundle_import_under_a_taken_name_gets_the_409_not_the_bad_part_422(

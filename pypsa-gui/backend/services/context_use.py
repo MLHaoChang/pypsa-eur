@@ -85,8 +85,8 @@ def _read(ctx) -> Mark:
     # object is gone.
     return Mark(
         ctx.edits.count,
-        int(ctx.network_revision or 0),
-        int(ctx.input_generation or 0),
+        ctx.network_revision,
+        ctx.input_generation,
         bool(ctx.results_unsaved),
         ctx.undo.changes,
         dict(ctx.user_ts),
@@ -150,9 +150,8 @@ def _add(ctx, work: Work | None, edit: bool) -> None:
     record.count += 1
     if edit:
         record.users.add(work.name() if work is not None else UNKNOWN)
-        if record.mark is None:
-            record.users.add(UNKNOWN)  # what came before is not known
-    if edit or record.mark is not None:
+    # Without a mark, what came before is not known: `unsaved_by` says so.
+    if record.mark is not None:
         record.mark = _read(ctx)
 
 
@@ -257,7 +256,7 @@ class Work:
 
     def use(self, ctx) -> None:
         """Note that this work uses ``ctx``."""
-        if ctx is None or not hasattr(ctx, "edits") or self._ended:
+        if not hasattr(ctx, "edits") or self._ended:  # no context, or a stand-in
             return
         if _note_of(self, ctx) is not None:
             return
@@ -294,7 +293,7 @@ class Work:
         """One holder is done. The last one ends the work and its notes."""
         with _NOTES_LOCK:
             self._holders -= 1
-            if self._holders > 0 or self._ended:
+            if self._holders > 0:
                 return
             mine = [n for n in _NOTES if n.work is self]
         try:
@@ -358,9 +357,9 @@ def hold_current():
     return work.held() if work is not None else contextlib.nullcontext()
 
 
-def note_save(key: str | None, ctx=None):
+def note_save(key: str | None, ctx):
     """Note a save of project ``key`` that is about to run; `drop_note` ends it."""
-    note = _Note(_WORK.get(), weakref.ref(ctx) if ctx is not None else None, key)
+    note = _Note(_WORK.get(), weakref.ref(ctx), key)
     with _NOTES_LOCK:
         _NOTES.append(note)
     return note
