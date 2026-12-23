@@ -63,6 +63,7 @@ Allowed to import pandapower (``static/``); never pypsa.
 """
 import copy
 import dataclasses
+import itertools
 import math
 
 import pandapower as pp
@@ -324,6 +325,37 @@ def ibr_q_curve(campus, profile: dict):
     if not rows:
         return None
     return pd.DataFrame(rows, columns=list(IBR_CURVE_COLUMNS))
+
+
+#: The most steps ``proposed_entries`` splits a bank into; a band that needs finer steps gets a STATCOM.
+MAX_STEPS = 20
+
+
+def proposed_entries(compensation: pd.DataFrame, limit_mvar: float, bus: str, taken=()) -> list[dict]:
+    """The recommended compensation as entries for the campus file's ``compensation`` list: one per direction
+    that needs any, named so that no name in ``taken`` repeats. A step is at most half the band (``limit_mvar``
+    of +-``limit_mvar``), so switching one cannot jump across it. A capacitor bank has steps and a reactor has
+    none, so a larger reactor is several entries. With no band to step in, it is a STATCOM."""
+    need = compensation.set_index("direction")["recommended_mvar"]
+    used = set(taken)
+
+    def entry(stem, kind, q, **more):
+        name = next(n for i in itertools.count(1) if (n := f"{stem}{i}") not in used)
+        used.add(name)
+        return {"name": name, "bus": bus, "kind": kind,
+                "q_mvar": {"value": round(q, 3), "source": "assumed"}, **more}
+
+    out = []
+    cap, ind = float(need["capacitive"]), float(need["inductive"])
+    steps = {q: math.ceil(q / limit_mvar - 1e-9) if limit_mvar > 0 else math.inf for q in (cap, ind)}
+    if max(steps.values()) > MAX_STEPS:
+        return [entry("STATCOM", "statcom", max(cap, ind))]
+    if cap > 0:
+        out.append(entry("CAP", "capacitor_bank", cap, steps=steps[cap]))
+    if ind > 0:
+        out += [entry("REACTOR", "shunt_reactor", math.ceil(1000 * ind / steps[ind]) / 1000)
+                for _ in range(steps[ind])]
+    return out
 
 
 def compensation_bus(campus) -> str:

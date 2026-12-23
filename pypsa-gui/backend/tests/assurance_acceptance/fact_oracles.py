@@ -229,7 +229,7 @@ READINESS_RULES = {
     "ramp_rate": ("<=", "fail", 1e-9),
     "rapid_voltage_change": ("<=", "warn", 1e-9),
     "rapid_voltage_change_infrequent": ("<=", "warn", 1e-9),
-    "reactive_range": (">=", "warn", 1e-9),
+    "reactive_range": ("<=", "warn", 0.011),
     "voltage_unbalance": ("<=", "warn", 1e-9),
     "motor_start:": ("<=", "warn", 1e-9),
 }

@@ -179,7 +179,8 @@ def _row(id_, requirement, *, limit, unit, source, project_value, verdict, assum
 RULE_SCR = {"comparator": ">=", "otherwise": "warn", "tolerance": 0.0}
 RULE_RAMP = {"comparator": "<=", "otherwise": "fail", "tolerance": 1e-9}
 RULE_RVC = {"comparator": "<=", "otherwise": "warn", "tolerance": 1e-9}
-RULE_REACTIVE = {"comparator": ">=", "otherwise": "warn", "tolerance": 1e-9}
+#: The reactive exchange at the PoC against the band; the tolerance is the load flow's (``campus_compliance.Q_TOL``).
+RULE_REACTIVE = {"comparator": "<=", "otherwise": "warn", "tolerance": 0.011}
 #: The harmonic row's THD (or, with no THD limit, its worst order) against its limit. The verdict also reads
 #: the per-order limits, which the row does not store as a scalar.
 RULE_HARMONIC = {"comparator": "<=", "otherwise": "warn", "tolerance": 1e-9}
@@ -236,6 +237,9 @@ def _read_json(path: pathlib.Path):
 
 class _Inputs:
     """What the scorecard reads, gathered once."""
+
+    #: Why the last campus study no longer answers for the project (``grid_readiness_for``); None: it does.
+    campus_outdated: str | None = None
 
     def __init__(self, project_dir, n, profile, profile_error, eh_study, study_edited):
         from services.adequacy.site_peak import import_links
@@ -2258,64 +2262,113 @@ def _unit_rating(n, name: str) -> tuple[float | None, bool]:
     return None, False
 
 
+_REACTIVE_REQ = "Reactive power range at the PoC"
+#: How the row can be read from the campus study (REACT-ROW-1).
+_REACTIVE_RUN = "Run the campus study to judge the reactive exchange at the PoC"
+
+
 def _reactive_row(inp: _Inputs) -> dict:
-    req = "Reactive power range at the PoC"
+    """The site's reactive exchange at the PoC against the band, as the last campus study solved it with the
+    site's own inverters and compensation (``campus_compliance.own_exchange``, owner decision REACT-ROW-1).
+    A pass needs a current run held to this limit in which every hour is solved."""
     lim = (inp.profile or {}).get("q_range_demand")
-    target = _target("assets", None, None, "control")
-    if not isinstance(lim, dict):
-        return _row("reactive_range", req, rule=RULE_REACTIVE, limit=None, unit="Mvar",
-                    source=inp.profile_error or "The grid code sets no reactive range",
-                    project_value=None, verdict="unknown", assumed=True, note="The grid code sets no reactive range",
-                    section="assets", target=target)
-    source = f"{_profile_title(inp)}: {lim['clause']}"
-    assumed = lim.get("source") != "code"
-    services = _services(inp)
-    if services is None or not inp.connection_mw:
-        return _row("reactive_range", req, rule=RULE_REACTIVE, limit=None, unit="Mvar", source=source,
-                    project_value=None, verdict="unknown", assumed=assumed,
-                    note=_no_island_note(inp) if services is None else "No grid connection is tagged on this project",
-                    section="assets", target=target)
-    need = float(lim["value"]) * inp.connection_mw
-    have, unsized, parts, unrated = 0.0, [], [], []
-    for name, u in services["units"].items():
-        if "voltage_control" not in u["services"]:
-            continue
-        pf = _num(inp.island["units"][name].get("values", {}).get("pf_rated"))
-        rating, ext = _unit_rating(inp.n, name)
-        if ext:
-            unsized.append(name)
-            continue
-        if pf is None or rating is None or not 0 < pf <= 1:
-            unrated.append(name)
-            continue
-        q = rating * math.tan(math.acos(pf))
-        have += q
-        parts.append(f"{name} {q:.3g}")
-    if _judge(have, need, RULE_REACTIVE) == "pass":
-        verdict = "pass"
-    elif unsized:
-        verdict = "unknown"
-    else:
-        verdict = "warn"
-    derivation = (f"Needed {lim['value']:g} × {inp.connection_mw:g} MW import = {need:.4g} Mvar; "
-                  f"offered {have:.4g} Mvar ({', '.join(parts) or 'none'}) as P × tan(acos rated "
-                  "power factor), an assumed capability at rated power from the units offering "
-                  "voltage control (a unit the island study does not credit counts zero)")
-    if unrated:
-        derivation += f"; {', '.join(unrated)} counted zero: no rated power factor or no rating"
-    source = f"{source}. {derivation}"
-    if unsized and verdict == "unknown":
-        note = (f"Not sized yet: {_asset_names(unsized)}: run the plan to see the reactive range "
-                f"{'it adds' if len(unsized) == 1 else 'they add'}.")
-    elif unsized:
-        note = f"Enough without {_asset_names(unsized)}, which are not sized yet"
-    elif verdict == "warn":
-        note = f"Short by {need - have:.4g} Mvar"
-    else:
-        note = "Covered by the units offering voltage control"
-    return _row("reactive_range", req, rule=RULE_REACTIVE, limit=round(need, 4), unit="Mvar", source=source,
-                project_value=round(have, 4), verdict=verdict, assumed=True, note=note,
-                section="assets", target=target)
+    common = dict(rule=RULE_REACTIVE, unit="Mvar", section="assets",
+                  target=_target("assets", None, None, "control"))
+    source = f"{_profile_title(inp)}: {lim['clause']}" if isinstance(lim, dict) else None
+
+    no_range = inp.profile_error or "The grid code sets no reactive range"
+
+    def unknown(why, *, limit=None):
+        return _row("reactive_range", _REACTIVE_REQ, project_value=None, verdict="unknown", limit=limit,
+                    assumed=not isinstance(lim, dict) or lim.get("source") != "code",
+                    source=source or no_range, note=why, **common)
+
+    try:
+        run = _reactive_run(inp)
+    except _RunUnreadable as exc:
+        return unknown(str(exc))
+    if source is None and (run is None or run["pf"] is None):
+        return unknown(no_range)
+    if not inp.connection_mw:
+        return unknown("No grid connection is tagged on this project")
+    if run is None:
+        return unknown(f"No campus study yet. {_REACTIVE_RUN}")
+    if run["generating_plant"] and run["pf"] is None:
+        return unknown("Not checked: this site is a generating plant, and this limit is for demand sites")
+    limit = run["limit"]
+    if run["pf"] is not None:
+        source = f"Power factor {run['pf']:g} entered for the campus study"
+    elif not math.isclose(limit, float(lim["value"]) * run["p_ref"], rel_tol=1e-6):
+        return unknown(f"The last campus study used another reactive limit than this grid code. {_REACTIVE_RUN}")
+    if inp.campus_outdated:
+        return unknown(inp.campus_outdated, limit=round(limit, 4))
+    own = run["own"]
+    hours = f"{len(own.unsolved)} hour{'s' if len(own.unsolved) != 1 else ''}"
+    gap = f" The load flow found no solution in {hours}, so the row cannot pass." if own.unsolved else ""
+    if own.hour is None:
+        return unknown(f"No hour of the campus study has a load-flow solution.{gap}", limit=round(limit, 4))
+    way = "drawn from" if own.q_mvar >= 0 else "fed into"
+    # What is still to be bought is taken off a solved flow, and the losses move a little with it.
+    about = "about " if own.status == "fail" else ""
+    note = (f"The largest exchange with the site's own equipment is {about}{abs(own.q_mvar):.4g} Mvar {way} the "
+            f"grid, in {own.period}, hour {own.hour}. "
+            + (f"The inverters supply {abs(own.inverters_mvar):.4g} Mvar in that hour, which assumes that they "
+               "regulate voltage." if own.inverters_mvar else "The inverters supply nothing in that hour."))
+    if own.status == "fail":
+        note += f" {run['proposal']}"
+    source = f"{source}. {limit:.4g} Mvar at {run['p_ref']:g} MW, from the last campus study"
+    return _row("reactive_range", _REACTIVE_REQ, limit=round(limit, 4), source=source,
+                project_value=round(abs(own.q_mvar), 4), assumed=True,     # the units' ratings and their control
+                verdict={"pass": "pass", "fail": RULE_REACTIVE["otherwise"], "unknown": "unknown"}[own.status],
+                note=note + gap, **common)
+
+
+class _RunUnreadable(Exception):
+    """The campus study's reactive tables cannot be read; the message is the row's note."""
+
+
+def _reactive_run(inp: _Inputs) -> dict | None:
+    """What the last campus study says of the reactive exchange; None without a run."""
+    import pandas as pd
+
+    try:
+        ce, run = _gc03_run(inp)
+        from gridspine.drivers import campus_study as cs
+        from gridspine.static.campus_compliance import own_exchange
+    except ImportError as exc:  # pragma: no cover - build-shape branch
+        raise _RunUnreadable(f"The campus study needs gridspine ({exc})") from exc
+    if not (run / cs.CAMPUS_YAML).is_file():
+        return None
+    try:
+        req = json.loads((run / cs.REQUIREMENT_JSON).read_text())
+        limit, p_ref, pf = float(req["q_limit_mvar"]), float(req["p_ref_mw"]), req.get("pf")
+        own = own_exchange(pd.read_csv(run / cs.REACTIVE_CSV), limit)
+        proposal = _reactive_proposal(cs, run, limit) if own.status == "fail" else ""
+        return {"limit": limit, "p_ref": p_ref, "pf": None if pf is None else float(pf), "own": own,
+                "generating_plant": bool(req.get("generating_plant")), "proposal": proposal}
+    except Exception as exc:  # noqa: BLE001 - whatever is wrong with a stored run, the row says so and never passes
+        logger.warning("the campus study's reactive tables could not be read", exc_info=True)
+        raise _RunUnreadable("The campus study's reactive results could not be read. Run the campus study "
+                             "again") from exc
+
+
+def _reactive_proposal(cs, run: pathlib.Path, limit: float) -> str:
+    """What the study proposes for the site, as the entry the campus file takes."""
+    import pandas as pd
+    from gridspine.static.campus_reactive import compensation_bus, proposed_entries
+
+    comp = pd.read_csv(run / cs.SIZING_COMP_CSV)
+    campus = cs.load_run_campus(run)
+    net = campus.net
+    taken = {str(x) for t in ("trafo", "line", "load", "sgen", "gen", "shunt", "ext_grid", "impedance")
+             for x in net[t]["name"]} | set(map(str, campus.units.index))
+    entries = proposed_entries(comp, limit, compensation_bus(campus), taken)
+    spec = cs._run_campus_spec(run)["campus"]
+    text = json.dumps(entries)
+    put = (f"add this to the compensation list of the campus file: {text[1:-1]}" if spec.get("compensation")
+           else f'add this line to the campus file, under "campus": compensation: {text}')
+    return (f"The site needs more compensation. To include what the study proposes, open the campus file as text on "
+            f"the Grid study page, {put} and then run the campus study again.")
 
 
 def service_verdict(offered, arch_counted=(), *, wanted=None, conditional=(),
@@ -3165,15 +3218,18 @@ def _own_reference(rows: list[dict], profile: dict | None) -> None:
 
 
 def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
-                   eh_study: dict | None = None, study_edited: bool | None = None) -> dict:
+                   eh_study: dict | None = None, study_edited: bool | None = None,
+                   campus_outdated: str | None = None) -> dict:
     """The scorecard of the project at ``project_dir`` (``network`` its saved
     network, or None) against grid-code profile ``profile_id``.
 
     ``eh_study`` is the project's reliability-study record when the caller
     has one for it (``report.sections.certification``), ``study_edited``
-    whether the network was edited since (``study_state.edited_since``)."""
+    whether the network was edited since (``study_state.edited_since``),
+    ``campus_outdated`` why its last campus study no longer answers."""
     profile, error = _load_profile(profile_id, profile_dirs)
     inp = _Inputs(project_dir, network, profile, error, eh_study, study_edited)
+    inp.campus_outdated = campus_outdated
     rows, sk_built, conn_built = [], set(), set()
     for build in _BUILDERS:
         out = build(inp)
@@ -3336,14 +3392,17 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
 
     d, n, profile, codes, unsaved = _project_inputs(project, profile, source)
     record, edited = _active_study(d)
-    out = grid_readiness(d, n, profile, profile_dirs=(codes,), eh_study=record, study_edited=edited)
+    after_rows, after_stale, after_unreadable = _campus_after_run(project)
+    outdated = ("The campus study's record could not be read. Run the campus study again" if after_unreadable
+                else "The campus study is out of date. Run it again" if after_stale else None)
+    out = grid_readiness(d, n, profile, profile_dirs=(codes,), eh_study=record, study_edited=edited,
+                         campus_outdated=outdated)
     # "live": the rows read the loaded network, unsaved edits included;
     # "out_of_date": it was busy, so the saved file was read and may lag them.
     out["network"] = unsaved
     # SCORECARD-STALE-1: whether this profile is still the code the last campus run was held to.
     out["profile"]["since_run"] = ce.grid_code_since_run(project, profile)
     # Coherence 07: the one count; the campus run's PCC grid checks are its after-the-run rows.
-    after_rows, after_stale, after_unreadable = _campus_after_run(project)
     out["count"] = readiness_count(out["summary"], after_rows, stale=after_stale, unreadable=after_unreadable)
     return out
 
