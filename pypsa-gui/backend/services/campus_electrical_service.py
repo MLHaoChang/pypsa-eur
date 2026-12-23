@@ -3336,6 +3336,8 @@ def psse_bundles(project) -> dict:
         manifest = _bundle_manifest(root / b["name"], root)
         b["assignment"] = _with_load_kinds(_model_assignment(root / b["name"], root), manifest)
         b["load_kinds_known"] = _load_kinds_known(manifest)
+        held = (manifest or {}).get("reactive")
+        b["reactive"] = {"state": held.get("state"), "text": held.get("text")} if isinstance(held, dict) else None
     try:                                                            # the sheet beside the packs (DC 10a)
         listing["control_settings"] = control_settings_sheet(project)
     except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs

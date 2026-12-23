@@ -137,10 +137,8 @@ def test_both_readmes_and_manifests_name_every_bank(tmp_path):
         )
         assert "- CAP2: bus " in readme and "off (status 0), 0 of 1 steps in" in readme
         assert "BL -3 Mvar" in readme
-        assert (
-            "before any reactive correction" in readme
-            and "the .dgs file does not hold the active power" in readme
-        )
+        assert "before reactive correction" in readme
+        assert "the .dgs file does not hold the active power" in readme
 
 
 def test_a_campus_without_a_bank_says_nothing_of_them(tmp_path):

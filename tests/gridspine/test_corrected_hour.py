@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+The PSS/E files of a campus hour hold it after the study's reactive correction.
+
+Oracle: the .raw read back by the importer (its own parser, a PyPSA network)
+has the bus voltages and the PCC Q of the study's own corrected load flow
+(pandapower, ``solve_cases(setpoints=...)``), which is inside the Q band.
+"""
+
+import json
+
+import pytest
+
+from gridspine.drivers import campus_study as cs
+from gridspine.handoff import campus_bundle as CB
+from gridspine.handoff.hour_reactive import HourReactive
+from gridspine.handoff.psse_pack import SUBDIR
+from gridspine.static.campus_flow import solve_cases
+from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
+from tests.gridspine.test_island_flow import rows
+from tests.gridspine.test_raw_shunts import campus, fixed, raw_voltages
+
+
+def corrected(limit, steps=(0, 0, 0)):
+    camp = campus(list(steps))
+    r = reactive_need(camp, rows(), ReactiveRequirement(limit, "clause", "source"))
+    assert r.converged
+    return camp, r
+
+
+@pytest.mark.parametrize("limit", [0.5, 4.0])
+def test_the_raw_read_back_is_the_corrected_load_flow(tmp_path, limit):
+    camp, r = corrected(limit)
+    held = HourReactive(r.setpoints, r.q_comp_mvar)
+    b = CB.export_campus_bundle(tmp_path, camp, rows(), "h18", reactive=held)
+    want = solve_cases(camp, rows(), setpoints=r.setpoints)["intact"]
+    before = solve_cases(camp, rows())["intact"]
+    assert abs(want.pcc_q_mvar) < abs(before.pcc_q_mvar) - 1
+    voltages = dict(zip(want.bus["bus"], want.bus["vm_pu"]))
+    for raw in (b.path / f"{b.path.name}.raw", *(b.path / SUBDIR).glob("*.raw")):
+        got = raw_voltages(raw)
+        for bus, vm in voltages.items():
+            assert got[bus] == pytest.approx(vm, abs=2e-5), (raw.name, bus)
+        steps = [d["steps"] for d in r.dispatch.values()]
+        assert fixed(raw)["active"].tolist() == [k > 0 for k in steps]
+
+
+def test_both_readmes_name_the_hour_and_the_dispatch(tmp_path):
+    camp, r = corrected(0.5)
+    b = CB.export_campus_bundle(
+        tmp_path, camp, rows(), "p1_h18", reactive=HourReactive(r.setpoints, 1.25)
+    )
+    for where in (b.path, b.path / SUBDIR):
+        text = (where / "README.md").read_text()
+        man = json.loads((where / "manifest.json").read_text())["reactive"]
+        assert man["state"] == "after"
+        assert man["converters_mvar"] == r.setpoints["sgen_q"]
+        assert man["steps"] == r.setpoints["shunt_step"]
+        assert "This case is hour p1_h18 after reactive correction" in text
+        assert "1.25 Mvar (capacitive) are missing. They are in no file." in text
+        for unit in r.setpoints["sgen_q"]:
+            assert f"- {unit}: " in text
+
+
+def test_without_a_dispatch_the_files_say_before_and_why(tmp_path):
+    camp, _ = corrected(0.5)
+    b = CB.export_campus_bundle(
+        tmp_path, camp, rows(), "h18", reactive=HourReactive(why="Run it again.")
+    )
+    for where in (b.path, b.path / SUBDIR):
+        text = (where / "README.md").read_text()
+        assert "hour h18 before reactive correction" in text
+        assert "give 0 Mvar. Run it again." in text
+        man = json.loads((where / "manifest.json").read_text())["reactive"]
+        assert set(man) == {"state", "text"} and man["state"] == "before"
+
+
+def store(path, **change):
+    entry = {
+        "period": 1,
+        "hour": 18,
+        "rows": cs._rows_key(rows()),
+        "converged": True,
+        "setpoints": {"sgen_q": {"X": 1.0}, "shunt_step": {}},
+        "not_installed_mvar": 0.5,
+    }
+    (path / cs.REACTIVE_DISPATCH_JSON).write_text(json.dumps([entry | change]))
+
+
+def test_the_stored_dispatch_is_used_for_its_own_hour_and_dispatch_only(tmp_path):
+    held = cs.hour_reactive(tmp_path, 1, 18, rows())
+    assert held.setpoints is None and "run the study again" in held.why
+    store(tmp_path)
+    held = cs.hour_reactive(tmp_path, 1, 18, rows().iloc[::-1])
+    assert (held.setpoints["sgen_q"], held.not_installed_mvar) == ({"X": 1.0}, 0.5)
+    other = rows()
+    other.loc[other.index[0], "p_mw"] += 1.0
+    for args in ((1, 19, rows()), (2, 18, rows()), (1, 18, other)):
+        held = cs.hour_reactive(tmp_path, *args)
+        assert held.setpoints is None and "does not cover this dispatch" in held.why
+    store(tmp_path, converged=False)
+    assert "no solution" in cs.hour_reactive(tmp_path, 1, 18, rows()).why
+
+
+def test_a_sized_run_hands_both_tools_the_corrected_hour(tmp_path):
+    import pandas as pd
+
+    from tests.gridspine.test_harmonics_campus import _hub, _run
+
+    run, _ = _run(tmp_path, _hub())
+    cs.rank_campus(run, k=1)
+    cs.size_campus(run)
+    checked = pd.read_csv(run / cs.REACTIVE_CSV)
+    row = checked[~checked["compliant_without"]].iloc[0]
+    where = (int(row["period"]), int(row["hour"]))
+    (psse,), (pf,) = (
+        cs.psse_campus(run, [where]),
+        cs.powerfactory_campus(run, [where]),
+    )
+    hourly, _ = cs.campus_tables(run)
+    own = hourly[(hourly["period"] == where[0]) & (hourly["hour"] == where[1])]
+    held = cs.hour_reactive(run, *where, own)
+    assert held.setpoints and any(held.setpoints["sgen_q"].values())
+    flow = solve_cases(cs.load_run_campus(run), own, setpoints=held.setpoints)["intact"]
+    want = dict(zip(flow.bus["bus"], flow.bus["vm_pu"]))
+    if not held.not_installed_mvar:
+        assert flow.pcc_q_mvar == pytest.approx(row["q_final_mvar"], abs=1e-6)
+    manifests = [
+        json.loads((p / "manifest.json").read_text())["reactive"]
+        for p in (psse.path, pf)
+    ]
+    assert manifests[0] == manifests[1] and manifests[0]["state"] == "after"
+    got = raw_voltages(psse.path / f"{psse.path.name}.raw")
+    lf = pd.read_csv(pf / "lf_bus.csv").set_index("bus")["vm_pu"]
+    for bus, vm in want.items():
+        assert got[bus] == pytest.approx(vm, abs=2e-5)
+        assert lf[bus] == pytest.approx(vm, abs=1e-6)

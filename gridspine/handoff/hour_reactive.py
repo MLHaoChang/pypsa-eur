@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+Whether a campus hour is handed over before or after its reactive correction.
+
+The study's reactive check (``static.campus_reactive.reactive_need``) switches
+the steps of the capacitor banks and shunt reactors and sets the converters'
+Mvar, so that the hour is inside the Q band at the PCC. Both belong to one
+load flow: a file with the steps alone would not have the study's voltages.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+
+
+@dataclasses.dataclass(frozen=True)
+class HourReactive:
+    """
+    One hour's dispatch as the study stored it: ``setpoints`` for
+    ``static.campus_flow.apply_setpoints``, or None with ``why`` there is none.
+    ``not_installed_mvar`` is what the installed equipment is short of the band
+    (+ capacitive, - inductive); no file holds it.
+    """
+
+    setpoints: dict | None = None
+    not_installed_mvar: float = 0.0
+    why: str = "No reactive check of this hour was given."
+
+
+def reactive_manifest(hour, reactive: HourReactive) -> dict:
+    """The manifest's ``reactive``: ``state`` (``before`` or ``after``), ``text`` for people, and the dispatch."""
+    if reactive.setpoints is None:
+        text = (
+            f"This case is hour {hour} before reactive correction: the steps are those of the campus's own load flow "
+            f"of the hour, and the converters give 0 Mvar. {reactive.why}"
+        )
+        return {"reactive": {"state": "before", "text": text}}
+    text = (
+        f"This case is hour {hour} after reactive correction: the steps of the capacitor banks and shunt reactors and "
+        "the converters' Mvar are those of the study's reactive check of this hour, and the dynamic models start there."
+    )
+    short = reactive.not_installed_mvar
+    if short:
+        text += (
+            f" The installed equipment does not reach the band: {abs(short):.2f} Mvar "
+            f"({'capacitive' if short > 0 else 'inductive'}) are missing. They are in no file."
+        )
+    sgen, steps = (dict(reactive.setpoints.get(k) or {}) for k in ("sgen_q", "shunt_step"))
+    return {
+        "reactive": {
+            "state": "after",
+            "text": text,
+            "converters_mvar": sgen,
+            "steps": steps,
+            "not_installed_mvar": short,
+        }
+    }
+
+
+def reactive_readme(manifest) -> list[str]:
+    """The README's section."""
+    m = manifest["reactive"]
+    rows = [f"- {unit}: {q:.4g} Mvar" for unit, q in m.get("converters_mvar", {}).items()]
+    return ["## Reactive power of the hour", "", m["text"], "", *([*rows, ""] if rows else [])]

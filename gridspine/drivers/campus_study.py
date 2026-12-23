@@ -242,6 +242,8 @@ CABLE_DESIGN_BASIS = ("The study's selected hours, intact and every N-1 transfor
                       "The study has no cable-outage case.")
 SIZING_TRAFO_CSV = "campus_sizing_trafo.csv"
 REACTIVE_CSV = "campus_reactive.csv"
+#: Each selected hour's reactive dispatch (steps and Mvar), which the hand-off files of the hour are written with.
+REACTIVE_DISPATCH_JSON = "campus_reactive_dispatch.json"
 SIZING_COMP_CSV = "campus_sizing_compensation.csv"
 REQUIREMENT_JSON = "campus_requirement.json"
 SHORT_CIRCUIT_CSV = "campus_short_circuit.csv"
@@ -704,6 +706,28 @@ def _cited_spec(run_dir, model_set, variant):
     return spec
 
 
+def _rows_key(rows) -> str:
+    """A hash of one hour's dispatch: the reactive correction holds for this dispatch alone."""
+    table = rows[["unit_id", "p_mw", "status"]].sort_values("unit_id")
+    return hashlib.sha256(table.to_csv(index=False, float_format="%.9g").encode()).hexdigest()
+
+
+def hour_reactive(run_dir, period, hour, rows):
+    """The stored reactive dispatch of one hour (``HourReactive``), or why the hour is handed over without one."""
+    from gridspine.handoff.hour_reactive import HourReactive
+
+    path = Path(run_dir) / REACTIVE_DISPATCH_JSON
+    if not path.is_file():
+        return HourReactive(why="This study was stored before the app kept the corrected hour: run the study again.")
+    found = [d for d in json.loads(path.read_text()) if (d["period"], d["hour"]) == (period, hour)]
+    if not found or found[0]["rows"] != _rows_key(rows):
+        return HourReactive(why="The study's reactive check does not cover this dispatch of the hour: run the study "
+                                "again.")
+    if not found[0]["converged"]:
+        return HourReactive(why="The study's reactive check found no solution for this hour.")
+    return HourReactive(found[0]["setpoints"], float(found[0]["not_installed_mvar"]))
+
+
 def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=(), load_kinds=None) -> list:
     """The PSS/E handoff of a ranked run (plan I8): one bundle per island
     critical hour (``island_hours``), or per ``hours`` given, under
@@ -749,7 +773,8 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
             bundles.append(export_campus_bundle(stage, campus, rows.reset_index(drop=True), f"p{period}_h{hour}",
                                                 ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
                                                 ratings=ratings, filter_branches=filter_branches,
-                                                load_kinds=load_kinds))
+                                                load_kinds=load_kinds,
+                                                reactive=hour_reactive(run_dir, period, hour, rows)))
         if bundles:
             _swap_in(stage, out)
     finally:
@@ -855,7 +880,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     campus = load_run_campus(run_dir)
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
     flows, reactive, trafo_rows, bus_rows, pcc_rows, q_rows, line_rows = {}, {}, [], [], [], [], []
-    cap_rows = []
+    cap_rows, dispatch = [], []
     for period, hour in selection[["period", "hour"]].itertuples(index=False):
         period, hour = int(period), int(hour)
         rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
@@ -874,6 +899,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         q_rows.append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
                        "q_final_mvar": r.q_final_mvar, "q_inverters_mvar": r.q_inverters_mvar,
                        "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
+        dispatch.append({"period": period, "hour": hour, "rows": _rows_key(rows), "converged": r.converged,
+                         "setpoints": r.setpoints, "not_installed_mvar": r.q_comp_mvar})
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
     sc_frames = []
@@ -898,6 +925,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             cap_rows, columns=["period", "hour", "case", *SERIES_CAP_COLUMNS]).to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / REACTIVE_CSV, pd.DataFrame(q_rows).to_csv(index=False))
+    _write_text_atomic(run_dir / REACTIVE_DISPATCH_JSON, json.dumps(dispatch, indent=2))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
     _write_text_atomic(run_dir / REQUIREMENT_JSON, json.dumps(requirement, indent=2))
     _write_text_atomic(run_dir / SHORT_CIRCUIT_CSV, short_circuit.to_csv(index=False))
@@ -2597,8 +2625,9 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
     from gridspine.handoff import converter_controls as CC
     from gridspine.handoff.dgs_writer import HARMONIC_COLUMNS, NOT_WRITTEN_COLUMNS, PENDING_VERIFICATION, write_dgs
     from gridspine.handoff.harmonic_filter_export import with_filter_shunts
+    from gridspine.handoff.hour_reactive import reactive_manifest
     from gridspine.readback.results import DGS_NAMES_CSV
-    from gridspine.static.campus_flow import apply_hour
+    from gridspine.static.campus_flow import apply_hour, apply_setpoints
     from gridspine.static.loadflow import run_lf
 
     run_dir = Path(run_dir)
@@ -2618,7 +2647,9 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
         out.mkdir(parents=True, exist_ok=True)
         hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
         apply_hour(hour_campus, rows.reset_index(drop=True))
+        reactive = hour_reactive(run_dir, period, hour, rows)
         net = hour_campus.net
+        apply_setpoints(net, reactive.setpoints or {})
         exp = write_dgs(net, out / f"{case}.dgs", title=f"{campus.name} p{period} h{hour}",
                         harmonics=harmonics, converters=converters, filters=filter_branches)
         exp.names.to_csv(out / DGS_NAMES_CSV, index=False)
@@ -2637,7 +2668,8 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
                                           "verified for ElmGenstat; dgs_name joins each row to its element.",
                     "no_spectrum": sorted(sources.loc[sources["status"] != "spectrum", "pp_name"]),
                     "not_written": _json_ready(exp.not_written[list(NOT_WRITTEN_COLUMNS)].to_dict("records")),
-                    "pending_verification": [PENDING_VERIFICATION]}
+                    "pending_verification": [PENDING_VERIFICATION],
+                    **reactive_manifest(f"p{period}_h{hour}", reactive)}
         if exp.notes:  # only then, so a case without one keeps its bytes
             manifest["notes"] = list(exp.notes)
         if filter_branches:  # likewise only with a chosen set

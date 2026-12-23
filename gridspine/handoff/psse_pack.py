@@ -76,6 +76,7 @@ from gridspine.handoff.psspy_scripts import (
     check_script,
     write_scripts,
 )
+from gridspine.handoff.hour_reactive import reactive_readme
 from gridspine.handoff.raw_writer import (
     ZX_PU,
     _bus_numbers,
@@ -590,6 +591,7 @@ def write_psse_pack(
     system_cases=None,
     dispatch_points=None,
     chain_fingerprint=None,
+    reactive=None,
 ) -> dict:
     """
     Write the pack into ``out`` and return its manifest (also written as
@@ -616,7 +618,8 @@ def write_psse_pack(
     present only then, and ``system_cases.json`` repeats them. The dispatch
     points share ``sync_lines``: the caller drafts records that hold for all of
     them (``campus_bundle`` refuses others). ``chain_fingerprint`` (64 lower-case hex digits) is
-    repeated in the manifest when given.
+    repeated in the manifest when given. ``reactive`` (``hour_reactive.reactive_manifest``)
+    says whether ``campus`` is the hour before or after its reactive correction.
 
     The manifest names the pack (``pack``, ``pack_version``), lists every file
     but itself with its SHA-256 and carries their ``data_hash``
@@ -835,6 +838,7 @@ def write_psse_pack(
             if bypasses
             else {}
         ),
+        **(reactive or {}),
         **shunts_manifest(net),
         "dyr": {"not_written": no_record},
         "contingencies": {
@@ -1018,6 +1022,7 @@ def _readme(m) -> str:
             "",
         ]
     lines += _system_readme(m)
+    lines += reactive_readme(m) if "reactive" in m else []
     lines += shunts_readme(m)
     lines += ["## Assumed values", ""]
     lines += [

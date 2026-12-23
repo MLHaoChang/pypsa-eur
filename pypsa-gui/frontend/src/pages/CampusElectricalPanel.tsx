@@ -688,6 +688,23 @@ export function caseWhen(b: { name: string, period: number | null, hour: number 
 export const caseWhenAria = (b: { name: string, period: number | null, hour: number | null }): string =>
   caseWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')
 
+/** Whether the cases are their hours before or after the study's reactive correction. */
+function PsseReactive({ bundles }: { bundles: PsseBundle[] }) {
+  const before = bundles.filter(b => b.reactive?.state !== 'after')
+  if (before.length === 0) return (
+    <p data-testid="psse-corrected" className="text-[12px] text-muted mb-2">
+      Each case holds its hour after reactive correction: the steps of the capacitor banks and shunt reactors, and the converters' reactive power, are those of the study's reactive check. The README names them.
+    </p>
+  )
+  const old = before.some(b => !b.reactive)
+  return (
+    <p data-testid="psse-uncorrected" className="text-[12px] text-warn mb-2">
+      {before.length === bundles.length ? 'Each case holds its hour' : `${before.map(caseWhen).join(', ')}: this holds the hour`} before reactive correction: the capacitor banks and shunt reactors are switched off, and the converters give no reactive power.
+      {old ? ' Run the study again to get the corrected hour.' : ' The README says why.'}
+    </p>
+  )
+}
+
 export function CampusPsseSection({ name }: { name: string }) {
   const psse = useQuery({ queryKey: ['campus-psse', name], queryFn: () => campusApi.psse(name), retry: false })
   const guided = useUIStore(st => st.uiMode) === 'guided'
@@ -713,9 +730,7 @@ export function CampusPsseSection({ name }: { name: string }) {
             : 'These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct them.'}
         </p>
       )}
-      <p data-testid="psse-uncorrected" className="text-[12px] text-muted mb-2">
-        Each case holds its hour before reactive correction: the capacitor banks and shunt reactors are switched off, and the converters give no reactive power.
-      </p>
+      <PsseReactive bundles={d.bundles} />
       <ul className="space-y-1">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
