@@ -777,6 +777,14 @@ MASTER_FINGERPRINTS = {
 }
 
 
+def _without_inflation(d):
+    """The template's settings as shipped before REAL-RATE-1 (no inflation in the sizing): master's digests stand."""
+    import json
+
+    path = d / "solver_config.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "inflation_rate": 0.0}))
+
+
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
 def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     """Without a bundle the fingerprint is master's; the bundle's metadata keys
@@ -787,6 +795,7 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     from project_templates import eh_templates as T
     from services import workflow_tools
     from services.project_context import ProjectContext
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
     build = {
         "eh_datacenter": T.build_eh_datacenter,
@@ -794,7 +803,8 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     }[tid]
     d = tmp_path / tid
     T.write_sidecars(d, tid)
-    n = build()
+    _without_inflation(d)
+    n = at_the_nominal_rate(build())
     ctx = ProjectContext(network=n, storage_dir=str(d))
     assert (
         workflow_tools._network_input_fingerprint(ctx, exact=True)
@@ -834,13 +844,15 @@ def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid):
     from project_templates import eh_templates as T
     from routers import results as R
     from routers.projects import _solver_config_from_dict
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
     def digest(d):
         T.write_sidecars(d, tid)
-        cfg = _solver_config_from_dict(T.solver_config(tid))
+        shipped = {**T.solver_config(tid), "inflation_rate": 0.0}
+        cfg = _solver_config_from_dict(shipped)
         h, _ = R._ic_assumptions(
             cfg,
-            T.BUILDERS[tid](),
+            at_the_nominal_rate(T.BUILDERS[tid]()),
             lock=contextlib.nullcontext(),
             extra_assets=None,
             result_df=R._result_df,
