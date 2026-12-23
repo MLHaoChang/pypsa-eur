@@ -617,7 +617,9 @@ _TS_COMPONENTS: list[str] = [
 ]
 
 
-def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
+def _backup_network_ts_to_user_ts(
+    n=None, store: dict | None = None, meta_store: dict | None = None
+) -> None:
     """
     Copy time series from the network's _t tables into a user time-series store.
 
@@ -626,6 +628,9 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
     is right for every route; a caller that passes a non-active ``n`` (a save of
     a background context) must pass that context's ``store`` with it, or it
     ingests one project's profiles into another project's store.
+
+    ``meta_store`` is given only with a ``store`` that no context owns, such as
+    the undo snapshot's own copy.
 
     Walks every non-empty (component, attribute) pair. Only copies a column when:
       - it is not already in _user_ts, OR
@@ -650,8 +655,9 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
     # The paired provenance channel (RP-14): a seeded column is the network's
     # own series, recorded as such so it is not read as a measured upload
     # (`defaults.is_measured`: an entry with no record is an upload).
-    meta_store = (_user_ts_meta if (store is None or store is _user_ts)
-                  else _meta_store_for(store))
+    if meta_store is None:
+        meta_store = (_user_ts_meta if (store is None or store is _user_ts)
+                      else _meta_store_for(store))
     if store is None:
         store = _user_ts
     for comp in _TS_COMPONENTS:
@@ -704,6 +710,35 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
                         store[key] = series.copy()
                         if meta_store is not None:
                             meta_store[key] = dict(NETWORK_NATIVE_META)
+
+
+def _live_columns(n) -> dict:
+    """The network's own column for each series in the active context's store
+    (copies), to compare after an edit with ``_forget_rewritten``."""
+    out = {}
+    with _user_ts_lock:
+        keys = list(_user_ts)
+    for comp, attr, col in keys:
+        frame = getattr(n, f"{comp}_t", {}).get(attr)
+        if frame is not None and col in frame.columns:
+            out[(comp, attr, col)] = frame[col].copy()
+    return out
+
+
+def _forget_rewritten(n, before: dict) -> None:
+    """Drop the store's copy of each series that an edit of the network rewrote
+    or removed since ``before`` (``_live_columns``), with its provenance.
+
+    Every save copies the input series into the store and re-applies the store. An
+    edit that writes the network alone would be put back by the next one. That
+    save takes the network's new column in again."""
+    now = _live_columns(n)
+    with _user_ts_lock:
+        for key, old in before.items():
+            new = now.get(key)
+            if new is None or not new.equals(old):
+                _user_ts.pop(key, None)
+                _user_ts_meta.pop(key, None)
 
 
 def _rebase_flat_user_ts(new_idx: pd.DatetimeIndex) -> int:

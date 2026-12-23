@@ -215,6 +215,12 @@ def update_dc_load(
             f"dc_load.{units[0]}",
             "project_not_open",
         )
+    from services.pypsa_service import PyPSAService
+    from services.user_timeseries import _forget_rewritten, _live_columns
+
+    # The stored copies of the open project's series follow the edit (below).
+    stored_series = network is not None and network is PyPSAService.get_network()
+    before = _live_columns(network) if stored_series else {}
     saved = None
     if series_changed:
         if (
@@ -304,6 +310,8 @@ def update_dc_load(
         if picked is not None:
             _restore_candidates(network, solver_state, picked)
         raise
+    if stored_series:
+        _forget_rewritten(network, before)
     return {
         "spec": meta["dc_load"]["spec"],
         "series_changed": series_changed or bool(units),
