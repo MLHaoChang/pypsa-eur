@@ -66,7 +66,8 @@ RULES_OUT_OF_DATE_TEXT = ("Out of date: the app now solves this project more acc
 def _out_of_date() -> str | None:
     """What an exported file says of its results: the optimisation's own verdict now, None while they are
     current, absent, or came with the project and were never compared. An edit made here counts too where the
-    solve recorded nothing to compare with (`kept_run_stale`)."""
+    solve recorded nothing to compare with (`kept_run_stale`). Call it inside the export's `ctx_read`: it reads
+    the network too, and must judge the state the file holds."""
     from services.provenance_graph import runs
 
     ctx = PyPSAService.get_active_context()
@@ -110,8 +111,8 @@ def _export_netcdf_bytes() -> bytes:
         tmp = pathlib.Path(f.name)
     # AA 39: read through the context's write epoch, so an export never
     # captures a chat write that is then rolled back.
-    ctx_read(PyPSAService.get_active_context(), lambda n: _dump_netcdf(n, tmp))
-    _say_in_netcdf(tmp, _out_of_date())
+    text = ctx_read(PyPSAService.get_active_context(), lambda n: (_dump_netcdf(n, tmp), _out_of_date())[1])
+    _say_in_netcdf(tmp, text)
     data = tmp.read_bytes()
     tmp.unlink(missing_ok=True)
     change_log_service.log("export", "Network", "network.nc", "Exported network as NetCDF (.nc)")
@@ -185,11 +186,11 @@ def _export_csv_zip_bytes() -> bytes:
     with tempfile.TemporaryDirectory() as tmpdir:
         # AA 39: read through the context's write epoch, into a fresh folder
         # per attempt so a discarded read leaves no file behind; the zip after.
-        out = ctx_read(PyPSAService.get_active_context(),
-                       lambda n: _csv_folder(n, tempfile.mkdtemp(dir=tmpdir)))
+        out, text = ctx_read(PyPSAService.get_active_context(),
+                             lambda n: (_csv_folder(n, tempfile.mkdtemp(dir=tmpdir)), _out_of_date()))
         _map_csv_folder(out, _escape_formula)
         meta = pathlib.Path(out, "meta.json")
-        meta.write_text(_said(meta.read_text() if meta.is_file() else "", _out_of_date()))
+        meta.write_text(_said(meta.read_text() if meta.is_file() else "", text))
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for f in pathlib.Path(out).rglob("*"):
                 if f.is_file():
@@ -257,9 +258,9 @@ def _export_excel_bytes() -> bytes:
 
     with tempfile.TemporaryDirectory(prefix="excel-export-") as d:
         nc, tmp = str(pathlib.Path(d) / "network.nc"), str(pathlib.Path(d) / "network.xlsx")
-        # AA 39: only the .nc dump reads the network; the child works on the file.
-        ctx_read(PyPSAService.get_active_context(), lambda n: _dump_netcdf(n, nc))
-        _say_in_netcdf(nc, _out_of_date())
+        # AA 39: only the .nc dump and its verdict read the network; the child works on the file.
+        text = ctx_read(PyPSAService.get_active_context(), lambda n: (_dump_netcdf(n, nc), _out_of_date())[1])
+        _say_in_netcdf(nc, text)
         spawn = multiprocessing.get_context("spawn")
         recv, send = spawn.Pipe(duplex=False)
         child = spawn.Process(target=_excel_child, args=(nc, tmp, send), daemon=True, name="excel-export")
