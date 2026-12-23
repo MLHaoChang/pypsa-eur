@@ -808,11 +808,14 @@ def test_a_publish_that_dies_mid_rename_is_put_back(tmp_path):
 def test_the_settings_shown_are_those_of_the_sizing_shown(hub, monkeypatch, end):
     """E8-40: the sizing was published before the purchases and its settings
     after them, so a run that ended between the two showed the new sizing
-    beside the previous margin, and called it up to date."""
+    beside the previous margin, and called it up to date. Since E9-01 both
+    are published at the end: a stop leaves the earlier run, a refusal the new sizing."""
     from gridspine.schema.contracts import ContractError
 
     ce.draft(hub)
     ce.run(hub, {"k": 1, "margin": 0.2})
+    run_dir = ce.campus_dir(hub) / "run"
+    before = {p.relative_to(run_dir).as_posix(): p.read_bytes() for p in run_dir.rglob("*") if p.is_file()}
     seen, sized, size = [], [], ce.cs.size_campus
 
     def spy(run_dir, criteria, **kw):
@@ -833,8 +836,11 @@ def test_the_settings_shown_are_those_of_the_sizing_shown(hub, monkeypatch, end)
     with pytest.raises((ce.CampusRunAborted, HTTPException)):
         ce.run(hub, {"k": 1, "margin": 0.6}, **kwargs)
     state = ce.get_state(hub)
+    after = {p.relative_to(run_dir).as_posix(): p.read_bytes() for p in run_dir.rglob("*") if p.is_file()}
     assert sized == [0.6]
-    assert state["settings"]["margin"] == 0.6 and state["stale"] is False
+    assert (after == before) is (end == "stopped before the purchases")
+    shown = 0.6 if end == "purchase refused" else 0.2
+    assert state["settings"]["margin"] == shown and state["stale"] is False
 
 
 @pytest.mark.parametrize("first", [True, False])

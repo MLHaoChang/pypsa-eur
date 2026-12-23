@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 from gridspine.static import campus_joint, campus_milp
-from gridspine.static.campus_compliance import open_reactive_limits
+from gridspine.static.campus_compliance import band_distance, open_reactive_limits
 from gridspine.static.campus_invest import SelectionState, select_assets
 from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_milp import select_assets_milp
@@ -244,6 +244,15 @@ def test_the_loops_own_result_names_the_open_limit(tmp_path):
     assert out["scope"]["band_distance"][0]["band_mvar"] == pytest.approx(0.05)
     assert list(out["history"].columns)[:3] == ["iteration", "need", "from"]
     assert out["short_circuit"] is not None and len(out["short_circuit"])
+    assert "lifetime_a" not in out["investment"]
+    # the distance is that of this purchase, not of the least-cost choice it replaces
+    limits = {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": 50.0}
+    own = band_distance(out["pcc"], limits, {**PROFILE, "q_capability_pq": tight})
+    assert out["scope"]["band_distance"] == own
+    least = select_assets(
+        spec, table, sel, lib, req, {**PROFILE, "q_capability_pq": tight}
+    )
+    assert least["scope"]["band_distance"] != own
 
 
 def _joint_of(tmp_path, profile, **kwargs):
