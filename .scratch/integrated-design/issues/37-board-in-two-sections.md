@@ -59,20 +59,25 @@ Upper end, read from the network:
 | One board | 5.48 |
 | Two sections, one feed per load, cooling and offices on the grid's section | 4.93 |
 | Two sections, two feeds for cooling and offices | 3.33 |
+| The same, IT board in two sections as well | 2.11 (P0's code; not checked by GK A2; failed starts not in it) |
 
-**So the main board in two sections alone does not bring the data centre under 3.** In the 3.33, the IT load's own breaker is 0.80 and its board's four connections 0.56. The next remedy is the same as on the microgrid: the IT board in two sections as well, fed from both. By my own hand about 2.1, not checked; P0 works it out. Condition 1 covers it: any board, also one behind another.
+**So the main board in two sections alone does not bring the data centre under 3.** In the 3.33, the IT load's own breaker is 0.80 and its board's four connections 0.56. The next remedy is the same as on the microgrid: the IT board in two sections as well, fed from both, for about EUR 120,900 more (assumed, one bay's price per division). Condition 1 covers it: any board, also one behind another.
 
-**Microgrid**, 1 added diesel, battery, two hospital feeders, homes fed from both sections. Simulated by P0 over whole years with the shared fuel store (`repro/board_year.py`, `board_section.py` on `claude/board-two-sections` @2b42edf7); **not checked yet by GK A2**:
+**Microgrid**, 1 added diesel, battery, two hospital feeders, homes fed from both sections. Simulated by P0 over whole years with the shared fuel store (`repro/board_year.py`, `board_section.py` on `claude/board-two-sections`); **checked and corrected by GK A2, 23 December** (as reported by P0). One board fault in 650 years; the diesel's total outage rate is held at the typed 5 %, failed starts included:
 
-| Chance that a diesel fails to start | One board | Main board in two | Hospital's board in two as well |
+| Start fails | Several fail to start together | Main board in two | Hospital's board in two as well |
 |---|---|---|---|
-| 0.13 % | 4.76 | 2.64 | 1.56 |
-| 0.66 % | 5.07 | 2.97 | 1.89 |
-| 1.20 % | 5.53 | 3.44 | 2.36 |
-| 1.88 % | 6.31 | 4.24 | 3.16 |
+| 0.13 % (low end) | mean | 2.65 | 1.57 |
+| 0.66 % | mean | 2.78 | 1.70 |
+| 1.88 % | mean | 3.23 | 2.15 |
+| **1.88 % (bad end, decides)** | **95 % end** | **3.81** | **2.73** |
 
-- Main board only: 2.97 is too close to call, and it holds only up to 0.66 %. With one feed for the homes it misses in every row (4.46 to 6.04).
-- Start failures: Marqusee and Jenket 2020, table 3, OSTI 1659849. GK A2 decides which row is the bad end.
+- One board: 5.93 at the bad end. **Main board alone: not decided.**
+- **Hospital's board as well: 2.73, under the goal, but still "not decided",** because the typed 5 % has no source; at 6 % it is 3.09.
+- The count ends at the hospital's terminals; the board inside the building is not counted.
+- **No "reached" from this offer at a site whose generators start often, until the engine counts failed starts.**
+- Sources: start failures, Marqusee and Jenket 2020, table 3, OSTI 1659849; several together, NRC, CCF Parameter Estimations 2010 Update, p. 329.
+- Homes with one feed and only the main board split: a miss in every row of the first version (4.46 to 6.04), which counted failed starts twice; not recalculated.
 - Batteries full at the start of every week: no effect found on this site, 0.287 for one week and 0.293 for 52 in a row, both ± 0.022.
 - Price, 2025 euros: one-board design 1,503,500; main board in two + 239,500; hospital's board in two + 120,900. Assumed: 1 km per feeder, one bay's price (40,300) for each division.
 
