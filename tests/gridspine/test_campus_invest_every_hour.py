@@ -12,6 +12,7 @@ One transformer alone then carries 34.7 MVA with its losses, 41.7 MVA with the
 """
 
 import dataclasses
+from types import SimpleNamespace
 
 import pandas as pd
 import pypsa
@@ -22,6 +23,7 @@ from gridspine.drivers import campus_study as cs
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_invest, campus_joint, parallel
+from gridspine.static.campus_invest import unsolved_hours
 from gridspine.static.campus_joint import JointLimit
 from gridspine.static.campus_milp import HISTORY_COLUMNS
 
@@ -437,6 +439,99 @@ def test_an_hour_without_a_solution_ends_the_joint_search(run, monkeypatch):
     out = _joint(run)
     assert out["summary"]["stop"] == "not_held" and out["summary"]["rounds"] == 1
     assert "no load flow solution at every hour: no solution at 7" in out["fallback"]
+
+
+def test_a_case_without_a_solution_makes_its_hour_unsolved():
+    """The dispatch of hour 8 solves and one of its outages does not."""
+
+    def ran(ok):
+        return SimpleNamespace(converged=ok)
+
+    study = SimpleNamespace(
+        reactive={(2030, 7): ran(True), (2030, 8): ran(True), (2030, 9): ran(False)},
+        flows={
+            (2030, 7): {"intact": ran(True), "N-1:TR1": ran(True)},
+            (2030, 8): {"intact": ran(True), "N-1:TR1": ran(False)},
+            (2030, 9): {"intact": ran(True)},
+        },
+    )
+    assert unsolved_hours(study) == [(2030, 8), (2030, 9)]
+
+
+def test_the_last_check_keeps_the_joint_dispatch_at_the_hours_it_was_chosen_for(
+    run, monkeypatch
+):
+    at, seen = (2030, 2), {}
+
+    def milp(*a, c8, **kw):
+        state = c8["state"]
+        own = state.study
+        seen["flows"], seen["reactive"] = dict(own.flows[at]), own.reactive[at]
+        best = SimpleNamespace(
+            point=None,
+            study=SimpleNamespace(
+                flows={at: seen["flows"]},
+                reactive={at: seen["reactive"]},
+                taps=own.taps.iloc[:0],
+            ),
+        )
+        prob = SimpleNamespace(
+            realise=lambda point: (state.needs, c8["spec"], state.added)
+        )
+        row = dict.fromkeys(HISTORY_COLUMNS, 0)
+        return {
+            "milp_history": pd.DataFrame([row]),
+            "summary": {"stop": "converged"},
+            "chosen": (prob, best),
+        }
+
+    class Seen(Exception):
+        pass
+
+    orig = campus_joint._recheck
+
+    def recheck(*a, **kw):
+        seen["study"] = orig(*a, **kw).study
+        raise Seen
+
+    monkeypatch.setattr(campus_joint, "select_assets_milp", milp)
+    monkeypatch.setattr(campus_joint, "_recheck", recheck)
+    with pytest.raises(Seen):
+        _joint(run)
+    study = seen["study"]
+    assert set(study.flows) == {(2030, h) for h in range(H)}
+    assert study.flows[at] is seen["flows"] and study.reactive[at] is seen["reactive"]
+
+
+def test_an_hour_that_fails_only_in_the_transformer_sizing_joins_the_search():
+    """Every loading is below 100 %; the sizing at hour 7 needs more than is installed."""
+    net = SimpleNamespace(
+        bus=pd.DataFrame({"name": ["PCC", "MV"]}),
+        trafo=pd.DataFrame({"name": ["TR1"], "hv_bus": [0], "lv_bus": [1]}),
+    )
+    study = SimpleNamespace(
+        campus=SimpleNamespace(net=net),
+        trafo=pd.DataFrame(
+            {"trafo": ["TR1"], "loading_pct": [96.0], "period": [2030], "hour": [2]}
+        ),
+        sizing=pd.DataFrame(
+            {
+                "worst_unit": ["TR1"],
+                "adequate": [False],
+                "worst_period": [2030],
+                "worst_hour": [7],
+            }
+        ),
+    )
+    need = SimpleNamespace(
+        key="transformer TR1", target={"hv_bus": "PCC", "lv_bus": "MV"}
+    )
+    cand = SimpleNamespace(
+        study=study,
+        needs=[need],
+        fails=[("transformer TR1", "transformer_loading", "", 0)],
+    )
+    assert campus_joint._worst_hours(cand) == [((2030, 7), "transformer_loading")]
 
 
 def test_a_cancel_in_the_search_keeps_the_least_cost_choice(run):
