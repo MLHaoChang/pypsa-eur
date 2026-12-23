@@ -28,7 +28,7 @@ Blocked by: 01, 02 (G4), sourced failure data
     - The standing transformer stays, one is added: own breaker on each side, own board section where the board has two, sized to carry the whole connection.
     - Price from the library: the smallest unit that carries it at the site's power factor, plus one bay each side. **A part without a price is named and the sum shown as "at least EUR ...";** then the design is not called the cheapest (as in issue 37). While the operator's own charge and a second line are empty, the result names them too, but they do not block the ranking.
     - Both out together: a share with a source or an input, named when not counted. The common line: named, or counted per km.
-    - A connection at one voltage has no transformer to double; there a second circuit is the measure. Its failure row must not hold a transformer either (issue 30, point 10).
+    - A connection at one voltage has no transformer to double; there a second circuit is the measure. Its bad end is the breaker's alone (issue 30, point 10).
 12. **A spare transformer on site** is offered only when the user has typed the time to swap it.
 
 ## Tests, each with a mutant that fails it
