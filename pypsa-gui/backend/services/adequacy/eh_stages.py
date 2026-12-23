@@ -1043,7 +1043,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
 
     import pandas as pd
 
-    from services.adequacy.copt import screening_analysis
+    from services.adequacy.copt import fidelity_note, merge_rough, rough_table_note, screening_analysis
     from services.adequacy.mc_zonal import _area_common_mode_q
 
     weights = pd.Series(inputs.weights, index=index)
@@ -1051,8 +1051,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     def run(down):
         units, res = _screening_fleet(inputs, zonal, scope, down=down)
         return screening_analysis(units, pd.Series(res, index=index),
-                                  weights=weights, voll=voll,
-                                  delta_mw=1.0), units
+                                  weights=weights, voll=voll), units
 
     cm_areas = ([k for k, a in enumerate(zonal.areas)
                  if _area_common_mode_q(a) > 0.0] if zonal is not None else [])
@@ -1095,6 +1094,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
         "lolp_max_is_upper_bound": True,
         "by_period": by_period,
         "common_mode_states": len(states),
+        **merge_rough((p, a["metrics"]) for p, _d, a, _u in states),
     }
     merged: dict[str, dict] = {}
     for p, _d, a, _u in states:
@@ -1155,7 +1155,9 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             occurrence_per_year=occ,
             in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
     rows = sorted(merged.values(), key=lambda r: (-r["delta_eue_mwh"], r["name"]))
-    return {**base_analysis, "metrics": metrics, "rows": rows}, base_units, note
+    said = [fidelity_note(base_analysis["split"]), rough_table_note(metrics)]
+    return ({**base_analysis, "metrics": metrics, "rows": rows, "fidelity_note": " ".join(filter(None, said)) or None},
+            base_units, note)
 
 
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,

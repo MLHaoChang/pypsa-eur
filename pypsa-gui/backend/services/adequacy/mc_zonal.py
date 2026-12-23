@@ -658,8 +658,8 @@ def expected_surplus_fraction(grid_units, grid_residual, *, cap, ratio,
 
 # ── review of WP3: the exact import metric ───────────────────────────────
 
-#: At most this many levels for the hub-side import distribution; the level
-#: width is ``max(1 MW, total import cap / MAX_IMPORT_LEVELS)``.
+#: At most this many levels for the hub-side import distribution, and at
+#: least half as many (``_import_step_mw``).
 MAX_IMPORT_LEVELS = 128
 
 
@@ -672,6 +672,25 @@ def _area_common_mode_q(area) -> float:
     for c in getattr(area, "common_mode", ()) or ():
         up *= 1.0 - float(c.q)
     return 1.0 - up
+
+
+def _import_step_mw(caps, max_levels: int = MAX_IMPORT_LEVELS) -> float:
+    """
+    The level width for areas that can import ``caps`` MW: 1/64 of the import
+    at most, at any size (E4-44; a fixed 1 MW left a site that imports less
+    without any import). Below ``max_levels`` MW it is 1 MW divided by a whole
+    number, so whole MW stay exact, and one that fits every cap if there is one.
+    """
+    from services.adequacy.copt import _on_grid
+
+    total = sum(caps)
+    if total <= 0.0:
+        return 1.0
+    if total > max_levels:
+        return total / max_levels
+    most = int(max_levels / total + 1e-9)
+    return 1.0 / next((k for k in range(most, most // 2, -1)
+                       if all(_on_grid(c, 1.0 / k) for c in caps)), most)
 
 
 def exact_import_metrics(z: ZonalInputs, *,
@@ -693,8 +712,8 @@ def exact_import_metrics(z: ZonalInputs, *,
     ``P[D ≥ j·δ] = P[C_grid ≥ r + j·δ/ratio]`` from the area's own COPT, the
     common-mode event (WP4) as a point mass at 0; areas are independent and
     convolved per hour. ``D`` is rounded DOWN to the level grid (≤ δ MW
-    conservative; exact when every quantity is a multiple of δ, e.g. δ = 1
-    MW on integer data). With no hub or grid storage this equals the MC's
+    conservative; exact when every quantity is a multiple of δ, e.g. on
+    integer data). With no hub or grid storage this equals the MC's
     expected LOLE / EUE (pinned against a 4000-draw MC).
     """
     from services.adequacy.copt import _availability_mw
@@ -705,7 +724,6 @@ def exact_import_metrics(z: ZonalInputs, *,
     base = [u for i, u in enumerate(hub.units) if i not in imp_all]
     firm_total = np.zeros(H, dtype=np.float64)
     specs = []
-    total_max = 0.0
     for a in z.areas:
         firm = np.asarray(a.firm_import_mw, dtype=np.float64)
         firm_total = firm_total + firm
@@ -713,9 +731,8 @@ def exact_import_metrics(z: ZonalInputs, *,
                  for i in a.import_idx]
         omax = float(firm.max(initial=0.0)) + sum(float(v.max(initial=0.0))
                                                   for _q, v in links)
-        total_max += omax
         specs.append((a, firm, links, omax))
-    delta = max(1.0, total_max / float(max_levels)) if total_max > 0 else 1.0
+    delta = _import_step_mw([s[3] for s in specs], max_levels)
     res = hub.residual + firm_total
 
     pmf = np.ones((H, 1), dtype=np.float64)

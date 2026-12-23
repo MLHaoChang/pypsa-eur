@@ -161,7 +161,8 @@ def test_the_exact_import_metric_is_the_mc_expectation(kw):
     assert ok, info
     ok, info = _within_ci(exact["eue_mwh"], res, "eue_mwh", "eue_ci")
     assert ok, info
-    assert exact["delta_mw"] == pytest.approx(1.0)
+    # a whole number of levels per MW, so whole MW stay exact
+    assert 1.0 / exact["delta_mw"] == pytest.approx(round(1.0 / exact["delta_mw"]))
 
 
 def test_two_sampled_links_into_one_area_mix_exactly():

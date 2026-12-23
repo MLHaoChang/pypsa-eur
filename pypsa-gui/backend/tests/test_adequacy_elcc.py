@@ -136,7 +136,7 @@ def test_a_perfect_units_elcc_is_its_capacity_under_common_random_numbers():
     assert row["status"] == "ok", row
     assert row["nameplate_mw"] == pytest.approx(100.0)
     tol = E.default_tol_mw(100.0)
-    assert tol == pytest.approx(0.5)
+    assert tol == pytest.approx(0.1)
     # Bracketed above by the nameplate; below by the smallest positive margin.
     assert row["elcc_mw"] <= 100.0
     assert abs(row["elcc_mw"] - 100.0) <= tol, row["elcc_mw"]
@@ -551,14 +551,11 @@ def test_the_row_shape_is_the_same_whatever_the_status():
     assert E.MAX_ELCC_ASSETS == 10
 
 
-def test_the_tolerance_default_scales_with_the_nameplate_and_has_a_floor():
-    """Spec §3: ``tol_mw = max(0.5, 0.001·nameplate)`` — a relative tolerance
-    so a 5 GW nuclear unit is not bisected to half a megawatt (≈ 13 extra
-    evaluations of a study that costs seconds each), with an absolute floor so
-    a 10 MW asset is not "resolved" to 10 kW it cannot support."""
-    assert E.default_tol_mw(10.0) == pytest.approx(0.5)
-    assert E.default_tol_mw(500.0) == pytest.approx(0.5)
-    assert E.default_tol_mw(5000.0) == pytest.approx(5.0)
+def test_the_tolerance_is_the_same_share_of_every_nameplate():
+    """E8-36: a floor of 0.5 MW returned the full nameplate for every asset
+    of 0.5 MW or less."""
+    for nameplate in (0.1, 10.0, 500.0, 5000.0):
+        assert E.default_tol_mw(nameplate) == pytest.approx(0.001 * nameplate)
     # An explicit tolerance overrides, and a tighter one may only move the
     # answer toward the true smallest Δ (which is 20 MW on this fixture).
     inp = _inputs([20.0] * 10, storage=(BATT,), nyears=1.0)

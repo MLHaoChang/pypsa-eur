@@ -180,6 +180,8 @@ export interface CoptPayload {
   }
   /** The one sentence about profiled units; null when the fleet has none. */
   fidelity_note?: string | null
+  /** Between which values the result lies, for a fleet too large to calculate exactly. */
+  rough_table_note?: string | null
   /** Phase 12d: the activity disclosure (see `ActivitySummary`). */
   activity?: ActivitySummary
   /** P7 honesty: rate library + provenance only — not full RAM/CMMS. */
@@ -394,13 +396,13 @@ export function CoptChips({ copt, proxyEnsMwh }: {
           {ramChipText({ units_provenance: copt.fleet.units_provenance })}
         </span>
       )}
-      {copt.fidelity_note && (
+      {copt.fidelity_note && !!copt.fleet.profile_units?.length && (
         <span
           className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted"
           data-testid="copt-fidelity-note"
           title={copt.fidelity_note}
         >
-          {(copt.fleet.profile_units?.length ?? 0)} on a profile
+          {copt.fleet.profile_units.length} on a profile
           {(copt.fleet.netted_beyond_cap?.length ?? 0) > 0
             ? `, ${copt.fleet.netted_beyond_cap!.length} netted beyond the cap`
             : ''}
@@ -413,6 +415,9 @@ export function CoptChips({ copt, proxyEnsMwh }: {
         >
           screening ≫ proxy — storage/network carry the adequacy
         </span>
+      )}
+      {copt.rough_table_note && (
+        <p className="basis-full text-[11px] text-muted" data-testid="copt-rough-table">{copt.rough_table_note}</p>
       )}
     </div>
   )

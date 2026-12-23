@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""Which correction of the Monte Carlo a stored study was made with.
+"""Which correction of the reliability calculation a stored study was made with.
 
 A study saved before a correction may hold wrong figures although nobody
 edited the network. The energy-hub study is the one study record a project
@@ -17,13 +17,18 @@ it.
 Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
+
+Revision 12 (E4-44; the numbers between belong to other corrections): the analytic outage table splits no size between two steps
+of 1 MW any more, and the import metric's step follows the import. A study that
+holds the table is marked unless its network proves that every size is a fixed
+whole number of MW and that it has no Link.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 3
+ENGINE_REVISION = 12
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -37,10 +42,12 @@ CORRECTED_TEXT = (
 )
 
 _MC_STAGES = ("mc_certify", "front")
+#: Where a report holds the analytic outage table's figures.
+_OUTAGE_TABLE = ("sections", "fmea_top", "payload", "class_a", "copt_metrics")
 
 
 def outdated(record, n=None) -> bool:
-    """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
+    """Whether the energy-hub study ``record`` holds reliability figures that a
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
     not at hand, which proves nothing."""
@@ -49,11 +56,15 @@ def outdated(record, n=None) -> bool:
     made_with = record.get(ENGINE_KEY)
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
         return False
-    if not _has_mc_figures(record.get("report")):
-        return False
-    if _may_have_passed(record["report"]):
+    made_with = made_with if isinstance(made_with, int) else 1
+    report = record.get("report")
+    if made_with < 12 and _holds(report, *_OUTAGE_TABLE) and not _proven(n, _whole_mw):
         return True
-    return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
+    if made_with >= 3 or not _has_mc_figures(report):
+        return False
+    if _may_have_passed(report):
+        return True
+    return made_with < 2 and not _proven(n, _hourly, _whole_mw)
 
 
 def corrected_fields(payload) -> dict:
@@ -86,21 +97,30 @@ def _has_mc_figures(report) -> bool:
 
 def _may_have_passed(report) -> bool:
     """Whether the certification says "pass"; a damaged one that cannot be read may have."""
+    return _holds(
+        report, "sections", "certification", "payload", "verdict", equal="pass"
+    )
+
+
+def _holds(report, *path, equal=None) -> bool:
+    """Whether the report has a value at ``path`` (``equal`` to this one, where
+    given); a part that cannot be read may have."""
     part = report
-    for key in ("sections", "certification", "payload", "verdict"):
+    for key in path:
         if part is None:
             return False
         if not isinstance(part, dict):
             return True
         part = part.get(key)
-    return part == "pass"
+    return bool(part) if equal is None else part == equal
 
 
-def _unaffected(n) -> bool:
+def _proven(n, *facts) -> bool:
+    """Whether the network at hand shows each of ``facts``."""
     if n is None:
         return False
     try:
-        return _hourly(n) and _whole_mw(n)
+        return all(fact(n) for fact in facts)
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return False
 

@@ -132,6 +132,30 @@ def test_an_older_pass_is_old_on_any_network(made_with, old):
         assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
 
 
+@pytest.mark.parametrize(
+    "made_with, old", [(None, True), (3, True), (11, True), (12, False)]
+)
+def test_an_older_outage_table_is_old_unless_every_size_is_whole(
+    made_with, old, monkeypatch
+):
+    # A later correction of something else does not mark the table again.
+    monkeypatch.setattr(R, "ENGINE_REVISION", 99)
+
+    # Revision 12 (E4-44): the table split a size between two steps of 1 MW.
+    def rec(class_a):
+        report = {"sections": {"fmea_top": {"payload": {"class_a": class_a}}}}
+        return _record(report=report, **{R.ENGINE_KEY: made_with})
+
+    table = rec({"copt_metrics": {"lole_hours": 1.0}})
+    assert R.outdated(table, _net(p_nom=33.3)) is old
+    assert R.outdated(table, None) is old
+    # Its steps have no say: the table has none.
+    assert R.outdated(table, _net(freq="3h")) is False
+    for without in ({"copt_metrics": None}, {}, None):
+        assert R.outdated(rec(without), _net(p_nom=33.3)) is False
+    assert R.outdated(rec("text"), _net(p_nom=33.3)) is old
+
+
 @pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
 @pytest.mark.parametrize("key", ["sections", "certification", "payload"])
 def test_a_damaged_certification_is_marked_and_raises_nothing(key, damaged):

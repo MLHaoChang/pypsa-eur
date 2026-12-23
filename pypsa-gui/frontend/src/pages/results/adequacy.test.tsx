@@ -115,6 +115,12 @@ describe('CoptChips — the screening row', () => {
     expect(chip.textContent).toBe('3 on a profile, 1 netted beyond the cap')
     expect(chip.getAttribute('title')).toMatch(/mixes them exactly per hour/)
   })
+  it('shows the range of a fleet too large for an exact table as a line, and no profile label', () => {
+    const range = 'This fleet has too many different unit sizes for an exact calculation.'
+    render(<CoptChips copt={coptPayload({ fidelity_note: range, rough_table_note: range })} proxyEnsMwh={null} />)
+    expect(screen.queryByTestId('copt-fidelity-note')).toBeNull()
+    expect(screen.getByTestId('copt-rough-table').textContent).toBe(range)
+  })
   // Phase 12h disclosures (whole-branch review, M9): the two lists were on
   // the wire and rendered nowhere.
   it('names the folded and includes-outages units when the payload carries them', () => {

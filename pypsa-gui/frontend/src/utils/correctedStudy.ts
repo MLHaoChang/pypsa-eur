@@ -1,5 +1,5 @@
 /** Why an energy-hub study reads out of date although nobody edited the network: an app update
- *  corrected the Monte Carlo after it ran (E4-02, E4-03). A cause of its own beside
+ *  corrected the reliability calculation after it ran (E4-02, E4-03, E4-44). A cause of its own beside
  *  `edited_since_study`, which stays about edits; where both hold, this one is shown, and the Results
  *  card names both (`correctedBannerText`). The cause is the
  *  backend's `engine_revision.CORRECTED_TEXT` (parity test in test_reliability_engine_revision.py). */
@@ -17,10 +17,10 @@ export const CORRECTED_EXPORT_TEXT =
 export const CORRECTED_TEXT = `Out of date: ${CORRECTED_REASON.replace(/^A/, 'a')}`
 /** On the Results card, which names the figures it covers. */
 export const CORRECTED_BANNER_TEXT =
-  'An app update corrected the reliability calculation after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh.'
-/** The same with an edit since, which puts the cost and the risks out of date too. */
+  'An app update corrected the reliability calculation after this study ran, so some of its figures may be wrong: the verdict, the expected shortfall or the risks. Run the study again to refresh.'
+/** The same with an edit since, which puts the cost out of date too. */
 export const CORRECTED_AND_EDITED_BANNER_TEXT =
-  'An app update corrected the reliability calculation after this study ran, and the network has been edited since. Its verdict, expected shortfall, design cost and risks may be wrong. Run the study again to refresh.'
+  'An app update corrected the reliability calculation after this study ran, and the network has been edited since. Its verdict, expected shortfall, design cost or risks may be wrong. Run the study again to refresh.'
 /** The card's one banner for a corrected study; null or missing means the server could not compare. */
 export const correctedBannerText = (edited: boolean | null | undefined): string =>
   edited === true ? CORRECTED_AND_EDITED_BANNER_TEXT

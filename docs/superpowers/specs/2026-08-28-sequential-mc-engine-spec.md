@@ -164,7 +164,8 @@ so ELCC can aggregate without re-implementing the loop):
   monotone non-increasing step function of Δ under CRN — equality is ill-posed).
 - Bracket `[0, nameplate]`; if unmet at nameplate → `{"status": "not_bracketed"}`
   (never extrapolate beyond nameplate; exceedance rejected in v1).
-- `tol_mw = max(0.5, 0.001·nameplate)` default. All evaluations same seed (CRN).
+- `tol_mw = 0.001·nameplate` default (E8-36: the 0.5 MW floor it had gave every
+  asset of 0.5 MW or less its full nameplate). All evaluations same seed (CRN).
 - Row (**[v1.2]** as delivered — nine keys, always all present): `{kind, name,
   nameplate_mw, elcc_mw, elcc_share, status: "ok"|"unidentifiable"|"not_bracketed",
   reason (None iff ok), baseline_lole_h, baseline_lole_ci}`. Route mapping: KeyError →

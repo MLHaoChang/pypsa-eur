@@ -6,6 +6,8 @@ import {
   modesSourceText, studyRepriceText, studyRowsOutOfDate,
 } from './fmeaSourceWords'
 import { runStamp } from '../../components/SourceRunLine'
+import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
+import { CORRECTED_REASON } from '../../utils/correctedStudy'
 
 const study = { per_mode: [], source: 'eh_study' as const, study_finished_at: 1_790_000_000 }
 const live = { per_mode: [], source: 'live' as const }
@@ -43,9 +45,11 @@ describe('the re-run note and the out-of-date state', () => {
     expect(studyRepriceText(live)).toBeNull()
   })
   it('is out of date only when the network is known to be edited since the study', () => {
-    expect(studyRowsOutOfDate({ ...study, edited_since_study: true })).toBe(true)
-    expect(studyRowsOutOfDate({ ...study, edited_since_study: false })).toBe(false)
-    expect(studyRowsOutOfDate({ ...study, edited_since_study: null })).toBe(false)
-    expect(studyRowsOutOfDate({ ...live, edited_since_study: true })).toBe(false)
+    expect(studyRowsOutOfDate({ ...study, edited_since_study: true })).toBe(OUT_OF_DATE_REASON)
+    for (const edited_since_study of [true, false, null])
+      expect(studyRowsOutOfDate({ ...study, edited_since_study, corrected_since_study: true })).toBe(CORRECTED_REASON)
+    expect(studyRowsOutOfDate({ ...study, edited_since_study: false })).toBeNull()
+    expect(studyRowsOutOfDate({ ...study, edited_since_study: null })).toBeNull()
+    expect(studyRowsOutOfDate({ ...live, edited_since_study: true, corrected_since_study: true })).toBeNull()
   })
 })
