@@ -88,7 +88,9 @@ def not_costed(
     for x in campus.get("compensation") or []:
         if f"compensation {x['name']}" not in covered:
             lid = x.get("library_id")
-            gone = f" (library_id {lid} is not in the library the run used)" if lid else ""
+            gone = (
+                f" (library_id {lid} is not in the library the run used)" if lid else ""
+            )
             reason = f"the campus file does not say whether it exists, and its price is not known{gone}"
             out.append((f"compensation {x['name']}", reason))
     for bus, rows in study.short_circuit.groupby("bus", sort=False):
