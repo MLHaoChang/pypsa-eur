@@ -600,9 +600,9 @@ def ups_rows(**kw):
 def test_the_campus_ups_carries_its_it_loads_draw_and_its_stored_energy():
     camp = ups_campus()
     u = next(x for x in F.units_from_campus(camp, ups_rows(load=30.0)) if x.name == "UPS1")
-    assert u.ups == {"it_mw": 30.0, "walk_in_s": 15.0, "f_window_hz": 2.0, "transfers": True, "e_mwh": 2.0}
+    assert u.ups == {"it_mw": 30.0, "walk_in_s": 15.0, "f_window_hz": 2.0, "transfers": True, "e_mwh": 2.0 * F.BATTERY_ETA}
     u = next(x for x in F.units_from_campus(camp, ups_rows(), soc={"UPS1": 0.7}) if x.name == "UPS1")
-    assert u.ups["e_mwh"] == 0.7
+    assert u.ups["e_mwh"] == 0.7 * F.BATTERY_ETA                                   # what its load can draw
     g = next(x for x in F.units_from_campus(camp, ups_rows()) if x.name == "GEN1")
     assert (g.start_s, g.sync_s, g.ready_s) == (10.0, 5.0, 15.0) and math.isnan(g.unit_mw)
     s = ups_campus_spec()
@@ -750,14 +750,14 @@ def test_the_study_runs_each_scenario_s_events():
     e4 = ev[ev["event"] == "E4"]
     assert list(e4["block"]) == [1, 2, 3] and e4["t_block_s"].iloc[0] == 15.0
     b = st.bridge.iloc[0]
-    assert (b["unit"], b["kind"], b["it_mw"], b["e_mwh"]) == ("UPS1", "ups", 20.0, 1.5)                # I3a's, not the 25 MW draw
-    assert b["autonomy_s"] == pytest.approx(1.5 * 3600 / 20.0) and b["needed_s"] == 600.0 and not b["ok"]
+    assert (b["unit"], b["kind"], b["it_mw"], b["e_mwh"]) == ("UPS1", "ups", 20.0, 1.5 * F.BATTERY_ETA)  # I3a's, not the 25 MW draw
+    assert b["autonomy_s"] == pytest.approx(1.5 * F.BATTERY_ETA * 3600 / 20.0) and b["needed_s"] == 600.0 and not b["ok"]
     # planned: the BESS takes the import at once
     p = st.planned.iloc[0]
     assert p["feasible"] and p["ramp_s"] == 0.0
     # the UPS's walk-in after E1, from I3a's e(t-1)
     u = st.ups[st.ups["event"] == "E1"].iloc[0]
-    assert u["e_mwh"] == 1.5 and u["energy_mwh"] == pytest.approx(20.0 * 15.0 / 2 / 3600, rel=1e-9)
+    assert u["e_mwh"] == 1.5 * F.BATTERY_ETA and u["energy_mwh"] == pytest.approx(20.0 * 15.0 / 2 / 3600, rel=1e-9)
 
 
 def test_the_study_reports_the_gfm_energy_until_the_cold_genset_joins():

@@ -17,6 +17,7 @@ from gridspine.drivers import campus_study as D
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import validate_island_unit_hourly
 from gridspine.static import frequency as F
+from tests.gridspine.test_frequency_events import ups_campus, ups_rows
 from tests.gridspine.test_frequency_ups_verdict import LIMITS, battery, genset
 from tests.gridspine.test_open_tie_running import HOUR, driver_run, rows_, spec_
 
@@ -233,6 +234,15 @@ def test_half_of_the_energy_columns_is_refused():
         validate_island_unit_hourly(_table(energy_out_mwh=[7.0]))
 
 
+@pytest.mark.parametrize("given, e_mwh", [(1.2, 1.2), (math.nan, 1.5 * F.BATTERY_ETA)])
+def test_a_ups_gives_its_load_what_the_solve_says_it_can(given, e_mwh):
+    """The solve's own discharge loss where the table has it, else 95 %."""
+    ups = {**urow(energy_out_mwh=given), "unit_id": "UPS1", "soc_start_mwh": 1.5, "p_ups_it_mw": 20.0}
+    units, soc = F._units_at(ups_campus(), ups_rows(), pd.DataFrame([ups]), [])
+    unit = next(u for u in units if u.name == "UPS1")
+    assert (unit.ups["it_mw"], unit.ups["e_mwh"]) == (20.0, pytest.approx(e_mwh)) and soc["UPS1"] == 1.5
+
+
 # ── the whole study ────────────────────────────────────────────────────────
 
 
@@ -269,7 +279,7 @@ def test_an_empty_battery_turns_the_hours_events_into_named_failures(tmp_path):
     assert not F.failed(at["good"]["ok"]) and F.failed(at["bad"]["ok"])
     assert "BESS1" in at["bad"]["binding"] or F.NOT_VIABLE in at["bad"]["binding"]
     assert (
-        summary["energy_assumed"] == ["BESS1"]
+        summary["energy_assumed"] == ["BESS1", "UPS1"]
         and list(HOUR) in summary["failing_hours"]
     )
 

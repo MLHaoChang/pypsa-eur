@@ -2123,7 +2123,8 @@ def island_hourly(n, island, unit_ids=None):
             soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
             if s in ups_p:
                 row = {"online": nan, "headroom_up_mw": nan, "headroom_down_mw": nan,
-                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float), "energy_out_mwh": nan, "energy_in_mwh": nan}
+                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float),
+                       "energy_out_mwh": soc * float(n.storage_units.at[s, "efficiency_dispatch"]), "energy_in_mwh": nan}
             else:
                 nom = _solved_nom(n, "StorageUnit", s)
                 p_s = _storage_p(n, s, sns_p)
