@@ -235,3 +235,34 @@ def test_a_sizing_loop_says_it_uses_the_bad_case():
     n.generators[["failures_per_year_bad", "repair_hours_bad"]] = float("nan")
     note = T.sizing_note(n, sampled_fleet(n))
     assert note.endswith("Where no bad case is published, the good case is used.")
+
+
+def test_supply_without_failure_data_holds_the_verdict_back_in_words():
+    assert T.hold_text(["Solar 1"]) == (
+        "Not decided. The goal is reached if “Solar 1” never fails, but it has no failure data. Enter its failure rate "
+        "and repair time."
+    )
+    assert T.hold_text(["a", "b"]).endswith(
+        "never fail, but they have no failure data. Enter their failure rates and repair times."
+    )
+    held = {"names": ["s"], "text": "Not decided. No data.", "holds": True}
+    review = review_report(_report(no_failure_data=held))
+    found = {f["id"]: f for f in review["findings"]}
+    assert (
+        found["certification_inconclusive"]["recommendation"] == "Not decided. No data."
+    )
+    assert found["certification_inconclusive"]["actions"] == []
+    assert "certification_no_failure_data" not in found
+    assert review["summary"]["no_failure_data_holds"] is True
+
+
+def test_a_sizing_loop_names_the_supply_without_failure_data():
+    from services.adequacy.link_supply import sampled_fleet
+
+    n = pypsa.Network()
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=1.0)
+    n.add("Generator", "Solar 1", bus="b", carrier="my source", p_nom=1.0)
+    assert T.sizing_note(n, sampled_fleet(n)).startswith(
+        " “Solar 1” has no failure data"
+    )

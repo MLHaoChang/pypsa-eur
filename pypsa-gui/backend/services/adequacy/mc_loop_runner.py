@@ -384,6 +384,7 @@ def start_mc(
                 metrics, goal, assumed = range_certificate.check(
                     metrics, at, ranged, alike=alike, goal_of=goal_of,
                     inputs=inputs, stop_event=stop_event)
+            goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -404,7 +405,7 @@ def start_mc(
                     "goal": _with_maintenance(_with_common_cause(
                         goal, common_cause_block), maintenance_block),
                     **({"assumed_ranges": assumed} if assumed else {}),
-                    **({"no_failure_data": no_data} if no_data else {}),
+                    **({"no_failure_data": missing} if missing else {}),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
                     "elcc": rows,

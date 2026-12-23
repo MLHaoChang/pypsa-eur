@@ -207,6 +207,7 @@ export function ResultsCard() {
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
+    noFailureData: summary.no_failure_data_holds === true,
     assumed: assumedCases(summary.assumed_ranges, summary.verdict),
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
   } as const
@@ -293,7 +294,7 @@ export function ResultsCard() {
               {headline(review, report)}
             </p>
             {review.status === 'ok' && <AssumedDataLines said={review.summary?.assumed_ranges}
-              noData={review.summary?.no_failure_data} testId="hub-results-assumed-data" />}
+              noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data} testId="hub-results-assumed-data" />}
             <WhyThisNumber figure="verdict" />
           </>)}
           <WhatWeAssumed testId="hub-results-what-we-assumed" />

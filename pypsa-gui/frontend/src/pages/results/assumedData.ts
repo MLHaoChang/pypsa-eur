@@ -23,14 +23,19 @@ export function decidingCase(c: AssumedCases): number | null {
  *  project, so only what is text is read. */
 export function readAssumedData(payload: Record<string, unknown> | null | undefined): {
   said: EhAssumedRanges | null; noData: string | null
+  /** Supply without failure data holds back a reached goal: the verdict in words, in place of `noData`. */
+  holds: string | null
 } {
   const raw = payload?.assumed_ranges
   const notes = field(raw, 'notes')
   const figure = text(field(raw, 'figure'))
+  const missing = text(field(payload?.no_failure_data, 'text'))
+  const holds = field(payload?.no_failure_data, 'holds') === true
   return {
     said: figure === null ? null : {
       text: text(field(raw, 'text')), figure, notes: Array.isArray(notes) ? notes.filter(x => text(x) !== null) : [],
     },
-    noData: text(field(payload?.no_failure_data, 'text')),
+    noData: holds ? null : missing,
+    holds: holds ? missing : null,
   }
 }

@@ -210,6 +210,54 @@ def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_eve
 
 
 def certify(st, once, fixed_plan) -> None:
+    """The certificate at every case (``_certify``); a pass that counts supply without failure data as never failing is
+    not decided (ASSUMED-RANGE-1)."""
+    _certify(st, once, fixed_plan)
+    status, payload, _note = st.sections.get("certification") or (None, None, None)
+    if status != "ok" or payload["verdict"] != "pass":
+        return
+    missing = payload.get("no_failure_data")
+    if not missing:
+        return
+    note = range_text.hold_text(missing["names"])
+    payload.update(
+        verdict="inconclusive",
+        confident=False,
+        no_failure_data={**missing, "text": note, "holds": True},
+    )
+    if "assumed_ranges" in payload:
+        payload["assumed_ranges"] = _undecided(payload["assumed_ranges"])
+    st.certified = False
+    st.sections["certification"] = ("ok", payload, note)
+    st.mark("mc_certify", "run", solves_charged=0, note="verdict inconclusive")
+
+
+def _undecided(said: dict) -> dict:
+    """``said`` of a pass that missing failure data holds back: both cases, and no verdict of its own."""
+    return {
+        **said,
+        "text": None,
+        "figure": range_text.figure(None, said),
+        "notes": range_text.notes(None, said, shared=False),
+    }
+
+
+def hold_check(goal: dict | None, said: dict | None, missing: dict | None):
+    """``(goal, said, missing)`` of the reliability check, by the same rule."""
+    if not missing or not goal or goal["verdict"] != "pass":
+        return goal, said, missing
+    goal = {
+        **goal,
+        "verdict": "not_confident",
+        "confident": False,
+        "settle_draws": None,
+        "settle_reason": "some supply has no failure data",
+    }
+    text = range_text.hold_text(missing["names"])
+    return goal, said and _undecided(said), {**missing, "text": text, "holds": True}
+
+
+def _certify(st, once, fixed_plan) -> None:
     """``once(st)`` when no simulated unit is on a range; else every case, and one section from them all.
     ``fixed_plan(st)`` gives the hub's boundary and its frozen inputs."""
     units = ranged_units(st.network)

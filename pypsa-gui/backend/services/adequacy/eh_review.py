@@ -206,6 +206,7 @@ def review_report(report: dict, record: dict | None = None,
     verdict = cert.get("verdict")
     rare_held = _rare_held(cert)
     assumed, no_data = _assumed(cert), _no_data(cert)
+    data_holds = bool(no_data) and verdict == "inconclusive" and cert["no_failure_data"].get("holds") is True
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
@@ -213,7 +214,9 @@ def review_report(report: dict, record: dict | None = None,
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
           "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
           "converged": cert.get("converged")}
-    if verdict == "inconclusive" and assumed and assumed["text"]:
+    if data_holds:
+        add("certification_inconclusive", "medium", "Certification not decided: some supply has no failure data", ev, no_data)
+    elif verdict == "inconclusive" and assumed and assumed["text"]:
         # The verdict turns on failure data nobody published: more runs do not settle it, entered data does.
         add("certification_inconclusive", "medium",
             "Certification not decided: it depends on assumed failure data",
@@ -411,7 +414,7 @@ def review_report(report: dict, record: dict | None = None,
         add("certification_assumed_data", "info", "The certification rests on assumed failure data",
             {"assumed_data": assumed}, " ".join([*([assumed["text"]] if assumed["text"] else []),
                                                 f"Shortfall: {assumed['figure']}.", *assumed["notes"]]))
-    if no_data:
+    if no_data and not data_holds:
         add("certification_no_failure_data", "low", "Some supply has no failure data", {},
             no_data)
 
@@ -667,6 +670,7 @@ def review_report(report: dict, record: dict | None = None,
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"assumed_ranges": assumed} if assumed else {}),
         **({"no_failure_data": no_data} if no_data else {}),
+        **({"no_failure_data_holds": True} if data_holds else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

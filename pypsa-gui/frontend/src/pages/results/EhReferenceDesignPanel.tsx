@@ -350,10 +350,10 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
     ? [raw[0] / years, raw[1] / years] as [number, number]
     : null
   const verdict = normalisedVerdict(payload.verdict)
-  const assumed = readAssumedData(payload).said
+  const { said: assumed, holds } = readAssumedData(payload)
   // No target (the study reports LOLE but certifies nothing) and the 'none'
   // metric both leave the verdict empty: the next step is to set a target.
-  const next = assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.${verdict === 'fail' ? ` ${CERTIFICATION_NEXT.fail}` : ''}`
+  const next = holds ?? (assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.${verdict === 'fail' ? ` ${CERTIFICATION_NEXT.fail}` : ''}`
     : verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
@@ -363,7 +363,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
         : (verdict == null || verdict === 'none' || payload.metric === 'none')
-          ? CERTIFICATION_NEXT.noTarget : null
+          ? CERTIFICATION_NEXT.noTarget : null)
   return {
     perYear,
     ci,
@@ -1326,6 +1326,7 @@ export function EhReferenceDesignPanel() {
   )
   const noVerdict = hasNoVerdict(template?.id)
   const cert = report && !noVerdict ? certificationHeadline(report) : null
+  const onAssumed = readAssumedData(report?.sections?.certification?.payload as Record<string, unknown> | undefined)
   const frPoints = report ? frontierPoints(report) : []
   const frPayload = report?.sections?.frontier?.payload as
     | EhFrontierPayload | null | undefined
@@ -1751,8 +1752,7 @@ export function EhReferenceDesignPanel() {
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
-              <AssumedDataLines {...readAssumedData(report.sections?.certification?.payload as Record<string, unknown>)}
-                testId="eh-report-assumed-data" />
+              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}

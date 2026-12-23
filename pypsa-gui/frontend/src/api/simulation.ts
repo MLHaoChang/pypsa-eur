@@ -888,7 +888,11 @@ export interface EhAssumedRanges {
   bad_h_per_year?: number | null
 }
 /** Supply without failure data, counted as never failing. */
-export interface NoFailureData { names: string[]; text: string }
+export interface NoFailureData {
+  names: string[]; text: string
+  /** It alone holds back a reached goal: `text` is then the verdict. */
+  holds?: boolean
+}
 
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
 export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
@@ -1211,6 +1215,8 @@ export type EhReview =
         rare_outages_held?: EhRareOutagesHeld | null
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
+        /** The sentence above is the verdict: only this supply holds back a reached goal. */
+        no_failure_data_holds?: boolean
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null

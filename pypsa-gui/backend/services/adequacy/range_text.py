@@ -103,8 +103,24 @@ def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
     return out
 
 
+def hold_text(names: list[str]) -> str:
+    """Why a goal that would be reached is not decided: these units have no failure data."""
+    one = len(names) == 1
+    return (
+        f"Not decided. The goal is reached if {quoted(names)} never {'fails' if one else 'fail'}, but "
+        f"{'it has' if one else 'they have'} no failure data. {_enter(names)}."
+    )
+
+
 def sizing_note(n, inputs) -> str:
-    """What a loop that sizes the plan says of its assumed failure data; "" without any. It samples the bad ends."""
+    """What a loop that sizes the plan says of assumed and of missing failure data; "" without either."""
+    no_data = without_data(n, storage=inputs.storage)
+    said = _bad_case_note(n, inputs)
+    return f"{said} {no_data['text']}" if no_data else said
+
+
+def _bad_case_note(n, inputs) -> str:
+    """The loops sample the bad ends of assumed failure data."""
     from services.adequacy.range_certificate import fleet_ranges
 
     units, _alike = fleet_ranges(n, inputs)
@@ -124,7 +140,7 @@ def without_data(n, *, buses=None, links=(), storage=()) -> dict | None:
     """``{names, text}`` of the supply without failure data, counted as never failing; None without any. ``buses``
     limits the generators to one side; ``links`` are the import Links and ``storage`` the simulated stores."""
     from services.adequacy.copt import must_take_generators
-    from services.adequacy.eh_readiness import _NOT_EQUIPMENT_KW
+    from services.adequacy.eh_readiness import _NOT_EQUIPMENT_KW, _is_open_tie
     from services.adequacy.occurrence import (
         FLAG_COL,
         flag_is_set,
@@ -144,7 +160,11 @@ def without_data(n, *, buses=None, links=(), storage=()) -> dict | None:
         names.append(g)
     if links:
         params = resolve_outage_params(n, "links")
-        names += [x for x in links if params.at[x, "source"] == "missing"]
+        names += [
+            x
+            for x in links
+            if params.at[x, "source"] == "missing" and not _is_open_tie(n, x)
+        ]
     names += [str(s.name) for s in storage if s.source == "missing" and s.p_nom_mw > 0]
     if not names:
         return None
