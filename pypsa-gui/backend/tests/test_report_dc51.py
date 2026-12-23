@@ -206,7 +206,11 @@ def test_the_cost_notes_of_a_study_are_words_and_pass(monkeypatch):
 
     monkeypatch.setattr(eh_report, "has_electrolyser_links", lambda n: True)
     total = {"lcoh_eur_per_kg_h2": 4.0}
-    row = {"name": "spare", "lcoh_eur_per_mwh_h2": None, "capex_eur": 5.0}  # never run: the note names it
+    row = {
+        "name": "spare",
+        "lcoh_eur_per_mwh_h2": None,
+        "capex_eur": 5.0,
+    }  # never run: the note names it
     monkeypatch.setattr(
         lcoh, "compute_lcoh", lambda *a, **k: {"total": total, "rows": [row]}
     )
