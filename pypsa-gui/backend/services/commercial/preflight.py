@@ -370,11 +370,11 @@ def _contract_warnings(n, cfg, dsr: dict) -> list[tuple[str, str, str, str, str]
             if sold:
                 out.append(("warning", "commercial.ppa_export_double_count", "Generator",
                             sold[0],
-                            f"The site ({cfg.site_party!r}) sells PPA {c.id!r}'s output of "
-                            f"{sold}, and its exported energy also earns the export price through "
-                            f"{cfg.export_link}. The investment case counts the contract's price "
-                            "for that energy, not both. The bill and the contracts table still "
-                            "show both, and the optimisation follows the export price."))
+                            f"“{cfg.site_party}” sells the output of {', '.join(f'“{a}”' for a in sold)} "
+                            f"under PPA “{c.id}”, and what is exported also earns the export price. The "
+                            "investment case counts only the contract's price for that energy. The bill "
+                            "and the contracts table still show both, and the optimisation follows the "
+                            "export price."))
         if _lp.is_dispatch_ppa(c) and c.share != 1.0:
             out.append(("warning", "commercial.ppa_uncontracted_output_free", "", c.id,
                         f"PPA {c.id} covers {c.share:.0%} of the output of {', '.join(c.asset_ids)}. "

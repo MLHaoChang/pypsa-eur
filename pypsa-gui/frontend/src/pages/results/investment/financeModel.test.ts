@@ -480,7 +480,7 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'lcos_charge_from_surplus_at_export_price:bess:47832.74',
     ])
     expect(words).toEqual([
-      "Contract ppa pv pays until 2039, inside the case's horizon: its revenue stops after that year.",
+      "Contract “ppa_pv” pays until 2039, inside the case's horizon: its revenue stops after that year.",
       'The cash flow behind the solved PPA price changes sign more than once, so the price that reaches the target IRR is not unique.',
       'The bill value attributed to degradation is negative.',
       'The bill value attributed to degradation is negative in period 2031.',
@@ -488,12 +488,23 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       "Export revenue on the export price degrades in proportion to each owner's generator output.",
       'bess charges from 47.83 GWh of surplus generation, valued at the export price.',
     ])
-    expect(words.join(' ')).not.toMatch(/_|bill:/)
+    expect(words.slice(1).join(' ')).not.toMatch(/_|bill:/)
+  })
+
+  it('names a contract as its form does in every sentence on its years', () => {
+    expect(projectFlagWords(['contract_starts:ppa_pv:2035', 'contract_never_paid:ppa_pv', 'contract_cut_by_horizon:ppa_pv:2049',
+      'contract_years_before_plant:ppa_pv:1']).every(t => t.startsWith('Contract “ppa_pv” '))).toBe(true)
   })
 
   it('names the first and last paid year of a contract', () => {
     expect(projectFlagWords(['contract_paid:ppa_pv:2035:2044', 'contract_paid:lease:2030:2030'])).toEqual([
-      'Contract ppa pv is paid from 2035 to 2044.', 'Contract lease is paid in 2030 only.',
+      'Contract “ppa_pv” is paid from 2035 to 2044.', 'Contract “lease” is paid in 2030 only.',
+    ])
+  })
+
+  it('tells the seller why its market sales are lower', () => {
+    expect(projectFlagWords(['market_sales_less_contract:ppa_pv'])).toEqual([
+      "Market sales leave out the energy sold under contract “ppa_pv”: it earns the contract's price only.",
     ])
   })
 
