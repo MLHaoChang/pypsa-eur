@@ -7,6 +7,7 @@ a pass. Oracle: the same hour with its flow.
 """
 
 import dataclasses
+import json
 
 import pandas as pd
 import pytest
@@ -119,3 +120,49 @@ def test_a_study_that_let_such_an_hour_pass_is_out_of_date(tmp_path):
     assert not F.out_of_date(s)
     key = next(k for k, v in s.items() if v == F.EVENT_RULE)
     assert F.out_of_date({**s, key: "settled-event-with-ups-and-battery-energy-4"})
+
+
+def test_the_settings_search_gives_the_reason_of_an_hour_it_did_not_check(tmp_path, monkeypatch):
+    without_flow(monkeypatch)
+    run = closed_run(tmp_path / "run", [GOOD, OTHER, GOOD])
+    s = D.island_frequency_campus(run)
+    out = D.gfm_settings_campus(run)
+    assert (out["hours_checked"], out["hours_total"]) == (2, 3)
+    ((period, hour, why),) = s["not_judged_hours"]  # the one source of the reason
+    assert out["not_checked"] == [{"why": why, "hours": 1, "first": [period, hour]}]
+    assert f"1 of 3 hours: not checked, {why}" in out["excluded"]
+    assert not any(D.NO_START_EVENTS in x for x in out["excluded"])
+
+
+def test_the_reasons_of_the_hours_not_checked_most_hours_first():
+    hours = {(2030, h) for h in range(6)}
+    summary = {"not_judged_hours": [[2030, 1, "a"], [2030, 2, "b"], [2030, 3, "b"], [2030, 9, "c"]]}
+    assert D._not_checked(hours, [(2030, 0)], summary) == [
+        {"why": "b", "hours": 2, "first": [2030, 2]},
+        {"why": D.NO_START_EVENTS, "hours": 2, "first": [2030, 4]},
+        {"why": D.NO_ISLAND_FORMS, "hours": 1, "first": [2030, 0]},
+        {"why": "a", "hours": 1, "first": [2030, 1]},
+    ]
+    assert D._not_checked(set(), [], {}) == []
+
+
+def test_the_cuts_name_the_hours_they_do_not_come_from(tmp_path, monkeypatch):
+    run = closed_run(tmp_path / "run", [GOOD, OTHER, GOOD])
+    D.island_frequency_campus(run)
+    D.cuts_campus(run)
+    path = run / D.FREQ_CUTS_SUMMARY_JSON
+    assert json.loads(path.read_text()) == {
+        "hours_total": 3,
+        "hours_used": 3,
+        "not_used": [],
+    }
+
+    without_flow(monkeypatch)
+    s = D.island_frequency_campus(run)
+    assert D.cuts_campus(run).empty
+    ((period, hour, why),) = s["not_judged_hours"]
+    assert json.loads(path.read_text()) == {
+        "hours_total": 3,
+        "hours_used": 2,
+        "not_used": [{"why": why, "hours": 1, "first": [period, hour]}],
+    }

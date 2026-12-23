@@ -73,6 +73,24 @@ describe('frequency cuts: the heading', () => {
 })
 
 describe('frequency cuts: the preview', () => {
+  it('says which hours the cuts do not come from, and then never that nothing fails', async () => {
+    const note = 'No hour could be judged, so whether cuts are needed is not known.'
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [], hours_note: note })
+    for (const mode of ['read', 'actions'] as const) {
+      const { unmount } = renderSection(mode)
+      expect((await screen.findByTestId('cuts-hours-note')).textContent).toBe(note)
+      expect(screen.queryByText(/nothing it can fix fails/)).toBeNull()
+      unmount()
+    }
+  })
+
+  it('says that nothing fails when the cuts come from every hour', async () => {
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [], hours_note: '' })
+    renderSection('read')
+    expect(await screen.findByText(/nothing it can fix fails/)).toBeTruthy()
+    expect(screen.queryByTestId('cuts-hours-note')).toBeNull()
+  })
+
   it('states the limit', async () => {
     renderSection()
     expect((await screen.findByTestId('cuts-limit')).textContent).toBe(LIMIT)

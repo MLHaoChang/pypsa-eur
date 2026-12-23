@@ -350,10 +350,16 @@ def test_a_stale_state_carries_the_flag_too(hub):  # noqa: F811
     assert out["state"] == "stale" and out["island_rows_now"] is True
 
 
+NO_FLOW = [{"why": "the island load flow does not hold: overload: T1", "hours": 71, "first": [2030, 3]},
+           {"why": "GEN1 has no result", "hours": 1, "first": [2030, 9]}]
+WHY = ("(not checked: 71 hours, first hour 3 of 2030, because the island load flow does not hold: overload: T1; "
+       "1 hour, first hour 9 of 2030, because GEN1 has no result)")
+
+
 @pytest.mark.parametrize("status, checked, total, words", [
-    ("unchanged", 96, 168, "at the 96 of 168 hours that could be checked"),
-    ("recommended", 96, 168, "at the 96 of 168 hours that could be checked"),
-    ("unchanged", 0, 168, "at the 0 of 168 hours that could be checked"),
+    ("unchanged", 96, 168, f"at the 96 of 168 hours that could be checked {WHY}"),
+    ("recommended", 96, 168, f"at the 96 of 168 hours that could be checked {WHY}"),
+    ("unchanged", 0, 168, f"at the 0 of 168 hours that could be checked {WHY}"),
     ("unchanged", 168, 168, ""),
     ("not_achievable", 96, 168, ""),
     ("incomplete", 96, 168, "")])
@@ -361,7 +367,7 @@ def test_a_pass_says_at_which_hours_it_holds(hub, status, checked, total, words)
     _db, _user, project = hub
     _frequency_checked(project)
     (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
-        {**REC, "status": status, "hours_checked": checked, "hours_total": total}))
+        {**REC, "status": status, "hours_checked": checked, "hours_total": total, "not_checked": NO_FLOW}))
     assert cit.get_settings(project)["recommendation"].get("hours_limit", "") == words
 
 
@@ -370,6 +376,18 @@ def test_a_pass_says_at_which_hours_it_holds(hub, status, checked, total, words)
     {"hours_checked": 169, "hours_total": 168}, {"hours_checked": "168", "hours_total": "168"}])
 def test_a_pass_without_a_readable_count_never_reads_as_every_hour(hours):
     assert "was not recorded" in cit.hours_limit({"status": "unchanged", **hours})
+
+
+@pytest.mark.parametrize("reasons", [None, [], "x", [{}], [{"why": "w", "hours": 2, "first": []}]])
+def test_a_missing_or_odd_reason_is_said_to_be_missing(reasons):
+    words = cit.hours_limit({"status": "recommended", "hours_checked": 1, "hours_total": 3, "not_checked": reasons})
+    assert words.startswith("at the 1 of 3 hours that could be checked") and "is not recorded" in words
+
+
+def test_many_reasons_are_counted_not_listed():
+    reasons = [{"why": f"w{i}", "hours": 2, "first": [2030, i]} for i in range(5)]
+    words = cit.hours_limit({"status": "unchanged", "hours_checked": 1, "hours_total": 11, "not_checked": reasons})
+    assert "w2" in words and "w3" not in words and words.endswith("4 hours for other reasons)")
 
 
 def test_the_report_and_the_refusal_say_where_a_pass_holds(hub):  # noqa: F811

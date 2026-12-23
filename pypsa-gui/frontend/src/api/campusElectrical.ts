@@ -1166,6 +1166,8 @@ export interface IslandCuts {
   limit: string
   max_trials: number
   proposed: ProposedCut[]
+  /** Which hours the cuts do not come from, and why; empty when they come from every hour. */
+  hours_note?: string
   applied: AppliedCut[]
   trials: CutTrial[]
 }

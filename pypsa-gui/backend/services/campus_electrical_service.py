@@ -2671,6 +2671,7 @@ def _island_hours_files() -> tuple:
             "campus_freq_e1_hourly.csv",         # an earlier version's table
             cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
             cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_WHOLE_GENSET_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
+            cs.FREQ_CUTS_SUMMARY_JSON,
             cs.WORKERS_JSON, cs.GFM_SETTINGS_JSON)
 
 

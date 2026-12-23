@@ -218,8 +218,10 @@ TOOLS = [
     _t(
         "campus_island_cuts",
         "The frequency cuts of a hub project's island study (I7) and the apply "
-        "job: {limit, max_trials, proposed, proposed_total, applied, applied_total, "
-        "trials, job}. Each list holds the first 3 cuts; its total says how many "
+        "job: {limit, max_trials, proposed, proposed_total, hours_note, applied, "
+        "applied_total, trials, job}. hours_note (when not empty): the hours the "
+        "cuts do not come from, and why; say it with the cuts, and never read no "
+        "proposed cut as none needed then. Each list holds the first 3 cuts; its total says how many "
         "there are, so name the total (the 3 are the earliest, not the worst). proposed: "
         "the cuts the last campus run's island frequency check needs at each "
         "failing hour, each with its kind (inertia MW·s, headroom_up / "

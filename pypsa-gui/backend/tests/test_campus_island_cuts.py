@@ -1437,6 +1437,7 @@ def test_the_cut_contract_is_gridspines():
 
     assert cic.CUT_COLUMNS == F.CUT_COLUMNS
     assert cic.FREQ_CUTS_CSV == cs.FREQ_CUTS_CSV
+    assert cic.FREQ_CUTS_SUMMARY_JSON == cs.FREQ_CUTS_SUMMARY_JSON
     assert set(CUT_KINDS) == set(F.CUT_KINDS)
     assert F.CUT_SCENARIOS == ("seamless",)       # the scenarios the hub LP has 0⁺ rows for
 
@@ -1543,3 +1544,33 @@ def test_a_trial_records_what_it_refreshed(saved):
     script.rerun = lambda p: (real(p), [{"unit": "BESS", "field": "p_mw", "from": 10.0, "to": 20.0}])[1]
     out = _loop(saved, script)
     assert out["trials"][0]["refreshed"] == [{"unit": "BESS", "field": "p_mw", "from": 10.0, "to": 20.0}]
+
+
+NOT_USED = [{"why": "the island load flow does not hold: did not settle", "hours": 2, "first": [2030, 1]}]
+
+
+@pytest.mark.parametrize("summary, said", [
+    ({"hours_used": 3, "hours_total": 3, "not_used": []}, ""),
+    ({"hours_used": 1, "hours_total": 3, "not_used": NOT_USED},
+     "The cuts come from 1 of 3 hours; the others may need more. Not checked: 2 hours, first hour 1 of 2030, "
+     "because the island load flow does not hold: did not settle."),
+    ({"hours_used": 0, "hours_total": 2, "not_used": NOT_USED},
+     "No hour could be judged, so whether cuts are needed is not known. Not checked: 2 hours, first hour 1 of 2030, "
+     "because the island load flow does not hold: did not settle.")])
+def test_the_cuts_say_which_hours_they_do_not_come_from(saved, summary, said):
+    _propose(saved, [])
+    (ce.campus_dir(saved) / "run" / cic.FREQ_CUTS_SUMMARY_JSON).write_text(json.dumps(summary))
+    assert cic.get_cuts(saved)["hours_note"] == said
+
+
+@pytest.mark.parametrize("text", [None, "{", "[]", "{}", '{"hours_used": 4, "hours_total": 3}',
+                                  '{"hours_used": true, "hours_total": 1}', '{"hours_used": 0, "hours_total": 0}'])
+def test_cuts_without_a_readable_summary_say_that_the_hours_are_not_recorded(saved, text):
+    _propose(saved, [])
+    if text is not None:
+        (ce.campus_dir(saved) / "run" / cic.FREQ_CUTS_SUMMARY_JSON).write_text(text)
+    assert "is not recorded" in cic.get_cuts(saved)["hours_note"]
+
+
+def test_no_campus_run_has_no_note_on_the_hours(saved):
+    assert cic.get_cuts(saved)["hours_note"] == ""

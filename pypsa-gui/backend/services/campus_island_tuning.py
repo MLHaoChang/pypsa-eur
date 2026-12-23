@@ -165,14 +165,38 @@ def left_out(rec: dict) -> str:
 
 def hours_limit(rec: dict) -> str:
     """Where a passing ``rec`` holds when the campus run could not check every
-    hour, as words that follow "pass with margin"; "" when it covers them all,
-    or when it is no pass."""
+    hour, and why not, as words that follow "pass with margin"; "" when it
+    covers them all, or when it is no pass."""
     if rec.get("status") not in ("recommended", "unchanged"):
         return ""
     checked, total = rec.get("hours_checked"), rec.get("hours_total")
     if type(checked) is not int or type(total) is not int or not 0 <= checked <= total or not total:
         return "at the hours that could be checked; how many that is was not recorded, so recommend them again"
-    return "" if checked == total else f"at the {checked} of {total} hours that could be checked"
+    if checked == total:
+        return ""
+    return f"at the {checked} of {total} hours that could be checked ({not_checked_words(rec.get('not_checked'))})"
+
+
+#: How many reasons ``hours_limit`` spells out.
+MAX_REASONS = 3
+
+
+def not_checked_words(reasons) -> str:
+    """Why hours were not checked, from gridspine's ``[{why, hours, first}]``
+    (a recommendation's ``not_checked``, the cuts' ``not_used``)."""
+    try:
+        said = [f"{_hours(r['hours'])}, first hour {r['first'][1]} of {r['first'][0]}, because {r['why']}"
+                for r in reasons[:MAX_REASONS]]
+        more = sum(r["hours"] for r in reasons[MAX_REASONS:])
+    except (TypeError, KeyError, IndexError):
+        said, more = [], 0
+    if not said:
+        return "why the others were not is not recorded, so recommend them again"
+    return "not checked: " + "; ".join([*said, *([f"{_hours(more)} for other reasons"] if more else [])])
+
+
+def _hours(n) -> str:
+    return f"{n} hour{'' if n == 1 else 's'}"
 
 
 def _finite(value):

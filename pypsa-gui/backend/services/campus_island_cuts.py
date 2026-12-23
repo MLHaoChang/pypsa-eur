@@ -38,6 +38,7 @@ from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_es
 CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "current", "delta", "unit",
                "binding", "derivation", "heuristic", "feasible", "note", "outcome")
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
+FREQ_CUTS_SUMMARY_JSON = "campus_freq_cuts_summary.json"
 MAX_TRIALS = 3
 LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "
          "islanding: a cut is made only for the moment the grid opens, a load step, a unit trip or a loss of PV.")
@@ -128,8 +129,34 @@ def _merge(applied, new) -> list[dict]:
     return [by[k] for k in sorted(by)]
 
 
+def hours_note(project) -> str:
+    """The hours the proposed cuts do not come from, and why, as sentences;
+    "" when the cuts come from every hour, or when no campus run gave any."""
+    from services.campus_electrical_service import campus_dir
+    from services.campus_island_tuning import not_checked_words
+
+    run = campus_dir(project) / "run"
+    if not (run / FREQ_CUTS_CSV).is_file():
+        return ""
+    try:
+        said = json.loads((run / FREQ_CUTS_SUMMARY_JSON).read_text())
+        used, total = said["hours_used"], said["hours_total"]
+        if type(used) is not int or type(total) is not int or not 0 <= used <= total or not total:
+            raise ValueError(used, total)
+    except (OSError, ValueError, KeyError, TypeError):
+        return ("From how many hours these cuts come is not recorded, so more cuts may be needed. "
+                "Run the campus study again.")
+    if used == total:
+        return ""
+    why = not_checked_words(said.get("not_used"))
+    why = f"{why[0].upper()}{why[1:]}."
+    if not used:
+        return f"No hour could be judged, so whether cuts are needed is not known. {why}"
+    return f"The cuts come from {used} of {total} hours; the others may need more. {why}"
+
+
 def get_cuts(project) -> dict:
-    """``{limit, max_trials, proposed, applied, trials}`` (see the module)."""
+    """``{limit, max_trials, proposed, hours_note, applied, trials}`` (see the module)."""
     from services import campus_electrical_service as ce
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
@@ -157,7 +184,7 @@ def get_cuts(project) -> dict:
     for trial in state["trials"]:
         if "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
-    out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
+    out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed, "hours_note": hours_note(project),
            "applied": state["cuts"], "trials": state["trials"]}
     from services.campus_island_report import _finite
 

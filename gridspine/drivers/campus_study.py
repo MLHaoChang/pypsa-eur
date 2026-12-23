@@ -295,6 +295,8 @@ FREQ_UPS_CSV = "campus_freq_ups.csv"
 FREQ_WHOLE_GENSET_CSV = "campus_freq_whole_genset.csv"
 FREQ_SUMMARY_JSON = "campus_freq_summary.json"
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
+#: From how many hours the cuts come, and why the others gave none.
+FREQ_CUTS_SUMMARY_JSON = "campus_freq_cuts_summary.json"
 GFM_SETTINGS_JSON = "campus_gfm_settings.json"
 #: How many processes the island checks ran on, by stage (``_record_workers``).
 #: Kept out of ``CAMPUS_MANIFEST``, which is hashed as an input elsewhere:
@@ -732,7 +734,10 @@ def cuts_campus(run_dir, workers=1, should_stop=None, progress=None) -> pd.DataF
     (``frequency.propose_cuts``), ``current`` from the run's I3a tables.
     The events run over ``workers`` processes and ``should_stop`` is asked
     between them, as in ``island_frequency_campus``, and ``progress`` told. Writes
-    ``campus_freq_cuts.csv`` (``frequency.CUT_COLUMNS``); returns it."""
+    ``campus_freq_cuts.csv`` (``frequency.CUT_COLUMNS``) and returns it, and
+    beside it ``campus_freq_cuts_summary.json``: ``hours_used`` of
+    ``hours_total``, and why the frequency check judged the others not
+    (``not_used``, as ``_not_checked``). No cut from no hour is no pass."""
     from gridspine.static import frequency as F
     from gridspine.static import parallel
 
@@ -752,6 +757,10 @@ def cuts_campus(run_dir, workers=1, should_stop=None, progress=None) -> pd.DataF
                           tie_open=_tie_open_hours(pcc), progress=progress)
     _record_workers(run_dir, "cuts", parallel.used(workers, len(F.cut_events(events))))
     _write_text_atomic(run_dir / FREQ_CUTS_CSV, cuts.to_csv(index=False))
+    summary = json.loads((run_dir / FREQ_SUMMARY_JSON).read_text())
+    left = {(int(p), int(h)) for p, h, _ in summary["not_judged_hours"]}
+    _write_text_atomic(run_dir / FREQ_CUTS_SUMMARY_JSON, json.dumps({
+        "hours_total": len(pcc), "hours_used": len(pcc) - len(left), "not_used": _not_checked(left, (), summary)}, indent=2))
     return cuts
 
 
@@ -833,6 +842,24 @@ def _failing_left_out(stored, bridge, summary, not_viable, plan) -> list:
         return [{"event": event, "hours": len(hours), "of": len(ran[event]), "first": list(min(hours)),
                  "why": hours[min(hours)], "judged": judged} for event, hours in hours_of.items() if hours]
     return said(found, True) + said({e: {h: w for h, w in hours.items() if h not in found[e]} for e, hours in open_.items()}, False)
+
+
+#: Why the settings' search did not check an hour, where the frequency check gives no reason of its own.
+NO_ISLAND_FORMS = "the running units cannot form the island, which no setting changes"
+NO_START_EVENTS = "the campus run has no load step, unit trip or PV loss there"
+
+
+def _not_checked(hours, not_viable, summary) -> list:
+    """Why the search did not check ``hours``, as ``[{why, hours, first}]``,
+    the most hours first: the frequency check's own words
+    (``not_judged_hours``) where it did not judge the hour."""
+    said = {(int(p), int(h)): why for p, h, why in summary.get("not_judged_hours") or ()}
+    said.update(dict.fromkeys(not_viable, NO_ISLAND_FORMS))
+    at = {}
+    for hour in sorted(hours):
+        at.setdefault(said.get(hour, NO_START_EVENTS), []).append(hour)
+    return [{"why": why, "hours": len(them), "first": list(them[0])}
+            for why, them in sorted(at.items(), key=lambda kv: (-len(kv[1]), kv[1]))]
 
 
 def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 400, margin=None,
@@ -935,6 +962,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
             rec.achievable, rec.status = None, "incomplete"
             break
     summary = run_dir / FREQ_SUMMARY_JSON
+    summary = json.loads(summary.read_text()) if summary.is_file() else {}
     said = [f"{p} h{h}" for p, h in not_viable]
     # the hours without a load step, unit trip and PV loss have no row to check
     ran = {(int(p), int(h)) for p, h, e in stored[["period", "hour", "event"]].itertuples(index=False) if e == "E2"}
@@ -942,21 +970,22 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     unseen = plan - ran if "seamless" in req["scenarios"] else set()
     # an hour counts when it has an event here and none of them lacks an island
     seen = (with_event & plan) - unseen - set(not_viable)
+    not_checked = _not_checked(plan - seen, not_viable, summary)
     out = {"label": rec.label, "ledger": T.ledger(rec.bounds), "status": rec.status, "achievable": rec.achievable, "changed": rec.changed,
            "settings": rec.settings,
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
            "simulations": sims, "max_simulations": max_sims, "events": len(events), "events_checked": checked,
            "hours_total": len(plan), "hours_checked": len(seen),
            "failing_left_out": _failing_left_out(stored, pd.read_csv(run_dir / FREQ_BRIDGE_CSV),
-                                                json.loads(summary.read_text()) if summary.is_file() else {},
-                                                not_viable, plan),
+                                                summary, not_viable, plan),
+           "not_checked": not_checked,
            "margin": margin, "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",
                         *([f"{', '.join(said[:20])}{f' and {len(said) - 20} more' if len(said) > 20 else ''}: the running units cannot form the island, "
                            "which no setting changes"] if not_viable else []),
-                        *([f"{len(unseen)} of {len(pcc)} hours: not checked, the campus run has no load step, unit trip or PV loss there"]
-                          if unseen else [])]}
+                        *(f"{r['hours']} of {len(plan)} hours: not checked, {r['why']}" for r in not_checked
+                          if r["why"] != NO_ISLAND_FORMS)]}
     out = _json_ready(out)
     _write_text_atomic(run_dir / GFM_SETTINGS_JSON, json.dumps(out, indent=2, allow_nan=False))
     return out
