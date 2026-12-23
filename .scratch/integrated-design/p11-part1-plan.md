@@ -3,7 +3,7 @@
 
 # Issue 16 (P11), part 1: plan of the product simulation
 
-Plan for GK A2, 23 December 2026. No product code yet. Contract: `issues/16-p11-products.md` on `claude/reliability-network-spec` @2348f21c36. Read against #3111 @cbb9f3c1, #3136 @17b67e41, #3211 @b626994f and #3120 @a6704f8d. **Measured** = run with the prototype beside this file (`repro/product_dispatch.py`, throwaway), on least-cost plans, 4 cores.
+Plan for GK A2, 23 December 2026. No product code yet. Contract: `issues/16-p11-products.md` on `claude/reliability-network-spec` @2348f21c36. Read against #3111 @cbb9f3c1, #3136 @17b67e41, #3211 @302a561d and #3120 @a6704f8d. **Measured** = run with the prototype beside this file (`repro/product_dispatch.py`, throwaway), on least-cost plans, 4 cores.
 
 ## In short
 
