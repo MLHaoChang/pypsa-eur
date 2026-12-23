@@ -365,7 +365,6 @@ def test_the_assistant_creates_a_site_and_still_creates_the_other_templates(
     template), and the site's parameters must reach eh_site."""
     from harness import catalogue
     from services import chat_tools
-    from services.pypsa_service import PyPSAService
 
     tool = next(t for t in catalogue.TOOLS if t["name"] == "create_project_from_template")
     assert "eh_site" in tool["input_schema"]["properties"]["template_id"]["enum"]
@@ -374,7 +373,6 @@ def test_the_assistant_creates_a_site_and_still_creates_the_other_templates(
     assert create(template_id="eh_microgrid", new_name="chat_island")["imported"] == "chat_island"
     out = create(template_id=TID, new_name="chat_clinic", params={"site_type": "hospital"})
     assert out["imported"] == "chat_clinic" and out.get("solver_config_issues", []) == []
-    PyPSAService.get_active_context().adoptable = True  # for the session under test
     meta = client.get("/api/projects/chat_clinic/eh_template").json()
     assert meta["site_type"] == "hospital" and meta["entered"] == ["site_type"]
 
