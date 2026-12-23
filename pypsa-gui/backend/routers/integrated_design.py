@@ -31,9 +31,7 @@ router = APIRouter()
 MOST_FILE_BYTES = 20_000_000
 
 
-def stored_design(
-    proj: AuthorizedProject, most_inputs: int = words.MOST_ROWS
-) -> dict:
+def stored_design(proj: AuthorizedProject, most_inputs: int = words.MOST_ROWS) -> dict:
     """The body of the read, for the report and the assistant too. ``most_inputs``: how many assumed inputs it lists."""
     try:
         path = project_meta.meta_path(proj.directory)
