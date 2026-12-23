@@ -12,7 +12,9 @@ check on its own fleet. Without a unit on a range both run once, exactly as befo
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
+from dataclasses import fields, replace
+
+import numpy as np
 
 from services.adequacy import assumed_ranges as ranges
 from services.adequacy import range_text
@@ -83,24 +85,42 @@ def _drawn(frozen) -> set[str]:
     return names
 
 
-def _alike(n, units):
-    """``assumed_ranges.bracket``'s key: units of one kind, range, size and place answer the same turn."""
+#: What tells two units of a fleet apart without changing what the simulation makes of them.
+_NOT_SHAPE = {"name", "q", "mttr_hours", "basis", "source", "library_citation"}
+
+
+def _shape(x) -> tuple:
+    """What a simulation reads of a unit or store but its outages: size, energy, efficiencies, output over time."""
+    return tuple(
+        v.tobytes() if isinstance(v, np.ndarray) else v
+        for f in fields(x)
+        if f.name not in _NOT_SHAPE
+        for v in [getattr(x, f.name)]
+    )
+
+
+def _alike(n, units, sides):
+    """``assumed_ranges.bracket``'s key: units of one range and place that the simulation cannot tell apart answer the
+    same turn. ``sides``: the fleets it draws; what is in none of them (a feeder) is alike to nothing."""
+    shapes = {}
+    for k, side in enumerate(sides):
+        for u in side.units:
+            name = str(u.name)
+            of = "links" if name.startswith("link:") else "generators"
+            shapes[of, name.removeprefix("link:")] = (k, _shape(u))
+        for s in side.storage:
+            shapes["storage", str(s.name)] = (k, _shape(s))
 
     def key(unit):
         component, name = unit
+        of = "storage" if component in ("storage_units", "stores") else component
+        if (of, name) not in shapes:
+            return unit
         df = getattr(n, component)
-        size = next(
-            (
-                float(df.at[name, c])
-                for c in ("p_nom_opt", "p_nom", "e_nom")
-                if c in df.columns
-            ),
-            0.0,
-        )
         buses = tuple(
             str(df.at[name, c]) for c in ("bus", "bus0", "bus1") if c in df.columns
         )
-        return component, units[unit], size, buses
+        return component, units[unit], shapes[of, name], buses
 
     return {u: key(u) for u in units}.__getitem__
 
@@ -110,7 +130,7 @@ def fleet_ranges(n, inputs) -> tuple[dict, dict]:
     names = {str(u.name).removeprefix("link:") for u in inputs.units}
     names |= {str(s.name) for s in inputs.storage}
     units = {k: v for k, v in ranged_units(n).items() if k[1] in names}
-    key = _alike(n, units)
+    key = _alike(n, units, [inputs])
     return units, {u: key(u) for u in units}
 
 
@@ -299,7 +319,7 @@ def _certify(st, once, fixed_plan) -> None:
             judge=lambda payload: payload["verdict"] or "none",
             # Everything this simulation lets fail is supply, a feeder or a store.
             failing_helps=dict.fromkeys(units, False),
-            alike=_alike(st.network, units),
+            alike=_alike(st.network, units, [hub, *(a.grid for a in areas)]),
             turn_all=not _stores_alike(_stores(hub, areas)),
             time_left=lambda: next(turns, None) is not None,
         )
@@ -330,8 +350,10 @@ def _certify(st, once, fixed_plan) -> None:
         assumed_ranges=_said(
             found,
             units,
-            _figures(good["mc_lole_h"], good["lole_ci"], years),
-            _figures(payload["mc_lole_h"], found.bad_ci or payload["lole_ci"], years),
+            _figures(good["lole_h_per_horizon"], good["lole_ci"], years),
+            _figures(
+                payload["lole_h_per_horizon"], found.bad_ci or payload["lole_ci"], years
+            ),
             verdict=verdict,
             # The certificate counts no stored common-cause group; an import's own event is not one of machines.
             shared=False,

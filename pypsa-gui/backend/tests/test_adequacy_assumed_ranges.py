@@ -90,7 +90,7 @@ def test_an_end_that_cannot_be_is_refused(rate, hours):
         A.End(rate, hours)
 
 
-@pytest.mark.parametrize("bad", [A.End(0.5, 100.0), A.End(4.0, 5.0)])
+@pytest.mark.parametrize("bad", [A.End(0.5, 15.0), A.End(4.0, 5.0)])
 def test_a_bad_end_better_than_the_good_end_is_refused_with_the_reason(bad):
     with pytest.raises(A.AssumedRangeError, match="at least as bad as the good"):
         _rng(bad=bad)
@@ -274,7 +274,7 @@ def test_a_class_without_a_bad_end_resolves_to_its_good_end(mill):
         {"outage_range": "no such class"},
         {**OWN, "failures_per_year_good": float("nan")},
         {**OWN, "repair_hours_bad": float("nan")},
-        {**OWN, "failures_per_year_bad": 0.5},
+        {**OWN, "failures_per_year_bad": 0.05},
         {**OWN, "failures_per_year_bad": "many"},
         {**OWN, "repair_hours_bad": 1e9},
     ],
@@ -324,10 +324,15 @@ def test_the_chain_an_engine_builds_is_out_for_the_share_of_the_table(key, which
 
 
 def test_long_repairs_do_not_make_a_bad_end_look_better():
-    """2.8 failures a year against 3.2, but one in 1,417 h of running against one in 2,696 h."""
+    """2.8 failures a year against 3.2, but out for 54 % of the year against 2.4 %."""
     r = A.CLASSES["fuel_cell"].range
     assert r.bad.failures_per_year < r.good.failures_per_year
-    assert r.bad.per_running_hour == pytest.approx(1 / 1417)
+    assert r.bad.out > r.good.out
+
+
+def test_fewer_failures_do_not_make_an_end_better():
+    """An electrolyser seen in operation: 2 long stops a year against 7 short ones."""
+    assert _rng(good=A.End(7.3, 48.0), bad=A.End(2.0, 1460.0)).bad.out > 0.3
 
 
 def test_a_class_reads_as_its_key_does():

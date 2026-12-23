@@ -30,10 +30,8 @@ function CaseLine({ name, end }: { name: 'Good' | 'Bad'; end: RangeEnd }) {
   )
 }
 
-/** Failures per hour of running: long repairs leave a year fewer failures, so the yearly count alone does not compare. */
-const hazard = (f: number, h: number) => f / (HOURS_PER_YEAR - f * h)
-
-/** What is wrong with the user's own good and bad case, as the server says it; null when nothing is. */
+/** What is wrong with the user's own good and bad case, as the server says it; null when nothing is. The bad case is out
+ *  for at least as many hours a year and at least as long each time; fewer failures alone make a case no better. */
 export function ownCaseProblem(fs: FS): string | null {
   const [gf, gh, bf, bh] = ['failures_per_year_good', 'repair_hours_good', 'failures_per_year_bad', 'repair_hours_bad']
     .map(k => typed(fs, k))
@@ -44,7 +42,7 @@ export function ownCaseProblem(fs: FS): string | null {
       return `${shown(f)} failures a year of ${shown(h)} h each leave no hour of the year running.`
     }
   }
-  if (bf !== null && bh !== null && (hazard(bf, bh) < hazard(gf, gh) || bh < gh)) {
+  if (bf !== null && bh !== null && (bf * bh < gf * gh || bh < gh)) {
     return 'The bad case has to be at least as bad as the good case.'
   }
   return null
