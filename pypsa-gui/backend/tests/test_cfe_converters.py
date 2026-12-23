@@ -113,7 +113,7 @@ def test_the_electrolyser_s_draw_is_load_and_the_hydrogen_is_not():
     assert got["site_loads"] == ["mill"]
     assert got["words"] == [
         "Counts the electricity “electrolyser” drew, in the hour it was drawn.",
-        "“h2_sale” is not electricity, so not counted as load.",
+        "“h2_sale” is not electricity, so it is not counted as load.",
     ]
 
 
@@ -421,7 +421,7 @@ def test_an_efficiency_that_is_no_number_leaves_the_share_open_and_refuses_the_t
     n.links["bus2"], n.links["efficiency2"] = "", 1.0
     n.links.loc["electrolyser", ["bus2", "efficiency2"]] = ["site", np.nan]
     with pytest.raises(
-        CC.CfeShareRefusal, match="electrolyser is not a number"
+        CC.CfeShareRefusal, match="“electrolyser” is not a number.*so what it draws"
     ) as refused:
         CC._build(n, n.snapshots, 0.5, SolverConfig(commercial=COMMERCIAL), None)
     assert refused.value.code == CC.LOAD_UNKNOWN
@@ -525,6 +525,15 @@ def test_a_converter_without_a_result_column_leaves_the_share_open(columns):
     n.links_t.p0 = n.links_t.p0[columns]
     got = _score(n)
     assert got["score"] is None and "load_not_established:electrolyser" in got["flags"]
+
+
+def test_a_converter_that_makes_nothing_has_no_way_back():
+    n = _site()
+    _electrolyser(n, eff=0.0)
+    d = definition(n, CC._commercial(SolverConfig(commercial=COMMERCIAL)))
+    assert d.converters.product == {} and list(d.converters.electric) == [
+        "electrolyser"
+    ]
 
 
 def test_a_lossy_feeder_is_no_converter():
@@ -747,7 +756,53 @@ def test_a_two_way_converter_refuses_the_target_by_name():
     n.links.at["electrolyser", "p_min_pu"] = -1.0
     status, condition, log = _solve(n, min_cfe_share=0.5)
     assert status != "ok"
-    assert any("electrolyser runs both ways" in x for x in [condition, *log])
+    assert any(
+        "“electrolyser” runs both ways: what it draws" in x for x in [condition, *log]
+    )
+
+
+def test_the_messages_name_several_links_in_the_plural():
+    n = _hub()
+    _electrolyser(n, "second", p_min_pu=-1.0)
+    n.links.at["electrolyser", "p_min_pu"] = -1.0
+    n.optimize.create_model()
+    cfg = SolverConfig(commercial=COMMERCIAL, min_cfe_share=0.5)
+    with pytest.raises(CC.CfeShareRefusal) as refused:
+        CC._build(n, n.snapshots, 0.5, cfg, None)
+    assert str(refused.value) == (
+        "Carbon-free energy target: the target of 50 % cannot be written while “electrolyser” and “second” run both "
+        "ways: what they draw and what they give back cannot be told apart. Model each as two links, or unset the "
+        "target."
+    )
+    draws = {"target": 0.5, "demand": {None: 1.0}, "draws": list("abcdefg")}
+    setattr(n, CC._BUILT, draws)
+    assert (
+        "what “a”, “b”, “c”, “d”, “e” and 2 more draw. Lower"
+        in CC.infeasibility_lines(n, cfg)[0]
+    )
+
+
+def test_the_share_row_weighs_its_own_period_s_draw_and_way_back():
+    """Two periods, hours that stand for 5 and 3: the row of 2030 takes off f × w × the draw
+    and (1 − f) × w × the way back of 2030's hours, and nothing of 2035's."""
+    f = 0.6
+    n = _site()
+    n.snapshot_weightings.loc[:, "objective"] = [5.0, 3.0]
+    _electrolyser(n, eff=0.5)
+    _fuel_cell(n)
+    n.add("Load", "mill", bus="site", p_set=1.0)
+    n.set_investment_periods([2030, 2035])
+    n.optimize.create_model(multi_investment_periods=True)
+    CC._build(n, n.snapshots, f, SolverConfig(commercial=COMMERCIAL), None)
+    m = n.model
+    row = m.constraints[CC.row_name(2030)].flat
+    held = dict(zip(row["vars"], row["coeffs"]))
+    p = m.variables["Link-p"].labels.to_pandas()
+    p = p if "electrolyser" in p.columns else p.T
+    want = {"electrolyser": -f, "fuel_cell": -(1 - f) * 2.0}
+    for link, per_mw in want.items():
+        got = [held.get(v, 0.0) for v in p[link]]
+        assert got == pytest.approx([5.0 * per_mw, 3.0 * per_mw, 0.0, 0.0])
 
 
 def test_an_unreachable_target_names_what_draws():
@@ -764,7 +819,7 @@ def test_an_unreachable_target_names_what_draws():
     )
     assert CC.infeasibility_lines(n, cfg) == [
         "Carbon-free energy target: 50 % hourly-matched carbon-free energy (row min_cfe_share) could not be met for "
-        "the site's 144 MWh of load and what electrolyser draws. Lower the target, or add carbon-free supply that "
+        "the site's 144 MWh of load and what “electrolyser” draws. Lower the target, or add carbon-free supply that "
         "runs in the hours the site uses it."
     ]
 

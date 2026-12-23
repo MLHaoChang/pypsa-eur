@@ -1,7 +1,7 @@
 # 01 · Power from a battery is not counted as carbon-free
 
 Status: ready-for-human
-Rank: B (the gatekeeper may set it higher)
+Rank: A (GK A2, 23 December: a target decides what gets built)
 
 Do not build this before the owner has seen the figures below.
 

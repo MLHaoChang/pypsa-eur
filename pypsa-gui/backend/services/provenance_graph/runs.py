@@ -566,6 +566,11 @@ def reserves_verdict(inputs: pins.Pin | None, weights: pins.Pin) -> Verdict:
     return staleness(b.build(), res)
 
 
+def outdated_by_app(verdict: Verdict) -> bool:
+    """The optimisation is out of date for one cause only: a corrected solve rule (`solve_rules`), no edit."""
+    return verdict.state == "stale" and {b.dst for b in verdict.broken} == {"input:solve_rules"}
+
+
 def kept_run_stale(ctx=None) -> bool:
     """True when a value edit kept the last run's dispatch (`dispatch_status.note_edit_kept`) and the
     optimisation's own verdict now says its inputs changed (provenance-graph 13). One predicate for every

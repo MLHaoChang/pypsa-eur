@@ -35,7 +35,8 @@ Pure service: imports neither routers nor `solver_service`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -199,8 +200,9 @@ def _words(n, d: Definition, per_period: dict) -> list[str]:
     if draws:
         out.append(f"Counts the electricity {_names(draws)} drew, in the hour it was drawn.")
     if d.left_out:
-        out.append(f"{_names(d.left_out)} {'is' if len(d.left_out) == 1 else 'are'} not electricity, "
-                   "so not counted as load.")
+        out.append(f"{_names(d.left_out)} "
+                   + ("is not electricity, so it is" if len(d.left_out) == 1 else "are not electricity, so they are")
+                   + " not counted as load.")
     if most["returned_mwh"] >= 0.5:
         out.append(f"{mwh('returned_mwh')} went into energy that {_names(list(conv.returned))} "
                    "turned back into electricity; it is counted once, when it is used.")

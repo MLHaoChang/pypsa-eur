@@ -11,7 +11,7 @@ vi.mock('../../hooks/useSiteLocationGate', () => ({
 }))
 vi.mock('../../layout/flowNavigation', () => ({ openSiteAnchor: vi.fn() }))
 vi.mock('../../hooks/useVerdictStudyEntry', () => ({ useVerdictStudyEntry: () => ({ hasStudy: flow.hasStudy }) }))
-vi.mock('../../hooks/useStaleRunKinds', () => ({ useStaleRunKinds: () => flow.stale }))
+vi.mock('../../hooks/useStaleRunKinds', () => ({ useStaleRunKinds: () => flow.stale, useOutOfDateByApp: () => false }))
 
 // The out-of-date state has its own test (resultsOutOfDate.test.tsx); here the run has not gone out of date.
 vi.mock('../../hooks/useResultsOutOfDate', () => ({ useResultsOutOfDate: () => false }))

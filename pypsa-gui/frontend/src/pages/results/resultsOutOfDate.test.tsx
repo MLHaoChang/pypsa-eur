@@ -6,11 +6,11 @@ import NotSolved from './NotSolved'
 import ResultsOutOfDate, { OUT_OF_DATE_FIGURES_TEXT, OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
 import { renderHook } from '@testing-library/react'
 import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
-import { noteResultsResponse, OUT_OF_DATE_EXPORT_LINE, useResultsOutOfDateFlag } from '../../store/resultsOutOfDate'
+import { noteResultsResponse, OUT_OF_DATE_BY_APP_EXPORT_LINE, OUT_OF_DATE_EXPORT_LINE, useResultsOutOfDateFlag } from '../../store/resultsOutOfDate'
 import { useUIStore } from '../../store/uiStore'
 
-const kinds = vi.hoisted(() => ({ stale: ['Optimisation'] as string[] }))
-vi.mock('../../hooks/useStaleRunKinds', () => ({ useStaleRunKinds: () => kinds.stale }))
+const kinds = vi.hoisted(() => ({ stale: ['Optimisation'] as string[], byApp: false }))
+vi.mock('../../hooks/useStaleRunKinds', () => ({ useStaleRunKinds: () => kinds.stale, useOutOfDateByApp: () => kinds.byApp }))
 const projectRun = vi.hoisted(() => ({ busy: null as object | null }))
 vi.mock('../../hooks/useProjectRun', () => ({ useProjectRun: () => projectRun.busy }))
 vi.mock('../../hooks/useSiteLocationGate', () => ({ SITE_LOCATION_CODE: 'site_location_missing', useSiteLocationGate: () => ({ missing: false, message: null }) }))
@@ -19,6 +19,7 @@ const hdr = (v?: string) => ({ get: (k: string) => (k.toLowerCase() === 'x-resul
 
 beforeEach(() => {
   kinds.stale = ['Optimisation']
+  kinds.byApp = false
   projectRun.busy = null
   useResultsOutOfDateFlag.setState({ project: null, served: false })
   useUIStore.setState({ uiMode: 'expert', currentProject: 'A' } as never)
@@ -116,6 +117,42 @@ describe('results served out of date', () => {
     expect(screen.getByTestId('results-out-of-date-band').textContent).toContain(OUT_OF_DATE_FIGURES_TEXT)
     fireEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
     expect(run).toHaveBeenCalledOnce()
+  })
+})
+
+// A corrected solve rule: the user edited nothing, so the readers send no header and the flow alone says it.
+describe('out of date because the app now solves the project otherwise', () => {
+  beforeEach(() => { kinds.byApp = true })
+  const servedNow = () => renderHook(() => [useResultsOutOfDate(), useOutOfDateFiguresServed()]).result.current
+  it('the band gives the app as the cause, with and without figures', () => {
+    render(<ResultsOutOfDate figures />)
+    expect(screen.getByRole('status').textContent).toContain('Out of date: the app now solves this project more accurately. '
+      + 'These figures are from the last run. Run again to update them.')
+    cleanup()
+    render(<ResultsOutOfDate />)
+    expect(screen.getByRole('status').textContent).toContain('Out of date: the app now solves this project more accurately. '
+      + 'Run again to see the figures.')
+  })
+  it('the band stands over the kept figures without any header, and not over withheld ones', () => {
+    expect(servedNow()).toEqual([false, true])
+    noteResultsResponse('/results/generators', 204, hdr('out_of_date'))
+    expect(servedNow()).toEqual([true, false])
+  })
+  it('a CSV export says so in its first line', async () => {
+    const { downloadCSV } = await import('./shared')
+    let blob: Blob | null = null
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((b: Blob | MediaSource) => { blob = b as Blob; return 'blob:x' })
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const hook = renderHook(() => useResultsOutOfDate())
+    downloadCSV('gen.csv', ['a'], [[1]])
+    expect(await blob!.text()).toBe(`${OUT_OF_DATE_BY_APP_EXPORT_LINE}\r\na\r\n1\r\n`)
+    kinds.byApp = false
+    kinds.stale = []
+    hook.rerender()
+    downloadCSV('gen.csv', ['a'], [[1]])
+    expect(await blob!.text()).toBe('a\r\n1\r\n')
+    for (const m of [create, revoke, click]) m.mockRestore()
   })
 })
 

@@ -149,6 +149,9 @@ export interface FlowSection {
   /** `results` only: one freshness per run kind (W4b); `study` is null for a
    *  project with no study. Never feeds `run_ready`. */
   freshness_by_kind?: { optimisation: FlowFreshness, study: FlowFreshness | null, loadflow: FlowFreshness }
+  /** `results` only, sent when true: the optimisation is out of date because the app's own solve was
+   *  corrected, not because of an edit. */
+  outdated_by_app?: boolean
 }
 
 /** A pointer to one item: the Run's blocker, or a display-only note. */

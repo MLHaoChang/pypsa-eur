@@ -214,18 +214,24 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     import xarray as xr
 
     from services.results.cfe_converters import drawn, returned
-    from services.results.cfe_score import definition
+    from services.results.cfe_score import _names, definition
 
     m = n.model
     c = _commercial(cfg)
     d = definition(n, c)
     conv = d.converters
     if conv.reversible:
+        one = len(conv.reversible) == 1
         raise CfeShareRefusal(
             CONVERTER_REVERSIBLE,
-            f"{LABEL}: the target of {_pct(f)} cannot be written while "
-            f"{', '.join(conv.reversible)} runs both ways: what it draws and what it gives "
-            "back cannot be told apart. Model it as two links, or unset the target.",
+            f"{LABEL}: the target of {_pct(f)} cannot be written while {_names(conv.reversible)} "
+            + (
+                "runs both ways: what it draws and what it gives back cannot be told apart. "
+                "Model it as two links, or unset the target."
+                if one
+                else "run both ways: what they draw and what they give back cannot be told apart. "
+                "Model each as two links, or unset the target."
+            ),
         )
     sns = snapshots
     w = n.snapshot_weightings.objective.reindex(sns).to_numpy(dtype=float)
@@ -324,7 +330,8 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
         raise CfeShareRefusal(
             LOAD_UNKNOWN,
             f"{LABEL}: the target of {_pct(f)} cannot be written: an efficiency of "
-            f"{', '.join(unknown)} is not a number in some snapshots, so what it draws is unknown.",
+            f"{_names(unknown)} is not a number in some snapshots, so what "
+            f"{'it draws' if len(unknown) == 1 else 'they draw'} is unknown.",
         )
     one = np.ones(len(sns))
     at = n.snapshots.get_indexer(sns)
@@ -479,12 +486,15 @@ def infeasibility_lines(n, cfg) -> list[str]:
             "supply that runs in the hours the site uses it."
         ]
     if built.get("draws"):
+        from services.results.cfe_score import _names
+
+        draws = built["draws"]
         # What these draw is the plan's to choose, so neither the need nor the
         # reach is a number before the solve.
         return [
             f"{LABEL}: {_pct(f)}{'' if P is None else f' in {P}'} hourly-matched carbon-free "
             f"energy (row {row_name(P)}) could not be met for the site's {_mwh(demand)} MWh of "
-            f"load and what {', '.join(built['draws'])} draws. Lower the target, or add "
+            f"load and what {_names(draws)} {'draws' if len(draws) == 1 else 'draw'}. Lower the target, or add "
             "carbon-free supply that runs in the hours the site uses it."
             for P, demand in built.get("demand", {}).items()
         ]
