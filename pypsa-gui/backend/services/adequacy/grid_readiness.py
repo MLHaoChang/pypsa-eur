@@ -913,7 +913,7 @@ def _harmonic_row(inp: _Inputs) -> dict:
         notes.append("orders over their limit: " + ", ".join(map(str, poc["failing_orders"])))
     if missing:
         notes.append("no input for " + ", ".join(map(str, missing)) + ": a unit without its inputs blocks a pass")
-        notes += [note.rstrip(".") for note in _store_note(missing, by_label)]
+        notes += [note.rstrip(".") for note in _store_note(missing, by_label, hm.STORE_ADVICE)]
     if hm.counted_twice(units.to_dict("records")):
         notes.append(hm.counted_twice(units.to_dict("records")))
     if demo:
@@ -959,12 +959,10 @@ def _ups_names(island) -> set:
     return {k for k, u in units.items() if isinstance(u, dict) and u.get("kind") == "ups"} if isinstance(units, dict) else set()
 
 
-def _store_note(missing, by_label) -> list:
-    """What the user does about a store on an AC bus, which has no harmonic fields to fill in."""
-    from gridspine.static import harmonics as hm
-
+def _store_note(missing, by_label, advice: str) -> list:
+    """What the user does (``advice``) about a store on an AC bus, which has no harmonic fields to fill in."""
     stores = [m for m in missing if by_label[m]["component"] == "Store"]
-    return [f"{', '.join(stores)} has no harmonic inputs: {hm.STORE_ADVICE}."] if stores else []
+    return [f"{', '.join(stores)} {'has' if len(stores) == 1 else 'have'} no harmonic inputs: {advice}."] if stores else []
 
 
 def _tdd_row(inp: _Inputs) -> dict:
@@ -1065,7 +1063,7 @@ def _tdd_row(inp: _Inputs) -> dict:
     if missing:
         notes.append(f"{', '.join(map(str, missing))} {'has' if len(missing) == 1 else 'have'} no Harmonic source "
                      "or Rated apparent power; a unit without them blocks a pass.")
-        notes += _store_note(missing, by_label)
+        notes += _store_note(missing, by_label, hm.STORE_ADVICE)
         if tdd:
             notes.append(f"At least {tdd:.4g} % of the load current from the units with inputs, against {limit:g} %.")
     else:

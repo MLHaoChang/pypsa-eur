@@ -3,7 +3,7 @@
 
 # E6-03 — Harmonic sources entered on loads and generators are dropped, and the check passes
 
-Status: ready-for-agent
+Status: ready-for-human
 Rank: A
 Area: E6
 
@@ -71,3 +71,12 @@ convert to or from an AC bus. Beyond the ruling, sent to the gatekeeper with thi
 - a filter designed with a source missing reads "unknown", so it is never chosen or priced.
 
 Known limit: a load behind a converter that states its own source is counted with it, which overstates.
+
+## Later rulings of GK GridSpine, 2026-12-22
+
+- Links: every port counts, an empty carrier is AC, an AC-AC Link is listed only when its carrier names a converter. A synchronous carrier exempts only a Link that feeds the AC side.
+- Generation flag: a battery that can feed the site and a Link that feeds the AC side count; a UPS does not, recognised by the island data's `kind: "ups"`; a battery that cannot discharge does not. Any built generation other than the grid sets the strict row and is named, gensets included. A genset that by a stated site fact never runs in parallel with the grid would not count; the app has no such fact yet, so every built genset counts.
+- IEEE 519's note limits the generation equipment's own current. Applying its row to the whole connection point is our stricter reading: the row says so, shows the result on the ordinary row, and a filter bought only for this reading carries the words. The 2022 edition's 10 % rule is not built (from summaries, not checked).
+- A built Store on an AC bus blocks a pass, says what to do, and counts as generation.
+- A filter design with a source missing is never chosen, priced or exported. A set that fails for the known sources alone is rejected, since a missing source only adds current. One held by a resonance alone stays unknown.
+- A load whose power is no number reads unknown.
