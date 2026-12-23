@@ -9,6 +9,7 @@ import types
 from pathlib import Path
 
 import highspy
+import linopy
 import pypsa
 import pytest
 from linopy import solvers
@@ -18,11 +19,12 @@ from services.solver_service import SolverConfig, run_simulation
 BACKEND = Path(__file__).resolve().parents[1]
 MODELS = Path(__file__).parent / "data" / "whole_numbers"
 
-#: Plants of on/off units, and the lowest cost of each. The first two are hand cases, checked by listing every plan
-#: or by exact arithmetic; the random ones are checked with a second solver.
+#: Plants of on/off units, and the lowest cost of each. The first three are hand cases: their plan was checked row by row;
+#: the random ones were solved with a second solver.
 KNOWN = {
     "two_modules_970": 970.0,
     "three_modules_551": 551.0,
+    "three_modules_1066": 1066.0,
     "random_plant_2030": 2030.0,
     "random_plant_22000": 22000.0,
 }
@@ -116,6 +118,28 @@ def test_a_solve_without_them_keeps_its_presolve(asked, io_api, monkeypatch):
         )
         assert got == asked
         monkeypatch.undo()
+
+
+def test_whole_numbers_are_read_from_the_loaded_model_too():
+    """linopy's own model isn't always at hand, as when a model is read from a file."""
+    kinds = highspy.HighsVarType
+    for kind, whole in (
+        (kinds.kContinuous, False),
+        (kinds.kInteger, True),
+        (kinds.kSemiContinuous, True),
+    ):
+        h = highspy.Highs()
+        h.addVars(1, [0.0], [5.0])
+        h.changeColIntegrality(0, kind)
+        assert whole_numbers.has_whole_numbers(h) is whole
+
+
+def test_a_size_that_is_nothing_or_within_bounds_is_a_whole_number_decision():
+    m = linopy.Model()
+    x = m.add_variables(lower=2.0, upper=5.0, semi_continuous=True, name="x")
+    m.add_constraints(x >= 1.0)
+    m.add_objective(1.0 * x)
+    assert whole_numbers.has_whole_numbers(None, m)
 
 
 def test_a_setting_that_does_not_hold_stops_the_solve():
@@ -243,6 +267,13 @@ def test_modules_of_every_component_count(comp, size):
         else {"bus0": "b", "bus1": "far"}
     )
     n.add(comp, "x", **ends, **{f"{size}_mod": 5.0, f"{size}_extendable": True})
+    assert whole_numbers.touches(n)
+
+
+def test_links_that_switch_count():
+    n = _plant()
+    n.add("Bus", "far")
+    n.add("Link", "x", bus0="far", bus1="b", p_nom=1.0, committable=True)
     assert whole_numbers.touches(n)
 
 
