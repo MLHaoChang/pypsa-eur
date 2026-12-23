@@ -17,11 +17,16 @@ it.
 Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
+
+Beside the revisions: a study made with an assumed range (``assumed_ranges``)
+is marked when an update changed one of the ends it used, and only then.
 """
 
 from __future__ import annotations
 
 import numpy as np
+
+from services.adequacy.assumed_ranges import ends_changed
 
 ENGINE_REVISION = 3
 ENGINE_KEY = "reliability_engine"
@@ -46,10 +51,12 @@ def outdated(record, n=None) -> bool:
     not at hand, which proves nothing."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
+    if not _has_mc_figures(record.get("report")):
+        return False
+    if ends_changed(record):
+        return True
     made_with = record.get(ENGINE_KEY)
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
-        return False
-    if not _has_mc_figures(record.get("report")):
         return False
     if _may_have_passed(record["report"]):
         return True

@@ -170,6 +170,39 @@ CLASSES: dict[str, MachineClass] = {
 }
 
 
+#: Where a study's record keeps ``ends_used`` of the network it ran on.
+RECORD_KEY = "assumed_range_ends"
+
+
+def _four(r: Range) -> list[float | None]:
+    ends = (r.good, r.bad)
+    return [
+        v
+        for e in ends
+        for v in ((e.failures_per_year, e.hours_to_repair) if e else (None, None))
+    ]
+
+
+def ends_used(n) -> dict[str, list[float | None]]:
+    """The four numbers of every class that a component of ``n`` names. The user's own numbers are in the network."""
+    keys: set[str] = set()
+    for component in ("generators", "links", "storage_units", "stores"):
+        df = getattr(n, component, None)
+        if df is not None and CLASS_COL in df.columns:
+            keys |= {str(k).strip() for k in df[CLASS_COL]}
+    return {k: _four(CLASSES[k].range) for k in sorted(keys & CLASSES.keys())}
+
+
+def ends_changed(record: dict) -> bool:
+    """Whether a class ``record`` was made with has other ends today, or is gone. An unreadable note may have."""
+    used = record.get(RECORD_KEY)
+    if used is None:
+        return False
+    if not isinstance(used, dict):
+        return True
+    return any(k not in CLASSES or used[k] != _four(CLASSES[k].range) for k in used)
+
+
 def range_of(row) -> Range | None:
     """The range a component row asks for, or None when it asks for none. Raises ``AssumedRangeError`` for a class
     that does not exist and for own numbers that make no range."""
