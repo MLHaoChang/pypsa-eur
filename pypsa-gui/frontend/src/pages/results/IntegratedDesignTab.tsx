@@ -12,6 +12,7 @@ import type { FlowSectionId } from '../../api/flow'
 import { AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { PageBody } from '../../components/PageKit'
 import ResultState, { StatePill, failedReadState } from '../../components/ResultState'
+import { useNetworkRevisionInvalidation } from '../../hooks/useNetworkRevisionInvalidation'
 import { openReliabilityGoalFrom, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
 import { IntegratedDesignTables } from './IntegratedDesignTables'
@@ -22,11 +23,17 @@ export const DESIGN_READ_FAILED = 'The integrated design could not be read. Try 
 /** What the design does, for a project that has none yet. */
 export const DESIGN_ABOUT = 'It works out how reliable the site is without upgrades, finds the cheapest upgrades that reach the goal, and checks the grid with them.'
 
+const FOLLOWS_EDITS = ['integrated_design']
+
 export function useIntegratedDesign() {
   const project = useUIStore(s => s.currentProject)
+  // Every edit moves the project's counter, also one that does not refresh the results (undo, chat, properties).
+  useNetworkRevisionInvalidation(true, FOLLOWS_EDITS)
   return useQuery({
     queryKey: integratedDesignKey(project), queryFn: () => integratedDesignApi.get(project as string),
     enabled: project != null, retry: false,
+    // An edit made while the page was closed: read again each time it opens.
+    staleTime: 0,
   })
 }
 

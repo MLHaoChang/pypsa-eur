@@ -7,6 +7,7 @@ import json
 import pathlib
 import re
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -1120,12 +1121,12 @@ def ranged(figure, *args, **kw):
 @pytest.mark.parametrize(
     ("cause", "deciding", "said"),
     [
-        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed. The figures are those of the bad case. That alone decides whether the goal is reached."),
-        (C.ONE_ALONE, ((M.GAS, M.MORE_GAS), (M.OIL,)), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Each of them alone decides whether the goal is reached."),
-        (C.SEVERAL_TOGETHER, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Together they decide whether the goal is reached, and none does alone."),
+        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed. The figures are those of the bad case. That alone decides whether the figures meet the goal."),
+        (C.ONE_ALONE, ((M.GAS, M.MORE_GAS), (M.OIL,)), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Each of them alone decides whether the figures meet the goal."),
+        (C.SEVERAL_TOGETHER, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Together they decide whether the figures meet the goal, and none does alone."),
         (C.NO_BAD_CASE, ((M.GAS,),), "For “gas_1” no failures in operation are published, so only a good case was counted. The figures may be too good."),
-        (C.CASE_NOT_DECIDED, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. In the good or the bad case the simulation cannot decide yet whether the goal is reached."),
-        (C.NOT_ALL_TRIED, (), "Assumed failure data decide whether the goal is reached. Which machine does is not known: not every one was tried alone."),
+        (C.CASE_NOT_DECIDED, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. In the good or the bad case the simulation cannot decide yet whether the figures meet the goal."),
+        (C.NOT_ALL_TRIED, (), "Assumed failure data decide whether the figures meet the goal. Which machine does is not known: not every one was tried alone."),
     ],
 )  # fmt: skip
 def test_each_cause_of_an_assumed_range_has_its_sentence(cause, deciding, said):
@@ -1135,6 +1136,41 @@ def test_each_cause_of_an_assumed_range_has_its_sentence(cause, deciding, said):
     assert a["why"]["rows"][0]["places"][0]["id"] == "assets"
     assert a["marks"][0]["id"] == C.NOT_DECIDED
     assert "This result rests on assumed failure data for “gas_1”, “gas_2” and “oil_1”." in texts(a["beside"])  # fmt: skip
+
+
+def test_a_range_says_nothing_that_another_open_point_makes_untrue():
+    # A unit without failure data, or a machine without a bad case, holds the goal open whatever these machines do.
+    figure = M.index(
+        *HIT,
+        held_back=(M.UNCOVERED,),
+        assumed_range=M.ranged(
+            (M.GAS, M.OIL), C.ONE_ALONE, ((M.GAS,),), good_only=(M.OIL,)
+        ),
+    )
+    sets = tuple(M.row(u, figure) for u in M.SETS)
+    up = M.upgrade(sets, C.UNDECIDED, 0)
+    lines = texts(answer(M.result(up=up))["why"])
+    assert any("That alone decides whether the figures meet the goal." in x for x in lines)  # fmt: skip
+    assert not any("decides whether the goal is reached" in x for x in lines)
+    assert any("only a good case was counted" in x for x in lines)
+
+
+def test_two_goals_open_for_two_causes_are_named(monkeypatch):
+    t = W._Told(example("eh_concentrator_staged", monkeypatch))
+    a, b = t.goals
+    one = M.ranged((M.GAS,), C.ONE_ALONE, ((M.GAS,),))
+    both = M.ranged((M.GAS, M.OIL), C.SEVERAL_TOGETHER)
+    found = tuple(
+        R(i, assumed_range=one if i.answers(a.target) else both, held_back=())
+        for i in t.answer.indices
+    )
+    t.answer, t.state = SimpleNamespace(indices=found), C.NOT_DECIDED
+    lines = [x["text"] for x in W._why(t)]
+    (first,) = [x for x in lines if "That alone" in x]
+    (second,) = [x for x in lines if "Together they" in x]
+    for text, g in ((first, a), (second, b)):
+        years = [f"{g.inside} in {p.name}" for p in t.r.site.periods]
+        assert f"whether {W._and(years)} meet their goals" in text
 
 
 def test_every_cause_of_the_contract_is_said():
