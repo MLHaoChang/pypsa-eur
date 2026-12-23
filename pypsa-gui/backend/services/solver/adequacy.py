@@ -851,6 +851,27 @@ def _only_over_other_carriers(n, imports: list[str], paths: dict) -> dict[str, n
     return out
 
 
+def branch_limits_change_the_margin(n, cfg) -> bool:
+    """Whether a margin from before issue 07 can differ from today's
+    (``solve_rules``): a branch other than a grid import holds something back
+    or loses some of it, or what the imports let in was averaged. Where that
+    takes long to work out, the answer is yes."""
+    if _prm_margin(cfg) is None:
+        return False
+    elec_buses = _electrical_buses(n.buses)
+    imports = set(_grid_imports(n, elec_buses) or ())
+    if len(n.lines) + len(n.transformers) + len(n.links) - len(imports) > 300:
+        return True
+    from services.solver.margin_flow import only_imports_bind
+
+    periods = reserve_margin_facts(n, cfg)["stash"]["periods"].values()
+    return any(
+        per["flow"] is not None and per["required_mw"] > 0
+        and (per["import_averaged"] or not only_imports_bind(
+            per["flow"], per["largest"], imports, elec_buses))
+        for per in periods)
+
+
 def reach_changes_the_margin(n, cfg) -> bool:
     """Whether a margin or firm-power figure from before E1-31 can differ
     from today's (``solve_rules``): a supply that runs in an hour in which it
@@ -875,7 +896,9 @@ def reach_changes_the_margin(n, cfg) -> bool:
             bus = str(df.at[name, "bus"])
             if bus not in elec_buses or not _branch_rated(n, comp, name, "p_nom"):
                 continue
-            if any(bool(on.get(name, False)) and not paths["connected"][bus][a:b].all()
+            over = paths["over_other"].get(bus, np.zeros(len(n.snapshots), dtype=bool))
+            counted = paths["connected"][bus] & ~over
+            if any(bool(on.get(name, False)) and not counted[a:b].all()
                    for on, a, b in running):
                 return True
     if imports is None:
@@ -1673,6 +1696,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                     for t, h in groups_of[P]]
         feeds: list[list[tuple]] = [[] for _g in groups_p]
         fixed_rows: dict[str, dict] = {}
+        behind_at: set[float] = set()            # availabilities behind an import
         # Phase 12b: the profile frame restricted to this period, ONCE, so the
         # per-member classification below is a column take rather than a
         # per-member reindex of the full column (the shipped-code review
@@ -1706,6 +1730,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 reached += len(grp["hours"])
                 behind = bool(grp["topo"]) and mem["bus"] in grp["topo"]["stage_of"]
                 behind_import |= behind
+                if behind and not mem["extendable"] and mem["p_nom"] > 0:
+                    behind_at.add(round(d_g, 9))
                 if not (behind and mem["extendable"]):       # refused (option y)
                     feeds[g].append((f'{mem["kind"]}:{mem["name"]}', mem["bus"],
                                      None if mem["extendable"] else mem["p_nom"], d_g))
@@ -1787,7 +1813,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             stash["assets"].append(asset_row)
             if not mem["extendable"]:
                 fixed_rows[f'{mem["kind"]}:{mem["name"]}'] = asset_row
-        flow, limiting_p = None, []
+        flow, limiting_p, largest = None, [], {}
         # Without a load the figure is what can arrive at the site, over its
         # imports; without an import, the plain sum.
         site = set() if peak > 0 else {
@@ -1833,7 +1859,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             "firm_fixed_mw": firm_fixed,
             "max_achievable_mw": max_achievable,
             "flow": flow,                       # issue 07; None: the plain sum
+            "largest": largest,                 # sizes the solve can reach at most
             "limiting": limiting_p,
+            "import_averaged": len(behind_at) > 1 or bool(behind_at) and len(imports) > 1,
             # Phase 12b: the scaled demand series itself, so the payload can
             # select a net-load window on the SAME demand the constraint was
             # built on. Restore reverts the load scaling; a post-solve re-read

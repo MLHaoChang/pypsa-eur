@@ -28,8 +28,16 @@ def _margin_counts_reach(n, cfg) -> bool:
     return reach_changes_the_margin(n, cfg)
 
 
+def _margin_branch_limits(n, cfg) -> bool:
+    """Issue 07: the reserve margin counted more than the branches let through to the loads."""
+    from services.solver.adequacy import branch_limits_change_the_margin
+
+    return branch_limits_change_the_margin(n, cfg)
+
+
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_counts_reach": (1, _margin_counts_reach),
+    "margin_branch_limits": (1, _margin_branch_limits),
 }
 
 

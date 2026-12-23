@@ -80,17 +80,20 @@ def test_a_cut_off_supply_does_not_lower_what_the_others_send_through_the_import
 
 
 def test_without_an_import_a_shut_cable_counts_nothing_either():
-    assert _firm(_site(imports=False)) == pytest.approx(SITE + 70.0 * 0.99)
+    assert _firm(_site(imports=False)) == pytest.approx(SITE + 40.0 * 0.99)  # “poc” passes 40
     n = _site(0.0, imports=False)
     f = reserve_margin_facts(n, _cfg())
     assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE)
     assert _asset(f, "unit")["derate"] == 0.0
 
 
-def test_an_island_with_a_load_of_its_own_keeps_its_credit():
+def test_an_island_with_a_load_of_its_own_adds_nothing_at_the_site():
     n = _site(0.0)
     n.add("Load", "own", bus="far", p_set=5.0)
-    assert _firm(n) == pytest.approx(SITE + 70.0 * 0.99)
+    # 49.5 MW for the 60 MW at the site: the two loads can grow by 49.5 / 60 together.
+    f = reserve_margin_facts(n, _cfg())
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(65 * SITE / 60)
+    assert _asset(f, "unit")["credit_mw"] == pytest.approx(5 * SITE / 60)
 
 
 # ── the rows, the texts and the other readers ─────────────────────────────
@@ -107,10 +110,7 @@ def test_the_rows_add_up_and_say_in_how_many_peak_hours_they_reach_the_site():
     assert sum(r["firm_mw"] for r in payload["assets"]) == pytest.approx(
         SITE + BEHIND * 23 / 24
     )
-    assert (
-        "behind the import in 23 of the 24 peak hours"
-        in (_asset(f, "unit")["cap"]["reason"])
-    )
+    assert rows["unit"]["firm_mw"] == pytest.approx(BEHIND * 23 / 24)
     assert f["cut_off"] == {} and f["not_counted"] == {}
 
 
@@ -200,7 +200,7 @@ def test_a_connection_schedule_on_a_plain_link_shuts_it_until_its_date():
     n.links_t[ATTR] = pd.DataFrame(
         {"cable": [0.0] * 6 + [100.0] * 18}, index=n.snapshots
     )
-    assert _firm(n) == pytest.approx(SITE + 70 * 0.99 * 0.75)
+    assert _firm(n) == pytest.approx(SITE + 40 * 0.99 * 0.75)
 
 
 def test_an_extendable_supply_gets_its_share_of_the_peak_hours_or_is_refused():
@@ -210,7 +210,7 @@ def test_an_extendable_supply_gets_its_share_of_the_peak_hours_or_is_refused():
     assert [(m["name"], d) for m, d in f["terms"]["ALL"]] == [
         ("unit", pytest.approx(0.99 * 0.75))
     ]
-    assert _per(f)["max_achievable_mw"] == pytest.approx(SITE + 70 * 0.99 * 0.75)
+    assert _per(f)["max_achievable_mw"] == pytest.approx(SITE + 40 * 0.99 * 0.75)
     n.links.at["poc", "eh_role"] = "grid_import"
     f = reserve_margin_facts(n, _cfg())
     assert f["import_group_extendable"] == [{"members": ["unit"], "links": ["poc"]}]
@@ -240,7 +240,7 @@ def test_the_check_and_the_solve_hold_the_same_figure():
     _outage(n, "generators", "new", 0.0)
     cfg = _cfg(1.0)
     per = _per(reserve_margin_facts(n, cfg))
-    assert per["firm_fixed_mw"] == pytest.approx(SITE + 70 * 0.99 * 0.75)
+    assert per["firm_fixed_mw"] == pytest.approx(SITE + 40 * 0.99 * 0.75)
     fn = _wrap_with_reserve_margin(n, None, cfg)
     n.optimize(extra_functionality=fn, solver_name="highs")
     assert n.generators.p_nom_opt["new"] == pytest.approx(
@@ -278,8 +278,8 @@ def test_a_network_without_a_load_is_left_alone():
     assert f["cut_off"] == {}
 
 
-def test_a_weak_unit_behind_the_import_lowers_the_credit():
-    """Today's figure, not the right one: adequacy-loops issue 08 has to change it to 89.1 in both."""
+def test_a_weak_unit_behind_the_import_does_not_lower_the_credit():
+    """Adequacy-loops issue 08: the import carries the better unit first."""
     firm = {}
     for cable in (1.0, 0.0):
         n = _site(cable)
@@ -287,7 +287,7 @@ def test_a_weak_unit_behind_the_import_lowers_the_credit():
         n.add("Generator", "beside", bus="grid", carrier="gas", p_nom=40.0)
         _outage(n, "generators", "beside", 0.01)
         firm[cable] = _firm(n)
-    assert firm == {1.0: pytest.approx(66.4714, abs=1e-3), 0.0: pytest.approx(89.1)}
+    assert firm == {1.0: pytest.approx(89.1), 0.0: pytest.approx(89.1)}
 
 
 # ── the property GK A (74) asked for ──────────────────────────────────────
@@ -412,47 +412,47 @@ def _over_hydrogen(import_open=1.0, upstream_load=0.0):
 
 @pytest.mark.parametrize("upstream_load", [0.0, 1.0])
 @pytest.mark.parametrize("import_open", [1.0, 0.0])
-def test_a_supply_that_comes_over_hydrogen_and_the_import_counts_nothing(
+def test_a_supply_that_comes_over_hydrogen_counts_for_what_the_import_passes(
     import_open, upstream_load
 ):
     n = _over_hydrogen(import_open, upstream_load)
     f = reserve_margin_facts(n, _cfg())
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE)
-    assert _asset(f, "unit")["peak_hours_reached"] == 0
-    rows = {r["name"]: r for r in reserve_margin_payload(n, f["stash"])["assets"]}
-    assert (
-        rows["unit"]["over_other_carrier"] and not rows["diesel"]["over_other_carrier"]
-    )
-    assert (f["over_other"], f["cut_off"], f["not_counted"]) == (["unit"], {}, {})
-    (text,) = left_out_messages(f)
-    assert "only over another carrier, such as hydrogen" in text and "“unit”" in text
+    at_site = SITE + BEHIND * import_open
+    firm = at_site / 60 * (60 + upstream_load)  # both loads grow together
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(firm)
+    assert _asset(f, "unit")["credit_mw"] == pytest.approx(firm - SITE)
+    assert (f["cut_off"], f["not_counted"], left_out_messages(f)) == ({}, {}, [])
     assert "margin_counts_reach" in solve_rules.touching(n, _cfg())
-    # Without outage data it is named the same way and doesn't block the run.
-    n.generators.at["unit", "outage_rate_value"] = np.nan
-    f = reserve_margin_facts(n, _cfg())
-    assert (f["over_other"], f["unpriceable"], f["not_counted"]) == (["unit"], [], {})
+    # It counts, so it needs its outage data.
+    n.add("Carrier", "unknown")
+    n.generators.loc["unit", "carrier"] = "unknown"
+    n.generators.loc["unit", ["outage_rate_value", "mttr_hours"]] = np.nan
+    n.generators.loc["unit", "outage_rate_basis"] = ""
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["unit"]
 
 
-def test_a_load_beyond_the_grid_bus_makes_no_other_way():
-    """The grid bus also feeds a load one way: the unit reaches it only through the grid bus."""
+def test_the_losses_on_a_way_over_hydrogen_count():
+    n = _over_hydrogen()
+    n.links.loc[["electrolyser", "turbine"], "efficiency"] = [0.7, 0.5]
+    n.links.at["poc", "p_nom"] = 100.0
+    assert _firm(n) == pytest.approx(SITE + 70 * 0.99 * 0.7 * 0.5)
+
+
+def test_a_load_beyond_the_grid_bus_grows_with_the_one_at_the_site():
     n = _over_hydrogen()
     n.add("Bus", "beyond", carrier="AC")
     n.add("Load", "beyond_load", bus="beyond", p_set=1.0)
     n.add("Link", "feeder", bus0="grid", bus1="beyond", p_nom=5.0, eh_role="")
-    f = reserve_margin_facts(n, _cfg())
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE)
-    assert f["over_other"] == ["unit"]
+    assert _firm(n) == pytest.approx((SITE + BEHIND) / 60 * 61)
 
 
-def test_only_a_way_over_another_carrier_is_named_as_one():
+def test_hydrogen_elsewhere_changes_nothing():
     """All of this unit's way is electrical; the hydrogen elsewhere has nothing to do with it."""
     n = _campus()
     before = _firm(n)
     n.add("Bus", "h2", carrier="H2")
     n.add("Link", "electrolyser", bus0="site", bus1="h2", p_nom=5.0, eh_role="")
-    f = reserve_margin_facts(n, _cfg())
-    assert f["over_other"] == []
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(before)
+    assert _firm(n) == pytest.approx(before)
 
 
 def test_the_firm_power_rule_leaves_such_a_supply_out_with_its_reason():
@@ -469,17 +469,17 @@ def test_a_way_over_hydrogen_straight_to_the_site_is_not_under_the_cap():
     assert _firm(n) == pytest.approx(SITE + 70.0 * 0.99)
 
 
-def test_hydrogen_beside_an_electrical_way_changes_nothing():
-    """A unit with a cable to the import stays under its cap, whatever its electrolyser feeds."""
+def test_hydrogen_beside_an_electrical_way_adds_what_it_passes():
+    """The unit sends 40 MW over the import and 1 MW over its electrolyser."""
     n = _site()
     n.add("Bus", "h2", carrier="H2")
     for name, a, b in (("electrolyser", "far", "h2"), ("turbine", "h2", "site")):
         n.add("Link", name, bus0=a, bus1=b, p_nom=1.0, carrier="H2", eh_role="")
-    assert _firm(n) == pytest.approx(SITE + BEHIND)
+    assert _firm(n) == pytest.approx(SITE + BEHIND + 1 * 0.99)
 
 
 @pytest.mark.parametrize("seed", range(25))
-def test_hydrogen_on_the_way_never_counts_more_than_electricity(seed):
+def test_hydrogen_on_the_way_without_losses_counts_as_much_as_electricity(seed):
     """Random ways of three supplies over a bus in between, by hydrogen or by electricity."""
     rng = np.random.default_rng(seed)
     n = _site(0.0)
@@ -499,7 +499,9 @@ def test_hydrogen_on_the_way_never_counts_more_than_electricity(seed):
             n.links_t.p_max_pu[name] = np.where(rng.random(HOURS) < 0.8, 1.0, 0.0)
     electric = _firm(n)
     n.buses.loc[["mid0", "mid1", "mid2"], "carrier"] = "H2"
-    assert SITE - 1e-6 <= _firm(n) <= electric + 1e-6
+    assert _firm(n) == pytest.approx(electric, abs=1e-6)
+    n.links.loc[["in0", "in1", "in2"], "efficiency"] = 0.7
+    assert _firm(n) <= electric + 1e-6
 
 
 @pytest.mark.parametrize(

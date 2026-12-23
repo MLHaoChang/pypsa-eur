@@ -188,6 +188,31 @@ class _Joined:
             self.up[max(a, b)] = min(a, b)
 
 
+def only_imports_bind(
+    flow: PeriodFlow, largest: dict, imports: set[str], electrical: set[str]
+) -> bool:
+    """Whether the firm capacity, as it stands and at the largest sizes, is the one with every other branch
+    between electrical buses taken as endless and lossless, as before issue 07. No with a branch to be sized."""
+    if any(mw is None for g in flow.groups for mw in g.sizes.values()):
+        return False
+
+    def free(g: Group) -> Group:
+        kept = [a for a in g.arcs if a.branch[0] == "links" and a.branch[1] in imports]
+        rest = [a for a in g.arcs if a not in kept and {a.a, a.b} <= electrical]
+        arcs = [*kept, *(replace(a, share=np.inf, eff=1.0) for a in rest)]
+        to_load = [Arc(("load", b), b, SITE, np.inf) for b in g.loads]
+        sizes = {**g.sizes, **{a.branch: 1.0 for a in to_load}}
+        return replace(
+            g, arcs=(*arcs, *to_load), loads={SITE: sum(g.loads.values())}, sizes=sizes
+        )
+
+    before = replace(flow, groups=tuple(free(g) for g in flow.groups))
+    return all(
+        abs(flow.firm(at)["firm_mw"] - before.firm(at)["firm_mw"]) <= 1e-6
+        for at in ({}, largest)
+    )
+
+
 def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -> bool:
     """The period's equations as constraints: every load covered ``factor`` times, with the sizes the solve chooses
     as variables. False when it chooses none, so that there is nothing to constrain."""
