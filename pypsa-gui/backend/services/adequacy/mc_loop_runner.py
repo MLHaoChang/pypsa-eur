@@ -16,7 +16,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
-from services.adequacy import stage_sizes
+from services.adequacy import study_rules
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -293,7 +293,7 @@ def start_mc(
                     "ram_inputs_basis": ram_inputs_basis,
                     "common_cause_not_in_fleet": common_cause_block["not_in_fleet"],
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
-                    **stage_sizes.MARK,
+                    **study_rules.mark(),
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 

@@ -88,8 +88,8 @@ export interface FrontRecord {
   result: FrontResult | null
   error?: string | null
   edited_since_study?: boolean | null
-  /** Why it is out of date with no edit (links or stores built in stages); absent otherwise. */
-  stage_sizes_note?: string | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   finished_at?: number | null
   /** The point last put on the network ("Use this design"), Expert study only. */
   applied?: { index: number; network_revision: number } | null

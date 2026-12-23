@@ -398,8 +398,8 @@ export interface ElccPortfolioBlock {
 export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
-  /** Why it is out of date with no edit (links or stores built in stages); absent otherwise. */
-  stage_sizes_note?: string | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'
@@ -496,8 +496,8 @@ export interface CouplingLoopPayload {
   status: CouplingLoopStatus
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
-  /** Why it is out of date with no edit (links or stores built in stages); absent otherwise. */
-  stage_sizes_note?: string | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
@@ -604,8 +604,8 @@ export interface MarginLoopPayload {
   study: 'margin_loop'
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
-  /** Why it is out of date with no edit (links or stores built in stages); absent otherwise. */
-  stage_sizes_note?: string | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** ★ THE DISCRIMINATOR (spec §3). The solver-config FIELD this study
    *  writes — `restoreSentence` takes its field name from here, so a margin
    *  run can never tell the user to set the energy cap's field. */
@@ -1001,8 +1001,8 @@ export interface EhReferenceDesignReport {
   stale?: boolean
   /** Export route only: the study record's `edited_since_study`. */
   edited_since_study?: boolean | null
-  /** Why it is out of date with no edit (links or stores built in stages); absent otherwise. */
-  stage_sizes_note?: string | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1179,8 +1179,8 @@ export type EhReview =
       /** P33b: the network was edited since the study started (independent
        *  of `stale`); null when the record cannot say (Unavailable). */
       edited_since_study?: boolean | null
-      /** Why it is out of date with no edit (links or stores built in stages); absent otherwise. */
-      stage_sizes_note?: string | null
+      /** The server's reason when it is out of date with no edit; absent otherwise. */
+      out_of_date_note?: string | null
       summary: {
         archetype?: EhArchetype | null
         certified?: boolean | null
@@ -1257,8 +1257,8 @@ export interface EhStudyPayload {
   /** P33b: true when the network was edited since the study started; null
    *  while running or for a record that cannot say (Unavailable). */
   edited_since_study?: boolean | null
-  /** Why it is out of date with no edit (links or stores built in stages); absent otherwise. */
-  stage_sizes_note?: string | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }

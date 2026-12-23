@@ -1833,7 +1833,7 @@ def get_frontier():
     # LC-39: has the network been edited since this study started? Same basis
     # as the EH route and the chat readers (null: running / no captured revision).
     out["edited_since_study"] = _study_state.edited_since(st)
-    out.update(_study_state.stage_sizes_field(st))
+    out.update(_study_state.out_of_date_field(st))
     return out
 
 
@@ -1898,7 +1898,7 @@ def get_mc():
     # only handle on a live run. Same filter the loops' GETs use.
     out = run_evidence.wire_record(st)
     out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
-    out.update(_study_state.stage_sizes_field(st))
+    out.update(_study_state.out_of_date_field(st))
     return out
 
 
@@ -2033,7 +2033,7 @@ def get_coupling_loop():
         # never mutated, so the list this copy captures is frozen for ever.
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-41b, as /margin_loop
-        out.update(_study_state.stage_sizes_field(st))
+        out.update(_study_state.out_of_date_field(st))
         return out
 
 
@@ -2127,7 +2127,7 @@ def get_margin_loop():
         # never mutated, so the list this copy captures is frozen for ever.
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
-        out.update(_study_state.stage_sizes_field(st))
+        out.update(_study_state.out_of_date_field(st))
         return out
 
 
@@ -2258,7 +2258,7 @@ def get_eh_study():
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)
-    out.update(_study_state.stage_sizes_field(st))
+    out.update(_study_state.out_of_date_field(st))
     return out
 
 
@@ -2353,7 +2353,7 @@ def get_front():
     out = run_evidence.wire_record(st)
     out.pop("project_dir", None)
     out["edited_since_study"] = front_edited_since(st)
-    out.update(_study_state.stage_sizes_field(st))
+    out.update(_study_state.out_of_date_field(st))
     return out
 
 

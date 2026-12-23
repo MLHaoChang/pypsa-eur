@@ -251,7 +251,7 @@ export function ResultsCard() {
       {study?.edited_since_study === true && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {study.stage_sizes_note || EDITED_TEXT}
+          {study.out_of_date_note || EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (

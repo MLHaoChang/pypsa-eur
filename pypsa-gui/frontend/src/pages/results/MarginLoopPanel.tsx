@@ -237,7 +237,7 @@ export function MarginLoopPanel() {
         <Gauge size={11} /> Reliability-targeted reserve margin loop{' '}
         {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.stage_sizes_note} testId="margin-loop-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note} testId="margin-loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">

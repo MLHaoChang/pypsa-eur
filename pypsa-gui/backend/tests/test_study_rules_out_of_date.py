@@ -10,10 +10,11 @@ import pytest
 
 from services import study_state
 from services.adequacy import eh_report as R
-from services.adequacy import front_runner, stage_sizes
+from services.adequacy import front_runner, study_rules
 from services.study_chain import _quiet
 from tests.test_eh_study_private_context import _record, _run, project  # noqa: F401
 
+NOTE = study_rules.RULES[0].note
 STAGED = {"initial_capacity": 0.0, "periods": [{"build_year": 2030, "p_nom_opt": 5.0}]}
 
 
@@ -25,7 +26,7 @@ def _done(d, live, *, before_the_rule):
     record = _record(d, front_runner.study_basis(d))
     record["network_revision"] = live.network_revision
     if not before_the_rule:
-        record.update(stage_sizes.MARK)
+        record.update(study_rules.mark())
     return record
 
 
@@ -37,11 +38,11 @@ def test_an_older_study_of_such_a_project_reads_out_of_date(project, key, cls): 
     record = _done(d, live, before_the_rule=True)
     kw = dict(revision=live.network_revision, ctx=live)
     assert study_state.edited_since(record, **kw) is True
-    assert study_state.stage_sizes_note(record, ctx=live) == stage_sizes.NOTE
+    assert study_state.out_of_date_note(record, ctx=live) == NOTE
     # A study run under the rule is current.
     new = _done(d, live, before_the_rule=False)
     assert study_state.edited_since(new, **kw) is False
-    assert study_state.stage_sizes_note(new, ctx=live) is None
+    assert study_state.out_of_date_note(new, ctx=live) is None
 
 
 @pytest.mark.parametrize("cls", [None, "Generator", "StorageUnit"])
@@ -54,7 +55,7 @@ def test_an_older_study_of_any_other_project_stays_current(project, cls):  # noq
         study_state.edited_since(record, revision=live.network_revision, ctx=live)
         is False
     )
-    assert study_state.stage_sizes_note(record, ctx=live) is None
+    assert study_state.out_of_date_note(record, ctx=live) is None
 
 
 def test_the_stored_report_says_so_too(project):  # noqa: F811
@@ -67,17 +68,17 @@ def test_the_stored_report_says_so_too(project):  # noqa: F811
 
     plain = _run(n, live)
     assert (
-        stage_sizes.KEY not in plain.input_stamp
+        study_rules.KEY not in plain.input_stamp
     )  # other projects' stamps stay as they were
     _hold(n, "vintage_results", "Link")
     live.network_revision += 1
     report = _run(n, live)
-    assert report.input_stamp[stage_sizes.KEY] == stage_sizes.RULE
+    assert report.input_stamp[study_rules.KEY] == study_rules.mark()[study_rules.KEY]
     assert fresh(report)["state"] == "current"
-    old = {k: v for k, v in report.input_stamp.items() if k != stage_sizes.KEY}
+    old = {k: v for k, v in report.input_stamp.items() if k != study_rules.KEY}
     assert fresh(report.model_copy(update={"input_stamp": old})) == {
         "state": "stale",
-        "reason": "stage_sizes_rule",
+        "reason": "study_rules",
     }
 
 
@@ -111,11 +112,11 @@ def test_the_routes_give_the_reason(client, install_network):
         if res.status_code != 200:
             continue
         served += 1
-        assert "stage_sizes_note" not in res.json(), key
+        assert "out_of_date_note" not in res.json(), key
         _hold(n, "vintage_results", "Link")
         body = client.get(f"/api/results/{path}").json()
         assert body["edited_since_study"] is True, key
-        assert body["stage_sizes_note"] == stage_sizes.NOTE, key
+        assert body["out_of_date_note"] == NOTE, key
         n.meta.pop("vintage_results")
     assert served == len(paths)
 
@@ -134,3 +135,19 @@ def test_compare_reads_the_other_project_s_own_network(project, tmp_path, monkey
     other = n.copy()
     _hold(other, "vintage_results", "Store")
     assert compare._saved_study(d, meta, other).state == "out_of_date"
+
+
+def test_each_rule_speaks_for_itself_and_may_read_the_record_alone(
+    project, monkeypatch
+):  # noqa: F811
+    n, live, d = project
+    spare = study_rules.Rule(
+        "spares", lambda rec, _n: "table" in rec, "Spares moved. Run the study again."
+    )
+    record = _done(d, live, before_the_rule=False)
+    monkeypatch.setattr(study_rules, "RULES", (*study_rules.RULES, spare))
+    assert study_state.out_of_date_note(record, ctx=live) is None
+    record["table"] = []
+    assert study_state.out_of_date_note(record, ctx=live) == spare.note
+    record.update(study_rules.mark())
+    assert study_state.out_of_date_note(record, ctx=live) is None

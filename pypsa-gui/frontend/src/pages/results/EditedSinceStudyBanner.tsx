@@ -5,7 +5,7 @@ import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
  *  means running or no captured revision, which is not a stale claim. */
 export function EditedSinceStudyBanner({ edited, note, testId }: {
   edited: boolean | null | undefined
-  /** The server's own reason (`stage_sizes_note`), shown instead of the edited line. */
+  /** The server's own reason (`out_of_date_note`), shown instead of the edited line. */
   note?: string | null
   testId: string
 }) {

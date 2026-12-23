@@ -403,7 +403,7 @@ export function LoopPanel() {
       >
         <Repeat size={11} /> Reliability-targeted planning loop {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.stage_sizes_note} testId="loop-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note} testId="loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">

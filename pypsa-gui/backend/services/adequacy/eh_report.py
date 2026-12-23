@@ -775,7 +775,7 @@ INPUT_STAMP_RECIPE = "input_fingerprint"
 def input_stamp(ctx) -> dict[str, Any] | None:
     """The stamp of `ctx`'s current inputs, or None when they cannot be hashed.
     The caller holds the network lock (the study's hold), so this hashes afresh."""
-    from services.adequacy import stage_sizes
+    from services.adequacy import study_rules
     from services.provenance_graph import runs
 
     digest = runs.input_fingerprint(ctx, exact=False)  # None for no context
@@ -784,7 +784,8 @@ def input_stamp(ctx) -> dict[str, Any] | None:
     # "plain": the `exact=False` form, the one a stage pins (``study_chain``).
     return {"recipe": INPUT_STAMP_RECIPE, "version": runs.vouching_versions()[0],
             "form": "plain", "digest": digest,
-            **(stage_sizes.MARK if stage_sizes.in_use(ctx.network) else {})}
+            # Only where a rule applies: every other stamp stays as it was.
+            **(study_rules.mark() if study_rules.outdated({}, ctx.network) else {})}
 
 
 def _stamp_is_readable(stamp) -> bool:
@@ -813,7 +814,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     again, and the record's ``edited_since_study`` (by revision) may still say
     edited. One residual is the cache's: a REST edit whose revision bump has not
     landed yet can read the last state's digest until it does (``study_chain._quiet``)."""
-    from services.adequacy import stage_sizes
+    from services.adequacy import study_rules
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
 
@@ -831,8 +832,8 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "unknown", "reason": "inputs_unreadable"}
     if current != stamp["digest"]:
         return {"state": "stale", "reason": "network_changed"}
-    if stage_sizes.note(stamp, ctx.network):
-        return {"state": "stale", "reason": "stage_sizes_rule"}
+    if study_rules.outdated(stamp, ctx.network):
+        return {"state": "stale", "reason": "study_rules"}
     # The sidecar basis lives on the study record (te 59). A report with no
     # record, a record from before the basis, or one from a project with no
     # directory (whose sidecars a later save may add) cannot be called current
@@ -888,8 +889,8 @@ def eh_reference_design_http_payload(
     if isinstance(record, dict):
         body["stale"] = stale
         body["edited_since_study"] = record.get("edited_since_study")
-        if record.get("stage_sizes_note"):
-            body["stage_sizes_note"] = record["stage_sizes_note"]
+        if record.get("out_of_date_note"):
+            body["out_of_date_note"] = record["out_of_date_note"]
     if freshness is not None:
         # Only now, with a report in hand, is the network read (GK A (42)).
         body["inputs_freshness"] = freshness(report, record)

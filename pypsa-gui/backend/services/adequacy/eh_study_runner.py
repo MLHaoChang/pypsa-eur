@@ -28,7 +28,7 @@ from models.energy_hub import (
     default_strong_grid_pack,
     default_weak_flexible_pack,
 )
-from services.adequacy import stage_sizes
+from services.adequacy import study_rules
 from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
 
@@ -614,7 +614,7 @@ def start_eh_study(
         # template-e2e 59 (2): the marker every study record carrying that
         # basis has (the EH study's own rule, a record with a "report", stays).
         FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
-        **stage_sizes.MARK,
+        **study_rules.mark(),
         "thread": None,
         "stop_event": stop_event,
     }

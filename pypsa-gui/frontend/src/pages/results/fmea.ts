@@ -27,14 +27,14 @@ export interface ModesPayload {
   study_finished_at?: number | null
   /** Whether the network was edited after that study (null: cannot tell). */
   edited_since_study?: boolean | null
-  /** Why it is out of date with no edit (links or stores built in stages); absent otherwise. */
-  stage_sizes_note?: string | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** template-e2e 59 (2): whether the project changed after the last finished
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */
   edited_since_sweep?: boolean | null
   /** The same reason, for the sweep's rows. */
-  sweep_stage_sizes_note?: string | null
+  sweep_out_of_date_note?: string | null
 }
 
 /**
