@@ -348,3 +348,40 @@ def test_a_stale_state_carries_the_flag_too(hub):  # noqa: F811
     _set_island_constraints(project, True)
     out = cit.get_settings(project)
     assert out["state"] == "stale" and out["island_rows_now"] is True
+
+
+@pytest.mark.parametrize("status, checked, total, words", [
+    ("unchanged", 96, 168, "at the 96 of 168 hours that could be checked"),
+    ("recommended", 96, 168, "at the 96 of 168 hours that could be checked"),
+    ("unchanged", 0, 168, "at the 0 of 168 hours that could be checked"),
+    ("unchanged", 168, 168, ""),
+    ("not_achievable", 96, 168, ""),
+    ("incomplete", 96, 168, "")])
+def test_a_pass_says_at_which_hours_it_holds(hub, status, checked, total, words):  # noqa: F811
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": status, "hours_checked": checked, "hours_total": total}))
+    assert cit.get_settings(project)["recommendation"].get("hours_limit", "") == words
+
+
+@pytest.mark.parametrize("hours", [
+    {}, {"hours_checked": 168}, {"hours_checked": True, "hours_total": True}, {"hours_checked": 0, "hours_total": 0},
+    {"hours_checked": 169, "hours_total": 168}, {"hours_checked": "168", "hours_total": "168"}])
+def test_a_pass_without_a_readable_count_never_reads_as_every_hour(hours):
+    assert "was not recorded" in cit.hours_limit({"status": "unchanged", **hours})
+
+
+def test_the_report_and_the_refusal_say_where_a_pass_holds(hub):  # noqa: F811
+    from services.reports import chapters
+
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": "unchanged", "hours_checked": 96, "hours_total": 168}))
+    said = "pass with margin at the 96 of 168 hours that could be checked"
+    payload = chapters.island_payload({"gfm": cit.get_settings(project)})
+    assert any(said in line for line in chapters.island_disclosures(payload))
+    with pytest.raises(HTTPException) as refused:
+        cit.apply_settings(project)
+    assert said in refused.value.detail

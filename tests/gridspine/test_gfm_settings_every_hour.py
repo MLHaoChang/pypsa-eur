@@ -11,7 +11,8 @@ import pytest
 from gridspine.drivers import campus_study as D
 from gridspine.static import frequency as F
 from gridspine.static import gfm_tuning as T
-from tests.gridspine.test_every_hour_judged import GOOD, UNSEEN, run_of
+from tests.gridspine.test_every_hour_judged import GOOD, UNSEEN, closed_run, run_of
+from tests.gridspine.test_open_tie_running import rows_
 
 
 @pytest.fixture
@@ -155,3 +156,45 @@ def test_settings_that_cannot_work_for_the_worst_events_are_not_checked_further(
     )
     out = D.gfm_settings_campus(run, max_sims=300)
     assert out["status"] == "not_achievable" and out["events_checked"] == 0
+
+
+@pytest.fixture
+def three_hours(tmp_path):
+    out = run_of(tmp_path / "run", [GOOD, GOOD, GOOD])
+    D.island_frequency_campus(out)
+    return out
+
+
+def test_hours_without_an_island_flow_are_not_counted_as_checked(tmp_path, monkeypatch):
+    out = closed_run(
+        tmp_path / "run", [GOOD, rows_(load=10.5, pv=5.0, gen=5.0, bess=0.5), GOOD]
+    )
+    real = F._island_start
+
+    def start(campus, rows, *a, **k):
+        i4, units = real(campus, rows, *a, **k)
+        if rows["p_mw"].min() != -10.5:
+            return i4, units
+        return dataclasses.replace(i4, viable=False, reason="did not settle"), []
+
+    monkeypatch.setattr(F, "_island_start", start)
+    D.island_frequency_campus(out)
+    rec = D.gfm_settings_campus(out)
+    assert (rec["hours_checked"], rec["hours_total"]) == (2, 3)
+    assert any("1 of 3 hours: not checked" in line for line in rec["excluded"])
+
+
+def test_every_hour_with_its_events_counts_as_checked(three_hours):
+    rec = D.gfm_settings_campus(three_hours)
+    assert (rec["hours_checked"], rec["hours_total"]) == (3, 3)
+
+
+def test_an_hour_whose_units_cannot_form_the_island_is_not_checked(three_hours):
+    run = three_hours
+    events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    lost = (events["hour"] == 2) & (events["event"] == "E3")
+    assert lost.any()
+    events["binding"] = events["binding"].astype(object).where(~lost, F.NOT_VIABLE)
+    events.to_csv(run / D.FREQ_EVENTS_CSV, index=False)
+    rec = D.gfm_settings_campus(run)
+    assert (rec["hours_checked"], rec["hours_total"]) == (2, 3)

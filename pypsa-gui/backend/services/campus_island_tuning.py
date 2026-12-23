@@ -110,6 +110,8 @@ def _state(project) -> dict:
     except (OSError, ValueError):
         return {"state": "stale", "recommendation": None,
                 "reason": "The last recommendation could not be read; recommend GFM settings again"}
+    if isinstance(rec, dict) and (limit := hours_limit(rec)):
+        rec = {**rec, "hours_limit": limit}
     if isinstance(rec, dict) and isinstance(rec.get("ledger"), list):
         rec = {**rec, "ledger": [*rec["ledger"], *_limit_lines(run)]}
     again = "recommend them again"
@@ -121,6 +123,18 @@ def _state(project) -> dict:
                 "reason": "The campus file, the network or the library changed since the campus run "
                           f"these settings come from; run the campus study, then {again}"}
     return {"state": "ready", "reason": "", "recommendation": rec}
+
+
+def hours_limit(rec: dict) -> str:
+    """Where a passing ``rec`` holds when the campus run could not check every
+    hour, as words that follow "pass with margin"; "" when it covers them all,
+    or when it is no pass."""
+    if rec.get("status") not in ("recommended", "unchanged"):
+        return ""
+    checked, total = rec.get("hours_checked"), rec.get("hours_total")
+    if type(checked) is not int or type(total) is not int or not 0 <= checked <= total or not total:
+        return "at the hours that could be checked; how many that is was not recorded, so recommend them again"
+    return "" if checked == total else f"at the {checked} of {total} hours that could be checked"
 
 
 def _finite(value):
@@ -362,6 +376,9 @@ def _plan_apply(project) -> dict:
         raise HTTPException(status_code=409, detail="these settings are already applied; re-solve the hub, "
                                                     "run the campus study and recommend again")
     status = rec.get("status")
+    if status == "unchanged" and rec.get("hours_limit"):
+        raise HTTPException(status_code=422, detail=f"the current settings pass with margin {rec['hours_limit']}: "
+                                                    "nothing to apply")
     if status != "recommended":
         raise HTTPException(status_code=422, detail=_REFUSE.get(status, f"status {status!r}: nothing to apply"))
     campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE

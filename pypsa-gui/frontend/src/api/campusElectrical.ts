@@ -1062,6 +1062,8 @@ export interface GfmRecommendation {
   label: string
   ledger: string[]
   status: GfmStatus
+  /** Where a pass holds when not every hour could be checked, in words that follow "pass with margin"; '' or absent: every hour. */
+  hours_limit?: string
   achievable: boolean | null
   changed: boolean
   settings: Record<string, { model: string; current: GfmUnitSettings; recommended?: GfmUnitSettings }>

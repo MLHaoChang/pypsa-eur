@@ -763,7 +763,8 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     either cap the result is ``incomplete``, never an answer. ``margin`` defaults to the requirements'
     ``gfm_tuning_margin`` (0.1 when absent; never ``gfm_margin``, which is
     I2b's capacity margin). The search ranges are ledgered as assumed
-    (``ledger``). ``should_stop`` is the search's cooperative stop
+    (``ledger``). ``hours_checked`` of ``hours_total`` hours are covered: a passing
+    status says nothing about the others. ``should_stop`` is the search's cooperative stop
     (``gfm_tuning.SearchStopped``, nothing written); ``progress(done, total)``
     counts the check on every hour. Writes
     ``campus_gfm_settings.json`` and returns it."""
@@ -795,6 +796,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     formed = ~events["binding"].astype(str).str.startswith(F.NOT_VIABLE)
     not_viable = sorted({(int(p), int(h)) for p, h in events.loc[~formed, ["period", "hour"]].itertuples(index=False)})
     events = events[formed]
+    with_event = {(int(p), int(h)) for p, h in events[["period", "hour"]].itertuples(index=False)}
     # one row per event with the same inputs
     keys = F.event_keys([r for _, r in events.iterrows()], [hourly] if iu is None else [hourly, iu], tie_open)
     events = events[~pd.Series(keys, index=events.index, dtype=object).duplicated()]
@@ -844,12 +846,15 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     said = [f"{p} h{h}" for p, h in not_viable]
     # the hours without a load step, unit trip and PV loss have no row to check
     ran = {(int(p), int(h)) for p, h, e in stored[["period", "hour", "event"]].itertuples(index=False) if e == "E2"}
-    unseen = ({(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])} - ran
-              if "seamless" in req["scenarios"] else set())
+    plan = {(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])}
+    unseen = plan - ran if "seamless" in req["scenarios"] else set()
+    # an hour counts when it has an event here and none of them lacks an island
+    seen = (with_event & plan) - unseen - set(not_viable)
     out = {"label": rec.label, "ledger": T.ledger(rec.bounds), "status": rec.status, "achievable": rec.achievable, "changed": rec.changed,
            "settings": rec.settings,
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
            "simulations": sims, "max_simulations": max_sims, "events": len(events), "events_checked": checked,
+           "hours_total": len(plan), "hours_checked": len(seen),
            "margin": margin, "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",

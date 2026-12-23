@@ -304,7 +304,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
                 value = _hours_text(value)
             elif isinstance(value, list):
                 value = ", ".join(str(v) for v in value)
-        except (AttributeError, IndexError, TypeError, ValueError):    # an imported project can hold any value
+        except (AttributeError, IndexError, OverflowError, TypeError, ValueError):    # an imported project can hold any value
             value = UNREADABLE_TEXT
         rows.append([key, value])
     ledger = summary.get("ledger", [])
