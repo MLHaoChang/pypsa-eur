@@ -452,6 +452,9 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
             <Tag tone="neutral">least-cost choice kept</Tag> {m.fallback}
           </p>
         )}
+        {m.fallback == null && s.set_aside && (
+          <p data-testid="milp-set-aside" className="text-[12px] text-warn mb-1">Not confirmed: {s.set_aside}.</p>
+        )}
         <p className="text-[11.5px] text-muted mb-2">
           The {marginPct} % design margin is the owner's rule for transformers and cables; reactive equipment has none. It is judged on the least-cost dispatch and is never met
           by extra inverter reactive power; the optimisation may use inverter Q only for the 100 % loading, the PCC band

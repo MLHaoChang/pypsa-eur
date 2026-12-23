@@ -515,6 +515,8 @@ export interface MilpSummary {
   limit_seconds?: number
   /** The search ended by itself and no need is open, so it confirms the cost (MILP-FRESH-2). */
   finished?: boolean
+  /** Why it does not, when a cheaper purchase breaks a limit the search does not know. */
+  set_aside?: string
   /** Which method the purchase shown comes from. */
   plant_from?: 'joint' | 'least_cost'
 }

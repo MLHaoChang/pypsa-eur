@@ -992,6 +992,14 @@ describe('which result feeds the investment case', () => {
     expect(screen.getByTestId('invest-ic-unresolved').textContent).toMatch(/not compliant without it\.$/)
   })
 
+  it('says why a joint choice does not confirm the cost when a cheaper one was set aside', async () => {
+    const base = milpOf({ stop: 'converged', fallback: null })
+    api.state.mockResolvedValue(stateWith(results(), { milp: { status: null, stale: false, results: { ...base,
+      summary: { ...base.summary, finished: false, set_aside: 'a cheaper purchase was set aside' } } } }))
+    renderPanel()
+    expect((await screen.findByTestId('milp-set-aside')).textContent).toBe('Not confirmed: a cheaper purchase was set aside.')
+  })
+
   it('says that a finished joint optimisation confirms the cost, and only then', async () => {
     const base = milpOf({ stop: 'converged' })
     const milp = (finished: boolean, stale = false) => ({ status: null, stale,

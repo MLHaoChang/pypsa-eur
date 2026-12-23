@@ -11,6 +11,7 @@ By hand: a power factor of 0.95 allows tan(acos 0.95) = 0.32868 Mvar per MW,
 """
 
 import dataclasses
+import math
 
 import pandas as pd
 import pytest
@@ -309,13 +310,70 @@ def test_a_cheaper_joint_purchase_that_opens_a_limit_does_not_replace_the_least_
     broken = {"curve": ("reactive", "open")}
     monkeypatch.setattr(campus_joint, "study_open_limits", lambda *a: broken)
     out = _joint_of(tmp_path, PROFILE)
-    assert out["fallback"] == campus_milp.KEEPS_MORE_LIMITS
-    assert out["unresolved"] == []
+    assert out["fallback"] == campus_milp.SET_ASIDE
+    assert out["unresolved"] == [] and not out["summary"]["finished"]
     monkeypatch.setattr(campus_milp, "study_open_limits", lambda *a: broken)
     from tests.gridspine.test_campus_milp import joint_case
 
     loop = select_assets_milp(*joint_case(tmp_path), PROFILE)
-    assert loop["fallback"] == campus_milp.KEEPS_MORE_LIMITS
+    assert loop["fallback"] == campus_milp.SET_ASIDE
+
+
+def _with_a_small_bank(tmp_path):
+    """``joint_case`` and its library with a bank that brings the dearer transformer to 17.38 Mvar with two units."""
+    from tests.gridspine.test_campus_milp import CAP, TA, TB, joint_case
+
+    spec, table, sel, _, req = joint_case(tmp_path)
+    lib = library(
+        tmp_path,
+        transformers=[tr(i, s, capex, vk=vk) for i, s, vk, capex in (TA, TB)],
+        capacitor_banks=[
+            comp("capacitor_banks", CAP[0], CAP[1], CAP[3], steps=CAP[2]),
+            comp("capacitor_banks", "CAP025", 0.25, 30_000.0),
+        ],
+    )
+    return spec, table, sel, lib, dataclasses.replace(req, p_ref_mw=50.0)
+
+
+def test_a_search_that_set_a_cheaper_purchase_aside_does_not_confirm_the_cost(tmp_path):
+    """The joint optimisation does not know the curve: it proposes a purchase
+    that breaks it and never looks for the one that keeps it. With the same
+    17.65 Mvar as the constant limit it finds that one, cheaper than the least-cost choice."""
+    spec, table, sel, lib, req = _with_a_small_bank(tmp_path)
+    hours = list(sel.itertuples(index=False, name=None))
+    flat = {
+        **CURVE,
+        "points": [[0.0, -17.65 / 50, 17.65 / 50], [2.0, -17.65 / 50, 17.65 / 50]],
+    }
+    curve = {**PROFILE, "q_capability_pq": flat}
+    out = select_joint(spec, table, hours, hours, lib, req, curve)
+    s = out["summary"]
+    assert out["unresolved"] == [] and s["stop"] in ("converged", "delta_floor")
+    assert out["fallback"] == campus_milp.SET_ASIDE and s["finished"] is False
+    loop = select_assets_milp(spec, table, sel, lib, req, curve)
+    assert loop["fallback"] == campus_milp.SET_ASIDE
+
+    known = dataclasses.replace(req, q_limit_mvar=17.65)
+    best = select_joint(spec, table, hours, hours, lib, known, PROFILE)
+    assert best["fallback"] is None and best["summary"]["finished"] is True
+    assert best["summary"]["milp_cost"] < s["milp_cost"] - 10_000
+
+
+@pytest.mark.parametrize(
+    "cost, confirmed", [(1.0, False), (math.inf, True), (1e9, True)]
+)
+def test_a_joint_purchase_is_confirmed_unless_a_cheaper_one_was_set_aside(
+    tmp_path, monkeypatch, cost, confirmed
+):
+    search = campus_joint.select_assets_milp
+    monkeypatch.setattr(
+        campus_joint,
+        "select_assets_milp",
+        lambda *a, **k: {**search(*a, **k), "set_aside_cost": cost},
+    )
+    out = _joint_of(tmp_path, PROFILE)
+    assert out["fallback"] is None and out["summary"]["finished"] is confirmed
+    assert ("set_aside" in out["summary"]) is not confirmed
 
 
 def test_a_search_at_its_time_limit_is_not_finished(tmp_path):

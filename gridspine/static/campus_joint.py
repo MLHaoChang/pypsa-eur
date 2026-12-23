@@ -15,6 +15,7 @@ cheapest found for the hours in the set only.
 """
 
 import dataclasses
+import math
 import time
 
 import pandas as pd
@@ -23,6 +24,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.static import parallel
 from gridspine.static.campus_flow import SizingCriteria, size_transformers
 from gridspine.static.campus_invest import (
+    COST_TOL,
     HourRun,
     ParallelRules,
     _compliance,
@@ -43,7 +45,7 @@ from gridspine.static.campus_invest import (
 )
 from gridspine.static.campus_milp import (
     HISTORY_COLUMNS,
-    KEEPS_MORE_LIMITS,
+    SET_ASIDE,
     select_assets_milp,
 )
 from gridspine.static.campus_taps import tap_table
@@ -373,7 +375,7 @@ def select_joint(
             f"the search limit ({limit.words()}) was reached before a purchase held "
             "at every hour"
         )
-    keep = full
+    keep, aside = full, math.inf
     if held is not None:
         inv, costs, horizon = _investment(
             held.needs,
@@ -387,11 +389,15 @@ def select_joint(
         )
         mine = ranked_annual(inv)
         left_open = study_open_limits(held.study, req, state.profile)
+        aside = min(
+            out.get("set_aside_cost", math.inf), mine if left_open else math.inf
+        )
         if state.stands_against(frozenset(left_open), mine, cost):
             why = (
-                f"no purchase that holds at every hour is cheaper than the least-cost choice (EUR {cost:,.0f} per year)"
-                if left_open.keys() == state.open_limits
-                else KEEPS_MORE_LIMITS
+                SET_ASIDE
+                if aside < cost - COST_TOL
+                else "no purchase that holds at every hour is cheaper than the least-cost choice "
+                f"(EUR {cost:,.0f} per year)"
             )
             held = None
         else:
@@ -414,6 +420,7 @@ def select_joint(
             }
             keep = leave_open(keep, left_open)
     needs = state.needs if held is None else held.needs
+    set_aside = aside < (cost if held is None else mine) - COST_TOL
     columns = [*HISTORY_COLUMNS, "round", "hours"]
     summary = {
         "method": "milp",
@@ -421,9 +428,12 @@ def select_joint(
         "fallback": held is None,
         "reason": why if held is None else "",
         "stop": stop,
-        # only a search that found nothing better, for a purchase with no open need, confirms the cost;
-        # else it stays preliminary
-        "finished": stop in ("converged", "delta_floor") and not keep["unresolved"],
+        # only a search that found nothing better, for a purchase with no open need, confirms the cost; else it
+        # stays preliminary. A cheaper purchase set aside for a limit the search does not know is something better.
+        "finished": stop in ("converged", "delta_floor")
+        and not keep["unresolved"]
+        and not set_aside,
+        **({"set_aside": SET_ASIDE} if set_aside else {}),
         "c8_cost": cost,
         "milp_cost": cost if held is None else mine,
         "c8_feasible": bool(state.feasible),

@@ -3231,7 +3231,8 @@ MILP_NOTES = (
     "summary.limit_rounds rounds or summary.limit_seconds.",
     "When no purchase that holds at every hour is cheaper, or the search ends early, the least-cost choice is kept "
     "(fallback, with its reason); so does a cancelled job. That choice is judged at every hour too.",
-    "summary.finished says whether the search ended by itself with no need open. Unless it is true, call every cost "
+    "summary.finished says whether the search ended by itself with no need open and no cheaper purchase set aside "
+    "(summary.set_aside says why). Unless it is true, call every cost "
     "here preliminary; with an investment row of status unresolved, call it incomplete.",
     INVESTMENT_NOTES[0],
 )
