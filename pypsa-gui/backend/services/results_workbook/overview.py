@@ -129,11 +129,15 @@ def _energy_served(n, lost_load: dict | None, result_df,
 
 
 def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
-                     price_limit: str | None = None) -> OverviewFigures:
+                     price_limit: str | None = None,
+                     settings_known: bool = True) -> OverviewFigures:
     """The Overview's numbers, each from the service the Results tabs read. `price_limit` is the
     limit of the solve that produced `n`'s results (`solved_price_limit` over the run's own state,
-    assistant-assurance 17 S3): on a MIP a figure priced at the duals is not established."""
+    assistant-assurance 17 S3): on a MIP a figure priced at the duals is not established.
+    `settings_known`: False when nothing recorded the solve's settings, so whether load was shed is
+    not known and the energy served is not established."""
     from harness.solve_validity import MIP_PRICES_TEXT
+    from services.results.headline_kpis import SETTINGS_NOT_KEPT
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.results.economics_by_carrier import compute_economics_by_carrier
 
@@ -180,7 +184,7 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
     overnight = _finite(cb.get("capex_lifetime")) if cb else None
     voll = cfg.get("voll") if isinstance(cfg, dict) else getattr(cfg, "voll", None)
     energy_mwh, energy_pp = _energy_served(n, lost_load, result_df,
-                                           voll_on=(_finite(voll) or 0.0) > 0)
+                                           voll_on=(_finite(voll) or 0.0) > 0 or not settings_known)
     lines = [
         Line("capex_overnight", "Capex, overnight (present value of the upfront investment)",
              "M EUR", None if overnight is None else overnight / 1e6, {p: None for p in periods},
@@ -211,7 +215,8 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         Line("energy_served", "Energy served", "GWh",
              None if energy_mwh is None else energy_mwh / 1e3,
              {p: (energy_pp[p] / 1e3 if p in energy_pp else None) for p in periods},
-             "load less lost load, on the cost columns' weighting"),
+             "load less lost load, on the cost columns' weighting" if settings_known
+             else SETTINGS_NOT_KEPT),
         # The value is a formula over the two cells above (write_overview).
         Line("system_lcoe", "System LCOE", "EUR/MWh", None, {p: None for p in periods},
              "total system cost / energy served (live formula)"),
@@ -295,6 +300,8 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
     """Write the sheet; returns the cell map the tests and About read.
     `case_state` is `investment_case_runner.staleness(...)` for the stored
     report: a stale case's figures are not shown beside this run's."""
+    from services.results.headline_kpis import SETTINGS_NOT_KEPT
+
     ws.title = TITLE
     periods = figs.periods
     headers = periods + ["Horizon"]
@@ -317,7 +324,8 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
                   if not _num(ws, r, j, v)]
         put(ws, r, unit_col, ln.unit)
         note = ln.source if not ln.note else f"{ln.source}: {ln.note}"
-        put(ws, r, src_col, note if ln.key == "system_lcoe" else _missing(note, absent))
+        put(ws, r, src_col, note if ln.key == "system_lcoe" or note == SETTINGS_NOT_KEPT
+            else _missing(note, absent))
         r += 1
 
     def live(row: int, expr_of, inputs: tuple[int, ...], why: str, positive: int | None = None):
