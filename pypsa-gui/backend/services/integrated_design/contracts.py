@@ -54,7 +54,7 @@ from harness.guards import fingerprint
 from services.study_chain.record import PROVENANCES
 
 #: Raised by every change of a field: a stored result is read only when it has exactly the fields of its version.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 #: No whole number in a record is larger: a JSON reader in the browser is exact up to here.
 MAX_WHOLE = 2**53 - 1
 #: No amount in a record is as large, so sums and products of them stay finite.
@@ -233,6 +233,10 @@ EFFECTS = (WORSE, BETTER, EITHER)
 #: The outage type of one event that takes several units (``Index.counted``).
 COMMON_CAUSE = "common_cause"
 INDEPENDENT, OTHER_CAUSES = "independent_outages", "other_common_causes"
+#: Lines of ``NOT_MODELLED`` that hold only for some studies: a site with a must-stay-on bus (both lines, in this order),
+#: and maintenance windows on hours that stand for the whole year. The engine names them where they apply.
+MUST_STAY_ON = ("must_stay_on_return", "must_stay_on_one_way")
+MAINTENANCE_SEASON = "maintenance_season"
 #: What no run counts and has no size for, in the words the user reads. It stands right beside the word "validated"
 #: and does not refuse it (VALIDATED-1). Of the last two, ``OTHER_CAUSES`` applies where a common cause is stated.
 NOT_MODELLED = {
@@ -244,7 +248,12 @@ NOT_MODELLED = {
     "outside_events": "Events that the failure data do not include, such as a flood or a storm",
     INDEPENDENT: "One cause that takes out several units at the same time: units are taken to fail independently",
     OTHER_CAUSES: "Common causes other than the ones counted in this run",
+    "must_stay_on_return": "What a must-stay-on bus sends back to the hub is not limited by the size of its feeders",
+    "must_stay_on_one_way": "In the simulation of such a bus, power can flow both ways through a feeder that runs one way only",
+    MAINTENANCE_SEASON: "The modelled hours have no season, so a maintenance window has none either",
 }
+#: ``Sized.id`` of the faults of the switchgear that the units share, which the page names beside the answer.
+SWITCHGEAR = "switchgear_faults"
 #: The one type of the ``Cause`` that holds what was not split.
 NOT_SPLIT = "not_split"
 #: The ``LeftOut.id`` a result needs when no load flow says which share of the outage states was judged.
@@ -1730,12 +1739,14 @@ class TimeBasis:
 
 @dataclass(frozen=True)
 class InputValue:
-    """One input as it was at the run, so a later reader can say what changed and from which value."""
+    """One input as it was at the run, so a later reader can say what changed and from which value. ``source``: None when
+    it is not known, said by the engine and never by default. One that the user only confirmed stays "assumed"."""
 
     id: str
     label: str
     value: str | float | None
     unit: str = ""
+    source: Source | None = field(kw_only=True)
 
     def __post_init__(self):
         _text(self.id, "an input's id")
@@ -2222,6 +2233,11 @@ class Result:
             "a result names what no run counts, by known ids",
         )
         _once(self.not_modelled, "each thing no run counts")
+        _need(
+            tuple(k for k in self.not_modelled if k in MUST_STAY_ON)
+            in ((), MUST_STAY_ON),
+            "the two lines on a must-stay-on bus come together, in their order",
+        )
         _need(
             {INDEPENDENT, OTHER_CAUSES} & set(self.not_modelled)
             == {OTHER_CAUSES if stated else INDEPENDENT},
