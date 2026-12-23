@@ -129,6 +129,9 @@ def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone()
     row = _row(rows, "outage_rate:Generator:gas:own_repair_time")
     assert row["shown"] == "5 % forced outage rate on demand"
     assert row["reason"].endswith("; the repair time is the asset's own")
+    # An empty basis is none.
+    n.generators["outage_rate_basis"] = ""
+    assert run_assumptions(n, {}, None) == rows
     # A basis on its own changes the reason, never the rows a stored study is
     # compared by (``provenance_graph.eh_study``).
     n.generators.loc["gt", "outage_rate_basis"] = "FOR"
