@@ -240,7 +240,8 @@ def test_a_wrong_value_anywhere_in_a_grid_code_is_refused_by_name_in_a_short_tex
         ),
         (
             {"vm_pu": t(1.0, "guess")},
-            "pcc.PCC.vm_pu has unknown source 'guess'; allowed ['assumed', 'datasheet', 'measured']",
+            "pcc.PCC.vm_pu has unknown source 'guess'; allowed ['assumed', 'calculated', "
+            "'datasheet', 'measured', 'project', 'result', 'user']",
         ),
         ({"vm_pu": t("1.0")}, "pcc.PCC.vm_pu value must be a finite number, got '1.0'"),
         (
