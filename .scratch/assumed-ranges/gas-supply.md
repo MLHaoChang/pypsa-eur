@@ -1,15 +1,19 @@
 # Gas supply of a site: sources and a proposed bad end
 
-**Status, 23 December 2026: proposed, GK A2 decides.** Rule: the five steps in [other-lines.md](other-lines.md). The user can change every value.
+**Status, 23 December 2026: decided by GK A2.** Rule: the five steps in [other-lines.md](other-lines.md). The user can change every value.
 
 What the row means: no gas at the site, for a site with one service line, one pressure station and one network behind them. It takes out every gas engine at once. Today's value in the library is 0.0014 a year x 72 h = 0.10 h/yr, assumed.
 
-## Proposal
+## Values
 
-| | Failures a year x hours | h/yr |
+The **site's own country** counts: its highest rate x its longest mean duration, both from the table below. The site's own pressure station comes on top: once in 32 years, 0.07 h/yr.
+
+| | Interruptions a year x hours, h/yr | With the pressure station, h/yr |
 |---|---|---|
-| Normal | 0.0064 x 2.94 (Netherlands, mean of 2020 to 2024) | **0.019** |
-| Bad end | 0.0334 x 21.4 (Germany, highest rate 2011, longest interruption 2014) | **0.71** |
+| Normal (Netherlands, mean of 2020 to 2024) | 0.0064 x 2.94 = 0.019 | **0.086** |
+| Bad end, Germany | 0.0334 x 21.4 = 0.71 | **0.78** |
+| Bad end, Georgia | 0.56 x 16.5 = 9.3 | **9.3** |
+| Bad end, country without figures or not stated | the largest of all: 9.3 | **9.3**, and the text says "enter the site's country" |
 
 Failures here are unplanned interruptions of one customer. Planned ones are left out, as in the other rows.
 
@@ -44,14 +48,16 @@ Highest rate and longest mean duration of any year, per country:
 ## What the row does not cover
 
 - **Extreme cold or a gas shortage.** No count of such events per site was found. A US study of standby engines says that data on gas supply are "very sparse" and takes a 1.5 % chance (0.75 to 3 %) of losing gas during a long power cut ([7], section 3.3 and its table of assumptions). The 1.5 % is a judgement midway between a few disasters, not a rate a year, so it is not used here.
-- **Contracts that let the supplier cut the gas.** The US survey left them out.
+- **Contracts that let the supplier cut the gas.** The US survey left them out. They can take the gas just when the grid is short.
 - **The site's own pipes** behind the meter.
 
-## Questions for GK A2
+## Decisions of GK A2
 
-1. **Does Georgia count?** It is a count of a whole country and the largest one, so the rule as written gives 9.3 h/yr. No single-type design could then meet 3 h/yr anywhere. The proposal takes the largest of the other countries, all of them in Europe, and names Georgia in the note.
-2. **Does Germany's 2014 count,** although the regulator leaves it out? Proposed: yes.
-3. **Is the pressure station already in the national figures?** The Dutch report counts gas stations, but not the station of a large customer. Added on top, one failure in 32 years and 0.07 h/yr would give 0.78 h/yr instead of 0.71.
+1. **Georgia stays in.** That it makes every design fail is no reason to leave it out. The source splits by country, so the site's own country counts, like a voltage class.
+2. **Germany's 2014 counts,** because a site with gas engines alone cannot switch.
+3. **The site's own pressure station is added,** marked as worked out from an abstract.
+4. **Two limits stand at the row:** the figures are means over all customers, mostly homes on low pressure; and extreme cold, a gas shortage and contracts that let the supplier cut the gas are not in them.
+5. **The contract is a yes-or-no question to the user.** With such a contract the gas engines do not count as backup, unless they have a second fuel.
 
 ## Sources
 
