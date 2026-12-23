@@ -117,9 +117,10 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (4, True), (5, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (9, False)])
 def test_an_older_pass_is_old_on_any_network(made_with, old):
-    # Revision 3: a pass may rest on an outage the runs hardly held; revision 5
+    # Revision 3: a pass may rest on an outage the runs hardly held, revision 9
+    # (E4-39) on several that hardly came together; revision 7
     # (E4-29): or on Links inside the hub that carry too little.
     def rec(verdict):
         sections = {"certification": {"payload": {"verdict": verdict}}}
@@ -329,13 +330,13 @@ def test_every_surface_says_the_same_sentence():
     )
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (6, True), (7, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (9, True), (10, False)])
 def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
     made_with, old
 ):
-    # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 5
-    # (E4-28): neither does what goes back; revision 7 (E4-34): the hub supplies
-    # what it loses, with storage or without.
+    # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 7
+    # (E4-28): neither does what goes back to the hub; revision 10 (E4-34): the
+    # hub supplies what it loses, with storage or without.
     for verdict in ("fail", "inconclusive", None):
         pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
         report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
@@ -401,9 +402,9 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (5, True), (6, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (7, True), (8, False)])
 def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, old):
-    # Revision 6 (E4-35): storage no longer starts such a week full.
+    # Revision 8 (E4-35): storage no longer starts such a week full.
     def net(weight, store=True):
         n = _net()
         n.snapshot_weightings.loc[:] = weight
@@ -422,4 +423,4 @@ def test_a_store_alone_is_storage_too():
     n = _net()
     n.snapshot_weightings.loc[:] = 4.0
     n.add("Store", "tank", bus="b", e_nom=20.0)
-    assert R.outdated(_record(**{R.ENGINE_KEY: 5}), n)
+    assert R.outdated(_record(**{R.ENGINE_KEY: 7}), n)

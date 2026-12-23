@@ -70,6 +70,7 @@ RULE_MODULES = (
             "rare_outages",
             "hub_parts",
             "run_up",
+            "joint_outages",
             "common_cause",
             "maintenance",
             "eh_stages",

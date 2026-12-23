@@ -15,7 +15,8 @@ worst case goes on the upper end of the range as its own line; the estimate stay
   upper bound whatever the stores do.
 
 A unit's chance says nothing about when its outage matters, nor about two units out together: a unit drawn often
-enough can still have been out too rarely in the few hours that need it. This module does not see that.
+enough can still have been out too rarely in the few hours that need it. That is ``joint_line``: where few draws have a
+shortfall, the upper end is raised to what ``joint_outages`` works out for all of them together (E4-39).
 """
 
 from __future__ import annotations
@@ -32,22 +33,29 @@ from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.run_up import plan_of, repeated
 
 __all__ = [
+    "FADED",
     "MIN_DRAWN",
     "RareOutage",
     "against_goal",
     "expected_pocket_outages",
     "expected_state_outages",
+    "joint_line",
     "left_out",
     "quoted",
     "raise_upper_end",
     "rare_outages",
     "rare_text",
     "touch_probability",
+    "with_joint_line",
     "with_rare_outages",
 ]
 
+#: What the result calls the line of ``joint_line``.
+SEVERAL = "several units at once"
 #: Expected draws that hold an outage, below which a unit counts as too rarely drawn.
 MIN_DRAWN = 10.0
+#: Draws with a shortfall from which ``joint_line`` adds nothing any more.
+FADED = 3.0 * MIN_DRAWN
 
 #: Extra simulations for one result: each costs as much as the one it corrects, on every plan a loop tries.
 MAX_EXTRA_RUNS = 8
@@ -117,9 +125,13 @@ def _serves(unit, start: int, end: int) -> bool:
 
 
 def _feeder_cuts(p, inputs):
-    """``(Links, MW per hour that no longer pass)``: the smallest sets of pocket ``p``'s Links whose joint outage can
-    cost the hub something. While the others carry all that the pocket can send, and all that its load and its charging
-    stores can take, the hub is no worse off, so a feeder beside one as large counts only together with that one."""
+    """``(Links, MW per hour that no longer pass)``: the sets of pocket ``p``'s Links whose joint outage costs the hub
+    more than that of any smaller set in it. While the others carry all that the pocket can send, and all that its load
+    and its charging stores can take, the hub is no worse off, so a feeder beside one as large counts only together with
+    that one. ``MW``: 0 where a smaller set costs as much. A single outage can be drawn often and leave the hub enough,
+    and two together hardly ever and not, so each set is a line of its own."""
+    from services.adequacy.mc import taken_per_mw
+
     links = [str(name) for name, _q, _mttr in (*p.feeders, *p.outlets)]
     at = {u.name: u for u in inputs.units} | {s.name: s for s in inputs.storage}
     H = len(p.load)  # noqa: N806
@@ -144,32 +156,67 @@ def _feeder_cuts(p, inputs):
     takes = power(p.stores, lambda s: s.e_nom_mwh / s.eff_store / step_h)
     out = gives + power(p.units) + (0.0 if p.extra is None else p.extra)
     into = p.load + takes if p.stores else np.zeros(H)
+    # Links with unlike losses do not stand in for each other: the hub gets most over those that lose least.
+    unlike = len({np.asarray(e, dtype=float).tobytes() for e in p.back_eff}) > 1
+    eff = np.ones((len(links), H))
+    if unlike:
+        eff[: len(p.back_eff)] = np.stack([np.broadcast_to(e, H) for e in p.back_eff])
+    best = np.argsort(-eff, axis=0, kind="stable")
+
+    def arrives(mw, most, names, lossy):
+        """Of ``most`` MW sent, what gets through the Links ``names``."""
+        if not lossy:
+            return np.minimum(most, mw[names].sum(axis=0))
+        got, rest = np.zeros(H), np.array(most, dtype=float)
+        some = np.isin(np.arange(len(links)), names)
+        for j in best:
+            part = np.where(some[j], np.minimum(rest, mw[j, np.arange(H)]), 0.0)
+            got += part * eff[j, np.arange(H)]
+            rest -= part
+        return got
+
+    come = rows(p.feeder_mw, len(p.feeders))
     ways = [
-        (rows(p.back_mw, len(links)), out),
-        (rows(p.feeder_mw, len(p.feeders)), into),
+        (rows(p.back_mw, len(links)), out, unlike),
+        (come, into, False),
     ]
-    # Links with unlike losses do not stand in for each other.
-    unlike = any(
-        len({np.asarray(e, dtype=float).tobytes() for e in eff}) > 1
-        for eff in (p.back_eff, p.in_eff)
-    )
+
+    def lost_on_the_way(names):
+        """What the hub gives beyond what gets in through the Links ``names``, which share it as in the simulation."""
+        names = [j for j in names if j < len(p.feeders)]
+        if not p.in_eff or not names:
+            return np.zeros(H)
+        wanted = np.minimum(p.load + takes, come[names].sum(axis=0))
+        return wanted * (taken_per_mw(come[names], [p.in_eff[j] for j in names]) - 1.0)
+
+    every = list(range(len(links)))
     fail = [j for j, x in enumerate((*p.feeders, *p.outlets)) if float(x[1]) > 0.0]
-    alone = unlike or len(fail) > MAX_JOINT_FEEDERS
+    alone = len(fail) > MAX_JOINT_FEEDERS
     found = []
+    # Per set of the size before: the most it or a smaller set in it costs, each way for itself. A large loss one way
+    # must not hide the loss of two together the other way.
+    before = {(): np.zeros((len(ways), H))}
     for size in range(1, 2 if alone else len(fail) + 1):
-        smaller = list(found)
+        costs = {}
         for some in itertools.combinations(fail, size):
             rest = [j for j in range(len(links)) if j not in some]
-            lost = np.zeros(H)
-            for mw, most in ways:
-                left = 0.0 if alone else mw[rest].sum(axis=0)
-                lost = np.maximum(lost, np.minimum(most, mw.sum(axis=0)) - left)
-            for less, already in smaller:
-                if set(less) < set(some):
-                    lost = np.where(already > 0.0, 0.0, lost)
-            lost = np.where(lost > 1e-6, lost, 0.0)
-            if lost.any():
-                found.append((some, lost))
+            lost = np.stack(
+                [
+                    arrives(mw, most, every, lossy)
+                    - (0.0 if alone else arrives(mw, most, rest, lossy))
+                    for mw, most, lossy in ways
+                ]
+            )
+            # Over the rest the hub may have to give more for the same (E4-34).
+            lost[1] += np.maximum(lost_on_the_way(rest) - lost_on_the_way(every), 0.0)
+            done = np.max(
+                [before[x] for x in itertools.combinations(some, size - 1)], axis=0
+            )
+            more = np.where(lost > done + 1e-6, lost, 0.0).max(axis=0)
+            if more.any():
+                found.append((some, more))
+            costs[some] = np.maximum(lost, done)
+        before = costs
     return found
 
 
@@ -352,6 +399,21 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
     return [bound(line) for line in out]
 
 
+def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
+    """``{pocket: [(Links, per period whether they have a line)]}`` of the lines of ``rare_outages``. Such a line is
+    simulated with those Links out, so it holds what the pocket itself lacks then as well, and
+    ``critical_feeders.bound_undrawn`` need not add that again."""
+    out: dict = {}
+    if not any(p.units or p.stores for p in inputs.pockets):
+        return out
+    for line in rare_outages(inputs, n_samples, areas=areas):
+        if line.place[0] == "pockets":
+            _, k, (names, _q, _mttr) = line.place
+            has = tuple(x > 0.0 for x in line.counted)
+            out.setdefault(inputs.pockets[k].name, []).append((frozenset(names), has))
+    return out
+
+
 def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
     """``res`` (an MC result) with every line of ``rare`` on the upper end of ``lole_ci`` and ``eue_ci``, per period
     and in total, capped at the period; ``res`` itself when there is none. The lines go out as ``rare_outages``."""
@@ -417,7 +479,108 @@ def _at_most(line: RareOutage, ends: tuple) -> RareOutage:
     return dataclasses.replace(line, hours=hours, mwh=mwh)
 
 
+def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
+    """``(line, what else its entry says)`` where ``res`` saw fewer than ``FADED`` years with a shortfall in some
+    period (E4-39): what outages that rarely come together may add to its upper end. ``at_least_h``: what that end is
+    not below, over the horizon; ``total``: the hours and MWh the total's own end has to rise at least. None where
+    nothing is missing. ``with_joint_line`` puts it on the range."""
+    from services.adequacy import joint_outages as J  # noqa: N812
+
+    few, n = res.get("short_draws"), int(res.get("n_samples") or 0)
+    if not few or n <= 0 or not res.get("lole_ci"):
+        return None
+    counts = few["per_period"]
+    share = [min(max((FADED - c) / (FADED - MIN_DRAWN), 0.0), 1.0) for c in counts]
+    if not any(share):
+        return None
+    roughly: set = set()
+    bounds = J.figures(
+        inputs,
+        areas,
+        counts=counts,
+        years=n,
+        error=(
+            J.error_of(few["looks"], bool(res.get("converged")))
+            if error is None
+            else error
+        ),
+        roughly=roughly,
+    )
+
+    def rest(figure, end):
+        return figure - end if figure - end > 1e-9 * end + 1e-12 else 0.0
+
+    ends = _upper_ends(res, inputs)
+    more = [
+        [s * rest(float(b[j]), end) for b, end, s in zip(bounds, ends[j], share)]
+        for j in range(2)
+    ]
+    # The range of a sum is narrower than the sum of the ranges, so the total has
+    # to reach the sum of the figures by itself; a period without one counts with
+    # its own end.
+    total = []
+    for j, ci in enumerate(("lole_ci", "eue_ci")):
+        sums = sum(
+            s * float(b[j]) + (1.0 - s) * e for b, e, s in zip(bounds, ends[j], share)
+        )
+        total.append(max(share) * rest(sums, float(res[ci][1])))
+    if not any(map(any, (*more, total))):
+        return None
+    lifts = [bool(h or m) for h, m in zip(*more)]
+    if not any(lifts):
+        lifts = [s > 0.0 for s in share]
+    held = [c for c, x in zip(counts, lifts) if x]
+    chance = tuple(max(c, 1) / n if x else 0.0 for c, x in zip(counts, lifts))
+    needed = math.ceil(FADED * n / max(min(held), 1))
+    line = RareOutage(
+        SEVERAL, "joint outages", chance, *map(tuple, more), needed, counted=chance
+    )
+    return line, {
+        "expected_draws": float(min(held)),
+        "at_least_h": sum(s * float(b[0]) for b, s in zip(bounds, share)),
+        "total": tuple(total),
+        "roughly": sorted(x.removeprefix("link:") for x in roughly),
+    }
+
+
+def with_joint_line(res: dict, inputs, areas=(), *, error=None) -> dict:
+    """``res`` with ``joint_line`` on top of what is on its range already: the line holds only the rest up to the
+    figure, so nothing counts twice.
+
+    It goes by the draws ``res`` holds, so a study that draws on can ask again after each look. ``error``: the chance
+    allowed that the end is too low; without one, ``joint_outages.error_of`` the looks of ``res`` itself."""
+    found = joint_line(res, inputs, areas, error=error)
+    if found is None:
+        return res
+    line, also = found
+    out = raise_upper_end(res, [line], inputs)
+    for ci, more in zip(("lole_ci", "eue_ci"), also.pop("total")):
+        lo, hi = out[ci]
+        out[ci] = [lo, max(hi, float(res[ci][1]) + more)]
+    hours = out["lole_ci"][1] - float(res["lole_ci"][1])
+    out["rare_outages"] = [
+        *(res.get("rare_outages") or []),
+        {
+            **out["rare_outages"][0],
+            "upper_h": hours,
+            "upper_h_per_year": hours / (float(inputs.nyears) or 1.0),
+            **also,
+        },
+    ]
+    return out
+
+
 def with_rare_outages(
+    res: dict, inputs, run, *, areas=(), passes=None, stop_event=None
+) -> dict:
+    """``_with_lines``, then what outages that rarely come together may add (E4-39)."""
+    out = _with_lines(
+        res, inputs, run, areas=areas, passes=passes, stop_event=stop_event
+    )
+    return with_joint_line(out, inputs, areas)
+
+
+def _with_lines(
     res: dict, inputs, run, *, areas=(), passes=None, stop_event=None
 ) -> dict:
     """``res`` with the lines of the outages it drew too rarely (``raise_upper_end``); ``res`` itself without any.
@@ -708,23 +871,47 @@ def quoted(names, most: int = 5) -> str:
 def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     """Why a pass is withheld, in the user's words: which outages the runs hardly hold, what they may add, and what
     settles it (UX (68))."""
-    names = quoted(x["name"] for x in lines)
+    single = [x for x in lines if x["name"] != SEVERAL]
+    joint = [x for x in lines if x["name"] == SEVERAL]
     runs = f"the {n_samples:,} runs"
-    if len(lines) > 1:
-        said = f"Outages of {names} are so rare that {runs} hold too few of them."
-    elif lines[0]["expected_draws"] < 1.0:
-        said = f"An outage of {names} is so rare that, on average, fewer than one of {runs} holds one."
-    else:
-        about = round(lines[0]["expected_draws"])
-        said = f"An outage of {names} is so rare that only about {about} of {runs} {'holds' if about == 1 else 'hold'} one."
+    said = []
+    if single:
+        names = quoted(x["name"] for x in single)
+        if len(single) > 1:
+            said.append(
+                f"Outages of {names} are so rare that {runs} hold too few of them."
+            )
+        elif single[0]["expected_draws"] < 1.0:
+            said.append(
+                f"An outage of {names} is so rare that, on average, fewer than one of {runs} holds one."
+            )
+        else:
+            about = round(single[0]["expected_draws"])
+            said.append(
+                f"An outage of {names} is so rare that only about {about} of {runs} "
+                f"{'holds' if about == 1 else 'hold'} one."
+            )
+    for x in joint:
+        seen = round(x["expected_draws"])
+        said.append(
+            f"Several units rarely fail together: {'none' if not seen else f'only {seen}'} of {runs} "
+            f"{'has' if seen < 2 else 'have'} a shortfall."
+        )
+        if x.get("roughly"):
+            said.append(
+                f"What outages of {quoted(x['roughly'])} do can't be worked out exactly, so they count at their worst."
+            )
+    if joint:
+        said.append("This assumes the fuel lasts through every outage.")
     need = max(int(x["draws_needed"]) for x in lines)
+    of = quoted(x["name"] for x in single) if single and not joint else "the units"
     settle = (
         f"Raise the simulation runs per check to at least {need:,} to settle it."
         if need <= max_draws
         else f"More runs can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Check the outage "
-        f"data of {names}, or plan enough supply on the site for such an outage."
+        f"data of {of}, or plan enough supply on the site for such an outage."
     )
     return (
-        f"{said} The upper end of the range therefore counts what {'it' if len(lines) == 1 else 'they'} may add: up "
-        f"to {sum(x['upper_h_per_year'] for x in lines):.3g} h/yr. {settle}"
+        f"{' '.join(said)} The upper end of the range therefore counts what {'it' if len(lines) == 1 else 'they'} "
+        f"may add: up to {sum(x['upper_h_per_year'] for x in lines):.3g} h/yr. {settle}"
     )

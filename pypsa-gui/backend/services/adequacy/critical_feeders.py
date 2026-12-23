@@ -1111,6 +1111,26 @@ UNDRAWN_METHOD = "sampled; closed-form bound where no outage was drawn"
 RARELY_DRAWN_METHOD = "sampled; closed-form bound where few outages were drawn"
 
 
+def _without_lines(pockets: list[Pocket], lines: dict, period: int) -> list[Pocket]:
+    """``pockets`` without the combinations of feeders out that have a line of
+    their own among the rare outages in ``period`` (``bound_undrawn``). The line
+    of a part of a combination is not enough: with that part out alone the bus
+    may be short less, or not at all."""
+    out = []
+    for p in pockets:
+        held = {names for names, has in lines.get(mc_pocket_name(p), ()) if has[period]}
+        if p.only_out is None and p.feeder_mw:
+            out.append(p)  # which combinations it holds is not listed
+            continue
+        states = [tuple(p.feeders)] if p.only_out is None else p.only_out
+        left = [x for x in states if frozenset(x) not in held]
+        if len(left) == len(states):
+            out.append(p)
+        elif left:
+            out.append(dataclasses.replace(p, only_out=left))
+    return out
+
+
 def bound_undrawn(
     res: dict,
     pockets: list[Pocket],
@@ -1121,6 +1141,7 @@ def bound_undrawn(
     years: float,
     expected: dict | None = None,
     expected_states: dict | None = None,
+    lines: dict | None = None,
 ) -> dict:
     """DC COH 29b: ``res`` (an MC result) with each sampled pocket whose
     draws held no outage (``pocket_cut_cells_drawn`` 0), or fewer than
@@ -1138,7 +1159,11 @@ def bound_undrawn(
     is the sum of the periods'; the estimate stays the MC's. Its rows name
     the method and the bound (h/yr, ``lole_ci_h`` [0, bound]); other sampled
     rows name ``"sampled"``. Without the count (an older result) nothing
-    changes."""
+    changes.
+
+    ``lines`` (``rare_outages.lines_of_pockets``): outages whose own line holds
+    the pocket's hours too (E4-37). In a period with such a line that same
+    combination is not added to the range again; the row keeps its bound."""
     drawn = res.get("pocket_cut_cells_drawn")
     sampled = [p for p in pockets if p.sampled and not p.bound]
     if drawn is None or not sampled:
@@ -1209,10 +1234,11 @@ def bound_undrawn(
     if blocks is not None:
         new_by = dict(by_period)
         tot_hi = 0.0
-        for lab, sl in blocks:
+        for k, (lab, sl) in enumerate(blocks):
             cur = by_period[lab]
             lo, hi = (float(x) for x in cur["lole_ci"])
-            up = min(hi + pocket_terms(undrawn, w, sl)[0], float(np.sum(w[sl])))
+            add = _without_lines(undrawn, lines or {}, k)
+            up = min(hi + pocket_terms(add, w, sl)[0], float(np.sum(w[sl])))
             new_by[lab] = {**cur, "lole_ci": [lo, up]}
             tot_hi += up
         out["by_period"] = new_by
@@ -1365,10 +1391,12 @@ def bounded_verdict(
         elif not said and not bounded:
             # Each too small to name: the sum is over the goal all the same.
             total = sum(x["lole_h"] for x in short["short"])
+            most = max(short["short"], key=lambda x: x["lole_h"])
             unbounded.append(
                 f"Parts of the hub can lack supply for up to {total:.3g} h/yr "
                 "together, which with the simulated hours exceeds the goal of "
-                f"{target_h / per_year:g} h/yr"
+                f"{target_h / per_year:g} h/yr. The largest is "
+                f"{_quoted(most['buses'])}{' together' if len(most['buses']) > 1 else ''}"
             )
     if unbounded:
         held["unbounded"] = unbounded

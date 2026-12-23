@@ -25,6 +25,7 @@ from tests.test_energy_hub_critical_feeder import (
     _hub_with_one_critical_feeder,
     _pack,
     _run,
+    _staged,
 )
 
 FEEDER = 0.876  # h/yr: the feeder's own outages, 1e-4
@@ -162,7 +163,7 @@ def test_a_battery_its_links_charge_too_slowly_gives_no_pass(monkeypatch):
     assert (
         "the batteries at “side” can be emptier than the simulation takes them to be. "
         "It charges them with up to 10 MW from the rest of the hub, but over "
-        "“side_link” only 1 MW reach them"
+        "“side_link” only 1 MW reach them. Larger Links would settle it"
     ) in note
     assert _held(_night_shift(20.0))[1]["verdict"] == "pass"
 
@@ -183,7 +184,9 @@ def test_a_battery_that_can_only_give_gives_no_pass(back, verdict, monkeypatch):
     _, payload, note = _held(n)
     # Where it cannot, no figure and no pass.
     assert payload["verdict"] == ("inconclusive" if back == 0.0 else "pass")
-    assert ("without a Link that leads there only 0 MW reach" in note) is (back == 0.0)
+    assert ("no Link leads there. A Link to “yard” would settle it" in note) is (
+        back == 0.0
+    )
 
 
 @pytest.mark.parametrize("name", ["local", "before"])
@@ -220,6 +223,7 @@ def test_hours_too_few_to_name_still_count_towards_the_goal():
     _, payload, note = _held(n, target=1.754)  # 1.752 + 0.0035
     assert payload["verdict"] == "inconclusive"
     assert "Parts of the hub can lack supply for up to 0.0035 h/yr together" in note
+    assert "The largest is “crit” and “mid” together" in note
 
 
 def test_a_link_without_outage_data_is_said_to_be_taken_as_out():
@@ -313,14 +317,16 @@ def test_too_many_elements_give_no_pass(monkeypatch):
     monkeypatch.setattr(hp, "MAX_FEEDERS", 1)
     ways, payload, note = _held(_on_the_way(10.0))
     assert ways == {} and payload["verdict"] == "inconclusive"
-    assert "more than 1 units and Links that can fail decide it" in note
+    assert "more than 1 units and Links inside the hub can fail and matter here" in note
+    assert "Fewer of them would settle it" in note
 
 
 def test_too_much_work_gives_no_pass(monkeypatch):
     monkeypatch.setattr(hp, "MAX_CELLS", 100)
     ways, payload, note = _held(_on_the_way(10.0))
     assert ways == {} and payload["verdict"] == "inconclusive"
-    assert "too many parts" in note
+    assert "too many parts of the hub can be short" in note
+    assert "Fewer Links between its buses would settle it" in note
 
 
 def _yard(*, link, rate, second=0.0, back=0.0):
@@ -565,6 +571,7 @@ def test_links_on_the_way_that_fail_together_give_no_pass():
     ways, payload, note = _held(n)
     assert ways == {} and payload["verdict"] == "inconclusive"
     assert "“before” and “before2” can fail together" in note
+    assert "Links inside the hub. Links without a shared cause would settle it" in note
 
 
 def test_links_that_fail_together_elsewhere_do_not_matter():
@@ -976,7 +983,70 @@ def test_too_many_groups_of_buses_give_no_figure():
         units=(), residual=np.zeros(1), weights=np.ones(1), periods=(("ALL", 0, 1),)
     )
     found, why_not = hp.short_parts(n, _net(n, links), [], inputs, {})
-    assert found == [] and f"more than {hp.MAX_GROUPS} groups of buses" in why_not
+    assert (
+        found == []
+        and f"the hub has more than {hp.MAX_GROUPS} groups of buses joined" in why_not
+    )
     n.remove("Bus", f"b{hp.MAX_GROUPS}")
     del links[f"l{hp.MAX_GROUPS}"]
     assert hp.short_parts(n, _net(n, links), [], inputs, {}) == ([], None)
+
+
+def test_a_part_over_several_years_gives_its_hours_per_year():
+    ways, payload, _ = _held(_staged(_on_the_way(0.1)))
+    assert payload["horizon_years"] == pytest.approx(15.0)
+    assert ways[("crit", "mid")] == pytest.approx(438.0 * (1 - 1e-4), rel=1e-5)
+
+
+def test_a_part_needs_what_its_load_grows_to(monkeypatch):
+    """12 MW on the way carry the 10 MW of 2030, not the 15 MW of 2035, which is
+    10 of the 15 years."""
+    from tests import test_energy_hub_critical_feeder as hub
+
+    n = _staged(_on_the_way(12.0))
+    n.links["p_nom"] = 60.0
+    for x in n.loads.index:
+        n.loads_t.p_set[x] = n.get_switchable_as_dense("Load", "p_set")[x]
+    assert _held(n)[0] == {}
+    config = hub.SolverConfig
+    monkeypatch.setattr(
+        hub,
+        "SolverConfig",
+        lambda **kw: config(
+            multi_investment_periods=True, load_scalers={"2035": 1.5}, **kw
+        ),
+    )
+    ways, payload, note = _held(n)
+    hours = 438.0 * (1 - 1e-4) * 10 / 15
+    assert ways.get(("crit", "mid")) == pytest.approx(hours, rel=1e-5), note
+
+
+def test_the_largest_of_the_small_parts_is_named():
+    short = {
+        "short": [
+            {"buses": [x], "links": [], "no_data": [], "lole_h": h}
+            for x, h in (("a", 0.001), ("b", 0.004), ("c", 0.002))
+        ]
+    }
+    parts = [
+        cf.Pocket(
+            buses=["b"],
+            feeders=[],
+            u=float("nan"),
+            load=np.zeros(1),
+            bound=True,
+            unmet=np.array([0.007]),
+        )
+    ]
+    _, note, _ = cf.bounded_verdict(
+        "pass",
+        "",
+        hi=1.999,
+        pockets=parts,
+        rows=[],
+        weights=np.ones(1),
+        target_h=2.0,
+        years=1.0,
+        short=short,
+    )
+    assert "The largest is “b”." in note
