@@ -27,8 +27,15 @@ def _limits_per_period(n, cfg) -> bool:
     return second_asset_of_a_kind(n, cfg)
 
 
+def _staged_split_storage(n, cfg) -> bool:
+    from services.solver.split_storage import staged_members
+
+    return bool(staged_members(n))
+
+
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "limits_per_period": (1, _limits_per_period),
+    "split_storage_per_period": (1, _staged_split_storage),
 }
 
 

@@ -310,3 +310,16 @@ def test_a_feature_that_sizes_one_asset_only_is_named(switch, feature):
     assert ("split_storage_stages", CELLS) not in _issues(n)
     _limit(n, CHARGER, 12.0, 20.0)
     assert feature in _issues(n)[("split_storage_stages", CELLS)]
+
+
+def test_only_a_plan_with_such_a_battery_reads_out_of_date():
+    from services.solver import solve_rules
+
+    def reached(n):
+        return "split_storage_per_period" in solve_rules.touching(n, None)
+
+    n = _site()
+    _limit(n, "imp", 19.0, 40.0)
+    assert not reached(n)
+    _limit(n, CELLS, 40.0, 200.0)
+    assert reached(n)
