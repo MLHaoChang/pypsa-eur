@@ -2176,13 +2176,16 @@ def _stored_rates_problem(data: dict) -> str | None:
 
     basis = data.get("annuity_rate_basis")
     if basis is not None and basis not in ANNUITY_RATE_BASES:
-        return f"annuity_rate_basis must be one of {', '.join(ANNUITY_RATE_BASES)} (got {basis})"
+        shown = str(basis).encode("ascii", "backslashreplace").decode()
+        return f"annuity_rate_basis must be one of {', '.join(ANNUITY_RATE_BASES)} (got {shown[:40]})"
     try:
         if "discount_rate" in data:
             rate_in_force(data["discount_rate"])
         rates_in_force(data).real()
-    except (TypeError, ValueError) as exc:
-        return str(exc)
+    except (TypeError, ValueError, OverflowError) as exc:
+        # The text may repeat the stored value: keep it short and writable as UTF-8.
+        text = str(exc).encode("utf-8", "backslashreplace").decode()
+        return text if len(text) <= 300 else f"{text[:300]}…"
     return None
 
 

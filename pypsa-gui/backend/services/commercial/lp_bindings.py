@@ -2058,9 +2058,13 @@ def ppa_dispatch_hash(cfg: CommercialConfig, version: int = _H.HASH_VERSION) -> 
                       "site_party": cfg.site_party}, version=version)
 
 
-def ppa_lp_prices(n, frame: pd.DataFrame) -> pd.DataFrame:
-    """The committed PPA prices as the objective charged them: `constant_money` at the solve's inflation."""
+def ppa_lp_prices(n, frame: pd.DataFrame) -> pd.DataFrame | None:
+    """The committed PPA prices as the objective charged them: `constant_money` at the solve's inflation. None when
+    the record, which travels with an imported project, holds no usable one."""
     inflation = (n.meta.get(META_PPA) or {}).get("inflation")
+    if inflation is not None and not (
+            isinstance(inflation, (int, float)) and not isinstance(inflation, bool) and -1 < inflation < float("inf")):
+        return None
     if not inflation or not isinstance(n.snapshots, pd.MultiIndex):
         return frame
     return frame.apply(lambda p: constant_money(p, n.snapshots.get_level_values(0), inflation))
