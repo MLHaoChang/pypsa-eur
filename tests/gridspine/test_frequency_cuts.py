@@ -581,7 +581,9 @@ def test_a_cut_row_says_whether_a_cut_was_found_none_was_found_or_none_can_fix_i
              (("inertia", math.inf, F.COLLAPSE, "collapse", False, ""), "not_fixable")]
     for row, outcome in cases:
         monkeypatch.setattr(F, "cuts_for_event", lambda *a, row=row, **k: [row])
-        for rows, want in ((failing[~trip], outcome), (failing[trip], "not_fixable")):     # no cut on the total covers a trip
+        other = failing[~trip & (failing["event"] != "E6")].assign(scenario="planned")     # the hub solve has no row to cut there
+        for rows, want in ((failing[~trip], outcome), (failing[trip], "not_fixable"),      # no cut on the total covers a trip
+                           (other, "not_fixable")):
             cuts = F.propose_cuts(camp, hourly(), rows, island_hourly=ih, island_unit_hourly=iu)
             assert len(cuts) and (cuts["outcome"] == want).all()
             assert (cuts["feasible"] == (cuts["outcome"] == "cut")).all()
