@@ -544,7 +544,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
         if why_not and float(delivered.max(initial=0.0)) > 0.0:
             delivered, sending = delivered * counts, sending * counts
             if counts.any():
-                reach_notes.append(f"import Link {lk}: not counted in {int((~counts).sum())} of {H} time steps — {why_not}")
+                reach_notes.append(f"Import link “{lk}” is not counted in {int((~counts).sum())} of {H} time steps: {why_not}.")
         else:
             why_not = None
         cap_max = float(delivered.max()) if H else 0.0

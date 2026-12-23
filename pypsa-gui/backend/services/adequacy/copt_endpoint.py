@@ -51,7 +51,7 @@ def build_copt_payload(
     """
     from services.adequacy.activity import activity_summary as _activity_summary
     from services.adequacy.activity import period_blocks as _period_blocks
-    from services.adequacy.connected import connected, reach_notes
+    from services.adequacy.connected import connected, reach_lines
     from services.adequacy.copt import (
         K_EXACT,
         fleet_and_residual,
@@ -71,7 +71,7 @@ def build_copt_payload(
         # matching /mc and both planning loops.
         seen = connected(n, cfg)
         units, residual, w = fleet_and_residual(n, cfg=cfg, seen=seen)
-        reach = reach_notes(n, seen, units)
+        reach = reach_lines(n, seen, units)
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
         n_must_take = len(must_take_generators(n))
@@ -126,7 +126,7 @@ def build_copt_payload(
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
         "assumptions": ([] if priced else [voll_missing_row()]) + _cc_rows(project_dir)
-        + [supply_reach_row(note) for note in reach],
+        + [supply_reach_row(kind, note) for kind, note in reach],
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,

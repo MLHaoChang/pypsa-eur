@@ -501,7 +501,7 @@ describe('McPanel ELCC table', () => {
       metrics: { ...METRICS, rare_outages: [{ name: 'camp / hall', kind: 'separated parts' }] } } })
     await openPanel()
     expect((await screen.findByTestId('elcc-loads-apart')).textContent)
-      .toBe('No open branch joins some of the loads, so the baseline shortfalls of this table can be too low.')
+      .toBe('No open connection joins some of the loads, so the baseline shortfalls of this table can be too low.')
     expect(screen.queryByTestId('elcc-rare-outages')).toBeNull()
   })
 

@@ -183,6 +183,9 @@ class MCInputs:
     # (``connected.SeparatedLoads``), which the copper plate adds up all the
     # same; None when there are none.
     separated: object | None = field(default=None, compare=False)
+    # E4-38: MW per hour of all loads, before wind and PV are netted off. A
+    # part without them can be short of all of it.
+    demand: np.ndarray | None = field(default=None, compare=False)
 
     def __post_init__(self):
         _check_step_h(self.step_h, np.asarray(self.residual).size)
@@ -736,6 +739,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         storage_notes=tuple(notes),
         fleet_notes=tuple(reach_notes(n, seen, units, storage, store_buses)),
         separated=None if seen is None else seen.separated,
+        demand=None if seen is None else seen.demand,
     )
 
 

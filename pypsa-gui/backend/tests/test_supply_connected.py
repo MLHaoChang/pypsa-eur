@@ -7,7 +7,12 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services.adequacy.connected import connected, supply_notes
+from services.adequacy.connected import (
+    SeparatedLoads,
+    connected,
+    larger_notes,
+    supply_notes,
+)
 
 HOURS = 24
 
@@ -103,11 +108,13 @@ def test_one_way_branches_still_join_the_loads():
     [
         (
             0.0,
-            "Supply “wind” is not counted in any hour: no open path leads from it to a load (“cable” is shut).",
+            "Supply “wind” is not counted in any time step: no open connection leads from it to a load (“cable” is shut). "
+            "If it should count, open the connection in those time steps.",
         ),
         (
             [0.0] * 6 + [1.0] * 18,
-            "Supply “wind” is not counted in 6 of 24 time steps: no open path leads from it to a load (“cable” is shut).",
+            "Supply “wind” is not counted in 6 of 24 time steps: no open connection leads from it to a load (“cable” is "
+            "shut). If it should count, open the connection in those time steps.",
         ),
     ],
 )
@@ -121,9 +128,10 @@ def test_the_note_names_the_supply_and_the_shut_branch(closed, said):
 def test_a_rating_of_zero_is_named_too():
     n = hand_case(1.0)
     n.links.at["cable", "p_nom"] = 0.0  # a typing error
+    (said,) = supply_notes(n, connected(n), [("wind", "windfarm", 70.0)])
     assert (
-        "“cable” is shut"
-        in supply_notes(n, connected(n), [("wind", "windfarm", 70.0)])[0]
+        "(“cable” is rated 0). If it should count, give the connection a rating above 0."
+        in said
     )
 
 
@@ -146,17 +154,19 @@ def test_a_supply_with_no_branch_at_all():
     n = hand_case()
     n.remove("Link", "cable")
     assert supply_notes(n, connected(n), [("wind", "windfarm", 70.0)]) == [
-        "Supply “wind” is not counted in any hour: no branch leads from it to a load."
+        "Supply “wind” is not counted in any time step: no connection leads from it to a load. If it should count, "
+        "connect it to a load."
     ]
 
 
 def test_a_supply_larger_than_its_branches_is_named():
     n = hand_case(1.0)
     n.links.at["cable", "p_nom"] = 1.0
-    assert supply_notes(n, connected(n), [("wind", "windfarm", 70.0)]) == [
-        "Supply “wind” (70 MW) is counted in full, although the open branches at its bus carry 1 MW at most."
+    assert larger_notes(n, connected(n), [("wind", "windfarm", 70.0)]) == [
+        "Supply “wind” (70 MW) is counted in full, although its open connections carry 1 MW at most. The real "
+        "shortfall can be higher than the one shown."
     ]
-    assert supply_notes(n, connected(n), [("diesel", "site", 50.0)]) == []
+    assert larger_notes(n, connected(n), [("diesel", "site", 50.0)]) == []
 
 
 def test_a_port_stands_in_for_the_loads_of_the_area_it_feeds():
@@ -172,3 +182,27 @@ def test_a_port_stands_in_for_the_loads_of_the_area_it_feeds():
         and not seen.at("far").any()
         and seen.separated is None
     )
+
+
+def test_supplies_with_one_cause_share_a_sentence():
+    n = hand_case()
+    (said,) = supply_notes(
+        n, connected(n), [(x, "windfarm", 10.0) for x in ("a", "b", "c")]
+    )
+    assert said == (
+        "Supplies “a”, “b” and “c” are not counted in any time step: no open connection leads from them to a load "
+        "(“cable” is shut). If they should count, open the connection in those time steps."
+    )
+
+
+def test_the_parts_read_as_separate_names():
+    when = np.arange(24) < 6
+    two = SeparatedLoads(when, (("camp",), ("hall", "offices")))
+    assert two.name == "“camp” with “hall” and “offices”"
+    assert two.note.startswith(
+        "No open connection joins “camp” with “hall” and “offices” in 6 of 24 time steps. "
+    )
+    three = SeparatedLoads(when, (("camp",), ("hall", "offices"), ("pump",)))
+    assert three.name == "these parts: “camp”; “hall” and “offices”; “pump”"
+    many = SeparatedLoads(when, tuple((f"l{k}",) for k in range(7)))
+    assert many.name.endswith("“l4”; 2 more")

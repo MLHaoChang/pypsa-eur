@@ -8,6 +8,8 @@ from __future__ import annotations
 import dataclasses
 
 import numpy as np
+import pandas as pd
+import pypsa
 import pytest
 
 from services.adequacy.copt import fleet_and_residual, screening_analysis
@@ -33,7 +35,7 @@ def test_the_hand_case_is_short_in_every_hour(role):
     fleet = sampled_fleet(n)
     said = " ".join(fleet.fleet_notes)
     assert (
-        "no supply on the grid side has an open path to “grid”"
+        "no supply on the grid side has an open connection to “grid”"
         if role
         else "“cable” is shut"
     ) in said
@@ -236,7 +238,7 @@ def test_loads_apart_are_named_and_never_read_as_met():
     fleet = sampled_fleet(_two_islands())
     res = mc_adequacy(fleet, draws=50, max_draws=50, seed=1)
     assert res["lole_hours"] == 0.0  # added up, nothing is short: 120 MW for 61
-    assert "No open branch joins “" in " ".join(fleet.fleet_notes)
+    assert "No open connection joins “" in " ".join(fleet.fleet_notes)
     (line,) = ro.sharpened(
         res,
         ro.rare_outages(fleet, 50),
@@ -244,6 +246,7 @@ def test_loads_apart_are_named_and_never_read_as_met():
         lambda _f: pytest.fail("no run settles it"),
     )
     assert (line.kind, line.hours, line.draws_needed) == (ro.APART, (24.0,), None)
+    assert not ro.left_out(fleet, 50)  # no outage: the design comparison names it apart
     raised = ro.raise_upper_end(res, [line], fleet)
     assert raised["lole_ci"][1] == 24.0
     goal = lole_verdict(
@@ -263,7 +266,7 @@ def test_loads_apart_are_named_and_never_read_as_met():
     assert goal["settle_reason"] == APART_REASON
     said = ro.rare_text(raised["rare_outages"], 50, 20_000)
     assert (
-        said.startswith("No open branch joins “")
+        said.startswith("No open connection joins “")
         and "More runs can't settle it" in said
         and "too rare" not in said
     )
@@ -463,9 +466,11 @@ def test_a_battery_still_charges_in_an_hour_without_any_demand():
     )
 
 
+@pytest.mark.parametrize("where", ["grid", "hub"])
 @pytest.mark.parametrize("with_hours, short", [(False, 22.0), (True, 24.0)])
-def test_a_battery_in_the_grid_that_is_cut_off_supports_no_hub(with_hours, short):
-    """The hub lives on an import of 60 MW; its grid has a full battery of two hours and no plant that runs."""
+def test_a_battery_that_is_cut_off_supports_no_hub(with_hours, short, where):
+    """The hub lives on an import of 60 MW and no plant in its grid runs. A full battery of two hours stands in the
+    grid or in the hub."""
     from services.adequacy.copt import CoptUnit
     from services.adequacy.mc import MCInputs, StorageSpec
     from services.adequacy.mc_zonal import GridArea, ZonalInputs, simulate_zonal_blocks
@@ -490,14 +495,15 @@ def test_a_battery_in_the_grid_that_is_cut_off_supports_no_hub(with_hours, short
         eff_dispatch=1.0,
         connected=np.zeros(HOURS, dtype=bool) if with_hours else None,
     )
-    grid = side((unit("idle", 0.0),), 0.0, (battery,))
+    grid = side((unit("idle", 0.0),), 0.0, (battery,) if where == "grid" else ())
+    own = (battery,) if where == "hub" else ()
     area = GridArea(
         grid=grid,
         import_idx=(0,),
         firm_import_mw=np.zeros(HOURS),
         delivery_ratio=np.ones(HOURS),
     )
-    z = ZonalInputs(hub=side((unit("link:import", 60.0),), 60.0), areas=(area,))
+    z = ZonalInputs(hub=side((unit("link:import", 60.0),), 60.0, own), areas=(area,))
     lole_h, _eue = simulate_zonal_blocks(z, draws=2, seed=1)["all"]
     assert np.asarray(lole_h).tolist() == [short, short]
 
@@ -531,7 +537,7 @@ def test_an_import_whose_landing_bus_reaches_no_load_does_not_count():
     )
     n.links["eh_role"] = n.links["eh_role"].fillna("")
     assert _lole(n) == 24.0
-    assert "no open path leads from “landing” to a load" in " ".join(
+    assert "no open connection leads from “landing” to a load" in " ".join(
         sampled_fleet(n).fleet_notes
     )
     assert reach_matters(n)
@@ -563,3 +569,42 @@ def test_a_backup_link_behind_a_shut_cable_does_not_count():
     assert any("fuel_cell" in u.name for u in fleet.units)
     assert _lole(n, 5) == 6.0
     assert "“fuel_cell” is not counted in 6 of 24" in " ".join(fleet.fleet_notes)
+
+
+def test_the_energy_range_of_loads_apart_reaches_all_their_demand():
+    """48 h, nothing between a and b: 10 MW of load at each, 20 MW of PV at b. Load a goes without 480 MWh, although
+    the net load is 0 in every hour."""
+    from services.adequacy import rare_outages as ro
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=48, freq="h"))
+    for b in "ab":
+        n.add("Bus", b, carrier="AC")
+        n.add("Load", f"load {b}", bus=b, p_set=10.0)
+    n.add("Generator", "pv", bus="b", p_nom=20.0, carrier="solar")
+    fleet = sampled_fleet(n)
+    assert np.all(fleet.residual == 0.0) and np.all(fleet.demand == 20.0)
+    res = {"lole_ci": [0.0, 0.0], "eue_ci": [0.0, 0.0], "n_samples": 50}
+    raised = ro.raise_upper_end(res, ro.rare_outages(fleet, 50), fleet)
+    assert raised["lole_ci"] == [0.0, 48.0]
+    # Which part has the wind is not known here, so the whole demand is the end.
+    assert raised["eue_ci"] == [0.0, 960.0]
+
+
+@pytest.mark.parametrize("carrier, bus", [("ammonia", "nh3"), ("ore", "mine")])
+def test_a_purchase_of_another_carrier_is_no_supply_that_must_reach(carrier, bus):
+    from services.adequacy.link_supply import reach_matters
+
+    n = hand_case(1.0, role=True)
+    n.add("Bus", bus, carrier=carrier)
+    n.add("Generator", f"buy_{bus}", bus=bus, p_nom=100.0, carrier=carrier)
+    n.add("Store", f"tank_{bus}", bus=bus, e_nom=100.0, carrier=carrier)
+    assert not reach_matters(n)
+
+
+@pytest.mark.parametrize("template", ["eh_ammonia_staged", "eh_concentrator_staged"])
+def test_a_shipped_plant_whose_supplies_all_reach_keeps_its_stored_studies(template):
+    from services.adequacy.link_supply import reach_matters
+    from tests.test_energy_hub_templates_e2e import T, build_for_solve
+
+    assert not reach_matters(build_for_solve(T, template))

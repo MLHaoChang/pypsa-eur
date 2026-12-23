@@ -327,8 +327,8 @@ def _apart(n, scenarios, loads) -> list[str]:
         _reach, parts = critical_reach(n, here, _without(n, s))
         if parts is not None:
             out.append(
-                f"scenario '{s.name}': no open branch joins the critical loads “{parts.name}” in "
-                f"{int(parts.hours.sum())} of {len(parts.hours)} snapshots. The calculation adds up all supply, so "
+                f"scenario '{s.name}': its critical loads lie apart, no open connection joins {parts.name} in "
+                f"{int(parts.hours.sum())} of {len(parts.hours)} time steps. The calculation adds up all supply, so "
                 "one part's surplus would cover the other's shortfall; join them, or study each part on its own"
             )
     return out
@@ -1055,8 +1055,8 @@ def _wrap_with_contingency_dispatch(
     for name, supplies in cut.items():
         _safe_log(
             log_queue,
-            f"{LABEL}: in scenario '{name}' no open path leads to a critical load from "
-            + ", ".join(f"{x} ({h} snapshots)" for x, h in supplies.items())
+            f"{LABEL}: in scenario '{name}' no open connection leads to a critical load from "
+            + ", ".join(f"{x} ({h} time steps)" for x, h in supplies.items())
             + "; not counted there.",
         )
     network.__dict__[PENDING_ATTR] = inputs_record(

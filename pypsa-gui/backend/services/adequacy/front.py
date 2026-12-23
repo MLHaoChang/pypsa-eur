@@ -1278,7 +1278,7 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
             x
             for x in (
                 result.get("range_note"),
-                f"No open branch joins some of the loads in {', '.join(apart)}, so their shortfall can be higher than shown.",
+                f"No open connection joins some of the loads in {', '.join(apart)}, so their shortfall can be higher than shown.",
             )
             if x
         )

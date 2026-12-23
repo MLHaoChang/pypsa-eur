@@ -117,7 +117,9 @@ def reach_matters(n) -> bool:
     study's figures from before that rule differ. Read without a copy of the
     network, since the screens ask again and again."""
     from services.adequacy.connected import electrical_demand, reach_of
-    from services.adequacy.slack import slack_generator_mask
+    from services.adequacy.copt import must_take_generators, occurrence_units
+    from services.adequacy.metrics import electrical_columns
+    from services.solver.storage_inventory import list_storages
 
     scope = loop_scope(n)
     if scope.reach_notes or any(
@@ -132,13 +134,14 @@ def reach_matters(n) -> bool:
         for load, mw in electrical_demand(n)
         if (mw > 0).any()
     ]
-    slack = slack_generator_mask(n.generators) if len(n.generators) else {}
-    gens = [str(n.generators.at[g, "bus"]) for g in n.generators.index if not slack[g]]
-    supplies = {
-        *gens,
-        *n.storage_units["bus"].astype(str),
-        *n.stores["bus"].astype(str),
-    }
+    # Only what the study counts: a purchase of hydrogen or ore is no supply.
+    gens = [
+        *must_take_generators(n),
+        *(name for name, _mw, _row in occurrence_units(n)),
+    ]
+    buses = set(electrical_columns(n, list(n.buses.index)))
+    supplies = {str(n.generators.at[g, "bus"]) for g in gens}
+    supplies |= {str(e.bus) for e in list_storages(n)} & buses
     firm = firm_backup_units(n)[2]
     supplies |= {str(n.links.at[x, "bus1"]) for x in firm if x in n.links.index}
     sides = [([w for w in loads if w[1] not in away], supplies - away)]
@@ -260,7 +263,7 @@ def assemble_fleet(
                 notes.append(
                     f"import Link {m.name}: no capacity in any hour; not counted"
                     if not m.reason
-                    else f"import Link {m.name}: not counted in any hour — {m.reason}"
+                    else f"Import link “{m.name}” is not counted in any time step: {m.reason}."
                 )
             elif m.model == "excluded":
                 notes.append(f"import Link {m.name}: not counted — {m.reason}")

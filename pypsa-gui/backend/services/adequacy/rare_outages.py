@@ -262,12 +262,21 @@ def rare_outages(
     return out + _apart(inputs, areas)
 
 
+def _short_at_most(inputs, apart: bool) -> np.ndarray:
+    """The most MW that can be short per hour: demand less the wind and PV,
+    and where loads lie apart all of it, since the wind may serve another part."""
+    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    return (
+        load if not apart or inputs.demand is None else np.maximum(load, inputs.demand)
+    )
+
+
 def _apart(inputs, areas) -> list[RareOutage]:
-    """Hours in which loads lie in parts that no open branch joins (E4-38). The simulation adds the parts up, so its
+    """Hours in which loads lie in parts that no open connection joins (E4-38). The simulation adds the parts up, so its
     shortfall is the least there can be: each of these hours may be short as well, and with a store every hour of the
     period, since energy it lent to the wrong part is missing later."""
     weights = np.asarray(inputs.weights, dtype=float)
-    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    load = _short_at_most(inputs, True)
     store = bool(_stores(inputs, areas))
     out = []
     for side in (inputs, *(a.grid for a in areas if a.grid is not None)):
@@ -295,7 +304,7 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
     if not rare:
         return res
     weights = np.asarray(inputs.weights, dtype=float)
-    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    load = _short_at_most(inputs, any(r.kind == APART for r in rare))
     blocks = [(lab, slice(s, e)) for lab, s, e in inputs.periods]
     out = dict(res)
     by_period = dict(res.get("by_period") or {})
@@ -573,7 +582,7 @@ def quoted(names, most: int = 5) -> str:
 
 def _apart_text(lines: list[dict]) -> str:
     return (
-        f"No open branch joins {quoted(x['name'] for x in lines)} in some time steps. The simulation adds up all supply "
+        f"No open connection joins {' or '.join(x['name'] for x in lines)} in some time steps. The simulation adds up all supply "
         "as if they were joined, so a surplus in one part may hide a shortfall in another. The upper end of the range "
         f"therefore counts what that may hide: up to {sum(x['upper_h_per_year'] for x in lines):.3g} h/yr. More runs "
         "can't settle it: join the parts, or study each one on its own."
