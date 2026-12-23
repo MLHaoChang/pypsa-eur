@@ -165,7 +165,7 @@ describe('frequency cuts: the record', () => {
     expect(row.textContent).toMatch(/BESS p_mw 10 → 20/)
     expect(row.textContent).toMatch(/PV2 added/)
     expect(row.textContent).toContain('PV3 not added: its bus is gone')
-    expect(row.textContent).toContain('GEN not built: this solve does not build genset')
+    expect(row.textContent).toContain('“GEN” is out of service in the study, because this solve does not build it')
   })
 
   it('takes one cut back, or all of them', async () => {
