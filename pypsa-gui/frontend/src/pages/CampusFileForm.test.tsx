@@ -84,8 +84,8 @@ it.each([
   if (note) expect(note.classList.contains('text-warn')).toBe(!want?.startsWith('Power factor'))
 })
 
-it('marks a typed power factor as entered, so no later pick of a kind replaces it', () => {
-  const load = { kind: 'load', bus: 'MV', pypsa_name: 'dc', p_mw: { value: 14, source: 'assumed' }, pf: { value: 0.98, source: 'assumed' } }
+it.each(['assumed', 'project'])('marks a power factor typed over one that is %s as entered, so no later pick of a kind replaces it', source => {
+  const load = { kind: 'load', bus: 'MV', pypsa_name: 'dc', p_mw: { value: 14, source: 'assumed' }, pf: { value: 0.98, source } }
   const onSet = vi.fn()
   const { rerender } = render(<CampusFileForm tree={{ campus: { units: { DC: load } } }} onSet={onSet} onRemove={() => {}} />)
   fireEvent.change(screen.getByLabelText('Power factor'), { target: { value: '0.95' } })

@@ -68,8 +68,8 @@ function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
       {label}
       <div className="flex gap-1">
         <NumField label={label} value={value.value} className={`${INPUT} w-[110px]`}
-                  // a typed power factor is no assumption any more, so no check varies it and no load kind replaces it
-                  onValue={n => (isPf && value.source === 'assumed' ? onSet(path, { ...value, value: n, source: 'user' })
+                  // a typed power factor is the user's own: no longer assumed or the project's, and no load kind replaces it
+                  onValue={n => (isPf && (value.source === 'assumed' || value.source === 'project') ? onSet(path, { ...value, value: n, source: 'user' })
                     : onSet([...path, 'value'], n))} />
         <select aria-label={`${label}: source`} className={INPUT} value={String(value.source)}
                 onChange={e => onSet([...path, 'source'], e.target.value)}>
