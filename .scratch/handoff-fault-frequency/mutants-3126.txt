@@ -1,0 +1,126 @@
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_columns.py:143  v and v not in RELIEF_CONTROLS → v not in RELIEF_CONTROLS
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_columns.py:153  len(v) > RELIEF_SOURCE_MAX_CHARS → len(v) >= RELIEF_SOURCE_MAX_CHARS
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_columns.py:148  value is not None and value != '' and (value != []) and (not protected_names(value)) → value != '' and value != [] and (not protected_names(value))
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_columns.py:165  value is None or value == '' → value is None
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_columns.py:148  value is not None and value != '' and (value != []) and (not protected_names(value)) → value is not None and value != [] and (not protected_names(value))
+SURVIVED  pypsa-gui/backend/services/adequacy/link_supply.py:266  size > 0.0 → size >= 0.0
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1622  battery_help or not stores or (not (unknown or inputs.import_idx or inputs.import_firm)) → battery_help or not stores
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1892  if stop_event is not None and stop_event.is_set(): → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1968  batteries is not None and takes → batteries is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:924  if prof.shape != (H,): → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:936  if cs.shape != (H,): → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:2024  beside and seen.get('matters') and (not (stop_event is not None and stop_event.is_set())) → beside and seen.get('matters')
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:924  prof.shape != (H,) → prof.shape == (H,)
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:937  raise ValueError(f'unit “{u.name}”: capacity series has shape {cs.shape}, expected ({H},)') → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:942  if prof.shape != (H,): → if not prof.shape != (H,):
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:928  prof * float(u.capacity_mw) → prof
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:946  prof * cs → cs
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1589  mw[h] > 0.0 → mw[h] >= 0.0
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:915  prof is None and cs is None → cs is None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1778  relief is not None and relief_seen is not None and relief.matters → relief is not None and relief_seen is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1968  batteries is not None and takes → batteries is not None or takes
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:923  prof = np.asarray(prof, dtype=np.float64) → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:935  cs = np.asarray(cs, dtype=np.float64) → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1892  stop_event is not None and stop_event.is_set() → stop_event is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:925  raise ValueError(f'unit “{u.name}”: profile has shape {prof.shape}, expected ({H},)') → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:942  if prof.shape != (H,): → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1631  _TRADE * dt → _TRADE
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:942  prof.shape != (H,) → prof.shape == (H,)
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:946  prof * cs → prof
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:2025  stop_event is not None and stop_event.is_set() → stop_event is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1622  battery_help or not stores or (not (unknown or inputs.import_idx or inputs.import_firm)) → battery_help or not (unknown or inputs.import_idx or inputs.import_firm)
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1671  imports and (not pockets) → not pockets
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1968  batteries is not None and takes → takes
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:924  if prof.shape != (H,): → if not prof.shape != (H,):
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:2024  beside and seen.get('matters') and (not (stop_event is not None and stop_event.is_set())) → beside and (not (stop_event is not None and stop_event.is_set()))
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:2036  batteries = with_range_note(batteries) → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:941  prof = np.asarray(prof, dtype=np.float64) → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:946  cs = prof * cs → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:928  prof * float(u.capacity_mw) → float(u.capacity_mw)
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:943  raise ValueError(f'unit “{u.name}”: profile has shape {prof.shape}, expected ({H},)') → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1338  np.abs(gap) <= near → np.abs(gap) < near
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1622  battery_help or not stores or (not (unknown or inputs.import_idx or inputs.import_firm)) → battery_help or not stores
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1892  if stop_event is not None and stop_event.is_set(): → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1968  batteries is not None and takes → batteries is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:936  if cs.shape != (H,): → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:2024  beside and seen.get('matters') and (not (stop_event is not None and stop_event.is_set())) → beside and seen.get('matters')
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:937  raise ValueError(f'unit “{u.name}”: capacity series has shape {cs.shape}, expected ({H},)') → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:942  if prof.shape != (H,): → if not prof.shape != (H,):
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:946  prof * cs → cs
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1589  mw[h] > 0.0 → mw[h] >= 0.0
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1778  relief is not None and relief_seen is not None and relief.matters → relief is not None and relief_seen is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1968  batteries is not None and takes → batteries is not None or takes
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:923  prof = np.asarray(prof, dtype=np.float64) → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:935  cs = np.asarray(cs, dtype=np.float64) → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1892  stop_event is not None and stop_event.is_set() → stop_event is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:942  if prof.shape != (H,): → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1631  _TRADE * dt → _TRADE
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:942  prof.shape != (H,) → prof.shape == (H,)
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:946  prof * cs → prof
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:2025  stop_event is not None and stop_event.is_set() → stop_event is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1622  battery_help or not stores or (not (unknown or inputs.import_idx or inputs.import_firm)) → battery_help or not (unknown or inputs.import_idx or inputs.import_firm)
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1671  imports and (not pockets) → not pockets
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1968  batteries is not None and takes → takes
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:2024  beside and seen.get('matters') and (not (stop_event is not None and stop_event.is_set())) → beside and (not (stop_event is not None and stop_event.is_set()))
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:2036  batteries = with_range_note(batteries) → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:941  prof = np.asarray(prof, dtype=np.float64) → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:946  cs = prof * cs → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:943  raise ValueError(f'unit “{u.name}”: profile has shape {prof.shape}, expected ({H},)') → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc.py:1338  np.abs(gap) <= near → np.abs(gap) < near
+SURVIVED  pypsa-gui/backend/services/adequacy/engine_revision.py:77  n is not None and _battery_rule_may_matter(n) → n is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/engine_revision.py:77  n is not None and _battery_rule_may_matter(n) → n is not None or _battery_rule_may_matter(n)
+SURVIVED  pypsa-gui/backend/services/adequacy/engine_revision.py:89  if n is None: → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/engine_revision.py:63  not _unaffected(n) or _battery_rule_may_matter(n) → not _unaffected(n)
+SURVIVED  pypsa-gui/backend/services/adequacy/engine_revision.py:125  bool(unknown_causes(n, scope)) or any((m.cap_mw_max > 0.0 for m in scope.link_models)) → any((m.cap_mw_max > 0.0 for m in scope.link_models))
+SURVIVED  pypsa-gui/backend/services/adequacy/engine_revision.py:62  _battery_rule_may_matter(n) or _joins_links(n) → _battery_rule_may_matter(n)
+SURVIVED  pypsa-gui/backend/services/adequacy/engine_revision.py:77  n is not None and _battery_rule_may_matter(n) → _battery_rule_may_matter(n)
+SURVIVED  pypsa-gui/backend/services/adequacy/engine_revision.py:77  n is not None → n is None
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:134  if self.drawn_with is None: → if not self.drawn_with is None:
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:680  if text is None: → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:716  if e['link'] == m.name and any((x['link'] == lead.name and x['applied'] for x in common_mode)): → if not (e['link'] == m.name and any((x['link'] == lead.name and x['applied'] for x in common_mode))):
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:716  e['link'] == m.name and any((x['link'] == lead.name and x['applied'] for x in common_mode)) → e['link'] == m.name or any((x['link'] == lead.name and x['applied'] for x in common_mode))
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:716  e['link'] == m.name → e['link'] != m.name
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:717  x['link'] == lead.name and x['applied'] → x['link'] == lead.name or x['applied']
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:717  x['link'] == lead.name → x['link'] != lead.name
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:685  if lead.model == m.model != 'sampled_unit': → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:716  e['link'] == m.name and any((x['link'] == lead.name and x['applied'] for x in common_mode)) → any((x['link'] == lead.name and x['applied'] for x in common_mode))
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:701  e['link'] == x.name → e['link'] != x.name
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:717  x['link'] == lead.name and x['applied'] → x['applied']
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:962  f'link:{lk}' in unit_pos → f'link:{lk}' not in unit_pos
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:674  if len(set(texts.values())) == len(texts): → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:683  if lead is m: → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:134  self.drawn_with is None → self.drawn_with is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:685  lead.model == m.model != 'sampled_unit' → lead.model != m.model != 'sampled_unit'
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:690  None not in side and side[0] != side[1] → side[0] != side[1]
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:716  e['link'] == m.name and any((x['link'] == lead.name and x['applied'] for x in common_mode)) → e['link'] == m.name
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:717  x['link'] == lead.name and x['applied'] → x['link'] == lead.name
+SURVIVED  pypsa-gui/backend/services/adequacy/eh_stages.py:965  lk not in sampled_links → lk in sampled_links
+SURVIVED  pypsa-gui/backend/services/adequacy/lole_verdict.py:87  float(other_h) > target → float(other_h) >= target
+SURVIVED  pypsa-gui/backend/services/adequacy/lole_verdict.py:87  lole > target → lole >= target
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:633  (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any((a.grid is not None for a in z.areas)) → _a_battery_counts(res) and any((a.grid is not None for a in z.areas))
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:339  self.grid_t is not None and self.n_s and (self.ratio[h] > 0.0) → self.grid_t is not None or self.n_s or self.ratio[h] > 0.0
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:339  self.grid_t is not None and self.n_s and (self.ratio[h] > 0.0) → self.grid_t is not None and self.n_s
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:633  z.hub.import_idx or z.hub.import_firm → z.hub.import_idx and z.hub.import_firm
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:339  self.ratio[h] > 0.0 → self.ratio[h] >= 0.0
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:421  mw[h] > 0.0 → mw[h] >= 0.0
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:643  (res.get('batteries') or {}).get('uses') or [] → []
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:602  relief is not None and relief_seen is not None and relief.matters → relief is not None and relief_seen is not None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:633  (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any((a.grid is not None for a in z.areas)) → (z.hub.import_idx or z.hub.import_firm) and any((a.grid is not None for a in z.areas))
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:339  self.grid_t is not None and self.n_s and (self.ratio[h] > 0.0) → self.n_s and self.ratio[h] > 0.0
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:602  relief is not None → relief is None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:633  z.hub.import_idx or z.hub.import_firm → z.hub.import_firm
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:333  surplus * self.ratio → surplus
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:643  u['use'] != NOT_COUNTED → u['use'] == NOT_COUNTED
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:417  part[h] > 0.0 → part[h] >= 0.0
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:634  a.grid is not None → a.grid is None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:643  (res.get('batteries') or {}).get('uses') or [] → (res.get('batteries') or {}).get('uses')
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:633  if (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any((a.grid is not None for a in z.areas)): → if not ((z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any((a.grid is not None for a in z.areas))):
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:602  relief is not None and relief_seen is not None and relief.matters → relief_seen is not None and relief.matters
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:633  (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any((a.grid is not None for a in z.areas)) → (z.hub.import_idx or z.hub.import_firm) or _a_battery_counts(res) or any((a.grid is not None for a in z.areas))
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:633  (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any((a.grid is not None for a in z.areas)) → (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res)
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:339  self.grid_t is not None and self.n_s and (self.ratio[h] > 0.0) → self.grid_t is not None and self.ratio[h] > 0.0
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:633  z.hub.import_idx or z.hub.import_firm → z.hub.import_idx
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:496  trace is not None → trace is None
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:550  planned = run.planned(h, planned) → pass
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:643  (res.get('batteries') or {}).get('uses') or [] → (res.get('batteries') or {}).get('uses') and []
+SURVIVED  pypsa-gui/backend/services/adequacy/mc_zonal.py:340  self.soc > 0.0 → self.soc >= 0.0

@@ -1,0 +1,37 @@
+SURVIVED  gridspine/static/frequency.py:1163  if not blocks: → if False:
+SURVIVED  gridspine/static/frequency.py:1178  lacks = min(lacks, load) if lacks > LOAD_TOL * load else 0.0 → pass
+SURVIVED  gridspine/static/frequency.py:1180  if left < nameplate: → if not left < nameplate:
+SURVIVED  gridspine/static/frequency.py:2019  if urows is None: → if False:
+SURVIVED  gridspine/static/frequency.py:2029  if ih is None: → if False:
+SURVIVED  gridspine/static/frequency.py:1027  g.unit_mw == g.unit_mw and 0 < g.unit_mw < g.p_n → g.unit_mw == g.unit_mw or 0 < g.unit_mw < g.p_n
+SURVIVED  gridspine/static/frequency.py:1027  g.unit_mw == g.unit_mw and 0 < g.unit_mw < g.p_n → 0 < g.unit_mw < g.p_n
+SURVIVED  gridspine/static/frequency.py:1027  g.unit_mw == g.unit_mw and 0 < g.unit_mw < g.p_n → g.unit_mw == g.unit_mw
+SURVIVED  gridspine/static/frequency.py:1063  left <= 1e-12 → left < 1e-12
+SURVIVED  gridspine/static/frequency.py:1164  raise ContractError('E4 needs the pickup blocks') → pass
+SURVIVED  gridspine/static/frequency.py:1169  load <= 1e-09 → load < 1e-09
+SURVIVED  gridspine/static/frequency.py:1180  left < nameplate → left <= nameplate
+SURVIVED  gridspine/static/frequency.py:1180  left < nameplate → left >= nameplate
+SURVIVED  gridspine/static/frequency.py:1181  gens = [dataclasses.replace(g, p_max=g.hi * left / nameplate) for g in gens] → pass
+SURVIVED  gridspine/static/frequency.py:1185  load - listed > LOAD_TOL * load → load - listed >= LOAD_TOL * load
+SURVIVED  gridspine/static/frequency.py:1187  lacks > room + LOAD_TOL * load → lacks >= room + LOAD_TOL * load
+SURVIVED  gridspine/static/frequency.py:1203  complete and (not reasons) → not reasons
+SURVIVED  gridspine/static/frequency.py:1027  0 < g.unit_mw < g.p_n → 0 <= g.unit_mw < g.p_n
+SURVIVED  gridspine/static/frequency.py:1027  0 < g.unit_mw < g.p_n → 0 < g.unit_mw <= g.p_n
+SURVIVED  gridspine/static/frequency.py:1036  left <= 1e-09 → left < 1e-09
+SURVIVED  gridspine/static/frequency.py:1069  left <= (limit - dev) * k + 1e-12 → left < (limit - dev) * k + 1e-12
+SURVIVED  gridspine/static/frequency.py:1178  lacks > LOAD_TOL * load → lacks >= LOAD_TOL * load
+SURVIVED  gridspine/static/frequency.py:1185  LOAD_TOL * load → LOAD_TOL
+SURVIVED  gridspine/static/frequency.py:1200  shortfall_mwh + given > ride_through_mwh → shortfall_mwh + given >= ride_through_mwh
+SURVIVED  gridspine/static/frequency.py:1207  share and complete → share
+SURVIVED  gridspine/static/frequency.py:1265  tr.t <= t_set + 1e-12 → tr.t < t_set + 1e-12
+SURVIVED  gridspine/static/frequency.py:1265  tr.t <= t_set + 1e-12 → tr.t > t_set + 1e-12
+SURVIVED  gridspine/static/frequency.py:1050  left > 1e-12 → left >= 1e-12
+SURVIVED  gridspine/static/frequency.py:1178  LOAD_TOL * load → LOAD_TOL
+SURVIVED  gridspine/static/frequency.py:1187  LOAD_TOL * load → LOAD_TOL
+SURVIVED  gridspine/static/frequency.py:1193  shortfall_mwh > ride_through_mwh * (1.0 + LOAD_TOL) + 1e-09 → shortfall_mwh >= ride_through_mwh * (1.0 + LOAD_TOL) + 1e-09
+SURVIVED  gridspine/static/frequency.py:1246  abs(spare) <= LOAD_TOL * (picked + block) → abs(spare) < LOAD_TOL * (picked + block)
+SURVIVED  gridspine/static/frequency.py:2022  u.model in ('gfm_droop', 'gfm_vsm') and u.name in (req['ride_through_storage'] or ()) and (soc.get(u.name, 0.0) > ENERGY_TOL * float(campus.units.at[u.name, 'e_mwh'])) → u.name in (req['ride_through_storage'] or ()) and soc.get(u.name, 0.0) > ENERGY_TOL * float(campus.units.at[u.name, 'e_mwh'])
+SURVIVED  gridspine/static/frequency.py:2022  u.model in ('gfm_droop', 'gfm_vsm') and u.name in (req['ride_through_storage'] or ()) and (soc.get(u.name, 0.0) > ENERGY_TOL * float(campus.units.at[u.name, 'e_mwh'])) → u.model in ('gfm_droop', 'gfm_vsm') and soc.get(u.name, 0.0) > ENERGY_TOL * float(campus.units.at[u.name, 'e_mwh'])
+SURVIVED  gridspine/static/frequency.py:2022  u.model in ('gfm_droop', 'gfm_vsm') and u.name in (req['ride_through_storage'] or ()) and (soc.get(u.name, 0.0) > ENERGY_TOL * float(campus.units.at[u.name, 'e_mwh'])) → u.model in ('gfm_droop', 'gfm_vsm') and u.name in (req['ride_through_storage'] or ())
+SURVIVED  gridspine/static/frequency.py:1066  not (u.model == 'genset' and u.isochronous) and u.k(f0) > 0.0 → not (u.model == 'genset' and u.isochronous) or u.k(f0) > 0.0
+SURVIVED  gridspine/static/frequency.py:1066  not (u.model == 'genset' and u.isochronous) and u.k(f0) > 0.0 → u.k(f0) > 0.0
