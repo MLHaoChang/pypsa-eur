@@ -610,8 +610,8 @@ def test_switchgear_is_costed_per_bay_of_the_joint_choice_and_the_pcc_is_a_study
 def test_bays_a_choice_adds_are_priced_in_the_milp(tmp_path):
     """Every inverter off and 50 MW at pf 0.85 behind a 100 MVA, 18 % unit: MV2
     sits below 0.90 pu, and about 6 Mvar at MV1 lifts it (solved here). C8
-    escalates to one small bank, which its dispatch (for the PCC band, wide
-    here) leaves off, so C8 is unresolved. The MILP may take two small
+    tries one small bank, which its dispatch (for the PCC band, wide here)
+    leaves off, so C8 buys none and is unresolved. The MILP may take two small
     banks (cheaper as banks) or one big one (cheaper with MV1's dear
     switchgear, one bay fewer)."""
     from gridspine.static.campus_milp import select_assets_milp
@@ -632,7 +632,7 @@ def test_bays_a_choice_adds_are_priced_in_the_milp(tmp_path):
     spec["campus"]["units"]["DC_LOAD"]["pf"] = {"value": 0.85, "source": "assumed"}
     table, sel = dark_hours((2030, 50.0))
     c8 = select_assets(spec, table, sel, lib, WIDE, PROFILE)
-    assert c8["investment"].set_index("need").at["reactive", "library_id"] == "CAP_S" and c8["unresolved"]
+    assert list(c8["history"]["to"]) == ["1 x CAP_S", "none"] and c8["unresolved"]
     out = select_assets_milp(spec, table, sel, lib, WIDE, PROFILE, c8=c8)
     bank = lambda capex: capex * (crf(RATE, 25) + 0.02)
     bay = 200e3 * (crf(RATE, 40) + 0.01)

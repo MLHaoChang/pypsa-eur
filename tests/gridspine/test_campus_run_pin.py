@@ -99,6 +99,7 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
 
 # E9-01: the investment is judged at every hour, so its dispatch table has every hour, its scope says how
 # many, and the run notes the processes used. The purchases, the cost and the verdicts here are as before.
+# E8-22: the cable the library has nothing for also says what its last check found, in its reason and the history.
 MASTER = {
     False: {
         "campus.yaml": "84e15adf89828cd6",
@@ -134,11 +135,11 @@ MASTER = {
         "campus_cost.csv": "346e7bc713cbbcf0",
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
-        "campus_invest_history.csv": "c6078fd66c944338",
+        "campus_invest_history.csv": "8cd161dad73eb0c4",
         "campus_invest_scope.json": "ac00d1e9b3fa13f7",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
-        "campus_investment.csv": "4ac4c5344a1f1a95",
+        "campus_investment.csv": "1dc62702d28167eb",
         "campus_lf_bus.csv": "ce1207c3a95d8e65",
         "campus_lf_pcc.csv": "da15b90d95dc3eef",
         "campus_lf_trafo.csv": "1a73b808b72eb918",
