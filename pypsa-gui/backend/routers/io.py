@@ -369,6 +369,13 @@ def _in_service(n, cls: str, at):
     return n.c[cls].get_activity_mask().loc[at].reindex(n.static(cls).index).astype(bool)
 
 
+def _without_figure(n, cls: str, at, *attrs: str) -> int:
+    """How many rows of ``cls`` that are on in the snapshot have no value for one of ``attrs`` in it."""
+    on = _in_service(n, cls, at)
+    gap = sum(n.get_switchable_as_dense(cls, attr).loc[at].reindex(on.index).isna() for attr in attrs) > 0
+    return int((gap & on).sum())
+
+
 def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) -> tuple[object, dict]:
     """The snapshot that the case holds, and what the export's answer says of it. The default is the snapshot with
     the highest total demand, the first one of equals; another one is asked for by its time, and by its investment
@@ -383,7 +390,9 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
 
     load = n.get_switchable_as_dense("Load", "p_set")
     # A load's `sign` is -1; one that feeds in has 1 and counts against the demand.
-    demand = load.where(n.c.loads.get_activity_mask()[load.columns], 0.0) @ -n.loads["sign"].loc[load.columns]
+    # A gap in a load's series is left out, as in Pd: the sum skips it, a matrix product would not.
+    demand = (load.where(n.c.loads.get_activity_mask()[load.columns], 0.0)
+              * -n.loads["sign"].loc[load.columns]).sum(axis=1)
     if snapshot is None and period is None:
         at = demand.index[int(demand.to_numpy().argmax())]
     else:
@@ -408,7 +417,8 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
     time, own_period = parts(at)
     return at, {"snapshot": time, "period": own_period, "demand_mw": round(float(demand[at]), 4),
                 "highest": bool(demand[at] >= demand.max()), "snapshots": len(n.snapshots),
-                "assumed_output": int(n.get_switchable_as_dense("Generator", "p_set").loc[at].isna().sum()),
+                "assumed_output": _without_figure(n, "Generator", at, "p_set"),
+                "loads_without_figure": _without_figure(n, "Load", at, "p_set", "q_set"),
                 "extendable": any(bool(n.static(cls)[f"{size}_extendable"].any()) for cls, size in
                                   (("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom")))}
 
@@ -470,6 +480,7 @@ def _matpower_text(n, at=None) -> str:
         gens=gens,
         branches=branches,
         left_out=", ".join(f"{c} ({k})" for c, k in left_out.items()),
+        gaps=_without_figure(n, "Load", at, "p_set", "q_set"),
         hour=" ".join(str(x) for x in (at if isinstance(at, tuple) else (at,))),
     )
     return content

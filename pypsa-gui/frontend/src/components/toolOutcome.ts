@@ -83,7 +83,9 @@ export function matpowerLeftOutSentence(rows: Record<string, number>): string | 
 /** Which snapshot the MATPOWER case holds, when the network has more than one, and what in it is no result. */
 export function matpowerSnapshotSentence(at: ExportedSnapshot | null): string | null {
   if (!at) return null
+  const gaps = at.loads_without_figure
   return [hourSentence(at),
+    gaps && `${gaps} ${gaps === 1 ? 'load has no figure for that hour and is' : 'loads have no figure for that hour and are'} left out.`,
     at.assumed_output && 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result.',
     at.extendable && 'Sizes are the entered ones, not those a solve chose.'].filter(Boolean).join(' ') || null
 }

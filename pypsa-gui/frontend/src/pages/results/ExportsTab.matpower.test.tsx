@@ -44,6 +44,8 @@ describe('Exports › MATPOWER', () => {
   it.each([
     [{}, 'The file holds one of 24 time steps: 2030-01-05 18:00, with the highest demand, 12.35 MW. Not in the file: 1 link.'],
     [{ period: 2040, highest: false }, 'The file holds one of 24 time steps: 2030-01-05 18:00 of period 2040, with a demand of 12.35 MW. Not in the file: 1 link.'],
+    [{ snapshots: 1, loads_without_figure: 1 }, '1 load has no figure for that hour and is left out. Not in the file: 1 link and 1 time series.'],
+    [{ snapshots: 1, loads_without_figure: 2 }, '2 loads have no figure for that hour and are left out. Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1 }, 'Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1, assumed_output: 2, extendable: true }, 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result. Sizes are the entered ones, not those a solve chose. Not in the file: 1 link and 1 time series.'],
   ])('says which snapshot the file holds (%j)', async (more, said) => {

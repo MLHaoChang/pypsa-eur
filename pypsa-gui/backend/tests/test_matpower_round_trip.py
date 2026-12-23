@@ -357,6 +357,7 @@ def test_the_case_is_the_first_snapshot_of_the_highest_demand(client):
         "highest": True,
         "snapshots": 4,
         "assumed_output": 2,
+        "loads_without_figure": 0,
         "extendable": False,
     }
     assert "%% Snapshot: 2030-01-01 01:00:00. Demand, fixed generation" in got.text
@@ -454,6 +455,33 @@ def test_a_load_that_feeds_in_counts_against_the_demand():
     assert _matpower_holds(n, parsed, text.replace("%% Snapshot: ", "%% ")) is False
     n.loads.loc["feeds", "sign"] = -1
     assert _matpower_holds(n, parsed, text) is False
+
+
+def test_a_gap_in_a_loads_series_is_left_out_and_said(client):
+    from services.pypsa_service import PyPSAService
+
+    n = _hours()
+    n.add("Load", "gappy", bus="end", p_set=[1.0, np.nan, 2.0, 1.0])
+    n.add("Load", "off", bus="end", p_set=np.nan, active=False)
+    n.generators.loc["pv", "active"] = False
+    PyPSAService.set_network(n)
+
+    def export(**asked):
+        got = client.get("/api/io/export/matpower", params=asked)
+        return got.text, json.loads(got.headers["x-exported-snapshot"])
+
+    text, hour = export()
+    assert (hour["snapshot"], hour["demand_mw"]) == ("2030-01-01T02:00:00", 14)
+    assert (hour["loads_without_figure"], hour["assumed_output"]) == (0, 1)
+    assert "without a figure" not in text
+    text, hour = export(snapshot="2030-01-01T01:00")
+    assert (hour["demand_mw"], hour["highest"], hour["loads_without_figure"]) == (
+        12,
+        False,
+        1,
+    )
+    assert _rows(text, "bus")[3][2] == 12
+    assert "%% Loads without a figure for this snapshot, left out: 1" in text
 
 
 @pytest.mark.parametrize(
