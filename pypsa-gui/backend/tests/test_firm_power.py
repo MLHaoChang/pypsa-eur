@@ -194,6 +194,7 @@ PRM_PIN = {
             "energy_limited": False,
             "profile_kind": "none",
             "nettable": False,
+            "peak_hours_reached": 1,
             "cap": {
                 "links": ["grid_import"],
                 "link_mw": 60.0,
@@ -218,6 +219,7 @@ PRM_PIN = {
             "energy_limited": False,
             "profile_kind": "none",
             "nettable": False,
+            "peak_hours_reached": 1,
         },
         {
             "name": "ccgt_new",
@@ -232,6 +234,7 @@ PRM_PIN = {
             "energy_limited": False,
             "profile_kind": "none",
             "nettable": False,
+            "peak_hours_reached": 1,
         },
         {
             "name": "fuel_cell_new",
@@ -246,6 +249,7 @@ PRM_PIN = {
             "energy_limited": False,
             "profile_kind": "none",
             "nettable": False,
+            "peak_hours_reached": 1,
         },
         {
             "name": "pv",
@@ -260,6 +264,7 @@ PRM_PIN = {
             "energy_limited": False,
             "profile_kind": "varying",
             "nettable": True,
+            "peak_hours_reached": 1,
         },
         {
             "name": "bess_new",
@@ -274,6 +279,7 @@ PRM_PIN = {
             "energy_limited": False,
             "profile_kind": "none",
             "nettable": False,
+            "peak_hours_reached": 1,
         },
     ],
     "horizon_wide": True,
@@ -1344,3 +1350,39 @@ def test_the_margins_mask_refuses_a_key_error_by_name(monkeypatch):
         match=r"cannot read which links are active in period 2030: 'build_year'",
     ):
         A.active_mask(_fixture(), "links", 2030)
+
+
+# ── a unit that cannot reach the site (E1-31) ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("pu", [0.0, [1.0, 1.0, 1.0, 0.0]])
+def test_a_unit_whose_cable_is_shut_in_an_hour_is_not_credited(pu):
+    n = _fixture()
+    n.add("Bus", "far", carrier="AC")
+    n.add("Generator", "remote", bus="far", carrier="gas", p_nom=70.0)
+    n.generators.at["remote", "outage_rate_value"] = float("nan")
+    n.add("Link", "cable", bus0="far", bus1="site", p_nom=100.0, eh_role="")
+    cfg = _cfg(firm_power_k=1, firm_power_bess_duration_h=2.0, firm_power_unit_mw={"fuel_cell_new": 10.0})
+    assert "remote" in F.facts(n, cfg)["periods"]["ALL"]["fleet"]
+    if isinstance(pu, list):
+        n.links_t.p_max_pu["cable"] = pu
+    else:
+        n.links.at["cable", "p_max_pu"] = pu
+    f = F.facts(n, cfg)
+    assert "remote" not in f["periods"]["ALL"]["fleet"]
+    assert f["periods"]["ALL"]["cut_off"] == ["remote"]
+    assert {"name": "remote", "reason": F.NO_CREDIT["cut_off"]} in f["not_credited"]
+    # A second way that is open in the hour the cable is shut: it is there in every hour.
+    if isinstance(pu, list):
+        n.add("Link", "second", bus0="far", bus1="site", p_nom=100.0, eh_role="")
+        n.links_t.p_max_pu["second"] = [0.0, 0.0, 0.0, 1.0]
+        assert "remote" in F.facts(n, cfg)["periods"]["ALL"]["fleet"]
+
+
+def test_a_unit_at_the_grid_with_a_load_of_its_own_stays_behind_the_import():
+    n = _fixture()
+    n.add("Load", "town", bus="grid", p_set=1.0)
+    cfg = _cfg(firm_power_k=1, firm_power_bess_duration_h=2.0, firm_power_unit_mw={"fuel_cell_new": 10.0})
+    f = F.facts(n, cfg)
+    assert f["periods"]["ALL"]["behind_import"] == ["grid_supply"]
+    assert f["periods"]["ALL"]["cut_off"] == []

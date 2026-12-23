@@ -22,7 +22,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi, simulationApi } from '../../api/simulation'
 import type { ReserveMarginPayload } from '../../api/simulation'
-import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, scopeSentence } from './ReserveMarginPanel'
+import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, reachText, scopeSentence } from './ReserveMarginPanel'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -264,6 +264,29 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     const head = text('rm-derating-head')
     expect(head).toMatch(/basis/i)
     expect(head).toMatch(/source/i)
+  })
+
+  it('says in how many peak hours a supply reaches the site, only when it misses some', async () => {
+    const [coal, peaker, reservoir, wind] = PAYLOAD.assets
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
+      ...PAYLOAD,
+      by_period: [{ ...PAYLOAD.by_period[0], n_peak_hours: 24 }],
+      assets: [
+        { ...coal, peak_hours_reached: 18 },
+        { ...peaker, peak_hours_reached: 24 },
+        { ...reservoir, peak_hours_reached: 0 },
+        wind,
+      ],
+    })
+    renderPanel()
+    await screen.findByTestId('rm-asset-reach-coal_a-ALL')
+    expect(text('rm-asset-reach-coal_a-ALL')).toBe('reaches the site in 18 of the 24 peak hours')
+    expect(screen.queryByTestId('rm-asset-energy-limited-coal_a-ALL')).toBeNull()
+    expect(text('rm-asset-reach-reservoir-ALL')).toBe('cannot reach the site in any peak hour')
+    expect(text('rm-asset-energy-limited-reservoir-ALL')).toBe('energy-limited')
+    expect(screen.queryByTestId('rm-asset-reach-peaker-ALL')).toBeNull()
+    expect(screen.queryByTestId('rm-asset-reach-wind-ALL')).toBeNull()
+    expect(reachText({ peak_hours_reached: 0 }, 1)).toBe('cannot reach the site in the peak hour')
   })
 
   it('flags the energy-limited row (a reservoir takes full POWER credit while '

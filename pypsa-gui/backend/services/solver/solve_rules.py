@@ -20,7 +20,17 @@ logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
-RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {}
+
+def _margin_counts_reach(n, cfg) -> bool:
+    """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
+    from services.solver.adequacy import reach_changes_the_margin
+
+    return reach_changes_the_margin(n, cfg)
+
+
+RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    "margin_counts_reach": (1, _margin_counts_reach),
+}
 
 
 def touching(n, cfg) -> dict[str, int]:
