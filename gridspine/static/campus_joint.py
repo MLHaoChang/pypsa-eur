@@ -393,7 +393,7 @@ def select_joint(
             "at every hour"
         )
     keep = full
-    finished = held is not None and stop not in ("limit", "max_iter")
+    finished = held is not None and stop in ("converged", "delta_floor")
     unmet, comparable = full["unresolved"], state.holds
     if held is not None:
         inv, costs, horizon = _investment(

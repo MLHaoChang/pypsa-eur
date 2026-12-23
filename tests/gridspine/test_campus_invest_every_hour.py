@@ -459,7 +459,8 @@ def _stopped_with_a_design(monkeypatch, costs, unmet=(), stop="cancelled", fails
 
 
 @pytest.mark.parametrize(
-    "stop, finished", [("cancelled", False), ("max_iter", False), ("converged", True)]
+    "stop, finished",
+    [("cancelled", False), ("max_iter", False), ("stalled", False), ("converged", True)],
 )
 def test_a_stopped_search_gives_its_design_when_it_holds_at_every_hour(
     run, monkeypatch, stop, finished
