@@ -26,8 +26,8 @@ flows show how much rests on that, over the loads whose ``pf`` is still
 Each is the study's own re-check (``campus_invest._study``): intact and every
 N-1 transformer case, the same equipment, the reactive dispatch and the taps
 solved again. Nothing is sized or bought from it, and the added hours never
-enter the selection. An hour without a load flow solution is ``no_solution``,
-neither a fail nor a pass. A leading power factor is not checked.
+enter the selection. An hour without a load flow solution turns a pass into
+``unknown`` and is named; a fail in a solved hour stays one. A leading power factor is not checked.
 """
 import copy
 import math
@@ -38,9 +38,9 @@ from gridspine.ingest.campus import IT_LOAD, LOAD_KIND, build_campus
 from gridspine.ingest.load_pf import PF_SAME
 from gridspine.ranking.select import _top_k_spread
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_compliance import Q_TOL
+from gridspine.static.campus_compliance import READS, Q_TOL, _named, unsolved_cases, withdraw_unsolved
 from gridspine.static.campus_flow import SizingCriteria
-from gridspine.static.campus_invest import _compliance, _installed, _study
+from gridspine.static.campus_invest import _compliance, _installed, _pcc_table, _study
 from gridspine.static.campus_reactive import supplier_rating
 from gridspine.templates.grid_codes import band_for
 
@@ -159,6 +159,13 @@ def _row(case, check, side, status, value=math.nan, limit=math.nan, unit="", at=
     return dict(zip(COLUMNS, (case, check, side, status, value, limit, unit, *at, source, detail)))
 
 
+def _judged(row, unsolved) -> dict:
+    """``row`` after the hours without a solution (``campus_compliance.withdraw_unsolved``)."""
+    r = withdraw_unsolved({"check": row["check"], "status_as_is": row["status"], "status_with_measures": row["status"],
+                           "detail": row["detail"]}, unsolved)
+    return {**row, "status": r["status_as_is"], "detail": r["detail"]}
+
+
 def _voltage(case, study, compliance, profile):
     """The campus voltage on the side the case can break: low at ``lower``, high at ``unity``. Each bus against its own
     band, the worst by excursion, as ``campus_compliance`` reads it."""
@@ -180,7 +187,7 @@ def _voltage(case, study, compliance, profile):
 
 def _own_mvar(study, sign) -> str:
     """The Mvar the site's own units give in the hour this side needs them most; empty where it needs none."""
-    results = [study.reactive[(int(p), int(h))] for p, h in study.q[["period", "hour"]].itertuples(index=False)]
+    results = [study.reactive[(int(p), int(h))] for p, h in study.q.loc[study.q["converged"].astype(bool), ["period", "hour"]].itertuples(index=False)]
     r = max(results, key=lambda x: sign * x.q_inverters_mvar)
     if sign * r.q_inverters_mvar < 0.05:
         return ""
@@ -194,8 +201,11 @@ def _own_mvar(study, sign) -> str:
 def _exchange(case, study, req):
     """What the site draws (``lower``) or feeds in (``unity``) at the connection, in Mvar, after its own dispatch."""
     side, sign = ("drawing", 1.0) if case == LOWER else ("feeding", -1.0)
-    q = sign * study.q["q_final_mvar"].astype(float)
-    w = study.q.loc[q.idxmax()]
+    solved = study.q[study.q["converged"].astype(bool)]
+    if solved.empty:
+        return _row(case, "pcc_reactive", side, "unknown", limit=float(req.q_limit_mvar), unit="Mvar", source=req.source)
+    q = sign * solved["q_final_mvar"].astype(float)
+    w = solved.loc[q.idxmax()]
     value = max(float(q.max()), 0.0)
     status = "fail" if value > req.q_limit_mvar + Q_TOL else "pass"
     detail = _own_mvar(study, sign) if status == "pass" else ""
@@ -219,15 +229,17 @@ def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: Sizi
         rows_of = {(p, h): hourly[(hourly["period"] == p) & (hourly["hour"] == h)] for p, h in hours}
         study = _study(build_campus(varied), hours, rows_of, _installed(hourly), req, criteria, recheck=True,
                        profile=profile, pcc_tap_control=pcc_tap_control)
-        if not study.converged:
-            # the table refuses an unsolved study; ``withdraw_unsolved`` (#3129) will judge the solved hours instead
+        unsolved = unsolved_cases(study.q, _pcc_table(study))
+        if all(not flows["intact"].converged for flows in study.flows.values()):
+            # the table refuses a study without one solved hour: nothing is judged, and every check says so
+            why = f"No load-flow solution in {_named(unsolved.cases)}."
             sides = zip(BY_SIDE, ("low", "drawing") if case == LOWER else ("high", "feeding"))
-            rest = ("transformer_loading", "cable_loading", "pcc_q_band", "pcc_power_factor") if case == LOWER else ()
-            checks += [_row(case, c, s, "no_solution") for c, s in [*sides, *((c, None) for c in rest)]]
+            rest = [c for c, reads in READS.items() if reads and c not in BY_SIDE + UNMOVED] if case == LOWER else []
+            checks += [_row(case, c, s, "unknown", detail=why) for c, s in [*sides, *((c, None) for c in rest)]]
             continue
         compliance = _compliance(study, req, profile)
         whole = compliance[~compliance["check"].isin(BY_SIDE + UNMOVED)] if case == LOWER else compliance.iloc[:0]
-        checks += [_voltage(case, study, compliance, profile), _exchange(case, study, req)]
+        checks += [_judged(r, unsolved) for r in (_voltage(case, study, compliance, profile), _exchange(case, study, req))]
         for r in whole.itertuples(index=False):
             if r.check == "cable_loading" and study.line.empty:
                 continue                                # no cable, so nothing that could hold

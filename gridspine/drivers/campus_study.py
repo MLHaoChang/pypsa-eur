@@ -197,7 +197,7 @@ from gridspine.static.campus_flow import (
 )
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
-from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance
+from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
 from gridspine.static.campus_load_pf import demand_table, load_pf_cases, withhold_leading
 from gridspine.static.campus_milp import select_assets_milp
@@ -881,6 +881,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         q_rows.append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
                        "q_final_mvar": r.q_final_mvar, "q_inverters_mvar": r.q_inverters_mvar,
                        "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
+    require_solved(pd.DataFrame(pcc_rows))  # before anything is written
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
     sc_frames = []

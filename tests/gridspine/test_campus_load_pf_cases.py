@@ -232,22 +232,41 @@ def test_the_reactive_dispatch_is_solved_again():
     assert q["status"] == "pass" and q["value"] == pytest.approx(q_free - 5.0, abs=0.011)
 
 
-def test_an_hour_without_a_solution_is_neither_a_fail_nor_a_pass():
+def long_cable(km):
     s = spec()
-    s["campus"]["cables"]["CB1"]["length_km"] = t(60.0)
-    out = cases(s)["checks"].query("case == 'lower'")
-    assert len(out) and set(out["status"]) == {"no_solution"} and out["value"].isna().all()
+    s["campus"]["cables"]["CB1"]["length_km"] = t(km)
+    return s
+
+
+def test_a_fail_in_a_solved_hour_stays_and_a_pass_with_an_unsolved_hour_is_not_judged():
+    """25 km: at 0.90 the heavy hour has no solution, the sunny one is solved with a voltage below 0.9 pu."""
+    out = cases(long_cable(25.0))
+    said = "No load-flow solution in 3 cases: period 2030 hour 1 intact, period 2030 hour 1 N-1:TR1, period 2030 hour 1 N-1:TR2."
+    v = check(out, "lower", "campus_voltage")
+    assert (v["status"], v["worst_hour"], v["detail"]) == ("fail", 2, said) and v["value"] < 0.9
+    q = check(out, "lower", "pcc_reactive")
+    assert (q["status"], q["detail"]) == ("unknown", "No load-flow solution in 1 case: period 2030 hour 1 intact.")
+    for name in ("transformer_loading", "cable_loading"):
+        r = check(out, "lower", name)
+        assert r["status"] == "unknown" and r["value"] < 100 and r["detail"].endswith(said), name
+    unity = out["checks"].query("case == 'unity'")                  # every unity hour has a solution
+    assert set(unity["status"]) == {"pass"} and set(unity["detail"]) == {""}
+
+
+def test_a_study_without_one_solved_hour_judges_nothing_and_says_so():
+    out = cases(long_cable(60.0))["checks"].query("case == 'lower'")
+    assert set(out["status"]) == {"unknown"} and out["value"].isna().all()
     assert [(c, x) for c, x in out[["check", "side"]].itertuples(index=False)][:2] == [
         ("campus_voltage", "low"), ("pcc_reactive", "drawing")]
     assert set(out["check"][2:]) == {"transformer_loading", "cable_loading", "pcc_q_band", "pcc_power_factor"}
+    assert out["detail"].str.startswith("No load-flow solution in 6 cases: period 2030 hour 1 intact").all()
 
 
 def test_a_unity_case_without_a_solution_names_only_its_own_two_checks():
-    s = spec()
-    s["campus"]["cables"]["CB1"]["length_km"] = t(400.0)
-    out = cases(s)["checks"].query("case == 'unity'")
+    out = load_pf_cases(long_cable(400.0), table(), METRICS.query("hour == 2"), SELECTION.iloc[1:], WIDE, PROFILE, k=1)
+    out = out["checks"].query("case == 'unity'")
     assert [tuple(r) for r in out[["check", "side", "status"]].itertuples(index=False)] == [
-        ("campus_voltage", "high", "no_solution"), ("pcc_reactive", "feeding", "no_solution")]
+        ("campus_voltage", "high", "unknown"), ("pcc_reactive", "feeding", "unknown")]
 
 
 def demand(pf_file=0.82, source="user", **kw):
