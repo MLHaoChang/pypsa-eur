@@ -533,11 +533,21 @@ def test_a_copy_locks_the_reports_of_the_project_itself(client, shared, monkeypa
 def test_a_project_deleted_during_the_read_is_not_found(as_user, shared, monkeypatch):
     http = as_user(shared["editor"])
     restore = projects._restore_results_state
+    reset = PyPSAService.reset_network
+    contexts = []
 
     def deleted_meanwhile(*args, **kwargs):
         (shared["P1_dir"] / "network.nc").unlink()
         return restore(*args, **kwargs)
 
+    def recorded(*args, **kwargs):
+        reset(*args, **kwargs)
+        contexts.append(PyPSAService.get_active_context())
+
     monkeypatch.setattr(projects, "_restore_results_state", deleted_meanwhile)
+    monkeypatch.setattr(PyPSAService, "reset_network", recorded)
     assert http.get(f"/api/projects/{shared['P1']}").status_code == 404
     assert _buses(http) == set()
+    # The request ends on an empty context that belongs to no project.
+    assert contexts[-1].project_uuid is None
+    assert contexts[-1].loaded_project is None
