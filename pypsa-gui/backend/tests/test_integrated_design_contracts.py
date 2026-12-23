@@ -152,7 +152,8 @@ def upgrade(sets, outcome, chosen, goal=GOAL, confirm=None, **kw):
 
 
 #: What no run counts, without a stated common cause.
-ALWAYS = tuple(k for k in C.NOT_MODELLED if k != C.OTHER_CAUSES)
+SOME_STUDIES = (*C.MUST_STAY_ON, C.MAINTENANCE_SEASON)
+ALWAYS = tuple(k for k in C.NOT_MODELLED if k not in (C.OTHER_CAUSES, *SOME_STUDIES))
 
 
 def result(sets=None, outcome=C.PROVEN, chosen=2, up=None, **kw):
@@ -171,7 +172,7 @@ def result(sets=None, outcome=C.PROVEN, chosen=2, up=None, **kw):
         not_modelled=ALWAYS,
         time=C.TimeBasis(168, True, ()),
         money_year=2025,
-        inputs=(C.InputValue("load.it_load", "IT load", 55.0, "MW"),),
+        inputs=(C.InputValue("load.it_load", "IT load", 55.0, "MW", source=ASSUMED),),
     )
     if "baseline" not in kw:
         kw["baseline"] = baseline(C.FIRST_DIMENSIONED, "its assets", up.simulated[0])
@@ -2712,7 +2713,7 @@ def test_only_offered_units_and_one_candidate_per_id():
 @pytest.mark.parametrize("field", ["inputs", "left_out", "limits"])
 def test_nothing_is_named_twice(field):
     twice = {
-        "inputs": C.InputValue("a", "A", 1.0),
+        "inputs": C.InputValue("a", "A", 1.0, source=None),
         "left_out": UNCOVERED,
         "limits": ISLAND,
     }
@@ -3343,3 +3344,30 @@ def test_the_records_hold_an_example_of_every_shipped_template(template):
     assert through_json(r) == r
     assert r.upgrade.answer.target_states == (C.REACHED,) * len(targets)
     assert len(figures) == len(targets) * (len(years) or 1)
+
+
+def test_the_lines_for_some_studies_are_named_only_where_they_apply():
+    assert result().not_modelled == ALWAYS
+    for some in (SOME_STUDIES, *((k,) for k in SOME_STUDIES)):
+        named = result(not_modelled=(*ALWAYS, *some))
+        assert C.Result.from_dict(named.to_dict()) == named
+
+
+def test_an_input_names_its_source_or_says_that_it_is_not_known():
+    with pytest.raises(TypeError, match="source"):
+        C.InputValue("a", "A", 1.0)
+    known = C.InputValue("a", "A", 1.0, source=ASSUMED)
+    kept = result(inputs=(known, R(known, id="b", source=None)))
+    back = C.Result.from_dict(json.loads(json.dumps(kept.to_dict())))
+    assert [x.source for x in back.inputs] == [ASSUMED, None]
+
+
+def test_the_ids_that_the_pages_read_stay_as_they_are():
+    assert C.SWITCHGEAR == "switchgear_faults"
+    assert SOME_STUDIES == (
+        "must_stay_on_return",
+        "must_stay_on_one_way",
+        "maintenance_season",
+    )
+    # Each stands alone: one can go when the engine changes.
+    assert not any("such" in C.NOT_MODELLED[k] for k in SOME_STUDIES)
