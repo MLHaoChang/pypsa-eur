@@ -2653,7 +2653,6 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         return sv if math.isfinite(sv) else 1.0
 
     modelled: list[str] = []
-    parks = False
     may_include: list[str] = []
     folded: list[str] = []
     ignored: list[str] = []
@@ -2685,7 +2684,6 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         if has_series and str(row["source"]) in ("asset", RANGE_SOURCE) \
                 and q > 0.0:
             modelled.append(name)
-            parks = parks or row["machine_mw"] > 0.0
         # The fold's own population: a static below 1 with NO column. A
         # static beside ANY column is inert everywhere — PyPSA reads the
         # column, so does the margin, and so does the fold (shipped-code
@@ -2732,26 +2730,15 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
 
     issues: list[Issue] = []
     if modelled:
-        names, more = _names(modelled)
+        from services.adequacy.rare_outages import quoted
+
+        one = len(modelled) == 1
         issues.append(_warn(
-            "profile_and_outage_modelled", "Generator", "",
-            f"{len(modelled)} generator(s) carry BOTH an availability profile "
-            f"and outage data you entered or assumed: {names}{more}. The adequacy "
-            "engines model both: outages are sampled on the availability "
-            "series (available at the series' value when up, zero when "
-            "down) and the COPT mixes the unit exactly per hour over its "
-            "outage states. The reserve margin credits the same unit at "
-            "(1 - q) x the profile's mean over its peak window, the same "
-            "expectation (on a NaN hour the engines count 0 availability "
-            "while the margin's mean skips it). "
-            + ("For a wind farm or solar park the simulation draws how many of "
-               "its machines are out; the COPT takes ten machines or more at "
-               "their average share out in every hour, and fewer as one "
-               "block. " if parks else "")
-            + "If the profile is a "
-            "historical capacity factor that already accounts for outages, "
-            "set p_max_pu_includes_outages on the asset so the rate is not "
-            "applied on top of it.",
+            "profile_and_outage_modelled", "Generator", str(sorted(modelled)[0]),
+            f"{quoted(sorted(modelled))} {'has' if one else 'have'} an availability over time and failure data, "
+            "and the reliability runs apply both. That is right if the availability comes from weather data. If "
+            "it comes from measured output, which already contains outages, tick “Availability includes outages” "
+            f"on the {'asset' if one else 'assets'}, so that they are not counted twice."
         ))
     if may_include:
         names, more = _names(may_include)

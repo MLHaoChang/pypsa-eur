@@ -321,8 +321,11 @@ def test_the_check_before_a_run_says_what_an_assumed_range_does_to_an_output_ove
         for i in _check_profiled_occurrence_units(n)
         if i.code == "profile_and_outage_modelled"
     ]
-    assert "entered or assumed: park" in said
-    assert "the simulation draws how many of its machines are out" in said
+    assert said == (
+        "“park” has an availability over time and failure data, and the reliability runs apply both. That is right if the "
+        "availability comes from weather data. If it comes from measured output, which already contains outages, tick "
+        "“Availability includes outages” on the asset, so that they are not counted twice."
+    )
 
 
 def test_the_row_of_the_capacity_table_says_how_it_counts_a_park():

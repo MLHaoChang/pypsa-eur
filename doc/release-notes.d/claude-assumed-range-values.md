@@ -9,3 +9,5 @@
 * Feat(pypsa-gui): Reliability results say more about what they leave out: that a battery's failures are counted on average only, and which demand the hours without electricity cover. The "To check" list has one row for each kind of machine with assumed failure data, with the names of the machines.
 
 * Feat(pypsa-gui): Where one machine's assumed failure data decide a goal, the result says whether that machine's own data can settle it, or which other machines matter too.
+
+* Change(pypsa-gui): The note on a sun or wind unit that has both an availability over time and failure data is written in plain words. It says when applying both is right, and Guided shows it as a hint with a link to the asset, no longer as a point to check.
