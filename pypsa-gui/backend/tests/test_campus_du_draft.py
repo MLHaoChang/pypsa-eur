@@ -233,7 +233,9 @@ def test_the_island_tables_give_each_split_unit_its_share_of_the_element(
 
     spec = _with_island(du_project)
     nc = project_registry.project_dir(du_project) / "network.nc"
-    ce._write_island_tables(du_project, tmp_path, spec, nc)
+    ce._write_island_tables(
+        du_project, tmp_path, spec, nc, ce._island_settings(du_project)
+    )
     table = pd.read_csv(tmp_path / ISLAND_UNIT_HOURLY_CSV)
     island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
     island["f_hz"] = 50.0
@@ -475,3 +477,23 @@ def test_a_share_that_is_not_a_number_in_0_1_is_refused(bad):
     units["U1"]["pypsa_share"] = bad
     with pytest.raises(ContractError, match="U1.pypsa_share must be a number"):
         ce.cs.units_by_pypsa_name(units)
+
+
+def test_an_island_edit_reaches_every_part_of_a_split_ups(du_project):
+    """Each deployment unit's UPS carries the one island entry of the element it was split from."""
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+
+    def walk_in():
+        units = yaml.safe_load(path.read_text())["campus"]["units"].values()
+        return [u["island"]["walk_in_s"]["value"] for u in units if u["kind"] == "ups"]
+
+    old = walk_in()
+    assert len(old) > 1 and len(set(old)) == 1
+    config = ce.get_island(du_project)["config"]
+    (ups,) = [k for k, u in config["units"].items() if u["kind"] == "ups"]
+    ce.patch_island(du_project, {"units": {ups: {"walk_in_s": old[0] + 5.0}}})
+    assert walk_in() == [old[0] + 5.0] * len(old)
+    assert ce.get_state(du_project)["island_notes"] == []
+    ce.patch_island(du_project, {"units": {ups: {"walk_in_s": old[0]}}})
+    assert walk_in() == old

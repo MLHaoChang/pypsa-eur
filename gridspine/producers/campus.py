@@ -317,15 +317,22 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
             block = _preset_default(u, preset, skipped, uid) if preset else None
             u["island"] = block if block is not None else _default_block(u["kind"])
     req = island["requirements"]
-    out = _retag(req)
-    out.update(scenarios=list(req["scenarios"]), linearised_uc=req["linearised_uc"],
-               gfl_min_case=req["gfl_min_case"],
-               frequency_limits={k: _retag(v) for k, v in req["frequency_limits"].items()})
+    out = draft_requirements(req)
     if req["ride_through_storage"]:
         rts = _translate(req["ride_through_storage"], pypsa_ids, "ride_through_storage", skipped, known)
         if rts:
             out["ride_through_storage"] = rts
     spec["island"] = out
+
+
+def draft_requirements(req) -> dict:
+    """The campus file's block of the island requirements ``req`` (validated), without
+    ``ride_through_storage``, which needs the drafted units."""
+    out = _retag(req)
+    out.update(scenarios=list(req["scenarios"]), linearised_uc=req["linearised_uc"],
+               gfl_min_case=req["gfl_min_case"],
+               frequency_limits={k: _retag(v) for k, v in req["frequency_limits"].items()})
+    return out
 
 
 def _translate(names, pypsa_ids, what, skipped, known):

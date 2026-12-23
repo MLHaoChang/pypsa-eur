@@ -467,3 +467,51 @@ def test_a_draft_stands_when_the_metadata_cannot_be_parsed(hub, error, monkeypat
 
     monkeypatch.setattr(template_marker, "json", Json)
     assert ce.planned_draft(hub)[0] == plain
+
+
+@pytest.mark.parametrize(
+    "kind, new, old",
+    [
+        ("capacitor_bank", "written", "left_out"),
+        ("shunt_reactor", "written", "left_out"),
+        ("statcom", "none", "none"),  # a converter: never left out
+        (None, "none", "none"),
+    ],
+)
+def test_a_case_says_whether_it_holds_the_campus_banks(island, kind, new, old):
+    """A case from before the banks were written lists so, also one that knows its load kinds (E2-21)."""
+    if kind:
+        spec = yaml.safe_load(_file(island).read_text())
+        spec["campus"]["compensation"] = [
+            {
+                "name": "C1",
+                "bus": next(iter(spec["campus"]["units"].values()))["bus"],
+                "kind": kind,
+                "q_mvar": {"value": 5.0, "source": "assumed"},
+                **({"steps": 1} if kind == "capacitor_bank" else {}),
+            }
+        ]
+        _file(island).write_text(yaml.safe_dump(spec, sort_keys=False))
+    run = _run(island)
+
+    def written():
+        return {b["shunts"] for b in ce.psse_bundles(island)["bundles"]}
+
+    assert written() == {new}
+    for f in run.glob("psse/*/manifest.json"):
+        m = json.loads(f.read_text())
+        m.pop("shunts", None)
+        f.write_text(json.dumps(m))
+    assert written() == {old}
+    (run / ce.cs.CAMPUS_YAML).write_text("campus: [")
+    assert written() == {"unknown"}
+
+
+def test_a_case_whose_manifest_cannot_be_read_does_not_say_that_it_holds_the_banks(
+    island,
+):
+    first, *rest = sorted(_run(island).glob("psse/*/manifest.json"))
+    first.write_text("{")
+    listed = {b["name"]: b["shunts"] for b in ce.psse_bundles(island)["bundles"]}
+    assert listed.pop(first.parent.name) == "unknown"
+    assert set(listed.values()) == ({"none"} if rest else set())

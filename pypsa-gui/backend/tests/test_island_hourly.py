@@ -163,6 +163,16 @@ def test_ups_bridged_inertia_is_every_genset_started_at_n_plus_1():
     assert _hrow(hourly, "ups_bridged")["inertia_mws"].tolist() == pytest.approx([11.25] * 2)
 
 
+def test_a_plan_solved_without_commitment_does_not_mark_its_gensets_running():
+    """``linearised_uc`` is set, but the solve left the island rows off and
+    stored no status: nothing says that a genset runs beside its output."""
+    n = _solved()
+    n.generators_t.status = pd.DataFrame(index=n.snapshots)
+    unit, _ = island_hourly(n, _sidecar())
+    gensets = unit[unit["unit_id"].isin(["g1", "g2"])]
+    assert len(gensets) and (gensets["online"] == 0.0).all()
+
+
 def test_without_uc_the_spinning_flag_sets_who_is_online():
     """UC off, g1 spinning: online 1 every hour (5.625·2 = 11.25 + 25);
     g2 cold adds nothing even where it runs."""
