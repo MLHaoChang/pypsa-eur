@@ -272,6 +272,9 @@ def _plan_reserve_text(held) -> str:
     if held is None:
         return ("The plan reserves nothing for the island's losses and no energy in its batteries for an outage. "
                 "Solve again with the island limits on to reserve them.")
+    if held.get("needed") is False:
+        return ("No reserve is needed: the backup requirements of this site do not ask it to carry its load through an "
+                "outage of the grid without a break.")
     losses = ", ".join(f"{mw:.3g} MW" + ("" if period == "None" else f" in {period}")
                        for period, mw in held["loss_mw"].items())
     assumed = " (assumed: 1 % of the largest load)" if held["loss_assumed"] else ""

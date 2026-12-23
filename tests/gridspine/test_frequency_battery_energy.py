@@ -681,12 +681,11 @@ def test_the_run_compares_the_plan_and_refuses_a_file_it_cannot_read(tmp_path):
     (run / ISLAND_RESERVE_JSON).unlink()
     said = D.island_frequency_campus(run)
     assert said["plan_reserve"] is None and said["reserve_short"] == []
-    # a site without "seamless" needs no such reserve, so nothing is said of one
+    # a site without "seamless" needs no such reserve, and says so
     spec = spec_()
     spec["campus"]["island"]["scenarios"] = ["ups_bridged"]
-    assert "plan_reserve" not in D.island_frequency_campus(
-        driver_run(tmp_path / "bridged", spec, rows_())
-    )
+    bridged = D.island_frequency_campus(driver_run(tmp_path / "bridged", spec, rows_()))
+    assert bridged["plan_reserve"] == {"needed": False}
 
 
 def _site(gensets, k=0, control="gfl_fw"):
