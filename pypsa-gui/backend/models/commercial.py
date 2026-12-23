@@ -815,6 +815,11 @@ Contract = Annotated[Union[PpaContract, CfdContract, DrContract, LeaseContract, 
                            RetailContract], Field(discriminator="type")]
 
 
+def contract_type(c: dict) -> str:
+    """The `type` of a stored contract payload, an untagged P0-era one included."""
+    return c["type"] if "type" in c else _contract_type_from_shape(c)
+
+
 def _contract_type_from_shape(c: dict) -> str:
     """The `type` of an untagged P0-era contract payload, from its fields."""
     if "strike" in c:

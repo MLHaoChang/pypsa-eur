@@ -483,6 +483,7 @@ export function breakEvenReason(status: string): string {
 const STALE_PART: Record<string, string> = {
   business_case_inputs: 'the business-case lines',
   investment_case: 'the investment case',
+  case_rules: 'how the app works out this case',
 }
 
 /** One out-of-date line (UX 7), or null when the report is current. */

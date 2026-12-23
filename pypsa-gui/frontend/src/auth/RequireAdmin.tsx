@@ -7,7 +7,7 @@ export default function RequireAdmin({ children }: { children: ReactNode }) {
   const { isAdmin, status } = useAuth()
   const { authEnabled } = useAuthMode()
 
-  if (status === 'loading') {
+  if (status === 'loading' || status === 'unreachable') {
     return null
   }
 
