@@ -28,6 +28,8 @@ def _limits_per_period(n, cfg) -> bool:
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
 
 
+#: A decision study does not read these rules: its options are one flat year with no growth, CO2 price or limits per
+#: period, which no rule reaches today. The first rule that reaches such a year brings that check with it (E1-23).
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "limits_per_period": (1, _limits_per_period),
 }
