@@ -160,18 +160,19 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
 
 
 def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
-    """The lines and transformers of rings that can carry nothing in one of ``hours``, though the solve has them:
-    shut, switched off or without a size. For the margin that is an open switch. PyPSA's solve keeps such a line in
-    its ring, and then less power goes around it (E1-41). With investment periods it leaves out a line that is
-    switched off or not there in the period, but without them it keeps one that is switched off."""
+    """The lines and transformers of rings that can carry nothing in one of ``hours``, though they are there: shut,
+    or without a size. For the margin that is an open switch. PyPSA's solve keeps such a line in its ring, and then
+    less power goes around it (E1-41)."""
     from services.adequacy.supply_reach import _number, _per_hour
     from services.solver.adequacy import active_mask
 
     every, dead = [], set()
     for comp in ("lines", "transformers"):
         df = getattr(n, comp)
-        there = active_mask(n, comp, period).reindex(df.index, fill_value=False)
-        for name in df.index if period == "ALL" else df.index[there.to_numpy(bool)]:
+        there = active_mask(n, comp, period)
+        for name in df.index[
+            there.reindex(df.index, fill_value=False).to_numpy(dtype=bool)
+        ]:
             r = df.loc[name]
             size = _number(
                 r, "s_nom"
@@ -181,7 +182,7 @@ def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
             mw = _per_hour(n, comp, name, "s_max_pu", 1.0) * (
                 1.0 if r.s_nom_extendable else size
             )
-            if not there[name] or (mw[hours] <= 0).any():
+            if (mw[hours] <= 0).any():
                 dead.add((comp, str(name)))
             one = np.ones(len(mw))
             every.append(
@@ -269,7 +270,8 @@ class PeriodFlow:
         )
 
     def resized(self, sizes: dict) -> list[str]:
-        """The lines and transformers of rings whose size changed, and so their impedance."""
+        """The lines and transformers of rings whose size changed, and so their impedance. A plain line with 0 MW today
+        keeps the one it has: there is no size to scale it from."""
         return sorted(
             {
                 b[1]
@@ -277,6 +279,7 @@ class PeriodFlow:
                 for b, _b0, _b1, x in g.ringed
                 if g.sizes.get(b, 1.0) is None
                 and (mw := sizes.get(b) or 0.0) > 0
+                and self.lines[b].per > 0
                 and (x is None or abs(mw - self.lines[b].per) > 1e-3)
             }
         )

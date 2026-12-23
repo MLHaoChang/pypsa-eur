@@ -354,15 +354,12 @@ def test_a_line_that_is_shut_in_a_peak_hour_is_named():
     n = _ring()
     n.lines.at["ab", "s_nom"] = 0.0  # PyPSA keeps a line without a size in its ring too
     assert _said(n)[0].startswith("“ab” can carry nothing")
-    n.lines.at["ab", "s_nom"] = 10.0
-    n.lines.at["ab", "active"] = False  # and one that is switched off
-    assert _said(n)[0].startswith("“ab” can carry nothing")
-    n.lines.at["cb", "active"] = False
+    n.lines.at["cb", "s_nom"] = 0.0
     assert (
         _said(n)[0].startswith("“ab” and “cb” can carry nothing")
         and "delete them" in _said(n)[0]
     )
-    n.remove("Line", "ab")
+    n.lines.at["ab", "active"] = False
     assert _said(n) == []
 
 
@@ -374,25 +371,14 @@ def _arrives(n) -> float:
     return float(n.generators_t.p["unit"].min())
 
 
-@pytest.mark.parametrize("off", [{"s_max_pu": 0.0}, {"active": False}])
-def test_what_the_warning_about_a_shut_line_says_holds(off):
+def test_what_the_warning_about_a_shut_line_says_holds():
     """With the line in its ring the dispatch delivers less than the margin shows. With it deleted, both agree."""
-    n = _ring()
-    for k, v in off.items():
-        n.lines[k] = n.lines[k].astype(type(v))
-        n.lines.at["ab", k] = v
+    n = _ring(s_max_pu=0.0)
     assert _said(n) and _firm(n) == pytest.approx(100.0)
     assert _arrives(n.copy()) == pytest.approx(0.0, abs=1e-6)
     n.remove("Line", "ab")
     assert _said(n) == [] and _firm(n) == pytest.approx(100.0)
     assert _arrives(n) == pytest.approx(100.0)
-
-
-def test_a_transformer_that_is_switched_off_is_named_too():
-    n = _pair()
-    n.transformers.at["t2", "active"] = False
-    assert _said(n)[0].startswith("“t2” can carry nothing")
-    assert _arrives(n) == pytest.approx(0.0, abs=1e-6)
 
 
 def _to_size(n, comp, name, **more):
@@ -517,7 +503,7 @@ def test_a_line_counts_as_shut_only_in_the_periods_in_which_it_is_there():
     hours = np.arange(len(n.snapshots))
     assert dead_in_a_ring(n, 2030, hours) == []
     assert dead_in_a_ring(n, 2040, hours) == ["ab"]
-    n.lines.at["ab", "active"] = False  # with periods PyPSA leaves it out
+    n.lines.at["ab", "active"] = False
     assert dead_in_a_ring(n, 2040, hours) == []
 
 
@@ -530,3 +516,18 @@ def test_a_new_size_is_named_only_where_the_margin_is_missed():
         25.0
     )  # half the impedance now, so four fifths go over it
     assert row["met"] and not row["binding"] and row["deciding"]["resized"] == []
+
+
+def test_a_plain_line_without_a_size_today_keeps_its_impedance_when_built():
+    """a–c–b is as long as before, so a third goes over it: 5 MW on c–b let 15 MW through, whatever was built."""
+    n = _to_size(
+        _ring(direct=100.0, load=20.0), "lines", "ac", s_nom=0.0, s_nom_max=200.0
+    )
+    n.lines.at["cb", "s_nom"] = 10.0
+    stash = reserve_margin_facts(n, _cfg(0.4))["stash"]
+    n.lines["s_nom_opt"] = [100.0, 120.0, 5.0]
+    flow = stash["periods"]["ALL"]["flow"]
+    sizes = {("lines", b): mw for b, mw in n.lines.s_nom_opt.items()}
+    assert flow.resized(sizes) == []
+    assert flow.resized({**sizes, ("lines", "ab"): 50.0}) == []  # not to be sized
+    assert flow.built(sizes).groups[0].ringed == flow.groups[0].ringed
