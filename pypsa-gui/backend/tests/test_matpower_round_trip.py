@@ -575,7 +575,11 @@ def test_the_import_says_which_voltages_it_had_to_assume(client):
         "import."
     ]
     (one,) = answer(0, 132)["notes"]
-    assert "for 1 bus, so" in one and "Enter the voltage in" in one and "Entering it in" in one
+    assert (
+        "for 1 bus, so" in one
+        and "Enter the voltage in" in one
+        and "Entering it in" in one
+    )
 
 
 def _solved_apart():

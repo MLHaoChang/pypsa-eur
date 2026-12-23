@@ -399,7 +399,8 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
         found = [at for at in n.snapshots if same(at)]
         if not found:
             first, last = (parts(at) for at in (n.snapshots[0], n.snapshots[-1]))
-            wanted = " in ".join([f"hour {shown(asked)}"] * bool(asked) + [f"period {period}"] * (period is not None))
+            wanted = " in ".join([f"hour {shown(at)}" for at in [asked] if at]
+                                 + [f"period {p}" for p in [period] if p is not None])
             periods = f", in the periods {', '.join(map(str, n.investment_periods))}" if several else ""
             raise HTTPException(422, f"The network has no {wanted}. It has {len(n.snapshots)}, from "
                                      f"{shown(first[0])} to {shown(last[0])}{periods}.")
@@ -750,7 +751,6 @@ def _voltage_notes(n) -> list[str]:
 
 
 def _parse_matpower(n, text: str) -> None:
-
     def _section(label):
         pattern = rf"mpc\.{label}\s*=\s*\[(.*?)\]"
         m = re.search(pattern, text, re.DOTALL)
