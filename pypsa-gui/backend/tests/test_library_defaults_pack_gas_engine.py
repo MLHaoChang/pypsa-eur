@@ -25,11 +25,13 @@ FACTOR = 1469.3834 / 1100
 RANGE = (443, 616)
 
 
-def before_the_engine(monkeypatch):
+def before_the_engine(monkeypatch, *modules):
     """The templates with the gas genset they had until E5-31: the turbine's row and 165 EUR/MWh typed. A digest
-    pinned before returns to its old value under it, so E5-31 moved nothing else."""
-    monkeypatch.setattr(eh_templates, "TEMPLATE_PACK_VERSION", "2026-12-07")
-    monkeypatch.setattr(eh_templates, "genset_marginal_cost", lambda load_spec=None: 165.0)
+    pinned before returns to its old value under it, so E5-31 moved nothing else.
+    ``modules``: the test's own copy of ``eh_templates``, when it imports one by its bare name."""
+    for m in (eh_templates, *modules):
+        monkeypatch.setattr(m, "TEMPLATE_PACK_VERSION", "2026-12-07")
+        monkeypatch.setattr(m, "genset_marginal_cost", lambda load_spec=None: 165.0)
 
 
 def _files(version):

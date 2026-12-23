@@ -179,7 +179,7 @@ def test_the_pinned_digests_move_only_by_the_gas_efficiency(monkeypatch):
     from tests.test_energization_per_period import _fps
     from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
-    before_the_engine(monkeypatch)
+    before_the_engine(monkeypatch, T)
 
     for m in (T, P):
         monkeypatch.setattr(m, "_genset_efficiency", lambda load_spec: 1.0)
@@ -400,7 +400,7 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
     from tests.test_energy_hub_template_staged import _digest, _without_technology
     from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
-    before_the_engine(monkeypatch)
+    before_the_engine(monkeypatch, T)
 
     for m in (T, P):
         monkeypatch.setattr(m, "_genset_efficiency", lambda load_spec: 1.0)

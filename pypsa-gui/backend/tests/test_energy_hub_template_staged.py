@@ -104,7 +104,7 @@ def test_the_single_year_template_is_unchanged(monkeypatch):
 
     from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
-    before_the_engine(monkeypatch)
+    before_the_engine(monkeypatch, T)
 
     n = T.build_eh_datacenter()
     typed = 0
