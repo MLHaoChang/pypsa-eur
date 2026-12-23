@@ -145,6 +145,11 @@ def test_a_solvers_rounding_is_no_run(hub):
     assert idle_electrolysers(compute_lcoh(n, SolverConfig(), result_df=_read)) == [
         "spare"
     ]
+    # The limit goes by the plant's size: 0.0005 % of a large one's full output is still a rounding.
+    n.links_t.p0["spare"] = MW * 5e-6
+    assert idle_electrolysers(compute_lcoh(n, SolverConfig(), result_df=_read)) == [
+        "spare"
+    ]
     # A plant that runs an hour a year at full output is no idle one.
     n.links_t.p0["spare"] = MW / 8760
     rows = compute_lcoh(n, SolverConfig(), result_df=_read)["rows"]
