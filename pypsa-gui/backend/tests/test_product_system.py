@@ -63,6 +63,18 @@ def test_a_modelled_week_is_repeated_until_it_fills_the_year():
     np.testing.assert_array_equal(system.year[:1344], np.tile(np.arange(672), 2))
 
 
+def test_weeks_of_their_own_weight_follow_each_other():
+    n = _hub()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=48, freq="h"))
+    n.snapshot_weightings["generators"] = np.repeat([100.0, 265.0], 24)
+    year = read_system(n).year
+    assert (
+        (year < 24).sum() == 2400
+        and np.all(year[:2400] < 24)
+        and np.all(year[2400:] >= 24)
+    )
+
+
 @pytest.mark.parametrize("weights", [(26.07, 26.07), (26.0, 26.14), (26.07, 26.0728)])
 @pytest.mark.parametrize("step", [1, 3])
 def test_each_window_is_repeated_before_the_next_one_begins(weights, step):
@@ -644,6 +656,14 @@ def test_fifty_two_weeks_and_a_leap_year_are_a_year(hours, fits):
 def test_a_year_that_is_not_made_of_whole_days_is_not_a_repeat():
     notes = read_system(_weights(8750, 1.0)).notes
     assert not any("modelled hours" in x for x in notes)
+
+
+def test_a_contract_can_pause():
+    n = _hub()
+    pause = np.where(np.arange(24) < 6, 0.0, CONTRACT)
+    n.loads_t.p_set = pd.DataFrame({"offtake": pause}, n.snapshots)
+    system = read_system(n)
+    np.testing.assert_array_equal(system.demand[system.products["h2"][0]], pause)
 
 
 # ── sizes per stage ───────────────────────────────────────────────────────
