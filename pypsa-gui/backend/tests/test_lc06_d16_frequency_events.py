@@ -442,15 +442,16 @@ def test_e4_each_block_steps_the_genset_alone_from_nominal(make_hub, droop):
     assert (_gen_df(20.0, 1e-6) / 1e-6) == pytest.approx(_gen_rocof0(20.0), rel=1e-4)    # the form's own 0⁺
 
 
-def test_e4_at_n_plus_1_drops_the_largest_genset_and_waits_for_the_rest(make_hub):
-    """N+1 with a second, 80 MW genset starting at 20 s: it is the largest,
-    so it fails to start; the 60 MW genset alone picks up the blocks with
-    the same figures, ready at 15 s (not 25 s, the dropped unit's), and the
-    bridge's needed time is counted on that."""
+def test_e4_at_n_plus_1_drops_the_largest_genset_and_waits_for_the_slowest(make_hub):
+    """N+1 with a second, 80 MW genset starting at 20 s. For the power the
+    largest is out: the 60 MW genset alone picks up the blocks with the same
+    figures. For the time the quick one is out (ISLAND-FREQ-1): the bus waits
+    25 s for the slow one, not 15 s, and the bridge's needed time is counted
+    on that."""
     blocks, bridge = _e4(make_hub, second=(80.0, 20.0))
     assert "gen2" in bridge["dropped"].lower()
-    assert bridge["ready_s"] == pytest.approx(15.0, abs=TOL)
-    assert blocks[0]["t_block_s"] == pytest.approx(15.0, abs=TOL)
+    assert bridge["ready_s"] == pytest.approx(25.0, abs=TOL)
+    assert blocks[0]["t_block_s"] == pytest.approx(25.0, abs=TOL)
     for b in blocks:
         assert b["df_qss_hz"] == pytest.approx(_gen_settled(20.0), abs=1e-4)
     assert bridge["needed_s"] == pytest.approx(max(1.0, blocks[-1]["t_block_s"]), abs=TOL)
