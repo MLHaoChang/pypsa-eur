@@ -477,3 +477,36 @@ Under the table:
 
 Campus file form: a typed power factor loses the mark "Assumed" and reads "Entered in the campus file" (stored `user`); one worked out from the project's demand reads "From the project (entered or imported)" (stored `project`). For PR 1a: map `project` on a campus `pf` to the shared list by where the demand came from (`q_set_source`), else `user`.
 The report, the workbook and the chat get the same lines with PR 1b.
+
+### GK GridSpine (12), ninth message, 23 December, 18:46Z: E7-07, the marks in the drafted campus file: GO (word for word)
+
+E7-07 is built before the rest of PR 1a, on top of PR 2 (#3281).
+
+GK GridSpine (12), E7-07, marks in the drafted campus file: **GO, before the rest of PR 1a, on top of PR 2.** I looked up the readers and the draft on master; I ran nothing.
+
+**One rule above the table:** a value is as weak as its weakest input. `result` and `project` only where nothing but a unit conversion, a sum or a share stated in the project comes in. With an assumed factor (power factor, efficiency, DC/AC ratio, typical share) it is `calculated`.
+
+**Two changes to your table**
+- **Transformer ratios from the bus voltages: `assumed`, not `project`.** The project states the bus's nominal voltage, not the transformer's rated voltage. A real one is often 21 kV on a 20 kV bus, and that moves voltages and fault currents.
+- **A line's R, X, C:** `project` only when the project has a value. 0 is PyPSA's default for "not given", so it stays `assumed`. When the length is assumed, the values per km are `calculated`.
+
+**Your questions**
+1. **Load peak MW:** `project`, yes. In the lists it stands under "from the project", not under "given", so a template's example load does not read as confirmed. My ruling 2 stays: the linked count, and "cannot be read" is never "0 assumed".
+2. **Fault level:** agreed, highest `project`, lowest `assumed`. One addition: the project states one figure and not which one it is. If it was the lowest, the switchgear check would be too kind. So the row says "the project's fault level, taken as the highest".
+3. **`calculated` always counts as assumed:** yes, also when someone later types the power factor, because the MVA doesn't move with it. Unknown and missing words count as assumed.
+4. **`_gc03_source`:** agreed. The note beside the value carries the true word, and the counts per word in `handoff/bundle.py` must still add up to all values.
+
+**Conditions**
+1. **More readers to check.** For each: moved, or why not.
+   - Engine: the allowed words in `ingest/campus.py:224` and `schema/island.py:38`; `campus_study.py:1687-1697`.
+   - Service: `campus_island_report.py:87-108`, `control_strategy.py:246`, `run_actions.py:1945`, `flow_service.py:1356-1439`, `study_chain/data_gaps.py:224`, `study_chain/data_request.py:128`.
+   - Page: `CampusIslandSection.tsx:298`, `BackupInputs.tsx`, `IslandRequirementsCard.tsx`.
+2. **E2-14:** the project's load flow takes the campus file's power factor only when it is typed there. `project`, `calculated` and `result` are not typed. Without this, the project's own number comes back as a second source.
+3. **The app's own edits** write `user` from this PR on, no longer "datasheet" (`EDITED_SOURCE`). How an old "datasheet" reads stays in PR 1a; say so.
+4. **Marks alone make nothing out of date:** a stored study stays current, and nobody is asked to draft again. Test it with an old file and an old run.
+5. **Island data:** machine and island blocks stay `assumed`, as you propose, also when the preset was chosen by the user.
+6. **Gates:** your test per gate, as planned. A pass that says "on assumed values" today may lose that only where every input behind it is `project`, `result`, `user`, `measured` or `datasheet`. Show the list of such rows in the nine templates.
+
+**`campus_merge.py`:** the second function is right. `user`, `measured` and `datasheet` are never overwritten by a new draft.
+
+**PR 2, the two marks for a load's power factor:** fine as described. I read them on the head when the PR opens.
