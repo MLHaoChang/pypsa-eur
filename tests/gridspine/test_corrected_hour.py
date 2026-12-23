@@ -64,6 +64,21 @@ def test_both_readmes_name_the_hour_and_the_dispatch(tmp_path):
             assert f"- {unit}: " in text
 
 
+def test_an_hour_inside_the_band_says_that_it_needed_none():
+    from gridspine.handoff.hour_reactive import reactive_manifest
+
+    def text(short=0.0, **setpoints):
+        return reactive_manifest("h18", HourReactive(setpoints, short))["reactive"][
+            "text"
+        ]
+
+    none = "None was needed"
+    assert none in text(sgen_q={}, shunt_step={"CAP1": 0})
+    assert none not in text(sgen_q={"PV": -1.0}, shunt_step={"CAP1": 0})
+    assert none not in text(sgen_q={}, shunt_step={"CAP1": 1})
+    assert none not in text(1.0, sgen_q={}, shunt_step={})
+
+
 def test_without_a_dispatch_the_files_say_before_and_why(tmp_path):
     camp, _ = corrected(0.5)
     b = CB.export_campus_bundle(

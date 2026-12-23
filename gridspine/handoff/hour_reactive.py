@@ -50,6 +50,8 @@ def reactive_manifest(hour, reactive: HourReactive) -> dict:
     sgen, steps = (
         dict(reactive.setpoints.get(k) or {}) for k in ("sgen_q", "shunt_step")
     )
+    if not short and not any(sgen.values()) and not any(steps.values()):
+        text += " None was needed: the hour is inside the band without it."
     return {
         "reactive": {
             "state": "after",
