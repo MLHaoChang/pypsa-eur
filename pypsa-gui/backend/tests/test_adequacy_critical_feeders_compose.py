@@ -487,8 +487,10 @@ def test_the_total_is_the_stages_sum_when_the_hub_is_short_in_one_stage():
     )
     assert [v["lole_hours"] for v in out["by_period"].values()] == [10.0, 5.0]
     assert out["lole_hours"] == pytest.approx(15.0)
-    # The interval is the sum of the stages' too: wider than the MC's own.
-    assert out["lole_ci"] == pytest.approx([12.0, 15.0])
+    # The interval is the MC's own over the horizon, moved by the same 5 h.
+    # The stages' ends summed to [12, 15], as if every stage were at its worst
+    # in the same runs.
+    assert out["lole_ci"] == pytest.approx([13.0, 15.0])
 
 
 def test_stages_reported_without_the_networks_periods_are_noted_not_refused():

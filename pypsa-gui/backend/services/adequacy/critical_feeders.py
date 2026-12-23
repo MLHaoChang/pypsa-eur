@@ -640,7 +640,12 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     when the MC reports each one (``by_period`` keyed by the period labels),
     the totals then being the sums; on the whole horizon otherwise, a stage it
     did report then saying it leaves the pockets out (``pocket_note``). Bounded
-    pockets are left out (``bounded_verdict``)."""
+    pockets are left out (``bounded_verdict``).
+
+    With several stages the horizon's ``lole_ci`` is the MC's own, both ends
+    moved by what the pockets add to the estimate: the stages' ends added up
+    take every stage at its worst in the same runs. The exact union moves the
+    upper end by less and the lower end by more, so this is never too narrow."""
     pockets = [p for p in pockets if not p.bound and not p.sampled]
     if not pockets:
         return res
@@ -687,6 +692,12 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
             # The interval moves with the value, as the total's does (GK R4).
             if cur.get("eue_ci"):
                 new_by[lab]["eue_ci"] = [float(x) + e for x in cur["eue_ci"]]
+    if len(blocks) > 1:
+        added = tot_l - float(res["lole_hours"])
+        lo, hi = (float(x) + added for x in res["lole_ci"])
+        # min/max with the estimate: rounding alone could put it outside.
+        tot_lo = min(lo, tot_l)
+        tot_hi = max(tot_l, min(hi, float(np.sum(w))))
     out["lole_hours"] = tot_l
     out["lole_ci"] = [tot_lo, tot_hi]
     out["eue_mwh"] = tot_e
@@ -726,8 +737,9 @@ def bound_undrawn(
     resolved 0: a rare joint outage was simply not drawn. Its closed form
     (``pocket_terms``: Π q over its feeders, independent, while it has load)
     is an upper bound its own supply can only lower. Each period's upper end
-    rises by it (Boole: ``min(hi + P, h)``, GK A C1), the total's upper end
-    is the sum of the periods'; the estimate stays the MC's. Its rows name
+    rises by it (Boole: ``min(hi + P, h)``, GK A C1), and so does the
+    horizon's own, by the P of all its hours: the periods' ends added up would
+    be too wide (``compose``). The estimate stays the MC's. Its rows name
     the method and the bound (h/yr, ``lole_ci_h`` [0, bound]); other sampled
     rows name ``"sampled"``. Without the count (an older result) nothing
     changes."""
@@ -769,20 +781,16 @@ def bound_undrawn(
     blocks = _paired_blocks(by_period, periods)
     if blocks is not None:
         new_by = dict(by_period)
-        tot_hi = 0.0
         for lab, sl in blocks:
             cur = by_period[lab]
             lo, hi = (float(x) for x in cur["lole_ci"])
             up = min(hi + pocket_terms(undrawn, w, sl)[0], float(np.sum(w[sl])))
             new_by[lab] = {**cur, "lole_ci": [lo, up]}
-            tot_hi += up
         out["by_period"] = new_by
-    else:
-        hi = float(res["lole_ci"][1])
-        tot_hi = min(hi + pocket_terms(undrawn, w)[0], float(np.sum(w)))
-        if by_period:
-            out["by_period"] = _noted(by_period, BOUND_NOT_PER_STAGE)
-    out["lole_ci"] = [float(res["lole_ci"][0]), tot_hi]
+    elif by_period:
+        out["by_period"] = _noted(by_period, BOUND_NOT_PER_STAGE)
+    lo, hi = (float(x) for x in res["lole_ci"])
+    out["lole_ci"] = [lo, min(hi + pocket_terms(undrawn, w)[0], float(np.sum(w)))]
     return out
 
 

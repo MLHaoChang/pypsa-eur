@@ -17,13 +17,18 @@ it.
 Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
+
+Revision 4: a staged study's range over the horizon is the simulation's own,
+no longer the sum of the stages' ends, where a critical feeder's hours were
+added to it (``critical_feeders.compose``, ``bound_undrawn``). It was too wide,
+so a pass stands, but the range itself moves: every such study is marked.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 3
+ENGINE_REVISION = 4
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -50,6 +55,10 @@ def outdated(record, n=None) -> bool:
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
         return False
     if not _has_mc_figures(record.get("report")):
+        return False
+    if _summed_stages(record["report"]):
+        return True
+    if isinstance(made_with, int) and made_with >= 3:
         return False
     if _may_have_passed(record["report"]):
         return True
@@ -84,16 +93,49 @@ def _has_mc_figures(report) -> bool:
     )
 
 
+def _certification(report):
+    """The certification's payload: None without one, False when the record is
+    damaged and it cannot be read."""
+    part = report
+    for key in ("sections", "certification", "payload"):
+        if part is None:
+            return None
+        if not isinstance(part, dict):
+            return False
+        part = part.get(key)
+    return part if part is None or isinstance(part, dict) else False
+
+
 def _may_have_passed(report) -> bool:
     """Whether the certification says "pass"; a damaged one that cannot be read may have."""
-    part = report
-    for key in ("sections", "certification", "payload", "verdict"):
-        if part is None:
-            return False
-        if not isinstance(part, dict):
-            return True
-        part = part.get(key)
-    return part == "pass"
+    cert = _certification(report)
+    return cert is False or (cert is not None and cert.get("verdict") == "pass")
+
+
+def _summed_stages(report) -> bool:
+    """Whether the certified range may be the sum of several stages' ends: more
+    than one stage, and a critical feeder composed or bounded into them. A
+    damaged record that cannot be read may."""
+    from services.adequacy.critical_feeders import RARELY_DRAWN_METHOD, UNDRAWN_METHOD
+
+    cert = _certification(report)
+    if not cert:
+        return cert is False
+    stages = cert.get("by_period")
+    if stages is not None and not isinstance(stages, dict):
+        return True
+    if len(stages or {}) < 2 or any(
+        isinstance(s, dict) and s.get("pocket_note") for s in stages.values()
+    ):
+        return False  # one stage, or the horizon was taken as a whole
+    if cert.get("critical_pocket_lole_h_per_year") is not None:
+        return True
+    feeders = cert.get("critical_feeders") or []
+    return not isinstance(feeders, list) or any(
+        not isinstance(f, dict)
+        or f.get("method") in (UNDRAWN_METHOD, RARELY_DRAWN_METHOD)
+        for f in feeders
+    )
 
 
 def _unaffected(n) -> bool:

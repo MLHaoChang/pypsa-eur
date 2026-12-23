@@ -12,6 +12,7 @@ import pypsa
 import pytest
 
 from services import dirty_state, study_state
+from services.adequacy import critical_feeders as cf
 from services.adequacy import engine_revision as R
 
 
@@ -130,6 +131,56 @@ def test_an_older_pass_is_old_on_any_network(made_with, old):
         assert R.outdated(rec(verdict), _net()) is False
         # Revision 2's own corrections do not mark a study made with it.
         assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
+
+
+def _staged(made_with=3, stages=2, **cert):
+    by = {str(2030 + 10 * k): {"lole_hours": 1.0} for k in range(stages)}
+    payload = {"by_period": by, **cert}
+    sections = {"certification": {"payload": payload}}
+    report = {"mc_lole_h": 1.0, "sections": sections}
+    return _record(report=report, **{R.ENGINE_KEY: made_with})
+
+
+COMPOSED = {"critical_pocket_lole_h_per_year": 0.0}
+BOUNDED = {"critical_feeders": [{"name": "f", "method": cf.UNDRAWN_METHOD}]}
+RARELY = {"critical_feeders": [{"name": "f", "method": cf.RARELY_DRAWN_METHOD}]}
+
+
+@pytest.mark.parametrize("cert", [COMPOSED, BOUNDED, RARELY])
+@pytest.mark.parametrize("verdict", ["pass", "fail", "inconclusive", None])
+def test_a_staged_range_with_a_feeder_in_it_is_old(cert, verdict):
+    # Revision 4: the horizon's range was the sum of the stages' ends.
+    rec = _staged(verdict=verdict, **cert)
+    assert R.outdated(rec, _net()) is True
+    assert R.outdated(_staged(4, verdict=verdict, **cert), _net()) is False
+    assert R.outdated(_staged(stages=1, verdict=verdict, **cert), _net()) is False
+
+
+@pytest.mark.parametrize(
+    "cert",
+    [
+        {},
+        {"critical_pocket_lole_h_per_year": None, "critical_feeders": []},
+        {"critical_feeders": [{"name": "f", "method": cf.SAMPLED}]},
+        {"critical_feeders": [{"name": "f", "model": cf.UNSAMPLED}]},
+    ],
+)
+def test_a_staged_range_no_feeder_moved_stands(cert):
+    assert R.outdated(_staged(verdict="pass", **cert), _net(p_nom=33.3)) is False
+
+
+def test_a_range_taken_over_the_whole_horizon_stands():
+    noted = {y: {"lole_hours": 1.0, "pocket_note": "x"} for y in ("2030", "2040")}
+    rec = _staged(verdict="pass", **COMPOSED, **{"by_period": noted})
+    assert R.outdated(rec, _net()) is False
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [{"by_period": "x"}, {"critical_feeders": "x"}, {"critical_feeders": ["x"]}],
+)
+def test_a_staged_range_it_cannot_read_counts_as_old(odd):
+    assert R.outdated(_staged(verdict="fail", **odd), _net()) is True
 
 
 @pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
