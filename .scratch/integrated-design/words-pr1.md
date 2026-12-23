@@ -73,7 +73,7 @@ What changed: the failure data, the solved sizes, the solver settings, the grid 
 
 ## Load not served, or not known
 
-- **Headline:** The figures are within the goal without upgrades, but the site cannot serve its load even when nothing fails
+- **Headline:** The site cannot serve its load, even when nothing fails
 - **Beside:** The load is not served when nothing fails: why.
 - **Missing for “validated”:** The site cannot serve its load even when nothing fails.
 
@@ -159,7 +159,6 @@ Then:
 
 ## The load is not served even when nothing fails
 
-- **Headline:** The site cannot serve its load, even when nothing fails
 - **Text:** Expected shortfall of the critical load: 3.0 h a year, range 2.0 to 4.0. The goal is at most 3.
 - **Beside:** The load is not served when nothing fails: 8 MW are short.
 - **Goal row:** Expected shortfall of the critical load | at most 3 h a year | 3.0 | 3.0 | 2.0 to 4.0 | not decided

@@ -399,9 +399,10 @@ class _Told:
 def _marks(t: _Told) -> list[dict]:
     # The first thing that is read: never "reached" for a site that is not served, or not known to be, when nothing fails.
     goal = t.state
-    if goal == C.REACHED and t.answer.dispatch != C.SERVED:
-        served = t.answer.dispatch != C.NOT_SERVED
-        goal = C.NOT_DECIDED if served else C.NOT_REACHED
+    if t.answer.dispatch == C.NOT_SERVED and goal != C.NO_GOAL:
+        goal = C.NOT_REACHED
+    elif t.answer.dispatch == C.NOT_SOLVED and goal == C.REACHED:
+        goal = C.NOT_DECIDED
     out = [{"id": goal, "text": MARKS[goal]}]
     if t.failed:
         n = len(t.failed)
@@ -455,11 +456,11 @@ def _verdict(t: _Told) -> str:
         return f"{what} reach{es} the goal in the search{alone}, but not when simulated again"
     if t.only_rule:
         return f"No set of units{so_far} within the project’s rules reaches the goal"
-    if t.state == C.REACHED:
-        return f"The figures are within the goal{alone}, but {_lower(_no_answer(t))}"
     if t.answer.dispatch == C.NOT_SERVED:
         given = "" if t.none else f" with {t.upgrades(t.answer)}"
         return f"The site cannot serve its load{given}, even when nothing fails"
+    if t.state == C.REACHED:
+        return f"The figures are within the goal{alone}, but {_lower(_no_answer(t))}"
     if t.state == C.NOT_DECIDED:
         who = "the site" if t.none else t.upgrades(t.answer)
         return (
@@ -680,7 +681,7 @@ def _beside(t: _Told) -> list[dict]:
         )
         out.append(_line(text, "solver"))
     out += _cheaper(t)
-    if t.missed and not t.lost:
+    if t.missed:
         out.append(
             _line("Offer more or larger units, or change the goal", "assets", "goal")
         )

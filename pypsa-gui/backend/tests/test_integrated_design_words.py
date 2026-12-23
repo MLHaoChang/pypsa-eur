@@ -186,7 +186,7 @@ def test_a_failed_grid_check_is_said_in_the_headline_and_in_a_mark():
 
 def test_a_set_that_cannot_serve_its_load_is_never_said_to_reach_the_goal():
     for dispatch, words in (
-        (C.NOT_SERVED, "cannot serve its load even when nothing fails"),
+        (C.NOT_SERVED, "cannot serve its load, even when nothing fails"),
         (C.NOT_SOLVED, "not known whether the site serves its load"),
     ):
         kw = dict(dispatch=dispatch, dispatch_reason="why")
@@ -197,7 +197,7 @@ def test_a_set_that_cannot_serve_its_load_is_never_said_to_reach_the_goal():
         assert words in a["headline"] and "reach the goal" not in a["headline"]
         mark = C.NOT_REACHED if dispatch == C.NOT_SERVED else C.NOT_DECIDED
         assert a["marks"][0] == {"id": mark, "text": W.MARKS[mark]}
-        assert any(words in x for x in texts(a["missing"]))
+        assert any(words.replace(",", "") in x for x in texts(a["missing"]))
 
 
 def test_only_sets_that_break_a_rule_reach_the_goal():
@@ -811,6 +811,7 @@ def test_a_set_that_misses_on_fresh_draws_is_not_said_to_be_the_closest():
     fresh = M.row(M.G, M.index(*MISS, draws=M.FRESH))
     a = answer(M.result(up=R(M.upgrade(drawn, C.UNDECIDED, 2), confirmed=fresh)))
     assert a["headline"] == "€ 10 of upgrades reach the goal in the search, but not when simulated again"  # fmt: skip
+    assert "Offer more or larger units, or change the goal." in texts(a["beside"])
     assert "closest" not in json.dumps(a) and "The goal is at most 3." in a["text"]
     assert a["marks"][0]["id"] == C.NOT_REACHED
 
@@ -821,6 +822,7 @@ def test_a_load_that_is_not_served_is_said_first(ranges):
     sets = M.rows(*ranges, **kw)
     a = answer(M.result(up=M.upgrade(sets, C.UNREACHABLE, 0)))
     assert a["headline"] == "The site cannot serve its load, even when nothing fails"
+    assert a["marks"][0]["id"] == C.NOT_REACHED
     assert "The load is not served when nothing fails: 8 MW are short." in texts(a["beside"])  # fmt: skip
 
 
@@ -962,3 +964,28 @@ def test_switchgear_does_not_decide_alone_beside_states_without_a_size():
     assert decides(covered=0.9) == (False, False)
     rest = (C.Unjudged("rare states", 0.05),)
     assert decides(covered=0.9, unjudged=rest) == (True, True)
+
+
+def test_switchgear_does_not_decide_alone_beside_an_open_rule_or_load():
+    def decides(**kw):
+        near = M.index(0.04, 0.01, 3.05, sized=(SWITCHGEAR,))
+        t = W._Told(M.result())
+        t.answer = M.row(M.NOTHING, near, **kw)
+        t.state, t.missed = t.answer.goal_state, False
+        t.worst = [g.worst(t.found(t.answer, g)) for g in t.goals]
+        return W._switchgear(t)[0]["decides"]
+
+    assert decides() is True
+    assert decides(limits=(C.LimitCheck("island", C.HELD),)) is True
+    assert decides(limits=(C.LimitCheck("island", C.NOT_JUDGED, "why"),)) is False
+    assert decides(dispatch=C.NOT_SOLVED, dispatch_reason="why") is False
+    # A period without a figure is open too.
+    t = W._Told(M.result())
+    assert W._reached_without_switchgear(t.goals[0], None) is False
+
+
+def test_a_design_with_a_part_of_its_price_says_that_part():
+    r = M.result()
+    t = W._Told(r)
+    t.answer = R(M.row(M.GB, M.index(*HIT), capex=4.0), unpriced=("g",))
+    assert W._verdict(t) == "€ 4 of upgrades and units without a price reach the goal"
