@@ -4,6 +4,7 @@ import csv
 import io
 import logging
 import pathlib
+import re
 import tempfile
 import zipfile
 
@@ -381,24 +382,34 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
         return time.isoformat() if hasattr(time, "isoformat") else str(time), int(at[0]) if several else None
 
     load = n.get_switchable_as_dense("Load", "p_set")
-    demand = load.where(n.c.loads.get_activity_mask()[load.columns], 0.0).sum(axis=1)
+    # A load's `sign` is -1; one that feeds in has 1 and counts against the demand.
+    demand = load.where(n.c.loads.get_activity_mask()[load.columns], 0.0) @ -n.loads["sign"].loc[load.columns]
     if snapshot is None and period is None:
         at = demand.index[int(demand.to_numpy().argmax())]
     else:
+        asked = snapshot and snapshot.strip().replace(" ", "T")
+
         def same(at) -> bool:
             time, own_period = parts(at)
-            return snapshot in (None, time, time.removesuffix(":00")) and period in (None, own_period)
+            return asked in (None, time, time.removesuffix(":00")) and period in (None, own_period)
+
+        def shown(time: str) -> str:
+            return re.sub(r"(:\d\d):00$", r"\1", time.replace("T", " "))
 
         found = [at for at in n.snapshots if same(at)]
         if not found:
-            first, last = (" ".join(str(x) for x in reversed(parts(at)) if x is not None)
-                           for at in (n.snapshots[0], n.snapshots[-1]))
-            raise HTTPException(422, f"The network has no such snapshot. It has {len(n.snapshots)}, from {first} to "
-                                     f"{last}; give the time as it is written here.")
+            first, last = (parts(at) for at in (n.snapshots[0], n.snapshots[-1]))
+            wanted = " in ".join([f"hour {shown(asked)}"] * bool(asked) + [f"period {period}"] * (period is not None))
+            periods = f", in the periods {', '.join(map(str, n.investment_periods))}" if several else ""
+            raise HTTPException(422, f"The network has no {wanted}. It has {len(n.snapshots)}, from "
+                                     f"{shown(first[0])} to {shown(last[0])}{periods}.")
         at = demand[found].idxmax()
     time, own_period = parts(at)
     return at, {"snapshot": time, "period": own_period, "demand_mw": round(float(demand[at]), 4),
-                "highest": bool(demand[at] >= demand.max()), "snapshots": len(n.snapshots)}
+                "highest": bool(demand[at] >= demand.max()), "snapshots": len(n.snapshots),
+                "assumed_output": int(n.get_switchable_as_dense("Generator", "p_set").loc[at].isna().sum()),
+                "extendable": any(bool(n.static(cls)[f"{size}_extendable"].any()) for cls, size in
+                                  (("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom")))}
 
 
 def _matpower_text(n, at=None) -> str:
@@ -420,8 +431,8 @@ def _matpower_text(n, at=None) -> str:
     voltage = value("Bus", "v_mag_pu_set").fillna(1.0)
     left_out = _matpower_left_out(n)
 
-    drawn = {attr: value("Load", attr).where(_in_service(n, "Load", at), 0.0).groupby(n.loads["bus"]).sum()
-             for attr in ("p_set", "q_set")}
+    drawn = {attr: (-n.loads["sign"] * value("Load", attr)).where(_in_service(n, "Load", at), 0.0)
+             .groupby(n.loads["bus"]).sum() for attr in ("p_set", "q_set")}
     buses = []
     for name, row in n.buses.iterrows():
         Pd, Qd = float(drawn["p_set"].get(name, 0.0)), float(drawn["q_set"].get(name, 0.0))
@@ -711,16 +722,14 @@ async def import_matpower(
     session: SessionRow | None = Depends(current_session),
 ):
     data = await read_capped(file)
-    notes: list[str] = []
     # No `_refuse_invalid_names`: every MATPOWER name is built from an int.
     n = _parse_candidate(
-        "MATPOWER case", lambda c: notes.extend(_parse_matpower(c, data.decode("utf-8"))),
-        check_names=False,
+        "MATPOWER case", lambda c: _parse_matpower(c, data.decode("utf-8")), check_names=False
     )
     flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
         _replace_with(n)
-    summary = MatpowerImportSummary(**_build_summary(n, flagged).model_dump(), notes=notes)
+    summary = MatpowerImportSummary(**_build_summary(n, flagged).model_dump(), notes=_voltage_notes(n))
     change_log_service.log(
         "import", "Network", file.filename or "network.m",
         f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators",
@@ -729,10 +738,18 @@ async def import_matpower(
     return summary
 
 
-def _parse_matpower(n, text: str) -> list[str]:
-    """Read a case into ``n``. Returns what had to be assumed, in sentences for the user."""
-    import re
+def _voltage_notes(n) -> list[str]:
+    """What the user is told of buses whose voltage the case does not state."""
+    unstated = int((n.buses["v_nom"] == 0).sum())
+    if not unstated:
+        return []
+    buses, voltages, them = ("1 bus", "voltage", "it") if unstated == 1 else (f"{unstated} buses", "voltages", "them")
+    return [f"The file states no voltage for {buses}, so no load flow can run. Enter the {voltages} in the file (baseKV) "
+            f"and import it again. Entering {them} in the app is not enough: the impedances were worked out for 1 kV at "
+            "the import."]
 
+
+def _parse_matpower(n, text: str) -> None:
 
     def _section(label):
         pattern = rf"mpc\.{label}\s*=\s*\[(.*?)\]"
@@ -812,9 +829,3 @@ def _parse_matpower(n, text: str) -> list[str]:
               b=float(row[4]) / impedance_base if len(row) > 4 else 0,
               s_nom=float(row[5]) if len(row) > 5 else 0.0, active=active)
 
-    unstated = int((n.buses["v_nom"] == 0).sum())
-    if not unstated:
-        return []
-    # Entered later in the app, the voltage would not fit the lines' ohms, which are worked out here.
-    return [f"The file states no voltage for {unstated} bus{'es' if unstated > 1 else ''}, so no load flow can run. "
-            "Enter the voltages in the file (baseKV) and import it again."]

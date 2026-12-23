@@ -36,6 +36,7 @@ export default function ExportsTab() {
   const [leftOut, setLeftOut] = useState<string | null>(null)
   const [held, setHeld] = useState<string | null>(null)
   const [matpowerHour, setMatpowerHour] = useState('')
+  const [matpowerPeriod, setMatpowerPeriod] = useState('')
   useEffect(() => { setLeftOut(null); setHeld(null) }, [exportFmt])
   const workbookRunId = useWorkbookRun(exportFmt === 'workbook').data?.run_id ?? null
   useEffect(() => { setStaleNotice(null) }, [exportFmt, workbook, workbookRunId])
@@ -56,6 +57,10 @@ export default function ExportsTab() {
   // The assistant's "export the results workbook" request names a format once: take it, then clear it.
   useEffect(() => { if (useUIStore.getState().ioModalFormat) useUIStore.setState({ ioModalFormat: null }) }, [])
   const currentProject = useUIStore(s => s.currentProject)
+  const periods = useQuery({
+    queryKey: nk(currentProject, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
+    enabled: exportFmt === 'matpower',
+  }).data?.periods ?? []
   // The input workbook holds the project as last saved: offer "Save first" while edits are unsaved.
   const { data: undoInfo } = useQuery({
     queryKey: nk(currentProject, 'undoInfo'), queryFn: networkApi.undoInfo,
@@ -101,11 +106,12 @@ export default function ExportsTab() {
       } else if (exportFmt === 'matpower') {
         setLeftOut(null)
         setHeld(null)
-        const f = await ioApi.exportMatpower(matpowerHour)
+        const f = await ioApi.exportMatpower(matpowerHour, periods.length > 1 ? matpowerPeriod : undefined)
         blob = f.blob
         ext = '.m'
         setHeld(matpowerSnapshotSentence(f.hour))
-        setLeftOut(matpowerLeftOutSentence(f.leftOut))
+        // The hour's own values of the time series are in the file, which the first sentence says.
+        setLeftOut(matpowerLeftOutSentence((f.hour?.snapshots ?? 0) > 1 ? { ...f.leftOut, series: 0 } : f.leftOut))
       } else {
         const fns = { netcdf: ioApi.exportNetcdf, csv: ioApi.exportCsv, excel: ioApi.exportExcel }
         const exts = { netcdf: '.nc', csv: '.zip', excel: '.xlsx' }
@@ -180,12 +186,25 @@ export default function ExportsTab() {
               </div>
             </label>
             {f.id === 'matpower' && exportFmt === 'matpower' && (
-              <label className="mt-2 ml-7 flex items-center gap-2 text-[10px] text-muted">
-                Hour
-                <input type="datetime-local" value={matpowerHour} onChange={e => setMatpowerHour(e.target.value)}
-                  className="bg-bg border border-border rounded px-1.5 py-0.5 text-[11px] text-text" />
-                Empty: the hour of the highest demand.
-              </label>
+              <div className="mt-2 ml-7 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-muted">
+                <label className="flex items-center gap-2">
+                  Hour
+                  <input type="datetime-local" value={matpowerHour} onChange={e => setMatpowerHour(e.target.value)}
+                    className="bg-bg border border-border rounded px-1.5 py-0.5 text-[11px] text-text" />
+                  Empty: the hour of the highest demand.
+                </label>
+                {periods.length > 1 && (
+                  <label className="flex items-center gap-2">
+                    Period
+                    <select value={matpowerPeriod} onChange={e => setMatpowerPeriod(e.target.value)}
+                      className="bg-bg border border-border rounded px-1.5 py-0.5 text-[11px] text-text">
+                      <option value="" />
+                      {periods.map(p => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                    Empty: the one with the highest demand.
+                  </label>
+                )}
+              </div>
             )}
             {f.id === 'matpower' && (
               <p role="status" className={held || leftOut ? 'mt-2 ml-7 text-[10px] text-warn' : 'sr-only'}>

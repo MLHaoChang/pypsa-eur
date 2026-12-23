@@ -2080,7 +2080,8 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         for i, bus in enumerate(buses):
             rows = now.loads.index[(now.loads.bus == bus) & now.loads.active]
             pd_, qd = (
-                float(value("Load", attr)[rows].sum()) for attr in ("p_set", "q_set")
+                -float((value("Load", attr)[rows] * live.loads.sign[rows]).sum())
+                for attr in ("p_set", "q_set")
             )
             if round(pd_, 4) or round(qd, 4):
                 want[f"load_{i + 1}"] = (name[bus], pd_, qd)

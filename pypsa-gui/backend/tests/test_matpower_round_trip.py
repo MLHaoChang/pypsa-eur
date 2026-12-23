@@ -356,6 +356,8 @@ def test_the_case_is_the_first_snapshot_of_the_highest_demand(client):
         "demand_mw": 12.0,
         "highest": True,
         "snapshots": 4,
+        "assumed_output": 2,
+        "extendable": False,
     }
     assert "%% Snapshot: 2030-01-01 01:00:00. Demand, fixed generation" in got.text
     assert _rows(got.text, "bus")[3][2:4] == [12, 4]
@@ -365,7 +367,9 @@ def test_the_case_is_the_first_snapshot_of_the_highest_demand(client):
     assert (g[1], g[8]) == (50, 100)
 
 
-@pytest.mark.parametrize("asked", ["2030-01-01T02:00:00", "2030-01-01T02:00"])
+@pytest.mark.parametrize(
+    "asked", ["2030-01-01T02:00:00", "2030-01-01T02:00", "2030-01-01 02:00"]
+)
 def test_another_snapshot_can_be_asked_for(client, asked):
     from services.pypsa_service import PyPSAService
 
@@ -377,7 +381,9 @@ def test_another_snapshot_can_be_asked_for(client, asked):
     assert _rows(got.text, "gen")[2][1] == 5
     got = client.get("/api/io/export/matpower", params={"snapshot": asked[:-1] + "9"})
     assert got.status_code == 422
-    assert "It has 4, from 2030-01-01T00:00:00 to 2030-01-01T03:00:00" in got.text
+    assert got.json()["detail"] == (
+        f"The network has no hour {asked[:-1].replace('T', ' ')}9. It has 4, from 2030-01-01 00:00 to 2030-01-01 03:00."
+    )
 
 
 def test_the_exported_hour_has_the_same_flow():
@@ -422,8 +428,44 @@ def test_what_is_not_in_service_in_the_period_is_off():
     assert _rows(text, "gen")[3][7] == 1 and _rows(text, "bus")[3][5] == 4
     _, hour = io_router._matpower_hour(n, "2030-01-01T03:00:00", 2040)
     assert hour["demand_mw"] == 10
-    with pytest.raises(HTTPException, match="422"):
+    with pytest.raises(HTTPException) as refused:
+        io_router._matpower_hour(n, "2030-01-01T03:00", 2050)
+    assert refused.value.detail == (
+        "The network has no hour 2030-01-01 03:00 in period 2050. "
+        "It has 8, from 2030-01-01 00:00 to 2030-01-01 03:00, in the periods 2030, 2040."
+    )
+    with pytest.raises(HTTPException) as refused:
         io_router._matpower_hour(n, period=2050)
+    assert "has no period 2050. It" in refused.value.detail
+
+
+def test_a_load_that_feeds_in_counts_against_the_demand():
+    from harness.outcomes import _matpower_holds
+
+    n = _hours()
+    n.add("Load", "feeds", bus="end", sign=1, p_set=[1.0, 9.0, 8.0, 0.0], q_set=2.0)
+    at, hour = io_router._matpower_hour(n)
+    assert (at, hour["demand_mw"]) == (n.snapshots[0], 4)
+    text = io_router._matpower_text(n, at)
+    assert _rows(text, "bus")[3][2:4] == [4, 0]
+    parsed = pypsa.Network()
+    io_router._parse_matpower(parsed, text)
+    assert _matpower_holds(n, parsed, text) is True
+    n.loads.loc["feeds", "sign"] = -1
+    assert _matpower_holds(n, parsed, text) is False
+
+
+@pytest.mark.parametrize(
+    "cls, size", [("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom")]
+)
+def test_the_answer_says_that_a_solve_may_choose_other_sizes(cls, size):
+    n = _hours()
+    n.static(cls).loc[n.static(cls).index[0], f"{size}_extendable"] = True
+    at, hour = io_router._matpower_hour(n)
+    assert hour["extendable"]
+    assert "%% Sizes are the ones entered in the network" in io_router._matpower_text(
+        n, at
+    )
 
 
 def test_a_network_without_load_gives_its_first_snapshot():
@@ -512,8 +554,7 @@ mpc.branch = [
  2 3 0 0.2 0 0 0 0 0.978 0 1;
 ];"""
     n = pypsa.Network()
-    notes = io_router._parse_matpower(n, text)
-    assert len(notes) == (kv == "0")
+    io_router._parse_matpower(n, text)
     assert set(n.buses["v_nom"]) == {float(kv)}
     n.buses["v_nom"] = n.buses["v_nom"].replace(0.0, 1.0)
     volts = np.abs(_flow(n))
@@ -529,10 +570,12 @@ def test_the_import_says_which_voltages_it_had_to_assume(client):
 
     assert answer(132, 33)["notes"] == []
     assert answer(0, 132, 0)["notes"] == [
-        "The file states no voltage for 2 buses, so no load flow can run. "
-        "Enter the voltages in the file (baseKV) and import it again."
+        "The file states no voltage for 2 buses, so no load flow can run. Enter the voltages in the file (baseKV) "
+        "and import it again. Entering them in the app is not enough: the impedances were worked out for 1 kV at the "
+        "import."
     ]
-    assert "for 1 bus, so" in answer(0, 132)["notes"][0]
+    (one,) = answer(0, 132)["notes"]
+    assert "for 1 bus, so" in one and "Enter the voltage in" in one and "Entering it in" in one
 
 
 def _solved_apart():

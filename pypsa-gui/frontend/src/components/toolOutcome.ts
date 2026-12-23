@@ -75,17 +75,24 @@ export function notCarriedWords(block: ToolOutcomeBlock): string | null {
 
 /** The export pages' sentence about the same rows. Null when nothing is left out. */
 export function matpowerLeftOutSentence(rows: Record<string, number>): string | null {
-  const items = Object.entries(rows).map(([cls, n]) => `${n} ${classNoun(cls, n)}`)
+  const items = Object.entries(rows).filter(([, n]) => n > 0).map(([cls, n]) => `${n} ${classNoun(cls, n)}`)
   if (!items.length) return null
   return `Not in the file: ${items.length < 2 ? items[0] : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`}.`
 }
 
-/** Which snapshot the MATPOWER case holds. Null when the network has only the one. */
+/** Which snapshot the MATPOWER case holds, when the network has more than one, and what in it is no result. */
 export function matpowerSnapshotSentence(at: ExportedSnapshot | null): string | null {
-  if (!at || at.snapshots < 2) return null
+  if (!at) return null
+  return [hourSentence(at),
+    at.assumed_output && 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result.',
+    at.extendable && 'Sizes are the entered ones, not those a solve chose.'].filter(Boolean).join(' ') || null
+}
+
+function hourSentence(at: ExportedSnapshot): string | null {
+  if (at.snapshots < 2) return null
   const period = at.period == null ? '' : ` of period ${at.period}`
   const hour = `${at.snapshot.replace('T', ' ').replace(/:00$/, '')}${period}`
-  return `The file holds one hour of ${at.snapshots}: ${hour}, with ${at.highest ? 'the highest demand,' : 'a demand of'} ${+at.demand_mw.toFixed(2)} MW.`
+  return `The file holds one of ${at.snapshots} time steps: ${hour}, with ${at.highest ? 'the highest demand,' : 'a demand of'} ${+at.demand_mw.toFixed(2)} MW.`
 }
 
 function rowsInWords(rows: Record<string, number>): string {

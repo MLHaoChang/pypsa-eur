@@ -2049,7 +2049,9 @@ TOOLS: list[dict[str, Any]] = [
         "export_matpower",
         "Export the active network in MATPOWER case format, at one snapshot, and return the new "
         "file's metadata {file_id, filename, size, exported_snapshot}. Without `snapshot` it is the one "
-        "with the highest total demand; say which one the file holds. "
+        "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
+        "that so many generators without a fixed output are set to half of what they can deliver, which is "
+        "not a result; if `extendable`, that sizes are the entered ones, not those a solve chose. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
