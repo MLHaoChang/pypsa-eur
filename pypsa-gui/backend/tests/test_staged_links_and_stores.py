@@ -142,6 +142,55 @@ def test_cells_added_later_behind_the_same_converters_count_from_their_own_year(
     ]
 
 
+def _unstaged_battery():
+    """The split battery at one size, and its (charger, discharger) names."""
+    _, n = _battery_pair()
+    n.meta.pop("vintage_results")
+    return n, n.stores.loc["batt", ["charger", "discharger"]].tolist()
+
+
+def _by_period(n):
+    """The battery's spec, and its (power, energy) in each period without the outage share."""
+    inputs = M.snapshot_inputs(n)
+    (s,) = inputs.storage
+    out = []
+    for _, a, b in inputs.periods:
+        _, p, e, _, _ = M.block_store_arrays(inputs.storage, a, b, any_series=True)
+        out.append((float(p[0]) / (1 - s.q), float(e[0]) / (1 - s.q)))
+    return s, out
+
+
+def test_cells_built_in_stages_carry_the_availability_of_their_links():
+    n, links = _unstaged_battery()
+    _stage(n, "stores", "Store", "batt", 20.0, 70.0, size="e_nom", years=(2030, 2035))
+    first = n.snapshots.get_level_values(0) == 2030
+    for name in links:
+        n.links_t.p_max_pu[name] = np.where(first, 0.5, 1.0)
+    s, got = _by_period(n)
+    assert got == [pytest.approx((15.0, 10.0)), pytest.approx((30.0, 90.0))]
+    assert s.e_nom_mwh == pytest.approx(90.0)
+
+
+def test_cells_that_retire_before_the_next_stage_do_not_add_to_the_most_that_stands():
+    n, _links = _unstaged_battery()
+    _stage(n, "stores", "Store", "batt", 20.0, 70.0, size="e_nom", years=(2030, 2035))
+    n.meta["vintage_results"]["Store"]["batt"]["periods"][0]["lifetime"] = 5.0
+    s, got = _by_period(n)
+    assert got == [pytest.approx((30.0, 20.0)), pytest.approx((30.0, 70.0))]
+    assert s.e_nom_mwh == pytest.approx(70.0)
+
+
+@pytest.mark.parametrize("which", [[0], [1], [0, 1]])
+def test_links_built_in_stages_leave_the_energy_of_the_cells_alone(which):
+    n, links = _unstaged_battery()
+    for i in which:
+        size = float(n.links.at[links[i], "p_nom"])
+        _stage(n, "links", "Link", links[i], size / 3, 2 * size / 3, years=(2030, 2035))
+    s, got = _by_period(n)
+    assert got == [pytest.approx((10.0, 60.0)), pytest.approx((30.0, 60.0))]
+    assert s.e_nom_mwh == pytest.approx(60.0)
+
+
 def test_two_plans_that_differ_only_in_when_the_cells_come_are_two_plans():
     """The loops and the ELCC cache reuse a result on an equal hash."""
     plans = []
