@@ -1276,3 +1276,24 @@ def test_a_viewer_cannot_import_over_the_open_network(world, as_user, route, upl
     assert response.status_code == 403, response.text
     assert _kind(response) == KIND
     assert _state(world) == before
+
+
+@pytest.mark.parametrize("who", ["viewer", "outsider", "locked out"])
+def test_the_correction_on_opening_is_refused_without_the_right_to_edit(
+    world, as_user, client, seeded_identity, who
+):
+    """The page sends it only when it may edit; here it is sent by hand (E6-04)."""
+    if who == "outsider":
+        user = _member(world["session_local"], seeded_identity["org_id"])
+    else:
+        user = world["viewer" if who == "viewer" else "editor"]
+    if who == "locked out":
+        assert client.post(f"/api/projects/{world['project']}/lock").status_code == 200
+    before = _state(world)
+    r = as_user(user).put(
+        f"/api/campus-electrical/{world['project']}/dc-load",
+        json={"correct_on_opening": True},
+    )
+    assert r.status_code in (403, 404, 409, 423), r.text
+    assert "correct" not in r.text
+    assert _state(world) == before

@@ -727,6 +727,108 @@ def test_after_the_undo_an_edit_goes_through_and_leaves_the_share(
     assert "notice" not in _share_row(client, name)
 
 
+def _saved_loads(directory):
+    import pypsa
+
+    p = pypsa.Network(str(directory / "network.nc")).loads_t.p_set
+    return p[["it_load", "cooling"]]
+
+
+def test_the_correction_is_saved_in_its_own_request(client, project, session_ctx):
+    """A tab closed right after it leaves set-up and network saying the same."""
+    name, ctx = project()
+    directory = pathlib.Path(ctx.storage_dir)
+    _open(client, name)
+    assert _marker(client, name)["spec"]["critical_share"] is None
+    now = _loads(session_ctx(client)).to_numpy()
+    assert np.allclose(_saved_loads(directory).to_numpy(), now, rtol=1e-9)
+
+
+@pytest.mark.parametrize("fails", ["save", "marker"])
+def test_a_correction_that_cannot_be_written_leaves_the_project_as_it_was(
+    client, project, session_ctx, monkeypatch, fails
+):
+    import services.adequacy.dc_backup as backup
+    from routers import projects
+
+    name, ctx = project()
+    before, marker = _loads(ctx), _marker(client, name)
+    raw = (pathlib.Path(ctx.storage_dir) / "eh_template.json").read_bytes()
+
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(
+            *(
+                (projects, "_save_context")
+                if fails == "save"
+                else (backup, "_write_meta")
+            ),
+            broken,
+        )
+        assert _put(client, name, correct_on_opening=True).status_code == 500
+    now = session_ctx(client)
+    assert np.allclose(_loads(now), before, rtol=1e-12)
+    assert _marker(client, name) == marker
+    assert (pathlib.Path(now.storage_dir) / "eh_template.json").read_bytes() == raw
+    info = client.get("/api/network/undo/info").json()
+    assert info["depth"] == 0 and info["unsaved"]  # the next save puts the file right
+    assert "notice" in _share_row(client, name)
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        {"spec": []},
+        {"spec": None},
+        {"critical_share": "three quarters"},
+        {"critical_share": 10**400},
+        {"pue_at_design": 10**400},
+        {"pue_at_design": float("nan")},
+        {"curtailable_share": {}},
+        {"phases": 3},
+        {"assumed": {"critical_share": 1}, "critical_share": 0.7},
+        {"mark": "yes"},
+        {"mark": None},
+        {"mark": 0},
+        {"mark": True},
+        "[1]",
+        "{",
+    ],
+    ids=str,
+)
+def test_an_imported_set_up_that_cannot_be_read_is_never_corrected(tmp_path, odd):
+    from services.dc_load_update import CORRECTED_KEY, due_on_opening
+
+    path = tmp_path / "eh_template.json"
+    spec = {**T.dc_load_preset(SINGLE), "critical_share": 0.75}
+    meta = {"id": SINGLE, "dc_load": {"spec": spec, "assumed": list(FIELDS)}}
+    path.write_text(json.dumps(meta))
+    assert due_on_opening(tmp_path, T) is True
+    if isinstance(odd, str):
+        path.write_text(odd)
+    else:
+        for key, value in odd.items():
+            if key == "mark":
+                meta[CORRECTED_KEY] = value
+            elif key in ("spec", "assumed"):
+                meta["dc_load"][key] = value
+            elif isinstance(meta["dc_load"]["spec"], dict):
+                meta["dc_load"]["spec"][key] = value
+        path.write_text(json.dumps(meta))
+    assert due_on_opening(tmp_path, T) is False
+
+
+def test_no_assistant_tool_takes_the_correction_on_opening():
+    from services import chat_tools
+
+    src = pathlib.Path(chat_tools.__file__).parents[1]
+    for folder in ("harness", "services"):
+        for path in (src / folder).rglob("*.py"):
+            assert "correct_on_opening" not in path.read_text(encoding="utf-8"), path
+
+
 @pytest.mark.parametrize("unsaved", ["edit", "result"])
 def test_opening_corrects_nothing_on_top_of_unsaved_changes(client, project, unsaved):
     """The app saves right after its correction, and would save them with it."""

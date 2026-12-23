@@ -450,8 +450,8 @@ def save_dc_load(
     changed unit's generators, ledger rows and finance settings together, in
     one undo step. ``correct_on_opening`` true, alone, is what the app sends when
     a project is opened: it clears a critical share the app set and that is below
-    the IT load, once per project and never on top of unsaved edits (E6-04), and
-    changes nothing otherwise.
+    the IT load, once per project and never on top of unsaved edits (E6-04), saves
+    the project in the same request, and changes nothing otherwise.
     422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
     ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
@@ -465,7 +465,7 @@ def save_dc_load(
         update_dc_load,
     )
     from services.dispatch_status import clear_dispatch
-    from services.network_undo import get_undo_info, push_undo_snapshot
+    from services.network_undo import apply_undo, get_undo_info, push_undo_snapshot
     from services.pypsa_service import PyPSAService
     from services.undo_service import pop as pop_undo
 
@@ -496,10 +496,23 @@ def save_dc_load(
     resident = ctx.loaded_project == proj.name and ctx.network is not None
     project_dir = project_registry.project_dir(row)
     pushed = False
+
+    def save_corrected():
+        """The correction on opening is saved in its own request, under the
+        lock it was made under, so no other edit is ever saved with it."""
+        from routers.projects import _save_context
+
+        clear_dispatch(ctx.network)
+        dirty_state.bump_inputs(ctx)
+        _save_context(
+            ctx, proj.name, expect=proj.name, project_row=row,
+            storage_dir=project_dir, db=db, user=user,
+        )
+
     try:
         with PyPSAService.get_lock():
             # Asked under the lock: two people opening it give one correction.
-            # Never on top of unsaved edits: the app saves right after it.
+            # Never on top of unsaved edits, which its save would carry.
             if on_opening and not (
                 resident
                 and not get_undo_info()["unsaved"]
@@ -519,15 +532,21 @@ def save_dc_load(
                     ctx.network if resident else None,
                     overwrite_series=overwrite,
                     solver_state=ctx.solver_state if resident else None,
-                    on_opening=on_opening,
+                    on_opening=save_corrected if on_opening else None,
                 )
             except Exception:
                 # Any failure after the push (a refusal, a busy marker, a
                 # failed write) leaves the undo depth as it was (GK A F1).
-                if pushed:
+                if pushed and on_opening:
+                    # The save cleared the last results; the snapshot has them.
+                    apply_undo()
+                    dirty_state.mark_dirty(PyPSAService.get_active_context())
+                elif pushed:
                     pop_undo()
                 raise
-            if out["series_changed"]:
+            if out["series_changed"] and on_opening:
+                dirty_state.bump_revision(ctx)
+            elif out["series_changed"]:
                 clear_dispatch(ctx.network)
                 dirty_state.bump_inputs(ctx)
                 dirty_state.bump_revision(ctx)
