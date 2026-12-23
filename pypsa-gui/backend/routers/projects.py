@@ -1983,10 +1983,6 @@ def _open_imported_bundle(db: DBSession, session: SessionRow | None, _imported_p
         from services import dirty_state as _dirty
 
         _dirty.bump_inputs()
-    context_use.agreed(PyPSAService.get_active_context())
-    if rederived:
-        _dirty.mark_dirty()  # the re-derived costs are not in the file
-
     # Bundle import is a load path too — restore side-results so the LP/PF
     # toggle, lost-load panel, and AC-PF badges hydrate immediately rather
     # than waiting for the user to re-run the solve.
@@ -2018,6 +2014,10 @@ def _open_imported_bundle(db: DBSession, session: SessionRow | None, _imported_p
             objective=None,
             solve_time=None,
         )
+
+    context_use.agreed(PyPSAService.get_active_context())
+    if rederived:
+        _dirty.mark_dirty()  # the re-derived costs are not in the file
 
     # Persist the pointer, mirroring activate_project. Written AFTER the swap
     # succeeds so a failed import does not leave the session pointing at a

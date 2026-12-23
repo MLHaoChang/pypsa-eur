@@ -166,7 +166,9 @@ def undo_changed(ctx, *, edit: bool = False) -> None:
     note = _note_of(work, ctx)
     with record.lock:
         if record.mark is not None:  # this step is known; anything else is not
-            record.mark = record.mark._replace(undo_changes=record.mark.undo_changes + 1)
+            record.mark = record.mark._replace(
+                undo_changes=record.mark.undo_changes + 1
+            )
         _settle(ctx, note)
         _add(ctx, work, edit)
 
@@ -194,7 +196,11 @@ def carry(prev, new) -> None:
     note = _note_of(_WORK.get(), prev)
     with prev.edits.lock:
         _settle(prev, note)
-        users, started, count = set(prev.edits.users), prev.edits.mark is not None, prev.edits.count
+        users, started, count = (
+            set(prev.edits.users),
+            prev.edits.mark is not None,
+            prev.edits.count,
+        )
     with new.edits.lock:
         new.edits.users |= users if started else users | {UNKNOWN}
         new.edits.count = count + 1
@@ -265,8 +271,10 @@ class Work:
         note = _Note(self, weakref.ref(ctx))
         with _NOTES_LOCK:
             for other in _NOTES:
-                if other.of(ctx) and other.work is not None and (
-                    self.user_id is None or other.work.user_id != self.user_id
+                if (
+                    other.of(ctx)
+                    and other.work is not None
+                    and (self.user_id is None or other.work.user_id != self.user_id)
                 ):
                     other.shared = note.shared = True
             _NOTES.append(note)
@@ -274,7 +282,9 @@ class Work:
     def use_key(self, key: str) -> None:
         """Note that this work uses the project with registry key ``key``."""
         with _NOTES_LOCK:
-            if not self._ended and not any(n.work is self and n.key == key for n in _NOTES):
+            if not self._ended and not any(
+                n.work is self and n.key == key for n in _NOTES
+            ):
                 _NOTES.append(_Note(self, key=key))
 
     @contextlib.contextmanager
@@ -313,7 +323,9 @@ class Work:
         """Whether this work met a context that another work replaced."""
         with _NOTES_LOCK:
             used = [n.ctx() for n in _NOTES if n.work is self and n.ctx is not None]
-        return self.reported or any(replaced(ctx, but=self) for ctx in used if ctx is not None)
+        return self.reported or any(
+            replaced(ctx, but=self) for ctx in used if ctx is not None
+        )
 
 
 _WORK: ContextVar[Work | None] = ContextVar("project_context_work", default=None)
@@ -391,7 +403,10 @@ def in_use(ctx=None, *, key: str | None = None, but: Work | None = None) -> bool
         with _NOTES_LOCK:
             return any(
                 (but is None or n.work is not but)
-                and ((ctx is not None and n.of(ctx)) or (key is not None and n.key == key))
+                and (
+                    (ctx is not None and n.of(ctx))
+                    or (key is not None and n.key == key)
+                )
                 for n in _NOTES
             )
     except Exception:  # noqa: BLE001
@@ -441,31 +456,35 @@ def refuse_replaced(ctx, *, but: Work | None = None) -> None:
 
 #: The ways out of a marked context, and nothing else. A route that is not
 #: listed is refused.
-WAYS_OUT = frozenset({
-    ("POST", "/api/projects/{project_id}/activate"),
-    ("DELETE", "/api/projects/{project_id}/lock"),
-    ("POST", "/api/projects/from_template/{template_id}"),
-    ("POST", "/api/projects/import_bundle"),
-    ("POST", "/api/projects/import-folder"),
-    ("POST", "/api/model-import/preview"),
-    ("POST", "/api/model-import/import"),
-    ("POST", "/api/workbook/preview"),
-    ("POST", "/api/workbook/import"),
-    ("POST", "/api/network/reset"),  # New Project
-    ("POST", "/api/auth/logout"),
-    ("POST", "/api/auth/change-password"),
-    ("POST", "/api/chat/{session_id}/abort"),  # stop a running turn
-})
+WAYS_OUT = frozenset(
+    {
+        ("POST", "/api/projects/{project_id}/activate"),
+        ("DELETE", "/api/projects/{project_id}/lock"),
+        ("POST", "/api/projects/from_template/{template_id}"),
+        ("POST", "/api/projects/import_bundle"),
+        ("POST", "/api/projects/import-folder"),
+        ("POST", "/api/model-import/preview"),
+        ("POST", "/api/model-import/import"),
+        ("POST", "/api/workbook/preview"),
+        ("POST", "/api/workbook/import"),
+        ("POST", "/api/network/reset"),  # New Project
+        ("POST", "/api/auth/logout"),
+        ("POST", "/api/auth/change-password"),
+        ("POST", "/api/chat/{session_id}/abort"),  # stop a running turn
+    }
+)
 
 #: The same for the assistant's tools.
-TOOLS_OUT = frozenset({
-    "activate_project",
-    "load_project",
-    "create_project_from_template",
-    "import_project_bundle",
-    "import_input_workbook",
-    "reset_network",
-})
+TOOLS_OUT = frozenset(
+    {
+        "activate_project",
+        "load_project",
+        "create_project_from_template",
+        "import_project_bundle",
+        "import_input_workbook",
+        "reset_network",
+    }
+)
 
 
 def checked_tool(handler, tool_name: str):
@@ -497,8 +516,10 @@ def is_way_out(method: str, path: str) -> bool:
     parts = path.rstrip("/").split("/")
     for allowed, template in WAYS_OUT:
         wanted = template.split("/")
-        if allowed == method and len(wanted) == len(parts) and all(
-            w == p or (w.startswith("{") and p) for w, p in zip(wanted, parts)
+        if (
+            allowed == method
+            and len(wanted) == len(parts)
+            and all(w == p or (w.startswith("{") and p) for w, p in zip(wanted, parts))
         ):
             return True
     return False

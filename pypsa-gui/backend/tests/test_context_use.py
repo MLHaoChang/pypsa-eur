@@ -58,8 +58,9 @@ def test_a_loaded_context_has_nobody(ctx):
     assert cu.unsaved_by(ctx) == frozenset()
 
 
-@pytest.mark.parametrize("bump", [dirty_state.bump_revision, dirty_state.bump_inputs,
-                                  dirty_state.mark_dirty])
+@pytest.mark.parametrize(
+    "bump", [dirty_state.bump_revision, dirty_state.bump_inputs, dirty_state.mark_dirty]
+)
 def test_each_counter_names_its_user(ctx, bump):
     with cu.working(A, ctx):
         bump(ctx)
@@ -104,8 +105,10 @@ def test_a_work_without_a_user_is_unknown(ctx):
     assert cu.unsaved_by(ctx) == {cu.UNKNOWN}
 
 
-@pytest.mark.parametrize("name, value", [("network_revision", 7), ("input_generation", 7),
-                                         ("results_unsaved", True)])
+@pytest.mark.parametrize(
+    "name, value",
+    [("network_revision", 7), ("input_generation", 7), ("results_unsaved", True)],
+)
 def test_a_counter_moved_in_place_is_seen(ctx, name, value):
     setattr(ctx, name, value)
     assert cu.unsaved_by(ctx) == {cu.UNKNOWN}
@@ -203,7 +206,7 @@ def test_the_mark_never_comes_back(ctx):
         seen.append(cu.edit_mark(ctx))
         dirty_state.clear(ctx)
         seen.append(cu.edit_mark(ctx))
-    assert not any(cu._same(a, b) for i, a in enumerate(seen) for b in seen[i + 1:])
+    assert not any(cu._same(a, b) for i, a in enumerate(seen) for b in seen[i + 1 :])
 
 
 def test_agreed_keeps_an_edit_made_after_the_export(ctx):
@@ -268,10 +271,19 @@ DIRECT_WRITES = {
     ("services/dirty_state.py", "network_revision"): "recorded",
     ("services/dirty_state.py", "input_generation"): "recorded",
     ("services/dirty_state.py", "results_unsaved"): "recorded",
-    ("harness/write_gate.py", "results_unsaved"): "a rolled-back write; settled at the next record",
-    ("harness/write_gate.py", "user_ts"): "a rolled-back write; settled at the next record",
+    (
+        "harness/write_gate.py",
+        "results_unsaved",
+    ): "a rolled-back write; settled at the next record",
+    (
+        "harness/write_gate.py",
+        "user_ts",
+    ): "a rolled-back write; settled at the next record",
     ("routers/projects.py", "network_revision"): "a load; `agreed` follows",
-    ("routers/projects.py", "results_unsaved"): "cleared for a save, put back when it fails",
+    (
+        "routers/projects.py",
+        "results_unsaved",
+    ): "cleared for a save, put back when it fails",
 }
 
 
@@ -281,16 +293,23 @@ def test_the_places_that_change_a_context_directly_are_known():
         for path in (BACKEND / folder).rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_text())):
                 if isinstance(node, (ast.Assign, ast.AugAssign)):
-                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    targets = (
+                        node.targets if isinstance(node, ast.Assign) else [node.target]
+                    )
                     for t in targets:
                         if isinstance(t, ast.Attribute) and t.attr in (
-                            "network_revision", "input_generation", "results_unsaved"
+                            "network_revision",
+                            "input_generation",
+                            "results_unsaved",
                         ):
                             found.add((path.relative_to(BACKEND).as_posix(), t.attr))
-                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                        and node.func.attr in ("clear", "update", "pop")
-                        and isinstance(node.func.value, ast.Attribute)
-                        and node.func.value.attr == "user_ts"):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in ("clear", "update", "pop")
+                    and isinstance(node.func.value, ast.Attribute)
+                    and node.func.value.attr == "user_ts"
+                ):
                     found.add((path.relative_to(BACKEND).as_posix(), "user_ts"))
     assert found == set(DIRECT_WRITES)
 
@@ -447,7 +466,8 @@ def _request(app, method="POST", path="/api/x"):
 
     async def go():
         await cu.ContextUseMiddleware(app)(
-            {"type": "http", "method": method, "path": path}, None, send)
+            {"type": "http", "method": method, "path": path}, None, send
+        )
 
     return go
 
@@ -484,10 +504,17 @@ def test_a_request_is_noted_until_its_stream_and_thread_are_done(ctx):
     assert not cu.in_use(ctx)
 
 
-@pytest.mark.parametrize("method, path, noted", [
-    ("POST", "/api/x", True), ("DELETE", "/api/x", True), ("PUT", "/api/x", True),
-    ("PATCH", "/api/x", True), ("GET", "/api/x", False), ("POST", "/other", False),
-])
+@pytest.mark.parametrize(
+    "method, path, noted",
+    [
+        ("POST", "/api/x", True),
+        ("DELETE", "/api/x", True),
+        ("PUT", "/api/x", True),
+        ("PATCH", "/api/x", True),
+        ("GET", "/api/x", False),
+        ("POST", "/other", False),
+    ],
+)
 def test_only_a_changing_api_request_has_a_work(method, path, noted):
     seen = []
 
@@ -605,8 +632,11 @@ def test_a_mark_set_before_the_export_stops_the_save(ctx, tmp_path, monkeypatch)
     from routers import projects
 
     ctx.network.add("Bus", "b")
-    monkeypatch.setattr(projects, "_refuse_save_during_study",
-                        lambda c: setattr(c, "retired_by", cu.Work(B)))
+    monkeypatch.setattr(
+        projects,
+        "_refuse_save_during_study",
+        lambda c: setattr(c, "retired_by", cu.Work(B)),
+    )
     with pytest.raises(HTTPException):
         projects._save_context(ctx, "p", storage_dir=tmp_path / "p")
     assert not (tmp_path / "p" / "network.nc").exists()
@@ -633,11 +663,14 @@ def test_nothing_in_the_app_sets_a_mark():
         for node in ast.walk(ast.parse(path.read_text())):
             targets = node.targets if isinstance(node, ast.Assign) else []
             assert not any(
-                isinstance(t, ast.Attribute) and t.attr in ("retired_by", "replacing_by")
+                isinstance(t, ast.Attribute)
+                and t.attr in ("retired_by", "replacing_by")
                 for t in targets
             ), path
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "setattr":
-                assert not any(getattr(a, "value", None) in ("retired_by", "replacing_by")
-                               for a in node.args), path
+                assert not any(
+                    getattr(a, "value", None) in ("retired_by", "replacing_by")
+                    for a in node.args
+                ), path
             if isinstance(node, ast.keyword):
                 assert node.arg not in ("retired_by", "replacing_by"), path

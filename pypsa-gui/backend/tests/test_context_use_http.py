@@ -21,14 +21,20 @@ def opened(client, as_user, shared, seeded_identity):
     http = as_user(shared["editor"])
     _open(http, shared["P1"], "activate")
     yield {
-        "a": client, "b": http, "ctx": _ctx(shared), "shared": shared,
-        "a_id": str(seeded_identity["user_id"]), "b_id": str(shared["editor"]),
+        "a": client,
+        "b": http,
+        "ctx": _ctx(shared),
+        "shared": shared,
+        "a_id": str(seeded_identity["user_id"]),
+        "b_id": str(shared["editor"]),
     }
     assert cu._NOTES == []
 
 
 def _ctx(shared, name="P1"):
-    [held] = [c for c in PyPSAService._contexts.values() if c.project_uuid == shared[name]]
+    [held] = [
+        c for c in PyPSAService._contexts.values() if c.project_uuid == shared[name]
+    ]
     return held
 
 
@@ -68,7 +74,9 @@ def test_an_opened_project_has_nobody_and_each_edit_names_its_user(opened):
 @pytest.mark.parametrize("clear_undo", [True, False])
 def test_a_save_into_the_own_folder_clears_the_users(opened, clear_undo):
     _bus(opened["a"], "x")
-    r = opened["a"].post("/api/projects/P1", params={"clear_undo": clear_undo, "expect": "P1"})
+    r = opened["a"].post(
+        "/api/projects/P1", params={"clear_undo": clear_undo, "expect": "P1"}
+    )
     assert r.status_code == 200, r.text
     assert cu.unsaved_by(opened["ctx"]) - {cu.UNKNOWN} == set()
     if clear_undo:
@@ -96,9 +104,16 @@ def test_a_save_that_leaves_something_out_clears_nothing(opened, left_out):
 
     _bus(opened["a"], "x")
     config = opened["ctx"].solver_state["solver_config"]
-    _save_context(opened["ctx"], "P1", storage_dir=opened["shared"]["P1_dir"],
-                  **({"persist_user_ts": False} if left_out == "series"
-                     else {"solver_config_override": config}))
+    _save_context(
+        opened["ctx"],
+        "P1",
+        storage_dir=opened["shared"]["P1_dir"],
+        **(
+            {"persist_user_ts": False}
+            if left_out == "series"
+            else {"solver_config_override": config}
+        ),
+    )
     assert opened["a_id"] in cu.unsaved_by(opened["ctx"])
 
 
@@ -139,12 +154,26 @@ def test_each_way_to_open_a_project_starts_with_nobody(opened, how):
     assert cu.unsaved_by(_ctx(opened["shared"], "P2")) == frozenset()
 
 
-def test_an_imported_project_starts_with_nobody(opened):
-    data = opened["a"].get("/api/projects/P1/bundle").content
-    r = opened["a"].post("/api/projects/import_bundle?name=Imported",
-                         files={"file": ("p.pypsaproj.zip", data, "application/zip")})
+@pytest.mark.parametrize("how", ["import", "template"])
+def test_a_created_project_starts_with_nobody(opened, how):
+    if how == "import":
+        _bus(opened["a"], "x")
+        assert (
+            opened["a"].post("/api/projects/P1").status_code == 200
+        )  # an edited, saved one
+        data = opened["a"].get("/api/projects/P1/bundle").content
+        r = opened["a"].post(
+            "/api/projects/import_bundle?name=Imported",
+            files={"file": ("p.pypsaproj.zip", data, "application/zip")},
+        )
+    else:
+        r = opened["a"].post(
+            "/api/projects/from_template/eh_microgrid", params={"name": "Imported"}
+        )
     assert r.status_code in (200, 201), r.text
-    [held] = [c for c in PyPSAService._contexts.values() if c.loaded_project == "Imported"]
+    [held] = [
+        c for c in PyPSAService._contexts.values() if c.loaded_project == "Imported"
+    ]
     assert cu.unsaved_by(held) == frozenset()
 
 
@@ -171,8 +200,10 @@ def test_a_solve_that_outlives_its_request_is_unknown(opened, monkeypatch):
 
 def test_the_users_are_in_no_answer_and_no_file(opened):
     _bus(opened["a"], "x")
-    texts = [opened["a"].get(p).text for p in
-             ("/api/network/undo/info", "/api/projects", "/api/simulation/status")]
+    texts = [
+        opened["a"].get(p).text
+        for p in ("/api/network/undo/info", "/api/projects", "/api/simulation/status")
+    ]
     opened["ctx"].edits.users.add("mark-of-this-test")
     opened["a"].post("/api/projects/Copy")
     folder = opened["shared"]["P1_dir"].parent
@@ -193,12 +224,15 @@ def test_a_change_notes_the_open_project_and_the_named_one(opened, monkeypatch):
     def look(ctx, *args, **kwargs):
         seen["open"] = cu.in_use(opened["ctx"])
         seen["named"] = cu.in_use(key=opened["ctx"].registry_key)
-        seen["others"] = cu.in_use(opened["ctx"], key=opened["ctx"].registry_key,
-                                   but=cu.current())
+        seen["others"] = cu.in_use(
+            opened["ctx"], key=opened["ctx"].registry_key, but=cu.current()
+        )
         return real(ctx, *args, **kwargs)
 
     monkeypatch.setattr(projects, "_save_context", look)
-    assert opened["a"].post("/api/projects/P1", params={"expect": "P1"}).status_code == 200
+    assert (
+        opened["a"].post("/api/projects/P1", params={"expect": "P1"}).status_code == 200
+    )
     assert seen == {"open": True, "named": True, "others": False}
 
 
@@ -208,11 +242,14 @@ def test_a_path_addressed_change_notes_a_project_that_is_not_open(opened, monkey
     key = _key(opened, "P2")
     seen = []
     real = projects._read_meta
-    monkeypatch.setattr(projects, "_read_meta",
-                        lambda *a: seen.append(cu.in_use(key=key)) or real(*a))
+    monkeypatch.setattr(
+        projects, "_read_meta", lambda *a: seen.append(cu.in_use(key=key)) or real(*a)
+    )
     opened["a"].patch(f"/api/projects/{opened['shared']['P2']}/settings", json={})
-    opened["a"].patch(f"/api/projects/{opened['shared']['P2']}/scenario",
-                      json={"scenario_description": "d"})
+    opened["a"].patch(
+        f"/api/projects/{opened['shared']['P2']}/scenario",
+        json={"scenario_description": "d"},
+    )
     assert any(seen)
     assert not cu.in_use(key=key)
 
@@ -223,40 +260,55 @@ def _key(opened, name):
 
 
 def test_a_failed_change_leaves_no_note(opened):
-    assert opened["a"].put("/api/network/buses/nowhere", json={"name": "nowhere"}).status_code >= 400
+    assert (
+        opened["a"]
+        .put("/api/network/buses/nowhere", json={"name": "nowhere"})
+        .status_code
+        >= 400
+    )
     assert not cu.in_use(opened["ctx"])
 
 
 # ── The refusal ───────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("method, path, body", [
-    ("post", "/api/network/buses", {"name": "late", "v_nom": 1}),
-    ("post", "/api/network/undo", None),
-    ("put", "/api/simulation/solver_config", {}),
-    ("post", "/api/simulation/run", None),
-    ("post", "/api/projects/P1", None),
-    ("post", "/api/projects/Copy", None),
-    ("post", "/api/projects/{id}/lock/heartbeat", None),
-    ("post", "/api/chat/stream", {"session_id": "s", "message": "hi"}),
-    ("delete", "/api/route-of-tomorrow", None),
-])
-def test_a_change_to_a_replaced_project_is_refused(opened, monkeypatch, method, path, body):
+@pytest.mark.parametrize(
+    "method, path, body",
+    [
+        ("post", "/api/network/buses", {"name": "late", "v_nom": 1}),
+        ("post", "/api/network/undo", None),
+        ("put", "/api/simulation/solver_config", {}),
+        ("post", "/api/simulation/run", None),
+        ("post", "/api/projects/P1", None),
+        ("post", "/api/projects/Copy", None),
+        ("post", "/api/projects/{id}/lock/heartbeat", None),
+        ("post", "/api/chat/stream", {"session_id": "s", "message": "hi"}),
+        ("delete", "/api/route-of-tomorrow", None),
+    ],
+)
+def test_a_change_to_a_replaced_project_is_refused(
+    opened, monkeypatch, method, path, body
+):
     """Refused by default, also for a route that is not known yet."""
     held = opened["ctx"]
     _retire(held, slot=False)
     buses = set(held.network.buses.index)
     path = path.replace("{id}", opened["shared"]["P1"])
     kwargs = {"json": body} if body is not None else {}
-    assert _kind(getattr(opened["b"], method)(path, **kwargs)) == "project_context_replaced"
+    assert (
+        _kind(getattr(opened["b"], method)(path, **kwargs))
+        == "project_context_replaced"
+    )
     assert set(held.network.buses.index) == buses
     assert len(held.undo.stack) == 0
 
 
 def test_an_upload_to_a_replaced_project_is_refused(opened):
     _retire(opened["ctx"], slot=False)
-    r = opened["b"].post(f"/api/projects/{opened['shared']['P1']}/uploads",
-                         files={"file": ("a.csv", b"a,b\n1,2\n", "text/csv")})
+    r = opened["b"].post(
+        f"/api/projects/{opened['shared']['P1']}/uploads",
+        files={"file": ("a.csv", b"a,b\n1,2\n", "text/csv")},
+    )
     assert _kind(r) == "project_context_replaced"
 
 
@@ -282,7 +334,9 @@ def test_a_change_that_ends_after_the_mark_is_refused(opened, is_async):
 
     main.app.post("/api/network/_probe")(async_handler if is_async else handler)
     try:
-        assert _kind(opened["b"].post("/api/network/_probe")) == "project_context_replaced"
+        assert (
+            _kind(opened["b"].post("/api/network/_probe")) == "project_context_replaced"
+        )
     finally:
         main.app.router.routes.pop()
 
@@ -306,14 +360,19 @@ def test_a_change_to_another_replaced_project_is_refused(opened, is_async):
 
     main.app.post("/api/network/_probe")(async_handler if is_async else handler)
     try:
-        assert _kind(opened["b"].post("/api/network/_probe")) == "project_context_replaced"
+        assert (
+            _kind(opened["b"].post("/api/network/_probe")) == "project_context_replaced"
+        )
     finally:
         main.app.router.routes.pop()
 
 
 def _on_another_project(opened):
     """A opens P2; P1 stays in memory and is marked."""
-    assert opened["a"].post(f"/api/projects/{opened['shared']['P2']}/activate").status_code == 200
+    assert (
+        opened["a"].post(f"/api/projects/{opened['shared']['P2']}/activate").status_code
+        == 200
+    )
     _retire(opened["ctx"], slot=False)
 
 
@@ -321,17 +380,29 @@ def test_a_site_location_of_a_replaced_project_is_not_written(opened):
     _on_another_project(opened)
     url = "/api/projects/P1/site-anchor"
     before = opened["a"].get(url).json()
-    r = opened["a"].put(url, json={"anchor": {"lat": 53.5, "lng": 10.0, "source": "manual",
-                                              "confirmed": True},
-                                   "expected_revision": before["revision"]})
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_context_replaced"
+    r = opened["a"].put(
+        url,
+        json={
+            "anchor": {"lat": 53.5, "lng": 10.0, "source": "manual", "confirmed": True},
+            "expected_revision": before["revision"],
+        },
+    )
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "project_context_replaced"
+    )
     assert opened["a"].get(url).json() == before
 
 
 def test_a_data_centre_load_of_a_replaced_project_is_not_written(opened):
     _on_another_project(opened)
-    r = opened["a"].put("/api/campus-electrical/P1/dc-load", json={"site_latitude": 53.5})
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_context_replaced"
+    r = opened["a"].put(
+        "/api/campus-electrical/P1/dc-load", json={"site_latitude": 53.5}
+    )
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "project_context_replaced"
+    )
 
 
 def test_a_refused_part_ends_the_whole_request_with_the_refusal(opened):
@@ -354,7 +425,9 @@ def test_a_refused_part_ends_the_whole_request_with_the_refusal(opened):
 
     main.app.post("/api/network/_probe")(handler)
     try:
-        assert _kind(opened["b"].post("/api/network/_probe")) == "project_context_replaced"
+        assert (
+            _kind(opened["b"].post("/api/network/_probe")) == "project_context_replaced"
+        )
     finally:
         main.app.router.routes.pop()
 
@@ -401,21 +474,27 @@ def test_every_way_out_reaches_its_own_handler(opened, method, path):
 
     _retire(opened["ctx"], slot=False)
     assert (method, path) in RULES
-    url = (path.replace("{project_id}", opened["shared"]["P2"])
-           .replace("{session_id}", "s").replace("{template_id}", "none"))
+    url = (
+        path.replace("{project_id}", opened["shared"]["P2"])
+        .replace("{session_id}", "s")
+        .replace("{template_id}", "none")
+    )
     r = opened["b"].request(method, url)
     assert "project_context_replaced" not in r.text
     assert main.app is not None
 
 
-@pytest.mark.parametrize("method, path, out", [
-    ("POST", "/api/projects/x/activate", True),
-    ("POST", "/api/projects/x/activate/", True),
-    ("POST", "/api/projects//activate", False),
-    ("GET", "/api/projects/x/activate", False),
-    ("POST", "/api/projects/x/activate/more", False),
-    ("POST", "/api/projects/x", False),
-])
+@pytest.mark.parametrize(
+    "method, path, out",
+    [
+        ("POST", "/api/projects/x/activate", True),
+        ("POST", "/api/projects/x/activate/", True),
+        ("POST", "/api/projects//activate", False),
+        ("GET", "/api/projects/x/activate", False),
+        ("POST", "/api/projects/x/activate/more", False),
+        ("POST", "/api/projects/x", False),
+    ],
+)
 def test_a_way_out_is_matched_whole(method, path, out):
     assert cu.is_way_out(method, path) is out
 
@@ -440,8 +519,12 @@ def test_a_solve_job_does_not_start_on_a_replaced_context(opened):
 
     ctx = opened["ctx"]
     _retire(ctx, slot=False)
-    job = sq.SolveJob(id=uuid.uuid4(), project_id="P1", project_key=ctx.registry_key,
-                      storage_dir=str(opened["shared"]["P1_dir"]))
+    job = sq.SolveJob(
+        id=uuid.uuid4(),
+        project_id="P1",
+        project_key=ctx.registry_key,
+        storage_dir=str(opened["shared"]["P1_dir"]),
+    )
     sq.solve_queue._run_job(job)
     assert job.status == "failed"
     assert "project_context_replaced" in str(job.error)
