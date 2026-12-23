@@ -690,7 +690,8 @@ kind refuses (GK B (46) M2). The data-centre record is unchanged (M1).
   - `mg.island.critical_served` (MWh): the critical load's unserved energy
     with every grid connection lost at once (the `grid_loss` row of the EH
     study's `dtc_stress` stage; the rows that lose one connection of several
-    are never read), from the run's own current EH record (B6: its revision; the stress reads
+    are never read, and a stress the grid still feeds another way is no
+    evidence and names that way), from the run's own current EH record (B6: its revision; the stress reads
     no island sidecar).
   - `mg.island.frequency` (h): the island hours the run's own campus run
     fails the frequency judge in, each (period, hour) once and named, not

@@ -553,7 +553,7 @@ def admit(path, task, step, args, ctx):
             now = islanding(getattr(ctx, "network", None), args)[0]
         except FreezeError:
             now = None
-        if now != held.get("cases"):
+        if now != lost_in(held):
             _stop(task, CONTINGENCY_KIND)
             return CONTINGENCY_KIND, (
                 f"The study's card showed {held['count']} islanding contingencies "

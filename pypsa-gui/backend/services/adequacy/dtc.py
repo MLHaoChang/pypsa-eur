@@ -95,13 +95,8 @@ def _connection_text(links, link_id) -> str:
     return text.strip() if isinstance(text, str) else ""
 
 
-def islanding_cases(n, link_ids) -> list[IslandingCase]:
-    """The contingencies for the import Links ``link_ids``: the whole grid lost, then each connection alone, and named
-    so, when there is more than one. Links that state the same ``physical_connection`` are one connection, and a
-    listed Link takes its partners with it (its export half). A grid loss also takes every other Link between the
-    same two buses and every Link tagged ``grid_export``. Fewer than all import Links of ``n`` are no grid loss."""
-    from services.adequacy.site_peak import import_links
-
+def _connections(n, link_ids) -> dict[str, tuple[str, ...]]:
+    """The Links of each physical connection that ``link_ids`` name, partners included."""
     connections: dict[str, tuple[str, ...]] = {}
     for link_id in dict.fromkeys(map(str, link_ids)):
         if n.links is None or link_id not in n.links.index:
@@ -110,16 +105,93 @@ def islanding_cases(n, link_ids) -> list[IslandingCase]:
         connections.setdefault(
             text or f"link {link_id}",
             tuple(str(x) for x in n.links.index if text and _connection_text(n.links, x) == text) or (link_id,))
+    return connections
+
+
+def _lost_together(n, connections: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+    """The Links a loss of all ``connections`` takes: theirs, every other Link between the same two buses, and every
+    Link tagged ``grid_export``."""
     every = tuple(x for links in connections.values() for x in links)
-    single = [IslandingCase("connection", next(x for x in links if x in set(map(str, link_ids))) + " alone", links)
-              for links in connections.values()]
-    if not every or not set(import_links(n)) <= set(every):
-        return single
     ends = {frozenset((str(n.links.at[x, "bus0"]), str(n.links.at[x, "bus1"]))) for x in every}
     role = n.links["eh_role"].astype(str) if "eh_role" in n.links.columns else {}
-    every += tuple(str(x) for x in n.links.index if x not in every and (
+    return every + tuple(str(x) for x in n.links.index if x not in every and (
         role.get(x) == "grid_export"
         or frozenset((str(n.links.at[x, "bus0"]), str(n.links.at[x, "bus1"]))) in ends))
+
+
+def grid_still_feeds(n, link_ids, critical=()) -> str | None:
+    """The way the grid still feeds the site once the connections of the Links ``link_ids`` are lost together
+    ("Link feeder_2, Line l1"), or None.
+
+    The grid side is ``bus0`` of an import Link, or its end on an ``eh_poc`` bus when no role names it. From there
+    every Line, Transformer and Link left in service is followed in the direction it can deliver, to the site's end
+    of an import Link, a bus tagged ``eh_critical`` or one of the buses ``critical``. An extendable branch counts at
+    the most it may be built to."""
+    from services.adequacy.archetypes import _poc_buses
+    from services.adequacy.site_peak import import_links
+    from services.solver.adequacy import _branch_rated, _link_value
+
+    out = set(_lost_together(n, _connections(n, link_ids)))
+    poc = _poc_buses(n)
+    grid, site = set(), {str(b) for b in critical}
+    for x in (x for x in import_links(n) if x in out):
+        ends = {str(n.links.at[x, "bus0"]), str(n.links.at[x, "bus1"])}
+        role = str(n.links.at[x, "eh_role"]) if "eh_role" in n.links.columns else ""
+        source = ends & poc if role != "grid_import" and len(ends & poc) == 1 else {str(n.links.at[x, "bus0"])}
+        grid |= source
+        site |= ends - source
+    if "eh_critical" in n.buses.columns:
+        site |= {str(b) for b in n.buses.index if str(n.buses.at[b, "eh_critical"]).lower() in ("true", "1", "yes")}
+    grid -= site
+
+    ways: dict[str, list[tuple[str, str]]] = {}
+    for comp, nom in (("lines", "s_nom"), ("transformers", "s_nom"), ("links", "p_nom")):
+        df = getattr(n, comp)
+        for name in df.index:
+            if (comp == "links" and str(name) in out) or not _branch_rated(n, comp, name, nom) or (
+                    "active" in df.columns and not bool(df.at[name, "active"])):
+                continue
+            label = f"{comp[:-1].capitalize()} {name}"
+            a, b = str(df.at[name, "bus0"]), str(df.at[name, "bus1"])
+            if comp != "links":
+                ways.setdefault(a, []).append((b, label))
+                ways.setdefault(b, []).append((a, label))
+                continue
+            if _link_value(n, name, "p_max_pu", n.snapshots, max, 1.0)[0] > 0:
+                for col in (c for c in df.columns if c.startswith("bus") and c[3:].isdigit() and c != "bus0"):
+                    eff = "efficiency" if col == "bus1" else f"efficiency{col[3:]}"
+                    if str(df.at[name, col]) and _link_value(n, name, eff, n.snapshots, max, 1.0)[0] > 0:
+                        ways.setdefault(a, []).append((str(df.at[name, col]), label))
+            if _link_value(n, name, "p_min_pu", n.snapshots, min, 0.0)[0] < 0:
+                ways.setdefault(b, []).append((a, label))
+    path: dict[str, tuple[str, ...]] = {b: () for b in grid}
+    todo = sorted(grid)
+    for bus in todo:
+        for there, label in ways.get(bus, ()):
+            if there in site:
+                return ", ".join((*path[bus], label))
+            if there not in path:
+                path[there] = (*path[bus], label)
+                todo.append(there)
+    return None
+
+
+def islanding_cases(n, link_ids, critical=()) -> list[IslandingCase]:
+    """The contingencies for the import Links ``link_ids``: the whole grid lost, then each connection alone, and named
+    so, when there is more than one. Links that state the same ``physical_connection`` are one connection, and a
+    listed Link takes its partners with it (its export half). A grid loss also takes every other Link between the
+    same two buses and every Link tagged ``grid_export``. Fewer than all import Links of ``n`` are no grid loss,
+    nor are all of them while the grid still feeds the site another way (``grid_still_feeds``, with ``critical``)."""
+    from services.adequacy.site_peak import import_links
+
+    connections = _connections(n, link_ids)
+    single = [IslandingCase("connection", next(x for x in links if x in set(map(str, link_ids))) + " alone", links)
+              for links in connections.values()]
+    if not connections or not set(import_links(n)) <= {x for links in connections.values() for x in links}:
+        return single
+    if grid_still_feeds(n, link_ids, critical):
+        return single
+    every = _lost_together(n, connections)
     whole = IslandingCase("grid_loss", GRID_LOSS if len(every) > 1 else every[0], every)
     return [whole, *(single if len(single) > 1 else [])]
 
@@ -529,7 +601,7 @@ def run_dtc_stress(
     aborted = False
     budget_exhausted = False
     refused: str | None = None
-    for case in cases if cases is not None else islanding_cases(network, dtc.islanding_contingencies):
+    for case in cases if cases is not None else islanding_cases(network, dtc.islanding_contingencies, critical):
         if stop_event.is_set():
             aborted = True
             break
@@ -643,6 +715,9 @@ def run_dtc_stress(
         "comparable_solved": len(solved),
         "critical_buses": sorted(critical),
     }
+    way = grid_still_feeds(network, dtc.islanding_contingencies, critical)
+    if way:
+        out["grid_still_feeds"] = way
     if dtc.outage_start is not None:
         # DC 03: the import is out for the window only; the storage's state
         # of charge entering it is the re-dispatch's own choice.
@@ -650,7 +725,7 @@ def run_dtc_stress(
         out["honesty_notes"].append("outage_window_soc_is_perfect_foresight")
     if per_load:
         exact, lossy, line_losses = _priority_caveats(
-            network, cfg, exclude={x for case in islanding_cases(network, dtc.islanding_contingencies) for x in case.links})
+            network, cfg, exclude={x for case in islanding_cases(network, dtc.islanding_contingencies, critical) for x in case.links})
         out["priority_exact"] = exact
         out["priority_caveat_links"] = lossy
         out["priority_caveat_line_losses"] = line_losses
@@ -753,7 +828,7 @@ def run_dtc_planning(
     aborted = False
     budget_exhausted = False
 
-    for case in planning_cases(islanding_cases(network, dtc.islanding_contingencies)):
+    for case in planning_cases(islanding_cases(network, dtc.islanding_contingencies, _critical_buses(network, dtc))):
         if stop_event.is_set():
             aborted = True
             break

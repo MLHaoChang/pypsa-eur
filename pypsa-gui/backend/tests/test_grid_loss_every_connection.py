@@ -165,6 +165,172 @@ def test_the_backup_proof_cuts_every_connection(cables, scale, verdict):
         assert proof["window_unserved_mwh"] == pytest.approx(0.05 * 40.0, rel=1e-3)
 
 
+def _second_way(n, way):
+    """A second way from ``grid`` into the site that nobody marked as an import."""
+    if way == "marked":
+        n.add("Link", "way_2", bus0="grid", bus1="site_2", p_nom=30.0, efficiency=1.0)
+        n.links["eh_role"] = "grid_import"
+    elif way == "link":
+        n.add("Link", "way_2", bus0="grid", bus1="site_2", p_nom=30.0, efficiency=1.0)
+        n.links.at["way_2", "eh_role"] = ""
+    elif way == "transformer":
+        n.add("Transformer", "way_2", bus0="site_2", bus1="grid", s_nom=30.0, x=0.1)
+    else:
+        n.add("Line", "way_2", bus0="site_2", bus1="grid", s_nom=30.0, x=0.1)
+
+
+@pytest.mark.parametrize(
+    "way,verdict",
+    [
+        ("marked", "fail"),
+        ("link", "not_shown"),
+        ("line", "not_shown"),
+        ("transformer", "not_shown"),
+    ],
+)
+def test_a_second_way_in_that_nobody_marked_is_no_grid_loss(way, verdict):
+    """Half the battery a 4 h outage needs: the proof must never pass on a way in that was left in service."""
+    import numpy as np
+    from services.adequacy import dc_backup
+
+    from tests.test_dc_backup import _bk, _flat_site, _run
+
+    n, island = _flat_site()
+    n.add("Bus", "site_2", carrier="AC")
+    n.add("Line", "tie", bus0="site", bus1="site_2", s_nom=100.0, x=0.1)
+    _second_way(n, way)
+    backup = _bk(autonomy_h=4.0, ride_through_s=0.0, bess={"depth_of_discharge": 0.8})
+    sizing = dc_backup.size_bess(
+        np.full(24, 10.0), firm_genset_mw=0.0, backup=backup, redundancy="N", years=10
+    )
+    window = dc_backup.outage_window(np.full(24, 10.0), np.ones(24), 4.0)
+    proof = dc_backup._proof(
+        n, island, sizing, backup, window, energy_scale=0.5, **_run()
+    )
+    assert proof["verdict"] == verdict, proof["reason"]
+    if verdict == "fail":
+        assert proof["window_unserved_mwh"] == pytest.approx(20.0, rel=1e-3)
+    else:
+        assert (
+            "way_2, Line tie" in proof["reason"]
+            and proof["window_unserved_mwh"] is None
+        )
+        assert _cases(n, ["imp"]) == [("connection", "imp alone", ("imp",))]
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda n: n.links.__setitem__("p_max_pu", [1.0, 0.0]),
+        lambda n: n.links.__setitem__("p_nom", [100.0, 0.0]),
+        lambda n: n.links.__setitem__("active", [True, False]),
+        lambda n: n.links.__setitem__("efficiency", [1.0, 0.0]),
+        lambda n: n.links.__setitem__("bus1", ["crit", "town"]),
+        lambda n: n.links.loc.__setitem__(
+            ("way_2", ["bus0", "bus1"]), ["crit", "grid"]
+        ),
+    ],
+    ids=["shut", "no size", "inactive", "delivers nothing", "elsewhere", "export only"],
+)
+def test_a_link_that_cannot_feed_the_site_leaves_a_grid_loss(spoil):
+    n = _weak_network()
+    n.remove("Link", "crit_flex")
+    n.add("Bus", "town", carrier="AC")
+    n.add(
+        "Link", "way_2", bus0="grid", bus1="crit", p_nom=50.0, carrier="AC", eh_role=""
+    )
+    n.links.at["way_2", "bus1"] = "flex"
+    n.add("Line", "inside", bus0="flex", bus1="crit", s_nom=10.0, x=0.1)
+    assert [k for k, *_ in _cases(n, ["import_poc"])] == ["connection"]
+    spoil(n)
+    assert [k for k, *_ in _cases(n, ["import_poc"])] == ["grid_loss"]
+
+
+def test_a_reversible_link_and_a_critical_bus_of_its_own_are_ways_in():
+    n = _weak_network()
+    n.add(
+        "Link",
+        "back",
+        bus0="flex",
+        bus1="grid",
+        p_nom=50.0,
+        p_min_pu=-1.0,
+        carrier="AC",
+        eh_role="",
+    )
+    n.add(
+        "Link", "loop", bus0="flex", bus1="crit", p_nom=50.0, carrier="AC", eh_role=""
+    )
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link back, Link loop"
+    n.remove("Link", ["back", "loop"])
+    assert D.grid_still_feeds(n, ["import_poc"]) is None
+    n.add("Bus", "ward", carrier="AC")
+    n.add(
+        "Link",
+        "ward_feed",
+        bus0="grid",
+        bus1="ward",
+        p_nom=5.0,
+        carrier="AC",
+        eh_role="",
+    )
+    assert D.grid_still_feeds(n, ["import_poc"]) is None
+    assert D.grid_still_feeds(n, ["import_poc"], ["ward"]) == "Link ward_feed"
+    n.buses["eh_critical"] = n.buses.index.isin(["crit", "ward"])
+    assert D.grid_still_feeds(n, ["import_poc"]) == "Link ward_feed"
+
+
+def test_a_link_that_goes_out_with_the_grid_is_no_priority_caveat():
+    """The export link is lossy, but it is lost in every row, so no load is served over it."""
+    n = _split(export=True)
+    n.links.at["export", "efficiency"] = 0.5
+    dtc = DtcConfig(
+        critical_load_ids=["critical"],
+        islanding_contingencies=LINKS,
+        attribution="per_load",
+    )
+    out = D.run_dtc_stress(
+        n,
+        SolverConfig(voll=500.0),
+        lock=threading.RLock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        dtc=dtc,
+    )
+    assert out["priority_caveat_links"] == [] and out["priority_exact"] is True
+
+
+def test_a_parallel_link_nobody_marked_goes_out_with_the_import():
+    n = _weak_network()
+    n.add(
+        "Link", "twin", bus0="grid", bus1="crit", p_nom=50.0, carrier="AC", eh_role=""
+    )
+    assert D.grid_still_feeds(n, ["import_poc"]) is None
+    assert _cases(n, ["import_poc"]) == [
+        ("grid_loss", D.GRID_LOSS, ("import_poc", "twin"))
+    ]
+
+
+def test_the_stress_names_the_way_the_grid_still_feeds():
+    n = _weak_network()
+    dtc = DtcConfig(critical_bus_ids=["crit"], islanding_contingencies=["import_poc"])
+    run = lambda: D.run_dtc_stress(  # noqa: E731
+        n,
+        SolverConfig(voll=500.0),
+        lock=threading.RLock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        dtc=dtc,
+    )
+    assert "grid_still_feeds" not in run()
+    n.add("Line", "town_line", bus0="grid", bus1="crit", s_nom=100.0, x=0.1)
+    out = run()
+    assert out["grid_still_feeds"] == "Line town_line"
+    assert [(r["contingency"], r["kind"]) for r in out["contingencies"]] == [
+        ("import_poc alone", "connection")
+    ]
+
+
 def test_a_grid_loss_takes_the_export_link_that_states_no_connection():
     """An export link beside the import could feed the site backwards during the outage: tagged, or between the same
     two buses. The other links of the site stay."""

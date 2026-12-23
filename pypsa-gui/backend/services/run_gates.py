@@ -1344,6 +1344,10 @@ def _mg_critical_served(env):
         return NoEvidence("partial", f"the off-grid stress covered {', '.join(names)} of "
                                      f"{', '.join(held) if held is not None else 'its contingencies'}")
     lost = [row for row in rows if (row or {}).get("kind") == "grid_loss"]
+    if payload.get("grid_still_feeds"):
+        return NoEvidence("partial", f"the grid still reaches the site through {payload['grid_still_feeds']} in the "
+                                     "off-grid stress, so it shows no loss of the grid; draw every grid connection as "
+                                     "a link marked as grid import and run the reliability study again")
     if len(lost) != 1:
         return NoEvidence("partial", f"the off-grid stress covered {', '.join(names)}, not the loss of every grid "
                                      "connection at once; run the reliability study again")

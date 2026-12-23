@@ -1332,6 +1332,8 @@ export interface EhDtcContingency {
 }
 
 export interface EhDtcStressTable {
+  /** The way the grid still feeds the site with its import links out; no row is a loss of the grid then. */
+  grid_still_feeds?: string
   mode?: string
   attribution?: string
   /** `per_load` only: critical Loads' VOLL premium ε (priority, not a price). */

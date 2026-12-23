@@ -2441,7 +2441,12 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
-              {dtcTable.contingencies.some(c => c.kind === 'connection') && (
+              {dtcTable.grid_still_feeds ? (
+                <p className="text-[10px] text-warn" data-testid="eh-dtc-stress-still-fed">
+                  The grid still reaches the site through {dtcTable.grid_still_feeds}, so no row shows the loss of the grid.
+                  Draw every grid connection as a link marked as grid import, then run the study again.
+                </p>
+              ) : dtcTable.contingencies.some(c => c.kind === 'connection') && (
                 <p className="text-[10px] text-muted" data-testid="eh-dtc-stress-counts">
                   Only the loss of the whole grid connection counts. The rows for one connection alone are for information.
                 </p>

@@ -1522,6 +1522,18 @@ def test_a_study_without_the_grid_loss_is_no_evidence(hub, monkeypatch):
         assert run_gates.passed([result]) is False
 
 
+def test_a_stress_the_grid_still_fed_is_no_evidence_and_names_the_way(hub, monkeypatch):
+    rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
+    rows = [{**_stress_rows("subsea_tie alone")[0], "kind": "connection"}]
+    payload = {"contingencies": rows, "grid_still_feeds": "Line cable_2"}
+    MG._eh(monkeypatch, {"status": "ok", "note": None, "payload": payload})
+    env = MG._env(hub, _stress_task(["subsea_tie alone"]))
+    [result] = run_gates.evaluate([rule], env)
+    assert result["verdict"] == "not_evaluated"
+    said = run_gates._mg_critical_served(env)
+    assert "still reaches the site through Line cable_2" in str(vars(said))
+
+
 @pytest.mark.parametrize(
     "row",
     [
@@ -1762,6 +1774,20 @@ def test_a_frozen_k_whose_count_is_not_its_links_is_never_admitted(tmp_path):
     kind, _ = run_eh.admit(path, task, step, step["args"], ctx)
     assert kind == run_eh.ARGS_KIND
     assert not [a for a in run_envelope._load(path)["audit"] if "reserved" in a]
+
+
+def test_a_step_with_one_connection_from_before_the_cases_were_named_is_admitted(
+    tmp_path,
+):
+    ctx = _ctx(tmp_path)
+    frozen = run_eh.freeze(
+        ctx, run_profiles.resolve("eh_microgrid@1"), run_profiles.MG_BUDGET_SOLVES
+    )
+    del frozen["contingencies"]["cases"]
+    path, task = _task(tmp_path)
+    _grant(path, eh_study=frozen)
+    step = _eh_step(frozen)
+    assert run_eh.admit(path, task, step, step["args"], ctx) is None
 
 
 def test_a_changed_k_refusal_names_the_links_the_project_has_now(tmp_path):
