@@ -22,11 +22,12 @@ def _set(name, mw=10.0, q=0.0, mttr=1.0):
     return CoptUnit(name=name, capacity_mw=mw, q=q, mttr_hours=mttr)
 
 
-def _site(units, load, p, *, weight=1.0, storage=(), **kw):
+def _site(units, load, p, *, weight=1.0, storage=(), groups=(), **kw):
     """``p``: chance per start of every unit, or one per unit (None: not a set)."""
     load = np.asarray(load, dtype=float)
     chances = p if isinstance(p, (list, tuple)) else [p] * len(units)
-    model = starts.Starts(tuple((i, x) for i, x in enumerate(chances) if x is not None))
+    sets = tuple((i, x) for i, x in enumerate(chances) if x is not None)
+    model = starts.Starts(sets, groups=tuple(groups))
     return MCInputs(
         units=tuple(units),
         residual=load,
@@ -212,3 +213,97 @@ def test_a_taken_out_set_leaves_the_others_draws_alone():
     with_b, _ = simulate(site, draws=800, seed=5)
     without, _ = simulate(site, draws=800, seed=5, exclude=frozenset({1}))
     assert (without >= with_b).all() and without.mean() > with_b.mean()
+
+
+# ── failing together ────────────────────────────────────────────────────────
+
+PAIR = starts.Group((0, 1), starts=((2, 0.3),))
+
+
+def test_a_shared_cause_keeps_the_second_set_from_starting():
+    site = _site([_set("a"), _set("b")], _evening(50), 0.2, groups=[PAIR])
+    lole, _ = simulate(site, draws=8000, seed=1)
+    _near(lole, 50 * (0.2 * 0.3 + 0.14 * 0.14))
+
+
+def test_two_sets_called_at_once_share_one_cause_once():
+    site = _site([_set("a"), _set("b")], _evening(50, 20.0), 0.2, groups=[PAIR])
+    lole, eue = simulate(site, draws=8000, seed=1)
+    _near(lole, 50 * (0.2 + 0.8 * 0.14))
+    _near(eue, 50 * 10 * (0.2 + 0.2 * 0.3 + (1 - 0.2 * 0.3) * 0.14))
+
+
+def test_a_shared_cause_waits_for_the_set_that_is_called_later():
+    """Set b is called an hour after a, and the repair takes two weeks."""
+    units = [_set(x, 10.0, mttr=336.0) for x in "ab"]
+    load = np.zeros(48)
+    load[10], load[11] = 10.0, 20.0
+    site = _site(units, load, 0.2, groups=[PAIR])
+    # As measured already: nothing is under repair at the start.
+    known = replace(site.starts, blocked=(1e-12, 1e-12))
+    _, eue = simulate(replace(site, starts=known), draws=30000, seed=1)
+    # b steps in for a at 10 h; alone it fails with the chance it has left.
+    a, both = 0.2, 0.06
+    own = a - both
+    at_10 = both + own * own
+    at_11 = both * 2 + own * (1 + own) + (1 - a) * a
+    assert eue.mean() == pytest.approx(10 * (at_10 + at_11), rel=0.02)
+
+
+def test_sets_that_run_fail_together_and_come_back_together():
+    units = [_set(x, 10.0, 0.05, 20.0) for x in "ab"]
+    group = starts.Group((0, 1), running=((2, 0.4),))
+    load = np.full(4000, 10.0)
+    site = _site(units, load, 0.0, groups=[group])
+    lole, _ = simulate(site, draws=3000, seed=2)
+    down, _held = _shares(site, draws=3000)
+    assert down == pytest.approx([0.05] * 2, rel=0.03)
+    # Out together for a shared cause, or each for its own.
+    fail = 0.4 * mc.transition_probs(0.05, 20.0).p_fail
+    together = 20 * fail / (1 + 20 * fail)
+    own = 1 - 0.95 / (1 - together)
+    assert lole.mean() / 4000 == pytest.approx(
+        together + (1 - together) * own**2, rel=0.05
+    )
+
+
+@pytest.mark.parametrize("size", [2, 3, 4, 6, 9])
+def test_a_cause_takes_each_set_in_its_share_of_the_failures(size):
+    table = {k: 2.0**-k for k in range(2, min(size, 6) + 1)}
+    hits, n = np.zeros((size, 7)), 0
+    chances = tuple((k, size / k * x / 10) for k, x in table.items())
+    for v in (np.arange(40000) + 0.5) / 40000 * sum(x for _k, x in chances):
+        k, rest = starts._which(chances, v)
+        hits[starts._partners(range(size), k, rest), k] += 1
+        n += 1
+    rate = hits / n * sum(x for _k, x in chances) * 10
+    for k, x in table.items():
+        assert rate[:, k] == pytest.approx([x] * size, rel=0.02)
+
+
+def test_a_larger_group_than_the_source_has_takes_the_shares_of_six():
+    for table in (starts.SHARED_STARTS, starts.SHARED_RUNNING):
+        assert starts.shares(table, 9, high=True) == starts.shares(table, 6, high=True)
+        assert starts.shares(table, 1, high=True) == ()
+        for m, row in table.items():
+            assert set(row) == set(range(2, m + 1))
+            assert all(low < high for low, high in row.values())
+    assert dict(starts.shares(starts.SHARED_STARTS, 4, high=False))[4] == 1.24e-3
+
+
+def test_the_total_stays_with_every_kind_of_failure():
+    units = [_set(x, 3.0, 0.05, 48.0) for x in "abcd"]
+    load = np.tile(np.interp(DAY, [0, 6, 18, 23], [2, 4, 9.5, 2]), 7)
+    many = starts.Group(
+        (0, 1, 2, 3),
+        starts=((2, 0.1), (3, 0.05), (4, 0.05)),
+        running=((2, 0.1), (3, 0.05), (4, 0.05)),
+    )
+    site = _site(units, load, 0.01, weight=YEAR / 168, groups=[many])
+    down, _held = _shares(site)
+    assert down == pytest.approx([0.05] * 4, rel=0.08)
+    alone, _ = simulate(
+        replace(site, starts=starts.Starts(site.starts.sets)), draws=4000, seed=1
+    )
+    together, _ = simulate(site, draws=4000, seed=1)
+    assert together.mean() > 1.2 * alone.mean()

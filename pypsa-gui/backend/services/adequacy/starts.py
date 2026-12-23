@@ -18,6 +18,11 @@ failures over the year; in truth they come when the load needs the set.
   measures the share of the time failed starts take a set out, and its other
   outages are lowered by that much.
 * Charging a battery is no call: any set that could run may do it, as before.
+* Sets of one ``Group`` can fail together, at a start and while running, for a
+  cause they share. The chance goes by how many sets a cause takes
+  (``Group``), and is part of each set's own rate, not on top of it. A cause
+  found at a start keeps the sets it takes from starting, called or not; one
+  that comes while running takes them out. One repair ends it for all.
 * The random numbers are the sets' own (``_KEY``): with a chance of 0 every
   draw is what it was, bit for bit.
 """
@@ -34,11 +39,100 @@ _KEY = 0x0FEED40
 #: The first simulation (``settled``): steps x draws, the most draws, its seed,
 #: how often it is repeated at most, and by which share of a set's stated rate
 #: two in a row may differ in the end.
-MEASURE_CELLS = 4_000_000
+MEASURE_CELLS = 8_000_000
 MEASURE_DRAWS = 4000
 MEASURE_SEED = 40
 MEASURE_ROUNDS = 6
 MEASURE_TOL = 0.01
+#: How many of the repeated hours it counts in a row.
+MEASURE_REPEATS = 20
+
+
+#: What a shared cause takes, by group size: ``{sets in the group: {sets it
+#: takes: share of one set's failures}}``, as (most likely, upper 95 % end).
+#: US NRC, CCF Parameter Estimations, 2010 Update, emergency diesel generators
+#: (https://nrcoe.inl.gov/publicdocs/CCF/ccfparamest2010.pdf), fail to start
+#: p. 329 and 330, fail to run p. 333 and 334.
+SHARED_STARTS = {
+    2: {2: (1.08e-2, 2.67e-2)},
+    3: {2: (5.06e-3, 1.59e-2), 3: (3.35e-3, 1.05e-2)},
+    4: {2: (3.64e-3, 1.29e-2), 3: (2.65e-3, 8.53e-3), 4: (1.24e-3, 5.38e-3)},
+    5: {
+        2: (3.38e-3, 1.24e-2),
+        3: (1.81e-3, 7.54e-3),
+        4: (1.50e-3, 5.37e-3),
+        5: (4.96e-4, 2.38e-3),
+    },
+    6: {
+        2: (3.46e-3, 1.13e-2),
+        3: (1.31e-3, 6.37e-3),
+        4: (1.28e-3, 5.05e-3),
+        5: (8.28e-4, 3.35e-3),
+        6: (2.07e-4, 1.46e-3),
+    },
+}
+SHARED_RUNNING = {
+    2: {2: (1.03e-2, 3.39e-2)},
+    3: {2: (4.34e-3, 2.10e-2), 3: (3.28e-3, 1.37e-2)},
+    4: {2: (2.67e-3, 1.72e-2), 3: (2.56e-3, 1.12e-2), 4: (1.22e-3, 7.28e-3)},
+    5: {
+        2: (2.18e-3, 1.62e-2),
+        3: (1.71e-3, 1.05e-2),
+        4: (1.47e-3, 6.98e-3),
+        5: (4.85e-4, 2.86e-3),
+    },
+    6: {
+        2: (1.98e-3, 1.41e-2),
+        3: (1.19e-3, 9.11e-3),
+        4: (1.26e-3, 6.87e-3),
+        5: (8.12e-4, 4.31e-3),
+        6: (2.02e-4, 1.88e-3),
+    },
+}
+
+
+def shares(table: dict, size: int, *, high: bool) -> tuple:
+    """``Group.starts`` or ``Group.running`` for ``size`` sets. The source ends
+    at six: a larger group gets the shares of six."""
+    row = table.get(min(int(size), max(table)), {})
+    return tuple((k, x[int(high)]) for k, x in row.items())
+
+
+@dataclass(frozen=True)
+class Group:
+    """Sets that can fail for a cause they share. ``members``: their places in
+    ``Starts.sets``. ``starts`` and ``running``: ``((k, share), ...)``, the
+    share of one set's failures that take k sets of the group, itself among
+    them. Such a cause comes m / k x share x the chance of one set (m: the
+    group's size) and takes any k of them alike."""
+
+    members: tuple
+    starts: tuple = ()
+    running: tuple = ()
+
+
+def _partners(others, k: int, v: float) -> list:
+    """The ``k`` of ``others`` that ``v`` in [0, 1) picks, every choice alike."""
+    others, picked = list(others), []
+    at = min(int(v * math.comb(len(others), k)), math.comb(len(others), k) - 1)
+    while k:
+        first = others.pop(0)
+        with_it = math.comb(len(others), k - 1)
+        if at < with_it:
+            picked.append(first)
+            k -= 1
+        else:
+            at -= with_it
+    return picked
+
+
+def _which(shares_, v: float) -> tuple:
+    """``(k, the rest of v in [0, 1))`` for ``v`` below the sum of the shares."""
+    for k, share in shares_:
+        if v < share:
+            return k, v / share
+        v -= share
+    return shares_[-1][0], 1.0 - 1e-12
 
 
 @dataclass(frozen=True)
@@ -49,6 +143,9 @@ class Starts:
 
     sets: tuple = ()
     blocked: tuple = ()
+    groups: tuple = ()
+    #: Per set the rate its shared causes while running go by, once ``settled``.
+    running: tuple = ()
     measured: dict = field(default_factory=dict, compare=False, repr=False)
 
 
@@ -62,12 +159,27 @@ def _with_rate(unit, q: float):
     )
 
 
+def _shared(model) -> np.ndarray:
+    """Per set the share of its failures while running that others share."""
+    return np.array(
+        [
+            sum(x for g in model.groups if k in g.members for _k, x in g.running)
+            for k in range(len(model.sets))
+        ]
+    )
+
+
 def _lowered(inputs, q, blocked):
-    units = list(inputs.units)
-    for (i, _p), x in zip(inputs.starts.sets, q):
+    """``inputs`` with the outages of ``q`` for the sets, a part of them shared."""
+    units, odds = list(inputs.units), []
+    for (i, _p), x, shared in zip(inputs.starts.sets, q, _shared(inputs.starts)):
+        odds.append(float(x) / (1.0 - float(x)) / (1.0 - shared))
         units[i] = _with_rate(units[i], float(x))
     model = replace(
-        inputs.starts, blocked=tuple(float(x) for x in blocked), measured={}
+        inputs.starts,
+        blocked=tuple(float(x) for x in blocked),
+        running=tuple(x / (1.0 + x) for x in odds),
+        measured={},
     )
     return replace(inputs, units=tuple(units), starts=model)
 
@@ -85,7 +197,9 @@ def settled(inputs, run=None, *, key=(), stop_event=None):
     model = inputs.starts
     if model is None or model.blocked:
         return inputs
-    if not any(p > 0.0 for _i, p in model.sets):
+    if not any(p > 0.0 for _i, p in model.sets) and not any(
+        x for g in model.groups for _k, x in g.running
+    ):
         return kept(inputs, ("starts", key), lambda: replace(inputs, starts=None))
     if key not in model.measured:
         model.measured[key] = _measure(inputs, run or _alone(stop_event))
@@ -105,32 +219,59 @@ def _alone(stop_event):
 
 
 def _measure(inputs, run) -> tuple:
-    from services.adequacy import run_up
-
+    """``(q, blocked)`` per set: the rate of its other outages, and the share of
+    the time its own failed starts take it out."""
     # Marked units (``rare_outages``) are measured as they are without the mark.
     plain = replace(inputs, units=tuple(replace(u) for u in inputs.units), storage=())
     stated = np.array([float(plain.units[i].q) for i, _p in plain.starts.sets])
-    repeats = without_stores(plain)
-    q, blocked = stated, np.zeros(stated.size)
+    years = _in_a_row(plain)
+    # The shared part of a set's outages goes up and down with its own part, so
+    # each round goes only that much of the way.
+    way = 1.0 - _shared(plain.starts)
+    q, blocked = stated * way, np.full(stated.size, 1e-12)
     for _ in range(MEASURE_ROUNDS):
         seen: dict = {}
-        for share, x in run_up.copies(
-            _lowered(plain, q, np.maximum(blocked, 1e-12)), repeats
-        ):
+        for share, x in years:
             part: dict = {}
-            draws = max(
-                50, min(MEASURE_DRAWS, MEASURE_CELLS // max(x.residual.size, 1))
+            draws = MEASURE_CELLS // max(x.residual.size, 1)
+            run(
+                _lowered(x, q, blocked),
+                max(50, min(MEASURE_DRAWS, draws)),
+                MEASURE_SEED,
+                part,
             )
-            run(x, draws, MEASURE_SEED, part)
             for k, v in part.items():
                 seen[k] = seen.get(k, 0.0) + share * v
-        before = blocked
         # Of the time its other outages leave it.
-        blocked = seen["blocked"] / np.maximum(seen["up"], 1e-300)
-        q = np.clip(1.0 - (1.0 - stated) / (1.0 - blocked), 0.0, None)
-        if np.all(np.abs(blocked - before) <= MEASURE_TOL * np.maximum(stated, 1e-9)):
+        up = np.maximum(seen["up"], 1e-300)
+        away, blocked = seen["held"] / up, np.maximum(seen["blocked"] / up, 1e-12)
+        goal = np.clip(1.0 - (1.0 - stated) / (1.0 - away), 0.0, None)
+        moved = way * (goal - q)
+        q = q + moved
+        if np.all(np.abs(moved) <= MEASURE_TOL * np.maximum(stated, 1e-9)):
             break
-    return tuple(q), tuple(np.maximum(blocked, 1e-12))
+    return tuple(q), tuple(blocked)
+
+
+def _in_a_row(inputs) -> list:
+    """``run_up.copies`` with more of the repeated hours counted: once the sets
+    have forgotten the start, each repeat measures as well as the last. Where
+    maintenance makes them differ only the last one is what it stands for."""
+    from services.adequacy import run_up
+
+    first = without_stores(inputs)
+    if not first or inputs.planned_states:
+        return run_up.copies(inputs, first)
+    more = MEASURE_REPEATS - 1
+    x = run_up.extend(inputs, first + more)
+    weights, before = np.array(x.weights), []
+    for (_, a, b), (_, start, end), n in zip(inputs.periods, x.periods, x.run_up):
+        skip = n // (first + more) * first
+        if n:
+            hours = np.asarray(inputs.weights, dtype=float)[a:b] / (more + 1)
+            weights[start + skip : end] = np.tile(hours, more + 1)
+        before.append(skip)
+    return [(1.0, replace(x, weights=weights, run_up=tuple(before)))]
 
 
 def without_stores(inputs) -> int:
@@ -227,8 +368,31 @@ class Run:
         root = np.random.SeedSequence(
             entropy=base.entropy, spawn_key=(*base.spawn_key, _KEY)
         )
+        self.groups = []
+        for g in model.groups:
+            mine = np.array(g.members)
+            fail = {}
+            for d in repair:
+                rate = np.mean(
+                    [
+                        transition_probs(
+                            model.running[k] if model.running else 0.0,
+                            inputs.units[model.sets[k][0]].mttr_hours,
+                            step_h=d,
+                        ).p_fail
+                        for k in mine
+                    ]
+                )
+                fail[d] = tuple(
+                    (k, mine.size / k * x * rate) for k, x in g.running if x > 0.0
+                )
+            self.groups.append((mine, g, [fail[float(d)] for d in length]))
+        self.of_group = {
+            int(k): n for n, (mine, _g, _f) in enumerate(self.groups) for k in mine
+        }
         # The run-up on a stream of its own: the counted steps keep their numbers.
-        self.rng, self.rng_before = (np.random.default_rng(x) for x in root.spawn(2))
+        streams = [np.random.default_rng(x) for x in root.spawn(4)]
+        self.rng, self.rng_before, self.shared, self.shared_before = streams
         names = [str(inputs.units[i].name) for i, _p in model.sets]
         self.of_pocket = [
             np.flatnonzero([x in p.units for x in names]) for p in inputs.pockets
@@ -242,6 +406,23 @@ class Run:
         self.blocked = rng.random(shape) < self.at_start[:, None]
         # What the first step needs runs already.
         self.running = np.ones(shape, dtype=bool)
+        # What a shared cause keeps from starting, and what it takes out.
+        self.stuck = np.zeros(shape, dtype=bool)
+        self.struck = np.zeros(shape, dtype=bool)
+        if self.groups:
+            rng = self.shared_before if run_up else self.shared
+            draw = rng.random((len(self.groups), self.draws))
+            for n, (mine, _g, fails) in enumerate(self.groups):
+                # As many as are under repair at any time.
+                lasts = 1.0 / float(self.repair[first][mine].mean())
+                self._strike(
+                    mine, tuple((k, x * lasts) for k, x in fails[first]), draw[n]
+                )
+
+    def _strike(self, mine, chances, draw) -> None:
+        for d in np.flatnonzero(draw < sum(x for _k, x in chances)):
+            k, v = _which(chances, float(draw[d]))
+            self.struck[_partners(mine, k, v), d] = True
 
     def step(self, h: int, deficit):
         """``deficit`` (load less everything that is up) with the sets taken out
@@ -249,6 +430,7 @@ class Run:
         rng = self.rng if h >= self.counted else self.rng_before
         call, repaired = rng.random((2, *self.blocked.shape))
         mw = self.mw[:, h, None]
+        self.called = np.zeros(self.blocked.shape, dtype=bool)
         here = self.up[h] & self.here[:, None] & (mw > 0.0)
         need = deficit + (mw * here).sum(axis=0)
         now = np.zeros_like(here)
@@ -257,17 +439,30 @@ class Run:
                 lacks = self.pockets.lacks(k, h) + (mw * here)[mine].sum(axis=0)
                 self._cover(mine, lacks, h, here, now, call)
         self._cover(range(self.p.size), need, h, here, now, call)
-        lost = mw * (here & self.blocked & ~now)
+        away = self.struck | self.blocked | self.stuck
+        lost = mw * (here & away & ~now)
         if self.pockets is not None:
             for k, mine in enumerate(self.of_pocket):
                 if mine.size:
                     self.pockets.own_t[k][h] -= lost[mine].sum(axis=0)
         self.running = now
         out = lost.sum(axis=0)
-        self.down = ~self.up[h] | self.blocked
-        self.held = self.blocked & self.up[h]
+        self.held = away & ~now & self.up[h]
+        self.own = self.blocked & self.up[h]
+        self.down = ~self.up[h] | self.held
         self.blocked = self.blocked & (repaired >= self.repair[h])
+        if self.groups:
+            self._shared_repairs(h)
         return deficit + out
+
+    def _shared_repairs(self, h: int) -> None:
+        rng = self.shared if h >= self.counted else self.shared_before
+        draw = rng.random((len(self.groups), 3, self.draws))
+        for n, (mine, _g, fails) in enumerate(self.groups):
+            for state, u in ((self.stuck, draw[n, 0]), (self.struck, draw[n, 1])):
+                state[mine] &= u >= self.repair[h][mine]
+            if fails[h]:
+                self._strike(mine, fails[h], draw[n, 2])
 
     def _cover(self, which, need, h, here, now, call) -> None:
         """Runs sets of ``which`` until they give ``need``: those that run first,
@@ -280,23 +475,43 @@ class Run:
                 take = (
                     here[i]
                     & ~now[i]
-                    & ~self.blocked[i]
+                    & ~self.struck[i]
                     & (self.running[i] != starting)
                     & (need - have > SHORTFALL_TOL)
                 )
                 if starting:
+                    take &= ~(self.blocked[i] | self.stuck[i])
                     fails = take & (call[i] < self.p[i])
+                    if i in self.of_group and fails.any():
+                        fails = self._shared_starts(i, fails, call[i])
+                    self.called[i] |= take
                     self.blocked[i] |= fails
-                    take &= ~fails
+                    take &= ~(fails | self.stuck[i])
                 now[i] |= take
                 have += self.mw[i, h] * take
 
+    def _shared_starts(self, i: int, fails, call):
+        """Of the failed starts of set ``i`` those of its own; the others keep
+        every set their cause takes from starting. A cause that takes a set
+        called before in this step would have shown there, so it did not come."""
+        mine, group, _f = self.groups[self.of_group[i]]
+        shared = sum(x for _k, x in group.starts)
+        for d in np.flatnonzero(fails & (call < self.p[i] * shared)):
+            k, v = _which(group.starts, float(call[d]) / self.p[i])
+            taken = _partners([int(x) for x in mine if x != i], k - 1, v)
+            fails[d] = False
+            if not self.called[taken, d].any():
+                self.stuck[[i, *taken], d] = True
+        return fails
+
     def count(self, seen: dict, weight: float) -> None:
         """Add the last step to ``seen``: weight x draws in which each set was
-        down, held by a failed start, up otherwise, and the sum of all."""
+        down; held by a failed start or a shared cause; blocked by a failed
+        start of its own; not down for any other reason; and all of them."""
         for key, x in (
             ("down", self.down.sum(axis=1)),
-            ("blocked", self.held.sum(axis=1)),
+            ("held", self.held.sum(axis=1)),
+            ("blocked", self.own.sum(axis=1)),
             ("up", self.draws - (self.down & ~self.held).sum(axis=1)),
             ("hours", self.draws),
         ):
