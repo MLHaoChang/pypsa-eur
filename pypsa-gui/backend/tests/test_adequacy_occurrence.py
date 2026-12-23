@@ -556,3 +556,10 @@ def test_the_reliability_diagram_says_whose_repair_time_it_shows():
 ])
 def test_a_repair_time_is_a_positive_finite_number_of_hours(value, ok):
     assert occurrence.is_repair_time(value) is ok
+
+
+def test_with_its_own_rate_the_assets_repair_time_is_read_as_typed():
+    """Refusing such a repair time is E4-12; here it must not turn into the library's."""
+    n = _gas_units(mttr_hours=0.0, outage_rate_value=0.05)
+    row = occurrence.resolve_outage_params(n, "generators").iloc[0]
+    assert (row["mttr_hours"], row["mttr_source"]) == (0.0, "asset")
