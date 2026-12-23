@@ -140,7 +140,7 @@ def _cell(g: W._Of, i: C.Index | None) -> dict:
     return {
         "value": g.show(i.value),
         # An exact figure has a range only when a part that is not judged widens it.
-        "range": g.range(i) if i.draws is not None or i.low != i.high else None,
+        "range": g.range(i) if i.low != i.high else None,
         "note": W._clean(i.proof, 200) if i.proof else "",
         "beside": W._rows((_beside(g, x) for x in i.beside), MOST_BESIDE),
     }
@@ -150,8 +150,9 @@ def _beside(g: W._Of, x: C.Beside) -> str:
     """A second figure on which nothing is decided, for example with a help that the project does not state."""
     if x.value is None:
         return W._sentence(f"{W._clean(x.text)}: {W._clean(x.reason, 200)}")
-    span = "" if x.low is None or x.high is None else f", range {g.range(x)}"
-    return W._sentence(f"{W._clean(x.text)}: {g.show(x.value)} {g.short}{span}")
+    return W._sentence(
+        f"{W._clean(x.text)}: {g.show(x.value)} {g.short}, range {g.range(x)}"
+    )
 
 
 # ── cost ─────────────────────────────────────────────────────────────────────

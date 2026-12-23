@@ -93,6 +93,18 @@ def test_what_was_not_calculated_says_why():
     assert said["figures"]["rows"][0]["before"]["note"] == "not calculated"
 
 
+def test_a_figure_that_only_one_of_the_two_sites_has_is_shown():
+    energy = M.index(5.0, 4.0, 6.0, name="eens", unit="MWh/yr")
+    t = X.W._Told(M.result())
+    base, answer = t.base, t.answer
+    for one, other in (("before", "after"), ("after", "before")):
+        t.base = R(base, indices=(*base.indices, *[energy][: one == "before"]))
+        t.answer = R(answer, indices=(*answer.indices, *[energy][: one == "after"]))
+        _, row = B._figures(t)
+        assert row[one]["value"] == "5.0"
+        assert (row[other]["value"], row[other]["note"]) == (None, "not calculated")
+
+
 def test_a_second_figure_stands_beside_the_one_that_counts():
     t = X.W._Told(M.result())
     g = t.goals[0]
@@ -172,6 +184,52 @@ def test_a_sum_without_any_price_is_not_known():
     sets = M.rows(*[X.HIT] * 6, sizes=sizes)
     base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
     assert "Investment, together" not in costs(M.result(sets, C.NOT_NEEDED, 0, baseline=base))  # fmt: skip
+
+
+def priced(first, upgrades, missing=()):
+    """The cost rows of a design with these prices of the first dimensioning and of its upgrades."""
+    t = X.W._Told(M.result())
+    assets = [C.Dimensioned(f"Asset {i}", 1.0, "pc", x, M.CALC) for i, x in enumerate(first)]  # fmt: skip
+    t.r = SimpleNamespace(baseline=SimpleNamespace(dimensioned=assets), currency="EUR")
+    t.answer = R(t.answer, capex_eur=upgrades, unpriced=missing)
+    return {x["name"].removeprefix("Investment"): x["after"] for x in B._costs(t)}
+
+
+@pytest.mark.parametrize(
+    ("first", "upgrades", "missing", "one", "two", "together"),
+    [
+        ((2.0,), 4.0, (), "€ 2", "€ 4", "€ 6"),
+        # Known in part: the sum of what is known.
+        ((2.0, None), 4.0, (), "€ 2", "€ 4", "€ 6"),
+        ((None,), 4.0, (), "not known", "€ 4", "€ 4"),
+        ((2.0,), 4.0, ("g",), "€ 2", "€ 4", "€ 6"),
+        ((2.0,), 0.0, ("g",), "€ 2", "not known", "€ 2"),
+        ((None,), 0.0, ("g",), "not known", "not known", "not known"),
+        ((0.0,), 0.0, ("g",), "€ 0", "not known", "not known"),
+        # A price of 0 is a price.
+        ((0.0,), 0.0, (), "€ 0", "€ 0", "€ 0"),
+        ((None,), 0.0, (), "not known", "€ 0", "not known"),
+    ],
+)
+def test_a_sum_is_not_known_only_when_a_price_is_missing(
+    first, upgrades, missing, one, two, together
+):
+    said = priced(first, upgrades, missing)
+    assert said[", first dimensioning"] == one
+    assert said[" in upgrades"] == two
+    assert said[", together"] == together
+
+
+def test_without_a_first_dimensioning_nothing_is_added_up():
+    assert ", together" not in priced((), 4.0)
+
+
+def test_the_site_without_upgrades_can_have_no_lifetime_cost():
+    t = X.W._Told(M.result())
+    t.answer = R(t.answer, lifetime_cost_eur=5e6, outage_cost=C.OUTAGES_LEFT_OUT)
+    t.base = None
+    (said,) = [x for x in B._costs(t) if x["name"] == "Lifetime cost"]
+    assert (said["before"], said["after"]) == ("not calculated", "€ 5 m")
 
 
 def test_the_first_dimensioning_cancels_out_in_a_difference():
@@ -277,6 +335,42 @@ def test_several_goals_and_periods_are_named(monkeypatch):
     assert f"({b.inside} in {t.worst[1].period})" in said[1]
 
 
+@pytest.mark.parametrize(
+    ("many", "staged", "named"),
+    [(False, False, ""), (True, False, " (expected shortfall of the critical load)"),
+     (False, True, " (expected shortfall of the critical load in single)"), (True, True, " (expected shortfall of the critical load in single)")],
+)  # fmt: skip
+def test_the_effect_names_its_goal_only_where_there_are_several(many, staged, named):
+    t = X.W._Told(M.result())
+    t.many, t.staged = many, staged
+    (period,) = [p.name for p in t.r.site.periods]
+    said = B._fewer(t, {frozenset(): t.up.simulated[0]}, "g", 1)
+    assert said == [f"Without it: 9.0 h a year instead of 1.0{named.replace('single', period)}."]  # fmt: skip
+
+
+def test_an_effect_that_the_table_cannot_show_says_where_it_is_from():
+    # The search judged the design, the fresh draws did not.
+    t = X.W._Told(M.result())
+    t.worst = [R(t.worst[0], state=C.NOT_JUDGED, reason="x", value=None, low=None, high=None, draws=None, counted=())]  # fmt: skip
+    said = B._fewer(t, {frozenset(): t.up.simulated[0]}, "g", 1)
+    assert said == ["Without it: 9.0 h a year instead of 1.0, both in the search."]
+    # The search did not judge the design itself.
+    row = R(t.up.row, indices=(M.not_judged(),), target_states=(C.NOT_DECIDED,), goal_state=C.NOT_DECIDED)  # fmt: skip
+    t.up = SimpleNamespace(row=row, simulated=t.up.simulated)
+    said = B._fewer(t, {frozenset(): t.up.simulated[0]}, "g", 1)
+    assert said == ["Without it: not judged, because the model has hourly steps."]
+
+
+def test_a_stage_is_named_only_where_there_are_several():
+    t = X.W._Told(M.result())
+    t.offered = {c: R(x, stage=t.r.site.periods[0].name) for c, x in t.offered.items()}
+    assert [x["stage"] for x in B._adds(t)["rows"]] == [None]
+    t.staged = True
+    assert [x["stage"] for x in B._adds(t)["rows"]] == [t.r.site.periods[0].name]
+    t.offered = {c: R(x, stage=None) for c, x in t.offered.items()}
+    assert [x["stage"] for x in B._adds(t)["rows"]] == [None]
+
+
 def test_units_stand_by_stage_with_the_price_of_all_of_them():
     sets = M.rows(*[X.MISS] * 5, X.HIT)
     r = M.result(sets, C.PROVEN, 5)
@@ -347,6 +441,8 @@ def test_a_design_that_missed_only_on_fresh_draws_is_not_called_the_closest():
     assert B.tables(t)["after"] == "With upgrades"
     t.lost = False
     assert B.tables(t)["after"] == "Closest design"
+    t.missed = False
+    assert B.tables(t)["after"] == "With upgrades"
 
 
 def test_an_effect_that_was_not_judged_says_why():
