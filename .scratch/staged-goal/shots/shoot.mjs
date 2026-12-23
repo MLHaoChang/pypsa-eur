@@ -23,6 +23,9 @@ import { ResultsCard } from './pages/hubDesign/cards/ResultsCard'
 import { McPanel } from './pages/results/McPanel'
 import { EhReferenceDesignPanel } from './pages/results/EhReferenceDesignPanel'
 import SummaryTab from './pages/results/SummaryTab'
+import { RamSummary } from './pages/results/RamSummary'
+import { OverviewTab } from './pages/CompareView'
+import { projectsApi } from './api/projects'
 import { ResultsFilterProvider } from './pages/results/filterContext'
 import * as displayed from './api/displayedResults'
 import { displayedFromRoutes } from './test/displayedFromRoutes'
@@ -63,10 +66,16 @@ if (view === 'summary') {
   })
   Object.assign(simulationApi, { getStatus: async () => ({ status: 'completed', condition: 'optimal', objective: 7.7e6, solve_time: 3.4, dispatch: 'none' }) })
 }
+const saved = over => ({ state: 'current', cost_at_target_eur: 1234567, period_basis: 'npv_multi_period', achieved_ens_permyriad: 0.4, ens_cap_permyriad: 1, mc_lole_h: 4.38, certified: false, worst_period: '2035', periods_unreadable: false, ...over })
+const side = { Base: saved({}), 'More storage': saved({ cost_at_target_eur: 1534567, mc_lole_h: 1.9, certified: true }), Damaged: saved({ mc_lole_h: null, certified: null, worst_period: null, periods_unreadable: true }) }
+Object.assign(projectsApi, {
+  compareState: async p => ({ name: p, bus_count: 1, generator_count: 1, line_count: 0, load_count: 1, link_count: 0, storage_unit_count: 0, store_count: 0, snapshot_count: 2, installed_capacity_by_carrier: {}, optimised_capacity_by_carrier: null, storage_capacity_by_carrier: {}, store_capacity_by_carrier: {}, peak_demand_mw: 5, total_energy_mwh: 10, objective: null, solve_time: null, dispatch_status: 'none', eh_study: side[p] }),
+  resultsSummary: async p => ({ project: p, has_solve: false, periods: [], capacity: { available: false, capacity_mw_by_carrier: {}, capex_meur_by_carrier: {}, new_capex_meur_by_carrier: {}, new_capacity_mw_by_carrier: {}, storage_mw_by_carrier: {}, storage_mwh_by_carrier: {}, new_storage_mw_by_carrier: {}, new_storage_mwh_by_carrier: {}, link_capacity_mw_by_carrier: {}, new_link_capacity_mw_by_carrier: {} } }),
+})
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <div id="frame" style={{ width: 760 }} className="bg-bg text-text flex flex-col gap-3 p-3">
-      {view === 'card' ? <ResultsCard /> : view === 'mc' ? <McPanel /> : view === 'summary' ? <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: null }}><SummaryTab onOpenTab={() => {}} /></ResultsFilterProvider> : <EhReferenceDesignPanel />}
+      {view === 'card' ? <ResultsCard /> : view === 'mc' ? <McPanel /> : view === 'summary' ? <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: null }}><SummaryTab onOpenTab={() => {}} /></ResultsFilterProvider> : view === 'ram' ? <RamSummary spofCount={null} /> : view === 'compare' ? <OverviewTab a="Base" b="More storage" /> : view === 'compare-damaged' ? <OverviewTab a="Base" b="Damaged" /> : <EhReferenceDesignPanel />}
     </div>
   </QueryClientProvider>)
 `)
@@ -98,6 +107,10 @@ try {
     ['mc-panel-missed', 'mc', 'light', false, '[data-testid=mc-panel-toggle], button', list, 300],
     ['study-panel-missed', 'eh', 'light', false, '[data-testid=eh-reference-design-toggle]', list, 300],
     ['guided-out-of-date', 'card', 'light', true, null, '[data-testid=hub-results-edited]', 80],
-  ]) await shoot(...a)
+    ['summary-missed', 'summary', 'light', false, null, 'text=in the 2035 period', 420],
+    ['reliability-summary-missed', 'ram', 'light', false, null, list, 200],
+    ['compare-worst-period', 'compare', 'light', false, null, 'text=2035, the worst period', 260],
+    ['compare-unreadable', 'compare-damaged', 'light', false, null, 'text=2035, the worst period', 260],
+  ].filter(x => !process.argv[3] || process.argv[3].split(',').includes(x[0]))) await shoot(...a)
   await b.close()
 } finally { vite?.kill(); fs.rmSync(html, { force: true }); fs.rmSync(tsx, { force: true }) }

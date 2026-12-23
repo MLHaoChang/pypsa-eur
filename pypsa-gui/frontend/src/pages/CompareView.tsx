@@ -3097,8 +3097,8 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
           })}
           <tr className="border-b border-border/40">
             <td className="py-1 text-text">Reliability goal</td>
-            <td className="py-1 text-right text-text">{reliabilityWord(sa)}</td>
-            <td className="py-1 text-right text-text">{reliabilityWord(sb)}</td>
+            <td className="py-1 text-right text-text"><span className="inline-block max-w-[13rem]">{reliabilityWord(sa)}</span></td>
+            <td className="py-1 text-right text-text"><span className="inline-block max-w-[13rem]">{reliabilityWord(sb)}</span></td>
             <td className="py-1" />
           </tr>
         </tbody>

@@ -528,13 +528,21 @@ def test_the_pages_say_the_same_words_as_the_report():
     assert f'export const STAGES_UNREADABLE = "{LV.STAGES_UNREADABLE}"' in util
     words = dict(re.findall(r"(\w+): '(goal reached|goal missed|not decided)'", listed))
     assert {k: words.get(k) for k in evidence._GOAL_WORDS} == evidence._GOAL_WORDS
-    assert set(re.findall(r"'(\w+)'", util.split("const VERDICTS = ")[1].split("]")[0])) == {k for k in LV._RANK if k}
+    assert set(
+        re.findall(r"'(\w+)'", util.split("const VERDICTS = ")[1].split("]")[0])
+    ) == {k for k in LV._RANK if k}
 
 
 def test_a_period_of_one_year_is_one_year_in_the_report():
     from services.reports import evidence
 
-    stage = {"period": "2030", "years": 1.0, "lole_h_per_year": 0.0, "lole_ci_h_per_year": [0.0, 0.0], "verdict": "pass"}
+    stage = {
+        "period": "2030",
+        "years": 1.0,
+        "lole_h_per_year": 0.0,
+        "lole_ci_h_per_year": [0.0, 0.0],
+        "verdict": "pass",
+    }
     other = {**stage, "period": "2035", "years": 10.0}
     rows = evidence._stage_rows({"stages": [stage, other], "worst_stage": other})
     assert "over 1 year:" in rows[0][1] and "over 10 years:" in rows[1][1]
