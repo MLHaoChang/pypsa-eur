@@ -1734,7 +1734,8 @@ export function EhReferenceDesignPanel() {
                     title={lcoh.note ?? undefined}
                   >
                     <span className="text-muted">LCOH </span>
-                    {lcoh.status === 'skipped' ? 'n/a (no electrolyser)' : 'not established'}
+                    {lcoh.status === 'skipped' ? 'n/a (no electrolyser)'
+                      : report.tea?.unit_costs_out_of_date ? 'out of date: run the study again' : 'not established'}
                   </span>
                 )}
               </div>

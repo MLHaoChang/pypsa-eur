@@ -744,8 +744,8 @@ def mark_legacy_fmea_top(payload: dict | None) -> dict | None:
 
 
 OLD_UNIT_COST_NOTE = (
-    "The study counted every plant for all investment periods, also before it is "
-    "built, so this cost can be too high. Run the study again.")
+    "The study counted every plant for all investment periods, also before it was "
+    "built, so the cost could come out too high. Run the study again.")
 
 
 def _withhold_old_unit_costs(tea):
