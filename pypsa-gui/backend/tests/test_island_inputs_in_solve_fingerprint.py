@@ -132,6 +132,31 @@ def test_a_solve_from_before_the_record_is_not_called_changed(
     assert workflow_tools.solve_freshness(ctx)["inputs_changed_since_solve"] is True
 
 
+def test_an_old_island_solve_under_older_rules_is_out_of_date(tmp_path, monkeypatch):
+    """Both reasons at once: the rules are known to differ, so "not recorded" does not soften the verdict."""
+    from services import workflow_tools
+    from services.dispatch_status import EDIT_KEPT_KEY
+    from services.provenance_graph import runs
+    from services.solver import solve_rules
+
+    _write(tmp_path)
+    ctx = _stored(tmp_path, monkeypatch, None, island_constraints=True)
+    old = workflow_tools._walk_digests(ctx, (False,), island=False)[False]
+    ctx.network.meta.update(
+        {runs._SOLVED: old, runs._SOLVED_EXACT: old, EDIT_KEPT_KEY: True}
+    )
+    monkeypatch.setattr(solve_rules, "outdated_in", lambda ctx: ("a rule",))
+    read = runs.read(ctx)
+    assert (read.island_unrecorded, read.outdated_rules) == (True, ("a rule",))
+    assert runs.results_verdicts(read)["optimisation"].state == "stale"
+    assert workflow_tools.solve_freshness(ctx) == {
+        "inputs_changed_since_solve": True,
+        "results_current": False,
+    }
+    assert runs.kept_run_stale(ctx) is True
+    assert EDIT_KEPT_KEY in ctx.network.meta
+
+
 def test_an_old_island_solve_does_not_keep_the_edit_marker(tmp_path, monkeypatch):
     """Nothing it recorded has changed, so the gates that read the marker do not act on it."""
     from services import workflow_tools

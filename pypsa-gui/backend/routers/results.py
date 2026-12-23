@@ -104,6 +104,7 @@ from services.adequacy import slack as _slack
 from services.results.cost_breakdown import compute_cost_breakdown
 from services.results.asset_economics import compute_asset_economics
 from services.results.emissions import compute_emissions
+from services.results.headline_kpis import SETTINGS_NOT_KEPT
 from services.results.lcoh import compute_lcoh
 from services.results.carrier_kpis import compute_carrier_kpis
 from services.solver.renewable_fraction import renewable_fraction_result
@@ -122,7 +123,7 @@ from services.results.load_frames import (
     corrected_marginal_prices as _lf_corrected_marginal_prices,
     lp_scaled_load_frame as _lf_lp_scaled_load_frame,
 )
-from routers.simulation import _solver_in_flight, _state, _state_snapshot
+from routers.simulation import _solver_in_flight, _state, _state_snapshot, settings_not_kept
 
 logger = logging.getLogger("pypsa_gui.results")
 
@@ -301,7 +302,9 @@ def _solved_settings(state=None, n=None) -> dict | None:
 
     Projects solved before the stash existed carry none; for those the
     existing stashes decide, which is exact because each is published only by
-    a successful solve that enforced its standard.
+    a successful solve that enforced its standard. A network whose solve this
+    session never ran nor loaded (`settings_not_kept`) answers None too: its
+    standards are unknown, never "solved without them".
 
     `state` / `n` read another run's solver state and network (a scenario's
     own context, in the results workbook) instead of the active ones.
@@ -315,7 +318,7 @@ def _solved_settings(state=None, n=None) -> dict | None:
     settings = state.get("last_solve_settings")
     if settings:
         return settings
-    if state.get("status") == "failed" or not _dispatch_ready(
+    if state.get("status") == "failed" or settings_not_kept(state) or not _dispatch_ready(
             PyPSAService.get_network() if n is None else n):
         return None
     capture = state.get("last_lost_load") or {}
@@ -398,6 +401,12 @@ class _RunContext:
 
     def __getattr__(self, name):
         return getattr(self._ctx, name)
+
+
+def served_settings_unknown() -> bool:
+    """Whether results are served whose solve settings nothing recorded (`settings_not_kept`)."""
+    run = _results_run()
+    return run is not None and settings_not_kept(run.state)
 
 
 def _results_run() -> ResultsRun | None:
@@ -1017,8 +1026,15 @@ def get_renewable_fraction():
         return _not_solved()
     n = run.network
     settings = _solved_settings(run.state, n) or {}
-    return renewable_fraction_result(n, run.state.get("last_lost_load"),
-                                     settings.get("min_renewable_fraction"))
+    out = renewable_fraction_result(n, run.state.get("last_lost_load"),
+                                    settings.get("min_renewable_fraction"))
+    if not settings_not_kept(run.state):
+        return out
+    # Load that was shed is not served, and nothing says whether any was: every figure that
+    # leaves it out is unknown, each period's included.
+    unknown = {"fraction": None, "served_mwh": None, "renewable_mwh": None}
+    return {**out, **unknown, "reason": SETTINGS_NOT_KEPT,
+            "per_period": [{**row, **unknown} for row in out["per_period"]]}
 
 
 @results_router.get("/operating_reserve")
@@ -1037,7 +1053,8 @@ def get_operating_reserve():
         return _not_solved()
     n = run.network
     settings = _solved_settings(run.state, n) or {}
-    return operating_reserve_result(n, shares_of(settings), settings)
+    out = operating_reserve_result(n, shares_of(settings), settings)
+    return {**out, "reason": SETTINGS_NOT_KEPT} if settings_not_kept(run.state) else out
 
 
 @results_router.get("/emissions")
@@ -2220,7 +2237,7 @@ def get_adequacy():
     (engine="lp_proxy" — a deterministic proxy, not comparable to a
     statutory standard, and the UI must say so at the point of display).
 
-    204 = nothing solved. A solve that ran without a target answers 200
+    204 = nothing solved, or the solve's settings are not known. A solve that ran without a target answers 200
     `{"configured": false}`; a report carries `configured: true` (UX overhaul
     S2b — the GUI shows "Not modelled", not a missing result).
     """
@@ -4205,6 +4222,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
             stored=stored, run=runs[0] if runs else None, scenarios=scenarios,
             solved_settings=(_solved_settings if study is None
                              else functools.partial(_solved_settings, held, n=n)),
+            settings_known=not settings_not_kept(_state if study is None else held),
             solver_state=None if study is None else held,
             project_id=getattr(PyPSAService.get_active_context(), "project_uuid", None),
             project_for=_workbook_project))
@@ -4451,7 +4469,7 @@ def get_lost_load(
 
     Returns a TSPayload (index/columns/data) plus aggregate totals in MWh
     and EUR, and `voll_applied` / `voll_eur_per_mwh` from the solve-time
-    settings (UX overhaul S2b). 204 only when nothing is solved; a solve with
+    settings (UX overhaul S2b). 204 when nothing is solved or the solve's settings are not known; a solve with
     voll=0 answers `voll_applied: false` with null totals.
     """
     from services.results.lost_load import lost_load_payload
@@ -4488,7 +4506,8 @@ def _headline_cards(run: ResultsRun | None = None) -> dict:
         logger.exception("headline lcoh could not be read")
         lcoh = None
     return headline_kpis(run.context(PyPSAService.get_active_context()), template=_workbook_template(),
-                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run), lcoh=lcoh)
+                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run), lcoh=lcoh,
+                         settings_kept=not settings_not_kept(run.state))
 
 
 def _co2_goal_headline(run) -> dict | None:

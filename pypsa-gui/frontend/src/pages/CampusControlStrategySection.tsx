@@ -22,13 +22,13 @@ import { errorKind } from '../api/memory'
 import type { FlowSectionId } from '../api/flow'
 import { Btn } from '../components/PageKit'
 import { EditCardTable, EditReceiptLine, type EditCard, type EditCardRow, type EditReceipt } from '../components/EditCard'
-import { openFlowTarget, openFlowTargetInPlace, withReturnFrom } from '../layout/flowNavigation'
+import { openFlowTarget, openFlowTargetInPlace, showGridReadinessFrom, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { controlModeLabel } from '../plainNames'
 import { ISLAND_REPORT_KEY } from './CampusIslandSection'
 import {
-  BAND_WORDS, CONTROL_STRATEGY_KEY, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords,
-  controlStrategyWords, modeWords, noteLines, pocWords, qModeWords,
+  BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords,
+  UNREADABLE_KIND, UNREADABLE_WORDS, controlStrategyWords, cutOffWords, guidedAction, modeWords, noteLines, pocWords, qModeWords,
 } from './controlStrategyWords'
 
 /** The tab the unit links leave from: the Back pill names it. */
@@ -69,6 +69,13 @@ function UnitName({ row, back }: { row: ControlStrategyRow; back: string }) {
   )
 }
 
+/** `words` with the name of the grid readiness list as its link. */
+function ReadinessLinked({ words, back }: { words: string; back: string }) {
+  const [before, after] = words.split(READINESS_LIST)
+  return <>{before}<button type="button" data-testid="cs-readiness" onClick={() => showGridReadinessFrom(back)}
+    className="text-link underline underline-offset-2">{READINESS_LIST}</button>{after}</>
+}
+
 /** `backLabel` names the place a unit link's Back returns to: the Grid-forming tab, or Guided's
  *  Control chapter. */
 export default function CampusControlStrategySection(
@@ -82,7 +89,8 @@ export default function CampusControlStrategySection(
   const guided = useUIStore(s => s.uiMode) === 'guided'
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
   const prop = useQuery({ queryKey: CONTROL_STRATEGY_KEY(name), queryFn: () => campusApi.controlStrategy(name), retry: false,
-    enabled: !shown })
+    // the Control chapter shows this section for a refused read: a retry here would hide it again, in a loop
+    retryOnMount: false, enabled: !shown })
   const [refusal, setRefusal] = useState<string | null>(null)
   const [card, setCard] = useState<EditCard | null>(null)
   const [receipt, setReceipt] = useState<EditReceipt | null>(null)
@@ -120,19 +128,21 @@ export default function CampusControlStrategySection(
   })
 
   const data = shown ? shown.data ?? undefined : prop.data
-  const stateLine = data ? controlStrategyStateWords(data) : null
+  const stateLine = data ? controlStrategyStateWords(data, guided) : null
   const ready = data?.state === 'ready'
   const poc = ready ? pocWords(data.poc, data.reachable) : null
+  const cutOff = ready ? cutOffWords(data.cut_off) : null
 
   return (
     <div className="mt-2" data-testid="cs-section">
       <h3 className="text-[13px] font-semibold mb-1">Grid-connected control</h3>
-      {prop.isError && <p className="text-[12px] text-danger" data-testid="cs-error">{errorText(prop.error)}</p>}
+      {prop.isError && <p className="text-[12px] text-danger" data-testid="cs-error">{
+        errorKind(prop.error) !== UNREADABLE_KIND ? errorText(prop.error) : guided ? guidedAction(UNREADABLE_WORDS) : UNREADABLE_WORDS}</p>}
       {!shown && prop.isPending && <p className="text-[12px] text-muted">Loading…</p>}
       {shown?.state === 'unreadable' && (
         <div data-testid="cs-unreadable"><ResultState state="read_failed" reason="The control strategy could not be read. Try again in a moment." /></div>
       )}
-      {stateLine && <p className="text-[12px] text-muted mb-1" data-testid="cs-state">{stateLine}</p>}
+      {stateLine && <p className={`text-[12px] mb-1 ${data?.cause === 'failed' ? 'text-warn' : 'text-muted'}`} data-testid="cs-state">{data?.cause === 'failed' ? <ReadinessLinked words={stateLine} back={backLabel} /> : stateLine}</p>}
       {ready && data.rows.length === 0 && (
         <p className="text-[12px] text-muted mb-1" data-testid="cs-state">
           Nothing to propose: the campus file has no converter.
@@ -152,6 +162,7 @@ export default function CampusControlStrategySection(
           {guided
             ? <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening">{SCREENING_LINE}</p>
             : <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening-expert">{SCREENING_LINE_EXPERT}</p>}
+          {cutOff && <p className="text-[11.5px] text-muted mt-1" data-testid="cs-cut-off">{cutOff}</p>}
           {!guided && <ExpertDetail rows={data.rows} ledger={data.ledger} />}
         </div>
       )}
