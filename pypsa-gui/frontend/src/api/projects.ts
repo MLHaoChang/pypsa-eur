@@ -1,4 +1,5 @@
 import axios from 'axios'
+import toast from 'react-hot-toast'
 import client, { formatApiDetail } from './client'
 import { useUIStore } from '../store/uiStore'
 import type { AccessFields } from '../utils/viewerAccess'
@@ -301,7 +302,11 @@ export const projectsApi = {
         ...(rebind ? { rebind: true } : {}),
       },
       ...(background ? { background: true } : {}),
-    }).then(r => r.data),
+    }).then(r => {
+      // The save itself worked, so every caller goes on; only this tells the user what the copy lacks.
+      if (r.data.grid_study_warning) toast(r.data.grid_study_warning, { icon: '⚠️', duration: 12_000 })
+      return r.data
+    }),
   load: (name: string) => client.get<ImportSummary & AccessFields>(`/projects/${encodeURIComponent(name)}`).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
   // B8 instant in-memory switch: make `name` the active backend context. No
   // destructive round-trip when the project is already resident (pure pointer
