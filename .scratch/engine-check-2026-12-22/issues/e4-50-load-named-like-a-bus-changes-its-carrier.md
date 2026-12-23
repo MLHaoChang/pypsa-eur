@@ -19,3 +19,5 @@ Found by: the builder of the hourly product goal and the second pass on #3294. C
 - An electric load called like a hydrogen bus: the bus is not in the electric set; loss of load equals the one with the load renamed.
 - A hydrogen load called like an electric bus: the bus stays electric.
 - The nine templates: every figure unchanged. If one changes, stop and report it.
+
+GK A2, 2026-12-23: `multi_energy.carrier_columns` has the same fault, only for captures without totals by load; it may stay. Built in #3301.
