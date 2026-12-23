@@ -21,6 +21,7 @@ sys.path.insert(0, str(BACKEND / "project_templates"))
 import eh_templates as T  # noqa: E402
 from tests._year_base import build_for_solve  # noqa: E402
 
+from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE  # noqa: E402
 from services.adequacy.run_assumptions import run_assumptions  # noqa: E402
 
 
@@ -260,7 +261,7 @@ STUDY_IDS = sorted(
 @pytest.mark.parametrize("tid", STUDY_IDS)
 def test_every_template_names_what_its_run_assumes(tid):
     """E2E-TEMPLATES-1: each template's study, with the goal fields unset and
-    its shipped carrier-default storage, lists those assumptions."""
+    its machines on assumed failure data, lists those assumptions."""
     n = build_for_solve(T, tid)
     template = json.loads(
         (BACKEND / "project_templates" / tid / "eh_template.json").read_text()
@@ -268,7 +269,7 @@ def test_every_template_names_what_its_run_assumes(tid):
     rows = run_assumptions(n, {}, template)
     assert "mc_draws" in _keys(rows)
     assert "site_archetype" in _keys(rows)
-    assert any(r["source"] == "carrier_default" for r in rows), tid
+    assert any(r["source"] == RANGE_SOURCE for r in rows), tid
     # UX: visible words only. No basis code, row key or source id is shown.
     import re
 
@@ -303,7 +304,7 @@ def test_readiness_shows_each_assumed_run_input_before_the_run(
     items = _run_default_items(client.get(f"/api/projects/{name}/flow").json())
     codes = {i["code"] for i in items}
     assert "assumed_run_mc_draws" in codes, tid
-    assert any(c.startswith("assumed_run_outage_rate:") for c in codes), tid
+    assert any(c.startswith("assumed_run_outage_range:") for c in codes), tid
     for i in items:
         # The Assumptions card's rule (AssumptionsCard.tsx) picks them up.
         assert i["severity"] == "warning" and i["code"].startswith("assumed_")
@@ -329,7 +330,7 @@ def test_a_stored_run_input_retires_its_row(client, tmp_projects_dir):
         for i in _run_default_items(client.get(f"/api/projects/{name}/flow").json())
     }
     assert "assumed_run_mc_draws" not in codes
-    assert any(c.startswith("assumed_run_outage_rate:") for c in codes)
+    assert any(c.startswith("assumed_run_outage_range:") for c in codes)
 
 
 # ── VOLL: the API / assistant path refuses as the Run button does (06) ──────
@@ -418,7 +419,8 @@ GOAL_KEYS = {"mc_draws", "site_archetype"}
 def test_the_study_record_carries_its_assumptions(client, tmp_projects_dir, tid):
     """E2E-TEMPLATES-1: each template's study, run with its inputs missing,
     records every assumed run input its network has (outage, basis, efficiency)."""
-    expected = _keys(run_assumptions(build_for_solve(T, tid), {}, None)) - GOAL_KEYS
+    # The whole template, as the project holds it: one row per machine, also of the later years.
+    expected = _keys(run_assumptions(T.BUILDERS[tid](), {}, None)) - GOAL_KEYS
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": "record"})
     assert r.status_code == 200, r.text
     try:
