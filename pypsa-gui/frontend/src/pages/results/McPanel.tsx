@@ -527,16 +527,17 @@ export function McPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="mc-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops at the next boundary — the batch or bisection probe already in flight finishes, and the rows priced so far are kept."
+                title="Stops soon — the batch of draws in flight is dropped, a bisection probe in flight finishes, and the rows priced so far are kept."
               >
                 <Square size={9} /> Abort
               </button>
             )}
             {payload?.status === 'aborted' && (
               <span className="text-[10px] text-warn" data-testid="mc-aborted">
-                Stopped — the headline metrics are from the batches that
+                {result ? `Stopped — the headline metrics are from the batches that
                 finished, and only the ELCC rows priced before you aborted are
-                below. Rows that never ran are absent, not zero.
+                below. Rows that never ran are absent, not zero.`
+                  : 'Stopped before the first batch of draws finished, so there is no result.'}
               </span>
             )}
             {blocked && (
@@ -544,7 +545,7 @@ export function McPanel() {
                 Blocked: {blocked}
               </span>
             )}
-            {payload?.error && (
+            {payload?.error && payload.status !== 'aborted' && (
               <span className="text-[10px] text-danger" data-testid="mc-error">
                 {payload.error}
               </span>
