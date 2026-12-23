@@ -204,6 +204,9 @@ export interface PsseBundle {
   /** PSS/E cases only: false when the case was written before load kinds, so every load in it has data-centre
    *  load parameters; null when it has no load to say it of. */
   load_kinds_known?: boolean | null
+  /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
+   *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
+  shunts?: 'written' | 'left_out' | 'none' | 'unknown'
 }
 
 /** `GET /psse`: the latest campus run's PSS/E bundles. `skipped` and `error` say why a run wrote none. */
@@ -249,6 +252,8 @@ export interface EmtJudgmentCase {
   kind: string
   status: string
   detail?: string | null
+  /** One row per check; empty when no check could be read, for instance without a result file. */
+  rows?: { status: string }[]
 }
 
 /** `GET /judgment` and the answer of an EMT results upload: the latest run's stored pack judgment. */
@@ -387,6 +392,50 @@ export interface IbrQCurveRow {
   basis: string
 }
 
+/** One check at another load power factor: `lower`, or `unity` for the hours where the loads feed in or draw least. */
+export interface LoadPfCaseRow {
+  case: 'lower' | 'unity'
+  check: string
+  side: string | null
+  status: CheckStatus
+  value: number | null
+  limit: number | null
+  unit: string | null
+  worst_period: number | null
+  worst_hour: number | null
+  worst_case: string | null
+  source: string | null
+  detail: string | null
+  /** The cases of this check without a load-flow solution, and the first of them. */
+  unsolved: number
+  unsolved_period: number | null
+  unsolved_hour: number | null
+  unsolved_case: string | null
+  /** What a pass takes from the site's own units: Mvar, "inverters" or "generators", and their rating with its source. */
+  own_mvar: number | null
+  own_units: string | null
+  own_rating: string | null
+}
+/** A load the case moved: its power factor in the study (`pf`) and in the case (`pf_case`). */
+export interface LoadPfLoadRow {
+  case: 'lower' | 'unity'
+  unit: string
+  load_kind: string | null
+  project_kind: string | null
+  pf: number
+  pf_case: number
+  basis: 'assumed' | 'simulated' | 'stated'
+}
+/** A load whose reactive demand the project states: the file's power factor and the project's (negative: leading). */
+export interface LoadPfDemandRow { unit: string; load: string; pf: number; source: string; pf_project: number; q_leading_mvar: number }
+export interface LoadPfResults {
+  error?: string
+  equipment?: 'bought' | 'as described'
+  rows?: LoadPfCaseRow[]
+  loads?: LoadPfLoadRow[]
+  demands?: LoadPfDemandRow[]
+}
+
 export interface CampusResults {
   selection: SelectedHour[]
   transformers: TransformerSizing[]
@@ -396,6 +445,8 @@ export interface CampusResults {
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
+  /** The checks again at other load power factors (LOAD-PF-1); null for a run from before they were a stage. */
+  load_pf?: LoadPfResults | null
   /** The harmonic impedance scan from the PCC (DC-SURFACE-1); null for a run from before it was a stage. */
   harmonic_scan?: HarmonicScan | null
   harmonic_emission?: HarmonicEmission | null
@@ -736,6 +787,18 @@ export interface CampusMilp {
   stale: boolean
 }
 
+/** What the campus file holds differently from the island settings, or why an edit did not reach it. */
+export interface IslandNote {
+  /** The unit's name, or "requirements". */
+  unit: string | null
+  /** The setting; null for a unit's whole control block. */
+  field?: string | null
+  settings?: number | string | boolean | (number | string)[] | null
+  campus?: number | string | boolean | (number | string)[] | null
+  /** Instead of a setting: why nothing was carried over. */
+  reason?: string
+}
+
 export interface CampusState {
   campus_yaml: string | null
   /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
@@ -747,6 +810,9 @@ export interface CampusState {
   /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
   site_missing?: SiteMissing
   skipped: string[]
+  island_notes?: IslandNote[]
+  /** Why the run does not describe the island settings of now; null when it does. */
+  island_out_of_date?: string | null
   profiles: Record<string, string>
   settings: CampusSettings | null
   results: CampusResults | null
@@ -969,6 +1035,8 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
+  /** A sentence on how to read the table, shown above it (below a summary). */
+  note?: string
 }
 
 export interface IslandReport { caveat: string; tables: IslandTable[]; missing: string[] }
@@ -1031,6 +1099,8 @@ export interface CutTrial {
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
+  /** What the verdict was read from; absent on an older trial, whose stored "pass" only meant that no cut was proposed. */
+  judged?: { passes?: boolean; results: number; not_judged: string[] }
 }
 
 /** One GFM converter's settings (gridspine `gfm_tuning._settings_of`). */

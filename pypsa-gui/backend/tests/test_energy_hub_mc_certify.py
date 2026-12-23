@@ -476,6 +476,24 @@ def test_an_unexpected_mc_error_degrades_to_not_established(monkeypatch):
 
 
 @pytest.mark.live_solve
+def test_a_stop_during_the_extra_runs_for_rare_outages_leaves_no_verdict(monkeypatch):
+    """The first simulation is whole by then; its range without those runs is not the study's answer."""
+    from services.adequacy import rare_outages
+
+    stop = threading.Event()
+
+    def stopped(res, *_a, **_kw):
+        stop.set()
+        return res
+
+    monkeypatch.setattr(rare_outages, "with_rare_outages", stopped)
+    report = _run(_cert_network(), _pack("off_grid"), stop_event=stop)
+    assert report.pipeline.aborted is True
+    assert _cert(report).status == "not_established"
+    assert report.certified is None and report.mc_lole_h is None
+
+
+@pytest.mark.live_solve
 def test_abort_before_mc_certify_leaves_a_reason_on_the_section():
     class _AbortAfterSolve(threading.Event):
         def __init__(self):
@@ -517,9 +535,9 @@ def test_pre_run_weights_match_the_runs_floor():
     assert S.draws_short_of_target(n, _pack(target=3.0), 1) is None
     assert S.draws_short_of_target(n, _pack(target=0.01), 1) == (
         "Simulation runs per check: the 0.01 h/yr goal cannot be decided. A "
-        "check that finds no shortfall cannot show it is met. Even 2000 runs "
-        "(the most allowed) have a smallest step of 0.0261 h/yr. Allow more "
-        "shortfall in the goal.")
+        "check that finds no shortfall cannot show it is met. With 2000 runs "
+        "(the most allowed), one full time step without supply still counts "
+        "as 0.0261 h/yr. Allow more shortfall in the goal.")
     assert S.draws_short_of_target(n, _pack(target=0.03), 1) is None
 
 
@@ -552,8 +570,9 @@ def test_the_start_refuses_only_a_goal_past_the_draw_cap(w_min, refused, draws):
         return
     assert msg.startswith("Simulation runs per check: the 0.01 h/yr goal "
                           "cannot be decided. A check that finds no shortfall "
-                          "cannot show it is met. Even 2000 runs (the most "
-                          "allowed) have a smallest step of")
+                          "cannot show it is met. With 2000 runs (the most "
+                          "allowed), one full time step without supply still "
+                          "counts as ")
     assert msg.endswith(" h/yr. Allow more shortfall in the goal.")
     assert "16800" not in msg and "set at least" not in msg
 

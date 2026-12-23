@@ -17,6 +17,7 @@ from harness.catalogue_base import _t
 _ISLAND_TABLE_IDS = (
     "requirements",
     "units",
+    "differences",
     "costs",
     "binding",
     "facts",
@@ -39,6 +40,7 @@ _ISLAND_TABLE_IDS = (
     "freq_bridge",
     "freq_planned",
     "freq_ups",
+    "freq_whole_genset",
 )
 
 TOOLS = [

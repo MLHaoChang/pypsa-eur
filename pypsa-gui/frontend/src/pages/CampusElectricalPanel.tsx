@@ -35,6 +35,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseDocument } from 'yaml'
 import CampusFileForm from './CampusFileForm'
 import { setInDocument } from './campusFileForm'
+import { num } from './campusNumbers'
+import { LoadPfLines, LoadPfSummary } from './LoadPfChecks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
@@ -67,7 +69,7 @@ import CampusHarmonicScanSection from './CampusHarmonicScanSection'
 import CampusHarmonicEmissionSection from './CampusHarmonicEmissionSection'
 import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
-import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
+import CampusIslandSection, { ISLAND_REPORT_KEY, islandNoteText, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
 import { useIsDcProject } from './useIsDcProject'
 import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
@@ -97,10 +99,6 @@ export const DEFAULT_SETTINGS: CampusSettings = {
 
 const STATUS_TONE: Record<CheckStatus, 'ok' | 'err' | 'neutral' | 'warn'> = {
   pass: 'ok', fail: 'err', not_rated: 'neutral', not_rechecked: 'warn', unknown: 'neutral',
-}
-
-function num(v: number | null | undefined, digits = 2): string {
-  return v == null || !isFinite(v) ? '—' : v.toFixed(digits).replace(/\.?0+$/, m => (m.startsWith('.') ? '' : m))
 }
 
 /** A figure and its unit; a missing figure is "—" alone, with no unit after it. */
@@ -357,6 +355,8 @@ function CampusFileSection({ name, state, onChange }: {
   const has = state.campus_yaml != null
   const dirty = has && text !== state.campus_yaml
 
+  const islandNotes = state.island_notes ?? []
+  const islandDiffer = islandNotes.filter(n => n.reason === undefined).map(islandNoteText)
   return (
     <PageSection
       panelSection="campus_file"
@@ -379,6 +379,19 @@ function CampusFileSection({ name, state, onChange }: {
       {state.skipped.length > 0 && (
         <div className="text-[11.5px] text-muted mb-2">
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
+        </div>
+      )}
+      {islandNotes.length > 0 && (
+        <div data-testid="campus-island-notes" className="text-[11.5px] text-warn mb-2">
+          {islandDiffer.length > 0 && <>
+            The island settings and the campus file hold different values. Set each to the same value in both and run the
+            study again. Until then, a frequency or relay check is not judged where its limit differs:
+            <ul className="list-disc ml-5">
+              {islandDiffer.slice(0, NOTES_SHOWN).map(t => <li key={t}>{t}</li>)}
+              {islandDiffer.length > NOTES_SHOWN && <li>and {islandDiffer.length - NOTES_SHOWN} more</li>}
+            </ul>
+          </>}
+          {islandNotes.filter(n => n.reason !== undefined).map(n => <p key={n.reason}>{n.reason}</p>)}
         </div>
       )}
       {text.trim() !== '' && (
@@ -687,6 +700,21 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
 export function caseWhen(b: { name: string, period: number | null, hour: number | null }): string {
   return b.period != null && b.hour != null ? `Period ${b.period} · hour ${b.hour}` : b.name
 }
+/** What cases from before an app update get wrong, or null: every load with data-centre parameters, and the capacitor
+ *  banks and shunt reactors left out. One notice for both. */
+function oldCaseNotice(bundles: { load_kinds_known?: boolean | null; shunts?: string }[]): string | null {
+  const loads = bundles.some(b => b.load_kinds_known === false)
+  const shunts = bundles.some(b => b.shunts === 'left_out')
+  if (!loads && !shunts) return null
+  const one = bundles.length === 1
+  return [
+    one ? 'This case was written before an app update.' : 'These cases were written before an app update.',
+    loads && `${one ? 'It gives' : 'They give'} every load data-centre load parameters, also a load that is not IT.`,
+    shunts && `${one ? 'It' : 'They'} ${loads ? 'also ' : ''}${one ? 'leaves' : 'leave'} out the campus’s capacitor banks and shunt reactors.`,
+    `Run the study again in the Grid study panel to correct ${one ? 'it' : 'them'}.`,
+  ].filter(Boolean).join(' ')
+}
+
 /** The same words as a button's accessible name tail ("period 3, hour 7"). */
 export const caseWhenAria = (b: { name: string, period: number | null, hour: number | null }): string =>
   caseWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')
@@ -696,6 +724,7 @@ export function CampusPsseSection({ name }: { name: string }) {
   const guided = useUIStore(st => st.uiMode) === 'guided'
   const [failure, setFailure] = useState<string | null>(null)
   const d = psse.data
+  const oldCases = oldCaseNotice(d?.bundles ?? [])
   let body: ReactNode
   if (psse.isError) body = <p data-testid="psse-error" className="text-[12px] text-warn">The PSS/E cases could not be loaded. Reload the page to try again.</p>
   else if (!d) body = <p className="text-[12px] text-muted">Loading the PSS/E cases</p>
@@ -709,11 +738,17 @@ export function CampusPsseSection({ name }: { name: string }) {
           These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
-      {d.bundles.some(b => b.load_kinds_known === false) && (
-        <p data-testid="psse-old-loads" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-          {d.bundles.length === 1
-            ? 'This case was written before an app update. It gives every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct it.'
-            : 'These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct them.'}
+      {oldCases && (
+        <p data-testid="psse-old-loads" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{oldCases}</p>
+      )}
+      {d.bundles.some(b => b.shunts === 'unknown') && (
+        <p data-testid="psse-shunts-unknown" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
+          A file of this run cannot be read, so a case may leave out capacitor banks and shunt reactors. Run the study again in the Grid study panel.
+        </p>
+      )}
+      {d.bundles.some(b => b.shunts === 'written' || b.shunts === 'none') && (
+        <p data-testid="psse-uncorrected" className="text-[12px] text-muted mb-2">
+          Each case holds its hour before reactive correction: {d.bundles.some(b => b.shunts === 'written') && 'the capacitor banks and shunt reactors are switched off, and '}the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction.
         </p>
       )}
       <ul className="space-y-1">
@@ -801,6 +836,8 @@ function PowerFactoryNotWritten({ b }: { b: PowerFactoryBundle }) {
 
 /** How long the download-failed notice stays before it clears. */
 const PF_NOTICE_MS = 8000
+/** Differing island values the campus file's note lists before "and N more". */
+const NOTES_SHOWN = 5
 
 /** Opens the Grid study panel with a Back pill to the results tab the link sits in. */
 function openGridStudyFrom(tab: Exclude<CampusResultsPart, 'all'>) {
@@ -910,7 +947,8 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
       )}
       {(state.stale || state.grid_code_changed) && (
         <p data-testid="campus-results-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
-          {state.stale && "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers."}
+          {state.stale && (state.island_out_of_date
+            ?? "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers.")}
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
@@ -966,6 +1004,9 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   </td>
                     <td className="align-top min-w-[16rem]">
                       <div>{detail}</div>
+                      {/* the cases are solved with the bought equipment when there is any, else with the campus as it is */}
+                      <LoadPfLines check={c.check} results={r.load_pf}
+                                   base={invested ? c.status_with_measures : c.status_as_is} withMeasures={c.status_with_measures} />
                       {/* a row without a limit has no clause, and so no source to tag */}
                       {c.clause && (
                         <div className="text-[11px] text-muted flex items-start gap-1.5 mt-0.5">
@@ -982,6 +1023,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         <p className="text-[11px] text-muted mt-2">
           PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause}); P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>
+        <LoadPfSummary results={r.load_pf} joint={!!state.milp?.results} />
         {rms.length > 0 && (
           <p data-testid="compliance-rms" className="text-[11px] text-muted mt-1">
             Needs an RMS study (not checked here): {rms.join(' · ')}
