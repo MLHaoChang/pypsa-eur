@@ -13,7 +13,7 @@ import { projectsApi } from '../../api/projects'
 import {
   AS_LAST_SAVED, INPUT_WORKBOOK_DESC, INPUT_WORKBOOK_LABEL, SAVE_FIRST_REASON, TEMPLATE_DESC, TEMPLATE_LABEL,
 } from '../../components/workbook/workbookWords'
-import { matpowerLeftOutSentence, matpowerSnapshotSentence } from '../../components/toolOutcome'
+import { matpowerGapSentence, matpowerLeftOutSentence, matpowerSnapshotSentence } from '../../components/toolOutcome'
 import { downloadResultsWorkbook, exportFailureText } from '../../components/downloads/ResultsWorkbookDownload'
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
@@ -111,7 +111,8 @@ export default function ExportsTab() {
         ext = '.m'
         setHeld(matpowerSnapshotSentence(f.hour))
         // The hour's own values of the time series are in the file, which the first sentence says.
-        setLeftOut(matpowerLeftOutSentence((f.hour?.snapshots ?? 0) > 1 ? { ...f.leftOut, series: 0 } : f.leftOut))
+        setLeftOut([matpowerGapSentence(f.hour), matpowerLeftOutSentence((f.hour?.snapshots ?? 0) > 1 ? { ...f.leftOut, series: 0 } : f.leftOut)]
+          .filter(Boolean).join(' ') || null)
       } else {
         const fns = { netcdf: ioApi.exportNetcdf, csv: ioApi.exportCsv, excel: ioApi.exportExcel }
         const exts = { netcdf: '.nc', csv: '.zip', excel: '.xlsx' }

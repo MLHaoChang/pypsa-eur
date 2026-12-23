@@ -44,8 +44,8 @@ describe('Exports › MATPOWER', () => {
   it.each([
     [{}, 'The file holds one of 24 time steps: 2030-01-05 18:00, with the highest demand, 12.35 MW. Not in the file: 1 link.'],
     [{ period: 2040, highest: false }, 'The file holds one of 24 time steps: 2030-01-05 18:00 of period 2040, with a demand of 12.35 MW. Not in the file: 1 link.'],
-    [{ snapshots: 1, loads_without_figure: 1 }, '1 load has no figure for that hour and is left out. Not in the file: 1 link and 1 time series.'],
-    [{ snapshots: 1, loads_without_figure: 2 }, '2 loads have no figure for that hour and are left out. Not in the file: 1 link and 1 time series.'],
+    [{ snapshots: 1, loads_without_figure: 1 }, '1 load has no figure for that hour; what is missing counts as 0. Not in the file: 1 link and 1 time series.'],
+    [{ snapshots: 1, loads_without_figure: 2 }, '2 loads have no figure for that hour; what is missing counts as 0. Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1 }, 'Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1, assumed_output: 2, extendable: true }, 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result. Sizes are the entered ones, not those a solve chose. Not in the file: 1 link and 1 time series.'],
   ])('says which snapshot the file holds (%j)', async (more, said) => {
@@ -55,6 +55,16 @@ describe('Exports › MATPOWER', () => {
     const tab = open()
     fireEvent.click(within(tab).getByRole('button', { name: /Download File/ }))
     await waitFor(() => expect(within(tab).getByRole('status').textContent).toBe(said))
+  })
+
+  it('warns about a load with a gap in the hour', async () => {
+    const hour = { snapshot: '2030-01-05T18:00:00', period: null, demand_mw: 1, highest: true, snapshots: 24, loads_without_figure: 1 }
+    vi.spyOn(client, 'get').mockResolvedValue({ data: new Blob(['x']), headers: { 'x-exported-snapshot': JSON.stringify(hour) } })
+    const tab = open()
+    fireEvent.click(within(tab).getByRole('button', { name: /Download File/ }))
+    await waitFor(() => expect(within(tab).getByRole('status').textContent).toContain('1 load has no figure'))
+    expect(within(tab).getByRole('status').className).toContain('text-warn')
+    expect(within(tab).getByText(/The file holds one of/).textContent).not.toContain('no figure')
   })
 
   it('offers the period where the network has several', async () => {

@@ -4,7 +4,7 @@ function mpc = network
 {% if left_out %}%% Not in this file: {{ left_out }}
 {% endif %}%% Snapshot: {{ hour }}. Demand, fixed generation and Pmax (what a generator can deliver) are of this snapshot.
 %% Pg is the fixed output of a generator that has one, else half of Pmax. It is not a result.
-{% if gaps %}%% Loads without a figure for this snapshot, left out: {{ gaps }}
+{% if gaps %}%% Loads without a figure for this snapshot, the missing part is 0: {{ gaps }}
 {% endif %}%% Sizes are the ones entered in the network, not the ones a solve chose.
 %% It is the project's network, without the capacitor banks and corrections of a campus grid study.
 

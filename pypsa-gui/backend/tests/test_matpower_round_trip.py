@@ -481,7 +481,7 @@ def test_a_gap_in_a_loads_series_is_left_out_and_said(client):
         1,
     )
     assert _rows(text, "bus")[3][2] == 12
-    assert "%% Loads without a figure for this snapshot, left out: 1" in text
+    assert "%% Loads without a figure for this snapshot, the missing part is 0: 1" in text
 
 
 @pytest.mark.parametrize(
@@ -609,6 +609,108 @@ def test_the_import_says_which_voltages_it_had_to_assume(client):
         and "Enter the voltage in" in one
         and "Entering it in" in one
     )
+
+
+def test_the_header_keeps_the_networks_name_on_one_line():
+    n = _pair()
+    for name in ("North\nSouth", "North\r\u2028\x85\x00South", "North \ud800 South"):
+        n.name = name
+        text = io_router._matpower_text(n)
+        head = text.split("mpc.version")[0].split("\n")
+        assert "%% Network: North South" in head
+        assert all(row.startswith("%%") for row in head[1:] if row)
+        text.encode()
+    n.name = "x" * 500
+    assert "%% Network: " + "x" * 100 + "\n" in io_router._matpower_text(n)
+
+
+@pytest.mark.parametrize("kv", ["inf", "nan"])
+def test_a_voltage_that_is_not_finite_is_refused(client, kv):
+    file = ("case.m", f"mpc.bus = [\n1 1 0 0 0 0 1 1 0 {kv} 1;\n];".encode())
+    got = client.post("/api/io/import/matpower", files={"file": file})
+    assert got.status_code == 422 and "baseKV" in got.text
+
+
+def test_the_refusal_of_unknown_types_is_short():
+    n = _pair()
+    n.lines["type"] = "no such line"
+    with pytest.raises(HTTPException) as refused:
+        io_router._matpower_text(n)
+    assert (
+        refused.value.detail
+        == "The branches' values cannot be read: the network does not have the type no such line."
+    )
+    for k in range(5):
+        n.add("Line", f"odd{k}", bus0="mv", bus1="end", type=f"{k}\ud800" + "y" * 500)
+    with pytest.raises(HTTPException) as refused:
+        io_router._matpower_text(n)
+    said = refused.value.detail
+    assert "the types no such line, 0 yyy" in said and said.endswith(" and 3 more.")
+    assert len(said) < 250 and said.encode()
+
+
+def test_many_separate_parts_are_read_in_one_pass(monkeypatch):
+    from harness import outcomes
+
+    n = _pair()
+    n.add("Bus", [f"heat{k}" for k in range(3000)], carrier="heat")
+    n.add("Generator", [f"boiler{k}" for k in range(3000)], bus=n.buses.index[-3000:])
+    made = []
+    monkeypatch.setattr(
+        pypsa.Network, "determine_network_topology", lambda *a, **k: made.append(1)
+    )
+    io_router._matpower_text(n)
+    assert not made
+
+    passes = []
+
+    class Counted(pd.DataFrame):
+        def itertuples(self, *args, **kwargs):
+            passes.append(1)
+            return super().itertuples(*args, **kwargs)
+
+    buses = list(n.buses.index)
+    types = outcomes._want_bus_types(Counted(n.generators), {}, buses)
+    assert len(passes) == 1 and types[-3000:] == [3] * 3000
+
+
+def test_the_bus_types_are_pypsas_own_on_random_networks():
+    rng = np.random.default_rng(7)
+    for _ in range(12):
+        n = pypsa.Network()
+        n.add("Bus", [f"b{k}" for k in range(9)], v_nom=10.0)
+        for k in range(6):
+            a, b = rng.choice(9, 2, replace=False)
+            n.add(
+                "Line",
+                f"l{k}",
+                bus0=f"b{a}",
+                bus1=f"b{b}",
+                x=1.0,
+                s_nom=1.0,
+                active=bool(rng.random() < 0.8),
+            )
+        for k in range(6):
+            n.add(
+                "Generator",
+                f"g{k}",
+                bus=f"b{rng.integers(9)}",
+                control=str(rng.choice(["PQ", "PV", "Slack"])),
+                active=bool(rng.random() < 0.8),
+            )
+        on = n.generators[n.generators["active"]]
+        got = io_router._matpower_bus_types(io_router._per_unit(n), on)
+        m = n.copy()
+        m.remove("Generator", n.generators.index.difference(on.index))
+        m.determine_network_topology()
+        for part in m.sub_networks["obj"]:
+            part.find_bus_controls()
+        code = {"Slack": 3, "PV": 2, "PQ": 1}
+        want = {
+            b: code[c] if b in set(on["bus"]) else 1
+            for b, c in m.buses["control"].items()
+        }
+        assert got == want
 
 
 def _solved_apart():
