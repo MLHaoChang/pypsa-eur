@@ -31,7 +31,7 @@ from services.solver_service import (
     _pv_factor_series,
     _reference_build_year,
 )
-from services.solver.periodized_costs import periodized_cost_view
+from services.solver.periodized_costs import STAGE_ROWS, periodized_cost_view
 from typing import Any
 
 # The SAME logger the router uses, not a child of it: `logger.exception(...)`
@@ -180,7 +180,7 @@ def compute_cost_breakdown(n, cfg):
         # `n.statistics()`: an asset with no `overnight_cost` keeps its raw
         # `capital_cost` whatever the discount rate says
         # (`pypsa.costs.periodized_cost`).
-        with periodized_cost_view(n, cfg, for_back_calculation=True) as view:
+        with periodized_cost_view(n, cfg, for_back_calculation=True, stages=True) as view:
             stats = view.statistics()
             # Fixed O&M per (component, carrier, period) — added to every
             # "Capital Expenditure" cell below. See the docstring.
@@ -217,6 +217,9 @@ def compute_cost_breakdown(n, cfg):
                     capex_lifetime_by_class[comp_class] = None
                     capex_expansion_lifetime_by_class[comp_class] = None
                     continue
+                # A stage costs per unit what its asset costs, whatever its own lifetime.
+                for stage, parent in view.meta[STAGE_ROWS].get(comp_class, {}).items():
+                    upfront_series[stage] = upfront_series[parent]
                 pv_series = _pv_factor_series(df, cfg, reference_year)
                 upfront_pv = upfront_series * pv_series
                 nom_col = df[nom] if nom in df.columns else None
@@ -520,7 +523,7 @@ def compute_cost_breakdown(n, cfg):
     # as existing-fleet cost.
     capex_expansion_total = 0.0
     try:
-        with periodized_cost_view(n, cfg) as view:
+        with periodized_cost_view(n, cfg, stages=True) as view:
             is_mp_exp = isinstance(view.snapshots, _pd.MultiIndex)
             exp_periods = list(view.investment_periods) if is_mp_exp else [None]
             for comp_attr, comp_class, nom in NOM_PAIRS:

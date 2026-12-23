@@ -172,7 +172,7 @@ def horizon_cost_cells(n, cfg) -> list[CostCell] | None:
     from services.solver.periodized_costs import periodized_cost_view
 
     try:
-        with periodized_cost_view(n, cfg) as view:
+        with periodized_cost_view(n, cfg, stages=True) as view:
             stats = view.statistics()
             # "Capital Expenditure" is investment-only; the objective also paid
             # fixed O&M. Add it back per (component, carrier, period) so this

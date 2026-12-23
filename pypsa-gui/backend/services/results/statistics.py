@@ -74,7 +74,7 @@ def compute_statistics(n, cfg):
     payload dict, or `None` where the handler returns 204.
     """
     try:
-        with periodized_cost_view(n, cfg) as view:
+        with periodized_cost_view(n, cfg, stages=True) as view:
             stats = _with_fixed_om(view, view.statistics())
             # `df_to_json` runs `reset_index` internally + applies `_clean`
             # to coerce NaN/Inf → None. The previous code called

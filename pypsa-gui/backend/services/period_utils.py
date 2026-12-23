@@ -27,6 +27,7 @@ years-scaled). Those stay with their callers.
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pandas as pd
@@ -147,6 +148,30 @@ def is_period_only(x: Any) -> bool:
     return s.isdigit() and 1900 <= int(s) <= 2200
 
 
+def stages_of(n, component_class: str, name) -> list[tuple[int, float, float]]:
+    """``(build year, lifetime, size)`` of each stage that limits per period built for an
+    asset (`vintage_service` folds them into the asset's row after the solve), or none. An
+    entry with a ``source`` is the myopic run's note of when it chose a size, not a stage;
+    stages that add up to more than the asset has are of another solve."""
+    root = (getattr(n, "meta", None) or {}).get("vintage_results")
+    block = root.get(component_class) if isinstance(root, dict) else None
+    entry = block.get(str(name)) if isinstance(block, dict) else None
+    if not isinstance(entry, dict) or entry.get("source"):
+        return []
+    static = n.c[component_class].static
+    out = []
+    for stage in entry.get("periods") or []:
+        size = float(stage.get("p_nom_opt") or 0.0)
+        if math.isfinite(size) and size > 0:
+            life = stage.get("lifetime")
+            out.append((int(stage["build_year"]), math.inf if life is None else float(life), size))
+    opt = f"{'e_nom' if component_class == 'Store' else 'p_nom'}_opt"
+    if name not in static.index or opt not in static.columns:
+        return []
+    total = sum(size for *_, size in out)
+    return out if total <= float(static.at[name, opt]) * (1 + 1e-6) + 1e-6 else []
+
+
 def active_period_years(n, component_class: str) -> pd.DataFrame | None:
     """
     Years each asset of ``component_class`` is charged fixed cost for, per
@@ -163,6 +188,9 @@ def active_period_years(n, component_class: str) -> pd.DataFrame | None:
     fixed cost into a horizon figure uses it, so an asset retired after its
     first period is not charged for the rest of the horizon on one tab and
     only for its life on another.
+
+    An asset built in stages by limits per period (`stages_of`) is charged for
+    the share of its size in service: a caller multiplies by the whole size.
     """
     if not is_multi_period(n):
         return None
@@ -173,4 +201,14 @@ def active_period_years(n, component_class: str) -> pd.DataFrame | None:
     for p in periods:
         active = n.get_active_assets(component_class, p).reindex(static.index).fillna(False).astype(bool)
         out.loc[active, p] = years_for_period(years_map, p)
+    for name in ((getattr(n, "meta", None) or {}).get("vintage_results") or {}).get(component_class) or ():
+        stages = stages_of(n, component_class, name)
+        if not stages:
+            continue
+        size = float(static.at[name, "e_nom_opt" if component_class == "Store" else "p_nom_opt"])
+        rest = max(size - sum(s for *_, s in stages), 0.0)
+        for p in periods:
+            years = years_for_period(years_map, p)
+            built = sum(s for year, life, s in stages if year <= p < year + life)
+            out.at[name, p] = (rest * out.at[name, p] + built * years) / size
     return out

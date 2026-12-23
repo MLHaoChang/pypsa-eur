@@ -27,6 +27,8 @@ from contextlib import contextmanager
 
 import pandas as pd
 
+from services import period_utils
+
 
 def _annuity(rate: float, lifetime: float) -> float:
     """
@@ -437,9 +439,49 @@ def _static_private_copy(n):
     return copy.deepcopy(n, memo)
 
 
+#: `meta` key of a view with `stages=True`: {class: {stage row: the asset it belongs to}}.
+STAGE_ROWS = "stage_rows"
+
+
+def _unfold_stages(view) -> None:
+    """Give each stage that limits per period built its own row on `view`, a private copy.
+
+    The solve sizes such an asset as one row per build year and folds them into the parent
+    afterwards (`vintage_service`), so PyPSA would charge every stage from the parent's build
+    year on. Here the parent keeps the rest of its size, which the solve did not choose, and
+    each stage its own build year and lifetime: the rows the solve paid for (E1-26). The time
+    series stay on the parent."""
+    rows = view.meta.setdefault(STAGE_ROWS, {})
+    if not isinstance(view.snapshots, pd.MultiIndex):
+        return
+    for cls in view.meta.get("vintage_results") or {}:
+        static = view.c[cls].static
+        added = []
+        for name in static.index:
+            stages = period_utils.stages_of(view, cls, name)
+            if not stages:
+                continue
+            field = "e_nom" if cls == "Store" else "p_nom"
+            parent = static.loc[name]
+            for year, lifetime, size in stages:
+                row = parent.copy()
+                row.name = f"{name} (built {year})"
+                row["build_year"], row["lifetime"] = year, lifetime
+                row[field], row[f"{field}_opt"] = 0.0, size
+                row[f"{field}_extendable"] = True
+                added.append(row)
+                rows.setdefault(cls, {})[row.name] = name
+            static.at[name, f"{field}_opt"] = parent[f"{field}_opt"] - sum(s for *_, s in stages)
+            static.at[name, f"{field}_extendable"] = False
+        if added:
+            stage_rows = pd.DataFrame(added).astype(static.dtypes)
+            stage_rows.index.name = static.index.name
+            view.c[cls].static = pd.concat([static, stage_rows])
+
+
 @contextmanager
 def periodized_cost_view(
-    n, cfg: "SolverConfig", *, for_back_calculation: bool = False,
+    n, cfg: "SolverConfig", *, for_back_calculation: bool = False, stages: bool = False,
 ):
     """
     The periodized-cost fill on a private copy of `n`, for every reader that
@@ -459,7 +501,9 @@ def periodized_cost_view(
     the scaling is never applied twice.
 
     See `fill_periodized_cost_defaults` for what the fill does and what
-    ``for_back_calculation`` widens.
+    ``for_back_calculation`` widens. ``stages`` gives each stage of limits per
+    period a row of its own (`_unfold_stages`): for a reader of what each
+    period costs.
     """
     view = _static_private_copy(n)
     inherited = fom_is_scaled(n)
@@ -469,6 +513,8 @@ def periodized_cost_view(
         revert = fill_periodized_cost_defaults(
             view, cfg, for_back_calculation=for_back_calculation,
         )
+        if stages:
+            _unfold_stages(view)
         try:
             yield view
         finally:

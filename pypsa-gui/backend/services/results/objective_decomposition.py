@@ -53,7 +53,7 @@ def _fixed_cost_by_period(n, cfg) -> dict:
     is_mp = isinstance(n.snapshots, pd.MultiIndex)
     periods = list(n.investment_periods) if is_mp else [None]
     out = {p: {"extendable": 0.0, "nonextendable": 0.0} for p in periods}
-    with periodized_cost_view(n, cfg) as view:
+    with periodized_cost_view(n, cfg, stages=True) as view:
         for cls, nom in _NOMINAL:
             comp = view.c[cls]
             df = comp.static

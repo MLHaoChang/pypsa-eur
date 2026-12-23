@@ -73,22 +73,24 @@ def _fin(v) -> float | None:
     return f if math.isfinite(f) else None
 
 
-def _per_asset(frame_or_series, periods) -> dict[tuple[str, str], dict[str, float]]:
+def _per_asset(frame_or_series, periods, stage_rows=None) -> dict[tuple[str, str], dict[str, float]]:
     """`n.statistics.*(groupby=False)` → {(component, name): {period key: value}}.
 
     NaN reads as 0 on purpose: `n.statistics` returns NaN for an asset with no
     cost of that kind (no capital cost, no marginal cost, inactive in the
     period), and `cost_breakdown` reads it the same way (`_safe_float`), so the
-    ledger re-adds to it. It is not an unknown amount."""
+    ledger re-adds to it. It is not an unknown amount.
+
+    ``stage_rows`` ({class: {stage row: its asset}}) adds each stage to its asset."""
     out: dict[tuple[str, str], dict[str, float]] = {}
     if frame_or_series is None or len(frame_or_series) == 0:
         return out
     if isinstance(frame_or_series, pd.DataFrame):
         for idx, row in frame_or_series.iterrows():
             comp, name = str(idx[0]), str(idx[-1])
+            cells = out.setdefault((comp, (stage_rows or {}).get(comp, {}).get(name, name)), {})
             for col, v in row.items():
-                f = _fin(v) or 0.0
-                out.setdefault((comp, name), {})[_key(col)] = f
+                cells[_key(col)] = cells.get(_key(col), 0.0) + (_fin(v) or 0.0)
         return out
     for idx, v in frame_or_series.items():
         comp, name = str(idx[0]), str(idx[-1])
@@ -131,14 +133,15 @@ def _shortfall_costs(n, sides, lost_load) -> tuple[list[P.AssetCost], dict[str, 
 
 
 def _asset_costs(n, cfg, parsed, sides, shortfall_costs=()) -> list[P.AssetCost]:
-    from services.solver.periodized_costs import periodized_cost_view
+    from services.solver.periodized_costs import STAGE_ROWS, periodized_cost_view
 
     periods = [_key(p) for p in _periods(n)]
     # round=0: PyPSA rounds statistics to five decimals by default, and these
     # lines are money the finance case sums (IC engine ask 4).
-    with periodized_cost_view(n, cfg, for_back_calculation=True) as view:
-        capex = _per_asset(view.statistics.capex(groupby=False, round=0), periods)
-        fom = _per_asset(view.statistics.fom(groupby=False, round=0), periods)
+    with periodized_cost_view(n, cfg, for_back_calculation=True, stages=True) as view:
+        built = view.meta[STAGE_ROWS]
+        capex = _per_asset(view.statistics.capex(groupby=False, round=0), periods, built)
+        fom = _per_asset(view.statistics.fom(groupby=False, round=0), periods, built)
         opex = _per_asset(view.statistics.opex(groupby=False, round=0), periods)
     roles = product_roles(n)
     shortfall = {a.name for a in shortfall_costs}
