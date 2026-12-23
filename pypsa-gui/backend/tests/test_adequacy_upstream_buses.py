@@ -13,6 +13,7 @@ from services.adequacy import critical_feeders as cf
 from services.adequacy import upstream_buses as ub
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
+from services.adequacy.demand import load_by_bus
 from services.adequacy.mc import MCInputs
 from tests.test_adequacy_feeder_sizes import _second
 from tests.test_energy_hub_critical_feeder import (
@@ -213,6 +214,40 @@ def test_hours_no_link_holds_back_are_the_simulation_s(kw, hours):
     assert payload["mc_lole_h"] == pytest.approx(0.0, abs=0.05)
     assert ways.get(("island",), 0.0) == pytest.approx(hours, rel=1e-5, abs=1e-3)
     assert payload["verdict"] == ("inconclusive" if hours else "pass"), note
+
+
+@pytest.mark.parametrize("back, hours", [(0.0, 8760.0), (-1.0, 0.0)])
+def test_a_load_behind_the_link_that_the_bus_cannot_reach_is_short(back, hours):
+    # Yard: 25 MW of units, 40 MW of load. Bus: 30 MW of units, 10 MW of load,
+    # all of it must-stay-on. 55 MW for 50, but the Link runs from the yard only.
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [29.0, 1.0]
+    n.loads.at["town", "bus"] = "yard"
+    n.loads.at["town", "p_set"] = 40.0
+    n.add("Bus", "yard", carrier="AC")
+    _gen(n, "yard_gen", "yard", 25.0)
+    _second(n, "yard_link", bus0="yard", bus1="island", p_nom=50.0, rate=1e-9)
+    n.links.at["yard_link", "p_min_pu"] = back
+    # No plan exists for the one-way case, so the check itself is asked.
+    rows, mw, _, net = cf.critical_feeders(
+        n, hub_buses=["island", "crit", "yard"], import_links=["import_poc"]
+    )
+    inputs = MCInputs(
+        units=tuple(
+            CoptUnit(name=x, capacity_mw=p, q=0.0, mttr_hours=1.0)
+            for x, p in (("gen_a", 29.0), ("gen_b", 1.0), ("yard_gen", 25.0))
+        ),
+        residual=np.full(168, 50.0),
+        weights=np.full(168, 8760 / 168),
+        periods=(("ALL", 0, 168),),
+    )
+    pockets = cf.pocket_series(n, rows, feeder_mw=mw)
+    found, unknown = ub.upstream_pockets(n, net, pockets, inputs, load_by_bus(n, None))
+    assert unknown == []
+    got = {tuple(p.buses): cf.pocket_terms([p], inputs.weights) for p in found}
+    assert set(got) == {("yard",)}
+    # Two ways, only the Link's own outages (1e-9) are left.
+    assert got[("yard",)] == pytest.approx((hours, hours * 15.0), rel=1e-5, abs=1e-3)
 
 
 def test_hours_and_energy_of_a_bus_on_the_way():

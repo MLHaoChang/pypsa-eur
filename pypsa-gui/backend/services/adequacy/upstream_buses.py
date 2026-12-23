@@ -106,7 +106,7 @@ def _short_hours(load, elements, own_names, elsewhere, residual, behind) -> tupl
         held = np.zeros(len(load), dtype=bool)
         for links, gives, charges in behind:
             on = [x for x in links if x not in out]
-            here = sum((size[x] for x in on), np.zeros(len(load)))
+            here = sum((size[x] for x in on if x in size), np.zeros(len(load)))
             there = sum((links[x] for x in on), np.zeros(len(load)))
             held |= gives > here + SHORTFALL_TOL
             held |= charges > there + SHORTFALL_TOL
@@ -121,6 +121,20 @@ def _store_bus(n, name: str) -> str | None:
         if name in df.index:
             return str(df.at[name, "bus"])
     return None
+
+
+def _reachable(net, group: tuple, past: set[tuple]) -> set[tuple]:
+    """The groups that the cut Links connect with ``group``, whichever way
+    they run, without passing through ``past``."""
+    seen, todo = {group}, [group]
+    while todo:
+        here = todo.pop()
+        for a, b in net.ends.values():
+            for x, y in ((net.group[a], net.group[b]), (net.group[b], net.group[a])):
+                if x == here and y not in seen and y not in past:
+                    seen.add(y)
+                    todo.append(y)
+    return seen
 
 
 def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
@@ -202,15 +216,15 @@ def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
             end, far = ("bus0", b) if a in inside else ("bus1", a)
             if far in away:
                 continue
+            # One that brings nothing stays: what lies behind it is held back.
             mw = np.where(net.supplied_without(away)[far], net.into[lk, end], 0.0)
-            if mw.any():
-                links.append((lk, net.rate.get(lk, 1.0), mw, far))
+            links.append((lk, net.rate.get(lk, 1.0), mw, far))
         if not links:
             return  # what it lacks, the hub lacks: the simulation counts it
         own = _own_units(n, inputs, inside, hours)
         names = {x for x, *_ in own}
         load = need + sum((loads[b] for b in group if b in loads), np.zeros(hours))
-        elements = own + [x[:3] for x in links]
+        elements = own + [x[:3] for x in links if x[2].any()]
         if sum(q > 0.0 for _, q, _ in elements) > MAX_FEEDERS:
             unknown.append((group, sorted(set(goal))))
             return
@@ -239,10 +253,23 @@ def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
             return
         onward: dict[tuple, np.ndarray] = {}
         for _, _, mw, far in links:
+            if not mw.any():
+                continue
             onward[net.group[far]] = onward.get(net.group[far], 0.0) + mw
         for g, mw in onward.items():
             judge(g, np.minimum(mw, gap), goal, past | {group})
 
     for group, at in start.items():
         judge(group, at["need"], at["for"], at["past"])
+    # A bus behind their Links with a load of its own: the simulation gives it
+    # what the others have to spare, a Link that runs one way does not.
+    beyond: dict[tuple, dict] = {}
+    for group, at in start.items():
+        for far in _reachable(net, group, at["past"]) - set(start):
+            if any(b in loads and loads[b].any() for b in far):
+                to = beyond.setdefault(far, {"for": [], "past": set()})
+                to["for"] += at["for"]
+                to["past"] |= at["past"]
+    for group, at in sorted(beyond.items()):
+        judge(group, np.zeros(hours), at["for"], at["past"])
     return found, unknown
