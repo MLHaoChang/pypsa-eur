@@ -546,7 +546,7 @@ def test_a_run_before_the_unit_trip_names_what_it_lacks(saved):
 
 @pytest.mark.parametrize("odd", [
     {"keep_running": [[1]]}, {"keep_running": [[1, 2]]}, {"keep_running": [5]}, {"keep_running": 5}, {"not_viable_hours": [[1]]}, {"not_judged_hours": [[]]},
-    {"failing_hours": [[]]}, {"ledger": 5}])
+    {"failing_hours": [[]]}, {"ledger": 5}, {"reserve_short": [{}]}, {"plan_reserve": {}}])
 def test_an_odd_value_in_the_summary_does_not_stop_the_report(saved, odd):
     """An imported project can hold any value there."""
     run = _run_dir(saved)

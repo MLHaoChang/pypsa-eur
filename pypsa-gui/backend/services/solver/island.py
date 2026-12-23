@@ -928,7 +928,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     if facts.get("reserve"):
         held = facts["reserve"]
         n.meta[RESERVE_META] = held
-        if held["seconds"] < held["needed_s"]:
+        if held["seconds"] is not None and held["seconds"] < held["needed_s"]:
             from gridspine.static.frequency import reserve_fix
 
             emit(f"the grid-forming batteries hold energy for {held['seconds']:g} s; the frequency check needs "
@@ -1274,7 +1274,8 @@ def _gfm_share_rows(n, m, sns, sns_p, coord, tag, units, gfm, bridge: _Lin, f0) 
     return {"rule": GFM_SHARE_RULE, "shares": shares}
 
 
-#: Where the plan's reserve stands on ``n.meta``: ``{seconds, needed_s, for, loss_mw: {period: MW}, loss_assumed}``.
+#: Where the plan's reserve stands on ``n.meta``: ``{seconds, needed_s, for, loss_mw: {period: MW}, loss_assumed}``;
+#: both times None for a plan without a grid-forming battery.
 RESERVE_META = "island_reserve"
 #: Up to this many seconds a grid-forming battery holds energy for its full rating; a longer time is held for
 #: each event's own need, which a small event leaves well below the rating (GK A2 on E3-10).
@@ -1559,11 +1560,10 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
     cut_lhs: dict = {}
     if seamless:
         reserve = _reserve_time(units, gensets, vals)
-        if gfm:
-            # the longest of the periods' times, and each period's losses
-            before = facts.get("reserve")
-            facts["reserve"] = {**(before if before and before["seconds"] >= reserve["seconds"] else reserve),
-                                "loss_mw": {**(before or {}).get("loss_mw", {}), str(period): loss_mw},
+        # the losses that each period's rows hold, and the longest time of the periods with a grid-forming battery
+        before = facts.get("reserve") or {"seconds": None, "needed_s": None, "for": "", "loss_mw": {}}
+        longer = gfm and (before["seconds"] is None or reserve["seconds"] > before["seconds"])
+        facts["reserve"] = {**(reserve if longer else before), "loss_mw": {**before["loss_mw"], str(period): loss_mw},
                                 "loss_assumed": vals.get("island_loss_mw") is None}
         bridge = _seamless_rows(
             n, m, sns, sns_p, coord, tag, units=units, gensets=gensets, spinning=spinning,
@@ -1654,7 +1654,9 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
 
     # The site's losses, which the solve does not have, on the unfavourable
     # side of each step: the tie carries them before it opens, or it does not.
-    for step in (dp_up, dp_down, dp_down_joined):
+    # A surplus gets them only where a battery has to take it: they are load,
+    # so a site on gensets alone is not asked to take what they use.
+    for step in (dp_up, *((dp_down, dp_down_joined) if gfm else ())):
         step.plus(loss_mw)
 
     # (b↑) upward headroom at 0⁺: the GFM storage, and the gensets online

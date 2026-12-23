@@ -463,3 +463,35 @@ def test_a_charging_battery_that_trips_leaves_its_power_to_the_other():
     p = n.storage_units_t.p
     assert p["c"].tolist() == pytest.approx([-6.0] * 4, abs=1e-6)
     assert p["b"].min() == pytest.approx(-3.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("battery_from", [2030, 2040, None])
+def test_every_periods_losses_go_on_record_with_or_without_a_battery(battery_from):
+    """The rows hold 1 % of 8 MW in each period, also while gensets alone form the island."""
+    n = _net(load=8.0)
+    n.set_investment_periods([2030, 2040])
+    if battery_from is None:
+        n.remove("StorageUnit", "b")
+    else:
+        n.storage_units.loc["b", ["build_year", "lifetime"]] = battery_from, 100
+    n.optimize.create_model(multi_investment_periods=True)
+    running = _genset(
+        start_s=10.0, sync_s=5.0, unit_mw=_a(5.0), spinning=True, p_min_pu=_a(0.1)
+    )
+    island = _sidecar(running)
+    if battery_from is None:
+        del island["units"]["b"]
+    I.add_island_rows(n, n.snapshots, island, delta_p_plus=0.0)
+    held = n.meta[I.RESERVE_META]
+    assert held["loss_mw"] == {"2030": pytest.approx(0.08), "2040": pytest.approx(0.08)}
+    assert held["seconds"] == (None if battery_from is None else 20.0)
+
+
+def test_a_site_without_a_battery_is_not_told_that_nothing_is_reserved():
+    from services.campus_island_report import _plan_reserve_text
+
+    held = {"seconds": None, "needed_s": None, "for": "", "loss_mw": {"None": 0.08}}
+    assert _plan_reserve_text({**held, "loss_assumed": True}) == (
+        "The plan reserves 0.08 MW (assumed: 1 % of the largest load) for the island's "
+        "losses. It has no grid-forming battery to hold energy in."
+    )

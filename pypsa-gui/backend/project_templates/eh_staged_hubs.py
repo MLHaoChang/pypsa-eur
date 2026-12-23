@@ -394,7 +394,7 @@ MG_TRANSITION_ROCOF = 2.0
 #: 2 % droop and τ_f 0.3 s (equivalent H about 7 s), retuned from 4 % and 0.1 s so
 #: both microgrid templates passed the island frequency check (E2, E3, E5) at their
 #: own island hours, with standing diesels counted. Without them (OFFGRID-DIESEL-1)
-#: four results fail: ``.scratch/offgrid-running-diesels/issues/04-*``. The GFM settings recommender asked for 4 % / 0.53 s on the
+#: some hours fail: ``.scratch/offgrid-running-diesels/issues/04-*``. The GFM settings recommender asked for 4 % / 0.53 s on the
 #: single-year island and 1.8 % / 0.045 s on the staged one; this one setting
 #: passed both then, with the stiffer droop and the higher inertia. With the stored
 #: energy counted (E3-02) both fail again; no setting mends an empty battery.

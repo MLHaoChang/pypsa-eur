@@ -643,6 +643,20 @@ def test_the_value_to_enter_is_never_below_the_need(x, up):
     assert F._enter(x) == up
 
 
+def test_a_period_without_a_grid_forming_battery_is_compared_by_its_losses_alone():
+    """Gensets only in 2030, the battery comes in 2035: the rows hold 0.5 MW in both."""
+    found = _found([(2030, 0, 0.3), (2035, 0, 0.3)], [])
+    held_ = {"seconds": 20.0, "loss_mw": {"2030": 0.5, "2035": 0.5}}
+    assert F.reserve_short(held_, found) == []
+    (gone,) = F.reserve_short({**held_, "loss_mw": {"2035": 0.5}}, found)
+    assert (
+        gone["held"] is None and "in 2030 is not recorded: solve again" in gone["text"]
+    )
+    none = {"seconds": None, "needed_s": None, "for": "", "loss_mw": {"None": 0.5}}
+    assert F.reserve_short(none, _found([], [("E1", math.nan, 40.0)])) == []
+    assert F.after_the_battery(None, None, none) == []
+
+
 def test_the_run_compares_the_plan_and_refuses_a_file_it_cannot_read(tmp_path):
     from gridspine.schema.contracts import ContractError
     from gridspine.schema.island import ISLAND_RESERVE_JSON
@@ -729,6 +743,54 @@ def test_the_hours_where_nothing_takes_over_from_the_battery_are_said(
     monkeypatch.setattr(F, "built", lambda rows: set(rows["unit_id"]))
     said = F.after_the_battery(*_site(gensets, k), HELD)
     assert len(said) == len(says) and all(s in t for s, t in zip(says, said))
+
+
+def test_a_genset_that_starts_after_the_batterys_time_does_not_take_over(monkeypatch):
+    """G carries the 6 MW but takes 40 s; the plan held 20 s. In hour 1 it runs already."""
+    monkeypatch.setattr(F, "built", lambda rows: set(rows["unit_id"]))
+    site, hourly_ = _site({"G": (9.0, None)})
+    site.island["units"]["G"]["values"] = {"start_s": 30.0, "sync_s": 10.0}
+    hourly_.loc[(hourly_["unit_id"] == "G") & (hourly_["hour"] == 1), "p_mw"] = 2.0
+    (said,) = F.after_the_battery(site, hourly_, HELD)
+    assert (
+        "2 hours (hours 0, 2 of 2030), because the gensets that have started by then do not"
+        in said
+    )
+    assert F.after_the_battery(site, hourly_, {**HELD, "seconds": 40.0}) == []
+
+
+def test_a_reserve_from_an_imported_network_is_refused_in_words_or_made_safe(tmp_path):
+    from gridspine.schema.contracts import ContractError
+    from gridspine.schema.island import ISLAND_RESERVE_JSON
+
+    good = {
+        "seconds": 20,
+        "needed_s": 20,
+        "for": "x",
+        "loss_mw": {"2030": 1},
+        "loss_assumed": True,
+    }
+
+    def read(**changed):
+        (tmp_path / ISLAND_RESERVE_JSON).write_text(json.dumps({**good, **changed}))
+        return D._plan_reserve(tmp_path, [2030])
+
+    for bad in (
+        {"seconds": 10**400},
+        {"needed_s": 10**400},
+        {"loss_mw": {"2030": 10**400}},
+        {"loss_mw": {"2030": -1}},
+        {"loss_mw": 3},
+        {"seconds": None},
+    ):
+        with pytest.raises(ContractError, match="solve the plan again"):
+            read(**bad)
+    assert read(seconds=None, needed_s=None)["seconds"] is None
+    many = {str(y): 1.0 for y in range(100_000)} | {"\ud800": 1.0}
+    assert read(loss_mw=many)["loss_mw"] == {"2030": 1.0}
+    said = read(**{"for": "genset \ud800" + "x" * 5000})["for"]
+    assert said.startswith("genset ?x") and len(said) == D.RESERVE_FOR_CHARS
+    said.encode("utf-8")
 
 
 def test_a_site_where_nothing_takes_a_surplus_away_says_so(monkeypatch):
