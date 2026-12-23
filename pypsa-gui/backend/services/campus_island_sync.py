@@ -477,8 +477,6 @@ _MAX_NOTES, _MAX_TEXT = 200, 500
 
 def _checked_record(record) -> dict:
     """What of a sync file has the shape this module writes; the rest is dropped, never refused."""
-    from services.adequacy.island_config import validate
-
     if not isinstance(record, dict):
         return {}
     held = record.get("notes")
@@ -487,13 +485,29 @@ def _checked_record(record) -> dict:
     if "base" in record:
         try:
             if record["base"] is not None:
-                validate(copy.deepcopy(record["base"]))
+                _validated_base(record["base"])
             out["base"] = record["base"]
         except Exception as exc:  # noqa: BLE001 — whatever an odd file raises, a save goes on without it
             log.warning(
                 "the base in %s was not read: %s", SYNC_FILE, type(exc).__name__
             )
     return out
+
+
+def _validated_base(base: dict) -> dict:
+    """``base`` (raw) checked and completed as settings are. Its ride-through storage may name nothing, which
+    settings may not: every storage was left out (`_base_without`)."""
+    from services.adequacy.island_config import validate
+
+    base = copy.deepcopy(base)
+    needs = base.get("requirements")
+    none = isinstance(needs, dict) and needs.get("ride_through_storage") == []
+    if none:
+        del needs["ride_through_storage"]
+    config = validate(base)
+    if none:
+        config["requirements"]["ride_through_storage"] = []
+    return config
 
 
 def _checked_note(x) -> dict | None:
@@ -594,7 +608,7 @@ def carry_over(project, old: dict | None, new: dict) -> tuple[str | None, dict |
         spec = _campus_spec(path)
         n, layout = _network_and_layout(project)
         # A unit refused before and not now has no block in ``before``: the campus file takes it if it has none.
-        before, _ = draw(n, None if base is None else validate(base), layout)
+        before, _ = draw(n, None if base is None else _validated_base(base), layout)
         after, refused = draw(n, validate(new), layout)
         merged, kept = merge_campus(
             before, after, spec["campus"], left_out=frozenset(refused)

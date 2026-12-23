@@ -603,10 +603,11 @@ def test_an_island_that_is_no_block_does_not_block_the_save(project, where, odd)
     def damage(campus):
         held = campus if where == "campus" else next(iter(campus["units"].values()))
         held["island"] = odd
+        return campus
 
-    _hand_edit(project, damage)
     path = ce.campus_dir(project) / ce.CAMPUS_FILE
-    text = path.read_text()
+    text = yaml.safe_dump({"campus": damage(_campus(project))}, sort_keys=False)
+    path.write_text(text)
     ce.save_island(project, _settings(bess={"droop_pct": _a(5.0)}))
     assert path.read_text() == text
     why = "did not reach the campus file: the campus file cannot be read."
