@@ -167,7 +167,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
     lead, label: figureName(id),
     value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
     basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity)}` : npvBasis,
-    reason: stale ? 'The inputs changed since the case ran.' : undefined,
+    reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
   }
 }
 

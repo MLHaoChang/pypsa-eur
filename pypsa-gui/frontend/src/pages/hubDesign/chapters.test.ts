@@ -145,6 +145,7 @@ describe('chapterTiles', () => {
       verdict: { state: 'stale', broken: [] } } } as never,
       report: { npv_at_wacc: 5e6 } as never } })
     expect(stale.investment.state).toBe('stale')
+    expect(stale.investment.reason).toBe('The inputs or the app’s calculation changed since the case ran.')
     // PG-05: the verdict alone decides; the old top-level flag is not OR'd in
     const fresh = byId({ ...NONE, investment: { study: { status: 'done', stale: true, report: { present: true,
       stale: false, verdict: { state: 'fresh', broken: [] } } } as never, report: { npv_at_wacc: 5e6 } as never } })
