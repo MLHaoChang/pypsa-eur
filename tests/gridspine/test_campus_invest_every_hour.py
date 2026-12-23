@@ -440,6 +440,19 @@ def test_an_hour_without_a_solution_ends_the_joint_search(run, monkeypatch):
     assert "no load flow solution at every hour: no solution at 7" in out["fallback"]
 
 
+def _short_of_transformers(run, tmp_path):
+    """Two transformers of 30 MVA on site, too small, and a library without any; returns its path."""
+    library = yaml.safe_load(DEFAULT_PATH.read_text())
+    library["transformers"] = []
+    path = tmp_path / "no_transformers.yaml"
+    path.write_text(yaml.safe_dump(library))
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    for unit in spec["campus"]["transformers"].values():
+        unit.update(sn_mva=_v(30.0), existing=True)
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    return path
+
+
 def _stopped_with_a_design(
     monkeypatch, costs, unmet=(), stop="cancelled", fails=(), worse=None
 ):
@@ -559,6 +572,30 @@ def test_a_need_the_library_has_nothing_for_does_not_end_the_joint_search(
     assert _bought(out) == {"CAP_20_5M": 1}
 
 
+def test_a_design_that_meets_an_open_need_is_complete_and_not_compared(
+    run, tmp_path, monkeypatch
+):
+    """The least-cost choice leaves the transformers open, the joint one does not: their costs are not alike."""
+    path = _short_of_transformers(run, tmp_path)
+    _stopped_with_a_design(monkeypatch, (100.0, 90.0), stop="converged")
+    s = _joint(run, library=path)["summary"]
+    assert (s["fallback"], s["unmet"], s["complete"]) == (False, [], True)
+    assert s["comparable"] is False
+
+
+def test_the_check_of_a_design_found_at_the_limit_runs_to_its_end(run, monkeypatch):
+    _stopped_with_a_design(monkeypatch, (100.0, 90.0))
+    judged, stops = campus_joint._recheck, []
+
+    def recheck(*a):
+        stops.append(a[-1].should_stop)
+        return judged(*a)
+
+    monkeypatch.setattr(campus_joint, "_recheck", recheck)
+    assert _joint(run)["summary"]["stop"] == "limit"
+    assert stops == [None]
+
+
 def test_a_design_with_an_open_need_never_beats_a_complete_one_on_cost(
     run, monkeypatch
 ):
@@ -575,14 +612,7 @@ def test_a_cheaper_design_that_loads_an_open_need_more_does_not_win(
     run, tmp_path, monkeypatch, worse, stands
 ):
     """Two transformers of 30 MVA without a successor in the library: both designs leave them open."""
-    library = yaml.safe_load(DEFAULT_PATH.read_text())
-    library["transformers"] = []
-    path = tmp_path / "no_transformers.yaml"
-    path.write_text(yaml.safe_dump(library))
-    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
-    for unit in spec["campus"]["transformers"].values():
-        unit.update(sn_mva=_v(30.0), existing=True)
-    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    path = _short_of_transformers(run, tmp_path)
     _stopped_with_a_design(monkeypatch, (100.0, 90.0), stop="converged", worse=worse)
     out = _joint(run, library=path)
     s = out["summary"]
@@ -590,6 +620,7 @@ def test_a_cheaper_design_that_loads_an_open_need_more_does_not_win(
     assert (s["fallback"], s["milp_cost"]) == (
         (True, 100.0) if stands else (False, 90.0)
     )
+    assert (s["complete"], s["comparable"]) == (False, True)
     if stands:
         assert "comes closer to what transformer TR1+TR2 needs" in out["fallback"]
 

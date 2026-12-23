@@ -223,6 +223,26 @@ def test_a_manifest_that_lacks_a_hash_is_stale(tmp_path, monkeypatch):
     assert ce._stale("p", d) is False
 
 
+@pytest.mark.parametrize("kind", ["capacitor_bank", "shunt_reactor", "statcom"])
+def test_a_study_with_steps_chosen_by_the_old_rule_is_stale(
+    tmp_path, monkeypatch, kind
+):
+    """Only a bank or a reactor has steps; the manifest of a study with neither records no rule."""
+    import hashlib
+
+    d = _campus(tmp_path, monkeypatch)
+    spec = {"campus": {"compensation": [{"name": "C1", "kind": kind}]}}
+    text = ce.yaml.safe_dump(spec, sort_keys=False)
+    (d / ce.CAMPUS_FILE).write_text(text)
+    manifest = d / "run" / ce.cs.CAMPUS_MANIFEST
+    record = json.loads(manifest.read_text())
+    record["campus_sha256"] = hashlib.sha256(text.encode()).hexdigest()
+    manifest.write_text(json.dumps(record))
+    assert ce._stale("p", d) is (kind != "statcom")
+    manifest.write_text(json.dumps({**record, **ce.cs.step_rule(spec)}))
+    assert ce._stale("p", d) is False
+
+
 def test_a_task_with_no_recorded_fingerprint_is_stale_and_one_with_no_brief_is_not(
     monkeypatch,
 ):

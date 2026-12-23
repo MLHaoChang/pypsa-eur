@@ -10,6 +10,7 @@ The oracles do not run the code under test:
 * the returned compliance is checked against a direct pandapower solve of
   the returned campus file with the returned dispatch.
 """
+import dataclasses
 import math
 
 import pandapower as pp
@@ -279,25 +280,93 @@ def test_a_choice_that_loads_an_open_need_more_does_not_beat_the_least_cost_one(
     assert chosen == ["1 x T_A", "1 x CAP4"] and "comes closer to what cable CB1 needs" in out["fallback"]
 
 
-def test_an_open_need_is_worse_when_its_own_check_is_missed_by_more():
-    import pandas as pd
+def _one_transformer(spec, lib):
+    """The cable open as above and one transformer to buy: the joint choice can only be the least-cost one."""
+    spec["campus"]["cables"]["CB1"]["max_i_ka"]["value"] = 0.5
+    lib["transformers"] = lib["transformers"][:1]
+
+
+@pytest.mark.parametrize("change, compared", [({}, True), ({"holds": False}, False),
+                                              ({"unmet": frozenset({"cable CB9"})}, False)],
+                         ids=["the same need open", "least cost fails", "another need open"])
+def test_costs_are_compared_only_when_the_least_cost_choice_holds_with_the_same_needs_open(
+        tmp_path, monkeypatch, change, compared):
+    """`feasible` is false in all three, for the cable; it does not decide."""
+    from gridspine.static import campus_milp
+    pick = campus_milp.select_assets
+
+    def picked(*a, **kw):
+        out = pick(*a, **kw)
+        assert out["state"].feasible is False
+        for k, v in change.items():
+            setattr(out["state"], k, v)
+        return out
+
+    monkeypatch.setattr(campus_milp, "select_assets", picked)
+    out, chosen = _held_joint(tmp_path, _one_transformer)
+    assert chosen[0] == "1 x T_A"
+    assert (out["fallback"] is not None and "cheaper than the least-cost" in out["fallback"]) is compared
+
+
+def test_only_a_held_needs_own_check_at_its_own_asset_is_excused():
     from types import SimpleNamespace
 
-    from gridspine.static.campus_invest import _misses, left_worse
+    from gridspine.static.campus_milp import _Problem
+    prob = object.__new__(_Problem)
+    prob.needs = [SimpleNamespace(key="switchgear B", kind="switchgear", target={"bus": "B"}),
+                  SimpleNamespace(key="cable C", kind="cable", target={"cable": "C"}),
+                  SimpleNamespace(key="cable D", kind="cable", target={"cable": "D"})]
+    prob.held = {"switchgear B", "cable C"}
+
+    def excused(check, elem):
+        return prob._of_held((check, (2030, 1), "intact", elem, 1))
+
+    assert excused("ik", "B") and excused("ip", "B") and excused("cl", "C")
+    assert not any(excused(c, e) for c, e in (("ik", "X"), ("ip", "X"), ("cl", "D"), ("cl", "B"), ("ik", "C"), ("v", "B")))
+
+
+def test_a_need_open_without_a_failing_check_of_its_own_does_not_hold(tmp_path, monkeypatch):
+    """A reactive need that could not be sized: nothing fails, but nothing says that it is met."""
+    from gridspine.static import campus_invest
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    settle = campus_invest.now_met
+
+    def unsized(needs, fails, study):
+        return [dataclasses.replace(n, unresolved="not sized") if n.kind == "reactive" else n
+                for n in settle(needs, fails, study)]
+
+    assert campus_invest.select_assets(spec, table, sel, lib, req, PROFILE)["state"].holds is True
+    monkeypatch.setattr(campus_invest, "now_met", unsized)
+    state = campus_invest.select_assets(spec, table, sel, lib, req, PROFILE)["state"]
+    assert (state.holds, state.unmet) == (False, frozenset())
+
+
+def test_an_open_need_is_worse_when_its_own_check_is_missed_by_more():
+    from gridspine.static.campus_invest import left_worse
     cable, band = ("cable C", "cable_loading"), ("reactive", "pcc_reactive")
     pick = {cable: 1.8, band: 3.0}
     assert left_worse({cable: 1.8005, band: 2.0}, pick) is None
     assert left_worse({cable: 1.81}, pick) == "cable C"
     assert left_worse({cable: 1.1}, {band: 3.0}) == "cable C"           # met by the least-cost choice
-    study = SimpleNamespace(converged=True, campus={}, sizing=pd.DataFrame({"group": []}), short_circuit=pd.DataFrame(
-        {"bus": ["B", "B", "X"], "ikss_max_ka": [25.0, 30.0, 90.0], "rated_ka": [20.0, 20.0, 20.0]}))
-    import gridspine.static.campus_invest as ci
-    groups, ci._group_buses = ci._group_buses, lambda campus: {}
-    try:
-        fails = [("switchgear B", "switchgear", "", 2030)]
-        assert _misses(study, None, fails, [], None, {}) == {("switchgear B", "switchgear"): 1.5}
-    finally:
-        ci._group_buses = groups
+
+
+@pytest.mark.parametrize("ik, ip, worse", [(1.0, 1.0, None), (1.01, 1.0, "switchgear B"), (1.0, 1.01, "switchgear B")])
+def test_an_open_switchgear_need_counts_by_its_fault_current_and_its_peak(monkeypatch, ik, ip, worse):
+    """A planned board has no rating, so no check of it fails; the current decides."""
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from gridspine.static import campus_invest as ci
+    monkeypatch.setattr(ci, "_misses", lambda *a: {})
+    needs = [ci.Need("switchgear B", "switchgear", {"bus": "B"}, [], 2030, unresolved="too weak")]
+
+    def misses(ik, ip):
+        study = SimpleNamespace(short_circuit=pd.DataFrame(
+            {"bus": ["B", "B", "X"], "ikss_max_ka": [8.0, 9.0 * ik, 90.0], "ip_max_ka": [20.0, 22.0 * ip, 200.0]}))
+        return ci.open_misses(study, None, [], needs, None, {})
+
+    assert ci.left_worse(misses(ik, ip), misses(1.0, 1.0)) == worse
 
 
 def test_a_grid_voltage_outside_its_band_beside_an_open_reactive_need_does_not_hold(tmp_path):
@@ -316,10 +385,23 @@ def test_a_grid_voltage_outside_its_band_beside_an_open_reactive_need_does_not_h
     assert holds == {1.0: True, 1.15: False}
 
 
+def _weak_switchgear(_spec, lib):
+    lib["switchgear"] = [sg("SG20", 20.0, 2.0, 50e3), sg("SG110", 110.0, 2.0, 50e3)]
+
+
+def test_a_choice_that_raises_the_fault_level_at_open_switchgear_does_not_win(tmp_path):
+    """T_B saves the bank but its lower impedance raises the fault current at
+    both boards, for which the library has nothing strong enough."""
+    out, chosen = _held_joint(tmp_path, _weak_switchgear)
+    assert chosen == ["1 x T_A", "1 x CAP4"] and "comes closer to what switchgear" in out["fallback"]
+
+
 def test_a_need_that_nothing_in_the_library_cures_is_held_after_a_search_without_a_result(tmp_path):
-    """The library has switchgear, all of it too weak."""
+    """The library has switchgear, all of it too weak. One transformer to buy, so the fault level is the
+    same, and the bank that the least-cost choice buys is saved."""
     def weak(_spec, lib):
-        lib["switchgear"] = [sg("SG20", 20.0, 2.0, 50e3), sg("SG110", 110.0, 2.0, 50e3)]
+        _weak_switchgear(_spec, lib)
+        lib["transformers"] = lib["transformers"][1:]
 
     out, chosen = _held_joint(tmp_path, weak)
     assert chosen == ["1 x T_B", "none"] and out["fallback"] is None

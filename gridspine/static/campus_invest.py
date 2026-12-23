@@ -1169,18 +1169,24 @@ def _misses(study, compliance, fails, needs, req, lib_by_id):
             out[key, check] = float(q.max()) - req.q_limit_mvar
         elif check == "campus_voltage":
             out[key, check] = _excursion(compliance)
-        elif check == "switchgear" and need is not None and need.choice is not None and need.choice.items:
+        elif check == "switchgear" and need is not None and need.choice is not None:
             out[key, check] = -value(lib_by_id[need.choice.items[0][1]]["ik_rated_ka"])     # the strongest
-        elif check == "switchgear":                                                         # the board on site
-            rows = study.short_circuit[study.short_circuit["bus"] == key.split(" ", 1)[1]]
-            out[key, check] = float((rows["ikss_max_ka"] / rows["rated_ka"]).max())
     return out
 
 
 def open_misses(study, compliance, fails, needs, req, lib_by_id) -> dict:
-    """``_misses`` of the open needs' own checks (``own_unmet``)."""
+    """``_misses`` of the open needs' own checks (``own_unmet``). An open
+    switchgear need counts by its bus's fault current and peak, failing or
+    not: a planned board has no rating to fail. As logarithms, so that a
+    difference is a share of the current."""
     own = own_unmet(needs, fails)
-    return {k: v for k, v in _misses(study, compliance, fails, needs, req, lib_by_id).items() if k in own}
+    out = {k: v for k, v in _misses(study, compliance, fails, needs, req, lib_by_id).items() if k in own}
+    for n in needs:
+        if (n.key, "switchgear") in own:
+            rows = study.short_circuit[study.short_circuit["bus"] == n.target["bus"]]
+            out[n.key, "switchgear"] = math.log(rows["ikss_max_ka"].max())
+            out[n.key, "switchgear_peak"] = math.log(rows["ip_max_ka"].max())
+    return out
 
 
 def left_worse(mine, pick):
@@ -1191,7 +1197,7 @@ def left_worse(mine, pick):
                  if miss > pick.get((key, check), -math.inf) + _ALIKE.get(check, WORSE_TOL)), None)
 
 
-#: A loading or fault level this share of its rating higher counts as worse.
+#: A loading higher by this share of the rating, or a fault current by this share of itself, counts as worse.
 WORSE_TOL = 1e-3
 
 

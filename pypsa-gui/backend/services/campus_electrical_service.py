@@ -1492,10 +1492,12 @@ def _stale(project, d: Path) -> bool:
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
     m = json.loads(manifest.read_text())
-    text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
+    spec = yaml.safe_load(campus.read_text())
+    text = yaml.safe_dump(spec, sort_keys=False)
     return pin_stale(f"campus_study:{d}", [
         Pin("campus", m.get("campus_sha256"), lambda: hashlib.sha256(text.encode()).hexdigest()),
         Pin("network", m.get("network_sha256"), lambda: _file_digest(nc)),
+        *(Pin(k, m.get(k), lambda rule=rule: rule) for k, rule in cs.step_rule(spec).items()),
         *_library_pins(project, d),
         *_background_pins(project, d),
         *_contingency_pins(project, d),

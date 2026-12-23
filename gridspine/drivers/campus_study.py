@@ -203,7 +203,9 @@ from gridspine.static.campus_flow import (
     size_transformers,
     solve_cases,
 )
-from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
+from gridspine.static.campus_reactive import (
+    STEP_RULE, ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation,
+)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
 from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
 from gridspine.static.campus_joint import JointLimit, select_joint
@@ -361,6 +363,15 @@ def grid_code_profiles(extra_dirs=()) -> dict:
     return list_grid_codes(extra_dirs=extra_dirs)
 
 
+def step_rule(campus: dict) -> dict:
+    """``{"step_rule": STEP_RULE}`` for a campus with a capacitor bank or a
+    reactor on site, else ``{}``: the manifest records it, and a study made
+    under another rule for their steps reads out of date."""
+    compensation = ((campus or {}).get("campus") or {}).get("compensation") or []
+    stepped = any(c.get("kind") in ("capacitor_bank", "shunt_reactor") for c in compensation)
+    return {"step_rule": STEP_RULE} if stepped else {}
+
+
 def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     """Validate ``campus`` against the project at ``network_path``, then write
     the run (see the module docstring). Returns a summary: ``periods``,
@@ -383,6 +394,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
         "period_weightings": {str(p): weightings.get(p) for p in periods},
         "period_years": {str(p): w for p, w in spans.items()},
         "period_years_source": {str(p): src for p, src in span_source.items()},
+        **step_rule(campus),
     }
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)

@@ -76,6 +76,9 @@ from gridspine.static.switches import dead_buses, hours_without_result, joined, 
 from gridspine.templates.grid_codes import q_band_at
 
 _SUPPLIERS = frozenset({"bess", "pv", "wind", "fuel_cell", "genset"})
+#: How the steps of a bank or reactor on site are chosen; raise it when a
+#: stored study's steps could change. 2: also with the inverters backed off (E8-21).
+STEP_RULE = 2
 #: Units that offer reactive power at zero active power. A battery inverter
 #: stays connected and can run as a STATCOM. A genset that is not producing
 #: is not running. PV and wind at 0 MW are assumed to be disconnected:
