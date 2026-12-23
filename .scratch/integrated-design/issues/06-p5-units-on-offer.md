@@ -28,16 +28,16 @@ Blocked by: 01, 02 (G4), sourced failure data
     - The standing transformer stays, one is added: own breaker on each side, own board section where the board has two, sized to carry the whole connection.
     - Price from the library: the smallest unit that carries it at the site's power factor, plus one bay each side. **A part without a price is named and the sum shown as "at least EUR ...";** then the design is not called the cheapest (as in issue 37). While the operator's own charge and a second line are empty, the result names them too, but they do not block the ranking. Both can be typed and then count in full.
     - **While one is empty, the answer says how far it may go:** "stays cheapest up to EUR x of further connection cost" (coordinator, 23 December). x is the distance, in the cost the ranking uses and shown as a purchase price, to the cheapest design that reaches the goal **without** the added transformer; another design with one carries the same unknown cost and is skipped. If there is no such design: "no other design reaches the goal". Data centre, by hand: 4 + 2 with two transformers against 4 + 3 with one, 5.81 + 0.07 - 1.96 = about EUR 3.9 million before upkeep.
-    - Both out together: a share with a source or an input, named when not counted. The common line: named, or counted per km.
+    - Both out from one cause: 3.6 % of the failures, marked assumed, once GK A2 has agreed (issue 38); until then named as not counted. Each transformer has its own breaker, else the breaker counts in full. The common line: named, or counted per km.
     - A connection at one voltage has no transformer to double; there a second circuit is the measure. Its bad end is the breaker's alone (issue 30, point 10).
-12. **A spare transformer on site** is offered only when the user has typed the time to swap it.
+12. **A spare transformer on site** is offered with 192 h to put it in, marked assumed and changeable, **if GK A2 accepts that value;** until then only when the user has typed the time. Its price is the unit's without bays.
 
 ## Tests, each with a mutant that fails it
 
 - Every offered unit has a source for each figure that is set.
 - The 2030 candidate costs what the 2030 file says.
 - A changed cost reaches the ranking.
-- Second transformer at the grid connection: offered on a made-up network with two voltages, not offered at one voltage; the standing one is still there afterwards; a missing bay price gives "at least" and never the cheapest. Spare: not offered while the time to swap is empty. The limit x: typed as the cost, it makes the two designs equal, and one euro more changes the cheapest; a mutant that compares with the next design of any kind fails where that one has the added transformer too.
+- Second transformer at the grid connection: offered on a made-up network with two voltages, not offered at one voltage; the standing one is still there afterwards; a missing bay price gives "at least" and never the cheapest. Spare: not offered without a time to put it in. The limit x: typed as the cost, it makes the two designs equal, and one euro more changes the cheapest; a mutant that compares with the next design of any kind fails where that one has the added transformer too.
 - Connection cost or allowed size empty: no larger connection is offered. Both typed: never chosen above the allowed size.
 
 ## Templates (ALL-TEMPLATES-1)

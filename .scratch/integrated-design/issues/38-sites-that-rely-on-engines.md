@@ -96,19 +96,22 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 
 Taken here: each transformer has its own 132 kV breaker, hangs on its own section of the main board and carries the whole 40 MW. The rest as in the table above. Goal 3 h/yr, joint failures at the 95 % ends, in brackets at the mean shares:
 
-| Engines | One, grid out 18.4 h/yr | One, 34.6 h/yr | **Two,** 34.6 h/yr each | Cost against 6 engines and one transformer, EUR million |
-|---|---|---|---|---|
-| 4 + 1 of another kind | 11.7 | 19.4 | 1.9 (1.3) | 3.9 less |
-| 6 of one kind | 7.4 (5.4) | 9.9 (8.0) | 3.4 to 3.7 (1.6), not decided | 2.0 more |
-| **4 + 2 of another kind** | 4.7 | 7.3 | **0.9** (0.7) | **2.0 more** |
-| 4 + 3 of another kind | 2.0 | 2.8 | 0.6 | 7.8 more; 5.8 with one transformer |
-| 7 of one kind | 3.5 (2.4) | 4.1 to 4.3 (3.2) | 1.9 to 2.1 (1.1) | 7.8 more |
+| Engines | One, grid out 18.4 h/yr | One, 34.6 h/yr | **Two,** 34.6 h/yr each, never one cause for both | **Two, with 3.6 % shared failures (waits for GK A2)** | Cost against 6 engines and one transformer, EUR million |
+|---|---|---|---|---|---|
+| 4 + 1 of another kind | 11.7 | 19.4 | 1.9 (1.3) | 2.5 to 3.0 | 3.9 less |
+| 6 of one kind | 7.4 (5.4) | 9.9 (8.0) | 3.4 to 3.7 (1.6), not decided | 3.6 to 4.0 | 2.0 more |
+| **4 + 2 of another kind** | 4.7 | 7.3 | **0.9** (0.7) | **1.1 to 1.3** | **2.0 more** |
+| 4 + 3 of another kind | 2.0 | 2.8 | 0.6 | 0.6 to 0.7 | 7.8 more; 5.8 with one transformer |
+| 7 of one kind | 3.5 (2.4) | 4.1 to 4.3 (3.2) | 1.9 to 2.1 (1.1) | 1.9 to 2.2 | 7.8 more |
 
 - **4 + 2 with two transformers beats 4 + 3 with one:** about EUR 3.9 million cheaper and a third of the hours. Losing one section no longer takes the grid away, so the main board's part falls from 0.85 to 0.02.
-- **Both transformers out together is the open point.** The table multiplies their shares (0.14 h/yr). If one outage in ten took both, 3.5 h/yr more without the grid: 4 + 1 goes to 3.5, **so it is not called reached;** 4 + 2 to 1.5; 7 of one kind to 2.0 to 2.3. No figure for it was looked for yet.
+- **Both transformers out from one cause:** 3.6 % of the failures, upper value 4.5 %. It is the share for pairs of any component in US nuclear plants, not of transformers (`grid-connection.md` on `claude/assumed-range-templates`), so marked assumed. With 0.0260 failures a year that is 0.0018 joint ones: **1.1 h/yr if each is repaired on its own** (the first is back after half the time), **2.1 if both come back together.** For transformers the second is nearer: the time is mostly the wait for a new one, and both are ordered on the same day. The column shows both. The 0.14 h/yr of independent failures comes on top.
+- **4 + 1 is therefore not called reached:** 2.5 to 3.0 before the line from the grid is counted. 4 + 2 has room.
+- **Each transformer has its own breaker, and the price holds it:** the added one brings a 132 kV and a 33 kV bay, the standing one keeps its own. So the breaker's 4.0 h/yr is inside each 34.6, not on top. Two transformers behind one breaker would add 4.0 in full.
+- **No spare within reach: a new transformer takes 12 to 24 months** (Australian planners' assumption, not counted): 88 h/yr at 12 months and 1 % a year. The best design with one transformer, 4 + 3, then gives 5.7; 4 + 2 with two still 1.5 to 2.0. The result shows this beside the range.
 - **The line from the grid is not counted** (OUTAGE-DATA-4); two transformers on one line share it. Each hour a year without it adds 0.47 h with 5 engines, 0.16 with 6, 0.05 with 7. With two transformers it is the largest thing missing: the result names it.
 - **Price, library, 2025 euros:** 132/33 kV 50 MVA 1,548,000 (40 MVA: 1,453,600; the row goes up to 100 MVA, only 33/11 kV ends at 40), plus bays 343,600 and 69,000: **EUR 1.96 million.** 50 MVA because 40 MW need more than 40 MVA at a power factor below 1. Plus or minus 30 %. Missing: what the operator charges, a second line, the work on the standing 132 kV side. Another published price for a 110 kV transformer bay is 2.0 million (`../cost-path.md`): then about 3.6 million, still below one engine.
-- **A spare transformer on site** instead: the repair becomes the time to swap, which no source gives, so it is an input. With one week (assumed) the grid is out 8.4 h/yr: 4 + 3 gives 1.5, 7 of one kind about 2.8, 4 + 2 about 3.1. It costs at most the 1.55 million of the unit. The second one in service is better, because it also covers a lost section.
+- **A spare transformer on site** instead: 192 h to put it in, an IEEE estimate of 1979 for work around the clock; a US utility group says 1 week. That is 5.0 h/yr plus the breaker's 4.0: 4 + 3 gives 1.5, 7 of one kind 2.8 to 3.0, 4 + 2 about 3.2. A spare fetched within a month: 19 h/yr. It costs at most the 1.55 million of the unit. The second one in service is better: it also covers a lost section and has a breaker of its own.
 - The connection stays at 40 MW. Whether two transformers allow more is the operator's to say.
 
 ## Conditions
@@ -133,7 +136,7 @@ Taken here: each transformer has its own 132 kV breaker, hangs on its own sectio
 - The figure to enter: with it the design is just under the goal, one step above it is not.
 - Records of 1 engine and 1 year without a failure do not prove 0 %.
 - What hangs on a lost section is gone, sun and wind included; the mutant leaves the solar plant in.
-- **Two transformers:** by hand, each out 34.6 h/yr, independent, each able to carry the load, no engines: 34.6 x 34.6 / 8,760 = **0.137 h/yr**; with one outage in ten taking both, at least 3.46. The mutant that adds the two gives 69.2.
+- **Two transformers:** by hand, each out 34.6 h/yr, independent, each able to carry the load, no engines: 34.6 x 34.6 / 8,760 = **0.137 h/yr**; with 3.6 % shared failures of a transformer that fails 0.0260 times a year for 1,178.5 h, 2 x 0.036 / 1.036 x 0.0260 x 1,178.5 = **2.13 h/yr** more if both come back together, 1.06 if each is repaired on its own. The mutant that adds the two gives 69.2.
 - **The grid connection never carries more than its rating.** By hand: grid 40 MW, out 18.4 h/yr (0.21 %); load 45 MW; two engines of 10 MW, each out 10 % of the time, independent, no battery. Short whenever the grid is out, or both engines are: 0.0021 + 0.9979 x 0.01 = 1.208 %, **105.8 h/yr**. The mutant without the limit gives 18.4. A second case with the engines' board section lost and one engine beside the grid: short 10 % of that time; the mutant gives 0.
 - A site without engines: neither offer nor sentence.
 
