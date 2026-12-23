@@ -287,9 +287,13 @@ def size_tolerance(*sizes: float) -> float:
     return max(1e-5 * size, min(1e-3, 1e-2 * size), 1e-6)
 
 
+#: The unit of a size, per component class.
+_SIZE_UNITS = {"Store": "MWh", "Line": "MVA", "Transformer": "MVA", "Generator": "MW", "StorageUnit": "MW", "Link": "MW"}
+
+
 def outside_limits(n) -> list[str]:
     """After a solve: each asset whose stored size of a period is outside its limits for that period, or has no
-    stored size. Empty when every limit held, as it must."""
+    stored size, in plain words (the failure card shows them). Empty when every limit held, as it must."""
     results = (getattr(n, "meta", None) or {}).get("vintage_results") or {}
     out = []
     for component_class, name, stages in _staged(n):
@@ -298,10 +302,13 @@ def outside_limits(n) -> list[str]:
         for period, limits in sorted(stages.items()):
             size, lowest, highest = (built.get(period), float(limits.get("p_nom_min", 0.0)),
                                      float(limits.get("p_nom_max", math.inf)))
+            who, unit = f"{component_class} \u201c{name}\u201d", _SIZE_UNITS[component_class]
             if size is None:
-                out.append(f"{component_class} {name}: its limits for {period} were not applied")
+                out.append(f"{who}: its limits for {period} were not used")
             elif not lowest - size_tolerance(lowest) <= size <= highest + size_tolerance(highest):
-                out.append(f"{component_class} {name}: {size:g} built in {period}, limits {lowest:g}–{highest:g}")
+                limit = (f"at least {lowest:g} {unit} is required" if math.isinf(highest)
+                         else f"the limit is {lowest:g} to {highest:g} {unit}")
+                out.append(f"{who}: {size:g} {unit} built in {period}, but {limit}")
     return out
 
 
@@ -322,8 +329,8 @@ def stages_beside_a_size(n) -> bool:
     stored as built in the first period."""
     for component_class, name, _stages in _staged(n):
         spec = SUPPORTED_COMPONENTS[component_class]
-        row = getattr(n, spec["attr"]).loc[name]
-        if row[f"{spec['pnom']}_extendable"] and row[spec["pnom"]] > 0:
+        # Also one whose own growth is switched off: its size was topped up in the same way.
+        if getattr(n, spec["attr"]).at[name, spec["pnom"]] > 0:
             return True
     return False
 

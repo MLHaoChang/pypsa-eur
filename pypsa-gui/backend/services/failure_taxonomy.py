@@ -28,6 +28,15 @@ _SUCCESS_STATUSES = {"ok", "optimal"}
 # more-specific combined cases (infeasible_or_unbounded) precede their parts.
 # Matched against a lowercased haystack built from condition (+ optional detail).
 _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
+    # First: the condition holds asset names, which may contain any other rule's words.
+    (
+        ("limits_per_period_broken",),
+        "limits_per_period_broken",
+        "The result breaks a size limit",
+        "The solve built a size outside the limits you set for a period, so its result "
+        "is not used. This is a fault in the app, not in your project. Please report it "
+        "with the lines below.",
+    ),
     (
         ("site_location_missing",),
         "site_location_missing",
