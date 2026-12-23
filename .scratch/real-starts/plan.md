@@ -1,6 +1,6 @@
 # Process units planned with real starts and stops (E1-30, part 2)
 
-Status: GO from GK A on 0411f197 (23 December), with rulings at the end, which outrank the text above them. GK finance: open
+Status: GO from GK A on 764433ba (23 December), with the rulings at the end. GK finance: open
 
 The issue and GK A's measurements are in `.scratch/engine-check-2026-12-22/issues/e1-30-*.md` on the coordinator's branch. E1-32 (ramp rows) lands first; without it a unit with a ramp limit starts at too high a load.
 
@@ -34,8 +34,8 @@ The issue and GK A's measurements are in `.scratch/engine-check-2026-12-22/issue
    - A value the user set stays. Today a project stores 1 % whether or not someone chose it. So the setting becomes "automatic" with a marker for a chosen value; a stored 1 % without the marker reads as automatic, any other stored value as chosen.
 5. **Fallback.** It applies when the time limit is reached, or the solver returns no plan with real starts.
    - The solver has a real plan, but not to 0.1 %: use it and state its gap (question 1). This is still the same method.
-   - It has none: today's method. The relaxed cost is a lower limit; the same sizes with real starts give an upper limit. The difference is the measured gap. If even those can't be solved, the gap is "not known", never 0.
-   - The user reads: "This plan lets process units run below their minimum load, because no plan with real starts was found within 2 h. With real starts it costs 1.2 % more at the same sizes." (numbers from the run)
+   - It has none: solve today's sizes with real starts. If that finishes, it is the plan, with its gap to the lower limit (the higher of the relaxed cost and the solver's own bound).
+   - That fails too: today's relaxed plan, with the gap "not known", never 0. Then the user reads: "This plan lets process units run below their minimum load, because no plan with real starts was found within the time limit. How much more real starts would cost is not known."
    - Before the solve is refused as impossible: a site that has no solution with real starts but has one without gets the fallback too, and the text says that no plan with real starts exists. That can be true of a comparison site.
 
    **What happens to the other solves:** a difference is only ever taken between two solves of one method.
@@ -44,7 +44,8 @@ The issue and GK A's measurements are in `.scratch/engine-check-2026-12-22/issue
    |---|---|
    | The study's main solve | every solve of that study uses today's method |
    | A comparison solve or a sizing step of the study | the plan is solved once with today's method too, and that one difference uses the pair; its row says so |
-   | The plan or the comparison site of the investment case | the other one is solved with today's method for the case, and the case says so. The plan itself stays as it is |
+   | The plan of the investment case is relaxed | the comparison site is solved relaxed too |
+   | Only the comparison site has no real plan | the case is withheld, with the reason; the plan is not planned again |
 
    The report line on the check is in this PR; see "The line in the study report".
 6. **Old results** of projects with process units read as out of date (`solve_rules`, #3161), only those.
@@ -86,7 +87,7 @@ Needed where a plan falls back, or has no commitment (a full year). Today the ch
 
 ## Not in this package
 
-- A full year of 8,760 hours: relaxed commitment did not finish in the time allowed before, so real starts need a measurement first. Until then the plan has no commitment, as now, and says so. A measurement against the 24 h limit is my first follow-up.
+- A full year of 8,760 hours: relaxed commitment did not finish in the time allowed before, so real starts need a measurement first. Until then the plan has no commitment, as now, and says so. Measuring it against the 24 h limit is my first follow-up. The long window (`is_window_base`, `eh_concentrator_staged`) is in this package.
 - Rolling and year-by-year (myopic) solves use `auto` too. Each window then becomes an on/off solve; prices per window need the same second solve. Included only if step 3 fits them unchanged, otherwise the next PR.
 
 ## Questions
@@ -119,3 +120,7 @@ Conditions:
 10. Checks before and after through #3244's comparison tool, if landed.
 
 Expected plan costs of `eh_ammonia_staged` on master 4b07bcfc: 124,581,903 today, 126,622,455 with real starts, 128,489,859 with today's sizes and real starts.
+
+Stored 1 % without the marker reads as automatic: yes, with the precision used shown beside the cost.
+
+Callers of `run_simulation`: `routers/simulation.py`, `services/solve_queue.py`, `services/results/baseline.py`, `services/ic_sensitivity.py`, `services/study_chain/bundle_chain.py` (`_run_planning`), and in `services/adequacy/`: `eh_study`, `sweep`, `frontier`, `levers`, `redundancy`, `dtc`, `coupling_loop_runner`, `margin_loop_runner`. `full_solve_uc`: `solver_service` and `sizing_loop_runner.inner_uc`. The sensitivities use the method of the case they vary. Still to add: the number of solves and the time on both examples.
