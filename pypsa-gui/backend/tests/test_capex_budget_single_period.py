@@ -342,7 +342,7 @@ def test_a_staged_line_with_limits_per_period_is_built_in_its_own_year(comp):
 def test_a_list_of_assets_shows_five_and_counts_the_rest():
     n = _net(*[2028] * 7, staged=True)
     n.add("StorageUnit", "bess", bus="b", p_nom_extendable=True, overnight_cost=1e5)
-    n.storage_units[["build_year", "lifetime"]] = [0, float("inf")]
+    n.storage_units[["build_year", "lifetime"]] = [0, 3000.0]
     names = capex_budget.outside_the_periods(n, _cfg({"2030": 4e6}, n))
     assert names[-1] == "storage unit “bess” (no build year)"
     message = capex_budget.outside_the_periods_message(names)
