@@ -10,7 +10,7 @@ import toast from 'react-hot-toast'
 import { FileDown } from 'lucide-react'
 import { campusApi, type EquipmentSchedule, type EquipmentScheduleRow } from '../../api/campusElectrical'
 import { blobErrorReason } from '../../api/io'
-import { Btn, PageBody, PageSection } from '../../components/PageKit'
+import { Btn, PageBody, PageSection, Tag } from '../../components/PageKit'
 import { useUIStore } from '../../store/uiStore'
 import { openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { money } from '../../utils/money'
@@ -88,11 +88,11 @@ function Assumptions({ data }: { data: EquipmentSchedule }) {
   if (data.assumptions.length === 0) return null
   const kinds = new Map(data.rows.map(r => [r.kind, r.kind_label]))
   return (
-    <PageSection title="Assumptions" hint="the study assumed these values">
+    <PageSection title="Assumptions" hint="assumed by the study, or set in the study settings">
       <ul className="text-[11px] space-y-1" data-testid="schedule-assumptions">
         {data.assumptions.map((a, i) => (
           <li key={`${a.applies_to}-${a.name}-${i}`} className="flex items-center gap-2">
-            <SourceChip source="assumed" />
+            {a.source === 'declared' ? <Tag tone="purple">Study setting</Tag> : <SourceChip source="assumed" />}
             <span>
               <span className="text-muted">{kinds.get(a.applies_to) ?? cap(a.applies_to)}: </span>
               {a.label}: {String(a.value)}{a.unit ? ` ${a.unit}` : ''}

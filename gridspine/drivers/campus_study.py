@@ -1159,13 +1159,15 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
 def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
                   pf: float | None = None, profile_dirs=(), pcc_switchgear: bool = True,
                   method: str = "least_cost", progress=None, should_stop=None,
-                  parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus") -> dict:
+                  parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus",
+                  cables: CableAssumptions = CableAssumptions()) -> dict:
     """Least-cost electrical assets for a ranked run, AC-checked (module
     docstring). ``library`` is a path, or None for the shipped library;
     ``profile`` may be a project profile in ``profile_dirs``, as for
     ``size_campus``. ``pcc_switchgear`` False leaves the PCC's switchgear to
     the grid operator (``select_assets``); the choice is written with the
-    results.
+    results. ``cables`` are the assumptions of ``rate_campus``: a bought cable
+    passes the same checks.
     Writes the investment files and returns ``{"investment", "cost",
     "compliance", "history", "dispatch", "spec", "unresolved", "scope"}``.
 
@@ -1206,7 +1208,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     spec["campus"].update({k: {str(name): e for name, e in spec["campus"][k].items()}
                            for k in ("buses", "transformers", "cables", "units") if spec["campus"].get(k)})
     out = choose(spec, hourly, selection, lib, req, grid_code, criteria,
-                 pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
+                 pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control, cables=cables,
                  period_years=manifest.get("period_weightings"),
                  not_judged={eid: f"{UNJUDGED_NOTE}{unstated_reason({eid: pair})}" for eid, pair in run_unstated(run_dir).items()},
                  **hooks)

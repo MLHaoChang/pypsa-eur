@@ -130,7 +130,7 @@ ASSUMPTION_LABELS = {
     "n": "Thermal heat factor",
     "tk_s": "Fault duration",
     "tkr_s": "Rated short-time duration",
-    "derating": "Derating",
+    "derating": "Usable cable current, share of rated",
     "vd_limit_pct": "Voltage drop limit",
     "pf": "Power factor",
     "t_clear_s": "Clearing time",

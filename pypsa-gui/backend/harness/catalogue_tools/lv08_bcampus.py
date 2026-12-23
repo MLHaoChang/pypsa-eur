@@ -73,6 +73,7 @@ TOOLS = [
             "invest": {"type": "boolean"},
             "pcc_switchgear_by_operator": {"type": "boolean"},
             "pcc_tap_control": {"type": "string", "enum": ["campus", "grid_operator"]},
+            "cable_derating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
         },
         ["project_id"],
     ),

@@ -27,6 +27,8 @@ export interface CampusSettings {
   /** Who moves the PCC transformer's on-load taps (plan C15); absent in a run
    *  saved before it existed, which means the campus. */
   pcc_tap_control: PccTapControl
+  /** Share of its rated current a library cable may carry as laid; absent in a run saved before it existed. */
+  cable_derating?: number
 }
 
 export type PccTapControl = 'campus' | 'grid_operator'

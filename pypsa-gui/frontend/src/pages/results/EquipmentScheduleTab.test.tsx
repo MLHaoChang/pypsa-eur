@@ -39,6 +39,7 @@ const SCHEDULE: EquipmentSchedule = {
   assumptions: [
     { applies_to: 'switchgear', name: 'mu', label: 'Breaking-current factor', value: 1, unit: '', source: 'assumed' },
     { applies_to: 'switchgear', name: 'tk_s', label: 'Fault duration', value: 1, unit: 's', source: 'assumed' },
+    { applies_to: 'cables', name: 'derating', label: 'Usable cable current, share of rated', value: 0.7, unit: '', source: 'declared' },
   ],
   missing: [],
   stale: false,
@@ -73,6 +74,8 @@ describe('Hand-off › Equipment schedule', () => {
     const assumed = screen.getByTestId('schedule-assumptions').textContent!
     expect(assumed).toContain('Breaking-current factor: 1')
     expect(assumed).toContain('Fault duration: 1 s')
+    expect(assumed).toMatch(/Study setting.*Usable cable current, share of rated: 0\.7/)
+    expect(assumed.match(/Assumed/g)).toHaveLength(2)
     expect(assumed).not.toMatch(/\bmu\b/)
     expect(screen.queryByTestId('schedule-stale')).toBeNull()
   })

@@ -172,7 +172,8 @@ _UNITS = {
 
 
 def assumptions_table(sg: SwitchgearAssumptions, cb: CableAssumptions) -> list[dict]:
-    """The assumptions as rows ``{applies_to, name, value, unit, source}``, for the schedule's footer."""
+    """The assumptions as rows ``{applies_to, name, value, unit, source}``, for the schedule's footer: ``assumed``
+    at the suggested value, ``declared`` when the run was given another."""
     rows = [
         {"applies_to": "switchgear", "name": k, "value": v}
         for k, v in asdict(sg).items()
@@ -181,7 +182,20 @@ def assumptions_table(sg: SwitchgearAssumptions, cb: CableAssumptions) -> list[d
         {"applies_to": "cables", "name": k, "value": v} for k, v in asdict(cb).items()
     ]
     rows.append({"applies_to": "cables", "name": "k", "value": cb.k})
-    return [{**r, "unit": _UNITS[r["name"]], "source": "assumed"} for r in rows]
+    suggested = {
+        "switchgear": asdict(SwitchgearAssumptions()),
+        "cables": {**asdict(CableAssumptions()), "k": CableAssumptions().k},
+    }
+    return [
+        {
+            **r,
+            "unit": _UNITS[r["name"]],
+            "source": "assumed"
+            if r["value"] == suggested[r["applies_to"]][r["name"]]
+            else "declared",
+        }
+        for r in rows
+    ]
 
 
 def thermal_current(

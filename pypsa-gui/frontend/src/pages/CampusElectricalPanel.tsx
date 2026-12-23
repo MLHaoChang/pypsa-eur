@@ -459,7 +459,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
   onRunLost: (settings: CampusSettings, why: string) => void
 }) {
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
-  const { k, margin, n1, invest } = draft
+  const { k, margin, n1, invest, cableShare } = draft
   const [refusal, setRefusal] = useState<string | null>(null)
   // The grid connection (profile, power factor, PCC ownership) is edited in section 3.
   const settings = (): CampusSettings => settingsFromDraft(draft)
@@ -498,6 +498,11 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         </Field>
         <Field label="Design margin (%)">
           <input aria-label="Design margin (%)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={margin} onChange={e => patch({ margin: e.target.value })} />
+        </Field>
+        <Field label="Usable cable current (% of rated)">
+          <input aria-label="Usable cable current (% of rated)" className={`${INPUT} w-[70px]`} inputMode="numeric"
+                 title="For library cables only: what a cable carries as laid, for grouping, soil and temperature. 80 % is an assumed planning value."
+                 value={cableShare} onChange={e => patch({ cableShare: e.target.value })} />
         </Field>
         <Field label="Transformer N-1" row>
           <input type="checkbox" aria-label="Transformer N-1" checked={n1} onChange={e => patch({ n1: e.target.checked })} />
