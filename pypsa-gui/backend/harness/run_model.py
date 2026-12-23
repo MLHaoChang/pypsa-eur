@@ -119,12 +119,16 @@ def usable(
                 + _NOT_BUILT.get(error, "Its address or settings can't be used"),
             )
     if not price_known(profile):
-        alone = replace(profile, fallback_model=None)
-        of = "the fallback model of " if price_known(alone) else ""
+        name = f"“{_short(profile.label)}”"
+        if price_known(replace(profile, fallback_model=None)):
+            why = (
+                f"When {name} is overloaded, the app switches to another model, "
+                "and it has no price for that one"
+            )
+        else:
+            why = f"The app has no price for {name}"
         raise ModelUnusableError(
-            NO_PRICE,
-            f"The app has no price for {of}“{_short(profile.label)}”, "
-            "so it can't keep the run's cost limit",
+            NO_PRICE, f"{why}, so it can't keep the run's cost limit"
         )
     return profile
 

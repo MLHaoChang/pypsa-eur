@@ -450,7 +450,10 @@ def test_the_model_it_switches_to_needs_a_price_too(models):
     with pytest.raises(run_model.ModelUnusableError) as stop:
         run_model.usable({"run": {"model": run_model.record("chat")}}, None)
     assert stop.value.reason == "model_no_price"
-    assert "no price for the fallback model of “Model chat”" in stop.value.cause
+    assert stop.value.cause == (
+        "When “Model chat” is overloaded, the app switches to another model, and it "
+        "has no price for that one, so it can't keep the run's cost limit"
+    )
 
 
 @pytest.mark.parametrize("reason", ["envelope_expired", "step_failed", None])
