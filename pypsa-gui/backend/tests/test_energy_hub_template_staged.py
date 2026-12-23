@@ -76,6 +76,22 @@ def _digest(n) -> str:
     return h.hexdigest()[:16]
 
 
+def at_the_nominal_rate(n):
+    """The build as it was before REAL-RATE-1: its batteries' yearly cost at 7 % instead of 7 % less 2 % inflation.
+    Nothing else of a template's network depends on the rate."""
+    from services.asset_schema import derive
+
+    for a in n.storage_units.index:
+        if derive.has_parts("StorageUnit", n.storage_units.loc[a]):
+            derive.apply_parts(n, "StorageUnit", a, {}, discount_rate=0.07)
+    return n
+
+
+def config_at_the_nominal_rate(cfg):
+    """A template's solver settings as they were before REAL-RATE-1 added its inflation to them."""
+    return {k: v for k, v in cfg.items() if k not in ("inflation_rate", "annuity_rate_basis")}
+
+
 @pytest.fixture(scope="module")
 def staged():
     return T.BUILDERS[TID]()
@@ -117,7 +133,7 @@ def test_the_single_year_template_is_unchanged():
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
     # DC 21 M1: without the `eh_technology` label, and with the transformer's
     # failure data from before OUTAGE-DATA-1, master's digest.
-    assert _digest(_without_technology(with_former_outage_data(n))) == "2004dc56808b820a"
+    assert _digest(_without_technology(with_former_outage_data(at_the_nominal_rate(n)))) == "2004dc56808b820a"
 
 
 def test_three_periods_each_a_year_of_hours_with_their_own_length(staged):

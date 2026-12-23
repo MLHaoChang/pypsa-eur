@@ -955,7 +955,9 @@ class _Lin:
         return self
 
     def add(self, other, sign=1.0):
-        self.terms += [t * sign for t in other.terms]
+        """Add ``sign``·``other``. At sign 1 both hold the same term objects,
+        so a term is never changed once it is built."""
+        self.terms += other.terms if sign == 1.0 else [t * sign for t in other.terms]
         self.const = self.const + sign * other.const
         return self
 
@@ -967,6 +969,15 @@ class _Lin:
 
     def is_zero(self) -> bool:
         return not self.terms and not np.any(np.asarray(self.const) != 0)
+
+
+def _total(terms):
+    """Σ terms in one merge: a chain of ``+`` merges everything so far again
+    at each term. The terms keep their order, so the row is the same."""
+    from linopy import LinearExpression, merge
+
+    exprs = [t if isinstance(t, LinearExpression) else t.to_linexpr() for t in terms]
+    return exprs[0] if len(exprs) == 1 else merge(exprs, dim="_term")
 
 
 def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None) -> bool:
@@ -984,9 +995,7 @@ def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None) -> bool:
             exc.row, exc.short = refuse or name, short   # a fixed check that failed, not a bad input
             raise exc
         return False
-    expr = terms[0]
-    for t in terms[1:]:
-        expr = expr + t
+    expr = _total(terms)
     rhs_c = xr_series(const, coord) if isinstance(const, pd.Series) else float(const)
     m.add_constraints(expr >= rhs_c, name=name)
     if facts is not None:
@@ -1015,9 +1024,7 @@ def _cut_row(m, lhs: _Lin, cut, coord, facts):
             raise IslandRefusal(f"{name}: short by {cut['required'] - const:.4g} with nothing "
                                 "this solve can size")
         return
-    expr = terms[0]
-    for t in terms[1:]:
-        expr = expr + t
+    expr = _total(terms)
     m.add_constraints(expr >= cut["required"] - const, name=name)
     facts["cuts"]["applied"].append(name)
 
@@ -1494,6 +1501,12 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
             room.plus(avail * fixed * eta)
         return p_out(room, g, -1.0)
 
+    # Each GFM battery's share of (b↑) and (b↓), built once: every headroom
+    # row below sums them.
+    share_up, share_down = (
+        {s: p_store(_add_nominal(_Lin(sns_p), n, "StorageUnit", s, 1.0), s, sign) for s in gfm}
+        for sign in (-1.0, 1.0))
+
     def headroom_up(without=None, credit=None):
         """(b↑) less ``without``'s own share; ``credit``: a genset's share
         replaced by its step credit (E1's up row and the event rows)."""
@@ -1501,8 +1514,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
         for s in gfm:
             if s == without:
                 continue
-            _add_nominal(up, n, "StorageUnit", s, 1.0)
-            p_store(up, s, -1.0)
+            up.add(share_up[s])
         for g in online + spinning:
             if g == without:
                 continue
@@ -1529,8 +1541,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
         for s in gfm:
             if s == without:
                 continue
-            _add_nominal(down, n, "StorageUnit", s, 1.0)
-            p_store(down, s, 1.0)
+            down.add(share_down[s])
         return down
 
     up, down = headroom_up(credit=credit), headroom_down()
