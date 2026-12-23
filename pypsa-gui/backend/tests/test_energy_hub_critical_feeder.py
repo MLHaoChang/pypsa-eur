@@ -654,9 +654,9 @@ def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed(
 
 
 def _sun_never_fails(n):
-    """The solar generators with a typed rate of 0: without any failure data a goal is never reached."""
+    """The solar and wind generators with a typed rate of 0: without any failure data a goal is never reached."""
     sun = n.generators.index[
-        n.generators["carrier"].str.contains("solar|pv", case=False)
+        n.generators["carrier"].str.contains("solar|pv|wind", case=False)
     ]
     assert len(sun)
     n.generators.loc[sun, "outage_rate_value"] = 0.0
@@ -818,7 +818,7 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
     # The walkthrough's own case: Island Microgrid, its shipped 3 h/yr goal.
     from project_templates.eh_templates import build_eh_microgrid
 
-    n = build_eh_microgrid()
+    n = _sun_never_fails(build_eh_microgrid())
     if outage is not None:
         n.links.loc["hospital_feeder", ["outage_rate_value", "mttr_hours"]] = outage
     report = _run(n, _pack())
