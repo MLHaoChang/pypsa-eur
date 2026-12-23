@@ -403,12 +403,13 @@ def _series(n, frame, name, attr, values):
         ("Generator", dict(p_nom=50.0, active=False)),
         ("Generator", dict(p_nom=0.0, p_nom_extendable=True)),
         ("Generator", dict(p_nom=50.0, p_max_pu=0.0)),
+        ("Generator", dict(p_nom=float("inf"))),
         ("StorageUnit", dict(p_nom=50.0, max_hours=4.0)),
         ("Store", dict(e_nom=500.0)),
         ("Link", dict(bus0="fuel", bus1="crit", p_nom=0.0)),
         ("Link", dict(bus0="fuel", bus1="crit", p_nom=50.0)),
     ],
-    ids=["small", "switched off", "not built", "no sun", "battery", "store",
+    ids=["small", "switched off", "not built", "no sun", "no size", "battery", "store",
          "fuel link of 0 MW", "fuel link without fuel"],
 )  # fmt: skip
 def test_supply_that_can_not_carry_the_load_leaves_the_feed_named(supply):
@@ -466,6 +467,22 @@ def test_a_feed_that_brings_power_from_a_far_unit():
     assert _uncounted(n) == [("feed", "lines", ["island"], True)]
     n.generators.loc["gen_a", "p_nom"] = 45.0
     assert _uncounted(n) == []
+
+
+@pytest.mark.parametrize("fuel", ["well", "tank", "none"])
+def test_a_feed_that_brings_power_from_a_far_fuel_unit(fuel):
+    n = _feed("Line")
+    n.loads.at["hospital", "p_set"] = 0.0
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = 5.0
+    n.links.at["import_poc", "p_nom"] = 0.0
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Link", "chp", bus0="gas", bus1="crit", p_nom=100.0, efficiency=0.5, carrier="gas")  # fmt: skip
+    if fuel == "well":
+        n.add("Generator", "well", bus="gas", p_nom=200.0)
+    elif fuel == "tank":
+        n.add("Store", "tank", bus="gas", e_nom=1e6)
+    named = {f[0] for f in _uncounted(n)}
+    assert ("feed" in named) is (fuel != "none")
 
 
 def test_a_link_feeds_only_the_way_it_can_carry():

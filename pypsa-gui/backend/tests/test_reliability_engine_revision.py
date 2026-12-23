@@ -120,6 +120,11 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
+def test_the_summing_correction_does_not_mark_a_study_made_after_it():
+    rec = _record(report={"mc_lole_h": 0.0}, **{R.ENGINE_KEY: 2})
+    assert R.outdated(rec, _net(p_nom=33.3)) is False
+
+
 @pytest.mark.parametrize("odd", ["text", 5, 0, True, 1.5, [1], ["text"], [None]])
 def test_a_record_it_cannot_read_counts_as_old(odd):
     reports = [{"pipeline": odd}, {"pipeline": {"stages": odd}}]
