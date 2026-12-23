@@ -64,8 +64,8 @@ describe('the choice "Without failure data, assume"', () => {
   })
 
   it.each<[Partial<FS>, string]>([
-    [{ failures_per_year_bad: '0.05' }, 'The bad case has to be at least as bad as the good case.'],
-    [{ repair_hours_bad: '5' }, 'The bad case has to be at least as bad as the good case.'],
+    [{ failures_per_year_bad: '0.05' }, 'The bad case has to be at least as bad as the good case: at least as many hours out a year (failures × hours), and repairs at least as long.'],
+    [{ repair_hours_bad: '5' }, 'The bad case has to be at least as bad as the good case: at least as many hours out a year (failures × hours), and repairs at least as long.'],
     [{ repair_hours_good: '' }, 'Enter failures a year and hours to repair for the good case.'],
     [{ repair_hours_bad: '' }, 'The bad case needs both failures a year and hours to repair.'],
     [{ failures_per_year_bad: '10', repair_hours_bad: '900' }, '10 failures a year of 900 h each leave no hour of the year running.'],

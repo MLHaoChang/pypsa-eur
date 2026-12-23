@@ -95,7 +95,8 @@ class Range:
         g, b = self.good, self.bad
         if b is not None and (b.out < g.out or b.hours_to_repair < g.hours_to_repair):
             raise AssumedRangeError(
-                "The bad case has to be at least as bad as the good case."
+                "The bad case has to be at least as bad as the good case: at least as many hours out a year (failures × "
+                "hours), and repairs at least as long."
             )
 
 

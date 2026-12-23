@@ -1903,3 +1903,25 @@ def test_the_budget_never_rises_above_the_maximum():
 def test_an_integer_argument_refuses_overflow_and_bools(v):
     with pytest.raises(fr.FrontConfigError, match="mc_draws .* is not a number"):
         fr._int_arg("mc_draws", v, 0, 10)
+
+
+def test_the_front_says_its_shortfall_is_that_of_the_bad_case():
+    n = _hand()
+    n.generators["outage_range"] = ""
+    n.generators.loc["gas", "outage_rate_value"] = float("nan")
+    n.generators.loc["gas", "outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 1.0),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 4.0),
+        ("repair_hours_bad", 9.0),
+    ):
+        n.generators.loc["gas", col] = v
+    said = (
+        "Every design is shown for the bad case of the assumed failure data of “gas”, so the real shortfall can be "
+        "lower."
+    )
+    assert _run(n, lever="ens_cap", levels=[100.0])["range_note"].endswith(said)
+    n.generators[["failures_per_year_bad", "repair_hours_bad"]] = float("nan")
+    note = _run(n, lever="ens_cap", levels=[100.0])["range_note"]
+    assert note.endswith(said + " Where no bad case is published, the good case is used.")

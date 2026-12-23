@@ -754,7 +754,7 @@ def start_coupling_loop(
             iterations = (res or {}).get("iterations")
             if iterations is None:
                 iterations = record["iterations"]
-            warning = MC_WARNING_V1 + " " + LOOP_WARNING_V1
+            warning = MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on
             if any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
             ):

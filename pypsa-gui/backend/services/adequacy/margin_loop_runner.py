@@ -1033,7 +1033,7 @@ def start_margin_loop(
                     (out for src, out in zip(src_rows, rows_out)
                      if src is nearest_src), None)
 
-            warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
+            warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on
             if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
                    for r in rows_out):
                 warning += " " + MARGIN_MULTI_PERIOD_WARNING_V1

@@ -37,7 +37,11 @@ _REASONS = (
 
 def ranged_units(n) -> dict[tuple[str, str], tuple[ranges.Range, str]]:
     """``{(component, name): (range, class key)}`` of the units that take their outage data from a range."""
-    from services.adequacy.occurrence import resolve_outage_params
+    from services.adequacy.occurrence import (
+        FLAG_COL,
+        flag_is_set,
+        resolve_outage_params,
+    )
 
     out = {}
     for component in COMPONENTS:
@@ -46,6 +50,9 @@ def ranged_units(n) -> dict[tuple[str, str], tuple[ranges.Range, str]]:
             continue
         params = resolve_outage_params(n, component)
         for name in params.index[params["source"] == ranges.SOURCE]:
+            # Its output over time already holds its outages, so no engine gives it a rate.
+            if FLAG_COL in df.columns and flag_is_set(df.at[name, FLAG_COL]):
+                continue
             found = params.at[name, "range"]
             if found is not None:
                 key = str(df.at[name, ranges.CLASS_COL]).strip()

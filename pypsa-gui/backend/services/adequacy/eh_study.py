@@ -769,7 +769,7 @@ def _stage_mc_certify(st: _Study) -> None:
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
     from services.adequacy.range_text import without_data
     no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
-                           links=boundary["import_links"], storage=inputs.storage)
+                           storage=inputs.storage)
     payload = {
         "metric": "mc_lole",
         "certification_metric": pack.availability.certification_metric,

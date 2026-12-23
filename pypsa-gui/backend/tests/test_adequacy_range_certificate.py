@@ -4,6 +4,9 @@
 
 from __future__ import annotations
 
+import threading
+from types import SimpleNamespace
+
 import pytest
 
 from services.adequacy import assumed_ranges as A
@@ -184,3 +187,223 @@ def test_alike_is_what_the_simulation_cannot_tell_apart():
     assert alike["generators", "local0"] == alike["generators", "local1"]
     assert alike["storage_units", "b1"] == alike["storage_units", "b2"]
     assert alike["storage_units", "b1"] != alike["storage_units", "b3"]
+
+
+def test_a_unit_whose_output_holds_its_outages_gets_none_and_is_not_named():
+    from services.adequacy.link_supply import sampled_fleet
+
+    n = _hub(local0="wide")
+    n.generators["p_max_pu_includes_outages"] = False
+    n.generators.loc["local0", "p_max_pu_includes_outages"] = True
+    assert R.ranged_units(n) == {}
+    assert R.fleet_ranges(n, sampled_fleet(n))[0] == {}
+    assert "assumed_ranges" not in _certificate(n, target=20.0)
+
+
+def test_an_import_link_without_data_is_not_said_to_never_fail():
+    payload = _cert(_run(_cert_network(), _pack("strong_grid", target=100.0))).payload
+    assert "import" not in str(payload.get("no_failure_data"))
+
+
+# ── the certificate from figures given by hand ────────────────────────────
+
+
+def _by_hand(n, figures, *, storage=()):
+    """``certify`` with ``figures(rates, repairs)`` in the place of the simulation; the study's state and every case."""
+    from services.adequacy.copt import CoptUnit
+
+    cases = []
+    units = tuple(CoptUnit(g, 100.0, 0.0) for g in ("local0", "local1"))
+    side = SimpleNamespace(units=units, storage=tuple(storage))
+    frozen = SimpleNamespace(
+        mc_inputs=side, zonal_inputs=None, mc_pockets=(), critical_pockets=()
+    )
+    st = SimpleNamespace(
+        network=n,
+        sections={},
+        fixed_plan=None,
+        aborted=False,
+        certified="unset",
+        mc_lole_h="unset",
+        mark=lambda *a, **k: None,
+    )
+
+    def once(case):
+        g = case.network.generators
+        got = figures(g["outage_rate_value"], g["mttr_hours"], case)
+        cases.append(case)
+        if isinstance(got, tuple):
+            case.sections["certification"] = got
+            return
+        lole = got["lole"]
+        payload = {
+            "verdict": got["verdict"],
+            "confident": got["verdict"] == "pass",
+            "lole_h_per_horizon": lole,
+            "mc_lole_h": lole,
+            "lole_ci": [lole, lole],
+            "eue_ci": [0.0, 0.0],
+            "horizon_years": 1.0,
+            "feeder_bound": None,
+            "below_floor": False,
+            "min_draws": None,
+            **got.get("more", {}),
+        }
+        case.sections["certification"] = ("ok", payload, got.get("note"))
+
+    R.certify(st, once, lambda _st: (None, frozen))
+    return st, cases
+
+
+def test_every_case_gets_the_repair_time_of_its_end():
+    _st, cases = _by_hand(
+        _hub(local0="wide"), lambda q, h, _c: {"lole": 1.0, "verdict": "pass"}
+    )
+    got = [
+        c.network.generators.loc["local0", ["outage_rate_value", "mttr_hours"]].tolist()
+        for c in cases
+    ]
+    assert got == [
+        [pytest.approx(BAD.out), BAD.hours_to_repair],
+        [pytest.approx(GOOD.out), GOOD.hours_to_repair],
+    ]
+
+
+@pytest.mark.parametrize("undecided", ["bad", "good"])
+def test_a_case_that_is_not_decided_gives_its_own_reason(undecided):
+    def figures(q, _h, _c):
+        case = "bad" if q["local0"] == pytest.approx(BAD.out) else "good"
+        if case == undecided:
+            more = {"min_draws": 9000, "below_floor": True}
+            return {
+                "lole": 5.0,
+                "verdict": "inconclusive",
+                "more": more,
+                "note": "its note",
+            }
+        return {
+            "lole": 5.0,
+            "verdict": "pass" if case == "good" else "fail",
+            "note": "other",
+        }
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    _status, payload, note = st.sections["certification"]
+    assert payload["assumed_ranges"]["cause"] == "draws"
+    assert (payload["min_draws"], payload["below_floor"], note) == (
+        9000,
+        True,
+        "its note",
+    )
+    assert st.certified is False
+
+
+def test_a_range_that_decides_clears_the_reasons_of_the_single_cases():
+    def figures(q, _h, _c):
+        bad = q["local0"] == pytest.approx(BAD.out)
+        more = {
+            "rare_outages": ["x"],
+            "rare_outages_held": True,
+            "feeder_bound": {"h": 1.0},
+        }
+        more |= {"below_floor": True, "min_draws": 9000}
+        return {
+            "lole": 50.0 if bad else 1.0,
+            "verdict": "fail" if bad else "pass",
+            "more": more,
+            "note": "n",
+        }
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    _status, payload, note = st.sections["certification"]
+    assert payload["verdict"] == "inconclusive" and note is None
+    assert "rare_outages" not in payload and "rare_outages_held" not in payload
+    assert [payload[k] for k in ("feeder_bound", "below_floor", "min_draws")] == [
+        None,
+        False,
+        None,
+    ]
+
+
+@pytest.mark.parametrize(
+    "verdict, certified", [("pass", True), ("fail", False), (None, None)]
+)
+def test_the_study_takes_the_verdict_and_the_bad_cases_hours(verdict, certified):
+    def figures(q, _h, _c):
+        return {
+            "lole": 7.0 if q["local0"] == pytest.approx(BAD.out) else 3.0,
+            "verdict": verdict,
+        }
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    assert (st.certified, st.mc_lole_h) == (certified, 7.0)
+
+
+def test_a_case_without_figures_is_the_studys_own_section():
+    def figures(q, _h, case):
+        if q["local0"] == pytest.approx(BAD.out):
+            return {"lole": 7.0, "verdict": "pass"}
+        case.aborted = True
+        return ("not_established", None, "stopped in the good case")
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    assert st.sections["certification"] == (
+        "not_established",
+        None,
+        "stopped in the good case",
+    )
+    assert st.aborted is True and st.certified == "unset"
+
+
+def _batteries(*mwh):
+    from services.adequacy.mc import StorageSpec
+
+    return [StorageSpec(f"b{i}", 10.0, e, 1.0, 1.0) for i, e in enumerate(mwh)]
+
+
+@pytest.mark.parametrize("mwh, runs", [((20.0, 20.0), 2), ((20.0, 40.0), 6)])
+def test_unlike_batteries_turn_every_unit_alone(mwh, runs):
+    st, cases = _by_hand(
+        _hub(local0="wide", local1="mild"),
+        lambda *_a: {"lole": 1.0, "verdict": "pass"},
+        storage=_batteries(*mwh),
+    )
+    assert len(cases) == runs
+    said = st.sections["certification"][1]["assumed_ranges"]
+    assert said["every_mix"] is (runs == 2)
+
+
+@pytest.mark.parametrize("mwh, runs", [((20.0, 20.0), 1), ((20.0, 40.0), 5)])
+def test_the_check_turns_every_unit_alone_with_unlike_batteries(mwh, runs):
+    units = {("generators", x): (A.CLASSES["wide"].range, "wide") for x in "ab"}
+    metrics = {"lole_hours": 1.0, "lole_ci": [1.0, 1.0], "eue_ci": [0.0, 0.0]}
+    calls = []
+    inputs = SimpleNamespace(storage=_batteries(*mwh), nyears=1.0, common_cause=())
+    R.check(
+        dict(metrics),
+        lambda ends: calls.append(ends) or dict(metrics),
+        units,
+        alike={u: u for u in units},
+        goal_of=lambda m: {"verdict": "pass"},
+        inputs=inputs,
+        stop_event=threading.Event(),
+    )
+    assert len(calls) == runs
+
+
+def test_a_miss_shows_the_goal_block_of_the_good_case():
+    units = {("generators", "a"): (A.CLASSES["wide"].range, "wide")}
+
+    def metrics(lole):
+        return {"lole_hours": lole, "lole_ci": [lole, lole], "eue_ci": [0.0, 0.0]}
+
+    _m, goal, _said = R.check(
+        metrics(90.0),
+        lambda ends: metrics(40.0),
+        units,
+        alike={u: u for u in units},
+        goal_of=lambda m: {"verdict": "miss", "of": m["lole_hours"]},
+        inputs=SimpleNamespace(storage=(), nyears=1.0, common_cause=()),
+        stop_event=threading.Event(),
+    )
+    assert goal == {"verdict": "miss", "of": 40.0}

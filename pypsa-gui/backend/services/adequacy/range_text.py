@@ -120,16 +120,29 @@ def sizing_note(n, inputs) -> str:
     )
 
 
-def without_data(n, *, buses=None, links=(), storage=()) -> dict | None:
+def front_note(units: dict[str, bool]) -> str:
+    """What the comparison of designs by cost says of its assumed failure data; "" without any. ``units``: each name and
+    whether it has a bad end."""
+    if not units:
+        return ""
+    return (
+        f"Every design is shown for the bad case of the assumed failure data of {quoted(units)}, so the real shortfall "
+        "can be lower."
+        + (
+            ""
+            if all(units.values())
+            else " Where no bad case is published, the good case is used."
+        )
+    )
+
+
+def without_data(n, *, buses=None, storage=()) -> dict | None:
     """``{names, text}`` of the supply without failure data, counted as never failing; None without any. ``buses``
-    limits the generators to one side; ``links`` are the import Links and ``storage`` the simulated stores."""
+    limits the generators to one side; ``storage`` are the simulated stores. An import Link without data is not named: the
+    engines count it as 0 MW, which its own note says."""
     from services.adequacy.copt import must_take_generators
     from services.adequacy.eh_readiness import _NOT_EQUIPMENT_KW
-    from services.adequacy.occurrence import (
-        FLAG_COL,
-        flag_is_set,
-        resolve_outage_params,
-    )
+    from services.adequacy.occurrence import FLAG_COL, flag_is_set
 
     gens = n.generators
     names = []
@@ -142,9 +155,6 @@ def without_data(n, *, buses=None, links=(), storage=()) -> dict | None:
         if FLAG_COL in gens.columns and flag_is_set(gens.at[g, FLAG_COL]):
             continue
         names.append(g)
-    if links:
-        params = resolve_outage_params(n, "links")
-        names += [x for x in links if params.at[x, "source"] == "missing"]
     names += [str(s.name) for s in storage if s.source == "missing" and s.p_nom_mw > 0]
     if not names:
         return None
