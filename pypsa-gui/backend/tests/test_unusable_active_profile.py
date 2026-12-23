@@ -8,6 +8,7 @@ something else keeps the choice.
 from __future__ import annotations
 
 import json
+import stat
 import uuid
 
 import pytest
@@ -149,7 +150,11 @@ def _delete_a_profile(client):
 @pytest.mark.parametrize("save", [_save_a_role, _save_a_profile, _delete_a_profile])
 @UNUSABLE
 def test_saving_something_else_keeps_the_choice(
-    stored, reason, save, no_model, super_admin_client  # noqa: F811
+    stored,
+    reason,
+    save,
+    no_model,
+    super_admin_client,  # noqa: F811
 ):
     listed = isinstance(stored, dict) and isinstance(stored["profiles"], list)
     if listed:
@@ -163,7 +168,9 @@ def test_saving_something_else_keeps_the_choice(
         assert resp.status_code == 200, resp.text
         assert json.loads(after)["active_profile_id"] == stored["active_profile_id"]
         damaged = [e for e in stored["profiles"] if e["id"] == "my-server"]
-        assert [e for e in json.loads(after)["profiles"] if e["id"] == "my-server"] == damaged
+        assert [
+            e for e in json.loads(after)["profiles"] if e["id"] == "my-server"
+        ] == damaged
     else:
         # The file doesn't say what was chosen, so nothing is written over it.
         assert after == before
@@ -176,15 +183,26 @@ def test_saving_something_else_keeps_the_choice(
     with pytest.raises(llm_config.ActiveProfileUnusableError):
         llm_config.resolve_legacy_model("a-model-of-that-profile")
 
-    # Only choosing a model replaces the choice.
+    # Only choosing a model replaces the choice, and an unreadable file is kept.
+    path = llm_config.profiles_path()
+    path.chmod(0o644)
     llm_config.set_active("anthropic-opus")
+    kept = [p for p in path.parent.iterdir() if p.name.startswith(path.name + ".")]
+    if resp.status_code == 200:
+        assert kept == []
+    else:
+        assert [p.read_bytes() for p in kept] == [before]
+        assert stat.S_IMODE(kept[0].stat().st_mode) == 0o600
     save(super_admin_client)
     assert llm_config.resolve_active().id == "anthropic-opus"
 
 
 def test_settings_nested_too_deeply_to_read(no_model, client):
     _store("[" * 200_000)
-    assert "can't be read" in client.get("/api/chat/profiles").json()["active_profile_problem"]
+    assert (
+        "can't be read"
+        in client.get("/api/chat/profiles").json()["active_profile_problem"]
+    )
 
 
 def test_nobody_chose_anything(no_model):

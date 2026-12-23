@@ -2591,9 +2591,12 @@ def test_a_reopened_chat_whose_model_cannot_be_used_asks_you_to_choose(
     def send(**extra):
         resp = client.post(
             "/api/chat/stream", json={"session_id": "sess-gone", "message": "next", **extra})
-        return [p["error_kind"] for name, p in _parse_sse(resp.content) if name == "error"]
+        return [p for name, p in _parse_sse(resp.content) if name == "error"]
 
-    assert send() == ["unknown_profile_id"]
+    (error,) = send()
+    assert error["error_kind"] == "unknown_profile_id"
+    cause = "It was deleted." if entry == "deleted" else "Its saved settings can't be read."
+    assert error["message"].startswith(f"{cause} Your message was not sent.")
     assert built == []
     # The user's own choice is followed, on either kind of connection.
     send(profile_id=llm_config.BUILTIN_SONNET_ID)

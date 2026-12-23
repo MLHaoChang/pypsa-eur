@@ -776,6 +776,18 @@ def _entries_a_load_would_skip(written_ids: set[str]) -> list:
     return preserved
 
 
+def _keep_unreadable_file(path: Path) -> None:
+    """Keep the file that a choice is about to replace: one copy, owner only.
+    A second name for the same file, so it works where reading does not."""
+    kept = path.with_name(path.name + ".unreadable")
+    try:
+        kept.unlink(missing_ok=True)
+        os.link(path, kept)
+        kept.chmod(0o600)
+    except OSError:
+        logger.warning("llm profiles: %s could not be kept", path)
+
+
 def save_profiles(
     profiles: list[LLMProfile], active_id: str, roles: dict[str, str] | None = None,
     *, choosing: bool = False,
@@ -796,8 +808,8 @@ def save_profiles(
     """
     # `load_profiles` gave the default id then, which nobody chose. Only
     # `set_active` (`choosing`) may write one.
-    unreadable = None if choosing else _why_choice_is_unreadable()
-    if unreadable is not None:
+    unreadable = _why_choice_is_unreadable()
+    if unreadable is not None and not choosing:
         raise ChoiceUnreadableError(
             f"Nothing was saved: {unreadable}. Choose a model first"
         )
@@ -893,6 +905,8 @@ def save_profiles(
             json.dump(payload, handle, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
+        if unreadable is not None:
+            _keep_unreadable_file(path)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -937,6 +951,21 @@ def resolve_profile(profile_id: str | None) -> LLMProfile:
     if reason is not None:
         raise ActiveProfileUnusableError(reason, _label_of_unusable(active_id))
     return by_id[active_id]
+
+
+def unusable_profile_message(profile_id: str) -> str:
+    """What a chat says when its own profile can't be used."""
+    entries = (_read_file() or {}).get("profiles")
+    if not isinstance(entries, list):
+        cause = "The saved model settings can't be read"
+    elif any(isinstance(e, dict) and e.get("id") == profile_id for e in entries):
+        cause = "Its saved settings can't be read"
+    else:
+        cause = "It was deleted"
+    return (
+        f"{cause}. Your message was not sent. "
+        "Choose another model from the model menu and send it again."
+    )
 
 
 def resolve_active() -> LLMProfile:

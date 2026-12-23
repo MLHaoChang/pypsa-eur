@@ -1349,12 +1349,7 @@ def run_turn(
             "error",
             {
                 "error_kind": "unknown_profile_id",
-                "message": (
-                    "the model profile this chat asked for is no longer "
-                    "configured, so the message was not sent — it would "
-                    "otherwise have gone to a different provider. Pick a "
-                    "profile from the model menu and try again."
-                ),
+                "message": llm_config_module().unusable_profile_message(unknown_profile_id),
             },
         )
         yield "session_done", {"reason": "unknown_profile_id"}
@@ -2092,11 +2087,7 @@ def _run_turn_body(
             "error",
             {
                 "error_kind": "unknown_profile_id",
-                "message": (
-                    "the model profile this chat was using is no longer "
-                    "configured, so the message was not sent. Pick a profile "
-                    "from the model menu and try again."
-                ),
+                "message": llm_config_module().unusable_profile_message(session.profile_id),
             },
         )
         yield "session_done", {"reason": "unknown_profile_id"}
