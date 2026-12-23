@@ -589,3 +589,9 @@ def test_a_plan_exactly_at_the_goal_is_rarely_called_either_way():
     # Both parts of the rule are needed.
     assert _called(1000, 0.00285, ro.MIN_DRAWN)[0] > 0.036
     assert _called(1000, 0.00285, ro.MIN_DRAWN, plain=True)[0] > 0.07
+
+
+def test_an_iterate_keeps_the_missing_upper_end_of_a_miss():
+    from services.adequacy.coupling import _mc_block
+
+    assert _mc_block({"lole_hours": 3.4, "lole_ci": [2.9, None]})["lole_ci"] == [2.9, None]  # fmt: skip
