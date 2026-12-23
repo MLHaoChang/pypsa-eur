@@ -315,7 +315,7 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
                 "without its breakdown",
             )
     # Per battery: the life the sizing charged its cells for. Also where there is no single LP total.
-    from services.solver.battery_wear import charged, not_charged, unreadable
+    from services.solver.battery_wear import charged, not_charged, out_of_range, unreadable
 
     if worn := charged(n):
         out["battery_wear"] = worn
@@ -323,6 +323,8 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
         out["battery_wear_unreadable"] = True
     if missing := not_charged(n, cfg):
         out["battery_wear_not_charged"] = missing
+        if impossible := out_of_range(n, cfg):
+            out["battery_wear_out_of_range"] = impossible
     # Sanity: replace NaN/Inf with None for JSON safety.
     for k, v in list(out.items()):
         if isinstance(v, float) and not _math.isfinite(v):

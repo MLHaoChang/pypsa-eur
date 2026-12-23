@@ -48,6 +48,8 @@ export const getEhStudyWhy = (figure: EhStudyWhyFigure): Promise<EhStudyWhy> =>
   client.get(`/results/eh_study/why/${figure}`, { skipErrorToast: true })
     .then(r => r.data as EhStudyWhy)
 
+export interface OutOfRange { what: 'lifetime' | 'discount rate'; rule: string }
+
 /** `GET /results/objective_decomposition`: why the LP objective and the reported total system cost differ
  *  (template-e2e 18). `lp_total = cost_breakdown_total − nonextendable_fixed_cost_eur +
  *  period_weighting_adjustment_eur − reserve_revenue_eur + battery_wear_eur + residual_gap_eur`; the bridge fields are null under
@@ -70,6 +72,8 @@ export interface ObjectiveDecomposition {
   battery_wear?: BatteryWear[]
   /** Batteries whose cells have no price and life of their own: the sizing cannot count their wear. */
   battery_wear_not_charged?: string[]
+  /** Of those, the ones with a lifetime or discount rate outside the limits: which one, and the limits in words. */
+  battery_wear_out_of_range?: Record<string, OutOfRange>
   /** The stored record of the wear is damaged: the results leave the wear out. */
   battery_wear_unreadable?: boolean
   residual_gap_eur: number | null

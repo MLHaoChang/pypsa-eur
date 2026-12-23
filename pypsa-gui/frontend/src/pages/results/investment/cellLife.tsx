@@ -1,4 +1,4 @@
-import type { BatteryWear } from '../../../api/results'
+import type { BatteryWear, OutOfRange } from '../../../api/results'
 import type { ShortLivedCells } from '../../../api/types'
 import { fmtPower } from '../../../utils/format'
 import { money } from '../../../utils/money'
@@ -27,7 +27,8 @@ export function CellLifeNote({ cells }: { cells: ShortLivedCells[] | null | unde
   const uncounted = shown.filter(c => c.sizing_can_count === false)
   const advice = uncounted.length > 0
     ? ` The sizing cannot count the wear of ${uncounted.length === shown.length ? 'these cells'
-      : uncounted.slice(0, LISTED).map(c => `“${c.asset}”`).join(', ')}; see ${uncounted.length > 1 ? 'their sizes' : many ? 'its size' : "the battery's size"} in Results.`
+      : uncounted.slice(0, LISTED).map(c => `“${c.asset}”`).join(', ')
+        + (uncounted.length > LISTED ? ` and ${uncounted.length - LISTED} more` : '')}; see ${uncounted.length > 1 ? 'their sizes' : many ? 'its size' : "the battery's size"} in Results.`
     : shown.every(c => c.part === 'energy') ? ' The sizing now counts the wear of the cells. Solve again to use it.' : ''
   return (
     <div className="space-y-1 text-[11px] text-warn" data-testid="ic-cell-life">
@@ -65,9 +66,15 @@ export interface WearWords {
 }
 
 /** Under a battery's size: what the sizing counted for the wear of its cells. */
-export function wearWords(name: string, wear: BatteryWear[] | undefined, notCharged: string[] | undefined, store = false, built = true): WearWords | null {
+export function wearWords(name: string, wear: BatteryWear[] | undefined, notCharged: string[] | undefined, store = false, built = true,
+  outOfRange?: Record<string, OutOfRange>): WearWords | null {
   if (notCharged?.includes(name) && store) {
     return { line: null, details: [], warnings: ["The sizing does not count the wear of this battery's cells: it counts wear only for storage units. To count it, model the battery as a storage unit."] }
+  }
+  const bad = outOfRange?.[name]
+  if (notCharged?.includes(name) && bad) {
+    return { line: null, details: [], warnings: [`The sizing does not count the wear of this battery's cells: ${bad.rule}. `
+      + `Correct ${bad.what === 'lifetime' ? '“Energy part: lifetime” on the battery' : 'the discount rate'} and solve again.`] }
   }
   if (notCharged?.includes(name)) {
     return { line: null, details: [], warnings: ["The sizing does not count the wear of this battery's cells, because the cells have no "
@@ -100,9 +107,10 @@ export function wearWords(name: string, wear: BatteryWear[] | undefined, notChar
 
 /** Under a battery's own size row in Results. The wear the sizing counted, else (a result from before it did)
  *  the two cell lives; never both. */
-export function BatteryCellRows({ name, cells, wear, notCharged, columns, store }:
-  { name: string; cells: ShortLivedCells[] | null | undefined; wear?: BatteryWear[]; notCharged?: string[]; columns: number; store?: boolean }) {
-  const words = wearWords(name, wear, notCharged, store)
+export function BatteryCellRows({ name, cells, wear, notCharged, outOfRange, columns, store }:
+  { name: string; cells: ShortLivedCells[] | null | undefined; wear?: BatteryWear[]; notCharged?: string[]
+    outOfRange?: Record<string, OutOfRange>; columns: number; store?: boolean }) {
+  const words = wearWords(name, wear, notCharged, store, true, outOfRange)
   return (
     <>
       {!words?.line && <CellLifeRow name={name} cells={cells} columns={columns} />}

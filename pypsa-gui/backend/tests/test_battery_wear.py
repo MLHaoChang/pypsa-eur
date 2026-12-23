@@ -709,12 +709,14 @@ def test_cells_with_an_impossible_life_or_rate_are_named_not_charged(
     n.storage_units["carrier"] = "battery"
     n.storage_units[column] = value
     for c in (cfg(), cfg(inflation_rate=0.02)):
-        assert W.batteries(n, c) == {} and W.out_of_range(n, c) == {"bat": what}
+        assert W.batteries(n, c) == {} and W.out_of_range(n, c)["bat"]["what"] == what
         (issue,) = _check_battery_own_running_cost(n, c)
         assert (issue.code, issue.name) == ("battery_wear_not_counted", "bat")
         assert what in issue.message
         got = compute_objective_decomposition(n, None, c)
         assert got["battery_wear_not_charged"] == ["bat"]
+        rule = got["battery_wear_out_of_range"]["bat"]["rule"]
+        assert rule in issue.message  # Results and Issues give the same cause
 
 
 ROUTES = (

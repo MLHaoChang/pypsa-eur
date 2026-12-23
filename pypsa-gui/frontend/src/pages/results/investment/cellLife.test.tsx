@@ -95,6 +95,16 @@ describe('what the sizing counted for the wear', () => {
     expect(wearWords('bess', [wear()], ['bess'])).toEqual(
       { line: null, details: [], warnings: [expect.stringContaining('Energy part: lifetime')] })
   })
+  it('gives the cause Issues gives for a lifetime or rate outside the limits', () => {
+    const words = (what: 'lifetime' | 'discount rate', rule: string) =>
+      wearWords('bess', undefined, ['bess'], false, true, { bess: { what, rule } })!.warnings
+    expect(words('lifetime', 'their lifetime must be 1 to 200 years')).toEqual([
+      "The sizing does not count the wear of this battery's cells: their lifetime must be 1 to 200 years. "
+      + 'Correct “Energy part: lifetime” on the battery and solve again.'])
+    expect(words('discount rate', 'their discount rate must be above -50% and at most 1000% after inflation')).toEqual([
+      "The sizing does not count the wear of this battery's cells: their discount rate must be above -50% and at most 1000% after inflation. "
+      + 'Correct the discount rate and solve again.'])
+  })
   it('gives no advice about fields for a battery that is a store', () => {
     expect(wearWords('bess', undefined, ['bess'], true)!.warnings).toEqual([expect.stringContaining('only for storage units. To count it, model the battery as a storage unit.')])
   })

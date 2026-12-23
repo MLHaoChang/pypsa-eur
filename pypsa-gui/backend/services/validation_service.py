@@ -1430,13 +1430,11 @@ def _check_storage_cyclic_initial(n) -> list[Issue]:
 def _check_battery_own_running_cost(n, solver_config) -> list[Issue]:
     """A battery whose cell wear the sizing charges, with a running cost of its own that may stand for the same wear
     (projects made from older examples, owner decision WEAR-OLD-1). Named with a button, never changed unasked."""
-    from services.solver.battery_wear import CELL_LIFE, RATE, batteries, out_of_range, unreadable
+    from services.solver.battery_wear import batteries, out_of_range, unreadable
 
-    bounds = {"lifetime": f"{CELL_LIFE[0]:g} to {CELL_LIFE[1]:g} years",
-              "discount rate": f"above {RATE[0]:.0%} and at most {RATE[1]:.0%} after inflation"}
     out = [_warn("battery_wear_not_counted", "StorageUnit", name,
-                 f"Sizing can't count the wear of the cells of “{name}”: their {what} must be {bounds[what]}.")
-           for name, what in out_of_range(n, solver_config).items()]
+                 f"Sizing can't count the wear of the cells of “{name}”: {found['rule']}.")
+           for name, found in out_of_range(n, solver_config).items()]
     if unreadable(n):
         out.append(_warn("battery_wear_unreadable", "", "",
                          "The saved record of battery wear can't be read, so the results leave the wear out. "

@@ -138,12 +138,21 @@ def batteries(n, cfg) -> dict[str, dict]:
     }
 
 
-def out_of_range(n, cfg) -> dict[str, str]:
-    """The batteries whose cells have a price but a "lifetime" or "discount rate" the wear can't be worked out for."""
+def out_of_range(n, cfg) -> dict[str, dict]:
+    """The batteries whose cells have a price but a lifetime or discount rate the wear can't be worked out for:
+    `what` it is and the `rule` it breaks, in words."""
+    life = {
+        "what": "lifetime",
+        "rule": f"their lifetime must be {CELL_LIFE[0]:g} to {CELL_LIFE[1]:g} years",
+    }
+    rate = {
+        "what": "discount rate",
+        "rule": f"their discount rate must be above {RATE[0]:.0%} and at most {RATE[1]:.0%} after inflation",
+    }
     return {
-        name: "lifetime" if stated is None else "discount rate"
-        for name, _row, _price, stated, rate in _cells(n, cfg)
-        if stated is None or rate is None
+        name: life if stated is None else rate
+        for name, _row, _price, stated, own in _cells(n, cfg)
+        if stated is None or own is None
     }
 
 
