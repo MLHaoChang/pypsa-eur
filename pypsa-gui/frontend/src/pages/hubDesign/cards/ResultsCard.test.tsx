@@ -136,6 +136,18 @@ describe('ResultsCard product cost (issue 28)', () => {
     expect(tile.textContent).toContain('Cost of hydrogen')
     expect(tile.querySelector('[data-kpi-value]')?.getAttribute('data-kpi-value')).toBe('€\u00a02.35/kg')
   })
+  it('names the electrolysers that never run, whose cost the figure includes', async () => {
+    const tea = { lcoh_eur_per_kg: 2.345, lcoh_status: 'ok' as const, idle_electrolysers: [] as string[] }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: { ...tea, idle_electrolysers: ['spare'] } }))
+    mount()
+    expect((await screen.findByTestId('hub-results-lcoh-idle')).textContent)
+      .toBe('The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: spare.')
+    cleanup()
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea }))
+    mount()
+    await screen.findByTestId('hub-results-lcoh')
+    expect(screen.queryByTestId('hub-results-lcoh-idle')).toBeNull()
+  })
   it('shows no hydrogen tile for a design with none', async () => {
     mount()
     await screen.findByTestId('hub-results-cost')

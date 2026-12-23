@@ -499,16 +499,10 @@ def _live_result_df(n, accessor_name: str, attr: str, source: str = "lopf"):
 
 
 def has_electrolyser_links(n) -> bool:
-    """Any Link whose carrier the LCOH engine would price as an electrolyser."""
-    links = getattr(n, "links", None)
-    if links is None or links.empty or "carrier" not in links.columns:
-        return False
-    tokens = ("electrol", "p2g", "p2h2", "power-to-h2", "power-to-gas",
-              "power2gas", "hydrogen", "h2")
-    for c in links["carrier"].astype(str).str.strip().str.lower():
-        if any(t in c for t in tokens):
-            return True
-    return False
+    """Any Link the LCOH engine would price as an electrolyser."""
+    from services.results.lcoh import electrolyser_links
+
+    return bool(electrolyser_links(n))
 
 
 def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
@@ -639,7 +633,7 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
         f"{len(payload.get('rows') or [])} electrolyser Link(s), LHV basis")
     block.idle_electrolysers = idle_electrolysers(payload)
     if block.idle_electrolysers:
-        block.lcoh_note += (". It includes the fixed cost of electrolysers that are built but never run: "
+        block.lcoh_note += (". The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: "
                             + ", ".join(block.idle_electrolysers))
     block.notes = f"{block.notes}; {block.lcoh_note}"
 

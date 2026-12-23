@@ -15,3 +15,17 @@ An electrolyser that is built and paid for, but makes no hydrogen in the whole h
 - Hydrogen follows the ammonia rule: the idle plant's fixed cost, for its years in service, is in the fleet's cost and in the period's.
 - The plant has no figure of its own. A note names it.
 - A hub study from before this withholds its cost of hydrogen and says to run it again: it does not tell whether a plant was left out.
+
+## Found in review: a fuel cell counted as an electrolyser
+
+The cost of hydrogen took every Link with "H2" or "hydrogen" in its carrier for an electrolyser. The electricity of a running fuel cell counted as hydrogen made, and its fixed cost as a cost of making it. With the rule above, a fuel cell that never runs would have come in too. A Link that draws hydrogen at its first bus is no longer an electrolyser (`lcoh.py::electrolyser_links`).
+
+## Before and after
+
+| Template | Before | After | Idle plant |
+|---|---|---|---|
+| `eh_h2_hub` | 1.29 €/kg | 1.29 €/kg | none |
+| `eh_h2_hub_staged` | 1.93 €/kg | 1.93 €/kg | none |
+| `eh_ammonia_staged` | 1.34 €/kg | 1.34 €/kg | none |
+
+No template has a Link with hydrogen in its carrier other than an electrolyser.

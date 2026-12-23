@@ -1781,6 +1781,18 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     const flag = await screen.findByTestId('eh-report-lcoh-flag')
     expect(flag.textContent).toContain('out of date: run the study again')
     expect(flag.getAttribute('title')).toBe('The study counted every plant for all periods.')
+    expect(screen.getByTestId('eh-report-cost-reason').textContent).toBe('The study counted every plant for all periods.')
+  })
+
+  it('names the electrolysers that never run beside a cost of hydrogen that includes them', async () => {
+    const report = { ...REPORT, tea: { lcoe_eur_per_mwh: 42, lcoh_eur_per_kg: 1.43, lcoh_status: 'ok' as const, notes: null,
+      idle_electrolysers: ['spare', 'old'] } }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-cost-reason')).textContent)
+      .toBe('The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: spare, old.')
   })
 
   it('shows the not_established certification reason without inventing a LOLE', async () => {

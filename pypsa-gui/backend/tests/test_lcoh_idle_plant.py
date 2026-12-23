@@ -3,10 +3,13 @@ cost per kg, and the reader is told its name (finance ruling, 23 December 2026).
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pypsa
 import pytest
 
 from services.adequacy import eh_report as R
-from services.results.lcoh import compute_lcoh
+from services.results.lcoh import compute_lcoh, electrolyser_links, idle_electrolysers
 from services.solver_service import SolverConfig
 from tests.test_levelised_cost_years_in_service import (
     MW,
@@ -15,6 +18,8 @@ from tests.test_levelised_cost_years_in_service import (
     _solved,
     _stored,
 )
+
+FRONTEND = Path(__file__).parents[2] / "frontend/src/utils/idleElectrolysers.ts"
 
 
 @pytest.fixture(scope="module")
@@ -64,6 +69,46 @@ def test_the_study_names_the_plant_and_a_free_one_not(hub):
     assert tea.idle_electrolysers == ["spare"]
     assert tea.lcoh_note.endswith("built but never run: spare")
     assert tea.lcoh_note in tea.notes
+
+
+def test_the_app_and_the_study_say_it_in_the_same_words(hub):
+    note = R.compute_tea(cost_eur=1.0, served_energy_mwh=1.0, network=hub).lcoh_note
+    words = FRONTEND.read_text(encoding="utf-8").split("ELECTROLYSERS = '")[1]
+    assert words.split("'")[0] + "spare" in note
+
+
+def test_what_draws_hydrogen_is_no_electrolyser(hub):
+    """A fuel cell, a hydrogen turbine and a pipeline have "H2" in their carrier too."""
+    n = pypsa.Network()
+    n.add("Bus", ["el", "h2", "far"], carrier=["AC", "H2", "Hydrogen storage"])
+    for name, bus0, bus1, carrier in (
+        ("electrolyser", "el", "h2", "H2 Electrolysis"),
+        ("cell", "h2", "el", "H2 fuel cell"),
+        ("turbine", "far", "el", "H2 turbine"),
+        ("pipe", "h2", "far", "H2 pipeline"),
+        ("cable", "el", "el", "DC"),
+    ):
+        n.add("Link", name, bus0=bus0, bus1=bus1, carrier=carrier, p_nom=1.0)
+    assert electrolyser_links(n) == ["electrolyser"] and R.has_electrolyser_links(n)
+    n.remove("Link", "electrolyser")
+    assert electrolyser_links(n) == [] and not R.has_electrolyser_links(n)
+
+
+def test_a_solvers_rounding_is_no_run(hub):
+    """A trace from the solver gives no cost per kg of its own, over the horizon or a period."""
+    hub.model.solver_model = None  # a solved network can only be copied without it
+    n = hub.copy()
+    for t in (n.links_t.p0, n.links_t.p1):
+        t["spare"] = 1e-13
+    spare = next(
+        r
+        for r in compute_lcoh(n, SolverConfig(), result_df=_read)["rows"]
+        if r["name"] == "spare"
+    )
+    assert 0 < spare["h2_produced_mwh"] < 1e-6 and spare["lcoh_eur_per_kg_h2"] is None
+    assert [e["lcoh_eur_per_kg_h2"] for e in spare["by_period"]] == [None, None]
+    n.links.loc["spare", "p_nom_opt"] = 1e-9
+    assert idle_electrolysers(compute_lcoh(n, SolverConfig(), result_df=_read)) == []
 
 
 def test_a_study_from_before_the_rule_withholds_its_cost_of_hydrogen(hub):

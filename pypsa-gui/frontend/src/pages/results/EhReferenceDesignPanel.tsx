@@ -38,6 +38,7 @@ import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvali
 import { ehStudyRefetchInterval } from './ehStudyPoll'
 import { useChatStore } from '../../store/chatStore'
 import { figureBasis, figureName } from '../../utils/figureWords'
+import { idleElectrolysersNote } from '../../utils/idleElectrolysers'
 import { nk } from '../../utils/queryKeys'
 import { blockerMessage } from './McPanel'
 import { downloadCSV, downloadJSON, fmtCurrency, fmtEnergy, fmtMwhNumber, fmtPower } from './shared'
@@ -1752,8 +1753,12 @@ export function EhReferenceDesignPanel() {
                 )}
               </div>
 
-              {/* Why a cost above is missing. */}
-              {[report.cost_note, report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note].map(note => note && (
+              {/* Why a cost above is missing, and what the cost of hydrogen includes beside the plants that run. */}
+              {[report.cost_note, report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note,
+                report.tea?.unit_costs_out_of_date && lcoh?.status === 'not_established' && lcoh.note,
+                lcoh?.value != null && !!report.tea?.idle_electrolysers?.length
+                  && idleElectrolysersNote(report.tea.idle_electrolysers),
+              ].map(note => note && (
                 <p key={note} className="text-[10px] text-muted" data-testid="eh-report-cost-reason">{note}</p>
               ))}
 

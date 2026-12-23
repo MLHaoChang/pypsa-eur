@@ -7,6 +7,7 @@ import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
+import { idleElectrolysersNote } from '../../../utils/idleElectrolysers'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
@@ -371,6 +372,11 @@ export function ResultsCard() {
               state="ready" dimmed={stale || freshnessUnknown} />
           )}
           {lcoaReason && <Kpi testId="hub-results-lcoa" label="Cost of ammonia" value="" state="stale" reason={lcoaReason} />}
+          {lcoh?.value != null && !!report?.tea?.idle_electrolysers?.length && (
+            <p data-testid="hub-results-lcoh-idle" className="col-span-2 text-[11px] text-muted">
+              {idleElectrolysersNote(report.tea.idle_electrolysers)}
+            </p>
+          )}
         </div>
       )}
 
