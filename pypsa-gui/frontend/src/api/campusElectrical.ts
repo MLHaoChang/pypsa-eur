@@ -417,7 +417,7 @@ export interface LoadPfLoadRow {
   project_kind: string | null
   pf: number
   pf_case: number
-  basis: 'default' | 'stated'
+  basis: 'assumed' | 'simulated' | 'stated'
 }
 /** A load whose reactive demand the project states: the file's power factor and the project's (negative: leading). */
 export interface LoadPfDemandRow { unit: string; load: string; pf: number; source: string; pf_project: number; q_leading_mvar: number }

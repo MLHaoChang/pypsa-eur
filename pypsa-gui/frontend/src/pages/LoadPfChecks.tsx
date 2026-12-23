@@ -3,9 +3,14 @@
 // LOAD-PF-1: the campus checks again at a lower load power factor and at 1.0 (gridspine/static/campus_load_pf.py),
 // said under the verdict they could turn. The equipment is the one the verdict is for; nothing is sized again.
 import type { CheckStatus, LoadPfCaseRow, LoadPfLoadRow, LoadPfResults } from '../api/campusElectrical'
-import { CHECK_LABEL } from '../components/gridReadiness/gridConnectionWords'
+import { CHECK_LABEL, GENERIC_CHECK_LABEL } from '../components/gridReadiness/gridConnectionWords'
+import { kindOption, samePf } from './loadKinds'
 
 const pf = (v: number) => String(Number(v.toFixed(3)))
+
+const BASIS: Record<LoadPfLoadRow['basis'], string> = {
+  assumed: 'Assumed', simulated: 'One simulated design', stated: 'The load’s own demand',
+}
 
 /** "load power factor 0.9", or "load power factors 0.82 to 0.95" when the case gives its loads different ones. */
 function atPf(loads: LoadPfLoadRow[], kase: LoadPfCaseRow['case']): string {
@@ -36,8 +41,16 @@ function sentence(row: LoadPfCaseRow, base: CheckStatus, pfs: string): { text: s
 
 /** The lines under one check. A check that fails as it is needs none: the other power
  *  factor cannot make it a pass. Nor does one judged in neither, for example without a limit in the grid code. */
-export function LoadPfLines({ check, base, results }: { check: string; base: CheckStatus; results?: LoadPfResults | null }) {
-  if (!results?.rows || base === 'fail') return null
+export function LoadPfLines({ check, base, withMeasures, results }: {
+  check: string; base: CheckStatus; withMeasures?: CheckStatus; results?: LoadPfResults | null
+}) {
+  if (!results?.rows) return null
+  if (base === 'fail') {
+    // the cases are solved with the equipment as it is, so they say nothing about a pass the measures would bring
+    return withMeasures === 'pass' && results.rows.some(r => r.check === check)
+      ? <p data-testid={`load-pf-measures-${check}`} className="text-[11px] mt-0.5 text-muted">The pass with measures was not checked at other load power factors.</p>
+      : null
+  }
   return (
     <>
       {results.rows.filter(r => r.check === check && !(r.status === 'unknown' && base === 'unknown')).map(r => {
@@ -54,23 +67,23 @@ export function LoadPfLines({ check, base, results }: { check: string; base: Che
 
 /** Under the table: which loads were varied and to what, or why nothing was. */
 export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
-  const line = 'text-[11px] text-muted mt-2'
+  const small = 'text-[11px] text-muted mt-2'
   if (!results) {
-    return <p data-testid="load-pf-summary" className={line}>This run did not check other load power factors. Run the study again to add them.</p>
+    return <p data-testid="load-pf-summary" className={small}>This run did not check other load power factors. Run the study again to add them.</p>
   }
   if (results.error) {
     return <p data-testid="load-pf-summary" className="text-[11px] text-warn mt-2">The checks at other load power factors could not run: {results.error.replace(/\.$/, '')}. The results above still stand.</p>
   }
   const loads = results.loads ?? []
-  const moved = (results.demands ?? []).filter(d => Math.abs(d.pf - d.pf_project) >= 5e-4)
+  const moved = (results.demands ?? []).filter(d => !samePf(d.pf, d.pf_project))
   const units = [...new Set(loads.map(l => l.unit))]
-  const atOne = [...new Set((results.rows ?? []).filter(r => r.case === 'unity').map(r => `“${CHECK_LABEL[r.check as keyof typeof CHECK_LABEL] ?? r.check}”`))]
-  const tried = (unit: string, kase: LoadPfCaseRow['case']) => {
-    const l = loads.find(x => x.unit === unit && x.case === kase)
-    return l ? pf(l.pf_case) : 'not varied'
-  }
+  const atOne = [...new Set((results.rows ?? []).filter(r => r.case === 'unity').map(r => `“${CHECK_LABEL[r.check as keyof typeof CHECK_LABEL] ?? GENERIC_CHECK_LABEL}”`))]
+  const tried = (unit: string, kase: LoadPfCaseRow['case']) => loads.find(x => x.unit === unit && x.case === kase)
+  const cell = (l?: LoadPfLoadRow) => (l ? pf(l.pf_case) : 'not varied')
+  const simulated = loads.some(l => l.basis === 'simulated')
+  const contradicted = [...new Map(loads.filter(l => l.project_kind).map(l => [l.unit, l])).values()]
   return (
-    <div data-testid="load-pf-summary" className={line}>
+    <div data-testid="load-pf-summary" className={small}>
       {units.length === 0
         ? <p>No load has an assumed power factor, so no other values were checked.</p>
         : (
@@ -80,25 +93,41 @@ export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
             </summary>
             <p className="mt-1">
               {results.equipment === 'bought' ? 'With the purchased assets as they are' : 'With the equipment as described'}; nothing was sized again.
-              Other assumed values were not varied.
               {atOne.length > 0 && ` Power factor 1 was checked for ${atOne.join(' and ')} only.`}
             </p>
             <table className="mt-1">
-              <thead><tr className="text-left">
-                <th className="font-normal pr-3">Load</th><th className="font-normal pr-3">Used</th>
-                <th className="font-normal pr-3">Lower</th><th className="font-normal">Higher</th>
+              <thead><tr>
+                <th className="font-normal pr-3 text-left">Load</th><th className="font-normal pr-3 text-right">Used</th>
+                <th className="font-normal pr-3 text-right">Lower</th><th className="font-normal pr-3 text-left">Source of the lower value</th>
+                <th className="font-normal text-right">Higher</th>
               </tr></thead>
               <tbody>
-                {units.map(u => (
-                  <tr key={u} className="border-t border-border tabular-nums">
-                    <td className="pr-3">{u}</td><td className="pr-3">{pf(loads.find(l => l.unit === u)!.pf)}</td>
-                    <td className="pr-3">{tried(u, 'lower')}</td><td>{tried(u, 'unity')}</td>
-                  </tr>
-                ))}
+                {units.map(u => {
+                  const lower = tried(u, 'lower')
+                  return (
+                    <tr key={u} className="border-t border-border">
+                      <td className="pr-3">{u}</td>
+                      <td className="pr-3 text-right font-mono tabular-nums">{pf(loads.find(l => l.unit === u)!.pf)}</td>
+                      <td className="pr-3 text-right font-mono tabular-nums">{cell(lower)}</td>
+                      <td className="pr-3">{lower ? BASIS[lower.basis] : ''}</td>
+                      <td className="text-right font-mono tabular-nums">{cell(tried(u, 'unity'))}</td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
+            {simulated && (
+              <p className="mt-1">A thyristor rectifier without filters draws more reactive power than this, above all at part load. Enter its own power factor.</p>
+            )}
           </details>
         )}
+      <p className="mt-1">Other assumed values were not varied, and leading power factors were not checked.</p>
+      {contradicted.map(l => (
+        <p key={l.unit} data-testid={`load-pf-kind-${l.unit}`} className="text-warn mt-1">
+          “{l.unit}”: the campus file says {l.load_kind ? kindOption(l.load_kind) : 'no load kind'}, but the project says {kindOption(l.project_kind!)}.
+          The study used power factor {pf(l.pf)} from the file; the lower value is the one for {kindOption(l.project_kind!)}.
+        </p>
+      ))}
       {moved.map(d => (
         <p key={d.unit} data-testid={`load-pf-moved-${d.unit}`} className="text-warn mt-1">
           “{d.unit}”: the study used power factor {pf(d.pf)} from the campus file, but the project gives {d.pf_project < 0 ? `${pf(-d.pf_project)} leading` : pf(d.pf_project)}.

@@ -11,7 +11,7 @@ const row = (over: Partial<LoadPfCaseRow>): LoadPfCaseRow => ({
   unsolved: 0, unsolved_period: null, unsolved_hour: null, unsolved_case: null, own_mvar: null, own_units: null, own_rating: null, ...over,
 })
 const load = (over: Partial<LoadPfLoadRow>): LoadPfLoadRow => ({
-  case: 'lower', unit: 'COOLING', load_kind: 'cooling', project_kind: null, pf: 0.95, pf_case: 0.9, basis: 'default', ...over,
+  case: 'lower', unit: 'COOLING', load_kind: 'cooling', project_kind: null, pf: 0.95, pf_case: 0.9, basis: 'assumed', ...over,
 })
 const results = (rows: LoadPfCaseRow[], over: Partial<LoadPfResults> = {}): LoadPfResults =>
   ({ equipment: 'as described', rows, loads: [load({}), load({ case: 'unity', pf_case: 1 })], demands: [], ...over })
@@ -49,6 +49,10 @@ describe('the line under a check', () => {
     expect(line(r, 'pass', 'unity'))
       .toBe("Also passes at load power factor 1: 0.951 pu, 2030 · h12. Passes only with 18.3 Mvar from the site's inverters (rated power factor 0.95, assumed).")
   })
+  it('does not let a pass with measures stand as checked when nothing was bought', () => {
+    render(<LoadPfLines check="campus_voltage" base="fail" withMeasures="pass" results={results([row({ status: 'fail' })])} />)
+    expect(screen.getByTestId('load-pf-measures-campus_voltage').textContent).toBe('The pass with measures was not checked at other load power factors.')
+  })
   it('is only under its own check', () => {
     expect(line(results([row({ check: 'pcc_reactive' })]))).toBeNull()
   })
@@ -68,8 +72,22 @@ describe('the line under the table', () => {
   it('lists each varied load with the three power factors, and says what was held fixed', () => {
     const el = text(results([row({}), row({ case: 'unity' }), row({ case: 'unity', check: 'pcc_reactive' })], { equipment: 'bought' }))
     expect(el.textContent).toContain('Checked again with other power factors for 1 load')
-    expect(el.textContent).toContain('With the purchased assets as they are; nothing was sized again. Other assumed values were not varied. Power factor 1 was checked for “Voltages inside the campus” and “PCC reactive power” only.')
-    expect(el.querySelector('tbody')?.textContent).toContain('COOLING0.950.91')
+    expect(el.textContent).toContain('With the purchased assets as they are; nothing was sized again. Power factor 1 was checked for “Voltages inside the campus” and “PCC reactive power” only.')
+    expect(el.querySelector('tbody')?.textContent).toContain('COOLING0.950.9Assumed1')
+  })
+  it('says outside the fold what was not covered', () => {
+    const el = text(results([row({})]))
+    const said = [...el.querySelectorAll('p')].find(p => p.textContent?.startsWith('Other assumed values'))
+    expect(said?.textContent).toBe('Other assumed values were not varied, and leading power factors were not checked.')
+    expect(said?.closest('details')).toBeNull()
+  })
+  it('names both kinds of a contradicted load, and the source of an electrolyser\'s lower value', () => {
+    const el = text(results([row({})], { loads: [
+      load({ unit: 'X', load_kind: 'it', project_kind: 'cooling', pf: 0.98 }), load({ unit: 'ELY', load_kind: 'electrolysis', pf_case: 0.82, basis: 'simulated' })] }))
+    expect(screen.getByTestId('load-pf-kind-X').textContent).toBe('“X”: the campus file says IT, but the project says Cooling. The study used power factor 0.98 from the file; the lower value is the one for Cooling.')
+    expect(screen.queryByTestId('load-pf-kind-ELY')).toBeNull()
+    expect(el.textContent).toContain('0.82One simulated design')
+    expect(el.textContent).toContain('A thyristor rectifier without filters draws more reactive power than this')
   })
   it('says when no load is on a default, and names a load whose demand changed with both values', () => {
     const el = text(results([], { loads: [], demands: [

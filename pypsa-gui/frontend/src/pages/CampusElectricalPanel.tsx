@@ -968,7 +968,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                       <div>{detail}</div>
                       {/* the cases are solved with the bought equipment when there is any, else with the campus as it is */}
                       <LoadPfLines check={c.check} results={r.load_pf}
-                                   base={invested ? c.status_with_measures : c.status_as_is} />
+                                   base={invested ? c.status_with_measures : c.status_as_is} withMeasures={c.status_with_measures} />
                       {/* a row without a limit has no clause, and so no source to tag */}
                       {c.clause && (
                         <div className="text-[11px] text-muted flex items-start gap-1.5 mt-0.5">
