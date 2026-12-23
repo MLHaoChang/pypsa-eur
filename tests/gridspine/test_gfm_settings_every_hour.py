@@ -117,6 +117,7 @@ def test_the_check_reads_the_settings_the_search_chose(run):
     hourly, _ = D.campus_tables(run)
     iu = D._island_tables(run)[0]
     limits, req = F._limits(campus)
+    limits = T.shrunk(limits, 0.95, 50.0)  # so tight that every event exceeds one, by how much shows the settings
     eq, window = F.equipment(campus, 50.0), req["values"]["rocof_window_ms"]
     tie_open = {(2030, h) for h in range(4)}
     c = D._settings_context(
@@ -125,7 +126,23 @@ def test_the_check_reads_the_settings_the_search_chose(run):
     units, go, (_, t_end) = F._event_run(
         campus, hourly, iu, row, {}, (1e-3, 20.0), (5e-3, 10.0), tie_open=tie_open
     )
+    found = []
     for chosen in (None, {"d": 1.0, "h": 9.0, "i_max_pu": None}):
         us = units if chosen is None else T.apply(units, 1.0, 9.0)
         by_hand = F.judge(F.metrics(go(us, t_end), window), limits, 50.0, eq)
         assert D._settings_hold(c, (row, chosen)) == (by_hand.ok, by_hand.worst)
+        found.append(by_hand.worst)
+    assert found[0] != found[1]  # else the check could leave the settings out unseen
+
+
+def test_an_event_whose_island_does_not_form_is_no_fault_of_the_settings(monkeypatch):
+    monkeypatch.setattr(F, "_event_run", lambda *a, **k: None)
+    c = D._settings_context(*[None] * 9)
+    assert D._settings_hold(c, (None, None)) == (True, 0.0)
+
+
+def test_settings_that_cannot_work_for_the_worst_events_are_not_checked_further(run, monkeypatch):
+    only_the_first_cases(monkeypatch)
+    searches(monkeypatch, lambda rec: dataclasses.replace(rec, achievable=False, status="not_achievable"))
+    out = D.gfm_settings_campus(run, max_sims=300)
+    assert out["status"] == "not_achievable" and out["events_checked"] == 0

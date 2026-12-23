@@ -246,6 +246,9 @@ def test_a_summary_names_twenty_hours_and_counts_the_rest(saved):
     _freq(_run_dir(saved), summary={"failing_hours": [[0, h] for h in range(25)]})
     rows = {r[0]: r[1] for r in _tables(island_report(saved))["freq_summary"]["rows"]}
     assert rows["failing_hours"].endswith("p0 h18; p0 h19; and 5 more") and "h20" not in rows["failing_hours"]
+    _freq(_run_dir(saved), summary={"failing_hours": [[0, h] for h in range(20)]})
+    rows = {r[0]: r[1] for r in _tables(island_report(saved))["freq_summary"]["rows"]}
+    assert rows["failing_hours"].endswith("p0 h18; p0 h19")
 
 
 def test_the_frequency_summary_names_what_fails(saved):
