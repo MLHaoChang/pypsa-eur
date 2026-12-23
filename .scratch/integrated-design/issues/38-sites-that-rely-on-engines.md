@@ -3,14 +3,14 @@
 
 # 38 Sites that rely on engines: measures on offer, records typed in, and the reason in the result
 
-Status: needs-info; figures by the planning lead, 23 December, **not checked yet by GK A2**
+Status: needs-info (owner: may a second kind be offered); figures by the planning lead, 23 December, checked by GK A2 the same day; its conditions are below
 Size: M, two PRs (offer; records and wording)
 Review: GK A2, finance gatekeeper, UX
 Blocked by: 37, the chosen bad end for engines, code for several engines failing together. Offer: 06
 
 **Goal:** On a site that lives on its own engines the search has something to offer that reaches the goal, and a result that stays open says why and which figure to enter.
 
-**Why:** published records put a diesel or gas engine out of service 0.2 to 12.3 % of the time (`.scratch/assumed-ranges/gensets.md` on `claude/assumed-range-templates`, a proposal; GK A2 chooses). At the bad end no design offered today reaches 3 h/yr on the microgrid.
+**Why:** published records put a diesel or gas engine out of service 0.2 to 12.3 % of the time (`.scratch/assumed-ranges/gensets.md` on `claude/assumed-range-templates`, chosen by GK A2: 12.31 % x 478 h; failed starts are already in it and are not added). At the bad end no design offered today reaches 3 h/yr on the microgrid.
 
 ## Microgrid at the bad end
 
@@ -22,19 +22,19 @@ Blocked by: 37, the chosen bad end for engines, code for several engines failing
 |---|---|---|---|
 | 4 diesels of one kind (today's best) | 16.8 | - | no |
 | 5 of one kind | 6.1 | 1.4 million | no |
-| 6 of one kind (N+2 per half) | 3.8 | 2.8 million | no |
+| 6 of one kind (N+2 per half) | 3.8, first pass | 2.8 million | not decided |
 | 7 of one kind | 2.2 | 4.2 million | yes |
 | 8 of one kind | 2.0 | 5.7 million | yes |
-| **3 existing + 2 of another kind, own fuel store** | **2.3 to 2.5** (two runs) | **1.4 million** + second store | **yes, little room** |
-| The same, one fuel store for all | 2.8 | 1.4 million | yes, hardly any room |
-| **3 existing + 3 of another kind, own fuel store** | **0.9** | **2.8 million** + second store | **yes, clearly** |
+| **3 existing + 2 of another kind, own fuel store** | **2.3 to 2.5** (two runs) | **1.4 million** + second store | **not decided** (GK A2): too little room for the assumption that the kinds share nothing |
+| The same, one fuel store for all | 2.8 | 1.4 million | not decided, the same |
+| **3 existing + 3 of another kind, own fuel store** | **0.9** | **2.8 million** + second store | **yes, clearly; offered first** (GK A2) |
 | 4 diesels, battery 9 MW / 36 MWh (6 / 24 today) | 9.5 | 2.9 million | no |
 | 4 diesels, battery 12 MW / 144 MWh | 3.2 | well over 10 million, not priced | no |
 | 4 diesels, sun and wind doubled | 3.8 | 14 million | no |
 | The same, battery 9 MW / 36 MWh | 2.6 | 17 million | yes |
 
 - **More of the same engine helps slowly, since they fail together.** With nothing shared, 6 of one kind would give 1.1.
-- **"Another kind" must share no cause:** other maker, other controls and start system, other fuel or at least another tank. That the two kinds then share nothing is an assumption, named in the result. Rough, by a straight line between "nothing shared" and "one kind": 3 + 2 holds up to about a fifth of the sharing within one kind, 3 + 3 up to most of it.
+- **"Another kind" must share no cause:** other maker, controls, start batteries, tank and cooling. That the two kinds then share nothing is an assumption; no record across kinds is known. The result reads "Reached, if the two kinds share no cause of failure", with the share it would still bear. Rough, by a straight line between "nothing shared" and "one kind": 3 + 2 holds up to about a fifth of the sharing within one kind, 3 + 3 up to most of it.
 - **The sea cable.** The template has one of 20 MW, open by definition. As a standby it would need no new cable: by hand under 3 h/yr with today's 4 diesels as long as cable and mainland together are out less than about 13 % of the time. It changes what the site is meant to be, so it is offered only if the user allows it.
 - **Homes cut first.** The hospital alone is at 2.5 with 4 diesels and 0.4 with 3 + 2, if the order of cutting is stated and built. That is a second goal, not a way round the first.
 - The engine's repair time matters little: with 48 h instead of 478, 4 diesels give 12.3 and 3 + 2 gives 1.6.
@@ -51,11 +51,19 @@ Blocked by: 37, the chosen bad end for engines, code for several engines failing
 
 So **no purchase is needed if the records prove about 3 % or less; with one more diesel, about 7 %.** "Prove" means the upper end of the records' own range, not their average. Records of a few engines over a few years have a wide range, so they often will not be enough.
 
-**Different from GK A2's figures** (as I read them: 3.1 at the typed 5 %, about 6 at 10 %): here 3.7 and 8.6. This run takes every share of joint failures at its own 95 % end at once, which is stricter; with the mean shares 4 diesels at 12.31 % give 11.5 instead of 16.8. GK A2 decides which.
+**Checked by GK A2, 23 December.** Its own simulation with the corrected rate of joint failures: 4 diesels, both boards split, 5 % and 48 h 4.2 (here 3.7); 12.31 % and 478 h 19.9 (here 16.8), with the mean shares 13.0 (here 11.5). It used the older 2010 shares; the table of 2020 counts. Its earlier 3.1 and "about 6" are withdrawn: large joint events were counted too rarely.
+
+**How joint failures enter the upper end (GK A2's rule):**
+
+1. First pass: every share at its own 95 % end at once. That is stricter than the 95 % point of all together. A design that holds here, holds.
+2. If it misses there and holds at the mean shares: the joint point. One run per share alone gives its effect c_k; failures are rare, so the effects add. Then the 95 % point of R0 + sum(c_k x alpha_k) over random shares from the source's distribution (Dirichlet, total count about 307 for 4 engines). Expect 60 to 75 % of the way from the mean to the first pass.
+3. Rate of the events that take k of m engines: m x alpha_k / sum(k x alpha_k) x the failure rate of one engine.
+
+6 of one kind lies between 1.9 (mean) and 3.8 (first pass), so by that rule at about 3.0 to 3.3: not decided until calculated.
 
 ## Data centre at the bad end
 
-Gas engines of 10 MW, 4 existing. They only count while the grid is out (0.0362 a year x 509.2 h = 18.4 h/yr). Load less sun 43 to 50 MW, no battery. Share for engines: calculated. Other lines: 1.8, from P0's 2.11 with both boards split less its simulated part (not checked by GK A2). Plus 0.14 per engine beyond the sixth, on the safe side.
+Gas engines of 10 MW, 4 existing. They only count while the grid is out (0.0362 a year x 509.2 h = 18.4 h/yr). Load less sun 43 to 50 MW, no battery. Share for engines: calculated. GK A2 confirms the engine lines by hand. Other lines: 1.8, from P0's 2.11 with both boards split less its simulated part, **not checked**, so 7 engines are "not decided" and 8 are the first candidate. Plus 0.14 per engine beyond the sixth, on the safe side.
 
 | Engines | For the engines, h/yr | Sum | Extra cost against 6 |
 |---|---|---|---|
@@ -70,7 +78,7 @@ Here the number counts, not the kind. A second grid connection attacks the cause
 1. **On offer, for any site with engines, read from the network:** a second kind of engine with its own failure group, with or without its own fuel store. Never "the same unit once more" only. No template names.
 2. Up to the number of engines the board and the island rule allow; the search decides between more of one kind and a second kind by cost.
 3. Failure group and fuel store are facts of each unit, shown and editable. Two kinds share nothing only if the user or the offer says so; the result names it.
-4. **Records typed in:** per group of engines the number of engines, years, failures, hours out and failed starts. The app works out the range from the counts (rate: Poisson, 95 %) and uses its upper end; it never takes an average as proven. A record too short to beat the published bad end says so.
+4. **Records typed in:** per group of engines the number of engines, years, failures, hours out and failed starts. The app uses the upper end of the two-sided 95 % range for the rate **and** for the hours per repair, never an average. Without a single failure: rate up to 3.7 / engine-years, hours from the published 478. Example: 4 engines, 5 years, 3 failures of 48 h: up to 0.44 a year and 233 h, so 1.2 %. Joint failures stay the published ones; a site's records can't show them. A record too short to beat the published bad end says so.
 5. **The result names the reason and the figure to enter,** when the engines' range alone decides. Draft for UX: "Not decided: published records put engines like these out of service between 0.2 and 12 % of the time. The goal is reached with your records at 3 % or less. Enter: failures and hours out per engine and year." The 3 % is worked out for the design shown, not a fixed text.
 6. The result shows both ways side by side: the cheapest design that holds at the bad end, and what the records would have to show for the cheaper one.
 7. The second fuel store has a price with a source, or is marked assumed. None was looked for yet.
@@ -79,6 +87,7 @@ Here the number counts, not the kind. A second grid connection attacks the cause
 
 - Two kinds with nothing shared against the exact product; the mutant puts them in one group.
 - All of a kind out together at the stated rate.
+- Engines hit per year equal m x one engine's rate, for groups of 2, 3, 4 and 6; the mutant uses m/k.
 - The figure to enter: with it the design is just under the goal, one step above it is not.
 - Records of 1 engine and 1 year without a failure do not prove 0 %.
 - A site without engines: neither offer nor sentence.
