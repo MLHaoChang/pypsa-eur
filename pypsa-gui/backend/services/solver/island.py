@@ -1932,12 +1932,12 @@ def _battery_room(n, s, nom, soc, end) -> dict:
             "energy_in_mwh": np.clip(size - np.maximum(soc, end), 0.0, None) / store if store > 0.0 else np.zeros(len(soc))}
 
 
-def _ride_through_row(n, sns, sns_p, units, req, l_c, gen, out_mw, storage) -> dict:
+def _ride_through_row(n, sns, sns_p, req, l_c, gen, out_mw, storage, in_row) -> dict:
     """The two sides of the ride-through row (a), solved, per hour: what the
     critical load asks beyond the gensets with ``out_mw`` of them out, in the
     hour and over ``sustained_h`` from it, and what the grid-forming ``storage`` can
     deliver at e(t−1) above its floor. The window wraps or stops at the
-    period's end as the row's does. Both empty where the row does not apply
+    period's end as the row's does, by all the stores ``in_row``. Both empty where the row does not apply
     (an uneven step, or a window that is no whole number of steps)."""
     try:
         dt = _step_hours(sns_p)
@@ -1952,7 +1952,7 @@ def _ride_through_row(n, sns, sns_p, units, req, l_c, gen, out_mw, storage) -> d
         held = held + _battery_room(n, s, _solved_nom(n, "StorageUnit", s), soc, soc)["energy_out_mwh"]
     left = sum((g["avail"] * g["nom"] for g in gen.values()), pd.Series(0.0, index=sns_p)) - out_mw
     lacks = np.clip(l_c.to_numpy(dtype=float) - left.to_numpy(dtype=float), 0.0, None)
-    ahead = np.concatenate([lacks, lacks if all(bool(n.storage_units.at[s, "cyclic_state_of_charge"]) for s in storage)
+    ahead = np.concatenate([lacks, lacks if all(bool(n.storage_units.at[s, "cyclic_state_of_charge"]) for s in in_row)
                             else np.zeros(len(lacks))])
     window = np.array([ahead[i:i + round(steps)].sum() for i in range(len(lacks))]) * dt
     return {"shortfall_mw": lacks, "shortfall_mwh": window, "ride_through_mwh": held}
@@ -2095,8 +2095,9 @@ def island_hourly(n, island, unit_ids=None):
                  - k * max((unit_mw[g] / (spec(g)["droop_pct"] / 100.0 * f0)
                             for g in droop_g), default=0.0))
 
-        ride = _ride_through_row(n, sns, sns_p, units, req, l_c, gen, k * max(unit_mw.values(), default=0.0),
-                                 [s for s in gfm_p if s in req["ride_through_storage"]])
+        ride = _ride_through_row(n, sns, sns_p, req, l_c, gen, k * max(unit_mw.values(), default=0.0),
+                                 [s for s in gfm_p if s in req["ride_through_storage"]],
+                                 [s for s in req["ride_through_storage"] if on("StorageUnit", s)])
         for sc in req["scenarios"]:
             m = m_bridged if sc == "ups_bridged" else m_instant
             hour_rows.append(pd.DataFrame({

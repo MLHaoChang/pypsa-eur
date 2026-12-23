@@ -55,10 +55,10 @@ def _sidecar(*, uc=True, spinning=False, scenarios=("seamless", "ups_bridged", "
     return island
 
 
-def _solved(*, cyclic=True, soc_init=25.0, g1_status=(0.5, 0.0), g2_status=(0.0, 1.0)):
+def _solved(*, cyclic=True, soc_init=25.0, g1_status=(0.5, 0.0), g2_status=(0.0, 1.0), freq="h"):
     """Two hours of 2030, with the results a solve would leave, set by hand."""
     n = pypsa.Network()
-    sns = pd.date_range("2030-01-01", periods=2, freq="h")
+    sns = pd.date_range("2030-01-01", periods=2, freq=freq)
     n.set_snapshots(sns)
     for bus in ("grid", "site"):
         n.add("Bus", bus)
@@ -456,6 +456,31 @@ def test_the_shortfall_is_what_the_critical_load_asks_beyond_the_gensets_left_ov
     _, hourly = island_hourly(_solved(cyclic=cyclic), island)
     assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx(lacks)
     assert _hrow(hourly, "ups_bridged")["shortfall_mw"].tolist() == pytest.approx([2.0, 0.0])
+
+
+@pytest.mark.parametrize("sustained_h, lacks", [(2.0, [4.0, 0.0]), (4.0, [4.0, 4.0])])
+def test_the_shortfall_over_two_hour_steps_counts_each_step_twice(sustained_h, lacks):
+    """2 MW missing for a step of two hours is 4 MWh; four hours are two steps."""
+    n, island = _solved(freq="2h"), _sidecar()
+    n.snapshot_weightings.loc[:, :] = 2.0
+    island["requirements"]["values"]["sustained_h"] = sustained_h
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx(lacks)
+
+
+def test_the_window_wraps_only_where_every_store_of_the_row_does():
+    """A second store of the row that is not cyclic, though it cannot form a grid, stops the solve's window, so this one
+    stops as well."""
+    n, island = _solved(), _sidecar()
+    n.add("StorageUnit", "follower", bus="site", p_nom=1.0, max_hours=1.0, cyclic_state_of_charge=False)
+    n.storage_units.at["follower", "p_nom_opt"] = 1.0
+    for table in (n.storage_units_t.p, n.storage_units_t.state_of_charge):
+        table["follower"] = 0.0
+    island["units"]["follower"] = {**island["units"]["bess"], "control": "gfl"}
+    island["requirements"]["ride_through_storage"] = ["bess", "follower"]
+    island["requirements"]["values"]["sustained_h"] = 2.0
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx([2.0, 0.0])
 
 
 def test_a_genset_that_is_half_available_is_counted_with_half():

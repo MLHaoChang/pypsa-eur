@@ -535,6 +535,18 @@ def test_an_hour_without_critical_load_is_not_judged_and_not_failed():
     )
 
 
+def test_an_hour_whose_shortfall_the_solve_did_not_give_is_not_checked():
+    """The gensets' rating carries the 1 MW, but one that is only partly available could not."""
+    ih, iu = tables([1.0, 1.0])
+    ih.loc[ih["hour"] == 1, "shortfall_mw"] = math.nan
+    st = F.campus_frequency_study(
+        campus(), hourly(), [(2030, 0), (2030, 1)], island_unit_hourly=iu, island_hourly=ih
+    )
+    last = st.events[st.events["event"] == "E4"].groupby("hour").tail(1)
+    assert [r["ok"] for r in last.to_dict("records")] == [True, None]
+    assert last["binding"].iloc[1].startswith(F.NOT_CHECKED)
+
+
 def test_the_studys_ride_through_battery_makes_up_for_the_gensets_with_the_energy_of_the_table():
     def e4(held):
         ih, iu = tables([11.0, 11.0], shortfall=4.0, held=held)

@@ -2094,7 +2094,7 @@ def _study_hour(c, hour_key):
                         "it_mw": rec.it_mw, "rating_mw": rec.rating_mw})
 
     key = {"period": int(period), "hour": int(hour)}
-    rows, urows, units, soc = _hour_units(campus, hourly, iu, period, hour)
+    rows, urows, units, _ = _hour_units(campus, hourly, iu, period, hour)
     lossless = -float((rows["p_mw"] * (rows["status"] == 1)).sum())
     # The solved tie is open this hour: no import, so no islanding step. E1
     # and the GFM bridge are not judged (TIE_OPEN_NA); E2, E3 and E5 are, on
@@ -2173,6 +2173,10 @@ def _study_hour(c, hour_key):
                            "emt": "; ".join(emt_flags(m, limits, f0)), 
                            "note": "; ".join(filter(None, [paralleled if i == 0 else "",
                                                            res.leans if i == len(res.steps) - 1 else ""]))})
+            if res.blocks and ev[-1]["ok"] and res.complete and math.isnan(ride.get("shortfall_mw", 0.0)):
+                # the gensets' rating carries the load, but the solve did not say how much of it is available
+                ev[-1] |= {"ok": None, "binding": f"{NOT_CHECKED}: how much of the critical load the available gensets leave "
+                                                  "is not known"}
             if res.short:                                # the last block reached says what the units left lack
                 ev[-1] |= {"ok": False, "binding": "; ".join(filter(None, [ev[-1]["binding"], f"{NOT_CARRIED}: {res.short}"]))}
             for b in res.bridge:

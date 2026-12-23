@@ -22,7 +22,7 @@ The staged data centre fails the start from a dead bus (E4) in all 504 hours. Th
 
 The single-year data centre passes because its gensets at N-1 (66.7 MW) exceed the whole list (55 MW), so none of the three matters there.
 
-Not the cause: the load is picked up in steps, and the UPS ride-through is counted (it lasts 658 s, 600 s are needed). All gensets are taken as paralleled before the first block, which is an assumption in the plant's favour and stays.
+Not the cause: the load is picked up in steps, and the UPS ride-through is counted (it lasts 627 s after its discharge loss, 600 s are needed). All gensets left are synchronised before the first block, one after the other.
 
 Fix: pick up the hour's critical load in the order of the list, the last block cut to what is left; book each block at its own megawatts; let the ride-through batteries that can form a grid take part, with the energy they hold (E3-02). Tests: a two-year campus whose first year is far below the list; the sum of the dispatch after n blocks equals n blocks; an hour just above the gensets passes with a charged battery and fails with an empty one.
 
