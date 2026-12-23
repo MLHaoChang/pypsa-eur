@@ -600,7 +600,8 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
         "running_rule": F.RUNNING_RULE,
         "event_rule": F.EVENT_RULE,
-        # an event that had not settled at the longest run, or a UPS left open: neither passing nor failing
+        # an event that had not settled at the longest run, a UPS left open, or a battery whose energy is not known or
+        # ends before the last genset joins: neither passing nor failing
         "not_checked_hours": [list(h) for h in unchecked],
         # batteries whose efficiency and floor the solve did not record
         "energy_assumed": F.energy_assumed(campus, unit),

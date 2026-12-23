@@ -155,7 +155,7 @@ def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved
     # a current file carries no such note, and any other difference is still off the contract
     _freq(run)
     assert not any("earlier version" in m for m in island_report(saved)["missing"])
-    _write(run, fname, old[:-1], [])
+    _write(run, fname, [c for c in old if c != "binding"], [])
     assert f"{fname} (columns differ from the contract)" in island_report(saved)["missing"]
 
 
@@ -471,7 +471,8 @@ def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
 
 @pytest.mark.parametrize("rule, words", [
     (F.EVENT_RULE, "The rate of change is the steepest one over the window anywhere in the event. Each event runs until it "
-     "has settled, and fails when a UPS on its battery is rated below its load or runs out of energy."),
+     "has settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
+     "takes only what it has stored at the start or the end of the hour, whichever is less."),
     (None, "This run used an earlier rule for how an event is judged. Run the campus study again.")])
 def test_the_summary_says_how_the_rate_of_change_is_read(saved, rule, words):
     _freq(_run_dir(saved), summary={"event_rule": rule} if rule else {})

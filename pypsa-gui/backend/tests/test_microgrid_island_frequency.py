@@ -19,8 +19,9 @@ hour of both templates E1 and the bridge read "not applicable: tie open",
 none failing, and the summary says they were not evaluated.
 
 OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts.
-The passes above rested on such diesels: 4 results fail now, exactly those in
-``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
+The passes above rested on such diesels: 5 results failed then. E3-02: the
+batteries now give only what they have stored, so 18 and 58 results fail,
+exactly those in ``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
 templates pass again, is
 ``.scratch/offgrid-running-diesels/issues/04-microgrid-templates-fail-their-own-frequency-check.md``.
 """
@@ -40,15 +41,28 @@ from tests.test_eh_staged_hubs import H, T, _solve
 from tests.test_microgrid_gfm_demo import _frequency_check
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
-#: ``(event, period, hour)`` of every result that fails today; empty once issue 04 is done.
+#: ``{(event, period): hours}`` of every result that fails today; empty once issue 04 is done.
+FAILING_HOURS = {
+    "eh_microgrid": {
+        ("E2", 2030): [6, 7, 68, 74, 78, 103, 104, 141, 165],
+        ("E3", 2030): [6, 68, 74, 78, 165],
+        ("E5", 2030): [6, 7, 103, 104],
+    },
+    "eh_microgrid_staged": {
+        ("E2", 2027): [6, 78, 79, 128, 143, 150],
+        ("E2", 2030): [6, 7, 78, 81, 150, 166],
+        ("E2", 2035): [6, 7, 78, 81, 138, 150, 155, 166],
+        ("E3", 2027): [6, 78, 79, 143, 150, 160],
+        ("E3", 2030): [6, 7, 78, 81, 150, 166],
+        ("E3", 2035): [6, 7, 64, 78, 81, 138, 150, 166],
+        ("E5", 2027): [6, 14, 78, 79, 86, 128],
+        ("E5", 2030): [6, 7, 81, 88, 155, 157],
+        ("E5", 2035): [6, 7, 81, 138, 150, 155],
+    },
+}
 FAILS = {
-    "eh_microgrid": [
-        ("E2", 2030, 68),
-        ("E2", 2030, 141),
-        ("E2", 2030, 165),
-        ("E3", 2030, 68),
-    ],
-    "eh_microgrid_staged": [("E5", 2030, 157)],
+    tid: sorted((e, p, h) for (e, p), hours in rows.items() for h in hours)
+    for tid, rows in FAILING_HOURS.items()
 }
 
 
