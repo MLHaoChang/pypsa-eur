@@ -1,16 +1,16 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 """
-One investment period of a solved network as plain arrays, for the simulation of what a site delivers while machines
+One investment period of a solved network as plain arrays, for the simulation of what a system delivers while machines
 are out (issue 16, part 1).
 
-``read_site`` says what can fail (generators, links, product stores) with its outage data, what every hour allows, what
+``read_system`` says what can fail (generators, links, product stores) with its outage data, what every hour allows, what
 is demanded and in which order it is served. It draws nothing and solves nothing.
 
-* Lines and transformers join their buses, as ``mc.py``'s single area does.
+* Lines and transformers join their buses without limit while they are active, as ``mc.py``'s single area does.
 * Batteries are ``mc.py``'s own (``snapshot_inputs``), reduced by their failure rate.
-* What the simulation cannot follow is refused by name (``SiteRefusal``); what is left out is named in ``Site.notes``.
-* A machine without outage data never fails here. Its ``q`` is None, so that a result can name it.
+* What the simulation cannot follow is refused by name (``SystemRefusal``); what is left out is named in ``ProductSystem.notes``.
+* A machine or battery without outage data never fails here. Its ``q`` is None, so that a result can name it.
 """
 
 from __future__ import annotations
@@ -29,10 +29,10 @@ __all__ = [
     "Flow",
     "Machine",
     "ProductTerms",
-    "Site",
-    "SiteRefusal",
+    "ProductSystem",
+    "SystemRefusal",
     "Store",
-    "read_site",
+    "read_system",
 ]
 
 #: Hours one plan looks ahead; a make-up period is at least this long.
@@ -41,7 +41,7 @@ WINDOW = 48
 MAKE_UP_HOURS = 720
 
 
-class SiteRefusal(ValueError):
+class SystemRefusal(ValueError):
     """The network holds something this simulation cannot follow; the message names it."""
 
 
@@ -86,12 +86,18 @@ class Store:
     eff_in: float
     eff_out: float
     keeps: float  # share of the content left after an hour
-    battery: bool
+    reduced_by: Machine | None = (
+        None  # a battery's failure data, already in its size and power
+    )
+
+    @property
+    def battery(self) -> bool:
+        return self.machine is None
 
 
 @dataclass(frozen=True)
-class Site:
-    """One period of a site, per modelled hour. ``year``: the modelled hours that make up the year, in order."""
+class ProductSystem:
+    """One period of a system, per modelled hour. ``year``: the modelled hours that make up the year, in order."""
 
     buses: tuple
     flows: tuple
@@ -104,7 +110,7 @@ class Site:
     notes: tuple = ()
 
 
-def _hours(n, start: int, end: int) -> tuple[np.ndarray, np.ndarray]:
+def _hours(n, start: int, end: int, notes: list) -> tuple[np.ndarray, np.ndarray]:
     """``(steps, year)``: the snapshot behind every modelled hour of the period, and the hours that make up a year.
 
     A step of several hours becomes that many equal hours. A run of steps with one weight is repeated as often as it
@@ -118,35 +124,55 @@ def _hours(n, start: int, end: int) -> tuple[np.ndarray, np.ndarray]:
     length = np.ones(end - start) if step_h is None else np.asarray(step_h)[start:end]
     whole = np.round(length).astype(int)
     if np.any(whole < 1) or not np.allclose(length, whole):
-        raise SiteRefusal(
+        raise SystemRefusal(
             "The product simulation needs time steps of whole hours. This project has steps of "
             f"{length.min():g} h."
         )
     steps = np.repeat(np.arange(start, end), whole)
     times = np.repeat(weight / whole, whole)
     if np.any(times <= 0.0):
-        raise SiteRefusal(
+        raise SystemRefusal(
             "The product simulation needs a weight above 0 in every time step."
         )
     cut = np.flatnonzero(~np.isclose(times[1:], times[:-1])) + 1
-    year, done = [], 0.0
+    year, done, left_out = [], 0.0, 0
     for part in np.split(np.arange(steps.size), cut):
         # Rounded on the running total, so that many parts still add up to a year.
         begin = round(done)
         done += times[part[0]] * part.size
-        year.append(np.resize(part, round(done) - begin))
+        stands_for = round(done) - begin
+        left_out += max(0, part.size - stands_for)
+        if stands_for > part.size and part.size < 24:
+            raise SystemRefusal(
+                "The product simulation repeats modelled hours as they follow each other, so the weights have to stay "
+                f"the same for a day or longer. Here they change after {part.size} h."
+            )
+        if stands_for > part.size and part.size % 24:
+            notes.append(
+                f"A window of {part.size:,} modelled hours is repeated. It is not made of whole days, so the time of "
+                "day jumps at every repeat."
+            )
+        year.append(np.resize(part, stands_for))
+    if left_out > 48:
+        raise SystemRefusal(
+            f"The weights are so far below 1 that {left_out:,} modelled hours would be left out. The product "
+            "simulation follows one year at a time."
+        )
     year = np.concatenate(year)
+    # A year of 52 weeks, a leap year, and a day of rounding.
     if not HOURS_PER_YEAR - 24 <= year.size <= HOURS_PER_YEAR + 48:
-        raise SiteRefusal(
+        raise SystemRefusal(
             f"The modelled hours stand for {year.size:,} h with their weights. The product simulation needs a "
             f"year of {HOURS_PER_YEAR:,.0f} h."
         )
     return steps, year
 
 
-def _joined(n) -> dict:
-    """``{bus: the bus that stands for it}``: buses joined by lines and transformers are one place."""
-    root = {str(b): str(b) for b in n.buses.index}
+def _joined(n, label, notes: list) -> dict:
+    """``{bus: the bus that stands for it}``: buses joined by lines and transformers of the period are one place."""
+    from services.adequacy.activity import active_mask
+
+    root, joined = {str(b): str(b) for b in n.buses.index}, False
 
     def find(b):
         while root[b] != b:
@@ -154,9 +180,15 @@ def _joined(n) -> dict:
             b = root[b]
         return b
 
-    for frame in (n.lines, n.transformers):
-        for a, b in zip(frame.get("bus0", ()), frame.get("bus1", ())):
-            root[find(str(b))] = find(str(a))
+    for component in ("lines", "transformers"):
+        frame, there = getattr(n, component), active_mask(n, component, label)
+        for x in frame.index[there.reindex(frame.index).to_numpy(dtype=bool)]:
+            root[find(str(frame.at[x, "bus1"]))] = find(str(frame.at[x, "bus0"]))
+            joined = True
+    if joined:
+        notes.append(
+            "Lines and transformers carry any amount and never fail in this simulation."
+        )
     return {b: find(b) for b in root}
 
 
@@ -186,6 +218,19 @@ def _failure(params, component: str, name: str, drawn_as: str) -> Machine:
     return Machine(drawn_as, q, mttr if q > 0.0 else 1.0, source)
 
 
+def _ramps(n, component: str, name: str) -> bool:
+    """Whether a ramp limit below the full size per hour holds ``name`` back."""
+    for attr in ("ramp_limit_up", "ramp_limit_down"):
+        over_time = getattr(n, f"{component}_t").get(attr)
+        if over_time is not None and name in over_time.columns:
+            limit = over_time[name].min()
+        else:
+            limit = getattr(n, component)[attr].get(name, math.nan)
+        if limit < 1.0:
+            return True
+    return False
+
+
 def _connections(n, machines: dict) -> dict:
     """``{link: the machine that stands for it}`` where links are one physical connection."""
     if "physical_connection" not in n.links.columns:
@@ -204,7 +249,7 @@ def _connections(n, machines: dict) -> dict:
                 other.q,
                 other.q and other.mttr_hours,
             ):
-                raise SiteRefusal(
+                raise SystemRefusal(
                     f"“{first.name.removeprefix('link:')}” and “{link.removeprefix('link:')}” are one connection "
                     f"(“{name}”) but have different outage data. Give both the same."
                 )
@@ -212,14 +257,14 @@ def _connections(n, machines: dict) -> dict:
     return stands
 
 
-def read_site(
+def read_system(
     n,
     *,
     period=None,
     terms: Sequence[ProductTerms] = (),
     priority: Sequence[str] = (),
     cfg=None,
-) -> Site:
+) -> ProductSystem:
     """One investment period of the solved network ``n`` (None on a network without periods), copied under the caller's
     lock. ``terms``: delivery terms that differ from the default. ``priority``: load buses, the first is served first;
     those left out follow, electricity before products and products by their lost-production value."""
@@ -235,14 +280,14 @@ def read_site(
     at = {b[0]: (i, *b[1:]) for i, b in enumerate(blocks)}
     label = "ALL" if period is None else period
     if label not in at:
-        raise SiteRefusal(
+        raise SystemRefusal(
             f"The project has no period {period}; it has {', '.join(map(str, at))}."
         )
     block, start, end = at[label]
-    steps, year = _hours(n, start, end)
     notes: list[str] = []
+    steps, year = _hours(n, start, end, notes)
 
-    place = _joined(n)
+    place = _joined(n, label, notes)
     buses = tuple(dict.fromkeys(place.values()))
     index = {b: buses.index(p) for b, p in place.items()}
     electric = {index[b] for b in electrical_columns(n, list(n.buses.index))}
@@ -265,13 +310,20 @@ def read_site(
     dense = {
         (component, attr): n.get_switchable_as_dense(component, attr)
         for component, attrs in (
-            ("Generator", ("p_max_pu",)),
+            ("Generator", ("p_max_pu", "p_min_pu")),
             ("Link", ("p_max_pu", "p_min_pu", *(f"efficiency{p}" for p in ports))),
             ("Store", ("e_max_pu", "e_min_pu")),
             ("StorageUnit", ("p_max_pu", "p_min_pu")),
         )
         for attr in attrs
     }
+
+    def numbers(values: np.ndarray, name: str, what: str) -> np.ndarray:
+        if not np.all(np.isfinite(values)):
+            raise SystemRefusal(
+                f"The {what} of “{name}” is not a number in every hour."
+            )
+        return values
 
     flows: list[Flow] = []
     stores: list[Store] = []
@@ -283,14 +335,31 @@ def read_site(
     active = ActivityContext(n, "generators", blocks)
     for g in map(str, gens.index):
         size = active.capacity_by_period(g, gens.loc[g])[block]
-        if size <= 0.0 or bool(slack[g]) or generator_role(n, g)[0]:
+        if size <= 0.0 or bool(slack[g]):
             continue
+        if generator_role(n, g)[0]:
+            if generator_role(n, g)[0] != "shortfall":
+                notes.append(f"“{g}” buys product in and is not counted.")
+            continue
+        if float(gens.at[g, "sign"]) != 1.0:
+            raise SystemRefusal(
+                f"“{g}” takes power instead of giving it. Enter it as a load."
+            )
+        if (
+            bool(gens.at[g, "committable"])
+            or series("Generator", "p_min_pu", g).max() > 0.0
+            or _ramps(n, "generators", g)
+        ):
+            notes.append(
+                f"The minimum load, start-up and ramp limits of “{g}” are not counted, as in the electricity simulation."
+            )
         if math.isfinite(float(gens.at[g, "e_sum_max"])):
-            raise SiteRefusal(
+            raise SystemRefusal(
                 f"“{g}” has an energy limit for the year, which the product simulation cannot follow yet."
             )
         machines[g] = _failure(params, "generators", g, g)
-        high = np.clip(size * series("Generator", "p_max_pu", g), 0.0, None)
+        high = numbers(size * series("Generator", "p_max_pu", g), g, "available power")
+        high = np.clip(high, 0.0, None)
         flows.append(
             Flow(
                 g,
@@ -300,7 +369,7 @@ def read_site(
             )
         )
 
-    batteries, their_rows = _batteries(n, cfg, steps, index, notes)
+    batteries, their_rows = _batteries(n, cfg, steps, index, electric, params, notes)
     stores += batteries
 
     links = n.links
@@ -312,16 +381,22 @@ def read_site(
         high = capped_mw(
             n, x, size * dense["Link", "p_max_pu"][x].to_numpy(dtype=float)
         )[steps]
-        low = size * series("Link", "p_min_pu", x)
+        numbers(high, x, "available power")
+        low = numbers(size * series("Link", "p_min_pu", x), x, "minimum load")
         if bool(links.at[x, "committable"]) or np.any(low > 0.0):
-            raise SiteRefusal(
+            raise SystemRefusal(
                 f"“{x}” has a minimum load, which the product simulation cannot follow yet."
+            )
+        if _ramps(n, "links", x):
+            raise SystemRefusal(
+                f"“{x}” has a ramp limit, which the product simulation cannot follow yet."
             )
         there = [(index[str(links.at[x, "bus0"])], -np.ones(steps.size))]
         for p in ports:
             bus = str(links.at[x, f"bus{p or 1}"] or "")
             if bus in index:
-                there.append((index[bus], series("Link", f"efficiency{p}", x)))
+                factor = numbers(series("Link", f"efficiency{p}", x), x, "efficiency")
+                there.append((index[bus], factor))
         machines[f"link:{x}"] = _failure(params, "links", x, f"link:{x}")
         flows.append(
             Flow(
@@ -341,7 +416,9 @@ def read_site(
         size = float(
             row["e_nom_opt"] if bool(row["e_nom_extendable"]) else row["e_nom"]
         )
-        if not size > 0.0:
+        if not math.isfinite(size):
+            raise SystemRefusal(f"The size of “{x}” is not a number.")
+        if size <= 0.0:
             continue
         bus = index[str(row["bus"])]
         if bus in electric:
@@ -352,22 +429,21 @@ def read_site(
         name = f"store:{x}"
         floor = size * series("Store", "e_min_pu", x)
         if np.any(floor < 0.0):
-            raise SiteRefusal(
+            raise SystemRefusal(
                 f"The lowest level of “{x}” is below 0. The product simulation needs 0 or more."
             )
         machines[name] = _failure(params, "stores", x, name)
         stores.append(
             Store(
-                name,
-                bus,
-                floor,
-                size * series("Store", "e_max_pu", x),
-                math.inf,
-                math.inf,
-                1.0,
-                1.0,
-                1.0 - float(row["standing_loss"]),
-                False,
+                machine=name,
+                bus=bus,
+                floor=floor,
+                size=size * series("Store", "e_max_pu", x),
+                power_in=math.inf,
+                power_out=math.inf,
+                eff_in=1.0,
+                eff_out=1.0,
+                keeps=1.0 - float(row["standing_loss"]),
             )
         )
 
@@ -382,7 +458,9 @@ def read_site(
             else np.full(steps.size, float(n.loads.at[x, "p_set"]))
         )
         if np.any(mw < 0.0) or not np.all(np.isfinite(mw)):
-            raise SiteRefusal(f"The demand of “{x}” has to be 0 or more in every hour.")
+            raise SystemRefusal(
+                f"The demand of “{x}” has to be 0 or more in every hour."
+            )
         if mw.any():
             bus = index[str(n.loads.at[x, "bus"])]
             demand[bus] = demand.get(bus, 0.0) + mw
@@ -397,17 +475,17 @@ def read_site(
         if t.make_up_hours != int(t.make_up_hours) or not (
             t.make_up_hours == 0 or t.make_up_hours >= WINDOW
         ):
-            raise SiteRefusal(
+            raise SystemRefusal(
                 f"The make-up period of “{t.bus}” has to be 0 h or a whole number of hours from {WINDOW} on."
             )
         if t.delivery_limit is not None and not t.delivery_limit >= demand[bus].max():
-            raise SiteRefusal(
+            raise SystemRefusal(
                 f"The delivery connection of “{t.bus}” carries {t.delivery_limit:g} an hour, less than the "
                 f"contract's {demand[bus].max():g}."
             )
         products[t.bus] = (bus, t)
     if given:
-        raise SiteRefusal(
+        raise SystemRefusal(
             f"No product is delivered at {', '.join(f'“{b}”' for b in given)}."
         )
 
@@ -416,7 +494,7 @@ def read_site(
         Flow(stands.get(f.machine, f.machine), f.ports, f.low, f.high) for f in flows
     ]
     kept = tuple(m for name, m in machines.items() if stands.get(name, name) == name)
-    return Site(
+    return ProductSystem(
         buses,
         tuple(flows),
         tuple(stores),
@@ -429,7 +507,7 @@ def read_site(
     )
 
 
-def _batteries(n, cfg, steps, index, notes: list) -> tuple[list, set]:
+def _batteries(n, cfg, steps, index, electric, params, notes: list) -> tuple[list, set]:
     """``mc.py``'s stores at this period's size, and the rows they are made of."""
     from services.adequacy.activity import block_capacity
     from services.adequacy.copt import solved_capacity
@@ -437,12 +515,23 @@ def _batteries(n, cfg, steps, index, notes: list) -> tuple[list, set]:
     from services.solver.storage_inventory import SPLIT, list_storages
 
     entries = {e.name: e for e in list_storages(n)}
-    rows = set()
-    for e in entries.values():
-        if e.layout == SPLIT:
-            rows |= {("stores", e.name), ("links", e.charger), ("links", e.discharger)}
     inputs = snapshot_inputs(n, cfg=cfg)
-    notes += inputs.storage_notes
+    rows, of_product = set(), []
+    for e in entries.values():
+        if e.layout == SPLIT and index[e.bus] in electric:
+            rows |= {("stores", e.name), ("links", e.charger), ("links", e.discharger)}
+        elif e.layout == SPLIT:
+            of_product.append(
+                f"{e.name}: "
+            )  # read as a product store with its two links
+    said = [x for x in inputs.storage_notes if not x.startswith(tuple(of_product))]
+    notes += said
+    for x in map(str, n.stores.index):
+        # What mc.py says it leaves out is left out here too, with the links at its bus.
+        if any(t.startswith(f"{x}: ") and t.endswith("not counted") for t in said):
+            at = n.stores.at[x, "bus"]
+            links = n.links.index[(n.links["bus0"] == at) | (n.links["bus1"] == at)]
+            rows |= {("stores", x), *(("links", str(link)) for link in links)}
     out = []
     first, last = int(steps[0]), int(steps[-1]) + 1
     for s in inputs.storage:
@@ -452,18 +541,26 @@ def _batteries(n, cfg, steps, index, notes: list) -> tuple[list, set]:
         up = 1.0 - s.q
         energy = s.e_nom_mwh * power / s.p_nom_mw * up
         size = np.full(steps.size, energy)
+        row = params[
+            "stores" if entries[s.name].layout == SPLIT else "storage_units"
+        ].loc[s.name]
         out.append(
             Store(
-                None,
-                index[entries[s.name].bus],
-                np.zeros(steps.size),
-                size,
-                power * up,
-                power * up,
-                s.eff_store,
-                s.eff_dispatch,
-                1.0,
-                True,
+                machine=None,
+                bus=index[entries[s.name].bus],
+                floor=np.zeros(steps.size),
+                size=size,
+                power_in=power * up,
+                power_out=power * up,
+                eff_in=s.eff_store,
+                eff_out=s.eff_dispatch,
+                keeps=1.0,
+                reduced_by=Machine(
+                    f"battery:{s.name}",
+                    None if s.source == "missing" else s.q,
+                    float(row["mttr_hours"]),
+                    s.source,
+                ),
             )
         )
     counted = {s.name for s in inputs.storage}
@@ -480,7 +577,9 @@ def _ranks(n, buses, index, electric, demand, priority, notes: list) -> tuple:
     asked = []
     for name in priority:
         if index.get(name) not in demand:
-            raise SiteRefusal(f"“{name}” has no load, so it has no place in the order.")
+            raise SystemRefusal(
+                f"“{name}” has no load, so it has no place in the order."
+            )
         asked.append(index[name])
     value = {index[b]: v for b, v in bus_values(n).items()}
     for g in n.generators.index:
@@ -490,6 +589,7 @@ def _ranks(n, buses, index, electric, demand, priority, notes: list) -> tuple:
         ):
             value.setdefault(index[str(n.generators.at[g, "bus"])], v)
     rest = [b for b in demand if b not in asked]
+    unknown = [b for b in rest if b not in electric and b not in value]
     # Per unit of its peak hour: a tonne and a MWh are not one amount.
     rest.sort(key=lambda b: (-value.get(b, 0.0) * demand[b].max(), buses[b]))
     together = tuple(b for b in rest if b in electric)
@@ -499,5 +599,10 @@ def _ranks(n, buses, index, electric, demand, priority, notes: list) -> tuple:
         said = (" and ".join(f"“{buses[b]}”" for b in group) for group in out)
         notes.append(
             f"Served first when not everything can be: {', then '.join(said)}. This order is assumed."
+        )
+    if unknown and sum(b not in electric for b in rest) > 1:
+        notes.append(
+            f"The lost-production value of {', '.join(f'“{buses[b]}”' for b in unknown)} is unavailable, so products "
+            "that have one are served first."
         )
     return tuple(out)
