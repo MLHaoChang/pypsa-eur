@@ -3,7 +3,7 @@
 
 # E1-43 With two plants of a kind, only the first obeys its limits per period; and a standing plant is reported as built
 
-Status: ready-for-agent (session_01G7qCunu65TwcJf3FSH2pXE, right after #3177)
+Status: duplicate of E1-22 (fixed by #3201; #3307 closed)
 Rank: A (GK A)
 Found by: the builder of the cost and power limit fixes, 2026-12-23, on master 616a088a. No shipped template has limits per period.
 
