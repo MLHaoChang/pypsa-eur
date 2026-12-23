@@ -288,7 +288,7 @@ def test_the_worst_hour_is_taken_per_period_and_direction():
     worst = _worst_per_period(
         hours,
         lambda group, q: [
-            max(((abs(getattr(h, q)), h.period, h.hour) for h in group))[1:]
+            max((abs(getattr(h, q)), h.period, h.hour) for h in group)[1:]
         ],
     )
     # as is: hours 1 and 2 of the first period, one per direction; with measures hours 0 and 2
