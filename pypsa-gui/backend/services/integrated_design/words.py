@@ -39,7 +39,7 @@ STATE_WORDS = {
     S.NONE: "No integrated design has been run for this project yet.",
     S.CURRENT: "",
     S.OUT_OF_DATE: "This result is out of date: the project has changed since the run. Run the integrated design again.",
-    S.UNKNOWN: "It cannot be checked whether this result still fits the project.",
+    S.UNKNOWN: "It cannot be checked whether this result still fits the project. Run the integrated design again to be sure.",
     S.UNREADABLE: "The stored result cannot be read. A new run replaces it.",
     OTHER_VERSION: "The stored result comes from another version of the app and cannot be read. A new run replaces it.",
 }
@@ -485,6 +485,13 @@ def _verdict(t: _Told) -> str:
     return f"No set of the offered units reaches the goal of {t.goals[0].limit} {t.goals[0].long}"
 
 
+def _upgrades(t: _Told) -> str:
+    """The units the headline speaks of. The closest design of a missed goal is named in ``_sub``."""
+    if t.none or (t.missed and not t.lost):
+        return ""
+    return _sentence(f"Upgrades: {t.units(t.answer)}")
+
+
 def _sub(t: _Told) -> str:
     """The one figure of a single goal, in the period furthest from it. Several goals have a row each instead."""
     cost = f"{t.cost(t.answer)}: {t.units(t.answer)}"
@@ -563,7 +570,7 @@ def _range_causes(t: _Told, x: C.AssumedRange | None) -> list[dict]:
     alone = [m for group in x.deciding for m in group]
     machines = alone if x.cause == C.ONE_ALONE else x.machines
     # A machine without a bad case is not said to stand at it; ``_good_only`` has its own line.
-    ranged = any(m not in x.good_only for m in machines)
+    ranged = not set(machines) <= set(x.good_only)
     bad = " The figures are those of the bad case." if ranged else ""
     assumed = f"The failure data of {_quoted(t.machines(machines))} are assumed.{bad}"
     each = "That alone decides" if len(alone) == 1 else "Each of them alone decides"
@@ -848,16 +855,17 @@ def _checks(t: _Told, statuses: tuple[str, ...]) -> list[tuple[C.Check, str]]:
 
 
 def _missing(t: _Told) -> list[dict]:
-    """What keeps this design from "validated", in the order of the rule (``Result._check_validated``)."""
+    """What keeps this design from "validated": a known failure first, then in the order of the rule
+    (``Result._check_validated``)."""
     r = t.r
     if r.verdict.state == C.VALIDATED:
         return []
     out, told = [], set(t.no_data)
+    for x, when in _checks(t, (C.FAIL,)):
+        out.append(_line(f"A grid check fails{when}: {_clean(x.label)}"))
     if not t.load_flow:
         out.append(_line(LOAD_FLOW.format(worse=t.worse)))
         told |= {C.OUTAGE_LOAD_FLOW, C.COVERAGE}
-    for x, when in _checks(t, (C.FAIL,)):
-        out.append(_line(f"A grid check fails{when}: {_clean(x.label)}"))
     if t.state == C.NO_GOAL:
         out.append(_line("No reliability goal is set", "goal"))
     elif t.missed:
@@ -1110,6 +1118,7 @@ def _answer(r: C.Result) -> dict:
         "marks": _marks(t),
         "goal": goal_sentence(r),
         "headline": _head(t),
+        "upgrades": _upgrades(t),
         "text": _sub(t),
         "why": _rows(_why(t)),
         "switchgear": _rows(_switchgear(t)),

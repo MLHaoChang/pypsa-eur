@@ -54,6 +54,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
+   "upgrades": "Upgrades: Gas engine.",
    "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
@@ -66,7 +67,7 @@
    "beside": {
     "rows": [
      {
-      "text": "This result rests on assumed failure data for “Generator”.",
+      "text": "This result rests on assumed failure data for “Gas engine”.",
       "places": [
        {
         "id": "assets",
@@ -126,12 +127,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -141,38 +142,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -183,7 +202,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -221,6 +246,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
+   "upgrades": "Upgrades: Gas engine.",
    "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
@@ -233,7 +259,7 @@
    "beside": {
     "rows": [
      {
-      "text": "This result rests on assumed failure data for “Generator”.",
+      "text": "This result rests on assumed failure data for “Gas engine”.",
       "places": [
        {
         "id": "assets",
@@ -284,12 +310,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -299,38 +325,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -341,7 +385,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -379,6 +429,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "No set of the offered units reaches the goal of at most 3 h a year",
+   "upgrades": "",
    "text": "Expected shortfall of the critical load: 9.0 h a year, range 8.0 to 10.0. The goal is at most 3.",
    "why": {
     "rows": [],
@@ -459,12 +510,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -474,38 +525,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -516,7 +585,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -558,6 +633,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal, but one grid check fails",
+   "upgrades": "Upgrades: Gas engine.",
    "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
@@ -570,7 +646,7 @@
    "beside": {
     "rows": [
      {
-      "text": "This result rests on assumed failure data for “Generator”.",
+      "text": "This result rests on assumed failure data for “Gas engine”.",
       "places": [
        {
         "id": "assets",
@@ -601,11 +677,11 @@
    "missing": {
     "rows": [
      {
-      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "text": "A grid check fails: Fault level.",
       "places": []
      },
      {
-      "text": "A grid check fails: Fault level.",
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
       "places": []
      },
      {
@@ -634,12 +710,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -649,38 +725,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -691,7 +785,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -729,6 +829,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "The site reaches the reliability goal without upgrades",
+   "upgrades": "",
    "text": "Expected shortfall of the critical load: 2.1 h a year, range 1.5 to 3.0. The goal is at most 3.",
    "why": {
     "rows": [],
@@ -889,6 +990,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "The simulation cannot decide yet whether the site reaches the goal without upgrades",
+   "upgrades": "",
    "text": "Expected shortfall of the critical load: 2.1 h a year, range 1.5 to 3.0. The goal is at most 3.",
    "why": {
     "rows": [
@@ -1072,6 +1174,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year and at least 99 % of the contract for “Concentrate”. A missed delivery still counts when it is made up within 30 days. This holds in each of 2027, 2030 and 2035.",
    "headline": "The simulation cannot decide yet whether the site reaches the goal without upgrades",
+   "upgrades": "",
    "text": "",
    "why": {
     "rows": [
@@ -1388,6 +1491,7 @@
    ],
    "goal": "Lowest investment with at least 97 % of the failure-free export.",
    "headline": "The simulation cannot decide yet whether the site reaches the goal without upgrades",
+   "upgrades": "",
    "text": "Export delivered: 97.5 % of the failure-free export, range 97.0 to 100.0. The goal is at least 97.",
    "why": {
     "rows": [
@@ -1571,6 +1675,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "The simulation cannot decide yet whether € 4 of upgrades reach the goal",
+   "upgrades": "Upgrades: Diesel generator.",
    "text": "Expected shortfall of the critical load falls from 36.6, as first dimensioned, to < 0.1 h a year, range up to 3.1. The goal is at most 3.",
    "why": {
     "rows": [
@@ -1594,7 +1699,7 @@
    "beside": {
     "rows": [
      {
-      "text": "This result rests on assumed failure data for “Generator”.",
+      "text": "This result rests on assumed failure data for “Diesel generator”.",
       "places": [
        {
         "id": "assets",
@@ -1682,12 +1787,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -1697,38 +1802,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -1739,7 +1862,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -1777,6 +1906,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year and at least 99 % of the contract for “Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and…”. A missed delivery still counts when it is made up within 30 days.",
    "headline": "The simulation cannot decide yet whether the site reaches the goal without upgrades",
+   "upgrades": "",
    "text": "",
    "why": {
     "rows": [
@@ -1885,12 +2015,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -1900,38 +2030,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -1960,7 +2108,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -1998,6 +2152,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
+   "upgrades": "Upgrades: Gas engine.",
    "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
@@ -2010,7 +2165,7 @@
    "beside": {
     "rows": [
      {
-      "text": "This result rests on assumed failure data for “Generator”.",
+      "text": "This result rests on assumed failure data for “Gas engine”.",
       "places": [
        {
         "id": "assets",
@@ -2070,12 +2225,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -2085,38 +2240,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 61
+      "count": 62
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -2127,7 +2300,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -2364,33 +2543,9 @@
       "name": "Input 38",
       "value": "38 MW",
       "source": "Assumed, library value"
-     },
-     {
-      "kind": "others",
-      "name": "Input 39",
-      "value": "39 MW",
-      "source": "Assumed, library value"
-     },
-     {
-      "kind": "others",
-      "name": "Input 40",
-      "value": "40 MW",
-      "source": "Assumed, library value"
-     },
-     {
-      "kind": "others",
-      "name": "Input 41",
-      "value": "41 MW",
-      "source": "Assumed, library value"
-     },
-     {
-      "kind": "others",
-      "name": "Input 42",
-      "value": "42 MW",
-      "source": "Assumed, library value"
      }
     ],
-    "more": 17,
+    "more": 21,
     "note": ""
    }
   }
@@ -2423,6 +2578,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
+   "upgrades": "Upgrades: Gas engine.",
    "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
@@ -2435,7 +2591,7 @@
    "beside": {
     "rows": [
      {
-      "text": "This result rests on assumed failure data for “Generator”.",
+      "text": "This result rests on assumed failure data for “Gas engine”.",
       "places": [
        {
         "id": "assets",
@@ -2495,12 +2651,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -2510,38 +2666,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -2552,7 +2726,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -2592,6 +2772,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
+   "upgrades": "Upgrades: Gas engine.",
    "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
@@ -2604,7 +2785,7 @@
    "beside": {
     "rows": [
      {
-      "text": "This result rests on assumed failure data for “Generator”.",
+      "text": "This result rests on assumed failure data for “Gas engine”.",
       "places": [
        {
         "id": "assets",
@@ -2664,12 +2845,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -2679,38 +2860,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -2721,7 +2920,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -2739,7 +2944,7 @@
  },
  "unknown": {
   "state": "unknown",
-  "text": "It cannot be checked whether this result still fits the project.",
+  "text": "It cannot be checked whether this result still fits the project. Run the integrated design again to be sure.",
   "stored_at": "2026-12-23T00:00:00+00:00",
   "because": [],
   "changed": {
@@ -2759,6 +2964,7 @@
    ],
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
+   "upgrades": "Upgrades: Gas engine.",
    "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
@@ -2771,7 +2977,7 @@
    "beside": {
     "rows": [
      {
-      "text": "This result rests on assumed failure data for “Generator”.",
+      "text": "This result rests on assumed failure data for “Gas engine”.",
       "places": [
        {
         "id": "assets",
@@ -2831,12 +3037,12 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "goal",
@@ -2846,38 +3052,56 @@
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
@@ -2888,7 +3112,13 @@
      },
      {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
@@ -2926,6 +3156,7 @@
    ],
    "goal": "Lowest investment, without a reliability goal.",
    "headline": "No reliability goal is set, so no upgrade was looked for",
+   "upgrades": "",
    "text": "",
    "why": {
     "rows": [],
@@ -2985,53 +3216,77 @@
      {
       "kind": "failures",
       "title": "Failure rates and repair times",
-      "count": 2
+      "count": 4
      },
      {
       "kind": "prices",
       "title": "Prices",
-      "count": 3
+      "count": 4
      },
      {
       "kind": "others",
       "title": "Other inputs",
-      "count": 2
+      "count": 3
      }
     ],
     "rows": [
      {
       "kind": "failures",
-      "name": "Generator: share of the year out of service",
+      "name": "Gas engine: share of the year out of service",
       "value": "3 %",
       "source": "Assumed, template value"
      },
      {
       "kind": "failures",
-      "name": "Generator: repair time",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
       "value": "24 h",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Gas engine: price",
       "value": "€ 10",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: yearly cost",
+      "name": "Gas engine: yearly cost",
       "value": "€ 1",
       "source": "Assumed, template value"
      },
      {
       "kind": "prices",
-      "name": "Generator: price",
+      "name": "Diesel generator: price",
       "value": "€ 4",
       "source": "Assumed, template value"
      },
      {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
       "kind": "others",
-      "name": "Generator: size",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
       "value": "10 MW",
       "source": "Assumed, template value"
      },
