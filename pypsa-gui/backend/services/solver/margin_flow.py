@@ -124,7 +124,12 @@ def limiting_loads(flow: PeriodFlow, got: dict, factor: float) -> dict | None:
         return None
     mw = sum(need[at] for at in held)
     buses = sorted({b for at in held for b in flow.load_buses.get(at, (at,))})
-    return {"buses": buses, "reaches_mw": got["factor"] * mw, "needs_mw": factor * mw, "uncounted": []}
+    return {
+        "buses": buses,
+        "reaches_mw": got["factor"] * mw,
+        "needs_mw": factor * mw,
+        "uncounted": [],
+    }
 
 
 def sized(group: Group, sizes: dict) -> Group:
@@ -170,12 +175,19 @@ def period_flow(
             for a, b in pairs:
                 if (b, a) in pairs:
                     joined.join(a, b)
-        now = {b: float(mw[k]) for b, mw in load_mw.items() if mw[k] > 0}
-        scale = peak / sum(now.values()) if now else 0.0
+        # Loads count as their average over the hours, each hour scaled to the peak. So hours that differ
+        # only in how the load is spread need no group of their own.
+        together = (
+            sum(mw[hours] for mw in load_mw.values())
+            if load_mw
+            else np.zeros(len(hours))
+        )
+        scale = np.divide(peak, together, out=np.zeros(len(hours)), where=together > 0)
         loads: dict[str, float] = {}
-        for b, mw in now.items():
-            loads[joined.of(b)] = loads.get(joined.of(b), 0.0) + mw * scale
-            load_buses.setdefault(joined.of(b), set()).add(b)
+        for b, mw in load_mw.items():
+            if (part := float((mw[hours] * scale).mean())) > 0:
+                loads[joined.of(b)] = loads.get(joined.of(b), 0.0) + part
+                load_buses.setdefault(joined.of(b), set()).add(b)
         supplies = [
             Supply(key, joined.of(bus), mw, weight) for key, bus, mw, weight in members
         ]

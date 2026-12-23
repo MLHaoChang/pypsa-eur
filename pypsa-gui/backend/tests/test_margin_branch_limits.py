@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from services.adequacy.report import reserve_margin_payload
-from services.solver.adequacy import reserve_margin_facts
+from services.solver.adequacy import ReserveMarginError, reserve_margin_facts
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _asset, _cfg, _outage, _per
@@ -221,3 +221,30 @@ def test_a_check_that_would_take_too_long_leaves_the_figure_to_the_solve(monkeyp
     assert "reserve_margin_unreachable" not in codes
     # The solve and the results never stop early.
     assert _per(reserve_margin_facts(n, _cfg()))["firm_fixed_mw"] == pytest.approx(59.4)
+
+
+def test_a_network_with_too_many_flows_is_refused_by_name(monkeypatch):
+    monkeypatch.setattr("services.solver.deliverable._MOST", 3)
+    with pytest.raises(ReserveMarginError, match="too much for a network of this size"):
+        reserve_margin_facts(_narrow(), _cfg())
+    (issue,) = [
+        i
+        for i in _check_reserve_margin(_narrow(), _cfg())
+        if i.code == "reserve_margin_unreadable"
+    ]
+    assert "lower number of peak hours" in issue.message
+
+
+def test_two_loads_that_peak_in_different_hours_count_with_their_average_parts():
+    """12 hours with 40 MW at the site and 20 MW beyond the cable, 12 hours the other way round: 30 MW each.
+    The cable passes 10 MW, so the load beyond it can grow by 0.99 x 10 / 30."""
+    n = _narrow()
+    n.generators.at["unit", "p_nom"] = 0.0
+    n.add("Load", "own", bus="far")
+    n.loads_t.p_set = pd.DataFrame(
+        {"site_load": [40.0] * 12 + [20.0] * 12, "own": [20.0] * 12 + [40.0] * 12},
+        index=n.snapshots,
+    )
+    f = reserve_margin_facts(n, _cfg())
+    assert _per(f)["n_peak_hours"] == 24
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(60 * 0.99 * 10 / 30)

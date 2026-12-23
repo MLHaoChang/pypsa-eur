@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-__all__ = ["Arc", "Group", "Program", "Supply", "firm_capacity", "program"]
+__all__ = ["Arc", "Group", "Program", "Supply", "TooLarge", "firm_capacity", "program"]
 
 
 @dataclass(frozen=True)
@@ -79,6 +79,13 @@ _ON_A_FLOW = 1e-6
 _LARGE = 5_000  # columns from which the interior-point method is the faster one
 
 
+_MOST = 2_000_000  # columns; more would use up the memory of an ordinary computer
+
+
+class TooLarge(ValueError):
+    """More flows than can be worked out."""
+
+
 def _weight(w: float) -> float:
     return round(w, 9)
 
@@ -89,6 +96,8 @@ def program(groups: list[Group], until: float | None = None) -> Program:
     for g, group in enumerate(groups):
         _left(until)
         _add_group(out, g, group)
+        if len(out.columns) > _MOST:
+            raise TooLarge
     return out
 
 
@@ -194,7 +203,13 @@ def firm_capacity(groups: list[Group], until: float | None = None) -> dict:
     peak = sum(p.loads.values())
     dark = sorted(b for b in p.loads if not p.arrive.get(b))
     if peak <= 0 or dark:
-        return {"firm_mw": 0.0, "factor": 0.0, "by_supply": {}, "limiting": [], "dark": dark}
+        return {
+            "firm_mw": 0.0,
+            "factor": 0.0,
+            "by_supply": {},
+            "limiting": [],
+            "dark": dark,
+        }
     f = len(p.columns)  # the factor's column
     # A small cost on every flow keeps power from running in circles. It is far below what a MW is worth.
     cost = np.array(

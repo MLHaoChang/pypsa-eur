@@ -1446,7 +1446,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     **Only what reaches the site counts, by the hour (E1-31).** A member is
     credited in the peak hours in which an open path leads from its bus to a
     Load or a critical bus (``supply_paths``). The peak hours are split into
-    groups in which every branch and every load's share stay the same. ``peak_hours_reached`` on
+    groups in which every branch stays the same. ``peak_hours_reached`` on
     its row says how many. A fixed member without outage data that no path
     lets in in any hour is not unpriceable: it keeps a row at derate 0 and is
     named in ``not_counted``; one with data that is shut off in every peak
@@ -1475,6 +1475,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
     from services.adequacy.supply_reach import reach_through
     from services.solver import margin_flow
+    from services.solver.deliverable import TooLarge
 
     margin = _prm_margin(cfg)
     if margin is None:
@@ -1637,10 +1638,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     ways = margin_flow.ordinary_ways(n, set(imports or ()))
     load_mw = _load_by_bus(n, cfg, scope, demand_scaled_in_place=demand_scaled_in_place)
     rows_seen += [x for w in ways for x in (w.mw, w.eff)]
-    if len(load_mw) > 1:
-        together = sum(load_mw.values())
-        rows_seen += [np.divide(mw, together, out=np.zeros(len(mw)), where=together > 0)
-                      for mw in load_mw.values()]
     if imports is not None:
         elec_ways = _electrical_ways(paths, elec_buses)
         rows_seen += [when for _way, when in elec_ways]
@@ -1896,6 +1893,11 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 at_most = flow.firm(largest, until)
         except TimeoutError:
             late, flow, max_achievable = True, None, math.inf
+        except TooLarge as exc:
+            raise ReserveMarginError(
+                "The reserve margin can't be worked out for this network: its connections change in "
+                f"{len(groups_p):,} different ways over the peak hours, which is too much for a network of this "
+                "size. Set a lower number of peak hours, or give connections one rating for all hours.") from exc
         if flow is not None:
             firm_fixed = built["firm_mw"]
             for key, row in fixed_rows.items():
