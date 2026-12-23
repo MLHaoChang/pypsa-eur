@@ -955,6 +955,7 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
     import numpy as np
 
     from services.adequacy import critical_feeders as cf
+    from services.adequacy.copt import CoptUnit
 
     n = _with_backup(_hub_with_one_critical_feeder())
     row = {
@@ -975,7 +976,8 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
         own_units=True,
         pocket_buses=["crit"],
     )
-    inputs = SimpleNamespace(units=(SimpleNamespace(name="crit_backup"),), storage=())
+    unit = CoptUnit(name="crit_backup", capacity_mw=10.0, q=0.01, mttr_hours=8.0)
+    inputs = SimpleNamespace(units=(unit,), storage=())
     specs = cf.mc_pocket_specs(n, [row], [pocket], inputs)
     if chained:
         assert specs == ()
@@ -1025,11 +1027,16 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
     assert lo == 0.0
     # Beside it the grid connection's own outage, which about 6 of the 200 draws
     # hold: what those hours may add (rare_outages).
-    [grid] = pay["rare_outages"]
+    # And both feeders out together (E4-37), after which the batteries behind
+    # them may be missing in the hub. Its run holds the bus's own hours too.
+    [grid, both] = pay["rare_outages"]
     assert (grid["name"], round(grid["expected_draws"], 1)) == ("grid_import", 5.9)
-    assert 0.0 < grid["upper_h_per_year"] < 1.0
+    assert both["name"] == "critical_feeder and critical_feeder_2"
+    assert 0.0 < grid["upper_h_per_year"] < 1.1
+    assert 0.219 < both["upper_h_per_year"] < 0.3
     # 0.219 h/yr from the feeders
-    assert hi == pytest.approx(0.005**2 * 8760 + grid["upper_h_per_year"], abs=5e-4)
+    lines = grid["upper_h_per_year"] + both["upper_h_per_year"]
+    assert hi == pytest.approx(0.005**2 * 8760 + lines, abs=5e-4)
     assert hi < 2.0
     for r in pay["critical_feeders"]:
         assert r["method"] == "sampled; closed-form bound where no outage was drawn"
@@ -1039,6 +1046,12 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
         "out together, so the upper end of the confidence interval uses their "
         "closed-form figure, 0.22 h/yr, which takes each feeder's outages as "
         "independent."
+    ) in pay["critical_feeder_note"]
+    assert (
+        "The upper end of the range also holds what a rare outage of "
+        "critical_feeder and critical_feeder_2 may cost the rest of the hub, up to "
+        f"{both['upper_h_per_year']:.2f} h/yr. The must-stay-on bus's own hours can "
+        "be in it a second time, which makes the range too high, never too low"
     ) in pay["critical_feeder_note"]
 
 
@@ -1061,9 +1074,10 @@ def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
     n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
     pay = _run(n, pack).sections["certification"].payload
     assert pay["lole_h_per_year"] == 0.0
-    [grid] = pay["rare_outages"]
+    lines = [x["upper_h_per_year"] for x in pay["rare_outages"]]
+    assert len(lines) == 2 and min(lines) > 0.0
     assert pay["lole_ci"][1] / pay["horizon_years"] == pytest.approx(
-        0.219 + grid["upper_h_per_year"], abs=5e-4
+        0.219 + sum(lines), abs=5e-4
     )
     assert pay["verdict"] != "pass"
 

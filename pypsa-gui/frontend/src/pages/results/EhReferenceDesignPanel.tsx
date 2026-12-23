@@ -305,10 +305,13 @@ export const CERTIFICATION_NEXT = {
   // GK R2: a feeder without outage data is taken as always out; its data
   // comes first.
   feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
+  // E4-06: the bus has several feeders already; the note says what each needs.
+  feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more simulation draws would not settle this verdict.",
 } as const
 
 function feederNext(fb: unknown): string {
-  const pockets = (fb as { pockets?: { no_data?: string[] }[] } | null)?.pockets ?? []
+  const { pockets = [], unbounded = [] } = (fb ?? {}) as { pockets?: { no_data?: string[] }[]; unbounded?: string[] }
+  if (!pockets.length && unbounded.length) return CERTIFICATION_NEXT.feederUnbounded
   return pockets.some((p) => (p.no_data ?? []).length > 0)
     ? CERTIFICATION_NEXT.feederNoData : CERTIFICATION_NEXT.feederBound
 }
@@ -762,8 +765,11 @@ export function leverCsvNote(o: EhLeverOption): string {
   return o.ineffective || o.exceeds_pack_cap ? leverNote(o) : ''
 }
 
-/** CSV rows for lever options. */
+const LEVERS_STALE = 'From the last study run, before the latest solve.'
+
+/** CSV rows for lever options; each row of a kept table says it is from before the latest solve. */
 export function leverCsvRows(table: EhLeverTable): unknown[][] {
+  const stale = table.stale ? LEVERS_STALE : ''
   return (table.options ?? []).map(o => [
     o.kind,
     o.value,
@@ -772,7 +778,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.cost_at_target_eur ?? '',
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
-    leverCsvNote(o),
+    [leverCsvNote(o), stale].filter(Boolean).join(' '),
   ])
 }
 
@@ -1872,6 +1878,11 @@ export function EhReferenceDesignPanel() {
                           {plainIds(certification.critical_feeder_note)}
                         </span>
                       )}
+                      {certification.repair_note && (
+                        <span data-testid="eh-certification-repair" className={certification.repair_low ? 'text-warn' : 'text-muted'}>
+                          {certification.repair_note}
+                        </span>
+                      )}
                       {importModelLabel(certification) && (
                         <span
                           data-testid="eh-certification-import"
@@ -2315,6 +2326,11 @@ export function EhReferenceDesignPanel() {
                     leverCsvRows(levTable),
                   )}
                 />
+                {levTable.stale && (
+                  <span className="text-[10px] text-muted" data-testid="eh-levers-stale">
+                    {LEVERS_STALE}
+                  </span>
+                )}
               </div>
               {(levTable.skipped_kinds?.length ?? 0) > 0 && (
                 <p className="text-[10px] text-warn" data-testid="eh-levers-skipped">

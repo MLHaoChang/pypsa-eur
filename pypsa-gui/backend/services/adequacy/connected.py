@@ -28,7 +28,7 @@ from services.adequacy.supply_reach import (
     reach_through,
     way_mw,
 )
-from services.adequacy.surplus import Hidden, Supply, charge_hours, hidden_hours
+from services.adequacy.surplus import Hidden, Spare, Supply, charge_hours
 
 __all__ = [
     "Connected",
@@ -367,7 +367,7 @@ def larger_notes(n, seen: Connected | None, supplies) -> list[str]:
 
 
 def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=()):
-    """``(surplus.Hidden or None, {store: hours it can be charged in})`` of a
+    """``(surplus.Spare or None, {store: hours it can be charged in})`` of a
     study's fleet: its ``units``, the MW per hour of its must-take generators,
     its ``(StorageSpec, bus)`` and the supplies ``(name, bus, MW)`` that come in
     ``beside`` the network. Stores that can always be charged are left out."""
@@ -387,19 +387,19 @@ def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=
     ]
     ways = [_open(w) for _name, w in seen.ways]
     charged = charge_hours(n, ways, supplies)
-    hidden = hidden_hours(
-        n,
-        ways,
-        seen.wants,
-        [
+    spare = Spare(
+        H,
+        tuple(ways),
+        tuple(seen.wants),
+        tuple(
             dataclasses.replace(
                 s, mw=s.mw if seen.at(s.bus) is None else s.mw * seen.at(s.bus)
             )
             for s in supplies
-        ],
+        ),
         charged,
     )
-    return hidden, {name: when for name, when in charged.items() if not when.all()}
+    return spare, {name: when for name, when in charged.items() if not when.all()}
 
 
 def _full_mw(asset):

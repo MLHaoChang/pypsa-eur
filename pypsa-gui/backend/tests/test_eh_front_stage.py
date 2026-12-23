@@ -522,6 +522,11 @@ def test_a_study_without_front_is_masters():
             "step as 1095 h for the batteries, so the two can differ."
         ],
     }
+    # Issue 32: the repairs outlast the 8 h modelled at a time; pinned by value, the digest sees the rest.
+    assert report.sections["certification"].payload.pop("repair_note") == (
+        "The longest repair (100 h) is longer than the 8 h modelled at a time. "
+        "It is cut off at the end. The yearly hours stay right on average."
+    )
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.
@@ -546,6 +551,17 @@ def test_a_study_without_front_is_masters():
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
+    # The LCOE note is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
+    # master's wording.
+    notes = (
+        "LCOE: the cost at the reliability target, without the cost of shed load, "
+        "divided by the energy served"
+    )
+    tea = report.sections["tea"].payload
+    assert (report.tea.notes, tea["notes"]) == (notes, notes)
+    masters = "LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)"
+    report.tea.notes = masters
+    report.sections["tea"].payload = {**tea, "notes": masters}
     assert (
         _digest(
             report.model_dump_json(

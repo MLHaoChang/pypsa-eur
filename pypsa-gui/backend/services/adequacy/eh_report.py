@@ -412,17 +412,22 @@ def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float 
     """
     if n.loads is None or n.loads.empty:
         return None
+    from services.adequacy.demand import loads_in_service
+
+    on = loads_in_service(n)
     weights = n.snapshot_weightings.generators
     demand: float | None = None
-    if hasattr(n.loads_t, "p_set") and n.loads_t.p_set is not None \
-            and not n.loads_t.p_set.empty:
-        demand = float((n.loads_t.p_set.mul(weights, axis=0)).sum().sum())
+    p_set = getattr(n.loads_t, "p_set", None)
+    series = [] if p_set is None else [c for c in p_set.columns if c in on]
+    if series:
+        demand = float((p_set[series].mul(weights, axis=0)).sum().sum())
     elif "p_set" in n.loads.columns:
         hours = float(weights.sum()) if weights is not None else float(len(n.snapshots))
-        demand = float(n.loads["p_set"].fillna(0).sum()) * hours
+        demand = float(n.loads.loc[on, "p_set"].fillna(0).sum()) * hours
     elif hasattr(n.loads_t, "p") and n.loads_t.p is not None and not n.loads_t.p.empty:
         # Last resort — may not distinguish shed; caller should pass ens_mwh.
-        demand = float((n.loads_t.p.clip(lower=0).mul(weights, axis=0)).sum().sum())
+        solved = n.loads_t.p[[c for c in n.loads_t.p.columns if c in on]]
+        demand = float((solved.clip(lower=0).mul(weights, axis=0)).sum().sum())
     if demand is None or demand <= 0:
         return None
     if ens_mwh is not None:
@@ -507,7 +512,7 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
     block.currency = payload.get("currency") or block.currency
     block.lcoa_status = "ok"
     block.lcoa_note = (
-        f"Cost of ammonia = (fixed + VOM + electricity + H2 at their bus prices) / NH3 made, over "
+        f"Cost of ammonia: fixed cost, VOM, electricity and H2 at their bus prices, divided by the NH3 made, over "
         f"{len(payload.get('rows') or [])} ammonia-synthesis Link(s), {total.get('nh3_t', 0.0):,.0f} t "
         f"({'; '.join(total.get('t_basis') or [])})")
     block.notes = f"{block.notes}; {block.lcoa_note}"
@@ -534,7 +539,9 @@ def compute_tea(*, cost_eur: float | None,
     else:
         block = TeaBlock(
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
-            notes="LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)",
+            # In words: a delivered PDF refuses a formula (services/reports/deliverable_check.py).
+            notes="LCOE: the cost at the reliability target, without the cost of shed load, "
+                  "divided by the energy served",
         )
     if network is None:
         return block
@@ -582,7 +589,7 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
     block.currency = payload.get("currency") or block.currency
     block.lcoh_status = "ok"
     block.lcoh_note = (
-        f"LCOH = fleet (CAPEX + VOM + electricity) / H₂ produced over "
+        f"LCOH: the electrolyser fleet's CAPEX, VOM and electricity cost, divided by the H₂ produced, over "
         f"{len(payload.get('rows') or [])} electrolyser Link(s), LHV basis")
     block.notes = f"{block.notes}; {block.lcoh_note}"
 

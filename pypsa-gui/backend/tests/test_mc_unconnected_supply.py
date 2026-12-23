@@ -673,6 +673,7 @@ def test_what_a_one_way_feeder_keeps_from_a_load_is_named_and_not_a_pass():
     )
     (line,) = ro.rare_outages(fleet, 50)
     assert (line.kind, line.hours, line.mwh) == (ro.APART, (48.0,), (480.0,))
+    assert line.when == "any time step"
     assert reach_matters(n)
 
 
@@ -714,7 +715,7 @@ def test_supplies_that_share_a_load_are_taken_together():
     ]
     wants = [(f"load {b}", b, np.full(2, 10.0)) for b in "abcd"]
     supplies = [Supply(s, s, np.array([16.0, 14.0])) for s in ("s1", "s2")]
-    hidden = hidden_hours(n, ways, wants, supplies, {})
+    hidden = hidden_hours(len(n.snapshots), ways, wants, supplies, {})
     assert _hours(hidden.hours) == [0] and hidden.mw.tolist() == [10.0, 0.0]
     assert hidden.phrase == "joins “load a”, “load b” and “load c” with “load d”"
 
@@ -793,6 +794,26 @@ def test_solar_on_a_must_stay_on_bus_does_not_seem_to_supply_the_rest(open_):
     assert done["eue_ci"][1] >= 240.0 and done["lole_ci"][1] == 24.0
     way = "leads from “pv” to “load a”" if open_ else "joins “load b” with “load a”"
     assert fleet.hidden.phrase == way
+
+
+@pytest.mark.parametrize("back, seen", [(0.0, False), (5.0, True), (None, True)])
+def test_a_must_stay_on_bus_gives_no_more_than_its_links_take(back, seen):
+    """20 MW of units and a battery for 10 MW at b, which the run cuts off. ``back``: MW that can leave b, though none
+    of it gets to a over the network; None: their size is not known, so nothing limits them."""
+    from services.adequacy.mc import PocketSpec, with_pockets
+
+    n = _two_loads(pv=0.0)
+    rated = dict(carrier="gas", outage_rate_value=0.01, outage_rate_basis="FOR", mttr_hours=24.0)  # fmt: skip
+    n.add("Generator", "own", bus="b", p_nom=20.0, **rated)
+    n.add("Generator", "far", bus="a", p_nom=10.0, **rated)
+    fleet = sampled_fleet(n)
+    assert _hours(fleet.hidden.hours) == list(range(48)) and len(fleet.reach) == 1
+    mw = {} if back is None else {"feeder_mw": (np.full(48, 50.0),), "back_mw": (np.full(48, back),)}  # fmt: skip
+    pocket = PocketSpec("b", (("feeder", 0.01, 8.0),), np.full(48, 10.0), units=("own",), **mw)  # fmt: skip
+    run = with_pockets(fleet, (pocket,))
+    assert run.pockets == (pocket,)
+    assert (run.hidden is not None) is seen is bool(run.reach) is bool(run.fleet_notes)
+    assert run.units is fleet.units
 
 
 def test_with_a_store_the_whole_period_is_open():

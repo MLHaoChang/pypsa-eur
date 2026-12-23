@@ -21,8 +21,10 @@ enough can still have been out too rarely in the few hours that need it. This mo
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -34,6 +36,7 @@ __all__ = [
     "draw_chances",
     "expected_pocket_outages",
     "joint_chance",
+    "expected_state_outages",
     "left_out",
     "quoted",
     "raise_upper_end",
@@ -60,7 +63,12 @@ MAX_EXTRA_RUNS = 8
 APART = "separated parts"
 
 #: Feeders of one pocket whose joint outage is worked out exactly; its table has 2^n entries.
+#: Feeders of one pocket whose joint outage is worked out exactly; its table has 2^n entries. ``_feeder_cuts`` looks at
+#: as many combinations; with more Links it lists each of them alone.
 MAX_JOINT_FEEDERS = 10
+
+#: The same for every combination of them at once: 2^n rows of 2^n entries.
+MAX_STATE_FEEDERS = 7
 
 
 @dataclasses.dataclass(frozen=True)
@@ -78,6 +86,8 @@ class RareOutage:
     #: Per period, the chance that the thing is out at all, also in steps where it could give nothing: what
     #: ``_with_certain`` brings about in every draw. Empty: the same as ``chance``.
     touched: tuple = ()
+    #: For ``APART``: the time steps without the connection, in words.
+    when: str = ""
 
 
 def touch_probability(q: float, mttr_hours: float, steps: int, step_h=None) -> float:
@@ -138,7 +148,7 @@ def _stores_alike(stores) -> bool:
 
 def _serving(unit, start: int, end: int) -> np.ndarray:
     """The steps in which the unit could give something: an outage outside them changes nothing (E4-38)."""
-    out = np.full(end - start, float(unit.capacity_mw) > 0.0)
+    out = np.full(end - start, getattr(unit, "capacity_mw", 1.0) > 0.0)
     for series in (
         getattr(unit, "capacity_series", None),
         getattr(unit, "profile", None),
@@ -148,9 +158,106 @@ def _serving(unit, start: int, end: int) -> np.ndarray:
     return out
 
 
+def _feeder_cuts(p, inputs):
+    """``(Links, MW per hour that no longer pass)``: the sets of pocket ``p``'s Links whose joint outage costs the hub
+    more than that of any smaller set in it. While the others carry all that the pocket can send, and all that its load
+    and its charging stores can take, the hub is no worse off, so a feeder beside one as large counts only together with
+    that one. ``MW``: 0 where a smaller set costs as much. A single outage can be drawn often and leave the hub enough,
+    and two together hardly ever and not, so each set is a line of its own."""
+    links = [str(name) for name, _q, _mttr in (*p.feeders, *p.outlets)]
+    at = {u.name: u for u in inputs.units} | {s.name: s for s in inputs.storage}
+    H = len(p.load)  # noqa: N806
+
+    def power(names, held=lambda x: np.inf):
+        """Together, each at most what a full or an empty store has for the step."""
+        total = np.zeros(H)
+        for x in (at[name] for name in names):
+            most = x.p_nom_mw if hasattr(x, "p_nom_mw") else x.capacity_mw
+            most = most if x.capacity_series is None else x.capacity_series
+            total += np.minimum(most, held(x))
+        return total
+
+    def rows(sizes, n):
+        """No sizes: nothing limits these Links."""
+        full = np.zeros((len(links), H))
+        full[:n] = np.stack(sizes) if sizes else np.inf
+        return full
+
+    step_h = 1.0 if inputs.step_h is None else np.asarray(inputs.step_h, dtype=float)
+    gives = power(p.stores, lambda s: s.e_nom_mwh * s.eff_dispatch / step_h)
+    takes = power(p.stores, lambda s: s.e_nom_mwh / s.eff_store / step_h)
+    out = gives + power(p.units)
+    into = p.load + takes if p.stores else np.zeros(H)
+    # Links with unlike losses do not stand in for each other: the hub gets most over those that lose least.
+    unlike = len({np.asarray(e, dtype=float).tobytes() for e in p.back_eff}) > 1
+    eff = np.ones((len(links), H))
+    if unlike:
+        eff[: len(p.back_eff)] = np.stack([np.broadcast_to(e, H) for e in p.back_eff])
+    best = np.argsort(-eff, axis=0, kind="stable")
+
+    def arrives(mw, most, names, lossy):
+        """Of ``most`` MW sent, what gets through the Links ``names``."""
+        if not lossy:
+            return np.minimum(most, mw[names].sum(axis=0))
+        got, rest = np.zeros(H), np.array(most, dtype=float)
+        some = np.isin(np.arange(len(links)), names)
+        for j in best:
+            part = np.where(some[j], np.minimum(rest, mw[j, np.arange(H)]), 0.0)
+            got += part * eff[j, np.arange(H)]
+            rest -= part
+        return got
+
+    ways = [
+        (rows(p.back_mw, len(links)), out, unlike),
+        (rows(p.feeder_mw, len(p.feeders)), into, False),
+    ]
+    every = list(range(len(links)))
+    fail = [j for j, x in enumerate((*p.feeders, *p.outlets)) if float(x[1]) > 0.0]
+    alone = len(fail) > MAX_JOINT_FEEDERS
+    found = []
+    # Per set of the size before: the most it or a smaller set in it costs, each way for itself. A large loss one way
+    # must not hide the loss of two together the other way.
+    before = {(): np.zeros((len(ways), H))}
+    for size in range(1, 2 if alone else len(fail) + 1):
+        costs = {}
+        for some in itertools.combinations(fail, size):
+            rest = [j for j in range(len(links)) if j not in some]
+            lost = np.stack(
+                [
+                    arrives(mw, most, every, lossy)
+                    - (0.0 if alone else arrives(mw, most, rest, lossy))
+                    for mw, most, lossy in ways
+                ]
+            )
+            done = np.max(
+                [before[x] for x in itertools.combinations(some, size - 1)], axis=0
+            )
+            more = np.where(lost > done + 1e-6, lost, 0.0).max(axis=0)
+            if more.any():
+                found.append((some, more))
+            costs[some] = np.maximum(lost, done)
+        before = costs
+    return found
+
+
+def _together(links) -> SimpleNamespace:
+    """The chain of the joint outage of independent ``links`` ``(name, q, mttr_hours)``: over when the first is back."""
+    if len(links) == 1:
+        [(name, q, mttr)] = links
+        return SimpleNamespace(name=str(name), q=float(q), mttr_hours=float(mttr))
+    back = 1.0 - math.prod(1.0 - 1.0 / max(1.0, float(m)) for _n, _q, m in links)
+    return SimpleNamespace(
+        name=" and ".join(str(name) for name, _q, _m in links),
+        q=math.prod(float(q) for _n, q, _m in links),
+        mttr_hours=1.0 / back,
+    )
+
+
 def _chains(inputs, areas):
-    """``(name, kind, chain, place, members)`` of everything the run draws except a pocket's feeders, which keep
-    their closed form (``critical_feeders.bound_undrawn``)."""
+    """``(name, kind, chain, place, members)`` of everything the run draws. A pocket's feeders have a closed form for
+    the pocket's own load (``critical_feeders.bound_undrawn``). That says nothing of the hub, which loses what the
+    pocket's units and stores send it, or later what they had to give while the pocket was cut off: the Links whose
+    outage can cost it that are listed here as well (``_feeder_cuts``, E4-37)."""
     for i, u in enumerate(inputs.units):
         yield u.name, "unit", u, ("units", i), [u]
     for i, ev in enumerate(inputs.common_cause):
@@ -161,6 +268,15 @@ def _chains(inputs, areas):
             ("common_cause", i),
             [inputs.units[int(m)] for m in ev.members],
         )
+    for k, p in enumerate(inputs.pockets):
+        if not (p.units or p.stores):
+            continue
+        links = (*p.feeders, *p.outlets)
+        for some, lost in _feeder_cuts(p, inputs):
+            chain = _together([links[j] for j in some])
+            certain = (tuple(links[j][0] for j in some), chain.q, chain.mttr_hours)
+            behind = SimpleNamespace(capacity_series=lost)
+            yield chain.name, "feeder", chain, ("pockets", k, certain), [behind]
     for k, a in enumerate(areas):
         if a.grid is not None:
             for j, u in enumerate(a.grid.units):
@@ -192,6 +308,12 @@ def _with_certain(inputs, areas, place: tuple) -> tuple:
             inputs, **{where: _marked(getattr(inputs, where), at[0])}
         ), areas
     k, j = at
+    if where == "pockets":
+        pockets = tuple(
+            dataclasses.replace(p, certain=(*p.certain, j)) if i == k else p
+            for i, p in enumerate(inputs.pockets)
+        )
+        return dataclasses.replace(inputs, pockets=pockets), areas
     area = areas[k]
     if where == "grid":
         area = dataclasses.replace(
@@ -277,6 +399,8 @@ def _apart(inputs, areas) -> list[RareOutage]:
     """Hours in which some supply has more than the loads it reaches can use (``surplus``, E4-38). The simulation
     gives the rest to the other loads, so its shortfall is the least there can be: each of these hours may be short as
     well, and with a store every hour of the period, since energy it lent to the wrong part is missing later."""
+    from services.adequacy.connected import time_steps
+
     weights = np.asarray(inputs.weights, dtype=float)
     load = _short_at_most(inputs, True)
     store = bool(_stores(inputs, areas))
@@ -296,7 +420,14 @@ def _apart(inputs, areas) -> list[RareOutage]:
             mwh.append(float((w * most[start:end]).sum()))
         out.append(
             RareOutage(
-                hidden.phrase, APART, tuple(some), tuple(hours), tuple(mwh), None, ()
+                hidden.phrase,
+                APART,
+                tuple(some),
+                tuple(hours),
+                tuple(mwh),
+                None,
+                (),
+                when=time_steps(hidden.hours),
             )
         )
     return out
@@ -345,6 +476,7 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
             "draws_needed": r.draws_needed,
             "upper_h_per_year": sum(r.hours) / years,
             "upper_h": sum(r.hours),
+            **({"when": r.when} if r.when else {}),
         }
         for r in rare
     ]
@@ -567,9 +699,112 @@ def expected_pocket_outages(inputs, n_samples: int) -> dict:
     return out
 
 
-def left_out(inputs, n_samples: int, *, areas=()) -> bool:
+def _state_chances(feeders, shorts, outs, step_h=None) -> np.ndarray:
+    """Per combination in ``outs`` (names of feeders) the exact chance that just these of ``feeders`` are out in one
+    of the steps its row of ``shorts`` marks. ``_joint_chance`` for all combinations in one pass.
+
+    Past ``MAX_STATE_FEEDERS`` the chance in the first such step alone, for the reason given there."""
+    from services.adequacy.mc import transition_probs
+
+    def pairs(f):
+        """One row per combination of ups and downs, from one row per feeder."""
+        full = np.ones(1)
+        for x in f:
+            full = np.kron(full, x)
+        return full
+
+    names = [x for x, _q, _m in feeders]
+    start = [np.array([1.0 - float(q), float(q)]) for _x, q, _m in feeders]
+    if len(feeders) > MAX_STATE_FEEDERS:
+        return np.array(
+            [
+                math.prod(float(p[int(x in out)]) for x, p in zip(names, start))
+                if row.any()
+                else 0.0
+                for out, row in zip(outs, shorts)
+            ]
+        )
+    # The first feeder is the highest bit, as ``np.kron`` orders them.
+    at = np.array(
+        [sum(1 << (len(names) - 1 - names.index(x)) for x in out) for out in outs]
+    )
+    rows = np.arange(len(outs))
+    state = np.tile(pairs(start), (len(outs), 1))
+    chance = np.zeros(len(outs))
+    chains: dict = {}
+    for h in range(shorts.shape[1]):
+        if h:
+            length = 1.0 if step_h is None else float(step_h[h - 1])
+            if length not in chains:
+                probs = [
+                    transition_probs(q, m, name=x, step_h=length) for x, q, m in feeders
+                ]
+                chains[length] = pairs(
+                    [
+                        np.array(
+                            [[1.0 - t.p_fail, t.p_fail], [t.p_repair, 1.0 - t.p_repair]]
+                        )
+                        for t in probs
+                    ]
+                )
+            state = state @ chains[length].reshape(state.shape[1], -1)
+        hit = shorts[:, h]
+        # A draw that has been in its combination once leaves the count.
+        chance[hit] += state[rows[hit], at[hit]]
+        state[rows[hit], at[hit]] = 0.0
+    return chance
+
+
+def expected_state_outages(inputs, states: dict, n_samples: int) -> dict:
+    """``expected_pocket_outages`` per combination of feeders out, where their MW are known (E4-06): ``{pocket:
+    {feeders out: draws}}`` for ``states``, the result's ``pocket_states_drawn``."""
+    from services.adequacy.mc import SHORTFALL_TOL
+
+    result: dict = {}
+    for p in inputs.pockets:
+        outs = [tuple(x["out"]) for x in states.get(p.name, ())]
+        if not outs:
+            continue
+        load = np.asarray(p.load, dtype=float)
+        shorts = np.array(
+            [
+                load
+                - sum(
+                    np.asarray(mw, dtype=float)
+                    for (name, _q, _m), mw in zip(p.feeders, p.feeder_mw)
+                    if name not in out
+                )
+                > SHORTFALL_TOL
+                for out in outs
+            ]
+        )
+        per_period = np.array(
+            [
+                _state_chances(
+                    p.feeders,
+                    shorts[:, start:end],
+                    outs,
+                    None if inputs.step_h is None else inputs.step_h[start:end],
+                )
+                for _label, start, end in inputs.periods
+            ]
+        )
+        fewest = np.where(per_period > 0.0, per_period, np.inf).min(axis=0)
+        result[p.name] = {
+            out: int(n_samples) * float(c) if np.isfinite(c) else 0.0
+            for out, c in zip(outs, fewest)
+        }
+    return result
+
+
+def left_out(inputs, n_samples: int, *, areas=(), states=None) -> bool:
     """Whether a range of ``n_samples`` draws leaves out an outage they hardly hold, for a range shown as drawn."""
-    pockets = expected_pocket_outages(inputs, n_samples).values()
+    by_state = expected_state_outages(inputs, states or {}, n_samples)
+    pockets = [
+        x
+        for name, draws in expected_pocket_outages(inputs, n_samples).items()
+        for x in (by_state[name].values() if name in by_state else [draws])
+    ]
     rare = rare_outages(inputs, n_samples, areas=areas)
     return any(r.kind != APART for r in rare) or any(
         0.0 < x < MIN_DRAWN for x in pockets
@@ -585,8 +820,11 @@ def quoted(names, most: int = 5) -> str:
 
 
 def _apart_text(lines: list[dict]) -> str:
+    gone = " or ".join(
+        f"{x['name']} in {x.get('when') or 'some time steps'}" for x in lines
+    )
     return (
-        f"No open connection {' or '.join(x['name'] for x in lines)} in some time steps. The simulation adds up all supply "
+        f"No open connection {gone}. The simulation adds up all supply "
         "as if there were one, so a surplus in one part may hide a shortfall in another. The upper end of the range "
         f"therefore counts what that may hide: up to {sum(x['upper_h_per_year'] for x in lines):,.4g} h/yr. More runs "
         "can't settle it: join the parts, or study each one on its own."

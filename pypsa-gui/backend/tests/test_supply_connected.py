@@ -187,12 +187,12 @@ def test_a_port_stands_in_for_the_loads_of_the_area_it_feeds():
     two = connected(n, ports={"import": ("grid", full), "second": ("far", full)})
     # 170 MW of wind, more than the hub's Link and the load beside it take, don't
     # reach the second Link.
-    hidden, _charged = spare_supply(n, two, (), {"wind": np.full(HOURS, 170.0)})
-    assert hidden.phrase == "joins “import” and “load” with “second” and “town”"
+    spare, _charged = spare_supply(n, two, (), {"wind": np.full(HOURS, 170.0)})
+    assert spare.hidden().phrase == "joins “import” and “load” with “second” and “town”"
     assert (
         seen.at("windfarm") is None
         and not seen.at("far").any()
-        and spare_supply(n, seen, (), {"wind": np.full(HOURS, 70.0)})[0] is None
+        and not spare_supply(n, seen, (), {"wind": np.full(HOURS, 70.0)})[0].hidden()
     )
 
 

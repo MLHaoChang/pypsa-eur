@@ -23,6 +23,7 @@ import { openFlowTargetInPlace } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { failedReadState } from '../../../components/ResultState'
+import { BusyRead, busyRetry, isNetworkBusy } from '../../../components/BusyRead'
 
 export const SYNTHETIC_TEXT = 'Synthetic illustrative data unless you set your own: these results are not site-specific.'
 
@@ -160,9 +161,9 @@ export function useAssumptionRows() {
   const q = useQuery({
     queryKey: nk(project, 'study-chain', 'assumptions'),
     queryFn: () => studyChainApi.getAssumptions(project as string),
-    enabled: !!project,
+    enabled: !!project, ...busyRetry(1),
   })
-  return { rows: q.data ?? [], isPending: q.isPending, isError: q.isError, error: q.error, refetch: q.refetch }
+  return { q, rows: q.data ?? [], isPending: q.isPending, isError: q.isError && !isNetworkBusy(q.error), error: q.error, refetch: q.refetch }
 }
 
 /** The IT load's "Data-centre set-up" block, scrolled to once its panel has mounted. */
@@ -317,7 +318,12 @@ export function DataRequestActions({ testId, openCount }: { testId: string, open
 
 /** Guided: the assumptions that move the result first, each with its edit link. */
 export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string }) {
-  const { rows, isPending, isError, error: readError, refetch } = useAssumptionRows()
+  const read = useAssumptionRows()
+  return <BusyRead card="What we assumed" q={read.q}><WhatWeAssumedBody testId={testId} read={read} /></BusyRead>
+}
+
+function WhatWeAssumedBody({ testId, read }: { testId: string, read: ReturnType<typeof useAssumptionRows> }) {
+  const { rows, isPending, isError, error: readError, refetch } = read
   const [open, setOpen] = useState(false)
   if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} error={readError} refetch={refetch} />
   const shown = open ? rows : rows.slice(0, FOLDED)
@@ -352,7 +358,12 @@ export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string 
 
 /** Expert: the same words as Guided, in a table filterable by stage, provenance and impact. */
 export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: string }) {
-  const { rows, isPending, isError, error: readError, refetch } = useAssumptionRows()
+  const read = useAssumptionRows()
+  return <BusyRead card="What we assumed" q={read.q}><AssumptionsTableBody testId={testId} read={read} /></BusyRead>
+}
+
+function AssumptionsTableBody({ testId, read }: { testId: string, read: ReturnType<typeof useAssumptionRows> }) {
+  const { rows, isPending, isError, error: readError, refetch } = read
   const [stage, setStage] = useState('')
   const [moves, setMoves] = useState('')
   const [prov, setProv] = useState('')

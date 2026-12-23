@@ -655,7 +655,9 @@ def _mc_point(
         hub, areas = (
             (frozen.mc_inputs, ()) if zonal is None else (zonal.hub, tuple(zonal.areas))
         )
-        if left_out(hub, rec["n_samples"], areas=areas):
+        if left_out(
+            hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
+        ):
             rec["rare_outages_left_out"] = True
         if any(
             getattr(x, "hidden", None) is not None
