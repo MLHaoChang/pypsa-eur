@@ -280,6 +280,7 @@ CLEAN_PROFILES = (
     "investment-case/3",
     "investment-lcoe/1",
     "investment-lcoe/2",
+    "investment-lcoe/3",
     "copt-screening/1",
     "copt-screening/2",
     # AA 53 PR2: emissions, system cost, price; branch and AC branch.

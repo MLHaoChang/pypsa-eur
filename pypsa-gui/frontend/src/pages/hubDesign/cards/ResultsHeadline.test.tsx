@@ -54,7 +54,7 @@ const HEADLINE = captured as HeadlineKpis
 const withLcoe = (over: Partial<HeadlineCard>): HeadlineKpis =>
   ({ ...HEADLINE, cards: HEADLINE.cards.map(c => (c.id === 'lcoe' ? { ...c, ...over } : c)) })
 const LCOE_READY: Partial<HeadlineCard> = {
-  state: 'ready', value: 61.23, unit: 'EUR/MWh', reason: null, formula_id: 'investment-lcoe-real/1',
+  state: 'ready', value: 61.23, unit: 'EUR/MWh', reason: null, formula_id: 'investment-lcoe-real/2',
 }
 const LCOE = withLcoe(LCOE_READY).cards.find(c => c.id === 'lcoe') as HeadlineCard
 

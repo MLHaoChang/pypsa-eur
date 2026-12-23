@@ -21,7 +21,7 @@ from tests.test_chat_tools_investment_case import _report
 from tests.test_workflow_tools import baseline  # noqa: F401
 
 PROFILE = "investment-case/1"
-LCOE = "investment-lcoe/1"
+LCOE = "investment-lcoe/3"
 # -100 then 60, 60: IRR 0.13066238629180748 (tests/test_finance_cashflow.py); at 10 %,
 # -100 + 60/1.1 + 60/1.21 = 4.132231404958677.
 EQUITY = [-100.0, 60.0, 60.0]
@@ -208,7 +208,7 @@ def test_the_money_basis_is_the_reports_own_and_a_free_text_currency_is_no_unit(
     assert {b["unit"] for b in answer["blocks"]} == {"report currency", "fraction/year"}
 
 
-# ── LCOE (investment-lcoe/1) ──────────────────────────────────────────────
+# ── LCOE (investment-lcoe/3) ──────────────────────────────────────────────
 
 
 def lcoe_hand(payload, energy=(0.0, 10.0, 10.0), value=(0.0, 100.0, 100.0), inflation=0.02, basis="nominal"):
@@ -256,6 +256,29 @@ def test_a_real_lcoe_stored_in_closing_year_money_is_not_published(project, chec
     values = published(project, {"lcoe_nominal": LCOE_NOMINAL}, LCOE)
     frames = ask(checked, project, values, LCOE)
     assert reasons(frames) == {"lcoe_real": "lcoe_inputs_not_retained"}
+
+
+@pytest.mark.parametrize("profile", ["investment-lcoe/1", "investment-lcoe/2"])
+def test_the_earlier_profiles_keep_the_closing_year_real_lcoe(project, profile):
+    """An answer saved before E5-19 names /1 or /2; both still check the report it was given from."""
+    from harness import calculations, investment_calculations
+
+    def old(payload):
+        lcoe_hand(payload)
+        payload["lcoe_real_per_mwh"] /= 1.02
+        del payload["lcoe_inputs"]["base_year"]
+
+    def slots():
+        raw = investment_calculations.source(project, "network", investment_calculations.current(project), profile)
+        facts, slots = calculations.scoped_calculate(raw, {"version": 1, "profile": profile, "entity_id": "network"})
+        return {f["metric"]: f["value"] for f in facts}, {s["metric"]: s.get("reason") for s in slots}
+
+    store(project, old)
+    assert slots()[0] == pytest.approx({"lcoe_nominal": LCOE_NOMINAL, "lcoe_real": 9.480207177210506})
+    # A headline in base-year money is another figure: refused, never relabelled.
+    store(project, lcoe_hand)
+    facts, why = slots()
+    assert set(facts) == {"lcoe_nominal"} and why["lcoe_real"] == "headline_mismatch"
 
 
 def test_the_sam_reports_lcoe_matches_its_headline(project, checked):

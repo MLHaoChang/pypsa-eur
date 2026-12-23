@@ -224,6 +224,9 @@ DRIVERS = {
     "investment-lcoe/2": Driver(
         "project", _stored(lcoe_hand), _scope("investment-lcoe/2", "network")
     ),
+    "investment-lcoe/3": Driver(
+        "project", _stored(lcoe_hand), _scope("investment-lcoe/3", "network")
+    ),
     "copt-screening/2": Driver(
         "classical", _same, _scope("copt-screening/2", "network")
     ),

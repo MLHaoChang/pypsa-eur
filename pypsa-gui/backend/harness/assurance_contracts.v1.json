@@ -6255,6 +6255,7 @@
         "investment-case/2",
         "investment-case/3",
         "investment-lcoe/2",
+        "investment-lcoe/3",
         "copt-screening/2",
         "copt-screening/1",
         "grid-readiness/1",
@@ -8159,6 +8160,24 @@
     "lcoe_real"
    ]
   },
+  "investment-lcoe/3": {
+   "definitions": {
+    "lcoe_nominal": {
+     "formula_id": "investment-lcoe-nominal/1",
+     "label": "LCOE (finance-consistent, nominal)",
+     "unit": "currency/MWh"
+    },
+    "lcoe_real": {
+     "formula_id": "investment-lcoe-real/2",
+     "label": "LCOE (real)",
+     "unit": "currency/MWh"
+    }
+   },
+   "metrics": [
+    "lcoe_nominal",
+    "lcoe_real"
+   ]
+  },
   "link-flow/1": {
    "definitions": {
     "link_conversion_loss": {
@@ -8827,6 +8846,7 @@
      "investment-case/2",
      "investment-case/3",
      "investment-lcoe/2",
+     "investment-lcoe/3",
      "copt-screening/2",
      "copt-screening/1",
      "grid-readiness/1",

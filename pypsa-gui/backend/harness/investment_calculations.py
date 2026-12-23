@@ -23,8 +23,10 @@ LCOE_PROFILE = "investment-lcoe/1"
 PROFILE_V2 = "investment-case/2"
 LCOE_PROFILE_V2 = "investment-lcoe/2"
 PROFILE_V3 = "investment-case/3"
-LCOE_PROFILES = (LCOE_PROFILE, LCOE_PROFILE_V2)
-PROFILES = (PROFILE, LCOE_PROFILE, PROFILE_V2, LCOE_PROFILE_V2, PROFILE_V3)
+# /3 (E5-19): the real LCOE in the money of the base year; /1 and /2 keep it in the financial-close year's.
+LCOE_PROFILE_V3 = "investment-lcoe/3"
+LCOE_PROFILES = (LCOE_PROFILE, LCOE_PROFILE_V2, LCOE_PROFILE_V3)
+PROFILES = (PROFILE, LCOE_PROFILE, PROFILE_V2, LCOE_PROFILE_V2, PROFILE_V3, LCOE_PROFILE_V3)
 LCOE_TOLERANCE = 1e-9  # relative, against the report's headline
 REL_TOLERANCE = 1e-6  # of the sum of |cash|
 IRR_TOLERANCE = 1e-8  # absolute, against the report's headline
@@ -97,16 +99,25 @@ METRICS_V3 = {m: {**d, "label": FW.name(RULED_FIGURES_V3[m])} for m, d in METRIC
 LCOE_METRICS_V2 = {
     m: ({**d, "label": FW.name(RULED_FIGURES[m])} if m in RULED_FIGURES else d) for m, d in LCOE_METRICS.items()
 }
+LCOE_METRICS_V3 = {**LCOE_METRICS_V2, "lcoe_real": {**LCOE_METRICS_V2["lcoe_real"], "formula_id": "investment-lcoe-real/2"}}
 
 
-LCOE_DISCLOSURE = (
+_LCOE_DISCLOSURE = (
     "The investment case's LCOE as its engine defines it (SAM, generalised): the present value of the "
     "investment's value less that of the post-tax equity cash, divided by the present value of its "
     "electricity, all at the cost of equity (with a comparison site, of the electricity the investment "
     "adds), rebuilt from the report's retained per-year series. The real "
-    "LCOE is the constant price in base-year money that, raised by inflation each year, is worth the same. On a real price basis it equals the "
-    "nominal one."
+    "LCOE {} On a real price basis it equals the nominal one."
 )
+
+
+def lcoe_disclosure(profile):
+    return _LCOE_DISCLOSURE.format(
+        "is the constant price in base-year money that, raised by inflation each year, is worth the same."
+        if profile == LCOE_PROFILE_V3 else
+        "discounts the electricity at (1 + r) / (1 + inflation) - 1.")
+
+
 DISCLOSURE = (
     "Rebuilt from the stored investment-case report's cash rows. Discounting is end-of-year, with the "
     "financial-close year undiscounted, at the rates the report records. An IRR is given only when the "
@@ -261,11 +272,13 @@ def _lcoe(raw, scope, currency):
         if energy <= 0:  # the engine gives no LCOE then
             reasons = dict.fromkeys(LCOE_METRICS, "no_discounted_generation")
         else:
-            figures = {"lcoe_nominal": numerator / energy}
+            figures, real_energy = {"lcoe_nominal": numerator / energy}, None
             if raw["price_basis"] == "real":
                 figures["lcoe_real"] = figures["lcoe_nominal"]
             elif inputs["inflation"] is None or inputs["inflation"] <= -1:
                 reasons["lcoe_real"] = "inflation_not_recorded"
+            elif raw["profile"] != LCOE_PROFILE_V3:
+                real_energy = _pv((1.0 + rate) / (1.0 + inputs["inflation"]) - 1.0, inputs["energy_mwh"])
             elif inputs["base_year"] is None:  # stored before the real LCOE was in base-year money
                 reasons["lcoe_real"] = "lcoe_inputs_not_retained"
             else:
@@ -274,6 +287,7 @@ def _lcoe(raw, scope, currency):
                 growth = 1.0 + inputs["inflation"]
                 real_energy = _pv(rate, [e * growth ** (int(raw["index"][k]) - inputs["base_year"])
                                          for k, e in enumerate(inputs["energy_mwh"])])
+            if real_energy is not None:
                 if real_energy > 0:
                     figures["lcoe_real"] = numerator / real_energy
                 else:
@@ -286,7 +300,7 @@ def _lcoe(raw, scope, currency):
                     reasons[metric] = "headline_mismatch"
                 else:
                     available[metric] = value
-    lcoe_metrics = LCOE_METRICS_V2 if raw["profile"] == LCOE_PROFILE_V2 else LCOE_METRICS
+    lcoe_metrics = {LCOE_PROFILE_V3: LCOE_METRICS_V3, LCOE_PROFILE_V2: LCOE_METRICS_V2}.get(raw["profile"], LCOE_METRICS)
     definitions = {m: {**d, "unit": currency + "/MWh"} for m, d in lcoe_metrics.items()}
     return common.facts_and_slots(scope, definitions, available, reasons, n)
 

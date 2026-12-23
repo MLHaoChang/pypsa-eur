@@ -309,7 +309,7 @@ def test_a_ready_lcoe_card_carries_the_checked_figure(project, client, monkeypat
         * 1.02  # in the money of the base year, one year after financial close
     )
     assert lcoe["unit"] == "USD/MWh"
-    assert lcoe["formula_id"] == "investment-lcoe-real/1"
+    assert lcoe["formula_id"] == "investment-lcoe-real/2"
 
 
 def test_a_busy_network_costs_one_card_not_the_strip(windy, client, monkeypatch):
@@ -455,7 +455,7 @@ def test_an_lcoe_card_repeats_the_cases_own_reason(project, client, monkeypatch)
         f"{why[0].upper()}{why[1:]}.",
     )
     raw = {
-        "profile": investment_calculations.LCOE_PROFILE,
+        "profile": investment_calculations.LCOE_PROFILE_V3,
         "lcoe_not_established": why,
         "lcoe_inputs": None,
         "lcoe_headlines": {},

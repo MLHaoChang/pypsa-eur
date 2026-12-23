@@ -114,6 +114,9 @@ staleness key is read outside the network lock before and after the read.
 `investment-lcoe/1` (opt-in) rebuilds the engine's nominal and real LCOE from the per-year
 generation and value the report retains (reports stored before that read
 `lcoe_inputs_not_retained`; a case that says why it has no LCOE reads `lcoe_not_established`); payback, cover ratios and the solved PPA stay withheld.
+`investment-lcoe/3` is what the chat asks for: its real LCOE is in the money of the base year (`investment-lcoe-real/2`),
+and a report stored without a base year reads `lcoe_inputs_not_retained` there. `/1` and `/2` keep the earlier real LCOE,
+in the money of the financial-close year, for answers saved before.
 `copt-screening/1` (opt-in) reconvolves the COPT's two-state fleet in plain numpy on the
 1 MW grid (strict LOLP, the engine's 1e-12 snap, generator weights, horizon totals) against a
 residual it recomputes; profiled, period-varying, folded or off-grid fleets are refused.

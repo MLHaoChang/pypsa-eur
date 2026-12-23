@@ -139,6 +139,7 @@ PROFILES = {
     investment.PROFILE_V2: tuple(investment.METRICS_V2),
     investment.PROFILE_V3: tuple(investment.METRICS_V3),
     investment.LCOE_PROFILE_V2: tuple(investment.LCOE_METRICS_V2),
+    investment.LCOE_PROFILE_V3: tuple(investment.LCOE_METRICS_V3),
     copt_screen.PROFILE_V2: tuple(copt_screen.METRICS_V2),
     readiness.PROFILE: tuple(readiness.METRICS),
     time_to_power.PROFILE: tuple(time_to_power.METRICS),
@@ -414,16 +415,18 @@ PROFILE_DEFINITIONS = {
     investment.PROFILE_V2: investment.METRICS_V2,
     investment.PROFILE_V3: investment.METRICS_V3,
     investment.LCOE_PROFILE_V2: investment.LCOE_METRICS_V2,
+    investment.LCOE_PROFILE_V3: investment.LCOE_METRICS_V3,
     copt_screen.PROFILE_V2: copt_screen.METRICS_V2,
     branch.PROFILE_V2: branch.METRICS_V2,
     ac_branch.PROFILE_V2: ac_branch.METRICS_V2,
 }
 # successor -> predecessor: listing the /1 id in PYPSA_GUI_ANSWER_ASSURANCE_PROFILES enables its /2, and
-# listing the /2 (or /1) enables investment-case/3 (rollout.profile_enabled walks the chain).
+# listing the /2 (or /1) enables the /3 (rollout.profile_enabled walks the chain).
 PREDECESSORS = {
     investment.PROFILE_V2: investment.PROFILE,
     investment.PROFILE_V3: investment.PROFILE_V2,
     investment.LCOE_PROFILE_V2: investment.LCOE_PROFILE,
+    investment.LCOE_PROFILE_V3: investment.LCOE_PROFILE_V2,
     copt_screen.PROFILE_V2: copt_screen.PROFILE,
     branch.PROFILE_V2: branch.PROFILE,
     ac_branch.PROFILE_V2: ac_branch.PROFILE,
@@ -1072,7 +1075,7 @@ def disclosure(scope):
     if scope["profile"] in (investment.PROFILE, investment.PROFILE_V2, investment.PROFILE_V3):
         return investment.DISCLOSURE
     if scope["profile"] in investment.LCOE_PROFILES:
-        return investment.LCOE_DISCLOSURE
+        return investment.lcoe_disclosure(scope["profile"])
     if scope["profile"] in copt_screen.PROFILES:
         return copt_screen.DISCLOSURE
     if scope["profile"] == readiness.PROFILE:
