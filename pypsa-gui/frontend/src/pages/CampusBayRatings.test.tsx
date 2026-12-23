@@ -38,8 +38,8 @@ describe('CampusBayRatings', () => {
     mount()
     expect((await screen.findByLabelText(FIELD) as HTMLInputElement).value).toBe('1250')
     const text = screen.getByTestId('switchgear-bays').textContent!
-    expect(text).toContain('assumed')
-    expect(text).toContain('datasheet')
+    expect(text).toContain('Assumed')
+    expect(text).toContain('Datasheet')
     expect(text).toContain('40,300 to 52,400 EUR per bay')
     expect(text).toContain('343,600 EUR per bay')
     expect(text).not.toContain('still the library')
@@ -55,7 +55,7 @@ describe('CampusBayRatings', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
     expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', [{ vn_kv: 11, i_rated_a: 2500 }])
     const text = screen.getByTestId('switchgear-bays').textContent!
-    expect(text).toContain('your value')
+    expect(text).toContain('Your value')
     expect(text).toContain("At 11 kV the price per bay is still the library's.")
     expect(button().disabled).toBe(true)
   })
@@ -92,5 +92,37 @@ describe('CampusBayRatings', () => {
     useUIStore.setState({ readOnly: true, readOnlyReason: 'viewer' })
     mount()
     expect((await screen.findByLabelText(FIELD) as HTMLInputElement).disabled).toBe(true)
+    expect(screen.getByTestId('switchgear-bays').textContent).toContain('You can view this project but not change it.')
+  })
+
+  it('takes no typing while it saves, so none is lost', async () => {
+    let done: (d: unknown) => void = () => {}
+    api.saveSwitchgearBays.mockReturnValue(new Promise(r => { done = r }))
+    mount()
+    await type('2500')
+    await userEvent.click(button())
+    const input = screen.getByLabelText(FIELD) as HTMLInputElement
+    await waitFor(() => expect(input.disabled).toBe(true))
+    done({ levels: [HV, level({ i_rated_a: 2500, source: 'declared' })], not_priced_kv: [] })
+    await waitFor(() => expect(input.disabled).toBe(false))
+    expect(input.value).toBe('2500')
+  })
+
+  it('marks the refused field, not the others', async () => {
+    api.saveSwitchgearBays.mockRejectedValue({ response: { status: 422, data: { detail: 'must be between 100 and 10000 A' } } })
+    mount()
+    await type('0')
+    await userEvent.click(button())
+    const alert = await screen.findByRole('alert')
+    const input = screen.getByLabelText(FIELD)
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(input.getAttribute('aria-describedby')!.split(' ')).toContain(alert.id)
+    expect(screen.getByLabelText('Rated current per switchgear bay at 132 kV (A)').getAttribute('aria-invalid')).toBe('false')
+  })
+
+  it('says in words that the bays could not be read', async () => {
+    api.switchgearBays.mockRejectedValue(new Error('Network Error'))
+    mount()
+    expect(await screen.findByText('The switchgear bays could not be read. Try again in a moment.')).toBeTruthy()
   })
 })

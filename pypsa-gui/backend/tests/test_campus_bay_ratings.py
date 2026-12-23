@@ -219,3 +219,52 @@ def test_the_assistant_reads_and_sets_only_the_voltage_it_names(hub):  # noqa: F
         )
     assert e.value.status_code == 422
     assert _levels(br.get_bay_ratings(hub))[11.0]["i_rated_a"] == 2500.0
+
+
+def _block(first_line, entry):
+    """One list entry as block text, starting with this line."""
+    rest = yaml.safe_dump(entry, sort_keys=False).splitlines()
+    return "- " + "\n  ".join([first_line, *rest]) + "\n"
+
+
+@pytest.mark.parametrize("shared", ["rating", "entry"])
+def test_a_library_with_a_yaml_alias_is_refused_in_words_and_kept(hub, shared):  # noqa: F811
+    data = yaml.safe_load(default_library_text())
+    first, second = _switchgear(default_library_text(), 11.0)[:2]
+    others = [e for e in data["switchgear"] if e["vn_kv"]["value"] != 11.0]
+    data["switchgear"] = others
+    text = yaml.safe_dump(data, sort_keys=False)
+    rating = "{value: 1.25, source: assumed}"
+    for e in (first, second):
+        del e["i_rated_ka"]
+    if shared == "rating":
+        one, two = (
+            _block(f"i_rated_ka: {r}", e)
+            for r, e in ((f"&r {rating}", first), ("*r", second))
+        )
+    else:
+        one = _block(f"i_rated_ka: {rating}", first).replace("- ", "- &base\n  ", 1)
+        two = f"- <<: *base\n  id: {second['id']}\n"
+    text = text.replace("switchgear:\n", "switchgear:\n" + one + two)
+    ce.save_library(hub, text)
+    with pytest.raises(HTTPException) as e:
+        br.save_bay_ratings(hub, {11.0: 2500})
+    assert (
+        e.value.status_code == 422
+        and "Change it in the equipment library" in e.value.detail
+    )
+    assert ce.get_library(hub)["yaml"] == text
+
+
+def test_a_refused_value_reads_as_it_was_typed(hub):  # noqa: F811
+    with pytest.raises(HTTPException) as e:
+        br.save_bay_ratings(hub, {11.0: 10000.01})
+    assert e.value.detail.endswith("got 10000.01 A.")
+
+
+def test_reading_creates_nothing(hub):  # noqa: F811
+    folder = ce.project_registry.project_dir(hub) / ce.SUBDIR
+    assert not folder.exists()
+    br.get_bay_ratings(hub)
+    br.library_with_ratings(hub, {11.0: 2500})
+    assert not folder.exists()

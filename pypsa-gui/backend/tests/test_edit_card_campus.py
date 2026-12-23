@@ -338,7 +338,8 @@ def test_the_bay_current_card_shows_old_to_new_per_voltage(grid, island_hub):
     assert {k: (r["label"], r["old"], r["new"], r["unit"]) for k, r in rows.items()} == {
         "11": ("Rated current per switchgear bay at 11 kV", 1250.0, 2500.0, "A"),
         "33": ("Rated current per switchgear bay at 33 kV", 1250.0, 1250.0, "A")}
-    assert any("price per bay stays" in r["note"] for r in card["rows"] if r["role"] == "note")
+    notes = " ".join(r["note"] for r in card["rows"] if r["role"] == "note")
+    assert "price per bay stays" in notes and "own copy" in notes
     _verified(result, grid)
     _refused("campus_set_switchgear_bays", args, "empty_edit")
 

@@ -493,6 +493,7 @@ register("campus_set_island_config", Adapter("settings_edit", _island_preview, _
 _LIBRARY_GROUPS = {k: "list" for k in ("transformers", "cables", "capacitor_banks", "shunt_reactors", "statcoms",
                                        "switchgear")}
 _LIBRARY_NAME = "Equipment library"
+_OWN_COPY = "This saves the project's own copy of the library; Reset to default brings back the shipped one."
 _LIBRARY_KINDS = {"transformers": "Transformers", "cables": "Cables", "capacitor_banks": "Capacitor banks",
                   "shunt_reactors": "Shunt reactors", "statcoms": "STATCOMs", "switchgear": "Switchgear"}
 
@@ -537,8 +538,7 @@ def _library_preview(args: dict) -> list[dict]:
             _refuse("empty_edit", "The library already has these values.")
         rows = _capped(rows, _LIBRARY_NAME)
         if shipped:
-            rows.append(_note("Settings", _LIBRARY_NAME, "copy", "This saves the project's own copy of the library; "
-                                                                  "Reset to default brings back the shipped one."))
+            rows.append(_note("Settings", _LIBRARY_NAME, "copy", _OWN_COPY))
         return rows
 
     return _with_project(args, run, lock="write")
@@ -583,6 +583,8 @@ def _bays_preview(args: dict) -> list[dict]:
             rows.append(row)
         if not rows:
             _refuse("empty_edit", "The switchgear bays already have these rated currents.")
+        if _stored_library(project)[1]:
+            rows.append(_note("Settings", _LIBRARY_NAME, "copy", _OWN_COPY))
         rows.append(_note("Settings", _BAYS_NAME, "price", "The price per bay stays as it is. A bay with a higher rated "
                                                          "current costs more: change the price in the equipment library."))
         return rows

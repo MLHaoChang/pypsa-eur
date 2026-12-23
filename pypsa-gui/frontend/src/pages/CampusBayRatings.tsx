@@ -2,17 +2,18 @@
 // gets more bays, so it decides the bay count, the equipment schedule and the investment. The value lives in the
 // project's equipment library; the backend refuses a wrong one in words. Expert shows it with the library, Guided
 // under the grid checks.
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save } from 'lucide-react'
 import { campusApi, errorText, type BayLevel, type SwitchgearBays } from '../api/campusElectrical'
 import { Btn, Field, Tag } from '../components/PageKit'
 import { useUIStore } from '../store/uiStore'
+import { ISLAND_SOURCE_WORDS } from './islandWords'
 
 export const BAYS_KEY = (name: string) => ['campusElectrical', 'switchgearBays', name] as const
 
 const INPUT = 'px-2.5 py-1.5 text-sm border border-border rounded focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20'
-const SOURCE: Record<string, string> = { declared: 'your value', assumed: 'assumed', datasheet: 'datasheet', measured: 'measured' }
+const SOURCE: Record<string, string> = { ...ISLAND_SOURCE_WORDS, declared: 'Your value' }
 
 const eur = (x: number) => x.toLocaleString('en-US')
 const priceText = ([low, high]: [number, number]) => `${low === high ? eur(low) : `${eur(low)} to ${eur(high)}`} EUR per bay`
@@ -27,6 +28,7 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
 }) {
   const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const qc = useQueryClient()
+  const id = useId()
   const bays = useQuery({ queryKey: BAYS_KEY(name), queryFn: () => campusApi.switchgearBays(name), retry: false })
   const [typed, setTyped] = useState<Record<number, string>>({})
   const levels = bays.data?.levels ?? []
@@ -39,7 +41,9 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
     })),
     onSuccess: (d: SwitchgearBays) => { qc.setQueryData(BAYS_KEY(name), d); setTyped({}); onChanged() },
   })
-  if (bays.isError) return <p className="text-[12px] text-danger mb-2">Switchgear bays: {errorText(bays.error)}</p>
+  if (bays.isError) {
+    return <p className="text-[12px] text-danger mb-2">The switchgear bays could not be read. Try again in a moment.</p>
+  }
   if (!bays.data) return null
   return (
     <div data-testid="switchgear-bays" className="mb-3">
@@ -47,12 +51,17 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
         {levels.map(l => {
           const label = `Rated current per switchgear bay at ${l.vn_kv} kV (A)`
           return (
-            <Field key={l.vn_kv} label={label} hint={priceText(l.price_eur_per_bay)}>
+            <Field key={l.vn_kv} label={label} hint={<span id={`${id}-${l.vn_kv}`}>{priceText(l.price_eur_per_bay)}</span>}>
               <span className="inline-flex items-center gap-1.5">
                 <input aria-label={label} className={`${INPUT} w-[90px]`} inputMode="decimal"
-                       value={typed[l.vn_kv] ?? asTyped(l)} disabled={viewer}
+                       value={typed[l.vn_kv] ?? asTyped(l)} disabled={viewer || save.isPending}
+                       aria-describedby={`${id}-${l.vn_kv} ${id}-refused`}
+                       aria-invalid={save.isError && changed.includes(l)}
                        onChange={e => { save.reset(); setTyped(t => ({ ...t, [l.vn_kv]: e.target.value })) }} />
-                {l.source && <Tag tone={l.source === 'declared' ? 'accent' : 'neutral'}>{SOURCE[l.source] ?? 'source not known'}</Tag>}
+                {l.source === 'assumed' && <Tag tone="neutral">{SOURCE.assumed}</Tag>}
+                {l.source && l.source !== 'assumed' && (
+                  <span className="text-[11.5px] text-muted">{SOURCE[l.source] ?? 'Source not known'}</span>
+                )}
               </span>
             </Field>
           )
@@ -72,15 +81,16 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
         ))}
         {levels.filter(l => l.price_unchanged).map(l => (
           <p key={`price-${l.vn_kv}`} className="text-warn">
-            At {l.vn_kv} kV the price per bay is still the library's. A bay for a higher current costs more: change the
-            price in the equipment library (Expert) too.
+            At {l.vn_kv} kV the price per bay is still the library's. It depends on the rated current: check it, and
+            change it in the equipment library (Expert).
           </p>
         ))}
         {bays.data.not_priced_kv.map(kv => (
           <p key={`unpriced-${kv}`} className="text-warn">Bays not priced at {kv} kV: the library has no switchgear there.</p>
         ))}
         {changed.length > 0 && blocked && <p>{blocked}</p>}
-        {save.isError && <p className="text-danger" role="alert">{errorText(save.error)}</p>}
+        {viewer && <p>You can view this project but not change it.</p>}
+        {save.isError && <p id={`${id}-refused`} className="text-danger" role="alert">{errorText(save.error)}</p>}
       </div>
       {levels.length > 0 && (
         <div className="flex justify-end mt-2">

@@ -159,9 +159,7 @@ class BayRule:
         if not entry:
             return f"{NOT_CHECKED}: no switchgear rating is chosen"
         if "i_rated_ka" not in entry:
-            return (
-                f"{NOT_CHECKED}: the library gives no rated current for {entry['id']}"
-            )
+            return f"{NOT_CHECKED}: the library gives no rated current for the chosen switchgear"
         amps = self.amps(campus, bus, currents)
         unknown = [f for f, i_ka in amps.items() if i_ka is None]
         said = [

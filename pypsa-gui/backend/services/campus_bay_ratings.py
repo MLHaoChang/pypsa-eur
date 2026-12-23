@@ -31,6 +31,11 @@ def _by_level(library: dict) -> dict[float, list]:
     return out
 
 
+def _dir(project):
+    """The project's campus folder, which a read does not create."""
+    return ce.project_registry.project_dir(project) / ce.SUBDIR
+
+
 def _campus_levels(d) -> set[float] | None:
     """The voltages of the campus file's buses; None without a readable file."""
     try:
@@ -78,9 +83,7 @@ def by_voltage(levels) -> dict[float, float]:
 
 def library_levels(project) -> list[dict]:
     """Every voltage of the library a study buys from, whether the campus has it or not."""
-    library = _by_level(
-        ce.cs.load_asset_library(ce.effective_library(ce.campus_dir(project)))
-    )
+    library = _by_level(ce.cs.load_asset_library(ce.effective_library(_dir(project))))
     shipped = _by_level(ce.cs.load_asset_library(ce.cs.ASSET_LIBRARY_PATH))
     return [
         _level(kv, entries, shipped.get(kv, []))
@@ -93,7 +96,7 @@ def get_bay_ratings(project) -> dict:
     when there is no campus file), and the campus voltages the library has no switchgear for."""
     ce.require_capacity_expansion(project)
     levels = library_levels(project)
-    campus = _campus_levels(ce.campus_dir(project))
+    campus = _campus_levels(_dir(project))
     if campus is None:
         return {"levels": levels, "not_priced_kv": []}
     return {
@@ -112,7 +115,7 @@ def _checked(kv: float, amps) -> float:
     if not MIN_A <= amps <= MAX_A:  # also not a number
         _refuse(
             f"The rated current per switchgear bay at {kv:g} kV must be between {MIN_A} and {MAX_A} A, "
-            f"got {amps:g} A."
+            f"got {amps:.10g} A."
         )
     return float(amps)
 
@@ -151,7 +154,7 @@ def _with_ratings(text: str, amps: dict[float, float]) -> str:
 def library_with_ratings(project, amps: dict[float, float]) -> str:
     """The text of the project's library with these ratings, after every check; nothing is written."""
     ce.require_capacity_expansion(project)
-    text = ce.get_library(project)["yaml"]
+    text = ce.effective_library(_dir(project)).read_text()
     levels = _by_level(yaml.safe_load(text))
     if not amps:
         _refuse("Give a rated current per switchgear bay for at least one voltage.")
@@ -160,7 +163,13 @@ def library_with_ratings(project, amps: dict[float, float]) -> str:
         if float(kv) not in levels:
             _refuse(f"The asset library has no switchgear at {kv:g} kV.")
         checked[float(kv)] = _checked(kv, a)
-    new = _with_ratings(text, checked)
+    try:
+        new = yaml.safe_load(edited := _with_ratings(text, checked))
+    except (
+        KeyError,
+        yaml.YAMLError,
+    ):  # two entries share one text by a YAML alias or merge key
+        new = None
     want = yaml.safe_load(text)
     for e in want["switchgear"]:
         kv = float(e["vn_kv"]["value"])
@@ -169,11 +178,11 @@ def library_with_ratings(project, amps: dict[float, float]) -> str:
             e[FIELD] = {"value": float(f"{checked[kv] / 1e3:.10g}"), "source": DECLARED}
             if had_note:
                 e[FIELD]["note"] = "typed by the user"
-    if yaml.safe_load(new) != want:  # an anchor or alias in the user's text
+    if new != want:
         _refuse(
             "The rated current could not be written into this library's text. Change it in the equipment library."
         )
-    return new
+    return edited
 
 
 def save_bay_ratings(project, amps: dict[float, float]) -> dict:
