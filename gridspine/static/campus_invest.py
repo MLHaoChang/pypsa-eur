@@ -1328,15 +1328,16 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
             rows += _existing_rows(f"cable {name}", [(str(name), cb)], "cable", hz, library, lib_by_id)
     new = {x for names in added.values() for x in names}
     for x in c.get("compensation") or []:
-        if str(x["name"]) not in new:
+        if x.get("library_id") in lib_by_id and str(x["name"]) not in new:
             rows += _existing_rows(f"compensation {x['name']}", [(str(x["name"]), x)], x["kind"], hz, library,
                                    lib_by_id)
     no_solution = unsolved_cases(study.q, _pcc_table(study))
     no_solution = tuple(sorted({*no_solution.cases, *no_solution.after}))
+    covered = {r["need"] for r in rows} | {f"compensation {x}" for x in new}
     rows += [{"need": need, "library_id": None, "kind": "none", "units": 0, "length_km": math.nan,
               "invest_period": periods[0], **dict.fromkeys(COST_COLUMNS, math.nan), "existing": False,
               "status": NOT_COSTED, "reason": reason, "action": "", "lifetime_a": math.inf}
-             for need, reason in not_costed(c, study, library, bays, {r["need"] for r in rows}, no_solution)]
+             for need, reason in not_costed(c, study, library, bays, covered, no_solution)]
     inv = pd.DataFrame(rows, columns=[*COLUMNS, "lifetime_a"])
     for col in ("purchase", "build_year", "commissioned"):
         inv[col] = pd.array(inv[col].astype(float), dtype="Int64")

@@ -21,13 +21,17 @@ from gridspine.static.campus_bays import (
 from gridspine.static.campus_invest import COST_COLUMNS, select_assets
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_not_costed import not_costed, not_costed_count
+from gridspine.static.campus_reactive import ReactiveRequirement
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_campus_invest import (
     H7,
     PROFILE,
     WIDE,
+    comp,
+    dark_hours,
     hourly,
     library,
+    lowpf_spec,
     row,
     sg,
     tr,
@@ -261,20 +265,90 @@ def test_a_bay_the_grid_operator_pays_says_so(tmp_path, monkeypatch):
 def test_what_the_file_says_exists_is_kept_without_a_price(tmp_path):
     spec = wide_cable_spec()
     spec["campus"]["cables"]["CB1"]["existing"] = True
-    spec["campus"]["compensation"] = [
-        {
-            "name": "CAP1",
-            "bus": "MV1",
-            "kind": "capacitor_bank",
-            "q_mvar": t(1.0),
-            "steps": 1,
-        }
-    ]
     out = _run(tmp_path, spec)
-    for need in ("cable CB1", "compensation CAP1"):
-        r = row(out, need)
-        assert (r["status"], r["existing"], _empty(r)) == ("kept", True, True)
-        assert r["reason"].startswith("replacement unpriced: no library_id")
+    r = row(out, "cable CB1")
+    assert (r["status"], r["existing"], _empty(r)) == ("kept", True, True)
+    assert r["reason"].startswith("replacement unpriced: no library_id")
+
+
+def _with_bank(**more):
+    spec = wide_cable_spec()
+    bank = {
+        "name": "CAP1",
+        "bus": "MV1",
+        "kind": "capacitor_bank",
+        "q_mvar": t(1.0),
+        "steps": 1,
+    }
+    spec["campus"]["compensation"] = [{**bank, **more}]
+    return spec
+
+
+@pytest.mark.parametrize(
+    "more, gone",
+    [
+        ({}, ""),
+        (
+            {"library_id": "GONE"},
+            " (library_id GONE is not in the library the run used)",
+        ),
+    ],
+)
+def test_compensation_without_a_price_is_never_said_to_exist(tmp_path, more, gone):
+    out = _run(tmp_path, _with_bank(**more))
+    r = row(out, "compensation CAP1")
+    assert (r["status"], r["existing"], r["units"], _empty(r)) == (
+        "not_costed",
+        False,
+        0,
+        True,
+    )
+    assert (
+        r["reason"]
+        == f"the campus file does not say whether it exists, and its price is not known{gone}"
+    )
+    assert out["scope"]["not_costed"] == _run(tmp_path)["scope"]["not_costed"] + 1
+
+
+def test_compensation_with_a_price_and_compensation_just_bought_have_no_such_row(
+    tmp_path,
+):
+    kinds = {"capacitor_banks": [comp("capacitor_banks", "CAP3", 3.0, 120e3)]}
+    out = _run(tmp_path, _with_bank(library_id="CAP3"), kinds=kinds)
+    assert row(out, "compensation CAP1")["status"] == "kept"
+    table, sel = dark_hours((2040, 25.0))
+    out = select_assets(
+        lowpf_spec(),
+        table,
+        sel,
+        _lib(tmp_path, **kinds),
+        ReactiveRequirement(15.0, "c", "code"),
+        PROFILE,
+    )
+    assert (
+        row(out, "reactive")["library_id"] == "CAP3"
+        and out["spec"]["campus"]["compensation"]
+    )
+    assert not out["investment"]["need"].str.startswith("compensation ").any()
+
+
+def test_the_totals_of_a_table_from_before_with_a_zero_are_the_same(tmp_path):
+    """An existing transformer without a price had a cost of 0 in an older table; its cost is empty now."""
+    spec = wide_cable_spec()
+    for trafo in spec["campus"]["transformers"].values():
+        trafo["existing"] = True
+    now = _run(tmp_path, spec, kinds={"switchgear": [sg("SG110", 110.0, 31.5, 100e3)]})[
+        "investment"
+    ]
+    empty = now["reason"].str.startswith("replacement unpriced")
+    older = now[now["status"] != "not_costed"].copy()
+    older.loc[empty, list(COST_COLUMNS)] = 0.0
+    assert empty.sum() == 1 and older["annualised_eur_per_a"].notna().all()
+    assert campus_invest.ranked_annual(now) == campus_invest.ranked_annual(older) > 0
+    horizon = campus_invest._Horizon([2030], {2030: 1}, {2030: "project"})
+    pd.testing.assert_frame_equal(
+        campus_invest._cost(now, horizon), campus_invest._cost(older, horizon)
+    )
 
 
 @pytest.mark.parametrize("library_id", [None, "GONE"])

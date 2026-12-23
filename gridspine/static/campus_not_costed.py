@@ -11,12 +11,12 @@ status ``not_costed`` and EMPTY cost fields: the study says nothing about its co
   hour and case of the study gives its loading.
 - A busbar for which no switchgear is bought: the file states a rating that is enough, the library has no switchgear at
   its voltage, or the grid operator pays the only bay. A stated rating does not say that the board stands there.
+- Compensation the file lists without a price: the file has no field that says whether it exists.
 
-Equipment that exists is kept, and its costs are empty, too, when the library has no price to replace it with. The count
-takes every row with empty costs.
+Equipment that exists is kept (``campus_invest._existing_rows``), and its costs are empty, too, when the library has no
+price to replace it with. The count takes every row with empty costs.
 
-A transformer group always has a need and so a row, and compensation is kept (``campus_invest._existing_rows``). A
-busbar without any feeder has no bay and no row.
+A transformer group always has a need and so a row. A busbar without any feeder has no bay and no row.
 """
 
 import pandas as pd
@@ -85,6 +85,12 @@ def not_costed(
     for name in campus.get("cables") or {}:
         if f"cable {name}" not in covered:
             out.append((f"cable {name}", _cable_reason(study, str(name), no_solution)))
+    for x in campus.get("compensation") or []:
+        if f"compensation {x['name']}" not in covered:
+            lid = x.get("library_id")
+            gone = f" (library_id {lid} is not in the library the run used)" if lid else ""
+            reason = f"the campus file does not say whether it exists, and its price is not known{gone}"
+            out.append((f"compensation {x['name']}", reason))
     for bus, rows in study.short_circuit.groupby("bus", sort=False):
         bus = str(bus)
         if f"switchgear {bus}" in covered or not feeders(campus, bus, bays.built):

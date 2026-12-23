@@ -100,6 +100,29 @@ def test_an_item_without_a_price_is_no_asset_and_no_unmet_need_of_the_case(hub):
     assert not math.isnan(ce._least_cost_total(run))
 
 
+@pytest.mark.parametrize("cost", [0.0, NONE])
+def test_the_total_and_the_assets_are_the_same_with_an_older_tables_zero(hub, cost):  # noqa: F811
+    kept = inv_row(
+        "transformer T",
+        None,
+        "keep",
+        1,
+        existing=True,
+        status="kept",
+        reason="replacement unpriced",
+        capex=cost,
+    )
+    run = fake_investment(
+        hub,
+        [
+            {**purchase_rows()[0], "annualised_eur_per_a": 5.0},
+            {**kept, "annualised_eur_per_a": cost},
+        ],
+    )
+    assert ce._least_cost_total(run) == 5.0
+    assert len(ce.owner_assets_response(hub)["assets"]) == 1
+
+
 def test_a_row_with_an_unknown_status_is_refused_never_bought(hub):  # noqa: F811
     rows = purchase_rows()
     fake_investment(hub, [{**rows[0], "status": "leased"}, *rows[1:]])
