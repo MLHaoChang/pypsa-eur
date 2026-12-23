@@ -778,13 +778,16 @@ def input_stamp(ctx) -> dict[str, Any] | None:
     """The stamp of `ctx`'s current inputs, or None when they cannot be hashed.
     The caller holds the network lock (the study's hold), so this hashes afresh."""
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     digest = runs.input_fingerprint(ctx, exact=False)  # None for no context
     if not digest:
         return None
     # "plain": the `exact=False` form, the one a stage pins (``study_chain``).
+    # The study solves the network too: the solve rules that reached it (`solve_rules`), when any did.
+    rules = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
     return {"recipe": INPUT_STAMP_RECIPE, "version": runs.vouching_versions()[0],
-            "form": "plain", "digest": digest}
+            "form": "plain", "digest": digest, **({"solve_rules": rules} if rules else {})}
 
 
 def _stamp_is_readable(stamp) -> bool:
@@ -803,7 +806,8 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     """Whether the network and sidecars still are what the study read (GK A on te 52).
 
     ``{"state": "current" | "stale" | "unknown", "reason": ...}``. Stale when the
-    input digest or the study's sidecar basis (``front_runner.study_basis``) moved.
+    input digest or the study's sidecar basis (``front_runner.study_basis``) moved,
+    or a solve rule reaches the network today that the study's solves did not have.
     Unknown, never current, when the report has no readable stamp, there is no
     open project, a write is in flight (``network_busy``), or the basis cannot be
     read. The digest is read without waiting (``runs.settled_input_fingerprint``,
@@ -815,6 +819,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     landed yet can read the last state's digest until it does (``study_chain._quiet``)."""
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     stamp = report.input_stamp
     if stamp is None:
@@ -830,6 +835,10 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "unknown", "reason": "inputs_unreadable"}
     if current != stamp["digest"]:
         return {"state": "stale", "reason": "network_changed"}
+    held = stamp.get("solve_rules") or {}
+    today = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
+    if any(held.get(name) != version for name, version in today.items()):
+        return {"state": "stale", "reason": "solve_rules"}
     # The sidecar basis lives on the study record (te 59). A report with no
     # record, a record from before the basis, or one from a project with no
     # directory (whose sidecars a later save may add) cannot be called current
