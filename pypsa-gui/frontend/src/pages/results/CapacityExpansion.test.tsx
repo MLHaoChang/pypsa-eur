@@ -552,6 +552,16 @@ it('shows the CO₂ price inside the total and the unserved penalty beside it (C
   expect(kpiCard('Penalty for unserved energy').textContent).toContain('not in the total')
 })
 
+it('keeps the tile of a penalty the solve did not record', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
+  vi.mocked(resultsApi.getEconomicsByCarrier).mockResolvedValue({ available: true, by_carrier: {}, lost_load_cost_unknown: true } as never)
+  renderPage()
+  await waterfallRows()
+  expect(kpiCard('Penalty for unserved energy').textContent).toContain('—')
+  expect(screen.getByTestId('not-recorded-note')).toBeTruthy()
+  expect(document.body.textContent).toContain('The penalty for unserved energy, not recorded by this solve, is not part of Total.')
+})
+
 it('shows neither tile without a CO₂ price and without unserved energy', async () => {
   vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
   renderPage()

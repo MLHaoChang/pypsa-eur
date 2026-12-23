@@ -83,3 +83,20 @@ def test_solved_network_forwards_the_computed_available_flag(monkeypatch):
     assert payload["available"] is True
     assert "by_carrier" in payload
     assert "gas" in payload["by_carrier"]
+
+
+def test_an_unrecorded_cost_of_unserved_energy_is_said():
+    """The roll-up counts it as 0; the page must not read that as "no penalty"."""
+    from services.results.economics_by_carrier import compute_economics_by_carrier
+
+    n = _two_bus_network(solve=True)
+    shed = pd.DataFrame({"b1": 1.0}, index=n.snapshots)
+    unknown = {}
+    for cost in (None, float("nan"), 0.0, 400.0):
+        capture = {"lost_load_t": shed, "lost_load_total_mwh": 4.0, "lost_load_cost_eur": cost}
+        out = compute_economics_by_carrier(n, None, capture, result_df=lambda *a: None)
+        assert "by_carrier" in out, out
+        unknown[str(cost)] = out.get("lost_load_cost_unknown", False)
+    assert unknown == {"None": True, "nan": True, "0.0": False, "400.0": False}
+    assert "lost_load_cost_unknown" not in compute_economics_by_carrier(
+        n, None, None, result_df=lambda *a: None)

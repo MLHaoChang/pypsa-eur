@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 
 from services.compare.economics import _compute_economics_summary
+from services.results.sizing import finite
 
 logger = logging.getLogger("pypsa_gui.results")
 
@@ -57,6 +58,11 @@ def compute_economics_by_carrier(n, cfg, lost_load_cap, *, result_df, price_limi
         # bus duals are None and this names why; an LP's payload is as before.
         if result.unavailable_reason:
             out["unavailable_reason"] = result.unavailable_reason
+        # A shed series whose cost the solve did not record adds 0 above; that 0 is not a
+        # figure (A1.7), so the page is told.
+        if isinstance(lost_load_cap, dict) and lost_load_cap.get("lost_load_t") is not None \
+                and finite(lost_load_cap.get("lost_load_cost_eur")) is None:
+            out["lost_load_cost_unknown"] = True
         return out
     except Exception:
         # The graceful degradation is deliberate — one bad carrier must not

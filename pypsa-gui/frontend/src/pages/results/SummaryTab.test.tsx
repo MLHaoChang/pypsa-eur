@@ -293,6 +293,22 @@ describe('what stands inside and beside the total cost (CO2-TOTAL-1)', () => {
     const cost = await screen.findByTestId('summary-cost')
     await waitFor(() => expect(cost.textContent).toContain('of which CO₂ price'))
     expect(cost.textContent).toContain('Penalty for unserved energy, not in the total')
+    // Each "of which" stands under its own cost.
+    const at = ['Capital cost', 'of which new build', 'Operating cost', 'of which CO₂ price', 'Penalty for'].map(w => cost.textContent!.indexOf(w))
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    expect(Math.min(...at)).toBeGreaterThanOrEqual(0)
+  })
+  it('links to Lost load for the penalty when one period is chosen', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [{ period: 2030, capex: 1, opex: 1, total: 2, by_component: [] }] })
+    const open = renderTab(vi.fn(), 2030)
+    fireEvent.click(await screen.findByRole('button', { name: 'Penalty for unserved energy, not in the total: see Lost load' }))
+    expect(open).toHaveBeenCalledWith('lostload')
+  })
+  it('shows a penalty the solve did not record as such', async () => {
+    api.getLostLoad.mockResolvedValue({ total_mwh: 12, total_cost_eur: null, voll_eur_per_mwh: null, shed_hours: { total: 4, by_period: {} } })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('Penalty for unserved energy, not in the total—'))
   })
   it('leaves both lines out when there is neither', async () => {
     api.getLostLoad.mockResolvedValue({ total_mwh: 0, total_cost_eur: 0, voll_eur_per_mwh: 3000, shed_hours: { total: 0, by_period: {} } })

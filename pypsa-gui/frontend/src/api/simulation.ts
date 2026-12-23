@@ -1817,6 +1817,8 @@ export const resultsApi = {
     // than a measurement — ADR-0001. Optional so a response from an older
     // backend, which omitted the field entirely, is not read as `false`.
     available?: boolean
+    /** Unserved energy whose cost the solve did not record: the 0 below is no figure. */
+    lost_load_cost_unknown?: boolean
     // revenue / storage charge cost (and opex + LCOE of a carrier holding
     // one) are null on an integer (MIP) solve — see unavailable_reason.
     by_carrier?: Record<string, {
