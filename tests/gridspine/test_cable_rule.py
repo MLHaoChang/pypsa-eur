@@ -10,7 +10,15 @@ import math
 import re
 
 import pytest
+import yaml
 
+from gridspine.drivers.campus_study import (
+    INVESTED_YAML,
+    draft_from_project,
+    invest_campus,
+    prepare_campus,
+    rank_campus,
+)
 from gridspine.static import campus_invest as CI
 from gridspine.static.campus_flow import SizingCriteria
 from gridspine.static.campus_invest import select_assets
@@ -21,8 +29,9 @@ from gridspine.static.campus_ratings import (
     choose_cable,
     thermal_current,
 )
-from gridspine.templates.campus_assets import load_asset_library
+from gridspine.templates.campus_assets import DEFAULT_PATH, load_asset_library
 from tests.gridspine.test_campus import campus_spec, t
+from tests.gridspine.test_campus_hourly import solved_hub
 from tests.gridspine.test_campus_invest import (
     H7,
     PROFILE,
@@ -33,6 +42,7 @@ from tests.gridspine.test_campus_invest import (
     row,
     tr,
 )
+from tests.gridspine.test_campus_milp import joint_case
 
 MARGIN = SizingCriteria(margin=0.2)
 
@@ -190,3 +200,50 @@ def test_a_cable_of_the_project_keeps_the_current_it_states(tmp_path):
     )
     assert "cable CB1" not in set(out["investment"]["need"])
     assert out["spec"]["campus"]["cables"]["CB1"]["max_i_ka"] == t(1.7)
+
+
+def test_the_joint_choice_carries_the_share_it_was_given(tmp_path):
+    """The joint optimisation wins here with the dearer transformer, so the campus file is its own, not the
+    least-cost one's."""
+    spec, table, sel, path, req = joint_case(tmp_path)
+    spec["campus"]["cables"]["CB1"]["max_i_ka"] = t(0.5)
+    lib = path if isinstance(path, dict) else yaml.safe_load(open(path).read())
+    lib["cables"] = [cable("WIDE", 1.6, 100e3, r=0.0754, x=0.11, c=330.0)]
+    out = select_assets_milp(
+        spec, table, sel, lib, req, PROFILE, cables=CableAssumptions(derating=0.9)
+    )
+    assert out["fallback"] is None
+    assert row(out, "transformer TR1")["library_id"] == "T_B"
+    assert row(out, "cable CB1")["library_id"] == "WIDE"
+    cb = out["spec"]["campus"]["cables"]["CB1"]
+    assert cb["max_i_ka"]["value"] == pytest.approx(1.6 * 0.9)
+
+
+@pytest.mark.parametrize("share", [0.8, 0.95])
+def test_the_run_buys_at_the_share_of_the_study(tmp_path, share):
+    """From the run folder to the invested campus file: the share is not lost on the way to the choice."""
+    project = tmp_path / "network.nc"
+    solved_hub(periods=[2030, 2040]).export_to_netcdf(str(project))
+    spec = draft_from_project(project).spec
+    c = spec["campus"]
+    c["buses"]["HALL"] = {"vn_kv": 20.0}
+    c["units"]["DC_LOAD"]["bus"] = "HALL"
+    c["cables"] = {
+        "CB1": {
+            "from_bus": "MV", "to_bus": "HALL", "length_km": t(0.5),
+            "r_ohm_per_km": t(0.1), "x_ohm_per_km": t(0.1),
+            "c_nf_per_km": t(300.0), "max_i_ka": t(0.5),
+        }
+    }  # fmt: skip
+    run = tmp_path / "run"
+    prepare_campus(run, spec, project)
+    rank_campus(run, k=1)
+    lib = yaml.safe_load(DEFAULT_PATH.read_text())
+    lib["cables"].append(cable("WIDE", 2.0, 100e3))
+    path = tmp_path / "assets.yaml"
+    path.write_text(yaml.safe_dump(lib))
+    given = {} if share == 0.8 else {"cables": CableAssumptions(derating=share)}
+    bought = row(invest_campus(run, library=path, **given), "cable CB1")
+    assert (bought["library_id"], bought["status"]) == ("WIDE", "chosen")
+    written = yaml.safe_load((run / INVESTED_YAML).read_text())["campus"]["cables"]
+    assert written["CB1"]["max_i_ka"]["value"] == pytest.approx(2.0 * share)
