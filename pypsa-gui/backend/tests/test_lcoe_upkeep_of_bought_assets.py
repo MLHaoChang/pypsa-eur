@@ -257,7 +257,7 @@ def test_a_bought_gas_set_that_shares_its_fuel_with_an_old_one_says_what_is_left
     n, cfg = _solve(n, com)
     fin = _us_fin(
         *("pv", "bess", "gas", "old_set", "new_set"),
-        degradation_by_asset={"pv": 0.005, "gas": 0.0},
+        degradation_by_asset={"pv": 0.0, "gas": 0.0},
     )
     r = run_case(_baseline_case(n, cfg, fin)[0], US)
     fuel = "asset:opex:Generator:gas"
