@@ -2305,7 +2305,7 @@ export function EhReferenceDesignPanel() {
                         data-selected={o.scenario_id === selectedId ? 'true' : 'false'}
                       >
                         <td className="py-0.5 pr-3 font-sans">{redundancyWords(o.scenario_id)}</td>
-                        <td className="py-0.5 pr-3 font-sans">{o.status}</td>
+                        <td className="py-0.5 pr-3 font-sans">{o.status.replace('_', ' ')}</td>
                         <td className="py-0.5 pr-3 text-right">
                           {o.cost_at_target_eur != null ? eur(o.cost_at_target_eur) : '—'}
                           {o.cost_at_target_eur != null && o.cost_note && ' *'}
