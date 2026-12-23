@@ -58,16 +58,17 @@ The search may add engines of a second type, with their own fuel store, on every
 The result shows A and B: "if they shared every cause: ... h/yr".
 
 **5. Prices** (finance gatekeeper, GO with changes; it reviews the PR again).
-- **The right engine first.** If the library has a row for the second type's technology, price, yearly upkeep, cost per MWh and fuel use come from there. The row must fit the engine's size and running hours: the diesel row of 458 EUR/kW is for 0.4 to 2 MW and under 500 h a year, so a 10 MW diesel does not take it (633 proposed, marked assumed, finance reviews). Only without a row does the first type stand in, marked assumed, and the result says for which values. Upkeep taken this way does not block the ranking.
-- **Four fields without a price,** empty by default:
+- **The right engine first.** If the library has a row for the second type's technology **within its size**, price, yearly upkeep, cost per MWh and fuel use come from there. The diesel row (458 EUR/kW) covers 0.4 to 2 MW. **From 5 MW** (ENGINE-PRICE-1, finance gatekeeper, all marked assumed): diesel 633 EUR/kW, two fuels 655, fixed upkeep 8,349 EUR/MW a year, 8.01 EUR/MWh, efficiency 0.46. Between 2 and 5 MW no row is stated yet: ask finance before building. Only without a row does the first type stand in, marked assumed, and the result says for which values. Upkeep taken this way does not block the ranking.
+- **Four fields.** The store has an assumed price, 1,210 EUR/m3 without fuel, that the user can change. The other three are empty by default and block "cheapest":
 
 | Field | How it counts |
 |---|---|
-| Second fuel store | purchase of an asset: life, upkeep, renewal, depreciation |
+| Second fuel store: 1,210 EUR/m3, assumed | purchase of an asset: life, upkeep, renewal, depreciation |
 | Its building or foundation | the same, with a life of its own |
 | First stock of spare parts | purchase once, with the engines; no upkeep, no renewal |
 | Extra service contract: **only what a second supplier costs on top** (in the label) | yearly expense from the year the engines come |
 
+- **Size of the store:** what the second type burns until the next delivery, by the delivery time that the project states (FUEL-HOURS-1); without one, named as missing. By hand, two engines of 10 MW at full load, efficiency 0.46, 9.96 MWh/m3: 105 m3 a day, about EUR 127,000 of store per day; 7 days 734 m3 and EUR 0.89 million.
 - **First filling of the store:** size x fuel price, once, with the store. No field; while size or fuel price is missing, it is named as missing.
 - **Fuel price:** the project's for that fuel; missing, it blocks the ranking like the four fields.
 - While one is empty: "At least EUR ..., without: ...", each named, purchase and yearly parts on lines of their own. **The design is never called the cheapest.** An entered 0 counts as filled in. With all filled in it is ranked like any other.
@@ -158,5 +159,5 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 ## Open
 
 1. Failure data: a bad end for the gas line.
-2. Finance: 633 EUR/kW for a 10 MW engine (ENGINE-PRICE-1), 655 for two fuels.
-3. Failure data and prices to look for: fuel store and its building, diesel or two-fuel engines of 10 MW.
+2. Finance: a price for engines between 2 and 5 MW (the microgrid's are 3 MW and keep 458 by ENGINE-PRICE-1, outside the row's 0.4 to 2 MW).
+3. Prices to look for: the store's building, spare parts, the extra service.
