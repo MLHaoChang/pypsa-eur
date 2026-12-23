@@ -24,6 +24,7 @@ Blocked by: 01, 02 (G4), sourced failure data
 8. **A board in two sections with a coupler** (issue 37) is on offer wherever the switchgear line decides (issue 01, condition 9; issue 07, condition 4). Rule, prices of the bays and test cases are there.
 9. **A second kind of engine with its own failure group** (issue 38) is on offer wherever engines carry the site.
 10. **A larger grid connection** (issue 38), for any site whose connection is smaller than its load. Two inputs, both empty by default: the user's own connection cost, and the largest size the grid operator allows. **Offered only when both are typed;** no price or size is assumed. Up to that size the search may choose it. The result says that the operator has to confirm it.
+11. **A second transformer at the grid connection, and a spare on site** (issue 38), for every site with one transformer there. Second: own breaker, own board section, sized to carry the whole connection; price from the library (132/33 kV up to 100 MVA, 110/33 kV after #3127) plus one bay each side. The operator's own charge and a second line are inputs, named as missing while empty. Spare: the time to swap is an input; without it, not offered. Both transformers out together: a share with a source or an input, named when not counted.
 
 ## Tests, each with a mutant that fails it
 
@@ -38,7 +39,7 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 
 | Template | Expected here |
 |---|---|
-| Data centre | generators, batteries, second transformer |
+| Data centre | generators, batteries, second site transformer, second transformer at the grid connection |
 | Data centre, staged | the same, per purchase year |
 | Microgrid | diesels, batteries, second hospital feeder |
 | Microgrid, staged | the same with solar and wind, per purchase year |

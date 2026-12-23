@@ -79,7 +79,7 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 
 **The solar plant is lost with the section it hangs on** (P0's finding, 23 December): without sun the load reaches 52.5 MW, and in 27 % of the hours five engines are not enough. The table takes the better section for the plant in each cell: the grid's with none or 1 engine beside it, mostly the engines' with 2 or 3. The hours of both main sections agree with P0's own code within 0.01 (6 engines, coupler included: 1.92, 1.00, 1.35, 1.40). GK A2 confirmed the method and the table before this change (4 + 3: 1.9).
 
-- **Cheapest that holds: 4 + 3 of another kind, 1 beside the grid connection, 2.0,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.3) needs no such assumption and costs about 11.6 million more, as does 4 + 4 (1.2). 7 of one kind is not decided (GK A2).
+- **Cheapest that holds with today's one transformer at the grid connection (a second one is cheaper, see below): 4 + 3 of another kind, 1 beside it, 2.0,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.3) needs no such assumption and costs about 11.6 million more, as does 4 + 4 (1.2). 7 of one kind is not decided (GK A2).
 - **So the kind matters here too,** not only the number: all engines of one kind out at once is 1.5 of the 3.5 h/yr with 7.
 - **Never none beside the grid:** if the engines' section is lost, the 40 MW alone do not carry the site.
 - All engines out at once is rare: more years are drawn before 7 of one kind is ever called reached.
@@ -89,6 +89,27 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 - Moving breakers of engines that already stand is not priced.
 - Not in it: an engine that runs three weeks on end fails more often than its yearly record says; the four cases are added, overlaps left out.
 - **A larger grid connection is one more measure,** offered only when the user has typed its cost and the size the operator allows (issue 06, condition 10). Sized for the load without sun and with its losses (52.5 MW, so **53 MW**), and with both transformers or feeders on the grid's section able to carry it, both lines that need an engine beside the grid fall away. By hand, 1 engine beside the grid, solar plant lost with the grid's section: 7 of one kind 0.95 + 0.29 + 0.57 = 1.8, and 2.8 with the grid out twice as long; 6 of one kind 2.97 + 0.67 + 0.57 = 4.2, so 6 do not reach the goal even then (GK A2 confirmed 1.7, 2.6 and 4.0 before the sun was taken out).
+
+### A second transformer at the grid connection
+
+**Not checked yet by GK A2.** `../repro/grid_transformer.py`. Nearly all of the grid connection's hours are one 132/33 kV transformer without a spare: 18.1 h/yr on average, 30.7 at the proposed bad end, 1,178 h per repair. **It was not on offer until now;** the "second transformer" of issue 01 is the site's 33/11 kV one.
+
+Taken here: each transformer has its own 132 kV breaker, hangs on its own section of the main board and carries the whole 40 MW. The rest as in the table above. Goal 3 h/yr, joint failures at the 95 % ends, in brackets at the mean shares:
+
+| Engines | One, grid out 18.4 h/yr | One, 34.6 h/yr | **Two,** 34.6 h/yr each | Cost against 6 engines and one transformer, EUR million |
+|---|---|---|---|---|
+| 4 + 1 of another kind | 11.7 | 19.4 | 1.9 (1.3) | 3.9 less |
+| 6 of one kind | 7.4 (5.4) | 9.9 (8.0) | 3.4 to 3.7 (1.6), not decided | 2.0 more |
+| **4 + 2 of another kind** | 4.7 | 7.3 | **0.9** (0.7) | **2.0 more** |
+| 4 + 3 of another kind | 2.0 | 2.8 | 0.6 | 7.8 more; 5.8 with one transformer |
+| 7 of one kind | 3.5 (2.4) | 4.1 to 4.3 (3.2) | 1.9 to 2.1 (1.1) | 7.8 more |
+
+- **4 + 2 with two transformers beats 4 + 3 with one:** about EUR 3.9 million cheaper and a third of the hours. Losing one section no longer takes the grid away, so the main board's part falls from 0.85 to 0.02.
+- **Both transformers out together is the open point.** The table multiplies their shares (0.14 h/yr). If one outage in ten took both, 3.5 h/yr more without the grid: 4 + 1 goes to 3.5, **so it is not called reached;** 4 + 2 to 1.5; 7 of one kind to 2.0 to 2.3. No figure for it was looked for yet.
+- **The line from the grid is not counted** (OUTAGE-DATA-4); two transformers on one line share it. Each hour a year without it adds 0.47 h with 5 engines, 0.16 with 6, 0.05 with 7. With two transformers it is the largest thing missing: the result names it.
+- **Price, library, 2025 euros:** 132/33 kV 50 MVA 1,548,000 (40 MVA: 1,453,600; the row goes up to 100 MVA, only 33/11 kV ends at 40), plus bays 343,600 and 69,000: **EUR 1.96 million.** 50 MVA because 40 MW need more than 40 MVA at a power factor below 1. Plus or minus 30 %. Missing: what the operator charges, a second line, the work on the standing 132 kV side. Another published price for a 110 kV transformer bay is 2.0 million (`../cost-path.md`): then about 3.6 million, still below one engine.
+- **A spare transformer on site** instead: the repair becomes the time to swap, which no source gives, so it is an input. With one week (assumed) the grid is out 8.4 h/yr: 4 + 3 gives 1.5, 7 of one kind about 2.8, 4 + 2 about 3.1. It costs at most the 1.55 million of the unit. The second one in service is better, because it also covers a lost section.
+- The connection stays at 40 MW. Whether two transformers allow more is the operator's to say.
 
 ## Conditions
 
@@ -102,6 +123,7 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 8. The second fuel store has a price with a source, or is marked assumed. None was looked for yet.
 9. **How the engines and the sun are dealt to board sections is part of the design,** tried by the search and shown: few beside the grid connection, the rest on the other section. Issue 37 deals them in turn today.
 10. **Grid and engine outages are counted together, with the connection's real size.** The search never assumes that one of them carries the site (GK A2).
+11. **A second transformer at the grid connection, and a spare, are tried beside the engines** (issue 06, condition 11). Its section of the board is part of the design.
 
 ## Tests, each with a mutant that fails it
 
@@ -111,6 +133,7 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 - The figure to enter: with it the design is just under the goal, one step above it is not.
 - Records of 1 engine and 1 year without a failure do not prove 0 %.
 - What hangs on a lost section is gone, sun and wind included; the mutant leaves the solar plant in.
+- **Two transformers:** by hand, each out 34.6 h/yr, independent, each able to carry the load, no engines: 34.6 x 34.6 / 8,760 = **0.137 h/yr**; with one outage in ten taking both, at least 3.46. The mutant that adds the two gives 69.2.
 - **The grid connection never carries more than its rating.** By hand: grid 40 MW, out 18.4 h/yr (0.21 %); load 45 MW; two engines of 10 MW, each out 10 % of the time, independent, no battery. Short whenever the grid is out, or both engines are: 0.0021 + 0.9979 x 0.01 = 1.208 %, **105.8 h/yr**. The mutant without the limit gives 18.4. A second case with the engines' board section lost and one engine beside the grid: short 10 % of that time; the mutant gives 0.
 - A site without engines: neither offer nor sentence.
 
