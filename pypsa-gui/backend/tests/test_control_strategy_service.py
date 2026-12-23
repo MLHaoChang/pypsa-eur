@@ -173,7 +173,9 @@ def test_a_project_without_the_grid_is_not_asked_for_a_run(hub, cause):
 def test_a_network_that_cannot_be_read_still_asks_for_a_run(hub):
     (project_registry.project_dir(hub) / "network.nc").write_bytes(b"damaged")
     prop = cst.proposal(hub)
-    assert prop["cause"] is None and prop["reason"].startswith("Run the campus study first")
+    assert prop["cause"] is None and prop["reason"].startswith(
+        "Run the campus study first"
+    )
 
 
 def _no_table(project, error=None, meta=None):

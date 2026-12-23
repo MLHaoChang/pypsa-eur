@@ -173,9 +173,13 @@ def _without_grid(project) -> str | None:
         poc = [b for b, v in zip(n.buses.index, marked) if _marked(v)]
         if not poc:
             return "no_connection"
-        return "open_connection" if len(poc) == 1 and _open_tie_rating(n, poc[0]) else None
+        return (
+            "open_connection" if len(poc) == 1 and _open_tie_rating(n, poc[0]) else None
+        )
     except Exception:  # noqa: BLE001 - the page then asks for a run, whose own refusal names the fault
-        logger.warning("whether %s has a grid connection is not known", project.name, exc_info=True)
+        logger.warning(
+            "whether %s has a grid connection is not known", project.name, exc_info=True
+        )
         return None
 
 

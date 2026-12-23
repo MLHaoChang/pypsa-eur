@@ -66,7 +66,9 @@ class Match:
     has_bus2: bool = False
     port: str | None = None
     generic_unless: str | None = None
-    name: str | None = None  # regex on the component's own name; ignores case, as the others do
+    name: str | None = (
+        None  # regex on the component's own name; ignores case, as the others do
+    )
 
     def as_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"component": self.component}

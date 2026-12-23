@@ -896,6 +896,8 @@ def test_the_canvas_reads_the_sizes_the_study_chose(client, after_study):
     assert sizes["Generator"] == pytest.approx(n.generators.p_nom_opt.to_dict())
 
 
-def test_the_projects_own_solve_names_no_study_sizes(client, install_network, monkeypatch):
+def test_the_projects_own_solve_names_no_study_sizes(
+    client, install_network, monkeypatch
+):
     _live_twin(install_network, monkeypatch)
     assert client.get("/api/network/vintage_results").json()["study"] is None
