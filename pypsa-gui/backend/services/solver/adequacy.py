@@ -858,8 +858,10 @@ def _only_over_other_carriers(n, imports: list[str], paths: dict) -> dict[str, n
 def branch_limits_change_the_margin(n, cfg) -> bool:
     """Whether a margin from before issue 07 can differ from today's
     (``solve_rules``): a branch other than a grid import holds something back
-    or loses some of it, or what the imports let in was averaged. Where that
-    takes long to work out, the answer is yes."""
+    or loses some of it, a grid import loses some, or what the imports let in
+    was averaged. With a size to be chosen that the plain sum can't stand in
+    for, the two rules can differ at any size between none and the largest, so
+    the answer is yes. The same where it takes long to work out."""
     if _prm_margin(cfg) is None:
         return False
     elec_buses = _electrical_buses(n.buses)
@@ -872,7 +874,7 @@ def branch_limits_change_the_margin(n, cfg) -> bool:
     try:
         return any(
             per["flow"] is not None and per["required_mw"] > 0
-            and (per["import_averaged"] or not only_imports_bind(
+            and (per["import_averaged"] or per["flow"].open and not per["flow"].simple or not only_imports_bind(
                 per["flow"], per["largest"], imports, elec_buses, time.monotonic() + 1.0))
             for per in facts["stash"]["periods"].values())
     except TimeoutError:
@@ -1099,12 +1101,13 @@ def left_out_messages(facts: dict) -> list[str]:
 
 def _import_link_caps(n, P, topo: dict, snaps, links_active, link_q: dict,
                       energized: dict, notes: dict) -> dict[str, tuple]:
-    """``{link: (C_l, a_l)}`` for every hop Link of the period: ``C_l`` the
-    MW it DELIVERS (GK A on #1998 (3), (5)) = ``p_nom`` x its p_max_pu (the
-    lowest in the period for a time series), at most its energization
-    schedule's minimum in P (``energization.energized_mw_by_period``, a
-    sending-side MW), x its efficiency (the lowest in the period); 0 when it
-    is not active in P or its outage rate is unusable. ``a_l = 1 - q_l``.
+    """``{link: (C_l, eff_l, a_l)}`` for every hop Link of the period: ``C_l``
+    the MW it can SEND = ``p_nom`` x its p_max_pu (the lowest in the period
+    for a time series), at most its energization schedule's minimum in P
+    (``energization.energized_mw_by_period``); ``eff_l`` its efficiency (the
+    lowest in the period), so that it delivers ``C_l x eff_l`` at most (GK A
+    on #1998 (3), (5)). 0 when it is not active in P or its outage rate is
+    unusable. ``a_l = 1 - q_l``.
     Records the Links read off a time series in ``notes``."""
     ekey = "all" if P == "ALL" else str(P)
     notes["pu_varies"], notes["eff_varies"] = [], []
@@ -1114,7 +1117,7 @@ def _import_link_caps(n, P, topo: dict, snaps, links_active, link_q: dict,
             if lk in caps:
                 continue
             if lk not in link_q or not bool(links_active.get(lk, False)):
-                caps[lk] = (0.0, 0.0)
+                caps[lk] = (0.0, 0.0, 0.0)
                 continue
             try:
                 p_nom = float(n.links.at[lk, "p_nom"])
@@ -1126,7 +1129,7 @@ def _import_link_caps(n, P, topo: dict, snaps, links_active, link_q: dict,
             e = (energized.get(lk) or {}).get(ekey)
             if e is not None and math.isfinite(e):
                 mw = min(mw, max(0.0, e))
-            caps[lk] = (mw * max(0.0, eff), 1.0 - link_q[lk])
+            caps[lk] = (mw, max(0.0, eff), 1.0 - link_q[lk])
             if pu_ts:
                 notes["pu_varies"].append(lk)
             if eff_ts:
@@ -1637,6 +1640,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     link_q: dict[str, float] = {}
     link_nodata: list[str] = []
     used: set[str] = set()                       # imports with a supply behind them
+    imports_taken: set[str] = set()              # those the figure rests on
     link_bad: list[str] = []
     energized: dict[str, dict | None] = {}
     import_group_extendable: list[dict] = []
@@ -1927,6 +1931,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             if at_most["flows"] > margin_flow.MOST_IN_SOLVE:
                 raise ReserveMarginError(margin_flow.too_large_message(at_most["flows"], len(flow.groups)))
             solve_flows.append((at_most["flows"], len(flow.groups)))
+        carries = [one["carries"] for got in (built, at_most) for one in got["groups"]] if flow is not None else []
+        # Not worked out: every import that a supply can reach.
+        imports_taken |= (used if late or None in carries else
+                          {name for one in carries for comp, name in one if comp == "links"})
         if flow is not None:
             firm_fixed = built["firm_mw"]
             for key, row in fixed_rows.items():
@@ -1969,7 +1977,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     stash["warning"] = margin_flow.ring_text(sorted({
         name for P in periods for name in margin_flow.ring_branches(
             ways, np.concatenate([h for _t, h in groups_of[P]]), most)}))
-    stash["imports_without_data"] = sorted(set(link_nodata) & used)
+    stash["imports_without_data"] = sorted(set(link_nodata) & imports_taken)
 
     cut_off = {
         mem["name"]: _shut_branches(n, mem["bus"], paths, np.concatenate(peaks_missed[key]))

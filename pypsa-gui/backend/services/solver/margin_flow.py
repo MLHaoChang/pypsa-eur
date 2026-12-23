@@ -73,8 +73,9 @@ def ordinary_ways(n, imports) -> list[Way]:
     return out
 
 
-def import_ways(n, caps: dict[str, tuple[float, float]]) -> list[Way]:
-    """The grid imports with what they deliver in the period and their availability (``_import_link_caps``)."""
+def import_ways(n, caps: dict[str, tuple[float, float, float]]) -> list[Way]:
+    """The grid imports: what they can send in the period, their efficiency and their availability
+    (``_import_link_caps``)."""
     one = np.ones(len(n.snapshots))
     return [
         Way(
@@ -82,12 +83,12 @@ def import_ways(n, caps: dict[str, tuple[float, float]]) -> list[Way]:
             str(n.links.at[lk, "bus0"]),
             str(n.links.at[lk, "bus1"]),
             one * mw,
-            one,
+            one * eff,
             False,
             a,
         )
-        for lk, (mw, a) in caps.items()
-        if mw > 0
+        for lk, (mw, eff, a) in caps.items()
+        if mw > 0 and eff > 0
     ]
 
 
@@ -429,15 +430,16 @@ def only_imports_bind(
     electrical: set[str],
     until: float | None = None,
 ) -> bool:
-    """Whether the firm capacity, as it stands and at the largest sizes, is the one from before issue 07: every
-    other branch between electrical buses endless and lossless, and what arrives averaged over the peak hours. No
-    with a branch to be sized."""
+    """Whether the firm capacity, as it stands and at the largest sizes, is the one from before issue 07: the grid
+    imports limited by what they deliver but without losses, every other branch between electrical buses endless and
+    lossless, and what arrives averaged over the peak hours. No with a branch to be sized."""
     if any(mw is None for g in flow.groups for mw in g.sizes.values()):
         return False
 
     def free(g: Group) -> Group:
-        kept = [a for a in g.arcs if a.branch[0] == "links" and a.branch[1] in imports]
-        rest = [a for a in g.arcs if a not in kept and {a.a, a.b} <= electrical]
+        cap = [a for a in g.arcs if a.branch[0] == "links" and a.branch[1] in imports]
+        rest = [a for a in g.arcs if a not in cap and {a.a, a.b} <= electrical]
+        kept = [replace(a, share=a.share * a.eff, eff=1.0) for a in cap]
         arcs = [*kept, *(replace(a, share=np.inf, eff=1.0) for a in rest)]
         to_load = [Arc(("load", b), b, SITE, np.inf) for b in g.loads]
         sizes = {**g.sizes, **{a.branch: 1.0 for a in to_load}}

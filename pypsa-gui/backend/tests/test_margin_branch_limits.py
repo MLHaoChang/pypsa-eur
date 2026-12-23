@@ -18,6 +18,7 @@ from services.adequacy.report import (
     reserve_margin_payload,
     sanitize_reserve_margin_payload,
 )
+from services.solver import solve_rules
 from services.solver.adequacy import ReserveMarginError, reserve_margin_facts
 from services.solver.margin_flow import longer_solve_text
 from services.solver_service import _wrap_with_reserve_margin
@@ -598,3 +599,182 @@ def test_every_peak_hour_counts_with_its_own_loads(seed):
     assert _per(f)["n_peak_hours"] == 6
     lowest = min(_by_cuts(n, h) for h in range(6))
     assert _per(f)["firm_fixed_mw"] == pytest.approx(lowest * shape.sum(axis=1).max(), abs=1e-4)
+
+
+# ── GK A (74) on the PR: losses of an import, the mark, and the faults no test had noticed ──
+
+
+def _behind(mw=100.0, load=100.0, *, sent=200.0, hours=4, role="", **link):
+    """``mw`` at bus “far”, and one Link of ``sent`` MW to the load at “site”. No outages."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
+    n.add("Bus", ["far", "site"], carrier="AC")
+    n.add("Load", "l", bus="site", p_set=load)
+    n.add("Generator", "unit", bus="far", carrier="gas", p_nom=mw)
+    _outage(n, "generators", "unit", 0.0)
+    n.add("Link", "way", bus0="far", bus1="site", p_nom=sent, carrier="AC", **link)
+    n.links["eh_role"] = role
+    return n
+
+
+def _marked(n, margin=0.1):
+    return "margin_branch_limits" in solve_rules.touching(n, _cfg(margin))
+
+
+@pytest.mark.parametrize("role", ["", "grid_import"])
+def test_the_losses_of_a_grid_import_count_like_those_of_any_link(role):
+    n = _behind(role=role, efficiency=0.9)
+    assert _firm(n) == pytest.approx(90.0)
+    assert _marked(n)
+    n.links.at["way", "p_nom"] = 50.0  # and its limit holds what it sends
+    assert _firm(n) == pytest.approx(45.0)
+    # Before, an import's efficiency lowered its limit only: where that binds, the figure stays.
+    assert _marked(n) == (role == "")
+
+
+def _two_sites(tie=10.0):
+    """Two loads of 50 MW and a unit to be sized at each, the one at “b” three times as dear."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="h"))
+    n.add("Bus", ["a", "b"], carrier="AC")
+    n.add("Line", "tie", bus0="a", bus1="b", s_nom=tie, x=0.1, r=0.0)
+    for bus, cost in (("a", 1.0), ("b", 3.0)):
+        n.add("Load", f"load_{bus}", bus=bus, p_set=50.0)
+        n.add(
+            "Generator",
+            f"new_{bus}",
+            bus=bus,
+            carrier="gas",
+            p_nom_extendable=True,
+            p_nom_max=500.0,
+            capital_cost=cost,
+        )
+        _outage(n, "generators", f"new_{bus}", 0.0)
+    return n
+
+
+def test_a_plan_whose_sizes_sit_in_the_wrong_place_reads_out_of_date():
+    n = _two_sites()
+    assert _marked(n)
+    n.generators["p_nom_extendable"] = False
+    n.generators["p_nom"] = [110.0, 0.0]  # what the old rule built
+    assert _firm(n) == pytest.approx(20.0)
+
+
+def test_the_mark_reaches_the_plans_the_rule_changes_and_no_other(monkeypatch):
+    assert _marked(_narrow())  # a narrow cable
+    assert _marked(_behind(efficiency=0.98))  # a lossy one
+    n = _site()  # what the import let in was averaged
+    n.add("Generator", "weak", bus="grid", carrier="gas", p_nom=100.0, p_max_pu=0.2)
+    _outage(n, "generators", "weak", 0.01)
+    assert _marked(n)
+    # Nothing holds anything back, one availability behind the import, or no margin: not marked.
+    assert not _marked(_site())
+    assert not _marked(_behind())
+    assert not _marked(_two_sites(tie=5e3))
+    assert not _marked(_narrow(), None)
+    # What takes too long to work out counts as changed.
+    monkeypatch.setattr(
+        "services.solver.margin_flow.only_imports_bind",
+        lambda *a, **k: (_ for _ in ()).throw(TimeoutError),
+    )
+    assert _marked(_site())
+    monkeypatch.undo()
+    facts = reserve_margin_facts
+    monkeypatch.setattr(
+        "services.solver.adequacy.reserve_margin_facts",
+        lambda n, cfg, seconds=None, **k: facts(n, cfg, seconds=0.0, **k),
+    )
+    assert _marked(_site())
+
+
+def test_a_strong_line_that_is_shut_in_one_hour_is_not_taken_as_always_there():
+    n = _behind(70.0, 60.0)
+    n.remove("Link", "way")
+    n.add("Line", "way", bus0="far", bus1="site", s_nom=1e3, x=0.1, r=0.0)
+    n.add("Generator", "own", bus="site", carrier="gas", p_nom=50.0)
+    _outage(n, "generators", "own", 0.0)
+    assert _firm(n) == pytest.approx(120.0)
+    n.lines_t.s_max_pu = pd.DataFrame({"way": [1.0, 0.0, 1.0, 1.0]}, index=n.snapshots)
+    assert _firm(n) == pytest.approx(50.0)
+
+
+def test_supply_to_be_sized_at_the_load_is_judged_in_every_hour():
+    """20 MW arrive while the load is 60, none while it is 50: with 10 % margin 55 MW are needed, not 66."""
+    n = _behind(70.0, 60.0, sent=20.0)
+    n.links_t.p_max_pu = pd.DataFrame({"way": [1.0, 1.0, 1.0, 0.0]}, index=n.snapshots)
+    n.loads_t.p_set = pd.DataFrame({"l": [60.0, 60.0, 60.0, 50.0]}, index=n.snapshots)
+    n.add("Generator", "new", bus="site", carrier="gas", p_nom_extendable=True)
+    n.generators["marginal_cost"] = 1.0
+    n.generators.at["new", "capital_cost"] = 1e3
+    _outage(n, "generators", "new", 0.0)
+    cfg = _cfg()
+    cfg.prm_peak_hours = 4
+    n.optimize(
+        extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
+    )
+    assert n.generators.p_nom_opt["new"] == pytest.approx(55.0, abs=1e-3)
+
+
+def test_a_lossy_link_that_runs_both_ways_keeps_its_losses():
+    n = _behind(efficiency=0.9, p_min_pu=-1.0)
+    assert _firm(n) == pytest.approx(90.0)
+
+
+def test_an_efficiency_that_changes_by_the_hour_counts_in_its_hour():
+    n = _behind()
+    n.links_t.efficiency = pd.DataFrame({"way": [1.0, 0.5, 1.0, 1.0]}, index=n.snapshots)
+    assert _firm(n) == pytest.approx(50.0)
+
+
+def test_a_link_that_runs_backward_gives_no_more_than_was_sent():
+    from services.adequacy.supply_reach import branch_ways
+
+    n = _behind(efficiency=0.5, p_min_pu=-1.0)
+    _ext, ways = branch_ways(n, "links", "way")
+    assert ways["far", "site"][1].tolist() == [0.5] * 4
+    assert ways["site", "far"][1].tolist() == [1.0] * 4  # PyPSA would give twice as much
+    n.loads.at["l", "bus"], n.generators.at["unit", "bus"] = "far", "site"
+    assert _firm(n) == pytest.approx(100.0)
+
+
+def test_the_hours_that_are_short_count_the_margin_too():
+    n = _behind(61.0, 60.0, sent=61.0)
+    (row,) = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])[
+        "by_period"
+    ]
+    assert row["firm_mw"] == pytest.approx(61.0)  # 60 are covered, 66 are not
+    assert row["deciding"]["hours_short"] == 4
+
+
+def test_a_ring_of_links_gets_no_warning():
+    """Links can be steered, so power does choose its way there."""
+    n = _behind()
+    n.add("Bus", "mid", carrier="AC")
+    for a, b in (("far", "mid"), ("mid", "site")):
+        n.add("Link", f"{a}_{b}", bus0=a, bus1=b, p_nom=10.0, carrier="AC", eh_role="")
+    assert reserve_margin_facts(n, _cfg())["warning"] is None
+
+
+def test_a_schedule_on_a_link_to_be_sized_is_in_mw_of_todays_size():
+    from services.adequacy.supply_reach import branch_ways
+    from tests.test_margin_reach import ATTR
+
+    n = _behind(sent=40.0)
+    n.links_t[ATTR] = pd.DataFrame({"way": [20.0, 40.0, 40.0, 40.0]}, index=n.snapshots)
+    assert branch_ways(n, "links", "way")[1]["far", "site"][0].tolist() == [20, 40, 40, 40]
+    n.links.at["way", "p_nom_extendable"] = True
+    extendable, ways = branch_ways(n, "links", "way")
+    assert extendable and ways["far", "site"][0].tolist() == [0.5, 1.0, 1.0, 1.0]
+
+
+def test_only_an_import_that_the_figure_rests_on_is_named_as_always_available():
+    n = _behind(role="grid_import")
+    n.add("Generator", "own", bus="site", carrier="gas", p_nom=60.0)
+    _outage(n, "generators", "own", 0.0)
+    assert reserve_margin_facts(n, _cfg())["imports_without_data"] == ["way"]
+    n.remove("Generator", "unit")
+    assert reserve_margin_facts(n, _cfg())["imports_without_data"] == []
+    # Nor when the site's own unit could send power out and take it in again.
+    n.add("Link", "out", bus0="site", bus1="far", p_nom=50.0, carrier="AC", eh_role="")
+    assert reserve_margin_facts(n, _cfg())["imports_without_data"] == []

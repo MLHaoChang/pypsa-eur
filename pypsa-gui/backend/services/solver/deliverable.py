@@ -195,7 +195,8 @@ def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, floa
 def firm_capacity(groups: list[Group], until: float | None = None) -> tuple[list[dict], int]:
     """Every hour with its sizes known, and how many flows the solve would need for all of them. Per hour:
     ``factor``, ``by_supply`` (what arrives of each supply, together the factor times the loads), ``limiting`` (the
-    loads that hold it down), ``dark`` (the loads that nothing reaches) and ``at_limit`` (the branches that do)."""
+    loads that hold it down), ``dark`` (the loads that nothing reaches), ``at_limit`` (the branches that do) and
+    ``carries`` (the branches that power takes; None when nothing limits the figure)."""
     each = [_of_one_group(group, until) for group in groups]
     return each, sum(one.pop("flows") for one in each)
 
@@ -215,6 +216,7 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
         "limiting": [],
         "dark": [],
         "at_limit": [],
+        "carries": set(),
         "flows": len(p.columns),
     }
     out["dark"] = sorted(b for b, row in zip(buses, p.loads) if len(row) == 1)
@@ -257,7 +259,7 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
     if (
         res.status in (3, 4) and "nbounded" in res.message
     ):  # a supply or branch without a size limit
-        return {**out, "factor": np.inf}
+        return {**out, "factor": np.inf, "carries": None}
     if res.status != 0:
         raise RuntimeError(f"the firm capacity could not be worked out: {res.message}")
     factor = float(res.x[f])
@@ -279,6 +281,11 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
         "factor": factor,
         "by_supply": _shared_out([whole], _by_supply([group], p, x)),
         "limiting": [b for b, y in zip(buses, price) if y > 1e-3],
+        "carries": {
+            col[2]
+            for c, col in enumerate(p.columns)
+            if col[1] == "flow" and x[c] > 1e-6
+        },
         "at_limit": sorted(
             {
                 b
