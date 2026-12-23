@@ -42,6 +42,8 @@ export interface FrontierPayload {
   status: string
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** Why it is out of date with no edit (links or stores built in stages); absent otherwise. */
+  stage_sizes_note?: string | null
   points: FrontierRow[]
   error?: string | null
   warning?: string | null
@@ -199,7 +201,7 @@ export function FrontierPanel({ goalMwh }: {
       >
         <Activity size={11} /> Cost vs availability {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="frontier-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.stage_sizes_note} testId="frontier-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">

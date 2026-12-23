@@ -181,7 +181,28 @@ def _storage_dir(ctx=None):
     return getattr(ctx, "storage_dir", None)
 
 
-def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:
+def stage_sizes_note(record, *, ctx=None, network=None) -> str | None:
+    """Why a finished study is out of date although nobody edited the project:
+    it is from before links and stores built in stages counted from their own
+    build year, and the project has some. None otherwise. ``network`` is the
+    record's own when it is not ``ctx``'s (or the active project's)."""
+    from services.adequacy import stage_sizes
+
+    if not isinstance(record, dict) or record.get("status") == "running":
+        return None
+    if network is None:
+        network = getattr(ctx or PyPSAService.get_active_context(), "network", None)
+    return stage_sizes.note(record, network)
+
+
+def stage_sizes_field(record) -> dict:
+    """``stage_sizes_note`` as a payload field; empty when there is none, so
+    every other payload keeps its keys."""
+    found = stage_sizes_note(record)
+    return {"stage_sizes_note": found} if found else {}
+
+
+def edited_since(record, *, revision: int | None = None, ctx=None, network=None) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
     The record carries the project's `network_revision`, stored by
@@ -217,6 +238,9 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     an MC record from before them read none, so it reads True once a groups
     file exists (GK A (55) Q2-1).
 
+    A study from before links and stores built in stages counted from their own
+    build year reads True in a project that has some (``stage_sizes_note``).
+
     ``ctx`` names the context the record belongs to, for a caller that reads
     another project's records (with its ``revision``): a record without a
     folder reads that context's groups, never the active project's.
@@ -233,6 +257,8 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
 
         revision = dirty_state.revision()
     if int(revision) != captured:
+        return True
+    if stage_sizes_note(record, ctx=ctx, network=network):
         return True
     # The study record itself, not a campaign log entry of the same study
     # (`campaign.record_entry`), which carries no report and no basis.

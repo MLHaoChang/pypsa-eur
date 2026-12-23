@@ -211,7 +211,7 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
         "source": source,
         "source_words": SOURCE_WORDS.get(source, source),
         "applicable": source == "front" and record.get("applicable", True) is not False,
-        "out_of_date": OUT_OF_DATE_TEXT
+        "out_of_date": record.get("stage_sizes_note") or OUT_OF_DATE_TEXT
         if record.get("edited_since_study") is True
         else None,
         "error": record.get("error"),

@@ -1773,7 +1773,7 @@ export function EhReferenceDesignPanel() {
                 {exportMeta?.stale && (
                   <span data-testid="eh-report-stale"
                     className={`text-[10px] ${exportMeta.edited_since_study ? 'text-warn' : 'text-muted'}`}>
-                    {exportMeta.edited_since_study
+                    {exportMeta.stage_sizes_note ? `Out of date. ${exportMeta.stage_sizes_note}` : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}
                   </span>

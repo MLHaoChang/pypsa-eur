@@ -531,6 +531,8 @@ def _eh_record(env):
     # the record readable; a user edit since the study does not.
     from services import dirty_state, study_state
     if study_state.edited_since(record, revision=dirty_state.revision(env.ctx), ctx=env.ctx) is not False:
+        if note := study_state.stage_sizes_note(record, ctx=env.ctx):
+            return NoEvidence("inputs_changed", note)
         return NoEvidence("inputs_changed", "the network was edited after the run's EH study, or the study recorded no revision")
     return record
 

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# E5-26 · A link built in stages counts at its full size from the first stage
+# E4-26 · A link built in stages counts at its full size from the first stage
 
 Status: ready-for-agent
 

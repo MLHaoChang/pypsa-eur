@@ -355,7 +355,7 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
             <div role="status" data-testid={`${testId}-out-of-date`}
               className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
               <StatePill state="stale" />
-              <p className="text-[11px] text-text">{OUT_OF_DATE_TEXT}</p>
+              <p className="text-[11px] text-text">{record.stage_sizes_note || OUT_OF_DATE_TEXT}</p>
               {appliedHere
                 ? <StateAction action={{ label: 'Run the solve', onClick: requestRunSolve }} />
                 : runStudy && <StateAction action={runStudy} />}
