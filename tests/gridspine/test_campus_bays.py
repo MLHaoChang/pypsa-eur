@@ -74,12 +74,20 @@ def test_the_worst_hour_and_case_decide():
     from gridspine.static.campus_flow import apply_hour, solve_cases
 
     campus = build_campus(campus_spec())
-    rows = lambda p: pd.DataFrame(
-        [
-            {"unit_id": u, "status": 1, "p_mw": mw}
-            for u, mw in {"DC_LOAD": -p, "BESS1": 0.0, "PV1": 0.0, "GEN1": 0.0}.items()
-        ]
-    )
+
+    def rows(p):
+        return pd.DataFrame(
+            [
+                {"unit_id": u, "status": 1, "p_mw": mw}
+                for u, mw in {
+                    "DC_LOAD": -p,
+                    "BESS1": 0.0,
+                    "PV1": 0.0,
+                    "GEN1": 0.0,
+                }.items()
+            ]
+        )
+
     flows = {
         (2030, 1): solve_cases(campus, rows(20.0)),
         (2030, 2): solve_cases(campus, rows(40.0)),
