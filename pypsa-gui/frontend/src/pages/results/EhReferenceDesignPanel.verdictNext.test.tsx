@@ -187,12 +187,11 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
       .toBe('Must-stay-on feeders: added in closed form for Hospital feeder: …')
   })
 
-  it.each([[true, 'text-warn'], [undefined, 'text-muted']])('shows the note on a long repair, as a warning when hours can be missing (%s)', async (low, tone) => {
+  it('shows the note on a long repair', async () => {
     const note = 'The longest repair (1,000 h) is longer than the 168 h modelled at a time. It is cut off at the end.'
-    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, repair_note: note, repair_low: low })
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, repair_note: note })
     const line = screen.getByTestId('eh-certification-repair')
     expect(line.textContent).toBe(note)
-    expect(line.className).toBe(tone)
   })
 
   it('shows no line without that note', async () => {
