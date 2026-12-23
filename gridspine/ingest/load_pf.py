@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.ingest.campus import IT_LOAD
+from gridspine.schema.sources import WRITTEN_BY_DRAFT, is_assumed
 
 #: Power factor (lagging) of a load nobody gave one: the corrected value large sites aim for and grids ask of
 #: them. Motors without compensation are lower, and so is a thyristor rectifier without filters. Sources:
@@ -33,6 +34,13 @@ PART_LOAD_FROM = 0.1
 ROUNDING = 0.001
 #: Two power factors closer than this are the same one.
 PF_SAME = 1e-6
+#: ``Q_SET_SOURCE`` of a demand read from a grid file, and of one a person typed.
+FROM_FILE, TYPED = "file", "user"
+#: Column the RAW reader fills on each load it reads: the proof for a network imported before ``Q_SET_SOURCE``.
+RAW_LOAD = "p_constant_power_mw"
+#: Where ``load_mvar`` took a load's Mvar from.
+STATED, CAMPUS_FILE, DEFAULT = "project", "campus file", "assumed"
+MVAR_TABLE = ("load", "source", "pf", "pf_campus_file")
 DEMAND_COLUMNS = ["p_mw", "q_mvar", "pf", "pf_lowest", "q_leading_mvar"]
 
 
@@ -44,16 +52,70 @@ def default_load_pf(kind) -> float:
     return IT_LOAD_PF if kind == IT_LOAD else LOAD_PF
 
 
-def stated_loads(n) -> pd.Series:
-    """Per Load of ``n``: whether the project states its reactive demand (module docstring)."""
+def stated_loads(n, imported=()) -> pd.Series:
+    """Per Load of ``n``: whether the project states its reactive demand (module docstring). ``imported`` names loads
+    that a grid file gave before ``Q_SET_SOURCE`` was recorded; a RAW load is known by ``RAW_LOAD``."""
     q = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)
     given = (q != 0.0).any().reindex(n.loads.index, fill_value=False).astype(bool)
     if Q_SET_SOURCE in n.loads:
         given |= n.loads[Q_SET_SOURCE].fillna("").astype(str).str.strip() != ""
-    return given
+    if RAW_LOAD in n.loads:
+        given |= n.loads[RAW_LOAD].notna()
+    return given | n.loads.index.isin(list(imported))
 
 
-def stated_demands(n) -> pd.DataFrame:
+def campus_load_pf(spec) -> pd.DataFrame:
+    """What a campus file says of the power factor of the project's loads, by project name: ``pf`` and ``typed``. Only
+    a number someone put into the file counts; the draft's own come from the project or are assumed. A load split over
+    several units: their MW and Mvar added up, and typed only when every one of them is. A load with no typed number
+    is left out."""
+    parts = {}
+    for u in spec["campus"]["units"].values():
+        if u.get("kind") == "load" and u.get("pypsa_name") is not None:
+            pf, source, kind = u["pf"]["value"], u["pf"].get("source"), u.get("load_kind")
+            typed = not is_assumed(source) and source not in WRITTEN_BY_DRAFT
+            if not typed:
+                pf = default_load_pf(kind.get("value") if isinstance(kind, dict) else kind)
+            p = float(u["p_mw"]["value"])
+            parts.setdefault(str(u["pypsa_name"]), []).append((p, p * math.tan(math.acos(float(pf))), float(pf), typed))
+    rows = {}
+    for name, units in parts.items():
+        if any(typed for *_, typed in units):
+            p, q = sum(u[0] for u in units), sum(u[1] for u in units)
+            rows[name] = {"pf": p / math.hypot(p, q) if p > 0 and len(units) > 1 else units[0][2],
+                          "typed": all(typed for *_, typed in units)}
+    return pd.DataFrame.from_dict(rows, orient="index", columns=["pf", "typed"])
+
+
+def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The Mvar of every load on an AC bus in every hour, and ``MVAR_TABLE`` with where each came from.
+
+    In this order: what the project states (``stated_loads``), the campus file's typed power factor (``campus``, from
+    ``campus_load_pf``), the default of the load's kind (``kinds``, by name). The last two follow the load's MW in each
+    hour, as the campus study does. ``pf`` is at the peak MW, negative when leading, NaN for a load that never draws;
+    ``pf_campus_file`` is the file's number where the project's own wins over it. ``n`` is not changed.
+    """
+    kinds, stated, own = kinds or {}, stated_loads(n, imported), stated_demands(n, imported)
+    carrier = n.loads["bus"].map(n.buses["carrier"]).fillna("").astype(str)
+    names = n.loads.index[carrier.isin(["AC", ""])]
+    p_all = n.get_switchable_as_dense("Load", "p_set").fillna(0.0)
+    q_all = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)
+    rows, series = [], {}
+    for name in names:
+        file = campus.loc[name] if campus is not None and name in campus.index else None
+        if stated[name]:
+            series[name], source = q_all[name].astype(float), STATED
+            pf = own.at[name, "pf"] if name in own.index else math.nan
+        else:
+            pf = float(file["pf"]) if file is not None else default_load_pf(kinds.get(name))
+            source = CAMPUS_FILE if file is not None and bool(file["typed"]) else DEFAULT
+            series[name] = p_all[name].astype(float).clip(lower=0.0) * math.tan(math.acos(pf))
+        rows.append((name, source, pf, float(file["pf"]) if source == STATED and file is not None else math.nan))
+    return (pd.DataFrame(series, index=n.snapshots, columns=names, dtype=float),
+            pd.DataFrame(rows, columns=list(MVAR_TABLE)))
+
+
+def stated_demands(n, imported=()) -> pd.DataFrame:
     """
     The loads whose reactive demand the project states, by name; a load that never draws MW is left out.
 
@@ -62,7 +124,7 @@ def stated_demands(n) -> pd.DataFrame:
     ``PART_LOAD_FROM`` of the peak, below ``pf`` where the Mvar do not follow the MW. ``q_leading_mvar``: the largest
     leading demand of any hour, 0 up to ``ROUNDING`` of the peak MW.
     """
-    stated = stated_loads(n)
+    stated = stated_loads(n, imported)
     p_all = n.get_switchable_as_dense("Load", "p_set")
     q_all = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)
     rows = {}

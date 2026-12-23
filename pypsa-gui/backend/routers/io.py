@@ -609,7 +609,7 @@ def _parse_matpower(n, text: str) -> None:
         # MATPOWER embeds demand at the bus rather than in a separate table.
         pd, qd = (float(row[2]) if len(row) > 2 else 0), (float(row[3]) if len(row) > 3 else 0)
         if pd or qd:
-            n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd)
+            n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd, q_set_source="file")
 
     costs = _section("gencost")
     for i, row in enumerate(_section("gen")):

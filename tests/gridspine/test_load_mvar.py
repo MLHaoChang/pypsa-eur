@@ -1,0 +1,160 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""The Mvar the project's own load flow takes for each load, and from where (LOAD-PF-2, engine check E2-14)."""
+
+import math
+
+import numpy as np
+import pytest
+
+from gridspine.ingest.load_pf import (
+    CAMPUS_FILE,
+    DEFAULT,
+    STATED,
+    campus_load_pf,
+    load_mvar,
+    stated_loads,
+)
+from gridspine.producers.campus import campus_hourly, draft_campus
+from tests.gridspine.test_campus_hourly import solved_hub
+from tests.gridspine.test_load_pf_stated import net
+
+
+def tan(pf):
+    return math.tan(math.acos(pf))
+
+
+def unit(name, p, pf, source, **over):
+    return {
+        "kind": "load",
+        "pypsa_name": name,
+        "p_mw": {"value": p, "source": "project"},
+        "pf": {"value": pf, "source": source},
+        **over,
+    }
+
+
+def spec(*units):
+    return {"campus": {"units": {f"U{i}": u for i, u in enumerate(units)}}}
+
+
+def row(table, name):
+    return table.set_index("load").loc[name]
+
+
+def test_the_projects_number_then_the_campus_files_then_the_default_of_the_kind():
+    n = net(
+        own={"p_set": 10.0, "q_set": 7.5},
+        typed={"p_set": 10.0},
+        it={"p_set": 10.0},
+        other={"p_set": [10.0, 5.0, 0.0]},
+    )
+    file = campus_load_pf(
+        spec(
+            unit("own", 10, 0.9, "user"),
+            unit("typed", 10, 0.85, "measured"),
+            unit("it", 10, 0.7, "assumed"),
+        )
+    )
+    before = n.loads.copy(), n.loads_t.q_set.copy()
+    q, table = load_mvar(n, {"it": "it"}, file)
+    assert q["own"].tolist() == [7.5] * 3
+    assert q["typed"].iloc[0] == pytest.approx(10 * tan(0.85))
+    assert q["it"].iloc[0] == pytest.approx(10 * tan(0.98))
+    assert q["other"].tolist() == pytest.approx([10 * tan(0.95), 5 * tan(0.95), 0.0])
+    assert table["source"].tolist() == [STATED, CAMPUS_FILE, DEFAULT, DEFAULT]
+    own = row(table, "own")
+    assert (own["pf"], own["pf_campus_file"]) == (
+        pytest.approx(0.8),
+        0.9,
+    )  # both, where they disagree
+    assert table["pf_campus_file"].notna().sum() == 1
+    assert n.loads.equals(before[0]) and n.loads_t.q_set.equals(before[1])
+
+
+@pytest.mark.parametrize(
+    "source", ["project", "calculated", "result", "assumed", None, "a word of tomorrow"]
+)
+def test_only_a_number_somebody_typed_in_the_campus_file_counts(source):
+    assert campus_load_pf(spec(unit("a", 10, 0.8, source))).empty
+
+
+def test_a_split_load_adds_its_units_up_and_is_assumed_unless_all_are_typed():
+    both = campus_load_pf(
+        spec(unit("a", 30, 0.9, "user"), unit("a", 10, 0.8, "user"))
+    ).loc["a"]
+    q = 30 * tan(0.9) + 10 * tan(0.8)
+    assert both["pf"] == pytest.approx(40 / math.hypot(40, q)) and bool(both["typed"])
+    one = campus_load_pf(
+        spec(
+            unit("a", 30, 0.9, "user"),
+            unit("a", 10, 0.8, "assumed", load_kind={"value": "it", "source": "user"}),
+        )
+    )
+    q = 30 * tan(0.9) + 10 * tan(0.98)
+    assert (
+        one.loc["a", "pf"] == pytest.approx(40 / math.hypot(40, q))
+        and not one.loc["a", "typed"]
+    )
+    _, table = load_mvar(net(a={"p_set": 40.0}), campus=one)
+    assert table.at[0, "source"] == DEFAULT
+
+
+def test_a_zero_counts_only_with_a_proof():
+    n = net(
+        typed={"p_set": 1.0},
+        raw={"p_set": 1.0},
+        dgs={"p_set": 1.0},
+        nobody={"p_set": 1.0},
+    )
+    n.loads["q_set_source"] = ["user", "", "", ""]
+    n.loads["p_constant_power_mw"] = [np.nan, 1.0, np.nan, np.nan]
+    assert stated_loads(n, ["dgs", "gone"]).to_dict() == {
+        "typed": True,
+        "raw": True,
+        "dgs": True,
+        "nobody": False,
+    }
+    file = campus_load_pf(spec(unit("dgs", 1, 0.8, "user")))
+    q, table = load_mvar(n, campus=file, imported=["dgs"])
+    assert (
+        q[["typed", "raw", "dgs"]].to_numpy().max() == 0.0 and q["nobody"].iloc[0] > 0
+    )
+    assert (
+        row(table, "dgs")["source"] == STATED
+        and row(table, "dgs")["pf_campus_file"] == 0.8
+    )
+
+
+def test_only_loads_on_ac_buses_and_no_mvar_for_a_load_that_feeds_in():
+    n = net(a={"p_set": [-4.0, 4.0, 0.0]})
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "gas", bus="h2", p_set=5.0)
+    q, table = load_mvar(n)
+    assert list(q) == ["a"] == table["load"].tolist()
+    assert q["a"].tolist() == pytest.approx([0.0, 4 * tan(0.95), 0.0])
+
+
+@pytest.mark.parametrize("pf", [None, 0.9])
+def test_the_project_and_the_campus_study_take_the_same_mvar(pf):
+    """GK's condition 7: one load, one hour, one figure."""
+    n = solved_hub()
+    drafted = draft_campus(n).spec
+    units = {
+        u: v
+        for u, v in drafted["campus"]["units"].items()
+        if v["kind"] == "load" and v["pypsa_name"] in n.loads.index
+    }
+    if pf:
+        for v in units.values():
+            v["pf"] = {"value": pf, "source": "user"}
+    hourly, _ = campus_hourly(n, drafted)
+    q, _ = load_mvar(n, campus=campus_load_pf(drafted))
+    assert units
+    for uid, v in units.items():
+        name, mw = (
+            v["pypsa_name"],
+            hourly[hourly["unit_id"] == uid]["p_mw"].abs().to_numpy(),
+        )
+        assert mw * tan(v["pf"]["value"]) == pytest.approx(q[name].to_numpy())
