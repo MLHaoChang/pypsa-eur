@@ -198,7 +198,8 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 
 
 #: Columns a later contract added (``trip_s``: the frequency check's trip
-#: floor). A run written before them reads them as empty, not as off the contract.
+#: floor; ``ikss_min_end_ka``: the minimum with the cables as hot as the
+#: fault leaves them). A run written before them reads them as empty, not as off the contract.
 _LATER_COLUMNS = frozenset({"trip_s", "ikss_min_end_ka"})
 
 

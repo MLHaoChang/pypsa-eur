@@ -25,7 +25,7 @@ S_sc, conservative whichever case it is), and the row notes it.
 A unit with no motor rating or no start method is "no input": verdict
 ``unknown``, never pass. Each row: verdict ``pass``/``fail``/``unknown``.
 
-Pure pandas; the IEC 60909 c factor is ``island_sc_seq.c_factor``, as the harmonic scan's.
+Pure pandas; the IEC 60909 c factor is ``voltage_factor.c_factor``, as the harmonic scan's.
 """
 from __future__ import annotations
 
