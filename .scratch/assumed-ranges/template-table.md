@@ -33,6 +33,8 @@ One rule for every assumed line, machines and electrical parts. It replaces "hig
 | Hydrogen store with compressor | 3 | one station over its first 12 months |
 | Electrolyser | 3 | one unit over one year |
 | Diesel and gas engines | 1 | share of hours out of 203 engines over five years; hours from another survey |
+| Gas turbine | 1 | share of hours out of 241 units over five years; hours from another survey |
+| Combined cycle | 1 | worst of 21 turbines with heat recovery, 206 forced outages among them |
 
 Left out: a ball mill in Chile with 60 failures (Aballay and Lillo 2020), because its hours are staff estimates; a 1 MW research battery that was out up to 33.8 % of a year, because step 1 already has a source.
 
