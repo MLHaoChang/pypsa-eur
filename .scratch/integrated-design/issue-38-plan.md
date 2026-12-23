@@ -51,7 +51,7 @@ The search may add engines of a second type, with their own fuel store, on every
 The result shows A and B: "if they shared every cause: ... h/yr".
 
 **5. Prices** (finance gatekeeper, GO with changes; it reviews the PR again).
-- **The right engine first.** If the library has a row for the second type's technology, price, yearly upkeep, cost per MWh and fuel use come from there. A diesel on a gas site takes the diesel row (458 EUR/kW), not the gas engine's (581). Only without a row does the first type stand in, marked assumed, and the result says for which values. Upkeep taken this way does not block the ranking.
+- **The right engine first.** If the library has a row for the second type's technology, price, yearly upkeep, cost per MWh and fuel use come from there. The row must fit the engine's size and running hours: the diesel row of 458 EUR/kW is for 0.4 to 2 MW and under 500 h a year, so a 10 MW diesel does not take it (633 proposed, marked assumed, finance reviews). Only without a row does the first type stand in, marked assumed, and the result says for which values. Upkeep taken this way does not block the ranking.
 - **Four fields without a price,** empty by default:
 
 | Field | How it counts |
@@ -104,7 +104,7 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - One price field empty: "at least", named, never the cheapest. All filled in, 0 included: ranked. Mutant: 0 counts as empty.
 - The limit on the number of engines holds for both types together.
 - Switch off, one type entered: the output equals, byte for byte, the one of a build without the offer. Switch off, two types entered by the user: the condition is still there. Mutant: the switch removes it.
-- The diesel row is used, not the gas engine's. The service field is not added to a full upkeep twice. Spare parts have no upkeep and no renewal. The first filling counts once.
+- The row of the right technology and size is used, not the gas engine's and not that of a small standby diesel. The service field is not added to a full upkeep twice. Spare parts have no upkeep and no renewal. The first filling counts once.
 - Share of common causes 0, 0.5 and 1 give A, the middle and B.
 
 ## Templates (ALL-TEMPLATES-1)
@@ -140,5 +140,5 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 ## Open
 
 1. GK A2: step 4 (half way), the search rule in step 3, the staged table, and a bad end for the gas line.
-2. Coordinator: who leads in case (c), and the short form.
+2. Coordinator: who leads in case (c), and the short form. With the critical reviewer; planned as written in step 6 meanwhile.
 3. Failure data and prices to look for: fuel store and its building, diesel or two-fuel engines of 10 MW.
