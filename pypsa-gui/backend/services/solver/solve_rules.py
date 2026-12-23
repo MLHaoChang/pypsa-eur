@@ -16,11 +16,18 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from services import vintage_service
+
 logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
-RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {}
+RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    vintage_service.BUILT_RULE: (
+        vintage_service.BUILT_VERSION,
+        vintage_service.touches,
+    ),
+}
 
 
 def touching(n, cfg) -> dict[str, int]:
