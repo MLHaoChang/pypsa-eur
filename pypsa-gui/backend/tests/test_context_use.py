@@ -641,6 +641,25 @@ def test_the_chat_checks_a_tool_that_writes(ctx, marked, monkeypatch, tool, runs
     assert ran == ([tool] if runs else [])
 
 
+def test_the_chat_runs_an_external_tool_whatever_the_project(ctx, marked, monkeypatch):
+    from harness import confirm, mcp_client
+    from services import chat_service, chat_tools
+
+    ran = []
+    tool = "run_fmea_sweep"  # the name the refused case above uses
+    # The card has its own tests.
+    monkeypatch.setattr(confirm, "confirmation_policy", lambda *a, **k: "none")
+    monkeypatch.setattr(mcp_client, "server_for", lambda session, name: "stub")
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS, tool, lambda **k: ran.append(tool) or {"ok": True}
+    )
+    session = chat_service.ChatSession(owner_user_id=A)
+    call = {"id": "call-1", "name": tool, "input": {}}
+    with cu.working(A, ctx):
+        list(chat_service._dispatch_real_tool_call(session, call, []))
+    assert ran == [tool]
+
+
 def test_a_tool_the_turn_left_behind_keeps_its_note(ctx):
     import contextvars
 
