@@ -121,7 +121,8 @@ def test_the_front_hears_of_a_rare_combination_behind_a_common_one():
 def test_a_point_of_the_front_goes_by_the_combinations_it_drew(monkeypatch):
     import types
 
-    from services.adequacy import eh_stages, front
+    # ``mc_zonal`` takes ``mc_adequacy`` when it is first loaded: not the stand-in.
+    from services.adequacy import eh_stages, front, mc_zonal  # noqa: F401
     from tests.test_adequacy_front import _cfg, _mc_result
 
     # 5,000 draws hold "b" out alone some 15 times, both out some 4 times.

@@ -61,14 +61,16 @@ TRIAL_TOL = 1e-3
 NOT_REFILLED = (
     "The level of the storage does not settle: whether it starts full or empty still "
     "makes a difference after a year of the modelled hours. The simulation starts it "
-    "empty, so there can be fewer hours without supply than it says."
+    "empty, so there can be fewer hours without supply than it says. If the storage "
+    "should refill, check that enough supply can charge it."
 )
 
 
 EACH_ALONE = (
     "The modelled time is {n} separate stretches, and each is repeated on its own. "
-    "Storage that carries energy from one season to the next counts for less than it "
-    "does, so there can be fewer hours without supply than the simulation says."
+    "Storage that carries energy from one season to the next therefore helps less here "
+    "than in reality, so there can be fewer hours without supply than the simulation "
+    "says. Model a full year to count it in full."
 )
 
 
