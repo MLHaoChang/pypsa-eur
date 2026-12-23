@@ -615,3 +615,15 @@ def test_the_certification_interval_is_per_year_like_its_mean():
     assert one["LOLE interval"] == "62.25 – 108.20 h/yr" and "EUE" in one
     unknown = dict(_t_certification({**payload, "horizon_years": None}).rows)
     assert unknown["LOLE interval"] == "62.25 – 108.20 h"
+
+
+def test_shed_hours_are_per_year_only_in_a_study_of_one_period():
+    from services.reports.evidence import _t_frontier, _t_headline
+
+    def labels(basis):
+        payload = {"period_basis": basis}
+        return [row[0] for row in _t_headline(payload).rows][3], _t_frontier(payload).columns[-1]
+
+    assert labels("single_period") == labels(None) == ("Achieved shed hours (h/yr)", "Shed hours (h/yr)")
+    many = "h, modelled periods"
+    assert labels("npv_multi_period") == (f"Achieved shed hours ({many})", f"Shed hours ({many})")

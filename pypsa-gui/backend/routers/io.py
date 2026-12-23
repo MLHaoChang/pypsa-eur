@@ -12,7 +12,7 @@ from db.session import get_db
 from deps import current_session
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from models.schemas import ExcelImportSummary, ImportSummary
-from services import active_project, change_log_service
+from services import active_project, change_log_service, matpower_case
 from services.asset_schema import ranges
 from services.network_read import ctx_read
 from sqlalchemy.orm import Session as DBSession
@@ -272,14 +272,7 @@ def _matpower_text(n) -> str:
     bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
     control_map = {"Slack": 3, "PV": 2, "PQ": 1}
 
-    # A case file holds one moment: the hour with the highest load, at the sizes the solve chose.
-    load = n.get_switchable_as_dense("Load", "p_set")
-    peak = load.sum(axis=1).idxmax() if len(load.columns) and len(load) else None
-    p_load = n.loads.p_set if peak is None else load.loc[peak]
-    q_load = n.loads.q_set if peak is None else n.get_switchable_as_dense("Load", "q_set").loc[peak]
-    size = n.generators.p_nom
-    if n.is_solved:
-        size = size.where(~n.generators.p_nom_extendable.astype(bool), n.generators.p_nom_opt)
+    peak, p_load, q_load, size = matpower_case.operating_point(n)
     notes = [f"Load: hour {peak}, the highest of the network." if peak is not None else "Load: the entered values.",
              "Generator sizes: as solved." if n.is_solved else "Generator sizes: as entered."]
     left_out = [f"{len(getattr(n, table))} {words}" for table, words in (

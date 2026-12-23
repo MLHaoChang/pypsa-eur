@@ -52,6 +52,18 @@ def test_the_case_holds_the_highest_load_at_the_solved_sizes(scale, tmp_path):
     assert "%% Generator sizes: as solved." in text and "WARNING" not in text
 
 
+def test_the_assistants_read_back_holds_a_solved_case_and_sees_a_wrong_one():
+    from harness.outcomes import _matpower_holds, _read_file
+
+    n = _network(1.0)
+    assert n.optimize()[0] == "ok"
+    text = _matpower_text(n)
+    read = _read_file("matpower", text.encode(), filename="n.m", export=True)
+    assert _matpower_holds(n, read, text) is True
+    n.loads_t.p_set.loc[2, "d"] = 9.5  # another hour is now the highest
+    assert _matpower_holds(n, read, text) is False
+
+
 def test_the_case_names_what_it_leaves_out():
     n = _network(1.0)
     n.remove("Line", "l")
@@ -66,3 +78,12 @@ def test_the_case_names_what_it_leaves_out():
 
 def test_an_empty_network_still_exports():
     assert "mpc.bus" in _matpower_text(pypsa.Network())
+
+
+def test_a_template_whose_loads_are_series_exports_its_demand():
+    from project_templates._build import build_ieee14
+
+    n = build_ieee14()
+    assert not n.loads.p_set.any()  # the entered values say nothing
+    demand = sum(row[2] for row in _table(_matpower_text(n), "bus"))
+    assert demand == pytest.approx(n.loads_t.p_set.sum(axis=1).max(), abs=1e-2)

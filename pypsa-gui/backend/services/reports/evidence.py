@@ -371,6 +371,11 @@ def _period_basis(value: Any) -> str:
     return _PERIOD_BASIS.get(value, F.fmt_text(value))
 
 
+def _shed_unit(payload: dict) -> str:
+    """The solve counts shed hours over every period it holds, so only a one-period study's count is per year."""
+    return "h, modelled periods" if payload.get("period_basis") == "npv_multi_period" else "h/yr"
+
+
 # ── disclosures and the negative space ───────────────────────────────────
 
 
@@ -466,7 +471,7 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
         ("Archetype", F.fmt_text(headline.get("archetype"))),
         ("ENS cap (‱ of demand)", F.fmt_number(headline.get("ens_cap_permyriad"), digits=2)),
         ("Achieved ENS (‱ of demand)", F.fmt_number(headline.get("achieved_ens_permyriad"), digits=2)),
-        ("Achieved shed hours (h, modelled periods)", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
+        (f"Achieved shed hours ({_shed_unit(headline)})", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
         (FW.label("expected_shortfall"),
          F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
         ("Cost at target", cost),
@@ -558,7 +563,7 @@ def _t_frontier(payload: dict) -> EvidenceTable:
     return EvidenceTable(
         table_id="frontier",
         columns=["Target (‱)", "Status", "Total system cost", "ENS (MWh)",
-                 "Shed hours (h, modelled periods)"],
+                 f"Shed hours ({_shed_unit(payload)})"],
         rows=rows,
         caption=(f"Cost of reliability, one full expansion solve per target; "
                  f"{_period_basis(payload.get('period_basis'))}; excludes "

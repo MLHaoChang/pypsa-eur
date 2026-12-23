@@ -658,6 +658,13 @@ def ieee14_in_project(baseline):
     return ctx
 
 
+def _put(n, cls, name, attr, value):
+    """The value the network uses: the entered one, and its time series when it has one."""
+    n.static(cls).loc[name, attr] = value
+    if name in n.dynamic(cls).get(attr, ()):
+        n.dynamic(cls)[attr][name] = value
+
+
 def test_a_matpower_export_is_completed_and_names_what_it_cannot_carry(
     ieee14_in_project, harness
 ):
@@ -735,6 +742,10 @@ def test_a_matpower_export_unlike_the_network_reads_uncertain(
     changed = live.copy()
     frame = changed.static(cls)
     frame.loc[frame.index[0], attr] += step
+    if frame.index[0] in changed.dynamic(cls).get(
+        attr, ()
+    ):  # the file carries the series
+        changed.dynamic(cls)[attr][frame.index[0]] += step
     real = io_router._export_matpower_text
 
     def other():
@@ -783,8 +794,8 @@ def test_a_matpower_export_of_values_finer_than_4_decimals_is_completed(
 ):
     # The file rounds to 4 decimals: a live value with more is still held.
     live = ieee14_in_project.network
-    live.loads.loc[live.loads.index[0], "p_set"] = 12.345678
-    live.loads.loc[live.loads.index[0], "q_set"] = -3.14159265
+    _put(live, "Load", live.loads.index[0], "p_set", 12.345678)
+    _put(live, "Load", live.loads.index[0], "q_set", -3.14159265)
     live.generators.loc[live.generators.index[0], "marginal_cost"] = 2.718281828
     live.generators.loc[live.generators.index[0], "p_min_pu"] = 0.123456789
     live.lines.loc[live.lines.index[0], "s_nom"] = 99.999987
@@ -800,9 +811,10 @@ def test_a_matpower_export_with_another_load_q_reads_uncertain(
 
     live = ieee14_in_project.network
     load = live.loads.index[0]
-    live.loads.loc[load, ["p_set", "q_set"]] = [5.0, 1.0]
+    _put(live, "Load", load, "p_set", 5.0)
+    _put(live, "Load", load, "q_set", 1.0)
     changed = live.copy()
-    changed.loads.loc[load, "q_set"] = 1.5
+    _put(changed, "Load", load, "q_set", 1.5)
     real = io_router._export_matpower_text
 
     def other():
@@ -909,10 +921,12 @@ def test_a_matpower_export_of_loads_with_only_p_or_only_q_is_completed(
     ieee14_in_project, harness
 ):
     # A bus with demand in one of P or Q still carries its load row.
-    loads = ieee14_in_project.network.loads
+    live = ieee14_in_project.network
+    loads = live.loads
     assert loads.bus.iloc[0] != loads.bus.iloc[1]
-    loads.loc[loads.index[0], ["p_set", "q_set"]] = [0.0, 2.5]
-    loads.loc[loads.index[1], ["p_set", "q_set"]] = [3.5, 0.0]
+    for name, p, q in ((loads.index[0], 0.0, 2.5), (loads.index[1], 3.5, 0.0)):
+        _put(live, "Load", name, "p_set", p)
+        _put(live, "Load", name, "q_set", q)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("completed", None), out
 
