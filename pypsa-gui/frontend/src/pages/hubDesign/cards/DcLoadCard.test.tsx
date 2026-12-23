@@ -125,12 +125,19 @@ describe('Data centre card: critical share (E6-04)', () => {
   it('a stored share below the IT load shows the notice; clearing the field sends null', async () => {
     campus.getDcLoad.mockResolvedValue(withShare(0.75, { notice: NOTICE }))
     renderIt(<DcLoadCard />)
-    expect((await screen.findByTestId('dc-card-share-notice')).textContent).toBe(`${NOTICE} ${CRITICAL_SHARE_FIX}`)
+    expect((await screen.findByTestId('dc-card-share-notice')).textContent).toContain(NOTICE)
     await userEvent.clear(screen.getByLabelText('Critical share (%)'))
     expect(screen.queryByTestId('dc-card-share-notice')).toBeNull()
     expect(screen.getByTestId('dc-card-share-help').textContent).toBe(CRITICAL_SHARE_HELP.cleared)
     expect(screen.getByTestId('dc-card-chip-critical_share').textContent).toContain('Assumed')
     await userEvent.click(save())
+    await waitFor(() => expect(campus.setDcLoad).toHaveBeenCalledWith('Site A', { critical_share: null }))
+  })
+
+  it('the notice corrects the share in one click', async () => {
+    campus.getDcLoad.mockResolvedValue(withShare(0.75, { notice: NOTICE }))
+    renderIt(<DcLoadCard />)
+    await userEvent.click(await screen.findByRole('button', { name: CRITICAL_SHARE_FIX }))
     await waitFor(() => expect(campus.setDcLoad).toHaveBeenCalledWith('Site A', { critical_share: null }))
   })
 

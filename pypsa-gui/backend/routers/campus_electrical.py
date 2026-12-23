@@ -450,7 +450,8 @@ def save_dc_load(
     changed unit's generators, ledger rows and finance settings together, in
     one undo step. ``correct_on_opening`` true, alone, is what the app sends when
     a project is opened: it clears a critical share the app set and that is below
-    the IT load, once per project (E6-04), and changes nothing otherwise.
+    the IT load, once per project and never on top of unsaved edits (E6-04), and
+    changes nothing otherwise.
     422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
     ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
@@ -464,7 +465,7 @@ def save_dc_load(
         update_dc_load,
     )
     from services.dispatch_status import clear_dispatch
-    from services.network_undo import push_undo_snapshot
+    from services.network_undo import get_undo_info, push_undo_snapshot
     from services.pypsa_service import PyPSAService
     from services.undo_service import pop as pop_undo
 
@@ -498,8 +499,11 @@ def save_dc_load(
     try:
         with PyPSAService.get_lock():
             # Asked under the lock: two people opening it give one correction.
+            # Never on top of unsaved edits: the app saves right after it.
             if on_opening and not (
-                resident and due_on_opening(project_dir, _eh_templates())
+                resident
+                and not get_undo_info()["unsaved"]
+                and due_on_opening(project_dir, _eh_templates())
             ):
                 return {"series_changed": False, "spec_changed": False}
             if resident and any(k in patch for k in (*SERIES_KEYS, *CANDIDATE_KEYS)):

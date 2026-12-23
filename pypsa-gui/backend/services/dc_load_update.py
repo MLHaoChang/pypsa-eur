@@ -37,9 +37,7 @@ from __future__ import annotations
 import numpy as np
 
 from services import dc_candidates, dc_cooling_plant
-
-# Beside the marker's ``dc_load``, whose block an undo puts back: this stays.
-CORRECTED_KEY = "critical_bus_corrected_on_opening"
+from services.dc_assumed import CORRECTED_KEY
 
 #: The ambient fields a patch may state (DC COH 05a); a stated one is "entered".
 AMBIENT_KEYS = (
@@ -144,7 +142,11 @@ def update_dc_load(
         _write_meta,
         project_spec,
     )
-    from services.dc_assumed import drop_changed, stored_list
+    from services.dc_assumed import (
+        drop_changed,
+        share_kept_by_a_person,
+        stored_list,
+    )
     from services.dc_load_profile import DcLoadError, check_critical_load
     from services.template_marker import write_lock
 
@@ -238,6 +240,10 @@ def update_dc_load(
         )
         if stored_share and _series_stay(network, tpl, tid, checked, planning):
             kept = True
+        elif stored_share and share_kept_by_a_person(_meta(project_dir)):
+            # Undone after the correction on opening: no edit moves it, and it
+            # refuses none that it was not refused for before.
+            kept = checked.it_share_at_design() <= 1.0
         elif stored_share and _share_is_the_templates(project_dir, tpl):
             # With no room beside the curtailable share it stays, with its notice
             # (``dc_load_inputs``); a PUE that cannot hold the losses is refused.

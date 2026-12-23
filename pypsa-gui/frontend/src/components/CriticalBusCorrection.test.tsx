@@ -11,12 +11,13 @@ import { CriticalBusCorrection } from './CriticalBusCorrection'
 const row = (extra = {}) => ({ template: 'eh_datacenter', inputs: [{ key: 'critical_share', label: 'Critical share', value: 0.75,
   unit: 'fraction', source: 'template default', notice: 'Too small.', notice_fix: true, ...extra }] }) as never
 let revision = 1
+let depth = 1
 const put = vi.spyOn(campusApi, 'setDcLoad')
 const get = vi.spyOn(campusApi, 'getDcLoad')
 const save = vi.hoisted(() => vi.fn(async () => true))
 vi.mock('../utils/projectActions', async original => ({ ...await original<object>(), saveProjectQuietly: save }))
 const undo = vi.spyOn(networkApi, 'undo')
-vi.spyOn(networkApi, 'undoInfo').mockImplementation(async () => ({ depth: 1, network_revision: revision }) as never)
+vi.spyOn(networkApi, 'undoInfo').mockImplementation(async () => ({ depth, network_revision: revision }) as never)
 
 function open() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -25,7 +26,7 @@ function open() {
 const settled = () => act(() => new Promise<void>(r => { setTimeout(r, 30) }))
 
 beforeEach(() => {
-  revision = 1; save.mockClear()
+  revision = 1; depth = 1; save.mockClear()
   put.mockReset().mockResolvedValue({ spec: {}, series_changed: true, critical_bus: { before_mw: 35.1, after_mw: 37.1, short_mw: 2 } })
   get.mockReset().mockResolvedValue(row()); undo.mockReset().mockResolvedValue({ undone: true, remaining: 0 })
   useUIStore.setState({ currentProject: 'dc', readOnly: false })
@@ -62,6 +63,14 @@ describe('CriticalBusCorrection', () => {
     open(); await settled()
     expect(put).toHaveBeenCalledTimes(1)
     expect(screen.queryByText(/Corrected/)).toBeNull()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('does not save an edit made in between', async () => {
+    depth = 2
+    open()
+    expect(await screen.findByText(/Corrected on opening/)).toBeTruthy()
+    await settled()
     expect(save).not.toHaveBeenCalled()
   })
 

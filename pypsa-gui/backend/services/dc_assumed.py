@@ -20,6 +20,16 @@ FIELDS = ("phases", "pue_at_design", "critical_share", "backup.mode", "architect
 LEGACY_ASSUMED = "legacy"
 #: The template's critical share before it followed the IT load (E6-04).
 LEGACY_CRITICAL_SHARE = 0.75
+#: The app corrected this project's critical share once, on opening. Stored beside
+#: ``dc_load``, whose block an undo puts back: a share found next to it was kept
+#: by a person, and reads as theirs.
+CORRECTED_KEY = "critical_bus_corrected_on_opening"
+
+
+def share_kept_by_a_person(marker: dict) -> bool:
+    """The correction on opening was undone (``CORRECTED_KEY``)."""
+    spec = (marker.get("dc_load") or {}).get("spec") or {}
+    return bool(marker.get(CORRECTED_KEY)) and spec.get("critical_share") is not None
 
 
 def assumed_fields(raw: dict) -> list[str]:
@@ -123,6 +133,8 @@ def with_assumed(marker: dict, tpl) -> dict:
             f"the template's defaults could not be read ({type(exc).__name__})",
         )
     assumed, reason = read_assumed(block, preset)
+    if share_kept_by_a_person(marker):
+        assumed = [f for f in assumed if f != "critical_share"]
     if why is not None and reason is not None:
         reason = f"{reason}; {why}"
     out = {k: v for k, v in block.items() if k != "assumed_fallback"}

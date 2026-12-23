@@ -30,7 +30,7 @@ export const CRITICAL_SHARE_HELP = {
   typed: 'Leave it empty to carry the IT load with its losses at any PUE.',
   plant: 'Not used while the cooling plant is on.',
 }
-export const CRITICAL_SHARE_FIX = 'To correct it, clear Critical share and save.'
+export const CRITICAL_SHARE_FIX = 'Correct now'
 /** `short_mw` in words only when it reads as more than 0.0. */
 export const criticalBusMoved = (m: CriticalBusMove) =>
   `The critical bus now carries the IT load with its losses: peak ${m.before_mw.toFixed(1)} MW before, ${m.after_mw.toFixed(1)} MW now.${

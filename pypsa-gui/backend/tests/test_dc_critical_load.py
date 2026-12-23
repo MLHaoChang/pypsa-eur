@@ -696,11 +696,51 @@ def test_opening_corrects_the_bus_once_and_an_undo_holds_for_everyone(
     )  # the next person: nothing left to do
     assert client.post("/api/network/undo").status_code == 200
     assert np.allclose(_loads(session_ctx(client)), before, rtol=1e-12)
-    assert _marker(client, name) == marker
-    assert "critical_bus" not in _open(client, name)  # kept by a person, for everyone
+    kept = _marker(client, name)
+    assert kept["spec"] == marker["spec"]
+    assert "critical_share" not in kept["assumed"]  # reads as a person's from now on
+    assert "critical_bus" not in _open(client, name)  # for everyone
     assert np.allclose(_loads(session_ctx(client)), before, rtol=1e-12)
-    assert "notice" in _share_row(client, name)
+    row = _share_row(client, name)
+    assert "notice" in row and row["source"] == "user" and row["notice_fix"] is True
     assert client.get("/api/network/undo/info").json()["depth"] == 0
+
+
+def test_after_the_undo_an_edit_goes_through_and_leaves_the_share(
+    client, project, session_ctx
+):
+    name, _ctx = project()
+    _open(client, name)
+    assert client.post("/api/network/undo").status_code == 200
+    r = _put(client, name, pue_at_design=1.2)
+    assert r.status_code == 200, r.text
+    assert "critical_bus" not in r.json() and r.json()["series_changed"]
+    assert _marker(client, name)["spec"]["critical_share"] == 0.75
+    it, rest = _loads(session_ctx(client)).to_numpy().T
+    assert np.allclose(it, 3 * rest)  # 75 % of the new load
+    assert "notice" in _share_row(client, name)
+    assert _put(client, name, pue_at_design=1.02).status_code == 422
+    # "Correct now" in the card
+    assert (
+        _put(client, name, critical_share=None).json()["critical_bus"]["short_mw"] > 1.0
+    )
+    assert "notice" not in _share_row(client, name)
+
+
+@pytest.mark.parametrize("unsaved", ["edit", "result"])
+def test_opening_corrects_nothing_on_top_of_unsaved_changes(client, project, unsaved):
+    """The app saves right after its correction, and would save them with it."""
+    from services import dirty_state
+
+    name, ctx = project()
+    before, marker = _loads(ctx), _marker(client, name)
+    if unsaved == "edit":
+        bus = {"name": "added", "v_nom": 110.0}
+        assert client.post("/api/network/buses", json=bus).status_code in (200, 201)
+    else:
+        dirty_state.mark_dirty(ctx)
+    assert "critical_bus" not in _open(client, name)
+    assert _loads(ctx).equals(before) and _marker(client, name) == marker
 
 
 def test_two_people_opening_at_once_give_one_correction(client, project, session_ctx):

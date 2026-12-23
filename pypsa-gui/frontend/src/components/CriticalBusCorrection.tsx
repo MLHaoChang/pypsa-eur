@@ -1,6 +1,6 @@
 /** A data centre saved with a critical bus below its IT load is corrected when it is opened (E6-04).
  *  The server decides, once per project: only a share the app set (never one somebody typed) and a load
- *  series nobody edited. An undo holds for everyone; the card's own notice then stays. */
+ *  series nobody edited, on a project without unsaved edits. An undo holds for everyone; the card's own notice then stays. */
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { campusApi } from '../api/campusElectrical'
@@ -29,9 +29,11 @@ export function CriticalBusCorrection() {
         const moved = (await campusApi.setDcLoad(project, { correct_on_opening: true })).critical_bus
         if (!moved) return
         invalidateDcLoad(qc, project)
-        // The stored set-up moved with the network: a close without a save must not part them.
-        await saveProjectQuietly(project)
-        const after = (await networkApi.undoInfo()).network_revision
+        const info = await networkApi.undoInfo()
+        const after = info.network_revision
+        // The stored set-up moved with the network: a close without a save must not part them. Only while
+        // the correction is the one unsaved change (the server makes it on a saved project alone).
+        if (info.depth === 1) await saveProjectQuietly(project)
         const words = `Corrected on opening. ${criticalBusMoved(moved)} Results from before are out of date.`
         appLog('INFO', `${project}: ${words}`)
         showUndoToast(words, async () => {
