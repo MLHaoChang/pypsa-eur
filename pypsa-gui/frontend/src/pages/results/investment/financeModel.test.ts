@@ -512,6 +512,7 @@ describe('a code with no words stays out of the text, in the title (UX rule c, G
     const reasons = ['wacc_nominal_missing', 'degradation_missing:bess_a', 'charging_cost_not_established:bess_a',
       'escalation_missing:fixed_om', 'om_not_established:fom_bess', 'capex_not_established', 'overnight_cost_missing:bess_a',
       'terminal_needs_part_lifetimes:bess_a', 'terminal_part_unknown:bess_a:power_unit', 'terminal_needs_lp_rate',
+      'terminal_needs_inflation', 'terminal_rate_unusable',
       'no_discharge:bess_a', 'real_not_established:inflation_missing']
     const row = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos_real_per_mwh: null, lcos: { assets: { bess_a: {} }, reasons } } } } })
@@ -523,6 +524,8 @@ describe('a code with no words stays out of the text, in the title (UX rule c, G
       'no investment cost is stated for bess a', "the value of bess a at the end of the case needs its parts' lifetimes",
       'the lifetime of bess a, power unit, is not known',
       "the value at the end of the case needs the optimisation's discount rate",
+      'the value at the end of the case needs an inflation rate',
+      'the inflation is above the discount rate, so the value at the end of the case has no usable rate',
       'bess a does not discharge in the solved dispatch', 'the real figure needs an inflation rate',
     ])
     expect(row.note).not.toMatch(SNAKE)
@@ -553,12 +556,12 @@ describe('the LCOS reason words cover what lcos.py emits (GK, exact set)', () =>
   it('words exactly the reason kinds lcos.py gives, listed by hand from lcos.py', () => {
     // lcos.py: 116 wacc_nominal_missing, 122 degradation_missing, 140 charging_cost_not_established,
     // 149/186 escalation_missing, 156 om_not_established, 162 capex_not_established, 164 overnight_cost_missing,
-    // 182 terminal_needs_part_lifetimes, 183 terminal_part_unknown, 186 terminal_needs_lp_rate,
+    // 182 terminal_needs_part_lifetimes, 183 terminal_part_unknown, 186 terminal_needs_lp_rate and the rate reasons beside it,
     // 200 no_discharge, 218 real_not_established.
     expect(LCOS_REASON_KEYS).toEqual(new Set(['wacc_nominal_missing', 'degradation_missing',
       'charging_cost_not_established', 'escalation_missing', 'om_not_established', 'capex_not_established',
       'overnight_cost_missing', 'terminal_needs_part_lifetimes', 'terminal_part_unknown', 'terminal_needs_lp_rate',
-      'no_discharge', 'real_not_established']))
+      'terminal_needs_inflation', 'terminal_rate_unusable', 'no_discharge', 'real_not_established']))
   })
 
   it('a solved PPA price that is not established says why in words, never as a code (finance-2 walk)', () => {

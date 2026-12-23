@@ -2190,6 +2190,7 @@ def test_bc15_v1_c3_the_display_keys_state_the_basis_and_the_ignored_years():
 
 RLA = {"method": "remaining_life_annuity"}
 RULES = ["fixed", "part_lifetimes"]
+REAL = 1.06 / 1.02 - 1.0  # the sizing's 6 % without the case's 2 % inflation
 
 
 def _rla_ic(rule="fixed", rate=0.06):
@@ -2230,8 +2231,9 @@ def test_a_capex_line_is_valued_by_the_remaining_life_rule_over_its_life(rule):
     t = _term(r, "plant")
     # Bought at COD 2031, serves 10 y, the horizon is 2036: 5 y remain.
     assert (t.lifetime_years, t.start_year, t.remaining_years) == (10.0, 2031, 5.0)
-    assert t.base == 600.0
-    assert t.value == pytest.approx(600.0 * _crf(0.06, 10) * _apf(0.06, 5))
+    # In the last study year's prices (paid 2031, last year 2035), at the real rate (END-VALUE-1).
+    assert t.base == pytest.approx(600.0 * 1.02**4)
+    assert t.value == pytest.approx(t.base * _crf(REAL, 10) * _apf(REAL, 5))
     k = kpis(r, pnl(r))
     assert k["project_npv"].value is not None and k["project_irr"].value is not None
 
@@ -2241,9 +2243,9 @@ def test_a_staged_capex_line_is_valued_from_its_stage_purchase(rule):
     _bc, r = _run(_inputs(_capex(start_year=2033)), ic=_rla_ic(rule))
     t = _term(r, "plant")
     ((_name, _cod, paid, amount),) = r.op.stage_items
-    assert t.base == pytest.approx(amount) and paid == 2032
+    assert t.base == pytest.approx(amount * 1.02**3) and paid == 2032
     assert (t.start_year, t.remaining_years) == (2033, 7.0)
-    assert t.value == pytest.approx(amount * _crf(0.06, 10) * _apf(0.06, 7))
+    assert t.value == pytest.approx(t.base * _crf(REAL, 10) * _apf(REAL, 7))
 
 
 @pytest.mark.parametrize("rule", RULES)
@@ -2255,7 +2257,7 @@ def test_a_refreshed_capex_line_is_valued_from_the_refresh_the_case_pays(rule):
     assert (t.start_year, t.remaining_years) == (2036, 10.0)
     paid = r.op.replacement[_at(r, 2035)]
     assert paid > 600.0 and t.base == pytest.approx(paid)
-    assert t.value == pytest.approx(paid * _crf(0.06, 10) * _apf(0.06, 10))
+    assert t.value == pytest.approx(paid * _crf(REAL, 10) * _apf(REAL, 10))
 
 
 def test_a_capex_line_whose_life_ends_inside_the_horizon_is_worth_nothing():
