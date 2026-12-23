@@ -430,9 +430,7 @@ def link_gensets(n, island: dict | None) -> list[str]:
     the Link would run through the outage, its spare included."""
     units = (island or {}).get("units") or {}
     return [
-        u
-        for u, d in units.items()
-        if d.get("kind") == "genset" and u in n.links.index
+        u for u, d in units.items() if d.get("kind") == "genset" and u in n.links.index
     ]
 
 
@@ -1254,8 +1252,7 @@ def _proof(
     period = int(per[0]) if isinstance(per, tuple) else "ALL"
     # What can run in the window's period: a retired genset is no spare.
     running = sum(
-        mw
-        for mw, _g in genset_units_in_service(nn, isl, genset_units(nn, isl), period)
+        mw for mw, _g in genset_units_in_service(nn, isl, genset_units(nn, isl), period)
     )
     out = gensets_out(
         nn, isl, sizing["redundancy"], period=period, new_unit_mw=candidate_unit_mw
