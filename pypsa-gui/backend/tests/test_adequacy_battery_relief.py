@@ -15,6 +15,7 @@ import pytest
 from services.adequacy import mc as M
 from services.adequacy import mc_zonal as Z
 from services.adequacy.copt import CoptUnit
+from services.adequacy.grid_connection import BatteryUse
 
 H = 24
 
@@ -59,6 +60,7 @@ def _run(inp, draws=2, **kw):
 
 
 TWO = [_unit("a", 60.0), _unit("b", 60.0)]
+TWO_OFTEN_OUT = [_unit("a", 60.0, q=0.3), _unit("b", 60.0, q=0.3)]
 
 
 def _is(got, lole, eue):
@@ -485,3 +487,67 @@ def test_a_firm_block_is_a_lower_load_for_a_held_battery(states):
         lower = _run(_inputs(TWO, load - 20.0, stores))
         assert np.array_equal(block[0], lower[0]) and np.array_equal(block[1], lower[1])
         assert lower[1].min() > 0.0
+
+
+# ── with a stop inside a batch and many stores (E4-03) ─────────────────────
+
+
+def test_many_stores_trade_places_as_every_pair_says(monkeypatch):
+    """Sorted neighbours and every pair compared give one answer, for level stores that drain unequally too."""
+    rng = np.random.default_rng(7)
+    traded = 0
+    for _ in range(60):
+        count, draws = int(rng.integers(9, 30)), 40
+        soc = rng.integers(0, 12, (count, draws)).astype(float)
+        slope = rng.integers(-3, 4, (count, draws)).astype(float)
+        e_nom = np.full(count, 12.0)
+        trade = rng.choice([0.0, 0.05, 0.6], draws)
+        monkeypatch.setattr(M, "FEW_STORES", 10**9)
+        pairs = M._next_change(soc, slope, e_nom, trade)
+        monkeypatch.setattr(M, "FEW_STORES", 1)
+        np.testing.assert_allclose(M._next_change(soc, slope, e_nom, trade), pairs)
+        traded += (pairs != M._next_change(soc, slope, e_nom)).sum()
+    assert traded > 100
+
+
+class _Stop:
+    """Set after ``after`` readings."""
+
+    def __init__(self, after):
+        self.after, self.checks = after, 0
+
+    def is_set(self):
+        self.checks += 1
+        return self.checks > self.after
+
+
+@pytest.mark.parametrize("zonal", [False, True])
+def test_a_stop_keeps_the_result_and_drops_what_was_not_finished(zonal):
+    use = BatteryUse("bat", "held", "no_control_stated", "No control is stated.")
+    inp = _inputs(TWO_OFTEN_OUT, 70.0, [_bat()], battery_uses=(use,))
+    area = _area(inp, _grid([_unit("g", 500.0)], 0.0))
+
+    def run(**kw):
+        kw = {
+            "draws": 8,
+            "batch": 8,
+            "seed": 0,
+            "cov_target": -1.0,
+            "beside": True,
+            **kw,
+        }
+        if zonal:
+            return Z.zonal_mc_adequacy(Z.ZonalInputs(hub=inp, areas=(area,)), **kw)
+        return M.mc_adequacy(inp, **kw)
+
+    whole = run(max_draws=8)
+    assert whole["batteries"]["beside"]["id"] == "battery_help"
+    alone = run(max_draws=8, beside=False)
+    # Within the run beside it (its first reading is before the batch), then within the second batch.
+    for after, kw in ((H + 1 + 5, {"max_draws": 8}), (H + 1 + 5, {"max_draws": 400})):
+        stopped = run(stop_event=_Stop(after), **kw)
+        assert "beside" not in stopped["batteries"]
+        assert stopped["batteries"]["matters"] is True
+        assert (stopped["lole_hours"], stopped["eue_mwh"], stopped["n_samples"]) == (
+            alone["lole_hours"], alone["eue_mwh"], 8,
+        )  # fmt: skip

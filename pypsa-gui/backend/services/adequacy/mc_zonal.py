@@ -56,6 +56,7 @@ from services.adequacy.mc import (
     MCInputs,
     _active_storage,
     _block_store_names,
+    _check_stop,
     _dispatch_split,
     _follow_step,
     _fullest_first,
@@ -376,7 +377,7 @@ class _AreaState:
             if self.track:
                 self.charge_mwh += float(self.soc.sum() - before)
 
-    def flow(self, h, deficit, offered, imp):
+    def flow(self, h, deficit, offered, imp, busy=None):
         """``support`` and ``charge`` for ``mc._follow_step``, after an
         ``offer`` that left the grid's own deficit to the stores here:
         ``(deficit, slope)`` at their present energy. The own deficit comes
@@ -391,7 +392,7 @@ class _AreaState:
         left = np.maximum(self.surplus_g - (imp / r if r > 0.0 else 0.0), 0.0)
         rest, slope = _fullest_first(
             np.where(need > 0.0, need, -left), self.soc, self.p_nom[:, None],
-            self.e_nom, self.eff_s, self.eff_d)
+            self.e_nom, self.eff_s, self.eff_d, busy)
         given = np.where(need > 0.0, need - rest, 0.0)
         support = np.maximum(given - self.own, 0.0)
         self.now = (given - support, support, np.maximum(slope, 0.0).sum(axis=0))
@@ -429,7 +430,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                           trace: dict | None = None,
                           pocket_drawn: dict | None = None,
                           battery_help: bool | None = None,
-                          relief_seen: dict | None = None) -> dict:
+                          relief_seen: dict | None = None,
+                          stop_event=None) -> dict:
     """
     Per-period per-draw ``(lole_h, eue_mwh)`` — ``_simulate_blocks``'s shape,
     for the hub, with each area's import bounded by that area's surplus.
@@ -450,7 +452,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     entry per area, ``{"own_mwh", "support_mwh", "charge_mwh"}`` — grid-side
     MWh summed over draws and MODELLED hours (unweighted) for step 1, step 4
     and step 5 (charge = SoC gained). It never changes the result.
-    ``pocket_drawn``: as ``mc._simulate_blocks``'s (DC COH 29b).
+    ``pocket_drawn`` (DC COH 29b) and ``stop_event``: as
+    ``mc._simulate_blocks``'s.
     ``battery_help`` and ``relief_seen``: too. They concern the hub's stores
     only; the grid's own work as described above. A connection is in service
     while its Link is and something can come through it, and a shortage inside
@@ -533,6 +536,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             relief.start_block(_block_store_names(all_stores, start, end,
                                                   any_series=any_series))
         for h in range(start, end):
+            _check_stop(stop_event)
             offers = [a.offer(h) for a in areas]
             # Summed in Link-position order, like sample_capacity's: the
             # hub's units, then each area's import — so unbound areas replay
@@ -553,18 +557,19 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                                     p_nom)
             w_h = weights[h]
             if by_time:
-                def flows():
+                def flows(busy):
                     if run is None:
                         rest, slope = _fullest_first_split(
                             deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d,
-                            split)
+                            split, busy)
                         own, short = 0.0, False
                     else:
                         rest, slope, own, short = run.flow(
-                            h, deficit, soc, p_nom, e_nom, eff_s, eff_d, split)
+                            h, deficit, soc, p_nom, e_nom, eff_s, eff_d, split,
+                            busy)
                     slopes = [slope]
                     for a, (o, i) in zip(areas, offers):
-                        rest, slope = a.flow(h, rest, o, i)
+                        rest, slope = a.flow(h, rest, o, i, busy)
                         slopes.append(slope)
                     return (own + np.maximum(rest, 0.0),
                             short | (rest > SHORTFALL_TOL), slopes)
