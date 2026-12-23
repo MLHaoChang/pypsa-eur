@@ -391,9 +391,14 @@ def short_parts(
     (``demand.load_by_bus``); ``firm``: MW per snapshot of each import Link
     taken as never failing; ``zonal``: ``[(GridArea, its import Links, MW they
     take per snapshot)]``."""
+    return parts_of(_Hub(n, net, inputs, loads, firm or {}, zonal), net, pockets)
+
+
+def parts_of(hub: _Hub, net, pockets: list[Pocket]) -> tuple:
+    """``short_parts`` once the network is read: up to about a minute of work,
+    which reads it no more and so needs no lock on it."""
     from services.adequacy.critical_feeders import _quoted
 
-    hub = _Hub(n, net, inputs, loads, firm or {}, zonal)
     if len(hub.groups) > MAX_GROUPS:
         return [], (
             f"the hub has more than {MAX_GROUPS} groups of buses joined by Links that "
