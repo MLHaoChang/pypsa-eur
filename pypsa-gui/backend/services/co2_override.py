@@ -40,6 +40,43 @@ def flat_t_per_mwh(gen: pd.Series, t_per_mwh_fuel: float) -> float:
     return t_per_mwh_fuel * slope if slope is not None else t_per_mwh_fuel / eff
 
 
+def fuel_units_without_efficiency(n) -> list[str]:
+    """The generators that burn a fossil fuel with CO2 but state no efficiency (missing, or PyPSA's default 1): their
+    CO2 is counted as if all the fuel's energy became electricity, which is too low. A fuel curve, an efficiency per
+    snapshot or a stated CO2 figure is an answer; so is a carrier that is no fuel, such as the grid."""
+    from services import fuel_curve
+    from services.economics import co2_intensity_map
+    from services.validation_service import _looks_fossil
+
+    gens, co2 = n.generators, co2_intensity_map(n)
+    eff_t = n.generators_t.get("efficiency")
+    out = []
+    for name in gens.index:
+        gen = gens.loc[name]
+        carrier = str(gen.get("carrier", ""))
+        if not co2.get(carrier.lower(), 0.0) > 0 or not _looks_fossil(carrier):
+            continue
+        if has_override(n, name) or fuel_curve.curve_slope(gen) is not None:
+            continue
+        if eff_t is not None and name in eff_t.columns:
+            continue
+        eff = pd.to_numeric(gen.get("efficiency", 1.0), errors="coerce")
+        if not math.isfinite(eff) or eff <= 0 or eff == 1.0:
+            out.append(str(name))
+    return out
+
+
+def efficiency_note(names: list[str]) -> str | None:
+    """What every CO2 figure says while a fuel unit states no efficiency; None when all do."""
+    if not names:
+        return None
+    shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    return (
+        f"No efficiency entered for {shown}. The CO2 is counted as if all of the fuel's energy became electricity, so "
+        "it is too low. Enter the efficiency of each unit."
+    )
+
+
 def t_per_mwh_series(n, name, t_per_mwh_fuel: float, index=None) -> pd.Series | None:
     """Tonnes CO2 per MWh el of generator ``name`` at each snapshot of ``index``
     when its efficiency varies by snapshot (``generators_t.efficiency``, the

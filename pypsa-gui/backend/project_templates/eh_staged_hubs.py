@@ -323,7 +323,8 @@ def build_eh_microgrid_staged(T, planning=None) -> "pypsa.Network":  # noqa: F82
     def candidates(net, y):
         g = f"diesel_new_{y}"
         net.add("Generator", g, bus="island", carrier="diesel", p_nom=0.0, p_nom_extendable=True,
-                p_nom_max=8.0, marginal_cost=260.0, build_year=y)
+                p_nom_max=8.0, marginal_cost=260.0, build_year=y,
+                efficiency=T._pack_efficiency("diesel-genset"))
         T._price(net, "generators", g, "diesel-genset")
         T._outage(net, "generators", g, 0.05, 48.0)
         b = f"bess_new_{y}"
@@ -776,6 +777,7 @@ def _mg_meta(T, planning=None) -> dict:
              "source": "assumed",
              "note": "it seeds the site/grid split and carries nothing; its 0.97 efficiency is "
                      "kept (no flow, so the solve is unchanged)"},
+            T.genset_efficiency_row("diesel-genset"),
             {"item": "diesel running cost", "value": "260 EUR/MWh (fuel and variable O&M)",
              "source": "synthetic",
              "note": f"the single-year template's marginal cost, in base-year ({y0}) money, "

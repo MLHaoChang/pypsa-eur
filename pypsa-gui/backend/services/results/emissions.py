@@ -55,7 +55,12 @@ def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
 
     import pandas as _pd
 
-    from services.co2_override import flat_t_per_mwh, intensity_series
+    from services.co2_override import (
+        efficiency_note,
+        flat_t_per_mwh,
+        fuel_units_without_efficiency,
+        intensity_series,
+    )
     src = source if source in ("lopf", "ac_pf") else "lopf"
     p = result_df(n, "generators_t", "p", src)
     if p is None or p.empty:
@@ -410,6 +415,7 @@ def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
 
     return {
         "total_tCO2": total_t,
+        "efficiency_note": efficiency_note(fuel_units_without_efficiency(n)),
         "by_carrier": by_carrier,
         "by_generator": rows_by_gen,
         "cap": cap_info,

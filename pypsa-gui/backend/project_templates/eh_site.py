@@ -626,7 +626,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     for i in range(1, ex["gensets"]["count"] + 1):
         g = f"genset_{i}"
         n.add("Generator", g, bus="site_mv", carrier=fuel_carrier, p_nom=ex["gensets"]["unit_mw"],
-              marginal_cost=fuel_mc)
+              marginal_cost=fuel_mc, efficiency=_T._pack_efficiency(fuel_tech))
         _T._outage(n, "generators", g, 0.03, 24.0)
     sun = _T._solar()
     pmax = {}
@@ -663,7 +663,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
             g = f"genset_new_{y}"
             net.add("Generator", g, bus="site_mv", carrier=fuel_carrier, p_nom=0.0,
                     p_nom_extendable=True, p_nom_max=cand["genset"]["max_mw"],
-                    marginal_cost=fuel_mc, build_year=y)
+                    marginal_cost=fuel_mc, build_year=y, efficiency=_T._pack_efficiency(fuel_tech))
             _T._price(net, "generators", g, fuel_tech)
             _T._outage(net, "generators", g, 0.03, 24.0)
         if cand["bess"]["enabled"]:
@@ -969,6 +969,8 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
             {"item": "existing site", "value": ", ".join(existing_assets(p))
                                                + f": COD {years[0]}-01-01, overnight cost 0",
              "source": "assumed", "note": "in service at the first period and sunk"},
+            *([_T.genset_efficiency_row(_FUEL[p["existing"]["gensets"]["fuel"]][3])]
+              if p["existing"]["gensets"]["count"] or p["candidates"]["genset"]["enabled"] else []),
             {"item": "money year", "value": "pack prices (2025 EUR) are read as real base-year EUR",
                "source": "assumed",
                "note": "held flat to the base year, then escalated from it at the case's rates; "

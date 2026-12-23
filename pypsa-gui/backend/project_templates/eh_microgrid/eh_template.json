@@ -76,6 +76,12 @@
       "value": "not applicable"
     },
     {
+      "item": "genset efficiency",
+      "note": "defaults pack 2026-12-07, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
+      "source": "assumed",
+      "value": "35% of the fuel's energy"
+    },
+    {
       "item": "diesel running cost",
       "note": "the template's marginal cost, in 2030 money, escalating 2 %/yr (the case books it as opex); replace with the island's fuel contract",
       "source": "synthetic",

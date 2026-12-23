@@ -353,6 +353,7 @@ def _emissions(read: dict | None) -> dict | None:
             if isinstance(r, dict)
         ],
         "cap_active": bool((em.get("cap") or {}).get("active")),
+        "efficiency_note": em.get("efficiency_note"),
     }
 
 

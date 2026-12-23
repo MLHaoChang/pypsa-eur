@@ -1546,6 +1546,8 @@ class EmissionsComparison(BaseModel):
     total_kt: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     by_carrier_kt: dict[str, CarrierPeriodValue] = Field(default_factory=dict)
     intensity_kg_per_mwh: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    #: Set while a fuel unit states no efficiency, so the figures are too low (E5-34).
+    efficiency_note: str | None = None
 
 
 class CarrierEconomics(BaseModel):
