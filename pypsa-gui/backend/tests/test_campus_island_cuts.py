@@ -1591,3 +1591,16 @@ def test_what_ran_without_a_flow_is_not_judged_with_its_reason(saved):
 def test_a_result_that_is_empty_without_a_reason_is_not_judged(saved):
     verdict, _ = _after(saved, planned=[{"hour": 5, "feasible": None}])
     assert "lanned islanding (E6) not judged at hour 5 of 2030" in verdict and "because" not in verdict
+
+
+def test_the_words_load_in_a_build_without_the_engine():
+    """Their patterns must not read gridspine as the module loads: ``judge`` answers 503 there."""
+    import subprocess
+    import sys
+
+    code = ("import sys; sys.modules['gridspine'] = None\n"
+            "from services import campus_island_verdict as v\n"
+            "assert v.F is None\n"
+            "assert 'not recorded' in v.not_checked_words([{'why': 'w', 'hours': 1, 'first': [2030, 0]}])")
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=Path(__file__).parents[1])
+    assert run.returncode == 0, run.stderr

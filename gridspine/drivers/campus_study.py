@@ -319,7 +319,7 @@ ISLAND_STATIC_CSV = {
 ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_rule", "hours_total",
-                     "hours_judged", "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
+                     "hours_judged", "not_judged_hours", "partly_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
                      "tie_open_hours", "e1_bridge_note", "running_rule", "event_rule", "energy_assumed",
                      "plan_reserve", "reserve_short", "after_the_battery",
                      "not_viable_hours", "keep_running")
@@ -670,6 +670,8 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
         # every hour of the plan is judged, whatever the ranking picked (E3-09)
         **every_hour.mark(found),
         "not_judged_hours": [[p, h, not_judged[(p, h)]] for p, h in found.not_judged],
+        # hours that fail, and so count as judged, where not every event was: the first reason
+        "partly_judged_hours": [[*h, not_judged[h]] for h in sorted(failing & not_judged.keys())],
         "failing_hours": [list(h) for h in sorted(fails["events"])],
         "bridge_failing_hours": [list(h) for h in sorted(fails["energy"])],
         "planned_infeasible_hours": [list(h) for h in sorted(fails["planned"])],
@@ -758,8 +760,7 @@ def cuts_campus(run_dir, workers=1, should_stop=None, progress=None) -> pd.DataF
     _record_workers(run_dir, "cuts", parallel.used(workers, len(F.cut_events(events))))
     _write_text_atomic(run_dir / FREQ_CUTS_CSV, cuts.to_csv(index=False))
     summary = json.loads((run_dir / FREQ_SUMMARY_JSON).read_text())
-    # an hour that fails counts as judged, also where its load flow does not hold and most events did not run
-    why = _why_not_checked(run_dir, summary, _tie_open_hours(pcc))
+    why = _why_not_checked(summary)
     _write_text_atomic(run_dir / FREQ_CUTS_SUMMARY_JSON, json.dumps({
         "hours_total": len(pcc), "hours_complete": len(pcc) - len(why), "not_checked": _by_reason(why, why)}, indent=2))
     return cuts
@@ -850,15 +851,11 @@ NO_ISLAND_FORMS = "the running units cannot form the island, which no setting ch
 NO_START_EVENTS = "the campus run has no load step, unit trip or PV loss there"
 
 
-def _why_not_checked(run_dir, summary, tie_open) -> dict:
-    """``{hour: why}`` in the frequency check's own words: the hours it did
-    not judge (``not_judged_hours``), and those with the tie closed whose
-    island load flow does not hold, also where another event fails."""
-    from gridspine.static import frequency as F
-
-    flow = F.no_flow_hours(pd.read_csv(run_dir / FREQ_LOSSES_CSV))
-    return {**{h: why for h, why in flow.items() if h not in tie_open},
-            **{(int(p), int(h)): why for p, h, why in summary.get("not_judged_hours") or ()}}
+def _why_not_checked(summary) -> dict:
+    """``{hour: why}``: the hours at which the frequency check of ``summary``
+    did not judge every event, also those that fail by another one."""
+    return {(int(p), int(h)): why for key in ("not_judged_hours", "partly_judged_hours")
+            for p, h, why in summary.get(key) or ()}
 
 
 def _by_reason(hours, why) -> list:
@@ -978,7 +975,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     unseen = plan - ran if "seamless" in req["scenarios"] else set()
     # an hour counts when it has an event here and none of them lacks an island
     seen = (with_event & plan) - unseen - set(not_viable)
-    not_checked = _by_reason(plan - seen, {**_why_not_checked(run_dir, summary, tie_open),
+    not_checked = _by_reason(plan - seen, {**_why_not_checked(summary),
                                            **dict.fromkeys(not_viable, NO_ISLAND_FORMS)})
     out = {"label": rec.label, "ledger": T.ledger(rec.bounds), "status": rec.status, "achievable": rec.achievable, "changed": rec.changed,
            "settings": rec.settings,

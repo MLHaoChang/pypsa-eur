@@ -1612,7 +1612,7 @@ KEEP_NO_IDLE = "every unit of every genset already runs in this hour"
 KEEP_NO_GENSET = "there is no genset to keep running"
 PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw", "note")
 UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_drop_s", "energy_mwh", "e_mwh",
-               "t_online_s", "autonomy_ok", "it_mw", "rating_mw")
+               "t_online_s", "autonomy_ok", "it_mw", "rating_mw", "note")
 
 
 #: The ``binding`` of an E1 row at an hour whose solved PCC tie is open
@@ -1696,21 +1696,17 @@ def hour_verdicts(study, plan, scenarios, tie_open):
             fails["planned"].add(hour)
         elif not passed(r["feasible"]):
             open_.setdefault(hour, "planned islanding has no result")
-    no_flow = no_flow_hours(study.losses)
-    fails["events"] |= no_flow.keys() & set(tie_open)            # the site is that island
-    open_.update({hour: why for hour, why in no_flow.items() if hour not in tie_open})
+    for r in study.losses.to_dict("records"):
+        hour = int(r["period"]), int(r["hour"])
+        if not passed(r["i4_viable"]):
+            if hour in tie_open:                                # the site is that island
+                fails["events"].add(hour)
+            else:
+                open_[hour] = f"{NOT_VIABLE_CLOSED}: {r['i4_reason']}"
     for scenario in scenarios:
         for hour in set(plan) - ran.get(scenario, set()):
             open_.setdefault(hour, f"the scenario {scenario} has no result")
     return fails, open_
-
-
-def no_flow_hours(losses) -> dict:
-    """``{hour: why}``: the hours of ``losses`` (a study's, or its table read
-    back) whose island load flow does not hold, in the words of a check that
-    is not judged there."""
-    return {(int(r["period"]), int(r["hour"])): f"{NOT_VIABLE_CLOSED}: {r['i4_reason']}"
-            for r in losses.to_dict("records") if not passed(r["i4_viable"])}
 
 
 def _number(x) -> float:
@@ -2251,10 +2247,10 @@ def _study_hour(c, hour_key):
 
     def log_ups(key, event, trace):
         for name, rec in trace.ups.items():
-            ups.append({**key, "event": event, "ups": name, "drops": len(rec.drops),
-                        "first_drop_s": rec.drops[0] if rec.drops else math.nan, "energy_mwh": rec.energy_mwh,
-                        "e_mwh": rec.e_mwh, "t_online_s": rec.t_online_s, "autonomy_ok": rec.autonomy_ok,
-                        "it_mw": rec.it_mw, "rating_mw": rec.rating_mw})
+            ups.append(on_flow({**key, "event": event, "ups": name, "drops": len(rec.drops),
+                                "first_drop_s": rec.drops[0] if rec.drops else math.nan, "energy_mwh": rec.energy_mwh,
+                                "e_mwh": rec.e_mwh, "t_online_s": rec.t_online_s, "autonomy_ok": rec.autonomy_ok,
+                                "it_mw": rec.it_mw, "rating_mw": rec.rating_mw}, "autonomy_ok"))
 
     key = {"period": int(period), "hour": int(hour)}
     rows, urows, units, soc = _hour_units(campus, hourly, iu, period, hour)

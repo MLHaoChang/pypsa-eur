@@ -307,7 +307,7 @@ MAX_REASONS = 3
 #: What to do about a reason: its test on gridspine's words, and the sentence.
 NEXT_STEPS = (
     (
-        re.compile(re.escape(F.NOT_VIABLE_CLOSED)),
+        re.compile("the island load flow does not hold"),
         "Fix the island load flow first, then run the campus study again.",
     ),
     # the hour's stored energy is the solve's: there is no field for it

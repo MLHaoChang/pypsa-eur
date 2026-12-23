@@ -418,6 +418,13 @@ def test_a_next_step_is_named_for_a_reason_that_is_only_counted_too():
     assert "overload" not in words and words.count("Fix the island load flow first") == 1
 
 
+def test_the_next_step_knows_gridspines_words():
+    from gridspine.static import frequency as F
+    from services.campus_island_verdict import NEXT_STEPS
+
+    assert NEXT_STEPS[0][0].fullmatch(F.NOT_VIABLE_CLOSED)
+
+
 def test_a_search_with_nothing_to_check_says_why():
     assert cit.hours_why({"status": cit.NOTHING_CHECKED, "not_checked": NO_FLOW}) == WHY
     assert cit.hours_why({"status": cit.NOTHING_CHECKED}) == ""

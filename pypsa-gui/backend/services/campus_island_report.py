@@ -313,7 +313,8 @@ KEEP_NOTE = "Only this check was run again with these units."
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
     "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "hours_rule": _hours_rule_text,
-                  "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text,
+                  "not_judged_hours": _not_judged_text, "partly_judged_hours": _not_judged_text,
+                  "not_viable_hours": _not_viable_text, "keep_running": _keep_text,
                   "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text, "after_the_battery": _entries},
     "static": {"running_rule": _static_rule_text},
 }

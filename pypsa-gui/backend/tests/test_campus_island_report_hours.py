@@ -596,6 +596,12 @@ def test_the_load_flow_says_how_many_failing_hours_it_leaves_out(saved):
     assert "note" not in _tables(island_report(saved))["static_summary"]
 
 
+def test_what_was_not_judged_at_a_failing_hour_is_said(saved):
+    _freq(_run_dir(saved), summary={"partly_judged_hours": [[0, 3, "the island load flow does not hold: did not settle"]]})
+    rows = {r[0]: r[1] for r in _tables(island_report(saved))["freq_summary"]["rows"]}
+    assert rows["partly_judged_hours"] == "hour 3 of 0: the island load flow does not hold (did not settle)"
+
+
 def test_an_hour_without_a_result_names_the_event_and_the_scenario_in_words(saved):
     whys = ["E4 has no result", "the scenario ups_bridged has no result", "the stored energy of BESS1 has no result"]
     _freq(_run_dir(saved), summary={"not_judged_hours": [[0, h, w] for h, w in enumerate(whys)]})

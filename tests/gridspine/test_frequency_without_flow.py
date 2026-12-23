@@ -10,11 +10,14 @@ import dataclasses
 import json
 
 import pandas as pd
+import pytest
 import yaml
 
 from gridspine.drivers import campus_study as D
+from gridspine.ingest.campus import build_campus
 from gridspine.static import frequency as F
 from tests.gridspine.test_every_hour_judged import GOOD, closed_run, rows_
+from tests.gridspine.test_frequency_events import ups_campus_spec, ups_rows
 
 REASON = "did not settle"
 SAID = f"{F.NOT_CHECKED}: {F.NOT_VIABLE_CLOSED}: {REASON}"
@@ -155,24 +158,64 @@ def test_the_hours_by_reason_most_hours_first():
     assert D._by_reason((), why) == []
 
 
-def test_the_checks_own_reason_stands_beside_the_flows(tmp_path):
-    losses = pd.DataFrame(
-        {
-            "period": 2030,
-            "hour": [0, 1, 2],
-            "i4_viable": [True, False, False],
-            "i4_reason": REASON,
-        }
+def test_an_hour_that_fails_keeps_the_reason_of_what_was_not_judged(
+    tmp_path, monkeypatch
+):
+    """It fails by its load step; what its opening does is not known."""
+    real, why = F.campus_frequency_study, "the energy stored in BESS1 is not known"
+
+    def study(*a, **k):
+        s = real(*a, **k)
+        at = s.events["hour"] == 0
+        s.events.loc[at & (s.events["event"] == "E2"), "ok"] = False
+        first = at & (s.events["event"] == "E1")
+        s.events["ok"] = s.events["ok"].astype(object)
+        s.events.loc[first, ["ok", "binding"]] = [None, f"{F.NOT_CHECKED}: {why}"]
+        return s
+
+    monkeypatch.setattr(F, "campus_frequency_study", study)
+    run = closed_run(tmp_path / "run", [GOOD, GOOD, GOOD])
+    s = D.island_frequency_campus(run)
+    assert s["failing_hours"] == [[2030, 0]] and s["not_judged_hours"] == []
+    assert s["partly_judged_hours"] == [[2030, 0, f"E1 {F.NOT_CHECKED}: {why}"]]
+    D.cuts_campus(run)
+    summary = json.loads((run / D.FREQ_CUTS_SUMMARY_JSON).read_text())
+    assert summary["hours_complete"] == 2
+    assert summary["not_checked"] == [
+        {"why": f"E1 {F.NOT_CHECKED}: {why}", "hours": 1, "first": [2030, 0]}
+    ]
+
+
+@pytest.mark.parametrize("e_mwh, held", [(2.0, None), (1e-6, False)])
+def test_a_ups_in_the_opening_without_a_flow_is_not_judged(monkeypatch, e_mwh, held):
+    """It runs empty or not on the import without losses: only the failure is one."""
+    campus = build_campus(ups_campus_spec(scenarios=("seamless",)))
+    campus.units.loc["UPS1", "e_mwh"] = e_mwh
+    hourly = ups_rows().assign(period=2030, hour=0)
+
+    def ups():
+        table = F.campus_frequency_study(campus, hourly, [(2030, 0)]).ups
+        return table[table["event"] == "E1"].iloc[0]
+
+    before = ups()
+    assert F.passed(before["autonomy_ok"]) == (held is None)
+    real = F._island_start
+    monkeypatch.setattr(
+        F,
+        "_island_start",
+        lambda *a, **k: (
+            dataclasses.replace(real(*a, **k)[0], viable=False, reason=REASON),
+            [],
+        ),
     )
-    losses.to_csv(tmp_path / D.FREQ_LOSSES_CSV, index=False)
-    flow = {(2030, 1): f"{F.NOT_VIABLE_CLOSED}: {REASON}"}
-    tie_open = {(2030, 2)}
-    assert D._why_not_checked(tmp_path, {}, tie_open) == flow
-    other = {"not_judged_hours": [[2030, 0, "GEN1 has no result"]]}
-    assert D._why_not_checked(tmp_path, other, tie_open) == {
-        **flow,
-        (2030, 0): "GEN1 has no result",
-    }
+    after = ups()
+    if held is None:
+        assert pd.isna(after["autonomy_ok"]) and after["note"] == SAID
+    else:
+        assert F.failed(after["autonomy_ok"]) and after["note"].startswith(
+            "on the import without losses"
+        )
+    assert after["e_mwh"] == before["e_mwh"]
 
 
 def test_a_failing_hour_without_a_flow_is_named_too(tmp_path):
@@ -181,6 +224,7 @@ def test_a_failing_hour_without_a_flow_is_named_too(tmp_path):
     run = closed_run(tmp_path / "run", [GOOD, beyond, GOOD])
     s = D.island_frequency_campus(run)
     assert s["failing_hours"] == [[2030, 1]] and s["not_judged_hours"] == []
+    assert [h[:2] for h in s["partly_judged_hours"]] == [[2030, 1]]
     reason = pd.read_csv(run / D.FREQ_LOSSES_CSV)["i4_reason"][1]
     named = [
         {
