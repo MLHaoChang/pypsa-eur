@@ -710,6 +710,23 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
   return companion && target ? createPortal(card, target) : card
 }
 
+/** How a message was sent, beyond its text and files. */
+type SendOptions = {
+  fromCard?: boolean
+  label?: string
+  /** Live admission only — omit for typed / hub-card sends. */
+  utterance_id?: string
+  generation?: number
+  requiresChecked?: boolean
+  gapFollowup?: SourceGapDraft
+  /** LC-12: the harness writes this turn's message; the transcript shows a marker. */
+  continuation?: PlanContinuation
+  /** A plan card's verdict (COP-1 Continue, an envelope decision): the server writes the message. */
+  harness?: HarnessTurn
+  /** "Try again" on a refused message: sent as it was, whatever the composer says by now. */
+  resend?: { checked: boolean; voice: boolean }
+}
+
 /**
  * Failures a fresh attempt could plausibly clear on its own.
  *
@@ -725,6 +742,7 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
  */
 const RETRYABLE_ERROR_KINDS = new Set([
   'rate_limited', 'upstream_error', 'internal_error', 'tool_call_cap_exceeded',
+  'chat_server_busy',
 ])
 // Exported for ChatPanel.hubDesignPanel.test.tsx only: drives the ui_event
 // navigate path without standing up a streamed turn.
@@ -829,6 +847,7 @@ export const KIND_COPY: Record<
     body: 'Inspect the task before retrying.',
   },
   turn_already_in_flight: { title: 'A turn is already running' },
+  chat_server_busy: { title: 'Your message was not sent' },
   project_switched_mid_turn: { title: 'The active project changed mid-turn' },
   unknown_session: { title: 'That chat session is no longer known' },
   sdk_not_installed: { title: 'Provider SDK is not installed' },
@@ -1025,8 +1044,7 @@ function ErrorBanner({
       data-error-kind={error.error_kind}
     >
       <div className="font-medium text-rose-400 mb-1">
-        {error.error_kind in KIND_COPY && KIND_COPY[error.error_kind].title}
-        {!(error.error_kind in KIND_COPY) && error.error_kind}
+        {error.title ?? copy?.title ?? error.error_kind}
       </div>
       <div className="text-muted whitespace-pre-wrap">{error.message}</div>
       {body && (
@@ -2996,31 +3014,22 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
   const [pendingSendText, setPendingSendText] = useState<string | null>(null)
   const [pendingSendAttachIds, setPendingSendAttachIds] = useState<string[]>([])
 
+  // The last send, when the server refused it for lack of a free place.
+  const refusedSendRef = useRef<{ text: string; attachIds: string[]; opts?: SendOptions; messageId?: string } | null>(null)
+  const continuationRefusedRef = useRef<(item: PlanContinuation) => void>(() => {})
+
   // `fromCard` (guided-mode spec §6.1): a request a hub-design card queued.
   // It is the same send, except that the composer is not the source — the
   // user's draft (and its dictation flag) stays as it is, and the turn is a
   // typed one.
-  const dispatchSend = useCallback((text: string, attachIds: string[],
-    opts?: {
-      fromCard?: boolean
-      label?: string
-      /** Live admission only — omit for typed / hub-card sends. */
-      utterance_id?: string
-      generation?: number
-      requiresChecked?: boolean
-      gapFollowup?: SourceGapDraft
-      /** LC-12: the harness writes this turn's message; the transcript shows a marker. */
-      continuation?: PlanContinuation
-      /** A plan card's verdict (COP-1 Continue, an envelope decision): the server writes the message. */
-      harness?: HarnessTurn
-    }) => {
+  const dispatchSend = useCallback((text: string, attachIds: string[], opts?: SendOptions) => {
     if (opts?.gapFollowup && (useUIStore.getState().currentProject !== opts.gapFollowup.projectName
       || useChatStore.getState().newChatSeq !== opts.gapFollowup.chatSequence
       || useChatStore.getState().sourceGapDraft !== opts.gapFollowup
       || useChatStore.getState().streaming || useChatStore.getState().pending != null
       || useChatStore.getState().requestQueue.length > 0)) return
     const requestedChecks = !opts?.continuation && !opts?.harness
-      && (opts?.requiresChecked === true || optedIntoChecks || requiredChecks)
+      && ((opts?.resend ? opts.resend.checked : opts?.requiresChecked === true || optedIntoChecks) || requiredChecks)
     if (requestedChecks && !checksAvailable) {
       setError({ error_kind: 'assurance_unavailable',
         message: 'Answer checks are unavailable. Retry availability, or explicitly turn off checking for a new message.' })
@@ -3030,6 +3039,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     }
     manualNavigation()
     streamNavigationEpoch.current = navigationEpoch()
+    refusedSendRef.current = null
     const generation = ++streamGenerationRef.current
     streamProjectRef.current = useUIStore.getState().currentProject
     const chatSequence = useChatStore.getState().newChatSeq
@@ -3044,7 +3054,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     // `input_mode` — always yields false, and the bug is invisible: the
     // request still carries the right mode, because that expression is
     // evaluated before the reset too. Only the SPOKEN answer goes missing.
-    voiceTurnRef.current = opts?.fromCard || opts?.continuation ? false : dictatedRef.current
+    const voice = opts?.resend ? opts.resend.voice
+      : opts?.fromCard || opts?.continuation ? false : dictatedRef.current
+    voiceTurnRef.current = voice
     // Nobody typed a continuation: a muted marker, never a user bubble.
     if (opts?.continuation) appendMessage({ role: 'system', content: continuationMarker(opts.continuation.status) })
     else appendMessage({
@@ -3056,7 +3068,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     })
     // A typed turn is nobody's card request: a denial in it drops nothing.
     if ((!opts?.fromCard || opts.gapFollowup) && !opts?.continuation) useChatStore.getState().setActiveRequest(null)
-    if (!opts?.fromCard && !opts?.continuation) {
+    if (!opts?.fromCard && !opts?.continuation && !opts?.resend) {
       setInput('')
       dictatedRef.current = false
     }
@@ -3108,6 +3120,30 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         // that server-issued rebind while rejecting callbacks after user changes.
         if (frame.event === 'project_rebound' && !assuranceRef.current.strict) {
           streamProjectRef.current = typeof frame.data.to === 'string' ? frame.data.to : null
+        }
+        if (frame.event === 'error' && frame.data.error_kind === 'chat_server_busy') {
+          // Refused before it started: the server knows nothing of this turn.
+          const messageId = opts?.continuation ? undefined
+            : useChatStore.getState().messages.filter((m) => m.role === 'user').at(-1)?.id
+          refusedSendRef.current = { text, attachIds, messageId,
+            opts: { ...opts, resend: { checked: requestedChecks, voice } } }
+          if (messageId) {
+            useChatStore.setState((st) => ({
+              messages: st.messages.map((m) => (m.id === messageId ? { ...m, neverSent: true } : m)) }))
+          }
+          // Nothing a card queued behind it may run ahead of it.
+          const waiting = useChatStore.getState().requestQueue.length
+          useChatStore.setState({ requestQueue: [] })
+          if (opts?.continuation) {
+            useChatStore.setState((st) => ({ messages: st.messages.slice(0, -1) }))
+            continuationRefusedRef.current(opts.continuation)
+          }
+          handleFrame(frame)
+          setError({ error_kind: 'chat_server_busy',
+            ...(opts?.continuation ? { title: 'The plan did not continue' } : {}),
+            message: [frame.data.message, waiting === 1 ? 'The request waiting behind it was not sent either.'
+              : waiting > 1 ? 'The requests waiting behind it were not sent either.' : ''].filter(Boolean).join(' ') })
+          return
         }
         handleFrame(frame)
       },
@@ -3232,6 +3268,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       || notReady || Boolean(mismatchLine),
     onContinue: sendContinuation,
   })
+  continuationRefusedRef.current = planContinuation.refused
   const continuationLine = (result: unknown, project: string | null | undefined): ContinuationLine | undefined => {
     const job = (result as { _task?: { status?: string; next_step?: { job_id?: string } } } | undefined)?._task
     if (job?.status !== 'waiting_job' || !job.next_step?.job_id) return undefined
@@ -3371,7 +3408,10 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     const sequence = useChatStore.getState().newChatSeq
     const generation = streamGenerationRef.current
     const sid = useChatStore.getState().sessionId
-    if (sid) {
+    // A refused message never reached the server: rewinding would drop the turn
+    // before it.
+    const neverSent = useChatStore.getState().messages[userIdx]?.neverSent
+    if (sid && !neverSent) {
       try {
         await postChatRewind(sid, 1)
       } catch {
@@ -3385,12 +3425,24 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     if (useUIStore.getState().currentProject !== project || useChatStore.getState().newChatSeq !== sequence
       || streamGenerationRef.current !== generation) return false
     useChatStore.setState((st) => ({
-      messages: st.messages.slice(0, userIdx),
+      // The server has no refused message, so taking one out leaves the rest,
+      // and taking out a sent one leaves the refused ones after it.
+      messages: st.messages.filter((m, i) => (neverSent ? i !== userIdx : i < userIdx || m.neverSent)),
       toolProgress: {},
       error: null,
     }))
     return true
   }, [])
+
+  // A refused message exists only here, so a reload would lose it: let the
+  // browser ask first, until the user closed its banner or moved on.
+  const holdsUnsent = chatError != null && messages.at(-1)?.neverSent === true
+  useEffect(() => {
+    if (!holdsUnsent) return
+    const ask = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [holdsUnsent])
 
   const onCopyMessage = useCallback((m: ChatMessage) => {
     // The raw markdown, not the rendered text: a copied answer is usually
@@ -3442,6 +3494,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     requestAnimationFrame(() => textareaRef.current?.focus())
   }, [withdrawTurn])
 
+  const { continueRefused } = planContinuation
   /**
    * Re-ask the last question after a turn FAILED.
    *
@@ -3452,6 +3505,11 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
    * not unwind it, and re-asking without rewinding stacks the question twice.
    */
   const onRetryLastTurn = useCallback(async () => {
+    const refused = refusedSendRef.current
+    if (refused?.opts?.continuation) {
+      if (!continueRefused(refused.opts.continuation)) toast('This plan step is no longer waiting, so nothing was sent.')
+      return
+    }
     const msgs = useChatStore.getState().messages
     let idx = -1
     for (let i = msgs.length - 1; i >= 0; i--) {
@@ -3459,9 +3517,22 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     }
     if (idx < 0) return
     const question = msgs[idx]
+    if ((refused?.opts?.resend?.checked || requiredChecks) && !checksAvailable) {
+      // Said before the message is taken out of the transcript, so it is not lost.
+      setError({ error_kind: 'assurance_unavailable',
+        message: requiredChecks ? 'Your message was not sent again. Try again when checked answers are available.'
+          : 'Your message was not sent again. To send it without checks, select Edit under it and turn off Check answers.' })
+      return
+    }
     if (!await withdrawTurn(idx)) return
+    if (refused && refused.messageId === question.id) {
+      // Exactly what was refused, a card's or a voice turn's options included.
+      if (refused.opts?.gapFollowup) useChatStore.getState().setSourceGapDraft(refused.opts.gapFollowup)
+      dispatchSend(refused.text, refused.attachIds, refused.opts)
+      return
+    }
     dispatchSend(question.content, question.attachment_file_ids ?? [], { requiresChecked: question.requiresChecked })
-  }, [withdrawTurn, dispatchSend])
+  }, [withdrawTurn, dispatchSend, continueRefused, checksAvailable, requiredChecks, setError])
 
   // ⌘/Ctrl-J toggles the assistant, and the OPEN path lands the caret in the
   // composer.
@@ -4102,6 +4173,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                 This turn did not finish ({m.interrupted.replace(/_/g, ' ')}). It is
                 shown for reference; the assistant does not see it on later turns.
               </div>
+            )}
+            {m.neverSent && (
+              <div className="mt-1 text-[10px] text-muted" data-testid="chat-not-sent">Not sent</div>
             )}
             {m.role === 'user' && m.turnCheck === 'unchecked' && (
               <div className="mt-1 text-[10px] text-muted" data-testid="chat-turn-check-unchecked"

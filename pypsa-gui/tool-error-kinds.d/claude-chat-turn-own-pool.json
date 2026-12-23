@@ -1,0 +1,8 @@
+{
+    "kinds": {
+        "chat_server_busy": {
+            "surface": "inline",
+            "why": "POST /api/chat/stream when no place is free for another turn, on the server or for this user. Sent as an `error` frame before a turn starts, so it never arrives on a tool_error frame."
+        }
+    }
+}

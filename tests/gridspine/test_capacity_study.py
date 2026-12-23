@@ -81,10 +81,26 @@ def test_the_ledger_states_the_capacity_rule(run):
         assert line in entries
 
 
-def test_ac_on_demand_fills_every_selected_hour_and_is_cached_in_run_and_bundles(run):
+def test_an_outage_without_a_solution_leaves_the_hour_not_judged(run):
+    """This dispatch loses its load flow with the external grid's unit out."""
+    out, result, _buses = run
+    got = compute_capacity_ac(out, "BUS_16", "load")
+    assert sorted(got["hour"]) == _hours(result)
+    assert (got["binding_kind"] == "not_judged").all() and got["capacity_mw"].isna().all()
+    assert got["not_evaluated"].str.contains("found no solution in 1 of 60 outages, even before anything connects (G_BUS_39). The grid itself has no "
+                                             "solution there: check its data for this outage, or choose another hour",
+                                             regex=False).all()
+
+
+def test_ac_on_demand_fills_every_selected_hour_and_is_cached_in_run_and_bundles(run, monkeypatch):
+    from gridspine.drivers import capacity as driver
+    every = driver.unit_contingencies
+    monkeypatch.setattr(driver, "unit_contingencies",
+                        lambda reg: every(reg).loc[lambda d: d["contingency_id"] != "G_BUS_39"])
     out, result, buses = run
     hours = _hours(result)
     got = compute_capacity_ac(out, "BUS_16", "load")
+    assert got["not_evaluated"].str.startswith("Not compared, since they cut the grid in two:").all()
     assert sorted(got["hour"]) == hours
     assert (got["method"] == "ac").all() and got["capacity_mw"].notna().all()
     assert got["dc_estimate_mw"].notna().all()            # the DC figure travels with it

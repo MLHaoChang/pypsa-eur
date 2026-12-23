@@ -92,6 +92,7 @@ def compute_capacity_ac(run_dir, bus: str, kind: str, criteria=DEFAULT_CRITERIA,
             "binding_kind": r["binding_kind"], "binding_element": r["binding_element"],
             "binding_contingency": r["binding_contingency"],
             "binding_preexisting": r["binding_preexisting"], "method": "ac",
+            "not_evaluated": r["not_evaluated"],
         })
         if on_hour is not None:
             on_hour(i, len(hours))

@@ -28,9 +28,9 @@
   "ledger": [
     {
       "item": "discount rate",
-      "note": "the solve discounts each period's costs at it (auto_discount_periods)",
+      "note": "costs are in constant money, so the solve annuitises investments and discounts each period's costs at the real rate (auto_discount_periods)",
       "source": "assumed",
-      "value": "7 % nominal (the solver settings' discount_rate)"
+      "value": "7 % nominal, 4.90 % real after 2 % inflation (the solver settings' discount_rate and inflation_rate)"
     },
     {
       "item": "PUE",

@@ -396,15 +396,23 @@ def test_the_template_cost_of_island_capability():
     assert "Island-rocof-block" in {r["row"] for r in v["ups_bridged"]["binding"]}
 
 
-def test_the_template_cost_of_seamless_with_the_bess_cap_lifted():
+@pytest.mark.parametrize(
+    ("nominal", "seamless"), [(True, 7.128e7), (False, 7.050e7)], ids=["before REAL-RATE-1", "real rate"]
+)
+def test_the_template_cost_of_seamless_with_the_bess_cap_lifted(nominal, seamless):
     """seamless runs the site on its gensets: about 7.128e7 against 3.975e7
-    (6.87e7 against 3.981e7 before genset_new was pack-priced, IC S3 seeds)."""
+    (6.87e7 against 3.981e7 before genset_new was pack-priced, IC S3 seeds). The batteries' yearly
+    cost is all that REAL-RATE-1 changed: at 7 % the old figure stands."""
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
+
     n = T.build_eh_datacenter()
+    if nominal:
+        at_the_nominal_rate(n)
     n.storage_units.at["bess_new", "p_nom_max"] = 1e4
     island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
     out = island_study(n, island, scenarios=("ups_bridged", "seamless"))
-    assert out["variants"]["seamless"]["objective"] == pytest.approx(7.128e7, rel=5e-3)
-    assert out["cost_of_seamless"] == pytest.approx(7.128e7 - 3.975e7, rel=1e-2)
+    assert out["variants"]["seamless"]["objective"] == pytest.approx(seamless, rel=5e-3)
+    assert out["cost_of_seamless"] == pytest.approx(seamless - 3.975e7, rel=1e-2)
 
 
 def test_a_unit_commitment_solve_reports_its_binding_rows_as_not_available():

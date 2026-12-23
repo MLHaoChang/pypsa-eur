@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { LoadSmoothingBlock } from './LoadSmoothingCard'
 import { nk } from '../../../utils/queryKeys'
+import { BUSY_REASON } from '../../../components/BusyRead'
 import {
   DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GENERATE_AGAIN_LABEL, GENERATE_LABEL, GENERATING_LABEL, GENERATING_STATUS, IDLE_NOTE,
   LOAD_TITLE, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER, RUN_REFUSALS,
@@ -87,6 +88,14 @@ describe('the words', () => {
 })
 
 describe('the states', () => {
+  it('a busy project is said in the card, with a button to read again', async () => {
+    campus.getDcLoadSmoothing.mockRejectedValue(
+      Object.assign(new Error('x'), { response: { status: 409, data: { detail: { error_kind: 'network_busy' } } } }))
+    renderIt()
+    expect(await screen.findByText(BUSY_REASON, undefined, { timeout: 5000 })).toBeTruthy()
+    expect(screen.getByRole('button', { name: `Try again: ${LOAD_TITLE}` })).toBeTruthy()
+    expect(screen.queryByText(UNAVAILABLE_REASON)).toBeNull()
+  })
   it('not run: names the state, offers no figures', async () => {
     campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
     renderIt()

@@ -235,3 +235,22 @@ def test_a_failed_write_leaves_the_previous_record_and_no_part_file(out, monkeyp
     monkeypatch.undo()
     assert (out / fr.INPUTS_RECORD).read_text() == before
     assert not list(out.glob(".*part"))
+
+
+@pytest.mark.parametrize("screen", [True, False])
+def test_a_run_of_an_earlier_judging_rule_reads_stale(out, screen):
+    """
+    Loading at one end only (E2-09): the stored verdicts could change, and
+    without a screen the hours the ranking picks by the outage severity.
+    """
+    cfg = _cfg(out, screen=screen)
+    fr.write_record(out, cfg)
+    path = out / fr.INPUTS_RECORD
+    record = json.loads(path.read_text())
+    assert record["rules"] == fr.JUDGING_RULES
+    for old in (
+        {k: v for k, v in record.items() if k != "rules"},
+        {**record, "rules": 1},
+    ):
+        path.write_text(json.dumps(old))
+        assert _judge(out, cfg) == ("stale", ["rules"], None)

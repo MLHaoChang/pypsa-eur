@@ -420,15 +420,20 @@ def test_unit_commitment_results_price_a_start_at_the_week_weight():
 def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master):
     """GK A on #2310, condition 5: with the CCGT off by default, both DC templates build master's network
     (every component's frames and time series and the weightings, digest taken on master 6c3bbedb) apart
-    from the pack stamp and the DC chain 04 battery roles and smoothing unit (digests re-pinned for those).
+    from the pack stamp, the DC chain 04 battery roles and smoothing unit (digests re-pinned for those) and the
+    batteries' yearly cost at the real rate (REAL-RATE-1: at the nominal rate the digests are master's).
     Only the provenance stamps move, to the 2026-12-03 pack."""
     import json
 
-    from tests.test_energy_hub_template_staged import _digest, _without_technology
+    from tests.test_energy_hub_template_staged import (
+        _digest,
+        _without_technology,
+        at_the_nominal_rate,
+    )
 
     n = T.BUILDERS[tid]()
     # DC 21 M1: without the `eh_technology` label, master's digest.
-    assert _digest(_without_technology(n)) == master
+    assert _digest(_without_technology(at_the_nominal_rate(n))) == master
     stamps = {
         e["source"].split("#")[0]
         for comp in n.meta["asset_params"].values()

@@ -622,8 +622,8 @@ def from_finance_result(result) -> LifecycleCost:
     The cost side only, before tax, debt and incentives (those are the
     financing metrics': NPV, IRR, LCOE, unchanged). Each operating line's cost
     part (its negative years, as `engine._asset_costs` takes them) goes to its
-    stream's term (`STREAM_TERM`); the degradation pair is skipped as
-    `_asset_costs` skips it. A line the counterfactual also books (the site's
+    stream's term (`STREAM_TERM`); the degradation pair and the settlement of a
+    sale are skipped as `_asset_costs` skips them. A line the counterfactual also books (the site's
     bill, a new asset's FOM) books only the cost the investment adds over the
     counterfactual's, year by year: the investment's own incremental costs,
     with savings excluded rather than netted. A line only the counterfactual
@@ -666,9 +666,10 @@ def from_finance_result(result) -> LifecycleCost:
         if arr is None:
             raise LifecycleCostRefused(f"line_not_established: {key}")
         meta = op.line_meta.get(key)
-        if meta is not None and meta.source == DEGRADATION_SOURCE:
-            # The C5 bill-effect pair is avoided-bill value, not a cost of the
-            # investment: skipped, as `engine._asset_costs` skips it.
+        if meta is not None and meta.value_not_cost:
+            # The C5 bill-effect pair is avoided-bill value and a sale's
+            # settlement is revenue, also in a losing year (E5-01): neither is a
+            # cost of the investment, as `engine._asset_costs` skips them.
             continue
         stream = meta.stream if meta is not None else None
         cost = np.clip(-np.asarray(arr, dtype=float), 0.0, None)

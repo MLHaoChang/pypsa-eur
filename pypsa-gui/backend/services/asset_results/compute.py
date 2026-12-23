@@ -725,7 +725,11 @@ def gen_p_max_pu(ctx: Ctx):
 
 def gen_available(ctx: Ctx):
     pu, opt = gen_p_max_pu(ctx), gen_p_nom_opt(ctx)
-    return None if pu is None or opt is None else pu * opt
+    if pu is None or opt is None:
+        return None
+    from services.results.curtailment import standing_capacity
+
+    return pu * standing_capacity(ctx.n, [ctx.name], ctx.sns)[ctx.name]
 
 
 def gen_curtailment(ctx: Ctx):

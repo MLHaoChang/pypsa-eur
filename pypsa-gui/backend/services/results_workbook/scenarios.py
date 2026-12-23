@@ -26,6 +26,7 @@ from typing import Any
 
 from openpyxl.utils import get_column_letter
 
+from services.finance.investment_case_runner import changed_words
 from services.results_workbook import charts
 from services.results_workbook.cells import BOLD, formula, heading, put, width
 from services.results_workbook.overview import (
@@ -427,7 +428,7 @@ def _case_text(run: Run) -> str:
         return f"none: {RUN_THE_CASE}"
     st = run.case_state or {}
     if st.get("stale"):
-        changed = ", ".join(st.get("changed") or []) or st.get("reason") or "?"
+        changed = ", ".join(map(changed_words, st.get("changed") or [])) or st.get("reason") or "?"
         return f"out of date (changed: {changed}): its figures are not shown"
     return "current"
 

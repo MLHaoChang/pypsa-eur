@@ -123,7 +123,7 @@ def test_the_heat_demo_units_read_unknown_on_every_screen():
 def test_b_mills_carry_the_ledgered_data_and_nothing_else_does(b):
     mills = b.links.loc[list(C.MILLS)]
     assert (mills["motor_kw"] == C.MILL_MOTOR_KW).all() and (
-        mills["start_method"] == "dol"
+        mills["start_method"] == "vfd"
     ).all()
     assert (mills["restart_time_h"] == 4.0).all() and (
         mills["ride_through_curve"] == C.MILL_RIDE_THROUGH
@@ -135,6 +135,33 @@ def test_b_mills_carry_the_ledgered_data_and_nothing_else_does(b):
     items = {r["item"]: r for r in T.TEMPLATE_META[TID]["ledger"]}
     for item in ("mill motor and start", "mill restart time and ride-through curve"):
         assert items[item]["source"] == "demo"
+
+
+def test_b_the_ledger_says_why_the_mills_have_a_drive_and_what_is_assumed():
+    items = {r["item"]: r for r in T.TEMPLATE_META[TID]["ledger"]}
+    note = items["mill motor and start"]["note"]
+    assert note.startswith("chosen because the grid connection is weak")
+    for said in (
+        "voltage source inverter",
+        "Preprint 07-024, p. 4",
+        "Ring-geared mill drives, 2018, p. 6",
+        "Preprint 10-136, p. 2",
+        "SAG mills",
+        "one manufacturer that sells these drives",
+        "cost and losses are not in the model",
+        "harmonic distortion stays unknown",
+    ):
+        assert said in note, said
+    # The reason is the weak connection, never the limit it happens to meet.
+    assert "3 %" not in note
+    assert (
+        "network operator's value governs" in items["PoC fault level"]["note"]
+        and items["PoC fault level"]["source"] == "demo"
+    )
+    assert (
+        "may trip on shallower dips"
+        in items["mill restart time and ride-through curve"]["note"]
+    )
 
 
 def test_b_mill_rate_and_mass_pull_come_from_the_flowsheet(b):
@@ -166,7 +193,9 @@ def test_b_a_dol_mill_start_fails_on_150_mva_and_a_vfd_passes(b, method, verdict
 
 
 def test_b_restart_lost_tonnes_equal_the_sum_over_the_tripped_units(b):
-    units = restart_units(b)
+    n = b.copy()
+    n.links.loc[list(C.MILLS), "start_method"] = "dol"
+    units = restart_units(n)
     trips = rt.trip_table(units)
     tripped = set(trips.loc[trips["verdict"].isin(("trips", "unknown")), "unit"])
     chosen = units[units["unit"].isin(tripped)]

@@ -44,9 +44,10 @@ FIXTURES = (granted, rated)
 
 
 @pytest.fixture
-def baseline(client, session_ctx, install_network, tmp_path):
+def baseline(request, client, session_ctx, install_network, tmp_path):
     """The template from the route, its network replaced by the first stage's
-    (2027) and saved, bound as the run's project."""
+    (2027) and saved, bound as the run's project. An indirect parameter sets the
+    mills' start method; without one they keep the template's."""
     from services.solver_service import SolverConfig
 
     name = "Concentrator"
@@ -54,9 +55,11 @@ def baseline(client, session_ctx, install_network, tmp_path):
         f"/api/projects/from_template/{TEMPLATE}", params={"name": name}
     )
     assert response.status_code == 200, response.text
-    C.build_eh_concentrator_staged(T, years=(2027,)).export_to_netcdf(
-        tmp_path / "stage1.nc"
-    )
+    stage1 = C.build_eh_concentrator_staged(T, years=(2027,))
+    if getattr(request, "param", None):
+        mills = [m for m in C.MILLS if m in stage1.links.index]
+        stage1.links.loc[mills, "start_method"] = request.param
+    stage1.export_to_netcdf(tmp_path / "stage1.nc")
     install_network(pypsa.Network(tmp_path / "stage1.nc"))
     # The network swap resets the session's settings: the template's own (its
     # finance and commercial inputs among them) go back before the save.
@@ -84,9 +87,18 @@ def site(baseline):
 
 
 @pytest.mark.live_solve
-def test_a_run_on_the_demo_data_reaches_the_hand_off(granted, rated, site, monkeypatch):
+@pytest.mark.parametrize(
+    ("baseline", "expected"),
+    [("dol", "fail"), (None, "not_evaluated")],
+    ids=["dol_mills", "as_shipped"],
+    indirect=["baseline"],
+)
+def test_a_run_on_the_demo_data_reaches_the_hand_off(
+    granted, rated, site, monkeypatch, expected
+):
     """Acceptance 2: the solve, the result gate (the mass balance holds; the
-    DOL mills' motor start and restart FAIL as warnings with their numbers;
+    motor start and restart FAIL as warnings with their numbers on DOL mills,
+    and are not evaluated as shipped: no motor data on the crusher and flotation;
     N-1 not evaluated: no site transformer; the case rules not evaluated: no
     case the user ran on this network), report and hand-off."""
     from harness import budget as harness_budget
@@ -136,11 +148,14 @@ def test_a_run_on_the_demo_data_reaches_the_hand_off(granted, rated, site, monke
     verdicts = {k: r["verdict"] for k, r in rules.items()}
     assert verdicts["conc.mass_balance"] == "pass"
     assert rules["conc.mass_balance"]["facts"][0]["value"] <= 1e-6
-    assert verdicts["conc.motor_start"] == "fail"
-    assert any(
-        "(dol): FAIL" in d for d in rules["conc.motor_start"]["facts"][0]["detail"]
-    )
-    assert verdicts["conc.restart"] == "fail"
+    assert verdicts["conc.motor_start"] == expected
+    if expected == "fail":
+        assert any(
+            "(dol): FAIL" in d for d in rules["conc.motor_start"]["facts"][0]["detail"]
+        )
+    else:
+        assert "No motor data for crusher" in rules["conc.motor_start"]["reason"]
+    assert verdicts["conc.restart"] == expected
     assert verdicts["conc.n_1.site_transformer"] == "not_evaluated"
     for kpi in ("conc.kpi.lost_tonnes", "conc.kpi.shed_level"):
         assert verdicts[kpi] == "pass", (kpi, rules[kpi].get("reason"))

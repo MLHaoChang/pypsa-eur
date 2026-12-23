@@ -43,6 +43,7 @@ from models.flex_archetypes import BackupSpec, RedundancyTier
 from services import fuel_curve
 from services.adequacy.site_peak import BACKUP_STRING_PREFIX as STRING_PREFIX
 from services.adequacy.site_peak import BACKUP_SPARE_PREFIX as SPARE_PREFIX
+from services.solver.periodized_costs import real_rate
 from datetime import UTC
 
 _log = logging.getLogger(__name__)
@@ -636,12 +637,6 @@ def pack_prices(version: str, region: str | None = None) -> dict[str, Any]:
     }
 
 
-def real_rate(rate: float, inflation: float | None) -> float:
-    """(1 + r) / (1 + inflation) − 1, the IC engine's real rate
-    (``services.finance.engine``, real LCOE; ``SolverConfig.inflation_rate``)."""
-    return (1.0 + rate) / (1.0 + (inflation or 0.0)) - 1.0
-
-
 def finance_rate(finance: dict | None, assumed: dict | None = None) -> dict[str, Any]:
     """The discount-rate kwargs of ``backup_cost_delta`` from the finance
     case (``SolverConfig.finance``, ``FinanceInputs``), on the IC engine's
@@ -883,7 +878,7 @@ def backup_cost_delta(
         r, basis = float(rate), f"finance case wacc {rate:g} (real price basis)"
     else:
         _finite("discount_rate", rate, inflation or 0.0)
-        r = real_rate(float(rate), inflation)
+        r = real_rate(float(rate), inflation or 0.0)
         basis = (
             f"finance case nominal wacc {rate:g} made real with its inflation "
             f"{inflation or 0.0:g}: (1 + r) / (1 + i) − 1"

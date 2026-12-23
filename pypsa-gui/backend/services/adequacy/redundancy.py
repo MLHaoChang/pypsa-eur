@@ -288,12 +288,13 @@ def _na_mutation(scenario_id: str, reason: str) -> dict[str, Any]:
     }
 
 
-def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], dict]:
+def apply_redundancy_scenario(n, scenario_id: str, *, cfg=None) -> tuple[Callable[[], None], dict]:
     """Mutate ``n`` for a scenario; return ``(undo, mutation_record)``.
 
     ``mutation_record`` describes what changed so options are falsifiable.
     Economics are priced from the defaults pack (``REDUNDANCY_COST_BASIS``)
-    unless ``cost_basis == "none"``.
+    unless ``cost_basis == "none"``, annuitised at the real rate of ``cfg`` like
+    every other asset of the solve (the pack's own rate without a ``cfg``).
     When a scenario cannot enlarge the feasible set, ``not_applicable`` is set
     and ``applied`` is empty (monotone headroom; assessor D2).
     """
@@ -321,11 +322,15 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
     }
     applied: list[dict[str, Any]] = []
 
+    from services.solver.periodized_costs import rates_in_force
+
+    project_rate = None if cfg is None else rates_in_force(cfg).real()
+
     def _price(component: str, name: str, technology: str) -> dict[str, Any]:
         from services.library.defaults_pack.pricing import price_from_pack
 
         return price_from_pack(n, component, name, technology,
-                               version=REDUNDANCY_PACK_VERSION)
+                               version=REDUNDANCY_PACK_VERSION, project_rate=project_rate)
 
     if kind == "n1_generation":
         bus = _primary_load_bus(n)
@@ -580,7 +585,7 @@ def compare_redundancy_scenarios(
             break
         _detach_solver_model(network)
         nn = network.copy()
-        undo, mutation = apply_redundancy_scenario(nn, sid)
+        undo, mutation = apply_redundancy_scenario(nn, sid, cfg=cfg)
         if mutation.get("not_applicable"):
             options.append({
                 "scenario_id": sid,

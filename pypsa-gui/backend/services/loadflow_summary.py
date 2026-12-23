@@ -495,6 +495,9 @@ def _loadflow(source: str, limit: int, window_from: int | None,
     if recorded != input_sha256:
         return _unavailable("solve_inputs_changed",
                             "Inputs changed after the recorded solve. Re-solve before reading load flow.")
+    if not workflow_tools.solve_is_current(active, exact=True):
+        return _unavailable("solve_inputs_changed",
+                            "The app now solves this project more accurately. Re-solve before reading load flow.")
     missing: list[str] = []
     valid_mask = None
     ac_info = None

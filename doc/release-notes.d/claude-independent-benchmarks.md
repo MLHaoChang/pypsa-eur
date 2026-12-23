@@ -1,0 +1,1 @@
+* Test(pypsa-gui): Exact benchmarks for outages with a shared cause and a battery, and sourced network data of the Roy Billinton Test System with its published figures, for the coming branch-outage engine.

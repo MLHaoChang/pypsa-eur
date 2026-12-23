@@ -29,7 +29,8 @@ Two rules (`FinanceInputs.replacement_rule`):
   assets (every part infinite: the rule never replaces them) still apply.
 
 `remaining_life_terms` (S6, decision D10) values the purchase of each part
-still alive at the horizon on the annuity the LP charged for it — the
+still alive at the horizon on an annuity at the stated discount rate (the LP takes
+the inflation off that rate, this does not: REAL-RATE-1, issue 02) — the
 `remaining_life_annuity` terminal value; it reads the same purchases.
 
 A campus lineage (campus-IC 04: an extra asset stating `service_to`) is the
@@ -311,7 +312,7 @@ def on_axis(tl: Timeline, year: int) -> bool:
 
 def annuity(r: float, life: float) -> float | None:
     """The capital recovery factor r / (1 − (1 + r)^−L); 1/L at r = 0 (the
-    LP's annuity, `periodized_costs._annuity`). None for L ≤ 0, which has no
+    formula of the LP's, `periodized_costs._annuity`). None for L ≤ 0, which has no
     annuity (review r1 B1: never a division by zero)."""
     if life <= 0:
         return None

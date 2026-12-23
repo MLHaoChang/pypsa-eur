@@ -244,6 +244,8 @@ def resume(task_id, session, profile_id=None):
         run = task["run"]
         own = run["status"] == "paused" and run.get("reason") == "user" and task["status"] != "cancelled"
         if own:
+            from harness import run_model
+            run_model.choose(run, profile_id)
             run["status"] = "running"
             run.pop("reason")
             assistant_tasks._save(path, task)

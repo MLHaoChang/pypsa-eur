@@ -1133,6 +1133,7 @@ def _held_view(held):
 
 
 def _run_view(task):
+    from harness import run_model
     run = task["run"]
     stages = []
     for name, stage in run["stages"].items():
@@ -1155,7 +1156,7 @@ def _run_view(task):
             **({"intake": _intake_view(run)} if isinstance(run.get("intake"), dict) else {}),
             **({"handed_over": run["handed_over"]} if run.get("handed_over") else {}),
             **({"reason": run["reason"]} if run.get("reason") else {}),
-            **({"model_problem": run["model_problem"]} if run.get("model_problem") else {}),
+            **({"model_problem": problem} if (problem := run_model.problem(run)) else {}),
             # Only while the run waits on the user: never on a cancelled or completed run.
             **({"held": _held_view(run["held"])} if run.get("held") and run["status"] == "needs_user" else {}),
             "next_stage": _next_stage(run, run["stage"]), "scope": (run.get("scope") or {}).get("preset"),
@@ -1215,7 +1216,10 @@ def resume(task_id: str, profile_id: str | None) -> dict:
         run = task.get("run")
         if run and run["status"] == "needs_user" and run["stages"][run["stage"]]["status"] == "failed":
             # The user fixed the inputs: the harness checks the same gate again
-            # from native facts (attempts + 1); nothing the caller says reaches it.
+            # from native facts (attempts + 1); nothing the caller says reaches it
+            # but the model the card names.
+            from harness import run_model
+            run_model.choose(run, profile_id)
             run["status"], run["stages"][run["stage"]]["status"], task["status"] = "running", "active", "ready"
             _save(path, task)
         elif run and run["status"] in ("needs_user", "paused") and run.get("reason"):
