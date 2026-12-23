@@ -1,0 +1,5 @@
+* Fix(pypsa-gui): A switchgear board whose stated rating is enough costs nothing in the grid study only as far as it stands. The bays that a design adds to it are bought, in the least-cost selection, the joint optimisation and the equipment schedule. A study made before this with such a board says that it is out of date.
+
+* Feat(pypsa-gui): The campus file can say that a board exists (`existing: true` at a bus or at the grid connection) and how much of a unit stands before the plan (`p_existing_mw`). The draft writes the second from the project, by the rule the finance case uses for its baseline. A board that is marked is kept, or replaced when its rating is not enough; a rating alone does not say that the board exists. Where the file says nothing about an asset, its bay counts as new and the table names it.
+
+* Feat(pypsa-gui): The investment table says what the strength of a board rests on: the grid's highest fault level, with the value the study used, and the assumption that a UPS feeds no fault current, where a UPS that does would need a stronger type.

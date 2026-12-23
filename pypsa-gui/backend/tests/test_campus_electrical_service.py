@@ -533,6 +533,21 @@ def test_a_study_from_before_the_bay_rule_reads_out_of_date(hub):
     assert ce.get_state(hub)["stale"] is True
 
 
+@pytest.mark.parametrize("says", [None, {"ik_rated_ka": {"value": 40.0, "source": "assumed"}}, {"existing": True}])
+def test_a_study_from_before_the_added_bays_reads_out_of_date_when_a_board_stands(hub, says):
+    """Its boards with a rating cost nothing, whatever bays the design added to them."""
+    ce.draft(hub)
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    next(iter(spec["campus"]["buses"].values())).update(says or {})
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    ce.run(hub, {"k": 1, "pf": 0.95})
+    assert ce.get_state(hub)["stale"] is False
+    rated = ce.campus_dir(hub) / "run" / ce.cs.SWITCHGEAR_RATING_CSV
+    pd.read_csv(rated).drop(columns="added_bays").to_csv(rated, index=False)
+    assert ce.get_state(hub)["stale"] is (says is not None)
+
+
 def test_the_engine_is_told_who_buys_the_pcc_switchgear(hub, monkeypatch):
     ce.draft(hub)
     seen = []

@@ -1500,9 +1500,20 @@ def _counted_unbuilt(run: Path) -> bool:
 
 
 def _old_bays(run: Path) -> bool:
-    """The run was rated before the switchgear bays were counted by one rule (one per feeder, the grid's included)."""
+    """The run was rated before the switchgear bays were counted by one rule (one per feeder, the grid's included), or
+    before the bays added to a board that stands were."""
     rated = run / cs.SWITCHGEAR_RATING_CSV
-    return rated.is_file() and "bays_note" not in pd.read_csv(rated, nrows=0).columns
+    if not rated.is_file():
+        return False
+    columns = pd.read_csv(rated, nrows=0).columns
+    return "bays_note" not in columns or "added_bays" not in columns and _states_a_board(run)
+
+
+def _states_a_board(run: Path) -> bool:
+    """The run's campus file gives a board a rating or marks it as existing. Before the bays that a design adds to
+    such a board were charged, it was free of cost whatever the design added."""
+    c = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"]
+    return any("ik_rated_ka" in b or b.get("existing") for b in (c["pcc"], *(c.get("buses") or {}).values()))
 
 
 def _stale(project, d: Path) -> bool:
