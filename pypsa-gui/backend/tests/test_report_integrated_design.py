@@ -277,6 +277,31 @@ def test_two_points_are_enough_for_the_picture(n, drawn):
     assert (collect(view).sections[D.ID].payload["curve"] is not None) == drawn
 
 
+def test_a_line_ends_with_one_stop():
+    assert [D._stop(x) for x in ("", "a", "a.", "a?")] == ["", "a.", "a.", "a?"]
+
+
+def test_without_an_assumed_input_the_chapter_says_so_or_why():
+    view, none = copy.deepcopy(ALL["reached"]), "No input is assumed."
+    assert none not in printed(view)
+    view["answer"]["assumed"] |= {"rows": [], "kinds": []}
+    assert none in printed(view)
+    view["answer"]["assumed"]["note"] = "The project's own reason."
+    text = plain(printed(view))
+    assert none not in text and "The project's own reason." in text
+
+
+def test_only_a_beaten_design_that_is_not_the_chosen_one_is_hollow():
+    curve = ALL["curve"]["answer"]["curve"]
+    points = collect(ALL["curve"]).sections[D.ID].payload["curve"]["points"]
+    assert [p["hollow"] for p in points] == [p["line"] is None for p in curve["goals"]["rows"][0]["points"]]  # fmt: skip
+    view = copy.deepcopy(ALL["curve"])
+    for p in view["answer"]["curve"]["goals"]["rows"][0]["points"]:
+        p["line"] = None
+    points = collect(view).sections[D.ID].payload["curve"]["points"]
+    assert [p["hollow"] for p in points] == [not p["chosen"] for p in points]
+
+
 def test_with_several_goals_a_better_design_names_its_goal():
     first = ALL["curve"]["answer"]["curve"]["goals"]["rows"][0]
     assert first["better"] in plain(printed(ALL["curve"])).split("\n")
