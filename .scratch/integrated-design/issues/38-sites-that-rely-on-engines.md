@@ -80,12 +80,13 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 - **Cheapest that holds: 4 + 3 of another kind, 1 beside the grid connection, 1.9,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.2 to 2.3) needs no such assumption and costs about 11.6 million more. 7 of one kind is not decided (GK A2).
 - **So the kind matters here too,** not only the number: all engines of one kind out at once is 1.5 of the 3.4 h/yr with 7.
 - **Never none beside the grid:** if the engines' section is lost, the 40 MW alone do not carry the site.
+- The sun's breaker on the grid's section is not in the table yet: + 0.02 h/yr with 7 engines and 1 beside the grid, up to + 0.14 with 3 (GK A2). All engines out at once is rare: more years are drawn before 7 of one kind is ever called reached.
 - 4 + 3 with 1 beside the grid: grid out 0.92; all out while the grid is there 0.04; grid's section lost 0.16; engines' section lost 0.20; two couplers 0.28; cooling 0.20; faults not cleared 0.09.
 - **Little room on the grid's side:** 18.4 h/yr is the published average. Twice as much brings 4 + 3 to about 2.8. **No "reached" on this site before the shared table has a bad end for the grid connection.**
 - **Feeder cables' outage not counted yet.** Bad end 5.0 h/yr per km plus 0.40 per termination (GK A2, 23 December; normal value 1.95 per km). With two separate feeders per load it is almost nothing.
 - Moving breakers of engines that already stand is not priced.
 - Not in it: an engine that runs three weeks on end fails more often than its yearly record says; the four cases are added, overlaps left out.
-- **A larger grid connection is one more measure,** offered only when the user has typed its cost and the size the operator allows (issue 06, condition 10). Once it covers the largest load with its losses (49.8 MW behind 0.5 % losses, so a little over 50 MW), both lines that need an engine beside the grid fall away. By hand, being checked by GK A2, 1 engine beside the grid: 7 of one kind 0.95 + 0.16 + 0.57 = about 1.7; 6 of one kind 2.97 + 0.45 + 0.57 = 4.0.
+- **A larger grid connection is one more measure,** offered only when the user has typed its cost and the size the operator allows (issue 06, condition 10). Sized for the load without sun and with its losses (52.5 MW, so **53 MW**), and with both transformers or feeders on the grid's section able to carry it, both lines that need an engine beside the grid fall away. By hand, confirmed by GK A2, 1 engine beside the grid: 7 of one kind 0.95 + 0.16 + 0.57 = 1.7, and 2.6 with the grid out twice as long; 6 of one kind 2.97 + 0.45 + 0.57 = 4.0, so 6 do not reach the goal even then.
 
 ## Conditions
 

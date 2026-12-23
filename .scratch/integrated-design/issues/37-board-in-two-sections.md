@@ -72,7 +72,7 @@ These rows use the typed 3 % for the gas engines. At their bad end, and by how t
 |---|---|---|---|
 | 5 % typed, 48 h | normal shares | 3.2 | 2.1 |
 | 5 % typed, 48 h | joint running failures at the bad end | 5.3 | 4.2 |
-| 5 % typed, 48 h | failed starts at the bad end too | 6.4 | 5.3 |
+| 5 % typed, 48 h | failed starts at the bad end too, total kept at 5 % | not recalculated | about 4, so they add nothing (GK A2's correction; 5.3 and 6.4 had counted joint failed starts four times) |
 | **12.31 %, 478 h: the bad end, decides** | failed starts already inside, not added | not calculated, higher | 19.9 (13.0 at normal shares); planning lead 16.8 (11.5), issue 38 |
 
 - **No row at a bad end reaches 3 h/yr.** The 5 % rows only show what the typed value would give; it has no source. Ways out: the site's own engine records, or a second kind of engine (issue 38).
