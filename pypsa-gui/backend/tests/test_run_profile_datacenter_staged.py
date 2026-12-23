@@ -571,7 +571,9 @@ def _campus(hub, rows=ROWS, as_is=None, revision=7, cases=CASES):
     _table(as_is or ROWS).to_csv(run / ce.cs.COMPLIANCE_CSV, index=False)
     _cases(run, cases)
     _history(run)
-    (run / ce.cs.INVEST_SCOPE_JSON).write_text('{"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}')
+    (run / ce.cs.INVEST_SCOPE_JSON).write_text(
+        '{"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}'
+    )
     step = {
         "id": "solve.3",
         "tool": run_actions.CAMPUS,

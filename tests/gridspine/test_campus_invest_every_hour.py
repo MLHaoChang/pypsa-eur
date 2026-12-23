@@ -97,9 +97,9 @@ def run(tmp_path, monkeypatch):
     (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(SPEC, sort_keys=False))
     (run / cs.CAMPUS_MANIFEST).write_text('{"period_weightings": {"2030": 10}}')
     _write(run)
-    pd.DataFrame({"period": 2030, "hour": [0, 1, 2], "reasons": "max_import_mw"}).to_csv(
-        run / cs.SELECTED_CSV, index=False
-    )
+    pd.DataFrame(
+        {"period": 2030, "hour": [0, 1, 2], "reasons": "max_import_mw"}
+    ).to_csv(run / cs.SELECTED_CSV, index=False)
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=H, freq="h"))
     monkeypatch.setattr(cs, "_unchanged_project", lambda run_dir: n)
@@ -126,7 +126,10 @@ def test_the_purchase_answers_the_hour_the_ranking_left_out(run):
     checks = _checks(out)
     assert set(checks["status_with_measures"]) <= {"pass", "not_rated", "unknown"}
     assert checks.at["pcc_reactive", "status_as_is"] == "fail"
-    assert (checks.at["pcc_reactive", "worst_period"], checks.at["pcc_reactive", "worst_hour"]) == (2030, 7)
+    assert (
+        checks.at["pcc_reactive", "worst_period"],
+        checks.at["pcc_reactive", "worst_hour"],
+    ) == (2030, 7)
     assert set(out["pcc"]["hour"]) == set(range(H))
 
 
@@ -136,9 +139,15 @@ def test_the_figures_of_the_hand_calculation(run):
     )
     cs.size_campus(run)
     row = pd.read_csv(run / cs.SIZING_TRAFO_CSV).iloc[0]
-    assert row["required_unit_mva"] == pytest.approx(41.7, abs=0.05) and row["worst_hour"] == 7
+    assert (
+        row["required_unit_mva"] == pytest.approx(41.7, abs=0.05)
+        and row["worst_hour"] == 7
+    )
     q = pd.read_csv(run / cs.COMPLIANCE_CSV).set_index("check").loc["pcc_reactive"]
-    assert (q["value"], q["limit"]) == (pytest.approx(18.8, abs=0.05), pytest.approx(15.36))
+    assert (q["value"], q["limit"]) == (
+        pytest.approx(18.8, abs=0.05),
+        pytest.approx(15.36),
+    )
 
 
 @pytest.mark.parametrize("method", list(cs.METHODS))
@@ -205,7 +214,9 @@ def test_an_hour_without_a_solution_is_never_a_pass(run):
     assert any("7" in u["reason"] for u in out["unresolved"])
 
 
-def test_the_last_purchase_is_judged_at_an_hour_that_every_earlier_step_passed(run, monkeypatch):
+def test_the_last_purchase_is_judged_at_an_hour_that_every_earlier_step_passed(
+    run, monkeypatch
+):
     """Hour 3 has a solution until the 50 MVA units stand: the plant bought in the end is not a pass."""
     orig = campus_invest.reactive_need
     seen = []
@@ -234,11 +245,15 @@ def test_a_staged_study_buys_for_the_later_period_s_own_hour(run, monkeypatch):
     calm = [5.0] * H
     _write(run, calm)
     for name, later in tables.items():
-        pd.concat([pd.read_csv(run / name), later.assign(period=2040)]).to_csv(run / name, index=False)
-    (run / cs.CAMPUS_MANIFEST).write_text('{"period_weightings": {"2030": 10, "2040": 10}}')
-    pd.DataFrame({"period": [2030, 2040], "hour": 2, "reasons": "max_import_mw"}).to_csv(
-        run / cs.SELECTED_CSV, index=False
+        pd.concat([pd.read_csv(run / name), later.assign(period=2040)]).to_csv(
+            run / name, index=False
+        )
+    (run / cs.CAMPUS_MANIFEST).write_text(
+        '{"period_weightings": {"2030": 10, "2040": 10}}'
     )
+    pd.DataFrame(
+        {"period": [2030, 2040], "hour": 2, "reasons": "max_import_mw"}
+    ).to_csv(run / cs.SELECTED_CSV, index=False)
     n = pypsa.Network()
     days = pd.date_range("2030-01-01", periods=H, freq="h")
     n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], days]))
@@ -247,7 +262,11 @@ def test_a_staged_study_buys_for_the_later_period_s_own_hour(run, monkeypatch):
     out = cs.invest_campus(run)
     assert out["scope"]["hours_total"] == out["scope"]["hours_judged"] == 2 * H
     row = _checks(out).loc["pcc_reactive"]
-    assert (row["status_as_is"], row["worst_period"], row["worst_hour"]) == ("fail", 2040, 7)
+    assert (row["status_as_is"], row["worst_period"], row["worst_hour"]) == (
+        "fail",
+        2040,
+        7,
+    )
     assert row["status_with_measures"] == "pass"
     inv = out["investment"].set_index("library_id")
     assert inv.at["CAP_20_5M", "invest_period"] == 2040
@@ -328,7 +347,9 @@ def test_a_failing_hour_joins_the_set_and_the_choice_is_made_again(run, monkeypa
 @pytest.mark.parametrize(
     "limit, rounds", [(JointLimit(rounds=1), 1), (JointLimit(seconds=0.0), 0)]
 )
-def test_at_the_limit_the_least_cost_choice_stands_and_says_so(run, monkeypatch, limit, rounds):
+def test_at_the_limit_the_least_cost_choice_stands_and_says_so(
+    run, monkeypatch, limit, rounds
+):
     _only_the_chosen(monkeypatch)
     out = _joint(run, limit=limit)
     s = out["summary"]
@@ -342,7 +363,9 @@ def test_an_hour_of_the_set_that_fails_again_ends_the_search(run, monkeypatch):
 
     def fails(*a, **kw):
         cand = orig(*a, **kw)
-        return dataclasses.replace(cand, fails=[("reactive", "pcc_reactive", "too much", 1)])
+        return dataclasses.replace(
+            cand, fails=[("reactive", "pcc_reactive", "too much", 1)]
+        )
 
     monkeypatch.setattr(campus_joint, "_recheck", fails)
     out = _joint(run)
@@ -356,7 +379,9 @@ def test_an_hour_without_a_solution_ends_the_joint_search(run, monkeypatch):
     orig = campus_joint._recheck
 
     def lost(*a, **kw):
-        return dataclasses.replace(orig(*a, **kw), fails=[(None, "load_flow", "no solution at 7", 0)])
+        return dataclasses.replace(
+            orig(*a, **kw), fails=[(None, "load_flow", "no solution at 7", 0)]
+        )
 
     monkeypatch.setattr(campus_joint, "_recheck", lost)
     out = _joint(run)
@@ -366,7 +391,13 @@ def test_an_hour_without_a_solution_ends_the_joint_search(run, monkeypatch):
 
 def test_a_cancel_in_the_search_keeps_the_least_cost_choice(run):
     stop = []
-    out = _joint(run, progress=lambda i, n, s: stop.append(i), should_stop=lambda: bool(stop))
+    out = _joint(
+        run, progress=lambda i, n, s: stop.append(i), should_stop=lambda: bool(stop)
+    )
     s = out["summary"]
-    assert (s["stop"], s["fallback"], s["plant_from"]) == ("cancelled", True, "least_cost")
+    assert (s["stop"], s["fallback"], s["plant_from"]) == (
+        "cancelled",
+        True,
+        "least_cost",
+    )
     assert (run / cs.INVESTMENT_CSV).is_file()

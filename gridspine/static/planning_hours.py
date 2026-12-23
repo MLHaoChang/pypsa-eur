@@ -61,7 +61,9 @@ def hour_ranges(hours) -> str:
 
 def period_hours(period, hours) -> str:
     """``"period 2030 hours 0-11"``."""
-    return f"period {period} hour{'s' if len(set(hours)) > 1 else ''} {hour_ranges(hours)}"
+    return (
+        f"period {period} hour{'s' if len(set(hours)) > 1 else ''} {hour_ranges(hours)}"
+    )
 
 
 def _unsolved_cause(r) -> str:

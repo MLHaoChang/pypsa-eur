@@ -269,7 +269,10 @@ def test_a_listed_reader_of_units_never_touches_the_net():
 #: file, and the island net, whose only borrower ``units_from_campus`` refuses.
 BORROWED = {
     ("handoff/campus_bundle.py", "_source"),
-    ("static/campus_invest.py", "_hour_context"),  # the joint choice builds its campus first, which refuses
+    (
+        "static/campus_invest.py",
+        "_hour_context",
+    ),  # the joint choice builds its campus first, which refuses
     ("static/island_flow.py", "_build"),
     ("static/island_sc.py", "_param"),
     ("static/island_sc_seq.py", "_p"),

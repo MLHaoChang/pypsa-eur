@@ -209,12 +209,19 @@ def test_hours_run_once_for_their_like_change_nothing(run, monkeypatch):
     text = (run / PLANNING_CSV).read_bytes()
     screened = []
     orig = campus_study._planning_hour
-    monkeypatch.setattr(campus_study, "_planning_hour", lambda c, at: screened.append(at) or orig(c, at))
+    monkeypatch.setattr(
+        campus_study, "_planning_hour", lambda c, at: screened.append(at) or orig(c, at)
+    )
     planning_campus(run)
     once = len(screened)
-    monkeypatch.setattr(campus_study, "alike_hours", lambda hours, *_: {h: h for h in hours})
+    monkeypatch.setattr(
+        campus_study, "alike_hours", lambda hours, *_: {h: h for h in hours}
+    )
     planning_campus(run)
-    assert once < 2 * H == len(screened) - once and (run / PLANNING_CSV).read_bytes() == text
+    assert (
+        once < 2 * H == len(screened) - once
+        and (run / PLANNING_CSV).read_bytes() == text
+    )
 
 
 def test_several_processes_give_the_same_file(run):

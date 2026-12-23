@@ -96,7 +96,9 @@ def _planning(
     ]
     pd.DataFrame(
         rows,
-        columns=None if rows else ["period", "contingency_id", "kind", "hour", "verdict"],
+        columns=None
+        if rows
+        else ["period", "contingency_id", "kind", "hour", "verdict"],
     ).to_csv(run / "campus_planning.csv", index=False)
 
 
@@ -147,7 +149,10 @@ def test_the_same_outage_in_two_periods_says_that_each_period_counts(tmp_path):
     frame = pd.read_csv(table)
     frame.loc[1, "period"] = 2040
     frame.to_csv(table, index=False)
-    assert "2 outages (each period counted) screened" in _card(tmp_path)[G.PLANNING_ID]["note"]
+    assert (
+        "2 outages (each period counted) screened"
+        in _card(tmp_path)[G.PLANNING_ID]["note"]
+    )
 
 
 @pytest.mark.parametrize("lacks", ["mark", "summary", "table"])
@@ -158,7 +163,9 @@ def test_a_screen_of_two_hours_per_period_is_out_of_date_never_a_verdict(
     run = tmp_path / "campus_electrical" / "run"
     if lacks != "table":
         meta = json.loads((run / ce.PLANNING_META).read_text())
-        for key in ["hours_rule"] if lacks == "mark" else ["hours_total", "hours_judged"]:
+        for key in (
+            ["hours_rule"] if lacks == "mark" else ["hours_total", "hours_judged"]
+        ):
             del meta[key]
         (run / ce.PLANNING_META).write_text(json.dumps(meta))
     else:
@@ -205,24 +212,19 @@ def test_a_failing_case_fails(tmp_path):
 
 
 def test_a_non_converged_case_is_a_violation(tmp_path):
-    _planning(
-        tmp_path, verdict="fail", not_converged=["period 2030 hour 3"]
-    )
+    _planning(tmp_path, verdict="fail", not_converged=["period 2030 hour 3"])
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "fail" and row["project_value"] == 1
     assert (
         "The load flow has no solution before any outage, which fails every outage of the hour "
-        "(period 2030 hour 3)."
-        in row["note"]
+        "(period 2030 hour 3)." in row["note"]
     )
 
 
 def test_a_pass_with_a_non_converged_case_disagrees_with_itself_and_is_unknown(
     tmp_path,
 ):
-    _planning(
-        tmp_path, verdict="pass", not_converged=["period 2030 hour 3"]
-    )
+    _planning(tmp_path, verdict="pass", not_converged=["period 2030 hour 3"])
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert (

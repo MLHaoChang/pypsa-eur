@@ -365,7 +365,9 @@ def test_an_hour_without_a_solution_fails_every_outage_and_names_the_cause(sized
     assert (first["worst_unsolved_hour"] == 1).all()
     assert (first["worst_unsolved_cause"] == INTACT_UNSOLVED).all()
     # the hour without figures hides none of the others
-    assert (first["worst_loading_pct"] > 0).all() and (first["worst_loading_hour"] != 1).all()
+    assert (first["worst_loading_pct"] > 0).all() and (
+        first["worst_loading_hour"] != 1
+    ).all()
     assert (table.loc[2040].drop(index="GRID-MV-1")["verdict"] == "pass").all()
 
 
@@ -375,9 +377,7 @@ def test_an_empty_set_is_not_evaluated_never_pass(sized):
     assert out["verdict"] == "not_evaluated"
     # every screened hour is named as having nothing to screen, never passed over
     last = len(solved_hub().snapshots) - 1
-    assert out["unscreened"] == [
-        f"period {p} hours 0-{last}" for p in (2030, 2040)
-    ]
+    assert out["unscreened"] == [f"period {p} hours 0-{last}" for p in (2030, 2040)]
     assert sum("no contingency to screen" in n for n in out["notes"]) == 2
 
 

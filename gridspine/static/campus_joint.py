@@ -24,6 +24,7 @@ from gridspine.static import parallel
 from gridspine.static.campus_flow import SizingCriteria, size_transformers
 from gridspine.static.campus_invest import (
     HourRun,
+    ParallelRules,
     _compliance,
     _dispatch_table,
     _failures,
@@ -31,7 +32,6 @@ from gridspine.static.campus_invest import (
     _investment,
     _pcc_table,
     _study_hour,
-    ParallelRules,
     ranked_annual,
     select_assets,
     study_from,
@@ -67,7 +67,9 @@ class _Candidate:
     joint: bool
 
 
-def _recheck(out, c8, hours, rows_of, req, criteria, pcc_tap_control, run) -> _Candidate:
+def _recheck(
+    out, c8, hours, rows_of, req, criteria, pcc_tap_control, run
+) -> _Candidate:
     """
     The round's choice at every hour of ``hours``: the joint dispatch at
     the hours it was chosen for, the least-cost dispatch rule at the others
@@ -108,7 +110,9 @@ def _recheck(out, c8, hours, rows_of, req, criteria, pcc_tap_control, run) -> _C
         req,
         criteria,
         True,
-        tap_table(taps).sort_values(["period", "hour"], kind="stable", ignore_index=True),
+        tap_table(taps).sort_values(
+            ["period", "hour"], kind="stable", ignore_index=True
+        ),
         tapper,
         hunted,
     )
@@ -144,7 +148,10 @@ def _worst_hours(cand: _Candidate) -> list:
             rows = study.trafo[study.trafo["trafo"].isin(units)]
             if float(rows["loading_pct"].astype(float).max()) > 100.0 + 1e-9:
                 out.append((peak(rows, "loading_pct"), check))
-            sized = study.sizing[study.sizing["worst_unit"].isin(units) & ~study.sizing["adequate"].astype(bool)]
+            sized = study.sizing[
+                study.sizing["worst_unit"].isin(units)
+                & ~study.sizing["adequate"].astype(bool)
+            ]
             out += [
                 ((int(r.worst_period), int(r.worst_hour)), check)
                 for r in sized.itertuples(index=False)
@@ -186,12 +193,17 @@ def _comparison(c8, needs, investment) -> pd.DataFrame:
         inv = inv[inv["action"] != "renew"]  # plan C14: not ranked
         costs = inv.groupby("need")["annualised_eur_per_a"].sum()
         labels = {
-            n.key: n.choice.label if n.choice is not None and n.pos >= 0 else "as described"
+            n.key: n.choice.label
+            if n.choice is not None and n.pos >= 0
+            else "as described"
             for n in choices
         }
         return labels, costs
 
-    (a, a_cost), (b, b_cost) = side(c8["state"].needs, c8["investment"]), side(needs, investment)
+    (a, a_cost), (b, b_cost) = (
+        side(c8["state"].needs, c8["investment"]),
+        side(needs, investment),
+    )
     return pd.DataFrame(
         [
             {
@@ -251,8 +263,13 @@ def select_joint(
     state = full["state"]
     cost = ranked_annual(full["investment"])
     chosen = list(dict.fromkeys(start))
-    for sized in (state.study.sizing, state.study.compensation):  # the hours that size the plant
-        for p, h in sized[["worst_period", "worst_hour"]].dropna().itertuples(index=False):
+    for sized in (
+        state.study.sizing,
+        state.study.compensation,
+    ):  # the hours that size the plant
+        for p, h in (
+            sized[["worst_period", "worst_hour"]].dropna().itertuples(index=False)
+        ):
             chosen.append((int(p), int(h)))
     chosen = [h for h in dict.fromkeys(chosen) if h in state.rows_of]
 
@@ -274,19 +291,36 @@ def select_joint(
         in_set = len(chosen)
         try:
             one = HourRun(should_stop=ends)
-            c8 = select_assets(campus_spec, hourly, table(chosen), *args, run=one, **common)
-            told = None if progress is None else (
-                lambda i, n, s, r=rounds: progress(i, n, {**s, "c8_cost": cost, "round": r, "hours": in_set})
+            c8 = select_assets(
+                campus_spec, hourly, table(chosen), *args, run=one, **common
+            )
+            told = (
+                None
+                if progress is None
+                else (
+                    lambda i, n, s, r=rounds: progress(
+                        i, n, {**s, "c8_cost": cost, "round": r, "hours": in_set}
+                    )
+                )
             )
             out = select_assets_milp(
-                campus_spec, hourly, table(chosen), *args, c8=c8, progress=told, should_stop=ends, **common
+                campus_spec,
+                hourly,
+                table(chosen),
+                *args,
+                c8=c8,
+                progress=told,
+                should_stop=ends,
+                **common,
             )
             history.append(out["milp_history"].assign(round=rounds, hours=in_set))
             stop = out["summary"]["stop"]
             if stop == "cancelled":
                 stop = "cancelled" if cancelled() else "limit"
                 break
-            cand = _recheck(out, c8, hours, state.rows_of, req, criteria, pcc_tap_control, capped)
+            cand = _recheck(
+                out, c8, hours, state.rows_of, req, criteria, pcc_tap_control, capped
+            )
         except parallel.Stopped:
             stop = "cancelled" if cancelled() else "limit"
             break
@@ -358,7 +392,9 @@ def select_joint(
     }
     return {
         **{k: v for k, v in keep.items() if k != "state"},
-        "milp_history": pd.concat(history, ignore_index=True)[columns] if history else pd.DataFrame(columns=columns),
+        "milp_history": pd.concat(history, ignore_index=True)[columns]
+        if history
+        else pd.DataFrame(columns=columns),
         "comparison": _comparison(full, needs, keep["investment"]),
         "fallback": why if held is None else None,
         "summary": summary,

@@ -171,7 +171,9 @@ def test_the_invested_table_is_preferred_over_the_plain_one(run_dir):
         "check,status_with_measures,detail\na,pass,\n"
     )
     scope = run / cs.INVEST_SCOPE_JSON
-    scope.write_text('{"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}')
+    scope.write_text(
+        '{"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}'
+    )
     rows, stale, unreadable = G._campus_after_run("p")
     assert (
         [r["status_with_measures"] for r in rows] == ["pass"]
