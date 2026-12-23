@@ -72,6 +72,7 @@ from db import session as db_session_module
 from deps import bind_active_project, resolve_request_session, resolve_request_user
 from services import app_workers
 from services import project_write_gate
+from services import request_text
 from services import active_project
 from services.app_version import APP_VERSION
 from services import fs_permission
@@ -772,7 +773,12 @@ app = FastAPI(
     # its active project so the ~110 routes that name no project resolve
     # per-user instead of through a process global (Step 0b). Then refuses a
     # project viewer's write, after the binding it reads (project-viewer-role 01).
-    dependencies=[Depends(bind_active_project), Depends(project_write_gate.require_project_write)],
+    # Last, a JSON body with an invalid character (services/request_text.py).
+    dependencies=[
+        Depends(bind_active_project),
+        Depends(project_write_gate.require_project_write),
+        Depends(request_text.refuse_invalid_characters),
+    ],
 )
 
 # The Tariff model's defaults-pack stamp lookup (gridspine-library-eu 05, GK A G5-1):
@@ -802,11 +808,18 @@ async def _request_validation_as_422(request: Request, exc: RequestValidationErr
     Same body FastAPI's default handler builds, with non-finite inputs
     rendered as their repr. A tariff stamp refusal keeps its own kind
     (gridspine-library-eu 05, GK A G5-1): pydantic reports any ValueError as
-    ``value_error``, so it is re-typed ``tariff_stamp_unreadable`` here."""
-    return JSONResponse(
-        status_code=422,
-        content={"detail": _json_safe(jsonable_encoder(
-            [_typed_tariff_stamp_error(e) for e in exc.errors()]))})
+    ``value_error``, so it is re-typed ``tariff_stamp_unreadable`` here.
+    An ``input`` nested too deep to write is left out."""
+    errors = [_typed_tariff_stamp_error(e) for e in exc.errors()]
+    try:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _json_safe(jsonable_encoder(errors))})
+    except RecursionError:
+        errors = [{k: v for k, v in e.items() if k != "input"} for e in errors]
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _json_safe(jsonable_encoder(errors))})
 
 
 def _typed_tariff_stamp_error(err: dict) -> dict:
