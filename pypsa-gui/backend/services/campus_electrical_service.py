@@ -1964,9 +1964,10 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
 
 
 def state_load_kinds(project, units: dict) -> None:
-    """``site_kinds`` and ``site_facts.state_kinds`` in one, for a draft of the network the campus reads, and the
-    default power factor that follows each kind (LOAD-PF-1)."""
-    site_facts.state_kinds(site_kinds(project), units)
+    """The site's kinds written into a draft's ``units`` (``site_facts.state_kinds``), and the default power factor that
+    follows each kind (LOAD-PF-1). Kinds that cannot be read never cost the draft: it then states none, and the log
+    says why."""
+    site_facts.state_kinds(_site_kinds_or_none(project), units)
     state_default_load_pf(units)
 
 
@@ -2654,6 +2655,8 @@ def _run_cuts(run_dir: Path, should_stop=None) -> None:
 
 PSSE_STATUS_FILE = "psse_status.json"
 PSSE_NO_HOURS = "no island critical hours in this run"
+#: Never the exception's own text, which can hold a path on the server.
+LOAD_KINDS_UNREADABLE = "the load kinds of the project cannot be read; the log has the details"
 
 
 def site_kinds(project, nc=None) -> dict:
@@ -2693,7 +2696,7 @@ def _site_demands_or_none(project) -> dict:
 
 
 def _site_kinds_or_none(project) -> dict:
-    """``site_kinds`` for the state: it must never fail it, so a network that cannot be read gives no kind."""
+    """``site_kinds`` for the state and a draft: it must never fail them, so kinds that cannot be read are none."""
     try:
         return site_kinds(project)
     except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
@@ -2706,9 +2709,9 @@ def _run_load_kinds(project, nc, units: dict) -> dict | ContractError:
     read, the error, so that only the PSS/E case is lost and never the study."""
     try:
         return site_facts.kinds_of_units(site_kinds(project, nc), units)
-    except Exception as exc:                                   # noqa: BLE001 - recorded in the PSS/E status
+    except Exception:                                          # noqa: BLE001 - recorded in the PSS/E status
         logger.warning("campus load kinds not read for a run of %s", project.name, exc_info=True)
-        return ContractError(f"the load kinds of the project cannot be read: {exc}")
+        return ContractError(LOAD_KINDS_UNREADABLE)
 
 
 def _psse_bundles(run_dir: Path, project, load_kinds: dict | ContractError | None = None) -> None:

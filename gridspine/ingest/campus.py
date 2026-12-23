@@ -632,10 +632,21 @@ class LoadKind(NamedTuple):
     contradicts: tuple | None = None
 
 
+def _shown(v) -> str:
+    """A wrong value as a refusal repeats it: a small one as written, any other by what it is."""
+    if v is None or isinstance(v, (bool, float)):
+        return repr(v)
+    if isinstance(v, str):
+        return repr(v) if len(v) <= 60 else f"a text of {len(v)} characters"
+    if isinstance(v, int):
+        return repr(v) if v.bit_length() <= 64 else "a very large whole number"
+    return {list: "a list", dict: "a mapping"}.get(type(v), "a value of another type")
+
+
 def check_load_kind(where, kind, allowed=LOAD_KINDS) -> str:
     """``kind``, refused unless it is one of ``allowed``."""
     if kind not in allowed:
-        raise ContractError(f"{where}: unknown load kind {kind!r}; allowed {list(allowed)}")
+        raise ContractError(f"{where}: unknown load kind {_shown(kind)}; allowed {list(allowed)}")
     return kind
 
 
@@ -644,10 +655,11 @@ def _load_kind(where, stated) -> LoadKind:
     if not isinstance(stated, dict):
         stated = {"value": stated, "source": "user"}
     if set(stated) != {"value", "source"}:
-        raise ContractError(f"{where}: needs a value and a source and nothing else, got {sorted(map(str, stated))}")
+        got = [_shown(k) for k in list(stated)[:4]] + ([f"{len(stated) - 4} more"] if len(stated) > 4 else [])
+        raise ContractError(f"{where}: needs a value and a source and nothing else, got {', '.join(got) or 'neither'}")
     kind, source = check_load_kind(where, stated["value"], (*LOAD_KINDS, NOT_STATED)), stated["source"]
     if source not in LOAD_KIND_SOURCES:
-        raise ContractError(f"{where}: unknown source {source!r}; allowed {list(LOAD_KIND_SOURCES)}")
+        raise ContractError(f"{where}: unknown source {_shown(source)}; allowed {list(LOAD_KIND_SOURCES)}")
     if kind == NOT_STATED and source != "user":
         raise ContractError(f"{where}: only the user can state {NOT_STATED!r}; a template leaves the key out")
     return LoadKind(None if kind == NOT_STATED else kind, source)
