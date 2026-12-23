@@ -336,6 +336,25 @@ def test_a_port_that_draws_power_is_a_way_in():
     assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
 
 
+def test_two_links_with_a_blank_port_are_not_joined_by_it():
+    n = _open(_no_data(_net()))
+    for bus in ("far", "store"):
+        n.add("Bus", bus, carrier="AC")
+    n.add("Link", "out", bus0="grid", bus1="far", p_nom=5.0, carrier="AC")
+    n.add(
+        "Link",
+        "both_ways",
+        bus0="site",
+        bus1="store",
+        p_nom=5.0,
+        p_min_pu=-1.0,
+        carrier="AC",
+    )
+    n.links["bus2"] = ""
+    n.links["efficiency2"] = 1.0
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
+
+
 def test_hours_that_never_meet_open_nothing():
     n = _no_data(_net())
     n.links_t.p_max_pu["poc"] = [1.0, 1.0, 0.0, 0.0]
