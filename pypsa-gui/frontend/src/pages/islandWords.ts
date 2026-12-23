@@ -18,7 +18,7 @@ export const ISLAND_REQUIREMENT_LABELS = {
 /** What the plan of a site that must survive an unplanned islanding uses for a number that is not set. */
 export const ISLAND_REQUIREMENT_DEFAULTS: Partial<Record<keyof typeof ISLAND_REQUIREMENT_LABELS, string>> = {
   island_loss_mw: '1 % of the largest load is used',
-  fuel_delivery_h: 'none is shown; a delivery is never counted',
+  fuel_delivery_h: 'a delivery is shown for comparison only, never counted',
   battery_reserve_s: 'the time until the event settles or the slowest genset has started is used',
 }
 
