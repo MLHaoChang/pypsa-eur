@@ -811,7 +811,7 @@ def _mg_meta(T, planning=None) -> dict:
             "unit's trip and the PV lost.",
             "As shipped, this example currently fails its island frequency check in 37 of its 504 "
             "hours, always at the loss of PV: "
-            "the frequency settles 1.00 to 1.20 Hz off, 1 Hz is allowed; the plan keeps enough power "
+            "the frequency settles more than 1 Hz off (up to 1.20 Hz), and 1 Hz is allowed; the plan keeps enough power "
             "for it, but does not limit the frequency it settles at. Keeping DIESEL_1 running at "
             "0.9 MW makes 32 of the hours pass; in the other 5 no single diesel is enough.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "

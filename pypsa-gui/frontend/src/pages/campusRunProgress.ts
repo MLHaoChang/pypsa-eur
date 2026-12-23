@@ -51,15 +51,15 @@ export const isRunJob = (j: CampusRunJob | null | undefined): j is CampusRunJob 
 
 /** What a stage counts, where it is not simply hours: those with the same inputs are judged once. */
 const ITEM_NAME: Partial<Record<CampusRunStage, string>> = {
-  island_checks: 'different hours judged', cuts: 'failing events', gfm_settings: 'events checked with the new settings',
+  island_checks: 'hours judged (equal hours count once)', cuts: 'failing events', gfm_settings: 'events checked with the new settings',
 }
 
-/** "120 of 504 different hours judged", within a stage that counts; '' otherwise. */
+/** "120 of 504 hours judged (equal hours count once)", within a stage that counts; '' otherwise. */
 export function itemText(job: CampusRunJob): string {
   return job.hours_total ? `${job.hours_done ?? 0} of ${job.hours_total} ${(job.stage && ITEM_NAME[job.stage]) || 'hours'}` : ''
 }
 
-/** "step 3 of 5, 120 of 504 different hours judged", as far as the job reports them. */
+/** "step 3 of 5, 120 of 504 hours judged (equal hours count once)", as far as the job reports them. */
 export function stepText(job: CampusRunJob): string {
   return [stageText(job), itemText(job)].filter(Boolean).join(', ')
 }

@@ -2108,7 +2108,7 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
             "As shipped, this example currently fails its island frequency check in 16 of its 168 "
-            "hours: the loss of a battery in 14 of them and the largest load step in 4. The island "
+            "hours: the loss of a battery in 14 of them and the largest load step in 4 (2 hours fail both). The island "
             "rows are off, so the plan is not sized for these events, and no diesel runs in these "
             "hours. Keeping DIESEL_1 running at 0.9 MW makes 6 of the hours pass; in the other 10 no "
             "single diesel is enough.",

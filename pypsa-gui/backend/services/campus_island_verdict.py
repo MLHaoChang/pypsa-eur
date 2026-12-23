@@ -57,7 +57,7 @@ CALCULATION_FAILED = (
     "This is a problem of the calculation, not proof of a fault on the site."
 )
 NO_FREQUENCY_CHECK = "this campus run has no frequency check"
-OLD_RULE = "this campus run was judged under an earlier rule"
+OLD_RULE = "an app update changed how the island is checked after this run"
 #: gridspine's notes on an island load flow that does not hold
 #: (``island_flow``), by the full note, in the user's words. The two that
 #: name what breaks a limit (voltage, overload) are shown as they are.

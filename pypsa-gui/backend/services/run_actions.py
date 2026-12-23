@@ -2081,7 +2081,8 @@ def mg_frequency(project, task, revision) -> dict:
     judge in, `{"hours": [(period, hour), ...]}`, each hour once whichever
     judges fail it, with `"tie_open_hours"`, the hours whose solved
     tie is open, where E1 and the bridge were not judged, and `"note"`, the
-    summary's word when that is every hour (SH 40); else `{"state", "reason"}` for no evidence. Current as
+    summary's word when that is every hour (SH 40), with `"not_judged"`, a
+    sentence, where hours were not judged; else `{"state", "reason"}` for no evidence. Current as
     the campus contingency read is (B6): the step completed, the published
     run is the one it settled on, and the network is at its revision."""
     from services import campus_electrical_service as ce
@@ -2134,7 +2135,7 @@ def mg_frequency(project, task, revision) -> dict:
     if isinstance(summary, dict) and ce.frequency_out_of_date(summary):
         return {
             "state": "old_rule",
-            "reason": "the campus run judged the frequency under an earlier rule. "
+            "reason": "an app update changed how the island is checked after this run. "
             "Run the campus study again",
         }
     try:
@@ -2155,11 +2156,21 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
-    if (
-        not ce.judged_every_hour(summary) and not hours
-    ):  # what was judged passes, which is not a pass
+    if ce.judged_every_hour(summary):
+        left = {}
+    else:  # said beside the failing hours too, else those would hide it
+        n = total - judged
+        left = {
+            "not_judged": f"{n} of {total} hours {'was' if n == 1 else 'were'} not judged. "
+            f"The campus report names {'it' if n == 1 else 'them'}"
+            if 0 < n <= total
+            else "How many hours were judged cannot be read"
+        }
+    if left and not hours:  # what was judged passes, which is not a pass
         return {
             "state": "not_judged",
-            "reason": f"the campus run judged the frequency in {judged} of {total} hours",
+            "reason": f"the campus run judged the frequency in {judged} of {total} hours. {left['not_judged']}"
+            if 0 < n <= total
+            else left["not_judged"],
         }
-    return {"hours": hours, "tie_open_hours": tie_open, "note": note}
+    return {"hours": hours, "tie_open_hours": tie_open, "note": note, **left}

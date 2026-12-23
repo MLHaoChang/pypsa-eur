@@ -3395,10 +3395,17 @@ def _model_assignment(bundle: Path, root: Path) -> list | None:
 FREQUENCY_LISTS = ("failing_hours", "bridge_failing_hours", "planned_infeasible_hours")
 
 
-def hours_left_out(run_dir: Path, what: str) -> str | None:
-    """The sentence for a result that exists only at the critical hours: how
-    many hours that fail the frequency check, which judges every hour, have
-    no ``what``. None when none is left out or there is no such check."""
+#: What does not cover the failing hours outside the critical ones, with ``{them}`` for those hours.
+FILES_LEFT_OUT = "There are no files for {them}, because files are made for the critical hours only."
+FLOW_LEFT_OUT = ("The load flow, fault levels and relay check do not cover {them}, because they look at the critical "
+                 "hours only.")
+
+
+def hours_left_out(run_dir: Path, why: str) -> str | None:
+    """How many hours fail the frequency check, which judges every hour,
+    outside the critical hours, and ``why`` this result does not cover them
+    (``FILES_LEFT_OUT``, ``FLOW_LEFT_OUT``). None when there is no such hour
+    or no such check."""
     try:
         summary = json.loads((run_dir / cs.FREQ_SUMMARY_JSON).read_text())
         failing = {(int(p), int(h)) for key in FREQUENCY_LISTS for p, h in summary[key]}
@@ -3407,8 +3414,9 @@ def hours_left_out(run_dir: Path, what: str) -> str | None:
         return None
     if not n:
         return None
-    return (f"{n} hour{'' if n == 1 else 's'} that fail{'s' if n == 1 else ''} the frequency check {'has' if n == 1 else 'have'} "
-            f"no {what}. Only the critical hours do.")
+    one = n == 1
+    return (f"{n} more hour{'' if one else 's'} fail{'s' if one else ''} the frequency check. "
+            + why.format(them="it" if one else "them"))
 
 
 def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None, extra: tuple = (),
@@ -3449,7 +3457,7 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
     return {"has_run": True, "stale": _stale(project, d) or note == FILTER_EXPORT_STALE, "run_at": run_at,
             "bundles": bundles, "skipped": status.get("skipped"), "error": status.get("error"),
             **{k: status.get(k) for k in extra},
-            "hours_note": hours_left_out(run_dir, "case here") if bundles else None,
+            "hours_note": hours_left_out(run_dir, FILES_LEFT_OUT) if bundles else None,
             # What the bundles say of the filter design: the key only when there is a note.
             **({"filter_note": note} if note else {})}
 

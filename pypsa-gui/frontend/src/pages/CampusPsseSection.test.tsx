@@ -53,9 +53,9 @@ describe('the PSS/E case section of the grid-code results', () => {
   })
 
   it('says how many failing hours have no case, and nothing when none is left out', async () => {
-    api.psse.mockResolvedValue(listing({ hours_note: '2 hours that fail the frequency check have no case here. Only the critical hours do.' }))
+    api.psse.mockResolvedValue(listing({ hours_note: '2 more hours fail the frequency check. There are no files for them, because files are made for the critical hours only.' }))
     renderSection()
-    expect((await screen.findByTestId('psse-hours-note')).textContent).toMatch(/^2 hours that fail/)
+    expect((await screen.findByTestId('psse-hours-note')).textContent).toMatch(/^2 more hours fail/)
     cleanup()
     api.psse.mockResolvedValue(listing({ hours_note: null }))
     renderSection()

@@ -213,7 +213,7 @@ const IN_TRIAL = 10
 
 function More({ of, what }: { of: number; what: string }) {
   if (of <= SHOWN) return null
-  return <p className="text-[12px] text-muted" data-testid="cuts-more">The first {SHOWN} of {of} cuts are shown. {what}</p>
+  return <p className="text-[12px] text-muted" data-testid="cuts-more">The first {SHOWN} of {of} cuts in time are shown. {what}</p>
 }
 
 function ProposedTable({ rows }: { rows: ProposedCut[] }) {

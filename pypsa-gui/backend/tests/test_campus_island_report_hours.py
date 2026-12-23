@@ -497,13 +497,13 @@ def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
     """A run from before the rule was recorded names none."""
     _freq(_run_dir(saved), summary=summary)
     for key in ("running_rule", "hours_rule"):
-        assert _item(saved, key) == "This run used an earlier rule. Run the campus study again."
+        assert _item(saved, key) == "An app update changed how the island is checked after this run. Run the campus study again."
 
 
 @pytest.mark.parametrize("rule, words", [
     (F.RUNNING_RULE, "The moment the grid opens counts only the genset units that run in that hour. The steady state "
                      "counts every built unit."),
-    ("older", "This run used an earlier rule. Run the campus study again.")])
+    ("older", "An app update changed how the island is checked after this run. Run the campus study again.")])
 def test_the_steady_state_summary_says_which_gensets_count(saved, rule, words):
     path = _run_dir(saved) / cs.ISLAND_STATIC_SUMMARY_JSON
     path.write_text(json.dumps({"running_rule": rule}))
@@ -581,6 +581,25 @@ def test_the_load_flow_says_how_many_failing_hours_it_leaves_out(saved):
     _static(run)
     _freq(run, summary={"failing_hours": [[0, 3], [0, 7]], "island_hours": [[0, 3]]})
     note = _tables(island_report(saved))["static_summary"]["note"]
-    assert note.startswith("1 hour that fails the frequency check has no load flow")
+    assert note.startswith("1 more hour fails the frequency check. The load flow")
     _freq(run, summary={"failing_hours": [[0, 3]], "island_hours": [[0, 3]]})
     assert "note" not in _tables(island_report(saved))["static_summary"]
+
+
+def test_an_hour_without_a_result_names_the_event_and_the_scenario_in_words(saved):
+    whys = ["E4 has no result", "the scenario ups_bridged has no result", "the stored energy of BESS1 has no result"]
+    _freq(_run_dir(saved), summary={"not_judged_hours": [[0, h, w] for h, w in enumerate(whys)]})
+    rows = {r[0]: r[1] for r in _tables(island_report(saved))["freq_summary"]["rows"]}
+    assert rows["not_judged_hours"] == (
+        "hour 0 of 0: start from a dead bus (E4) has no result; hour 1 of 0: the UPS-bridged scenario has no result; "
+        "hour 2 of 0: the stored energy of BESS1 has no result")
+
+
+def test_hours_not_judged_for_one_reason_share_a_line(saved):
+    flow = "the island load flow does not hold"
+    left = [[2030, h, flow] for h in range(22)] + [[2035, 4, flow], [2030, 30, "E4 has no result"]]
+    _freq(_run_dir(saved), summary={"not_judged_hours": left})
+    rows = {r[0]: r[1] for r in _tables(island_report(saved))["freq_summary"]["rows"]}
+    assert rows["not_judged_hours"] == (
+        f"hours {', '.join(map(str, range(20)))} and 2 more of 2030: {flow}; hour 4 of 2035: {flow}; "
+        "hour 30 of 2030: start from a dead bus (E4) has no result")

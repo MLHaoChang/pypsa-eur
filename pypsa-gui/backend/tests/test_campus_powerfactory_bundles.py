@@ -92,12 +92,12 @@ def test_the_listings_say_how_many_failing_hours_have_no_case(island_run):
         )
         for listing in (ce.psse_bundles(project), ce.powerfactory_bundles(project)):
             assert listing["hours_note"] == (
-                "2 hours that fail the frequency check have no case here. "
-                "Only the critical hours do."
+                "2 more hours fail the frequency check. There are no files for them, "
+                "because files are made for the critical hours only."
             )
         path.write_text(json.dumps({**summary, **empty, "failing_hours": [[2099, 1]]}))
         assert ce.psse_bundles(project)["hours_note"].startswith(
-            "1 hour that fails the frequency check has no"
+            "1 more hour fails the frequency check. There are no files for it,"
         )
         from services import campus_island_report as cir
 
@@ -105,8 +105,8 @@ def test_the_listings_say_how_many_failing_hours_have_no_case(island_run):
             t for t in cir._static_tables(run, []) if t["id"] == "static_summary"
         )
         assert table["note"] == (
-            "1 hour that fails the frequency check has no load flow, fault levels or relay "
-            "check. Only the critical hours do."
+            "1 more hour fails the frequency check. The load flow, fault levels and relay check "
+            "do not cover it, because they look at the critical hours only."
         )
     finally:
         path.write_text(before)

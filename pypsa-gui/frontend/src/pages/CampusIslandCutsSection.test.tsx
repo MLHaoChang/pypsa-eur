@@ -170,8 +170,8 @@ describe('frequency cuts: the record', () => {
     expect((await screen.findByTestId('cuts-proposed')).querySelectorAll('tr')).toHaveLength(201)   // and the head
     expect(screen.getByTestId('cuts-applied').querySelectorAll('tr, li')).toHaveLength(200)
     expect(screen.getAllByTestId('cuts-more').map(e => e.textContent)).toEqual([
-      'The first 200 of 450 cuts are shown. Applying takes all that the solve can use.',
-      'The first 200 of 450 cuts are shown. The solve uses all of them.'])
+      'The first 200 of 450 cuts in time are shown. Applying takes all that the solve can use.',
+      'The first 200 of 450 cuts in time are shown. The solve uses all of them.'])
     expect(screen.getByTestId('cuts-trials').textContent).toContain('; and 440 more')
   })
 

@@ -1223,7 +1223,10 @@ def test_frequency_judged_under_an_earlier_rule_is_no_evidence(
     task = _campus_step(hub, monkeypatch, summary)
     g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
     assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "old_rule"
-    assert "earlier rule. Run the campus study again" in g["reason"]
+    assert (
+        "how the island is checked after this run. Run the campus study again"
+        in g["reason"]
+    )
 
 
 def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):
@@ -1591,11 +1594,27 @@ def test_frequency_with_hours_left_out_is_no_pass_and_a_failure_stays_one(
     task = _campus_step(hub, monkeypatch, _summary(hours_judged=23))
     g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
     assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "not_judged"
-    assert "judged the frequency in 23 of 24 hours" in json.dumps(g)
+    assert (
+        "judged the frequency in 23 of 24 hours. 1 of 24 hours was not judged. The campus report names it"
+        in json.dumps(g)
+    )
     task = _campus_step(
-        hub, monkeypatch, _summary(hours_judged=23, failing_hours=[[2030, 5]])
+        hub, monkeypatch, _summary(hours_judged=20, failing_hours=[[2030, 5]])
     )
     assert run_actions.mg_frequency(hub, task, 7)["hours"] == [(2030, 5)]
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "fail" and g["facts"][0]["value"] == 1
+    assert "4 of 24 hours were not judged. The campus report names them" in json.dumps(
+        g
+    )
+
+
+def test_a_failing_hour_with_an_odd_count_says_that_it_cannot_be_read(hub, monkeypatch):
+    task = _campus_step(
+        hub, monkeypatch, _summary(hours_judged=25, failing_hours=[[2030, 5]])
+    )
+    out = run_actions.mg_frequency(hub, task, 7)
+    assert out["not_judged"] == "How many hours were judged cannot be read"
 
 
 @pytest.mark.parametrize(

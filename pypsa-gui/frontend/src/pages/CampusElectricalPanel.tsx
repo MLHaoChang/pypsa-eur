@@ -585,7 +585,7 @@ function MilpProgress({ record, cancelling, onCancel, stale }: {
   )
 }
 
-/** The run's job, in words: queued or running (please wait, the stage, Abort),
+/** The run's job, in words: queued or running (the stage, the time it takes, Abort),
  *  or how the last one ended. A finished run says nothing: its results show. */
 function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: () => void; aborting: boolean }) {
   useTick(isActiveRun(job))
@@ -626,7 +626,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px]" data-testid="campus-run-status" role="status">
         <Tag tone="accent">running</Tag>{' '}
-        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes, for a year of hours a few hours; please wait.
+        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes, and a few hours for a plan of a whole year.
         The results below are the previous run's until it finishes.{' '}
         <Btn onClick={onAbort} disabled={aborting}><Square size={12} /> Abort</Btn>
       </p>

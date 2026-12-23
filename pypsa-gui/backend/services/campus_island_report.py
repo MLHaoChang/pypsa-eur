@@ -195,7 +195,8 @@ def _old_rule(rule) -> bool:
 
 
 UNREADABLE_TEXT = "This value cannot be read. Run the campus study again."
-OLD_RULE_TEXT = "This run used an earlier rule. Run the campus study again."
+OLD_RULE_TEXT = (
+    "An app update changed how the island is checked after this run. Run the campus study again.")
 
 
 def _rule_text(rule) -> str:
@@ -226,17 +227,34 @@ def _not_viable_text(entries) -> str:
     return _entries(said)
 
 
-def _not_judged_text(entries) -> str:
-    """``[period, hour, why]``, a flow's note in the words of ``flow_words``."""
-    from services.campus_island_verdict import F, flow_words
+NO_RESULT = " has no result"
 
-    said = []
+
+def _not_judged_text(entries) -> str:
+    """``[period, hour, why]``, a flow's note in the words of ``flow_words``.
+    Hours with one reason share a line: a hub can have hundreds of them, and
+    the hours that fail stand below."""
+    from services.adequacy.grid_readiness import SCENARIO_WORDS
+    from services.campus_island_verdict import EVENT_WORDS, F, flow_words
+
+    hours = {}
     for period, hour, why in entries:
         note = why.removeprefix(f"{F.NOT_VIABLE_CLOSED}: ")
         if note != why:
             how, reason = flow_words(note)
             why = f"the island load flow {how} ({reason})"
-        said.append(f"hour {hour} of {period}: {why}")
+        elif why.endswith(NO_RESULT):
+            what = why.removesuffix(NO_RESULT)
+            scenario = what.removeprefix("the scenario ")
+            what = EVENT_WORDS.get(what, what) if scenario == what else (
+                f"the {SCENARIO_WORDS.get(scenario, scenario)} scenario")
+            why = what + NO_RESULT
+        hours.setdefault((period, why), []).append(str(hour))
+    said = []
+    for (period, why), found in hours.items():
+        more = len(found) - ENTRIES_SHOWN
+        named = ", ".join(found[:ENTRIES_SHOWN]) + (f" and {more} more" if more > 0 else "")
+        said.append(f"hour{'' if len(found) == 1 else 's'} {named} of {period}: {why}")
     return _entries(said)
 
 
@@ -371,9 +389,9 @@ def _static_tables(run_dir, missing) -> list:
     models = summary.get("models") or {}
     tables = [_summary_table("static_summary", "Island steady state and short circuit: what fails",
                              summary, SUMMARY_KEYS, "static")]
-    from services.campus_electrical_service import hours_left_out
+    from services.campus_electrical_service import FLOW_LEFT_OUT, hours_left_out
 
-    if note := hours_left_out(run_dir, "load flow, fault levels or relay check"):
+    if note := hours_left_out(run_dir, FLOW_LEFT_OUT):
         tables[0]["note"] = note
     for name, columns in TABLES:
         fname = ISLAND_STATIC_CSV[name]

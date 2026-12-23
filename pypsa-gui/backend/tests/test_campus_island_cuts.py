@@ -372,8 +372,8 @@ def test_a_run_of_an_earlier_rule_is_never_a_pass(saved):
     real = script.rerun
     script.rerun = lambda project: (real(project), _under_an_earlier_rule(project)) and None
     out = _loop(saved, script)
-    why = "his campus run was judged under an earlier rule"
-    assert (out["trials"][0]["verdict"], out["stopped"]) == (f"not judged. T{why}", f"t{why}")
+    why = "n app update changed how the island is checked after this run"
+    assert (out["trials"][0]["verdict"], out["stopped"]) == (f"not judged. A{why}", f"a{why}")
 
 
 def test_the_cuts_of_an_earlier_rule_are_not_applied(saved):
@@ -383,7 +383,7 @@ def test_the_cuts_of_an_earlier_rule_are_not_applied(saved):
         cic._cuts_to_apply(saved, [])
     assert exc.value.status_code == 422 and exc.value.detail == {
         "error_kind": "campus_cuts_out_of_date",
-        "message": "The proposed cuts are out of date: this campus run was judged under an earlier rule. "
+        "message": "The proposed cuts are out of date: an app update changed how the island is checked after this run. "
                    "Run the campus study again."}
 
 
