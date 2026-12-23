@@ -11,7 +11,6 @@ POST /api/campus-electrical/{name}/island/cuts/apply/cancel *
 POST /api/campus-electrical/{name}/island/gfm-settings allow_i_max
 POST /api/campus-electrical/{name}/island/gfm-settings/apply digest
 POST /api/campus-electrical/{name}/island/preset preset
-POST /api/campus-electrical/{name}/run cable_derating
 POST /api/campus-electrical/{name}/run invest
 POST /api/campus-electrical/{name}/run k
 POST /api/campus-electrical/{name}/run margin

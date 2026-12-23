@@ -101,6 +101,7 @@ grid_code.grid_code
 grid_code.grid_code_document
 grid_study.control_mode
 grid_study.island_scenarios
+grid_study.usable_cable_current
 levers.battery_duration
 levers.import_capacity
 levers.import_energy

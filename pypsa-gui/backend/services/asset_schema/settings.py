@@ -754,6 +754,20 @@ SETTINGS: tuple[Setting, ...] = (
         # `patch` bodies, which stay gap lines until the sidecar is typed.
     ),
     Setting(
+        "grid_study",
+        _s(
+            "cable_derating",
+            "Usable cable current",
+            "The share of a library cable's rated current the campus study may use, for how the cables are laid.",
+            share=True,
+            depth="advanced",
+        ),
+        "electrical",
+        {F.LOAD_FLOW: "uses"},
+        writes=(f"{CAMPUS_RUN} cable_derating",),
+        default=0.8,
+    ),
+    Setting(
         "grid_code",
         _s(
             "grid_code_profile",
