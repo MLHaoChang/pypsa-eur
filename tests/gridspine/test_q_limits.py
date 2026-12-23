@@ -311,10 +311,10 @@ def test_a_machine_on_a_bus_out_of_service_is_not_judged():
 
 def test_machines_joined_by_a_closed_coupler_share_their_limits():
     need = _need()
-    net = _two_bus(max_q_mvar=need / 2, min_q_mvar=0.0)
+    net = _two_bus(max_q_mvar=need * 0.2, min_q_mvar=0.0)
     c = pp.create_bus(net, 110, name="C")
     pp.create_switch(net, 1, c, et="b", closed=True)
-    pp.create_gen(net, c, p_mw=0, vm_pu=1.0, name="G2", max_q_mvar=need / 2 + 0.1, min_q_mvar=0.0)
+    pp.create_gen(net, c, p_mw=0, vm_pu=1.0, name="G2", max_q_mvar=need * 0.8 + 0.1, min_q_mvar=0.0)
     assert QL.solve(net).fixed == {}
 
 
