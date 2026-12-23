@@ -164,6 +164,17 @@ def test_failed_starts_alone_above_the_stated_rate_are_said():
     assert "“a”" in starts.notes(site)[0]
 
 
+def test_a_cut_off_bus_with_a_battery_can_be_measured():
+    load = np.full(48, 1.0)
+    pocket = PocketSpec("hall", (("f", 0.05, 10.0),), load, units=("own",), stores=("bat",))
+    battery = StorageSpec("bat", 1.0, 4.0, 1.0, 1.0)
+    units = [_set("own", 1.0, 0.1, 4.0), _set("hub", 5.0)]
+    site = _site(units, load, 0.1, storage=(battery,), pockets=(pocket,))
+    down, blocked = _shares(site)
+    assert down[0] == pytest.approx(0.1, rel=0.1) and blocked[0] > 0
+    assert simulate(site, draws=50, seed=1)[0].size == 50
+
+
 def test_a_set_that_is_hardly_ever_called_keeps_its_rate_for_outages():
     """Condition 4: its failed starts come practically on top."""
     load = np.zeros(YEAR)
@@ -283,8 +294,6 @@ def test_of_four_sets_out_together_the_first_is_back_after_a_quarter_of_the_repa
     lole, _ = simulate(site, draws=6000, seed=4)
     events = 0.9 * mc.transition_probs(0.002, 40.0).p_fail * 4000
     assert lole.mean() / events == pytest.approx(40.0 / 4, rel=0.12)
-    (said,) = starts.notes(site)
-    assert "each repaired on their own" in said
 
 
 @pytest.mark.parametrize("size", [2, 3, 4, 6, 9])

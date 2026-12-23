@@ -39,6 +39,8 @@ __all__ = [
 #: The ``kind`` of the line, see ``rare_outages.RareOutage``.
 STARTS = "failed starts"
 NAME = "failed starts and shared failures"
+#: The same inside a sentence.
+PLAIN = "failed starts and failures that hit several generators at once"
 
 #: Failures per draw that the run with more of them holds, all kinds together,
 #: and how many of each kind it holds at least.
@@ -295,6 +297,25 @@ def raised_by(res: dict, other: dict, inputs) -> dict:
     out["worst_starts"] = {
         "lole_hours": float(other["lole_hours"]),
         "lole_h_per_year": float(other["lole_hours"]) / years,
-        "lole_ci": [float(x) for x in other["lole_ci"]],
+        "event_h": other.get("event_h"),
+        # Before what is too rare for the draws goes on top.
+        "range_h": out["lole_ci"],
+        "text": worst_text(float(other["lole_hours"]) / years),
     }
     return out
+
+
+def worst_text(per_year: float) -> str:
+    from services.adequacy.start_failures import START_FAILURE_HIGH
+
+    return (
+        f"With generators that fail to start as often as the worst ones measured ({100 * START_FAILURE_HIGH:.3g} % "
+        f"of the starts), {per_year:.3g} h/yr are expected. The upper end of the range covers that."
+    )
+
+
+#: Why a pass is withheld when only the worst values break the goal.
+HELD = (
+    "The goal holds with the assumed chance that a generator fails to start, but not with the worst one measured. "
+    "Enter the chance your generators have, or plan more supply."
+)

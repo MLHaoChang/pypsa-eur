@@ -37,6 +37,8 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_produc
                    # homer-parity 02a: the fuel curve; 02b: the run-hour pair (services/fuel_curve.py).
                    "Generator": {"process_role", "dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",
                                  "om_cost_per_run_hour", "lifetime_run_hours",
+                                 # E4-40: services/adequacy/start_failures.py.
+                                 "start_failure_rate",
                                  # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                  "rated_mva", "harmonic_source", "harmonic_spectrum",
                                  "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"},

@@ -33,8 +33,8 @@ __all__ = [
     "SOURCE",
     "START_FAILURE",
     "START_FAILURE_HIGH",
-    "assumed_sets",
     "entered",
+    "sets_of",
     "starts_of",
     "without_groups_of",
 ]
@@ -48,7 +48,7 @@ COLUMN = "start_failure_rate"
 #: Energy 268 (2020) 114918, table 3 (https://www.osti.gov/biblio/1659849).
 START_FAILURE = 0.0013
 START_FAILURE_HIGH = 0.0188
-SOURCE = "Marqusee and Jenket 2020, tables 2 and 3"
+SOURCE = "Marqusee and Jenket 2020, table 3"
 
 #: What burns a fuel on the site and stands still until it is called.
 CARRIERS = frozenset(
@@ -95,9 +95,19 @@ def _sets(n, units) -> list[tuple[int, str]]:
     ]
 
 
-def assumed_sets(n, units) -> list[str]:
-    """The generators whose chance to fail at a start is an assumption."""
-    return [name for _i, name in _sets(n, units) if entered(n, name) is None]
+def sets_of(n) -> list[str]:
+    """The generators of ``n`` that have to start in a study."""
+    from services.adequacy.copt import occurrence_units
+    from services.adequacy.occurrence import resolve_outage_params
+
+    q = resolve_outage_params(n, "generators")["rate"]
+    return [
+        name
+        for name, _mw, _row in occurrence_units(n)
+        if _carrier(n, name) in CARRIERS
+        and float(q[name]) > 0.0
+        and entered(n, name) != 0.0
+    ]
 
 
 def starts_of(n, units) -> Starts | None:

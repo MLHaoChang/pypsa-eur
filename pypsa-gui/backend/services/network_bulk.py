@@ -52,6 +52,10 @@ _FINITE_DEFAULT_BOUNDS = ("p_max_pu", "p_min_pu", "s_max_pu",
                           "e_max_pu", "e_min_pu")
 
 
+#: Chances in [0, 1), as `schemas.OutageRate` says.
+_RATES = ("outage_rate_value", "start_failure_rate")
+
+
 def _refuse_bad_mttr(col: str, coerced: float, value: Any) -> None:
     """`mttr_hours` is a repair time in hours: finite and >= 0, as `schemas.MttrHours` says."""
     if col == "mttr_hours" and not (math.isfinite(coerced) and coerced >= 0.0):
@@ -247,11 +251,11 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
             # convolve whatever number is here, so the bulk path refuses
             # exactly what the create/update schemas refuse.
             _refuse_bad_mttr(col, coerced[col], value)
-            if col == "outage_rate_value" and not (
+            if col in _RATES and not (
                     math.isfinite(coerced[col]) and 0.0 <= coerced[col] < 1.0):
                 raise HTTPException(
                     422,
-                    f"Column 'outage_rate_value' must be a finite number in "
+                    f"Column '{col}' must be a finite number in "
                     f"[0, 1); got {value!r}. It is a probability-like "
                     "unavailability, not a percentage or count. Send null "
                     "to unset it (the per-carrier default then applies).")
@@ -562,11 +566,11 @@ def apply_bulk_update(body: dict) -> dict:
                     # convolve whatever number is here, so the bulk path refuses
                     # exactly what the create/update schemas refuse.
                     _refuse_bad_mttr(col, coerced[col], value)
-                    if col == "outage_rate_value" and not (
+                    if col in _RATES and not (
                             math.isfinite(coerced[col]) and 0.0 <= coerced[col] < 1.0):
                         raise HTTPException(
                             422,
-                            f"Column 'outage_rate_value' must be a finite number in "
+                            f"Column '{col}' must be a finite number in "
                             f"[0, 1); got {value!r}. It is a probability-like "
                             "unavailability, not a percentage or count. Send null "
                             "to unset it (the per-carrier default then applies).")

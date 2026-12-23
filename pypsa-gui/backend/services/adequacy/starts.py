@@ -263,7 +263,13 @@ def _measure(inputs, run) -> tuple:
     """``(q, blocked)`` per set: the rate of its other outages, and the share of
     the time its own failed starts take it out."""
     # Marked units (``rare_outages``) are measured as they are without the mark.
-    plain = replace(inputs, units=tuple(replace(u) for u in inputs.units), storage=())
+    # Without the stores: they make a set start less often, not more.
+    plain = replace(
+        inputs,
+        units=tuple(replace(u) for u in inputs.units),
+        storage=(),
+        pockets=tuple(replace(p, stores=()) for p in inputs.pockets),
+    )
     stated = np.array([float(plain.units[i].q) for i, _p in plain.starts.sets])
     years = _in_a_row(plain)
     # The shared part of a set's outages goes up and down with its own part, so
@@ -329,9 +335,26 @@ def without_stores(inputs) -> int:
     return max(math.ceil(run_up.REPAIRS * repair / shortest), 1)
 
 
+def key(inputs) -> bytes:
+    """What a stored result depends on of the sets; empty without any."""
+    model = getattr(inputs, "starts", None)
+    if model is None:
+        return b""
+    names = [str(inputs.units[i].name) for i, _p in model.sets]
+
+    def said(m) -> str:
+        sets = [(x, float(p)) for x, (_i, p) in zip(names, m.sets)]
+        groups = [
+            ([names[k] for k in g.members], g.starts, g.running) for g in m.groups
+        ]
+        return repr((sets, groups))  # repr-ok: hash key material
+
+    both = [said(m) for m in (model, model.high) if m is not None]
+    return ("\x19" + "\x1f".join(both)).encode()
+
+
 def above_rate(inputs, key=()) -> list[str]:
     """The sets whose failed starts alone are above their stated outage rate."""
-    settled(inputs, key=key)
     model = inputs.starts
     if model is None or key not in model.measured:
         return []
@@ -343,21 +366,18 @@ def above_rate(inputs, key=()) -> list[str]:
     ]
 
 
-def notes(inputs, key=()) -> list[str]:
+def notes(inputs) -> list[str]:
+    """What a simulation of ``inputs`` has to say about its sets."""
     model = inputs.starts
-    said = []
-    if model is not None and any(g.starts or g.running for g in model.groups):
-        said.append(
-            "Sets that fail for one shared cause are each repaired on their own, "
-            "so the first is back long before the last."
-        )
-    names = above_rate(inputs, key)
+    if model is None or not model.measured:
+        return []
+    names = above_rate(inputs, next(reversed(model.measured)))
     if not names:
-        return said
+        return []
     from services.adequacy.rare_outages import quoted
 
     one = len(names) == 1
-    return said + [
+    return [
         f"Failed starts alone take {quoted(names)} out for longer than the stated "
         f"outage {'rate' if one else 'rates'}. The simulation counts the failed "
         "starts and no other outages, so it is above what was entered."

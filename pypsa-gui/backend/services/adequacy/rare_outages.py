@@ -39,6 +39,7 @@ __all__ = [
     "joint_chance",
     "expected_state_outages",
     "left_out",
+    "outages_of",
     "quoted",
     "raise_upper_end",
     "rare_outages",
@@ -598,6 +599,7 @@ def against_goal(
             m["n_samples"],
             MAX_DRAWS,
             m.get("rare_outages"),
+            m.get("worst_starts"),
         )
         return goal["verdict"] == "pass"
 
@@ -794,6 +796,35 @@ def quoted(names, most: int = 5) -> str:
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
+def outages_of(names) -> str:
+    """What the lines called ``names`` stand for, inside a sentence."""
+    from services.adequacy.start_range import NAME, PLAIN
+
+    names = list(names)
+    rest = [x for x in names if x != NAME]
+    return " and ".join(
+        ([f"outages of {quoted(rest)}"] if rest else [])
+        + ([PLAIN] if len(rest) < len(names) else [])
+    )
+
+
+def _starts_text(line: dict, n_samples: int, max_draws: int) -> str:
+    from services.adequacy.start_range import PLAIN
+
+    need = int(line["draws_needed"])
+    return (
+        f"{PLAIN[0].upper()}{PLAIN[1:]} are so rare that the {n_samples:,} runs hold too few of them. A simulation "
+        f"with more of them shows that they may add up to {line['upper_h_per_year']:.3g} h/yr, and the upper end of "
+        "the range counts that. "
+        + (
+            f"Raise the simulation runs per check to at least {need:,} to settle it."
+            if need <= max_draws
+            else f"More runs can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Plan supply "
+            "for several generators out at once."
+        )
+    )
+
+
 def _apart_text(lines: list[dict]) -> str:
     return (
         f"No open connection {' or '.join(x['name'] for x in lines)} in some time steps. The simulation adds up all supply "
@@ -822,6 +853,15 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
             ),
         ]
         return " ".join(said)
+    from services.adequacy.start_range import STARTS
+
+    starts = [x for x in lines if x.get("kind") == STARTS]
+    if starts:
+        rest = [x for x in lines if x.get("kind") != STARTS]
+        said = [_starts_text(x, n_samples, max_draws) for x in starts]
+        return " ".join(
+            said + ([rare_text(rest, n_samples, max_draws)] if rest else [])
+        )
     names = quoted(x["name"] for x in lines)
     runs = f"the {n_samples:,} runs"
     if len(lines) > 1:

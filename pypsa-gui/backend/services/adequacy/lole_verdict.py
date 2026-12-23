@@ -98,14 +98,24 @@ def deciding_outages(lines, excess_h) -> list[dict]:
 
 
 def lole_verdict(
-    lole_h, lole_ci, target_h, event_h, n_samples, max_draws, rare_outages=None
+    lole_h,
+    lole_ci,
+    target_h,
+    event_h,
+    n_samples,
+    max_draws,
+    rare_outages=None,
+    worst_starts=None,
 ) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
     estimate against one goal (module docstring). All hours per horizon.
 
     ``rare_outages``: the lines of ``rare_outages.raise_upper_end``, already in
     ``lole_ci``. One more draw as heavy as the heaviest seen says nothing about
-    an outage that was not drawn, so their hours count on that arm too."""
+    an outage that was not drawn, so their hours count on that arm too.
+
+    ``worst_starts``: the same plan where sets fail to start as often as the worst ones measured
+    (``start_range.raised_by``). A pass needs both arms there as well; the expected hours that miss the goal don't."""
     lole = float(lole_h)
     target = float(target_h)
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan
@@ -120,10 +130,21 @@ def lole_verdict(
         out["verdict"] = "miss"
         return out
     rare_h = sum(float(r["upper_h"]) for r in rare_outages or ())
+    if worst_starts:
+        there = worst_starts.get("event_h")
+        event_h = None if event_h is None or there is None else max(event_h, there)
+        lole = max(lole, float(worst_starts["lole_hours"]))
     if confident or (event_h is not None and lole + float(event_h) + rare_h <= target):
         out["verdict"] = "pass"
         return out
     out["verdict"] = "not_confident"
+    if lole > target:
+        # Only so at the worst values: no number of draws settles that.
+        from services.adequacy.start_range import HELD
+
+        out["held_starts"] = True
+        out["settle_reason"] = HELD
+        return out
     out["settle_draws"], out["settle_reason"] = _settle(
         lole, hi - rare_h, target, int(n_samples), int(max_draws)
     )
@@ -267,13 +288,13 @@ def not_confident_copy(
         else "the study did not report how much one more sampled draw is worth"
     )
     if goal.get("held_by"):
-        from services.adequacy.rare_outages import quoted
+        from services.adequacy.rare_outages import outages_of
 
-        names = quoted(goal["held_by"])
+        names = outages_of(goal["held_by"])
         event_clause = (
             f"no open connection {' or '.join(goal['held_by'])}, so a surplus in one part may hide a shortfall in another"
             if goal.get("held_apart")
-            else f"the draws hold too few outages of {names} to rule them out"
+            else f"the draws hold too few {names} to rule them out"
         )
     settle = settle_text(goal)
     if goal.get("limit_draws"):
@@ -298,7 +319,7 @@ def not_confident_copy(
 
 def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: float) -> str:  # fmt: skip
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
-    from services.adequacy.rare_outages import quoted
+    from services.adequacy.rare_outages import outages_of
 
     head = (
         f"Not decided: after {int(mc['n_samples']):,} draws, the most the loop "
@@ -321,8 +342,9 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
             f"No open connection {' or '.join(goal['held_by'])}, so a surplus in one part may hide a shortfall in "
             "another. Join the parts, or study each one on its own. "
         )
+    rare = outages_of(goal["held_by"])
     return head + (
-        f"Outages of {quoted(goal['held_by'])} are too rare to draw "
+        f"{rare[0].upper()}{rare[1:]} are too rare to draw "
         "often enough. Check their outage data, or plan supply for such an outage. "
     )
 

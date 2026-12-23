@@ -378,6 +378,10 @@ class GeneratorCreate(BaseModel):
     # Typed `bool | None` so an explicit `null` from a scripted PUT or the
     # chat tools is 200 and means the default rather than a 422.
     p_max_pu_includes_outages: bool | None = None
+    # E4-40: the chance per start that a generator called fails to start; None
+    # = the assumed one for fuel-fired sets (services/adequacy/start_failures.py),
+    # 0 = failed starts are left out.
+    start_failure_rate: OutageRate | None = None
     # `buy_in` | `shortfall` on a product bus's Generator (ticket 08); written only when sent.
     process_role: str | None = None
     # DGS-EXTRAS-1: the harmonic screen's inputs, and on the slack the external grid's strength; written only

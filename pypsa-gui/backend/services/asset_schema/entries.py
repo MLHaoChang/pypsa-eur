@@ -99,6 +99,7 @@ _RELIABILITY = frozenset(
         "outage_rate_basis",
         "outage_rate_value",
         "p_max_pu_includes_outages",
+        "start_failure_rate",
         "criticality_tier",
         "restart_time_h",
     }

@@ -754,7 +754,18 @@ def _stage_mc_certify(st: _Study) -> None:
         n_samples=res.get("n_samples"), ens_met=st.ens_met,
         horizon_years=horizon_years)
     rare_held = None
-    if verdict == "inconclusive" and res.get("rare_outages") and _passes(
+    worst = res.get("worst_starts")
+    if worst:
+        # E4-40: the range with the worst chance of a failed start, before
+        # what is too rare for the draws.
+        from services.adequacy.start_range import HELD
+
+        if (verdict == "inconclusive" and _passes({**res, "lole_ci": drawn_ci})
+                and not _passes({**res, "lole_ci": worst["range_h"]})):
+            note = f"{worst['text']} {HELD}"
+            rare_held = {"text": note, "names": [], "draws_needed": None, "starts": True}
+        drawn_ci = worst["range_h"]
+    if rare_held is None and verdict == "inconclusive" and res.get("rare_outages") and _passes(
             {**res, "lole_ci": drawn_ci}):
         held = deciding_outages(res["rare_outages"], hi - target_h)
         note = rare_text(held, int(res["n_samples"]), mc_mod.MAX_DRAWS)
@@ -821,6 +832,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"worst_starts": worst} if worst else {}),
         "critical_feeders": feeders,
         # E4-29: only when a part of the hub can be short or was not checked.
         **({"critical_parts": dict(scope["critical_parts"])}

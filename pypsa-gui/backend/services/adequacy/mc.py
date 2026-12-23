@@ -2458,6 +2458,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     nyears = float(inputs.nyears)
     from services.adequacy.demand import with_loads_off
     from services.adequacy.lole_verdict import event_hours
+    from services.adequacy.starts import notes as starts_notes
 
     # A horizon of unknown length cannot state a floor; None says so instead of
     # dividing by zero or printing an infinity into the payload.
@@ -2495,7 +2496,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # E4-03: the steps' length, only when a reader needs it.
         **disclosure(plan, clock_field(inputs)),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **({"fleet_notes": said} if (said := [*inputs.fleet_notes, *starts_notes(inputs)]) else {}),
         **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
     }
     return raised(res, plan)

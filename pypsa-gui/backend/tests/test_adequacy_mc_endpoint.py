@@ -882,6 +882,7 @@ def _undrawn_connection() -> pypsa.Network:
         outage_rate_value=0.00005,
         outage_rate_basis="FOR",
         mttr_hours=500.0,
+        start_failure_rate=0.0,
     )
     n.loads["p_set"] = 100.0
     return n

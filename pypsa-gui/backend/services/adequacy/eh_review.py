@@ -57,7 +57,8 @@ def _rare_held(cert: dict) -> dict | None:
     names = held.get("names")
     names = [_stored_text(x, 80) for x in names[:200]] if isinstance(names, list) else []
     need = _num(held.get("draws_needed"))
-    return {"text": text, "names": [x for x in names if x], **({"apart": True} if held.get("apart") is True else {}),
+    return {"text": text, "names": [x for x in names if x], **{
+        k: True for k in ("apart", "starts") if held.get(k) is True},
             "draws_needed": int(need) if need is not None and need >= 1 else None}
 
 
@@ -311,6 +312,8 @@ def review_report(report: dict, record: dict | None = None,
         add("certification_inconclusive", "medium",
             "Certification not decided: some supply can't reach every load"
             if rare_held.get("apart") else
+            "Certification not decided: it depends on how often generators fail to start"
+            if rare_held.get("starts") else
             "Certification not decided: the runs hold too few outages"
             + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},

@@ -166,6 +166,7 @@ def _own_unit(n, mw=1.0, rate=1e-9):
         outage_rate_value=rate,
         outage_rate_basis="EFORd",
         mttr_hours=8.0,
+        start_failure_rate=0.0,
     )
     return n
 

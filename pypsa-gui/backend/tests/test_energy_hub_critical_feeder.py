@@ -70,6 +70,7 @@ def _hub_with_one_critical_feeder(*, feeder_rate: float = 0.01) -> pypsa.Network
             outage_rate_value=1e-9,
             outage_rate_basis="EFORd",
             mttr_hours=1.0,
+            start_failure_rate=0.0,
         )
     n.add(
         "Link",

@@ -156,6 +156,10 @@ def _outages(with_cf_flag: bool) -> tuple[FieldSpec, ...]:
             FieldSpec("p_max_pu_includes_outages", "performance", "Availability includes outages", "Tick when the "
                       "availability profile already accounts for forced outages (a historical capacity-factor "
                       "table). The adequacy engines then apply no outage rate on top.", kind="bool"),
+            _share("start_failure_rate", "performance", "Chance to fail at a start", "How often the generator does "
+                   "not start when it is called, e.g. 1 %. It is part of the outage rate, not on top of it. Empty "
+                   "assumes 0.13 % for generators that burn a fuel, and checks the goal at 1.88 % as well. 0 leaves "
+                   "failed starts out. Read by the adequacy analysis only."),
         )
     return rows
 
@@ -732,7 +736,7 @@ SHUNT_IMPEDANCE: tuple[FieldSpec, ...] = (
 _ZERO = {"marginal_cost", "fom_cost", "curtailment_cost", "start_up_cost", "shut_down_cost", "stand_by_cost"}
 _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime", "overnight_cost", "discount_rate", "ramp_limit_up",
           "ramp_limit_down", "e_sum_min", "e_sum_max",
-          "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages"}
+          "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages", "start_failure_rate"}
 
 
 # M5: per class. `empty` sends "" (a text column the write model types `str = ""`: an emptied country or display

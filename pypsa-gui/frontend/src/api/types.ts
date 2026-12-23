@@ -78,6 +78,8 @@ export interface Generator {
   // includes forced outages". Set, the outage rate is not applied on top of
   // it — by either adequacy engine or by the reserve margin.
   p_max_pu_includes_outages?: boolean | null
+  // E4-40: chance per start that the set fails to; null = assumed, 0 = left out.
+  start_failure_rate?: number | null
   name: string; bus: string; carrier: string; p_nom: number; p_nom_extendable: boolean
   p_nom_min: number; p_nom_max: number | null; p_min_pu: number; p_max_pu: number
   p_nom_opt?: number

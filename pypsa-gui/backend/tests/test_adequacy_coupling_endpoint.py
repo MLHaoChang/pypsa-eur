@@ -78,6 +78,7 @@ def _network() -> pypsa.Network:
         outage_rate_value=0.1,
         outage_rate_basis="EFORd",
         mttr_hours=4.0,
+        start_failure_rate=0.0,
     )
     n.add(
         "Generator",
@@ -93,6 +94,7 @@ def _network() -> pypsa.Network:
         outage_rate_value=0.1,
         outage_rate_basis="EFORd",
         mttr_hours=4.0,
+        start_failure_rate=0.0,
     )
     return n
 
@@ -1504,6 +1506,7 @@ def _undrawn_connection() -> pypsa.Network:
         outage_rate_value=1e-7,
         outage_rate_basis="FOR",
         mttr_hours=5000.0,
+        start_failure_rate=0.0,
     )
     n.loads["p_set"] = 100.0
     return n

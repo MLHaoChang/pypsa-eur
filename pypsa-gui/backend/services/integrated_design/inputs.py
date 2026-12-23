@@ -46,6 +46,7 @@ OUTAGE_COLUMNS = (
     "outage_rate_basis",
     "mttr_hours",
     "p_max_pu_includes_outages",
+    "start_failure_rate",
     "common_mode_rate",
     "common_mode_mttr_hours",
     "common_mode_basis",

@@ -23,7 +23,7 @@ from services.asset_schema.fields import FieldSpec, fields_for, known_components
 from services.asset_schema.schema import composite_parts
 
 _RULES = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
+    "Attributes by class (other PyPSA attributes and classes work too). Stored "
     "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
     "required. Price assets by overnight cost and lifetime (or parts); omit derived columns."
 )
@@ -95,7 +95,7 @@ def _write() -> None:
 
 # BEGIN GENERATED (python -m services.asset_schema.attrs_doc --write)
 ATTRS_DOC = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
+    "Attributes by class (other PyPSA attributes and classes work too). Stored "
     "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
     "required. Price assets by overnight cost and lifetime (or parts); omit derived columns.\n"
     "Bus: carrier,control=PQ|PV|Slack,country,unit,mwh_per_t (MWh/t),product_value,lost_production_value "
@@ -111,7 +111,7 @@ ATTRS_DOC = (
     "(fraction),ramp_limit_down (fraction),min_up_time (h),min_down_time (h),e_sum_min (MWh),e_sum_max "
     "(MWh),control=PQ|PV|Slack,sk_max_mva (MVA),sk_min_mva (MVA),rx_max,rx_min,rated_mva "
     "(MVA),harmonic_source=linear|6-pulse|12-pulse|18-pulse|active-front-end|phase-angle|burst|thyristor-stack,harmonic_spectrum,outage_rate_value"
-    " (fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h),p_max_pu_includes_outages (bool); derived: "
+    " (fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h),p_max_pu_includes_outages (bool),start_failure_rate (fraction); derived: "
     "capital_cost,stand_by_cost.\n"
     "GlobalConstraint: "
     "type=primary_energy|tech_capacity_expansion_limit|operational_limit|transmission_volume_expansion_limit|transmission_expansion_cost_limit,sense=<=|==|>=,constant*,carrier_attribute,carrier,investment_period.\n"

@@ -345,6 +345,65 @@ def maintenance_row(note: str) -> dict:
     )
 
 
+def start_rows(n) -> list[dict]:
+    """How often the generators that have to start fail to, where that is
+    assumed, and how often one cause takes several of them (E4-40)."""
+    from services.adequacy import start_failures as sf
+    from services.adequacy.starts import SHARED_RUNNING, SHARED_STARTS, shares
+
+    def percent(x: float) -> str:
+        return f"{_number(round(100 * x, 2))} %"
+
+    of: dict[str, list[str]] = {}
+    for name in sf.sets_of(n):
+        carrier = str(n.generators.at[name, "carrier"]).strip().lower()
+        of.setdefault(carrier, []).append(name)
+    out = []
+    for carrier, names in of.items():
+        what = _carrier_label(n, carrier).lower()
+        assumed = [x for x in names if sf.entered(n, x) is None]
+        if assumed:
+            out.append(
+                _row(
+                    f"start_failure_rate:Generator:{carrier}",
+                    f"Chance that {what} generators fail to start ({', '.join(assumed)})",
+                    sf.START_FAILURE,
+                    f"{percent(sf.START_FAILURE)} per start; a pass must also hold at "
+                    f"{percent(sf.START_FAILURE_HIGH)}",
+                    "default",
+                    "the average of the best kept and the worst of the badly kept "
+                    f"standby diesels measured, {sf.SOURCE}; part of the outage rate",
+                    ASSET_SECTION,
+                    component="Generator",
+                    entity=", ".join(assumed),
+                    field=sf.COLUMN,
+                )
+            )
+        if len(names) > 1:
+            ends = [
+                sum(x for _k, x in shares(table, len(names), high=high))
+                for table in (SHARED_STARTS, SHARED_RUNNING)
+                for high in (False, True)
+            ]
+            out.append(
+                _row(
+                    f"shared_failures:Generator:{carrier}",
+                    f"Failures that {what} generators share ({', '.join(names)})",
+                    None,
+                    f"{percent(ends[0])} of the failed starts and {percent(ends[2])} of the "
+                    f"failures while running; a pass must also hold at {percent(ends[1])} "
+                    f"and {percent(ends[3])}",
+                    "default",
+                    "one cause takes several sets, and each is repaired on its own, so the first "
+                    "is back long before the last; as measured on emergency diesels in "
+                    "US nuclear plants (Idaho National Laboratory, 2020); a "
+                    "common-cause group of your own replaces it",
+                    ASSET_SECTION,
+                )
+            )
+    return out
+
+
 def loads_off_rows(n) -> list[dict]:
     """One row naming the loads that are switched off: they draw nothing, so
     no figure counts them (``demand.loads_in_service``)."""
@@ -374,7 +433,9 @@ def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
     goal rows alone; ``cfg`` is a SolverConfig or its dict."""
     rows = _goal_rows(cfg, template)
     if n is not None:
-        rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
+        rows += (
+            _outage_rows(n) + start_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
+        )
     return rows
 
 

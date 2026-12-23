@@ -290,6 +290,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     set — the v2 review's MINOR 10, closed by construction rather than by
     trust. Content, never ``id()``.
     """
+    from services.adequacy.starts import key as starts_key
+
     h = hashlib.sha256()
     for u in inputs.units:
         prof = getattr(u, "profile", None)
@@ -318,6 +320,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())
     h.update(np.ascontiguousarray(inputs.weights, dtype=np.float64).tobytes())
     h.update(repr(tuple(inputs.periods)).encode())
+    # E4-40: the sets that can fail to start, only when there are any.
+    h.update(starts_key(inputs))
     # DC chain 72: the common-cause events, only when there are any, so a key
     # without groups is the key it always was; two groupings with the same β
     # differ by their members, rates and repair times.
