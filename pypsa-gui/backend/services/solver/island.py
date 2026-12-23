@@ -2469,8 +2469,9 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
     states, lasts, kept = set(), [], set()
     try:
         steps_of = [sns_p for _, sns_p in _periods(sns)]
-        IF.check_work(len({n.links.at[g, "bus0"] for g in fed}), k, max(map(len, steps_of)), _step_hours(steps_of[0]),
-                      float(hours), len(steps_of))
+        fuel = {n.links.at[g, "bus0"] for g in fed}
+        IF.check_work(len(fuel), k, max(map(len, steps_of)), _step_hours(steps_of[0]), float(hours), len(steps_of),
+                      len(fuel & set(n.stores.bus[list(_levels_modelled(n))])))
     except ValueError as exc:
         raise IslandRefusal(str(exc)) from None
 
@@ -2664,23 +2665,26 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
         reserve[b] = needs(b) if alone or not capped and len(buses) == 1 else m.add_variables(
             lower=0.0, name=f"Island-fuel-reserve-{b}{tag}")
     if any(not isinstance(r, float) for r in reserve.values()):
+        # One dispatch per way, all in the same rows: a loop over the ways takes minutes (Security).
         steps = pd.RangeIndex(len(load), name="outage_step")
-        for i, lost in enumerate(losses):
-            use = {b: m.add_variables(lower=0.0, coords=[steps], name=f"Island-fuel-use-{b}-{i}{tag}") for b in buses}
-            m.add_constraints(sum(use.values()) >= xr_series(pd.Series(load, steps), steps, steps.name),
-                              name=f"Island-fuel-load-{i}{tag}")
-            for b in buses:
-                if capped:
-                    lhs, fixed = use[b].to_linexpr(), -lost.get(b, 0.0)
-                    for g in gens_of[b]:
-                        var, mw = sized_g[g]
-                        fixed += out_mw[g] * mw
-                        if var is not None:
-                            lhs = lhs - out_mw[g] * var
-                    m.add_constraints(lhs <= fixed, name=f"Island-fuel-gensets-{b}-{i}{tag}")
-                if b in reserve:
-                    drawn = (use[b] * xr_series(pd.Series(h, steps), steps, steps.name)).sum() / eta[b]
-                    m.add_constraints(reserve[b] - drawn >= burnt[b], name=f"Island-fuel-energy-{b}-{i}{tag}")
+        ways = pd.RangeIndex(len(losses), name="outage_way")
+        use = {b: m.add_variables(lower=0.0, coords=[ways, steps], name=f"Island-fuel-use-{b}{tag}") for b in buses}
+        m.add_constraints(sum(use.values()) >= xr_series(pd.Series(load, steps), steps, steps.name),
+                          name=f"Island-fuel-load{tag}")
+        hours = xr_series(pd.Series(h, steps), steps, steps.name)
+        for b in buses:
+            if capped:
+                lhs, fixed = use[b].to_linexpr(), 0.0
+                for g in gens_of[b]:
+                    var, mw = sized_g[g]
+                    fixed += out_mw[g] * mw
+                    if var is not None:
+                        lhs = lhs - out_mw[g] * var
+                left = pd.Series([fixed - lost.get(b, 0.0) for lost in losses], ways)
+                m.add_constraints(lhs <= xr_series(left, ways, ways.name), name=f"Island-fuel-gensets-{b}{tag}")
+            if b in reserve:
+                drawn = (use[b] * hours).sum(steps.name) / eta[b]
+                m.add_constraints(reserve[b] - drawn >= burnt[b], name=f"Island-fuel-energy-{b}{tag}")
     of_model = _levels_modelled(n)
     for b, held in reserve.items():
         known = isinstance(held, float)

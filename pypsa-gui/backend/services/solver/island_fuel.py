@@ -30,6 +30,11 @@ TOL = 1e-6
 #: both numbers: at most a few seconds of work (``check_work``).
 MOST_BUSES = 12
 MOST_WORK = 50_000_000
+#: The plan's dispatch variables of the outages: 40,000 add about 20 s to a solve.
+MOST_ROWS = 40_000
+#: Tank levels that share a reserve: the time of the solve grows with the buses squared x the steps. Four
+#: buses in a year of hours (140,160) add about 50 s.
+MOST_LEVELS = 150_000
 
 
 def usable_share(low, high) -> float:
@@ -47,9 +52,13 @@ def outage_window(
     load = np.asarray(load, dtype=float)
     peak = float(load.max()) if len(load) else 0.0
     steps = math.ceil(hours / step_h - 1e-9)
-    if len(load) * step_h < 8760 or not 0 < steps <= len(load):
+    if not _full_year(len(load), step_h) or not 0 < steps <= len(load):
         return np.array([peak]), np.array([float(hours)]), "peak"
     return *_hardest(load, step_h, steps, hours - (steps - 1) * step_h), "window"
+
+
+def _full_year(steps: int, step_h: float) -> bool:
+    return steps * step_h >= 8760
 
 
 def _hardest(load, step_h, steps, part) -> tuple[np.ndarray, np.ndarray]:
@@ -94,23 +103,31 @@ def _hardest(load, step_h, steps, part) -> tuple[np.ndarray, np.ndarray]:
     return np.diff(y) / np.diff(x), np.diff(x)
 
 
-def check_work(buses: int, spare: int, load_steps: int, step_h, hours, periods) -> None:
+def check_work(
+    buses: int, spare: int, load_steps: int, step_h, hours, periods, levels: int = 0
+) -> None:
     """Refuse a site whose fuel check would take minutes: the ways the spare
     gensets can be out x the sets of buses x the steps of the outage, and the
-    outages of the plan to look through, in every period."""
+    outages of the plan to look through (``MOST_WORK``), or the plan's
+    dispatch of every way (``MOST_ROWS``), or the reserve held in every step
+    on the ``levels`` buses whose tank level is modelled (``MOST_LEVELS``),
+    in every period."""
     if buses > MOST_BUSES:
         raise ValueError(
             f"the fuel check reads at most {MOST_BUSES} fuel buses, this site has {buses}"
         )
     steps = math.ceil(hours / step_h - 1e-9)
     ways = math.comb(buses + spare - 1, spare)
-    work = periods * (ways * 2**buses * min(steps, load_steps) + load_steps * steps)
-    if work > MOST_WORK:
+    window = steps if _full_year(load_steps, step_h) and steps <= load_steps else 1
+    work = periods * (ways * 2**buses * window + load_steps * steps)
+    rows = periods * ways * buses * window
+    held = periods * levels**2 * load_steps if buses > 1 else 0
+    if work > MOST_WORK or rows > MOST_ROWS or held > MOST_LEVELS:
         raise ValueError(
-            f"the fuel check would take {work:,} steps, and at most {MOST_WORK:,} are allowed: "
-            f"{ways:,} ways for {spare} spare genset{'' if spare == 1 else 's'} on {buses} fuel "
-            f"bus{'' if buses == 1 else 'es'} to be out, for {hours:g} h. Ask for fewer spare "
-            "gensets or fewer hours, or join fuel buses"
+            f"this site is too large for the fuel check: {spare} spare "
+            f"genset{'' if spare == 1 else 's'} on {buses} fuel bus{'' if buses == 1 else 'es'}, "
+            f"for {hours:g} h. Lower “Genset redundancy (N+k)” or “Fuel autonomy (h)”, or join "
+            "fuel buses"
         )
 
 
@@ -183,9 +200,14 @@ def lasts_h(
 
 def lost_units(units: dict, k: int) -> list[dict]:
     """``[{bus: MW lost}]`` for every way ``k`` gensets can be out: the
-    largest units of a bus first. ``units`` is ``{bus: [MW, …]}``."""
+    largest units of a bus first. ``units`` is ``{bus: [MW, …]}``. Where a bus
+    has fewer units than a way takes from it, another way loses more."""
+    if k >= sum(map(len, units.values())):
+        return [{b: sum(mw) for b, mw in units.items() if mw}]
     out = []
     for where in itertools.combinations_with_replacement(sorted(units), k):
+        if any(where.count(b) > len(units[b]) for b in where):
+            continue
         out.append(
             {
                 b: sum(sorted(units[b], reverse=True)[: where.count(b)])

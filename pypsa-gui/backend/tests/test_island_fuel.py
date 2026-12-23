@@ -45,6 +45,20 @@ def test_one_tank_lasts_its_energy_over_the_load(energy, hours):
     assert F.holds(*DAY, {"a": 12.0}, {"a": energy}) is (hours == 24.0)
 
 
+@pytest.mark.parametrize("worst", [0, 1])
+def test_the_lost_genset_that_leaves_least_decides_how_long_the_tanks_last(worst):
+    """10 MW. With b's genset out a's 240 MWh last the day; with a's out b's 60 MWh last 6 h."""
+    cases = [{"a": 0.0, "b": 10.0}, {"a": 10.0, "b": 0.0}]
+    lasts = F.lasts_h(
+        np.full(48, 10.0),
+        1.0,
+        24.0,
+        cases if worst == 0 else cases[::-1],
+        {"a": 240.0, "b": 60.0},
+    )
+    assert lasts == pytest.approx(6.0, abs=1e-6)
+
+
 @pytest.mark.parametrize(
     "a,b,short", [(240.0, 0.0, 120.0), (120.0, 120.0, 0.0), (240.0, 100.0, 20.0)]
 )
@@ -158,20 +172,36 @@ def test_the_gensets_that_can_be_out_on_every_bus():
     units = {"a": [5.0, 3.0], "b": [4.0]}
     assert F.lost_units(units, 0) == [{}]
     assert F.lost_units(units, 1) == [{"a": 5.0}, {"b": 4.0}]
-    assert F.lost_units(units, 2) == [{"a": 8.0}, {"a": 5.0, "b": 4.0}, {"b": 4.0}]
+    assert F.lost_units(units, 2) == [{"a": 8.0}, {"a": 5.0, "b": 4.0}]
+    assert F.lost_units(units, 3) == F.lost_units(units, 4) == [{"a": 8.0, "b": 4.0}]
+    assert F.lost_units({"a": [], "b": []}, 1) == F.lost_units({}, 0) == [{}]
 
 
 def test_a_check_of_minutes_is_refused_before_it_starts():
     F.check_work(12, 1, 8760, 1.0, 24.0, 5)
+    F.check_work(12, 2, 8760, 1.0, 24.0, 1)
+    F.check_work(12, 4, 168, 1.0, 24.0, 1)  # a week: one step, its peak
     F.check_work(2, 2, 8760, 1.0, 720.0, 5)
     with pytest.raises(ValueError, match="at most 12 fuel buses, this site has 13"):
         F.check_work(13, 0, 48, 1.0, 24.0, 1)
     with pytest.raises(
-        ValueError, match="1,365 ways for 4 spare gensets on 12 fuel buses"
+        ValueError, match=r"4 spare gensets on 12 fuel buses, for 24 h\. Lower “Genset"
     ):
         F.check_work(12, 4, 8760, 1.0, 24.0, 1)
-    with pytest.raises(ValueError, match="at most 50,000,000 are allowed"):
+    with pytest.raises(ValueError, match="too large for the fuel check"):
         F.check_work(12, 500, 8760, 1.0, 24.0, 1)
+    with pytest.raises(ValueError, match="1 spare genset on 1 fuel bus, for 8000 h"):
+        F.check_work(1, 1, 8760, 1.0, 8000.0, 1)  # the outages to look through
+    F.check_work(1, 1, 8760, 1.0, 24.0, 1, levels=1)
+    F.check_work(4, 1, 8760, 1.0, 24.0, 1, levels=4)
+    with pytest.raises(ValueError, match="1 spare genset on 5 fuel buses"):
+        F.check_work(5, 1, 8760, 1.0, 24.0, 1, levels=5)  # each tank's level, hourly
+    F.check_work(12, 1, 1000, 1.0, 24.0, 1, levels=12)
+    with pytest.raises(ValueError, match="12 fuel buses"):
+        F.check_work(12, 1, 2920, 3.0, 24.0, 1, levels=12)  # took four minutes
+    F.check_work(3, 100, 8760, 6.0, 12.0, 1)
+    with pytest.raises(ValueError, match="too large"):
+        F.check_work(3, 100, 8760, 6.0, 18.0, 1)  # the rows alone: 5,151 x 3 x 3
 
 
 @pytest.mark.live_solve
@@ -189,6 +219,19 @@ def test_a_site_with_too_much_to_check_is_refused_in_words(buses, k, said):
 
 
 # ── the island check on a network (the table of issue E4-19) ───────────────
+
+
+@pytest.mark.live_solve
+def test_only_tanks_with_a_known_level_make_a_long_plan_too_large(monkeypatch):
+    monkeypatch.setattr(F, "MOST_LEVELS", 191)  # two buses, 48 steps: 4 x 48 = 192
+    for level, refused in (({}, True), ({"e_cyclic": False}, False)):
+        n = _net({"e_nom": 600.0, **level}, eta=(0.4, 0.4), supply=50.0)
+        n.add("Bus", "f1", carrier="diesel")
+        n.add("Store", "t1", bus="f1", e_nom=600.0, **{"e_cyclic": True, **level})
+        n.add("Generator", "d1", bus="f1", p_nom=50.0)
+        n.links.loc["g1", "bus0"] = "f1"
+        out = _survival(n, _island(n))
+        assert ("on 2 fuel buses" in str(out["reason"])) is refused, out
 
 
 def _net(*tanks, eta=(0.4,), mw=12.0, supply=None, load=10.0, hours=48):
