@@ -239,9 +239,9 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   const cases = r.assumed ?? null
   const decides = cases && decidingCase(cases)
   const figure = !cases ? String(r.lole) : decides != null ? String(decides)
-    : `${cases.good.toFixed(1)}–${cases.bad.toFixed(1)}`
+    : cases.bad == null ? String(cases.good) : `${cases.good.toFixed(1)}–${cases.bad.toFixed(1)}`
   const which = !cases ? '' : cases.verdict === 'pass' ? 'In the bad case. ' : cases.verdict === 'fail' ? 'Even in the good case. '
-    : 'Good to bad case. '
+    : cases.bad == null ? 'Good case only. ' : 'Good to bad case. '
   const sampled = `${which}${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
     + (r.earlierSolve && !r.stale ? ` · ${FROM_EARLIER_SOLVE}` : '')
   return { label, hint, value: figure, unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,

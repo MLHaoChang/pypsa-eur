@@ -83,13 +83,17 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
 
 def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
     """What the simulation leaves out about these units. ``shared``: failures of several units at once are counted."""
-    out = ["Where only one figure is shown, it is the one of the bad case."]
+    case = "good" if said["cause"] == "no_bad_end" else "bad"
+    out = [
+        f"Other figures of this study, such as the unserved energy, are those of the {case} case."
+    ]
     if verdict is None or said["cause"] == "draws":
         names = quoted(u["name"] for u in said["units"])
         out.append(f"This rests on assumed failure data for {names}.")
     if len(said["units"]) > 1 and not shared:
         out.append(
-            "Failures that hit several of these machines at once are not counted, so the real shortfall can be higher."
+            "Failures that hit several of the machines with assumed failure data at once are not counted, so the real "
+            "shortfall can be higher."
         )
     if verdict == "pass" and not said["every_mix"]:
         out.append(

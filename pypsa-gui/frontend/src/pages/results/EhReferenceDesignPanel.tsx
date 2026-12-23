@@ -353,7 +353,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   const assumed = readAssumedData(payload).said
   // No target (the study reports LOLE but certifies nothing) and the 'none'
   // metric both leave the verdict empty: the next step is to set a target.
-  const next = assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.`
+  const next = assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.${verdict === 'fail' ? ` ${CERTIFICATION_NEXT.fail}` : ''}`
     : verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)

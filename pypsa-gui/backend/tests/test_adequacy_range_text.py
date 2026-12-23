@@ -103,12 +103,16 @@ def test_the_figure_is_the_one_of_the_case_that_decides(verdict, said, figure):
 def test_the_notes_say_what_is_left_out():
     pair = _said("a", "b", every_mix=False)
     assert [x[:12] for x in T.notes("pass", pair, shared=False)] == [
-        "Where only o",
+        "Other figure",
         "Failures tha",
         "With several",
     ]
     assert len(T.notes("fail", pair, shared=True)) == 1
     assert len(T.notes("pass", _said("a"), shared=False)) == 1
+    alone = T.notes("inconclusive", _said("a", cause="no_bad_end"), shared=False)
+    assert alone == [
+        "Other figures of this study, such as the unserved energy, are those of the good case."
+    ]
     assert T.notes(None, _said("a"), shared=False)[1:] == [
         "This rests on assumed failure data for “a”."
     ]
