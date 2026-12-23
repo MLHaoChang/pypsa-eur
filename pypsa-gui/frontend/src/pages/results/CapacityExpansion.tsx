@@ -1040,8 +1040,8 @@ export default function CapacityExpansion() {
             hint={costMode === 'lifetime'
               ? 'PV of upfront investment + LP OPEX. Mixed-horizon by design — toggle to Annualised for an apples-to-apples comparison.'
               : periodEntry
-                ? `Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX for period ${filter.selectedPeriod}. Reconciles with the LP objective.`
-                : 'Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX, summed across periods. Reconciles with the LP objective.'} />
+                ? `Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX for period ${filter.selectedPeriod}. Leaves out what the solve pays for CO₂ and for unserved energy, so it can differ from the cost the solve minimised.`
+                : 'Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX, summed across periods. Leaves out what the solve pays for CO₂ and for unserved energy, so it can differ from the cost the solve minimised.'} />
           {/* Curtailment / storage-charge / storage-investment — market or
               investment slices that are NOT folded into LP OPEX above. */}
           <KPI
