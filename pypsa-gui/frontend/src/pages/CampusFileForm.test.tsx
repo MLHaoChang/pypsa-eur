@@ -55,14 +55,15 @@ it('source options read in words; an unknown source shows as "Unrecognised sourc
 })
 
 it('a power factor taken from the project says so; no other field offers that source', () => {
-  const load = { kind: 'load', bus: 'MV', p_mw: { value: 14, source: 'assumed' }, pf: { value: 0.82, source: 'user' } }
+  const load = { kind: 'load', bus: 'MV', p_mw: { value: 14, source: 'assumed' }, pf: { value: 0.82, source: 'project' } }
   render(<CampusFileForm tree={{ campus: { units: { COOLING: load } } }} onSet={() => {}} onRemove={() => {}} />)
   const sources = [...document.querySelectorAll('select')].filter(s => /: source$/.test(s.getAttribute('aria-label') ?? ''))
   const words = (s: HTMLSelectElement) => [...s.options].map(o => o.text)
-  const pf = sources.filter(s => s.value === 'user')
+  const pf = sources.filter(s => s.value === 'project')
   expect(pf).toHaveLength(1)
   expect(pf[0].selectedOptions[0].text).toBe('From the project (entered or imported)')
   expect(words(pf[0])).not.toContain('Unrecognised source')
+  expect(words(pf[0])).toContain('Entered in the campus file')
   expect(sources.filter(s => words(s).includes('From the project (entered or imported)'))).toEqual(pf)
 })
 
