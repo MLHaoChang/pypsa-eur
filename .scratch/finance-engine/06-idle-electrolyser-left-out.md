@@ -13,7 +13,7 @@ An electrolyser that is built and paid for, but makes no hydrogen in the whole h
 ## Rule (finance, 23 December 2026)
 
 - Hydrogen follows the ammonia rule: the idle plant's fixed cost, for its years in service, is in the fleet's cost and in the period's.
-- The plant has no figure of its own. A note names it.
+- The plant has no figure of its own. A note names it. A plant that makes less than 1 part in 100,000 of what its size could make is idle: such a flow is a solver's rounding.
 - A hub study from before this withholds its cost of hydrogen and says to run it again: it does not tell whether a plant was left out.
 
 ## Found in review: a fuel cell counted as an electrolyser

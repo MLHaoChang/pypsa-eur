@@ -84,8 +84,9 @@ UNSURE_ELECTROLYSERS = ("Left out of the cost of hydrogen, because the carriers 
                         "makes hydrogen from electricity (set them, for example AC and H2): ")
 
 
-#: Hydrogen below this (MWh) is a solver's rounding, not a run.
-_IDLE_MWH = 1e-6
+#: A plant that makes less than this share of what its size could make is idle: the flow is a
+#: solver's rounding, not a run (five minutes of full output a year).
+_IDLE_SHARE = 1e-5
 
 
 def idle_electrolysers(payload: dict) -> list[str]:
@@ -291,6 +292,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # H2 out, the same count as the Compare per-asset LCOH (`link_output_t`, issue 18).
         h2_t = link_output_t(disp, eff, energy_weights)
         h2_produced_mwh = float(h2_t.sum())
+        idle_below = _IDLE_SHARE * p_nom_opt * eff * energy_weights
         # A built Link that made no H2 still carries its fixed cost into the fleet, as in the cost of
         # ammonia (finance ruling, 23 December 2026): it has no figure of its own.
 
@@ -319,7 +321,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         capex_total_eur = capex_eur_per_year * years_in_service
 
         total_cost = capex_total_eur + vom_cost + elec_cost
-        lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > _IDLE_MWH else None
+        lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > float(idle_below.sum()) else None
         # Convert €/MWh_H2 → €/kg using LHV: 33.33 MWh / kg
         # (1 kg H2 = 33.33 kWh = 0.03333 MWh, so €/MWh × 0.03333 → €/kg)
         lcoh_eur_per_kg = lcoh_eur_per_mwh * MWH_PER_KG_H2 if lcoh_eur_per_mwh is not None else None
@@ -354,7 +356,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
                 capex_p = capex_eur_per_year * years_p
                 fom_p = fom_eur_per_year * years_p
                 tot_p = capex_p + vom_p + elec_p
-                lcoh_p = tot_p / h2_p_mwh if h2_p_mwh > _IDLE_MWH else None
+                lcoh_p = tot_p / h2_p_mwh if h2_p_mwh > float(idle_below[mask].sum()) else None
                 lcoh_p_kg = lcoh_p * MWH_PER_KG_H2 if lcoh_p is not None else None
                 per_period_rows.append({
                     "period": int(p),
@@ -404,7 +406,8 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     rows.sort(key=lambda r: -(r["p_nom_opt_mw"] or 0))
 
     total = None
-    if fleet_h2 > _IDLE_MWH:
+    # The fleet has a cost per kg, over the horizon or in a period, where one of its plants has.
+    if any(r["lcoh_eur_per_mwh_h2"] is not None for r in rows):
         fleet_total_cost = fleet_capex_total + fleet_vom + fleet_elec
         fleet_lcoh = fleet_total_cost / fleet_h2
         # Per-period fleet LCOH — same shape as the per-row by_period array.
@@ -412,7 +415,9 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         for p in sorted(fleet_by_period.keys()):
             fb = fleet_by_period[p]
             tot_p = fb["capex_eur"] + fb["vom_cost_eur"] + fb["electricity_cost_eur"]
-            lcoh_p = tot_p / fb["h2_produced_mwh"] if fb["h2_produced_mwh"] > _IDLE_MWH else None
+            lcoh_p = tot_p / fb["h2_produced_mwh"] if any(
+                e["period"] == p and e["lcoh_eur_per_mwh_h2"] is not None
+                for r in rows for e in r["by_period"]) else None
             fleet_by_period_list.append({
                 "period": p,
                 "h2_produced_mwh": fb["h2_produced_mwh"],

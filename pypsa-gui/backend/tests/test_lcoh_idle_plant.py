@@ -134,21 +134,29 @@ def test_a_solvers_rounding_is_no_run(hub):
     hub.model.solver_model = None  # a solved network can only be copied without it
     n = hub.copy()
     for t in (n.links_t.p0, n.links_t.p1):
-        t["spare"] = 1e-13
+        t["spare"] = 1e-7
     spare = next(
         r
         for r in compute_lcoh(n, SolverConfig(), result_df=_read)["rows"]
         if r["name"] == "spare"
     )
-    assert 0 < spare["h2_produced_mwh"] < 1e-6 and spare["lcoh_eur_per_kg_h2"] is None
+    assert spare["h2_produced_mwh"] > 1e-4 and spare["lcoh_eur_per_kg_h2"] is None
     assert [e["lcoh_eur_per_kg_h2"] for e in spare["by_period"]] == [None, None]
+    assert idle_electrolysers(compute_lcoh(n, SolverConfig(), result_df=_read)) == [
+        "spare"
+    ]
+    # A plant that runs an hour a year at full output is no idle one.
+    n.links_t.p0["spare"] = MW / 8760
+    rows = compute_lcoh(n, SolverConfig(), result_df=_read)["rows"]
+    assert next(r for r in rows if r["name"] == "spare")["lcoh_eur_per_kg_h2"] > 0
+    n.links_t.p0["spare"] = 1e-7
     # Nor for a whole fleet, in one period or in all.
     p0 = n.links_t.p0["both"].copy()
-    n.links_t.p0["both"] = p0.where(p0.index.get_level_values(0) == 2030, 1e-13)
+    n.links_t.p0["both"] = p0.where(p0.index.get_level_values(0) == 2030, 1e-7)
     total = compute_lcoh(n, SolverConfig(), result_df=_read)["total"]
     first, second = (e["lcoh_eur_per_mwh_h2"] for e in total["by_period"])
     assert first > 0 and second is None
-    n.links_t.p0["both"] = 1e-13
+    n.links_t.p0["both"] = 1e-7
     assert compute_lcoh(n, SolverConfig(), result_df=_read)["total"] is None
     n.links_t.p0["both"] = p0
     n.links.loc["spare", "p_nom_opt"] = 1e-9
