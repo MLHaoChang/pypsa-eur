@@ -56,10 +56,18 @@ class Unreadable(ContractError):
 
 
 def _campus_spec(path: pathlib.Path) -> dict:
-    """The parsed campus file, its units each a block."""
+    """The parsed campus file, its units each a block, and each ``island`` in it."""
+
+    def block(x) -> bool:
+        return x is None or isinstance(x, dict) and "value" not in x
+
     try:
         spec = yaml.safe_load(path.read_text())
-        if all(isinstance(unit, dict) for unit in spec["campus"]["units"].values()):
+        campus = spec["campus"]
+        units = list(campus["units"].values())
+        if all(isinstance(unit, dict) for unit in units) and all(
+            block(x.get("island")) for x in (campus, *units)
+        ):
             return spec
     except (yaml.YAMLError, ValueError, KeyError, TypeError) as exc:
         log.warning("the campus file was not read: %s", exc)
@@ -506,7 +514,7 @@ def _checked_note(x) -> dict | None:
         return reason(x["reason"][:_MAX_TEXT], unit) if text(x["reason"]) else None
     if unit is None or not {"field", "settings", "campus"} <= set(x):
         return None
-    if not (x["field"] is None or text(x["field"]) and len(x["field"]) <= _MAX_TEXT):
+    if not (text(x["field"]) and len(x["field"]) <= _MAX_TEXT):
         return None
     for v in (x["settings"], x["campus"]):
         if not all(map(value, v if isinstance(v, list) and len(v) <= 100 else [v])):
@@ -643,13 +651,10 @@ def _restated(notes: list[dict], settings: dict) -> list[dict]:
     """The notes on a value, each with what ``settings`` (raw) hold for it now."""
     held, out = dict(_leaves(settings)), []
     for x in notes:
-        if x["field"] is not None:
-            head = (
-                (REQUIREMENTS,) if x["unit"] == REQUIREMENTS else ("units", x["unit"])
-            )
-            path = (*head, *x["field"].split("."))
-            if path in held:
-                x = {**x, "settings": plain(held[path])}
+        head = (REQUIREMENTS,) if x["unit"] == REQUIREMENTS else ("units", x["unit"])
+        path = (*head, *x["field"].split("."))
+        if path in held:
+            x = {**x, "settings": plain(held[path])}
         out.append(x)
     return out
 

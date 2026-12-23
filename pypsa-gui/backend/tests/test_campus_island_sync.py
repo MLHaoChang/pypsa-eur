@@ -516,6 +516,7 @@ _NOTE = {"unit": "bess", "field": "droop_pct", "settings": 5.0, "campus": 4.0}
         '{"notes": [{"unit": "bess", "field": "droop_pct"}]}',
         '{"notes": [{"unit": [], "reason": "x"}, {"reason": 4}, {"reason": "\\ud800"}]}',
         json.dumps({"notes": [{**_NOTE, "field": 7}, {**_NOTE, "unit": {}}]}),
+        json.dumps({"notes": [{**_NOTE, "field": None}]}),
         json.dumps({"notes": [{**_NOTE, "settings": 10**400}]}),
         json.dumps({"notes": [{**_NOTE, "settings": float("inf")}]}),
         json.dumps({"notes": [{**_NOTE, "campus": {"a": 1}}]}),
@@ -596,6 +597,22 @@ def test_a_broken_campus_file_does_not_block_the_island_save(project, text):
     assert _notes(project)[0]["reason"].endswith(why)
 
 
+@pytest.mark.parametrize("odd", [3, "x", {"value": None}])
+@pytest.mark.parametrize("where", ["campus", "unit"])
+def test_an_island_that_is_no_block_does_not_block_the_save(project, where, odd):
+    def damage(campus):
+        held = campus if where == "campus" else next(iter(campus["units"].values()))
+        held["island"] = odd
+
+    _hand_edit(project, damage)
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    text = path.read_text()
+    ce.save_island(project, _settings(bess={"droop_pct": _a(5.0)}))
+    assert path.read_text() == text
+    why = "did not reach the campus file: the campus file cannot be read."
+    assert _notes(project)[0]["reason"].endswith(why)
+
+
 def _apply(project, value):
     """An apply: the same droop into both files, by the one writer the applies share."""
     from services.campus_island_tuning import write_island_files
@@ -655,11 +672,13 @@ def test_a_damaged_network_does_not_block_the_island_save(project, monkeypatch):
 
 def test_a_unit_refused_once_follows_again(project):
     good = _settings()["units"]
+    # A value of its own, not the draft's: only the kept ``base`` tells it from a hand edit.
+    ce.save_island(project, _settings(bess={"droop_pct": _a(4.5)}))
     cfg = _settings()
     cfg["units"]["bess"] = copy.deepcopy(good["g"])
     ce.save_island(project, cfg)
     assert _notes(project)[0]["unit"] == "bess"
-    assert _unit(project)["island"]["droop_pct"]["value"] == 4.0
+    assert _unit(project)["island"]["droop_pct"]["value"] == 4.5
     for droop in (5.0, 6.0):
         ce.save_island(project, _settings(bess={"droop_pct": _a(droop)}))
         assert _unit(project)["island"]["droop_pct"]["value"] == droop
