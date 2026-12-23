@@ -51,6 +51,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from services.solver.process_uc import STARTS_WEIGHTED, counts_starts
 from services.study_chain import bundle as B
 from services.study_chain import record as R
 
@@ -443,6 +444,7 @@ def _run_planning(r: StageRun) -> None:
                 "lifecycle_cost": lc.to_dict(),
                 "figures": figures,
                 "notes": r.notes,
+                **({"start_costs": STARTS_WEIGHTED} if counts_starts(n) else {}),
             },
             indent=2,
         ),
@@ -576,7 +578,12 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     fp, digests = runs.input_digest_set(ctx, exact=False)
     return study_chain.chain_state(
         fork_dir,
-        study_chain.NetworkProbe(fp, None if fp else SAVED_NO_FINGERPRINT, digests),
+        study_chain.NetworkProbe(
+            fp,
+            None if fp else SAVED_NO_FINGERPRINT,
+            digests,
+            start_costs=counts_starts(ctx.network),
+        ),
     )
 
 

@@ -180,7 +180,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
                        energization: str | None = None,
                        degradation: str | None = None,
                        run_source: str | None = None,
-                       investment_moved: bool = False) -> tuple[str, dict[str, Any]]:
+                       investment_moved: bool = False,
+                       network_rules: dict[str, int] | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
     (so `GET /results/investment_case` can say WHICH input changed).
 
@@ -206,8 +207,9 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     A part only when the network carries one, so a key without it stays as
     it was.
 
-    `case_rules` is `case_rules(commercial, finance, …)`, present only when one of the app's rules
-    reaches the case, so every other key is the key it was."""
+    `case_rules` is `case_rules(commercial, finance, …)` with `network_rules`
+    (`finance_case.network_rules`: the rules that reach this network), present only when one of the
+    app's rules reaches the case, so every other key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -229,7 +231,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
-    if rules := case_rules(commercial, finance, investment_moved=investment_moved, degradation=degradation):
+    rules = case_rules(commercial, finance, investment_moved=investment_moved, degradation=degradation)
+    if rules := rules | (network_rules or {}):
         parts["case_rules"] = rules
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds

@@ -617,3 +617,21 @@ def test_the_first_year_rule_reaches_contracts_with_a_length():
 
     assert "contract_first_year" in case_rules({"contracts": [{"type": "cfd", "tenor_years": 10}]})
     assert "contract_first_year" not in case_rules({"contracts": [{"type": "dr"}]})
+
+
+def test_a_case_that_every_rule_reaches_carries_them_all():
+    """Each rule came with its own change: the key holds all of them together, the network's own too."""
+    from services.finance.investment_case_runner import assumptions_digest
+
+    ppa = {"type": "ppa", "id": "p", "kind": "pay_as_produced", "changes_dispatch": True, "share": 0.5,
+           "tenor_years": 10}
+    com = {"export_link": "out", "contracts": [ppa, {"type": "lease", "id": "l"}, {"type": "cfd", "id": "c"}]}
+    base = dict(finance={"escalation": {"capex": 0.02}}, commercial=com, dispatch="d", packs={})
+    reached = dict(investment_moved=True, degradation="curve", network_rules={"running_costs": 1})
+    key, parts = assumptions_digest(**base, **reached)
+    assert parts["case_rules"] == dict.fromkeys((
+        "lcoe", "contract_market_part", "contract_share", "contract_paid_once", "contract_first_year",
+        "contract_on_new_plant", "first_investment_money", "investment_year", "battery_fade", "running_costs"), 1)
+    for name in reached:
+        fewer = assumptions_digest(**base, **{k: v for k, v in reached.items() if k != name})
+        assert fewer[0] != key and len(fewer[1]["case_rules"]) == 9, name

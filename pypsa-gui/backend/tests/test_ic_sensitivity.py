@@ -558,6 +558,95 @@ def test_the_opex_step_scales_a_marginal_cost_series_and_skips_absent_assets():
     assert list(n.generators_t.marginal_cost["g"]) == pytest.approx([8.5, 0.0])
 
 
+@pytest.mark.parametrize(("f", "want"), [(1.15, 5_472_664.0), (0.85, 4_064_056.0)])
+def test_the_opex_step_reaches_the_solve_of_a_generator_with_a_fuel_curve(f, want):
+    """E5-05: the solve writes the marginal and stand-by cost again from the curve, so the step moves its
+    inputs. One 6 MW genset day standing for a year; the start costs stay put."""
+    import queue
+    import threading
+
+    import pandas as pd
+
+    from services.solver_service import SolverConfig, run_simulation
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=24, freq="h"))
+    n.snapshot_weightings.loc[:] = 365.0
+    n.add("Carrier", ["AC", "diesel"])
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=[2.0] * 6 + [0.0] * 6 + [5.0] * 8 + [0, 0, 3, 3])
+    n.add(
+        "Generator",
+        "g",
+        bus="b",
+        carrier="diesel",
+        p_nom=6.0,
+        committable=True,
+        p_min_pu=0.2,
+        start_up_cost=100.0,
+    )
+    curve = dict(
+        fuel_curve_slope=2.4,
+        fuel_curve_no_load=0.2,
+        fuel_price=80.0,
+        om_cost_per_run_hour=12.0,
+    )
+    for col, v in curve.items():
+        n.generators.loc["g", col] = v
+
+    def cost():
+        run = (threading.Lock(), threading.Event(), queue.SimpleQueue())
+        status, _ = run_simulation(
+            SolverConfig(), n, *run, state_update=lambda **kw: None
+        )
+        assert status in ("ok", "optimal")
+        return n.objective
+
+    assert cost() == pytest.approx(4_768_360.0)
+    assert ics.opex_step(n, [("Generator", "g")], f, 0.07) == ["g"]
+    g = n.generators.loc["g"]
+    assert (g.fuel_price, g.om_cost_per_run_hour) == pytest.approx((80 * f, 12 * f))
+    assert (g.fuel_curve_slope, g.fuel_curve_no_load) == (2.4, 0.2)
+    assert g.start_up_cost == 100.0
+    assert cost() == pytest.approx(want)
+
+
+def test_the_opex_step_counts_an_asset_as_touched_only_when_a_cost_moved():
+    import pandas as pd
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(2))
+    n.add("Bus", "b")
+    n.add("Generator", ["free", "static"], bus="b", marginal_cost=[0.0, 40.0])
+    zero = pd.DataFrame({"free": [0.0, 0.0], "static": [0.0, 0.0]}, n.snapshots)
+    n.generators_t.stand_by_cost = zero
+    owned = [("Generator", "free"), ("Generator", "static")]
+    assert ics.opex_step(n, owned, 1.15, 0.07) == ["static"]
+    assert n.generators.at["static", "marginal_cost"] == pytest.approx(46.0)
+
+
+def test_the_opex_step_moves_a_run_hour_cost_and_a_typed_stand_by_cost():
+    import pandas as pd
+
+    from services import fuel_curve
+
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", "b")
+    n.add("Generator", ["om", "typed", "timed"], bus="b", p_nom=1.0, committable=True)
+    n.generators.loc["om", ["marginal_cost", "om_cost_per_run_hour"]] = [50.0, 12.0]
+    n.generators.loc["typed", ["stand_by_cost", "fuel_price"]] = [30.0, float("nan")]
+    n.generators_t.stand_by_cost = pd.DataFrame({"timed": [5.0, 0.0]}, n.snapshots)
+    fuel_curve.apply(n)
+    owned = [("Generator", g) for g in ("om", "typed", "timed")]
+    assert ics.opex_step(n, owned, 1.1, 0.07) == ["om", "typed", "timed"]
+    assert fuel_curve.apply(n) == []  # the solve finds the derived costs as they are
+    assert n.generators.at["om", "marginal_cost"] == pytest.approx(55.0)
+    assert n.generators.at["om", "stand_by_cost"] == pytest.approx(13.2)
+    assert n.generators.at["typed", "stand_by_cost"] == pytest.approx(33.0)
+    assert n.generators_t.stand_by_cost["timed"].tolist() == pytest.approx([5.5, 0.0])
+
+
 def test_an_owner_without_operating_costs_is_refused():
     n = pypsa.Network()
     n.add("Bus", "b")
