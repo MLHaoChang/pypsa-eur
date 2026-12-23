@@ -683,6 +683,8 @@ def test_the_system_cost_check_and_the_front_know_the_wear():
 
     worn, plain = run(net(), cfg()), run(net(), cfg("fixed"))
     assert _extra_terms(ctx(worn)) is True and _extra_terms(ctx(plain)) is False
+    plain.meta[W.META_KEY] = "damaged"  # its wear isn't known, so the check can't claim there is none
+    assert _extra_terms(ctx(plain)) is True
     assert _wear_per_year(plain) is None
     two = run(two_periods(), cfg(multi_investment_periods=True))
     total = sum(w["objective_eur"] for w in W.charged(two))
@@ -843,6 +845,7 @@ def test_only_a_plan_sized_without_the_wear_it_would_now_count_reads_out_of_date
     for column, value in (
         ("inv_energy_overnight", float("nan")),
         ("inv_energy_lifetime", 1e300),
+        ("discount_rate", 1e6),  # named, never charged
         ("carrier", "H2"),
     ):
         n = net()
