@@ -853,8 +853,11 @@ def _with_freshness(result: Any) -> Any:
     freshness = solve_freshness()
     out = {**result, **freshness}
     if freshness["inputs_changed_since_solve"]:
-        out["freshness_note"] = ("stale: the inputs changed after this solve, so these results "
-                                 "describe the earlier inputs; re-run before relying on them.")
+        out["freshness_note"] = (
+            "stale: the app now solves this project more accurately (no input changed); re-run before "
+            "relying on these results." if freshness.get("only_rules_changed") else
+            "stale: the inputs changed after this solve, so these results "
+            "describe the earlier inputs; re-run before relying on them.")
     elif freshness["inputs_changed_since_solve"] is False and not freshness["results_current"]:
         out["freshness_note"] = ("not current: these are not verified as this session's optimal LP "
                                  "solve of the current inputs (an AC power flow replaced them, the "

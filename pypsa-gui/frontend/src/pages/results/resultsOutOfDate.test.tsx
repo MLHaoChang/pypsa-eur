@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import NotSolved from './NotSolved'
-import ResultsOutOfDate, { OUT_OF_DATE_FIGURES_TEXT, OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
+import ResultsOutOfDate, {
+  OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_FIGURES_TEXT, OUT_OF_DATE_REASON, OUT_OF_DATE_TEXT, useOutOfDateReasons,
+} from '../../components/ResultsOutOfDate'
 import { renderHook } from '@testing-library/react'
 import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { noteResultsResponse, OUT_OF_DATE_EXPORT_LINE, useResultsOutOfDateFlag } from '../../store/resultsOutOfDate'
@@ -11,6 +13,8 @@ import { useUIStore } from '../../store/uiStore'
 
 const kinds = vi.hoisted(() => ({ stale: ['Optimisation'] as string[] }))
 vi.mock('../../hooks/useStaleRunKinds', () => ({ useStaleRunKinds: () => kinds.stale }))
+const rules = vi.hoisted(() => ({ only: false }))
+vi.mock('../../hooks/useOnlyRulesChanged', () => ({ useOnlyRulesChanged: () => rules.only }))
 const projectRun = vi.hoisted(() => ({ busy: null as object | null }))
 vi.mock('../../hooks/useProjectRun', () => ({ useProjectRun: () => projectRun.busy }))
 vi.mock('../../hooks/useSiteLocationGate', () => ({ SITE_LOCATION_CODE: 'site_location_missing', useSiteLocationGate: () => ({ missing: false, message: null }) }))
@@ -20,6 +24,7 @@ const hdr = (v?: string) => ({ get: (k: string) => (k.toLowerCase() === 'x-resul
 beforeEach(() => {
   kinds.stale = ['Optimisation']
   projectRun.busy = null
+  rules.only = false
   useResultsOutOfDateFlag.setState({ project: null, served: false })
   useUIStore.setState({ uiMode: 'expert', currentProject: 'A' } as never)
 })
@@ -39,6 +44,25 @@ describe('results 204 states', () => {
     expect(buttons).toHaveLength(1)
     fireEvent.click(buttons[0])
     expect(run).toHaveBeenCalledOnce()
+  })
+  it('a run that only a corrected solve rule made out of date never blames an edit', () => {
+    rules.only = true
+    const { unmount } = render(<ResultsOutOfDate figures />)
+    expect(screen.getByRole('status').textContent).toContain('Out of date: the app now solves this project more '
+      + 'accurately. These figures are from the last run. Run again to update them.')
+    unmount()
+    render(<ResultsOutOfDate />)
+    expect(screen.getByRole('status').textContent).toContain(
+      'Out of date: the app now solves this project more accurately. Run again to see the figures.')
+  })
+  it('the reason beside a pill follows the same rule', () => {
+    const Reasons = () => { const why = useOutOfDateReasons(); return <p>{why.reason}|{why.figures}</p> }
+    const { container, rerender } = render(<Reasons />)
+    expect(container.textContent).toBe(`${OUT_OF_DATE_REASON}|${OUT_OF_DATE_FIGURES_REASON}`)
+    rules.only = true
+    rerender(<Reasons />)
+    expect(container.textContent).toBe('The app now solves this project more accurately. Run again to see the figures.'
+      + '|The app now solves this project more accurately. These figures are from the last run. Run again to update them.')
   })
   it("names each mode's own run (template-e2e 18): Guided never says solve", () => {
     noteResultsResponse('/results/generators', 204, hdr('out_of_date'))
