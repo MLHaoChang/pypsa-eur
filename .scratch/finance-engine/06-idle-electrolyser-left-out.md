@@ -3,7 +3,7 @@
 
 # E1-29: 06 — The cost of hydrogen leaves out an electrolyser that never runs
 
-Status: ready-for-agent
+Status: done (#3268)
 Found by: E1-27 (#3232), as a question to finance.
 
 ## Symptom
