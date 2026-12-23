@@ -808,6 +808,11 @@ REPEATED = (
     ". The modelled hours are repeated over the year, and each window falls on its "
     "dates there. The modelled hours have no season, so a window has none either"
 )
+#: ... and the fleet has storage: a run holds one repeat, not two in a row.
+STORES_REFILLED = (
+    ". Each repeat starts with full storage, so a window that runs from one into the "
+    "next can give too few hours without supply"
+)
 #: Steps longer than an hour:
 WHOLE_STEPS = ". A step that a window touches counts as out in full"
 #: A window on an element the MC does not sample:
@@ -966,12 +971,13 @@ def _too_many(n: int) -> str:
     )
 
 
-def simulation_note(windows, snapshots, weights, may_sample) -> dict:
+def simulation_note(windows, snapshots, weights, may_sample, *, stores=False) -> dict:
     """What the reliability simulation will do with the saved windows, said
     before it starts (E4-10): ``simulation_note``, with ``simulation_refused``
     when it cannot run with them; empty where it simply places them on dates.
     ``may_sample``: the elements it can sample as units. "Up to": it may
-    sample fewer, and a window on another adds no run."""
+    sample fewer, and a window on another adds no run. ``stores``: whether the
+    network has storage."""
     from services.adequacy.maintenance import MaintenanceError
 
     mine = {c: spans for c, spans in windows_map(windows).items() if c in may_sample}
@@ -986,8 +992,9 @@ def simulation_note(windows, snapshots, weights, may_sample) -> dict:
         return {"simulation_note": str(exc), "simulation_refused": True}
     if n > MAX_RUNS:
         return {"simulation_note": _too_many(n), "simulation_refused": True}
+    said = REPEATED.removeprefix(". ") + (STORES_REFILLED if stores else "")
     return {
-        "simulation_note": f"{REPEATED.removeprefix('. ')}. The reliability simulation "
+        "simulation_note": f"{said}. The reliability simulation "
         f"runs up to {n} {'time' if n == 1 else 'times'}, once for each different copy "
         "the windows make. Capacity credit (ELCC) with these windows needs a full "
         "modelled year."
@@ -1034,6 +1041,8 @@ def _over_the_year(
     )
     n = sum(len(spans) for spans in mine.values())
     summary = f"{n} of {len(windows)} maintenance windows modelled{REPEATED}"
+    if inputs.storage:
+        summary += STORES_REFILLED
     if axis[1][weighted].max() > 1.0:
         summary += WHOLE_STEPS
     if not_in_fleet:

@@ -505,7 +505,7 @@ export function McPanel() {
 
           <ReliabilityGoalSummary testId="mc-goal" items={['target', 'mc_budget']} mcBudget={result?.draws ?? null} />
           {maintenance?.simulation_note && (
-            <p id="mc-maintenance-note" className="text-[10.5px]" data-testid="mc-maintenance-note">Maintenance windows: {maintenance.simulation_note}</p>
+            <p id="mc-maintenance-note" className={`text-[10.5px]${maintenance.simulation_refused ? ' text-warn' : ''}`} data-testid="mc-maintenance-note">Maintenance windows: {maintenance.simulation_note}</p>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <button

@@ -1539,6 +1539,7 @@ def get_maintenance():
                 n.snapshots,
                 n.snapshot_weightings.generators,
                 {*n.generators.index, *n.links.index},
+                stores=bool(len(n.storage_units) or len(n.stores)),
             )
 
     try:
