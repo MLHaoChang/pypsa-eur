@@ -267,6 +267,17 @@ def test_two_caps_the_tables_digits_make_one_are_told_apart():
     ).startswith("At a cap of 0.0104‱ the plan misses the goal, and at 0.0101‱ no ")
 
 
+def test_of_several_undecided_plans_the_closest_to_the_goal_is_named():
+    rows = [
+        row(W.CAP, 100.0, 3.6, low=2.9),
+        row(W.CAP, 50.0, 3.2, low=2.7),
+        row(W.CAP, 25.0, 3.4, low=2.8),
+        row(W.CAP, 10.0, 3.1, low=3.05),
+    ]
+    said = W.undecided_copy(W.CAP, rows, 3.0, YEAR)
+    assert "but the plan at a cap of 50‱ is not decided" in said
+
+
 def test_the_plan_without_a_cap_is_not_called_a_cap():
     bracket = {"tight": 50.0, "loose": 1e4, "loose_outcome": "miss"}
     rows = [row(W.CAP, 1e4, 9.0)]
