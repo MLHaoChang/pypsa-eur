@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 
 from gridspine.static import harmonic_filter as hf
+from gridspine.static import harmonics as hm
 from services import campus_electrical_service as ce
 from services import equipment_schedule as es
 from services.library.defaults_pack.loader import load_defaults_pack
@@ -25,7 +26,7 @@ from tests.test_equipment_schedule import _run
 PRICE = 18920.0  # EUR per fundamental Mvar, defaults pack 2026-12-18
 
 
-def _site(source="", spectrum=None, bank_mvar=None, i_l=40.0):
+def _site(source="", spectrum=None, bank_mvar=None, i_l=40.0, sk_max_mva=500.0):
     """The engine tests' one-bus site (``tests/gridspine/test_harmonic_filter.py``)."""
     net = pp.create_empty_network(sn_mva=100.0, f_hz=60.0)
     b = pp.create_bus(net, vn_kv=33.0, name="PoC")
@@ -58,6 +59,8 @@ def _site(source="", spectrum=None, bank_mvar=None, i_l=40.0):
         poc_bus=b,
         cases={"max": (800.0, 0.1), "min": (500.0, 0.1)},
         buses=[("PoC", b, 33.0, None)],
+        sk_max_mva=sk_max_mva,
+        limits=hm.Limits(thd_pct=50.0),
     )
 
 
@@ -65,7 +68,7 @@ CHOSEN = dict(
     spectrum="5: 20, 6: 0.5, 7: 14"
 )  # a single-tuned set is chosen; C-type sets are rejected
 INDICATIVE = dict(
-    bank_mvar=21.0, i_l=60.0
+    bank_mvar=21.0, i_l=60.0, sk_max_mva=None
 )  # no unit input: IEEE 519 unknown, a resonance near the 5th
 NONE_NEEDED = dict(spectrum="5: 8, 7: 6")
 NO_PASS = dict(source="6-pulse")

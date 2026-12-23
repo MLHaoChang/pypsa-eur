@@ -1012,6 +1012,8 @@ def grid_transfer(branches, orders, f_factor, vn_kv, sk_mva, z_tr=None) -> dict:
     return dict(zip((int(h) for h in orders), to_grid))
 
 
+#: The basis of the IEEE 519 rows with a set in place: with a filter the lowest fault level is not the worst.
+EACH_LEVEL = "every fault level from the lowest to the highest is held to its own Isc/IL row"
 #: A fail below the maximum fault level on that level's own row alone.
 LEVEL_READING = (
     "only because each fault level is held to its own Isc/IL row; IEEE 519 takes the row from the maximum "

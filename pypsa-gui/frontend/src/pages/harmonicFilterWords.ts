@@ -9,13 +9,33 @@ export const FILTER_GENERIC_UNKNOWN = 'its inputs could not be compared with thi
 export const FILTER_FAILED = 'The harmonic filter design could not run for this campus. The checks above still stand.'
 export const FILTER_UNKNOWN_ROW = 'Indicative: the resonance is cleared, but IEEE 519 and the harmonic duty are not evaluated (no harmonic spectrum).'
 
+export const FILTER_OPEN_ROW = 'Indicative: nothing fails as far as known, but not every limit could be judged.'
+
 /** A status row's note ("not evaluated: …") in words; matched on the engine's stable sentence starts. */
 const NOT_EVALUATED_WORDS: ReadonlyArray<[RegExp, string]> = [
+  [/background alone is over/i, 'the background alone is over the harmonic voltage limit'],
+  [/passes and no resonance flags as far as known/i, 'nothing fails as far as known, but not every limit could be judged'],
   [/IEEE 519 is unknown/i, 'IEEE 519 is unknown (no harmonic spectrum) and no resonance is flagged'],
   [/no load behind the PoC/i, 'the campus has no load at the connection point to size a filter against'],
   [/no short-circuit level/i, 'the connection point has no short-circuit level'],
   [/did not complete/i, 'the harmonic scan of this run did not complete, so no filter is designed'],
 ]
+
+/** What the design could not judge, so that no set can be chosen; matched on the engine's stable words. */
+const NOT_JUDGED_WORDS: ReadonlyArray<[RegExp, string]> = [
+  [/highest fault level is not known/i, 'The highest fault level is not stated. Enter the highest fault level your grid operator states: in the Campus file, "Maximum short-circuit power (MVA)", with its source set to Measured or Datasheet.'],
+  [/no harmonic voltage limits/i, 'The grid code states no harmonic voltage limits, so the harmonic voltage is not judged.'],
+  [/no background measured at order/i, 'The measured background leaves out orders that the site emits, so the harmonic voltage is not judged.'],
+  [/background alone is over/i, 'The background alone is over the harmonic voltage limit. No filter is sized for that.'],
+  [/covers the known harmonic sources only|no harmonic source has inputs/i, 'Harmonic sources of the site have no inputs yet.'],
+  [/cannot be (decided|followed)/i, 'One limit is too close to call over the range of fault levels.'],
+]
+
+/** The reasons in words, each once: from every row's note and `not_judged`. */
+export function notJudgedReasons(rows: readonly HarmonicFilterRow[]): string[] {
+  const text = rows.map(r => `${r.note ?? ''}; ${r.not_judged ?? ''}`).join('; ')
+  return NOT_JUDGED_WORDS.filter(([re]) => re.test(text)).map(([, words]) => words)
+}
 
 export function notEvaluatedWords(note: string | null | undefined): string {
   const hit = NOT_EVALUATED_WORDS.find(([re]) => re.test(note ?? ''))
@@ -87,6 +107,7 @@ export const passFailWords = (v: string | null | undefined): string => (v ? PASS
 
 /** A row's own note, in words: only the indicative sentence is shown (W1: rows with notes only). */
 export function rowNoteWords(row: HarmonicFilterRow): string | null {
-  if (row.verdict === 'unknown') return FILTER_UNKNOWN_ROW
+  if (row.verdict === 'unknown' && (row.duty_verdict == null || row.duty_verdict === 'fundamental only') && !notJudgedReasons([row]).length) return FILTER_UNKNOWN_ROW
+  if (row.verdict === 'unknown') return FILTER_OPEN_ROW
   return null
 }

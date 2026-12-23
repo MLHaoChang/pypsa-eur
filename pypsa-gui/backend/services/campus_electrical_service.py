@@ -340,8 +340,8 @@ FILTER_NO_SCAN = "the harmonic scan of this run did not complete, so no filter i
 #: What a filter design, its basis or its stored tables raise when they cannot be read or computed (a
 #: ``ContractError`` is a ValueError): the stage and the reads catch these by name, never every exception.
 FILTER_READ_ERRORS = (OSError, ValueError, LookupError, TypeError, ArithmeticError)
-#: An indicative (IEEE 519 unknown) set is shown with its note only, never with figures to build from (W1).
-FILTER_INDICATIVE_SHOWN = ("candidate", "kind", "bus", "verdict", "spectrum", "note", "label")
+#: An indicative (IEEE 519 unknown, or a limit not judged) set is shown with its note only, never with figures to build from (W1).
+FILTER_INDICATIVE_SHOWN = ("candidate", "kind", "bus", "verdict", "spectrum", "note", "not_judged", "label")
 
 
 def filter_state(rows: pd.DataFrame) -> str:
@@ -880,10 +880,13 @@ FILTER_DESIGN_FAILED = "no harmonic filter exported: the filter design did not c
 FILTER_EXPORT_STALE = "harmonic filter: these bundles were written with another filter design; run the study again"
 
 
-def filter_known_only(design: dict) -> str | None:
-    """The note of a design sized while harmonic sources had no inputs (``hf.KNOWN_ONLY`` or ``hf.NONE_KNOWN``, and their names)."""
+def filter_open_reason(design: dict) -> str | None:
+    """Why no set of a design can be chosen: the harmonic sources without inputs (``hf.KNOWN_ONLY`` or
+    ``hf.NONE_KNOWN``, and their names) and what could not be judged (``not_judged``, E6-02), or None."""
     parts = (p for r in design["rows"] for p in str(r.get("note") or "").split("; "))
-    return next((p for p in parts if p.startswith((hf.KNOWN_ONLY, hf.NONE_KNOWN))), None)
+    sources = next((p for p in parts if p.startswith((hf.KNOWN_ONLY, hf.NONE_KNOWN))), None)
+    judged = next((str(r["not_judged"]) for r in design["rows"] if r["verdict"] == "unknown" and r.get("not_judged")), None)
+    return "; ".join(filter(None, [sources, judged and hf.NOT_JUDGED + judged])) or None
 
 
 def harmonic_filter_export_note(run: Path, written: dict | None = None, missing: str | None = None) -> str | None:
@@ -905,7 +908,7 @@ def harmonic_filter_export_note(run: Path, written: dict | None = None, missing:
     if written is not None and written.get("record_sha256") != design["record_sha256"]:
         return FILTER_EXPORT_STALE
     if design["state"] != "chosen":
-        return FILTER_NONE_EXPORTED.format(why=filter_known_only(design) or design["state"])
+        return FILTER_NONE_EXPORTED.format(why=filter_open_reason(design) or design["state"])
     try:  # the set as the bundle steps read it; one that does not read is not known (GK A (61) P1)
         q = [b.q_mvar for b in hfe.chosen_branches(design["rows"], design["branches"])]
     except ContractError:

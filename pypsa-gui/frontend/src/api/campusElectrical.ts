@@ -520,7 +520,7 @@ export type HarmonicFilterState =
 
 /** One candidate filter set (`gridspine.static.harmonic_filter.COLUMNS`); a status row (no filter needed, not
  *  evaluated) carries only `verdict`, `note`, `tdd_before_pct`. `verdict`: `chosen`, `pass` (passes, a smaller
- *  set was chosen), `fail`, `unknown` (IEEE 519 unknown: indicative, never chosen). */
+ *  set was chosen), `fail`, `unknown` (IEEE 519 unknown or a limit not judged: indicative, never chosen). */
 export interface HarmonicFilterRow {
   candidate?: number | null
   kind?: string | null
@@ -533,6 +533,12 @@ export interface HarmonicFilterRow {
   tdd_limit_pct?: number | null
   worst_order?: number | null
   tdd_verdict?: string | null
+  /** The harmonic voltage at the connection point with the set in place, against the grid code's limits. */
+  voltage_verdict?: string | null
+  /** The range of fault levels it is judged over; `sk_max_mva` is null when nobody stated the highest. */
+  sk_min_mva?: number | null
+  sk_max_mva?: number | null
+  not_judged?: string | null
   h_p?: number | null
   resonance_verdict?: string | null
   duty_verdict?: string | null

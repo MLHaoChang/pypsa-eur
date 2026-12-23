@@ -1549,7 +1549,7 @@ def _filter_site(run_dir, profile, profile_dirs):
     background = load_background(run_dir)
     site = hf.Site(units=harmonic_units(n, poc, ups=_ups_names(spec)), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
-                   basis=(td.STRICTER, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
+                   basis=(hf.EACH_LEVEL, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {},
                    generation=synchronous_generation(n), sk_max_mva=_stated_sk_max(pcc),
                    limits=hm.limits_from_profile(code)[0])

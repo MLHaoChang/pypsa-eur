@@ -724,8 +724,8 @@ def _filters(run: Path) -> tuple[list, list]:
     it (``_harmonic_filter_results``). Only a chosen set builds (W1): one row per branch, priced per
     fundamental Mvar from the pinned pack row (assumed). "No filter needed" reads as none needed; a design
     that is not evaluated, finds no passing set, could not run or does not read is one row with no rating
-    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results, but one sized
-    while harmonic sources had no inputs is a row that names them (E6-03)."""
+    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results, but one with
+    harmonic sources without inputs (E6-03) or a limit not judged (E6-02) is a row that names them."""
     from services import campus_electrical_service as ce
 
     design = ce._harmonic_filter_results(run)
@@ -742,9 +742,9 @@ def _filters(run: Path) -> tuple[list, list]:
             f"not sized: the filter design could not run ({design['error']})",
         ), []
     if state == "indicative":
-        known_only = ce.filter_known_only(design)
+        open_reason = ce.filter_open_reason(design)
         return (
-            _no_filter("not sized", f"not sized: {known_only}") if known_only else []
+            _no_filter("not sized", f"not sized: {open_reason}") if open_reason else []
         ), []
     if state != "chosen":
         note = design["rows"][0]["note"] if design["rows"] else ""
