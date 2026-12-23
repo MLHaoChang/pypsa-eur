@@ -123,3 +123,41 @@ def test_one_level_is_its_own_worst():
         w.value == w.upper == pytest.approx(t.share(1 / 500.0)[0, 0])
         and w.sk_mva == 500.0
     )
+
+
+@pytest.mark.parametrize("cut", ["MAX_INTERVALS", "MAX_ROUNDS"])
+def test_a_search_that_gives_up_still_bounds_every_level(monkeypatch, cut):
+    # stopped at once, the bound must cover what was not looked at, and a limit under it stays open
+    rng = np.random.default_rng(606)
+    hs = np.array([5.0, 7.0, 11.0])
+    cases = [_terms(rng, hs) for _ in range(40)]
+    s = np.linspace(100, 3000, 4001)
+    monkeypatch.setattr(fr, cut, 1)
+    left_open = 0
+    for t in cases:
+        swept = _rss(t.voltage(1 / s)).max()
+        w = fr.worst(_rss, [(t, "voltage", np.ones(3))], 100, 3000)
+        assert w.upper >= swept * (1 - 1e-9)
+        if w.value < swept * (
+            1 - 1e-6
+        ):  # the peak was not found: no pass just under it
+            assert w.verdict(0.5 * (w.value + swept)) == "unknown"
+            left_open += 1
+    assert left_open
+
+
+def test_a_limit_just_above_the_worst_level_is_decided_and_not_given_up():
+    # a coarse ``rtol`` would stop at a bound above the limit: the halving goes on for the limit alone
+    rng = np.random.default_rng(606)
+    hs = np.array([5.0, 7.0, 11.0])
+    s = np.linspace(100, 3000, 20001)
+    inside = 0
+    for _ in range(40):
+        t = _terms(rng, hs)
+        swept = _rss(t.voltage(1 / s))
+        inside += 0 < swept.argmax() < len(s) - 1
+        args = (_rss, [(t, "voltage", np.ones(3))], 100, 3000)
+        for factor, verdict in ((1 - 1e-3, "fail"), (1 + 1e-3, "pass")):
+            limit = swept.max() * factor
+            assert fr.worst(*args, limit=limit, rtol=0.05).verdict(limit) == verdict
+    assert inside
