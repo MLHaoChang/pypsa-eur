@@ -408,15 +408,19 @@ def _pocket(**kw):
 
 
 def test_what_a_line_holds_is_not_added_again():
-    """Two periods; the line of "f" stands in the second only."""
+    """Two periods; the line of "f" stands in the second only. It holds what the bus lacks without "f", not what it
+    lacks without both."""
     lines = {"p": [(frozenset({"f"}), (False, True))]}
     states = [("f",), ("g",), ("f", "g")]
     pocket = _pocket(feeder_mw={"f": flat, "g": flat}, only_out=states)
     assert cf._without_lines([pocket], lines, 0) == [pocket]
     [left] = cf._without_lines([pocket], lines, 1)
-    assert left.only_out == [("g",)]
-    # Without sizes the bus is cut off with both out, which holds "f" out.
-    assert cf._without_lines([_pocket()], lines, 1) == []
+    assert left.only_out == [("g",), ("f", "g")]
+    # Without sizes the bus is cut off with both out only.
+    plain = _pocket()
+    assert cf._without_lines([plain], lines, 1) == [plain]
+    both = {"p": [(frozenset({"g", "f"}), (True, True))]}
+    assert cf._without_lines([plain], both, 1) == []
     # A line of an outlet says nothing of the feeders alone.
     other = {"p": [(frozenset({"o"}), (True, True))]}
     assert cf._without_lines([_pocket()], other, 1) != []
