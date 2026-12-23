@@ -504,14 +504,16 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize(
-    "tid,npv", [("eh_h2_hub", -1_837_032.50), ("eh_microgrid", 1_653_691.12)]
+    "tid,npv", [("eh_h2_hub", -4_665_562.33), ("eh_microgrid", 1_653_691.12)]
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(reset_backend, tid, npv):
     """The hub and the island were pre-tax (no pack): now every section is
     established, and the post-tax NPV is pinned (a regression pin; the data
     centre above carries the hand check of the tax layer). DC chain 45
     (owner decision DC45-DEGR-ON-1): the island's new battery cycles to end of
-    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22)."""
+    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22).
+    E1-14: the hub's fuel cell is bought, so the compared site no longer has its first
+    10 MW, nor pays their upkeep (was -1 837 032.50)."""
     _case_, res = _case(tid)
     assert res.reasons == {}
     assert res.metrics["project_post_tax_npv"] == pytest.approx(npv, rel=1e-6)
@@ -610,7 +612,10 @@ def test_a_new_sites_shipped_finance_reads_as_assumed_with_its_source(reset_back
     assert cfg["finance"] == FinanceInputs.model_validate(cfg["finance"]).model_dump(
         mode="json"
     )
-    assert set(cfg["finance"]) == set(FinanceInputs.model_fields)
+    # But the start-size answers, stored only once one is given (E1-14).
+    assert set(cfg["finance"]) == set(FinanceInputs.model_fields) - {
+        "start_size_by_asset"
+    }
     assert set(cfg["finance_assumed"]) == {
         k for k in T.FINANCE_SOURCES if cfg["finance"].get(k) not in (None, {}, [])
     }

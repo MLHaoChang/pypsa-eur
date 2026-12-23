@@ -59,7 +59,7 @@
     },
     {
       "item": "existing hub",
-      "note": "in service and sunk: no capex in the case; the candidates the plan builds (the fuel cell above its 10 MW floor included) are the investments. The solve is unchanged",
+      "note": "in service and sunk: no capex in the case; the candidates the plan builds (the fuel cell, at least 10 MW, included) are the investments. The solve is unchanged",
       "source": "assumed",
       "value": "wind_farm, solar_park, site_battery, electrolyser, h2_storage: overnight cost 0, lifetime unlimited"
     },

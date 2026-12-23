@@ -1471,13 +1471,16 @@ def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
 def test_eh_h2_hub_lifecycle_cost_is_pinned():
     """The restated figure on the shipped eh_h2_hub (GK B condition 4): the
     degradation pair skipped, and the lines its counterfactual shares (the
-    bill, the new assets' FOM) booked only where they add cost."""
+    bill, the new assets' FOM) booked only where they add cost. The project
+    buys the 10 MW fuel cell (HUB-FC-1), so its upkeep is an added cost:
+    367,345.85 a year for 2030 to 2044, rising 2 % a year, at 7 % from 2029
+    = 3,763,056.93."""
     from tests.test_template_finance_defaults import _case
 
     _case_, res = _case("eh_h2_hub")
     got = lc.from_finance_result(res)
     lines = {x["key"]: x["value"] for x in got.guided()}
-    assert got.total == pytest.approx(68_799_859.43450959, rel=1e-9)
+    assert got.total == pytest.approx(72_562_916.3630761, rel=1e-9)
     assert lines["capital"] == pytest.approx(57_083_216.96, abs=0.01)
-    assert lines["operation"] == pytest.approx(11_716_642.48, abs=0.01)
+    assert lines["operation"] == pytest.approx(15_479_699.41, abs=0.01)
     assert lines["fuel"] == lines["unserved_energy"] == 0.0

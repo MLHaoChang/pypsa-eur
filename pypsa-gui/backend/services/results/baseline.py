@@ -38,6 +38,7 @@ import queue
 import threading
 from dataclasses import dataclass, field, replace
 
+from services.asset_schema.derive import has_parts
 from services.finance.baseline_text import flag_text  # noqa: F401  (the flags' wording)
 from services.reliability_goal import goal_free_config
 
@@ -62,10 +63,12 @@ class BaselinePlan:
     flags: tuple[str, ...]
     #: owned extendable rows, all fixed in the baseline (at their kept size).
     fixed: tuple[tuple[str, str, float], ...] = field(default=())
+    #: of them, those that start with a priced size the baseline keeps (E1-14).
+    starts: tuple[str, ...] = field(default=())
 
     @property
     def needed(self) -> bool:
-        return bool(self.kept)
+        return bool(self.kept or self.starts)
 
 
 def _num(v) -> float | None:
@@ -81,13 +84,24 @@ def _first_period(n) -> int | None:
     return int(periods[0]) if periods is not None and len(periods) else None
 
 
+def priced(comp: str, row) -> bool:
+    """Whether the size an extendable row starts with has a typed price (E1-14). One known only as a yearly
+    `capital_cost` has no purchase cost the case could charge or ask about."""
+    return has_parts(comp, row) or (_num(row.get("overnight_cost")) or 0.0) > 0.0
+
+
+def built_later(n, row) -> bool:
+    """A row whose build year is after the first period: today's site has none of it."""
+    first, by = _first_period(n), _num(row.get("build_year"))
+    return first is not None and by is not None and by > first
+
+
 def plan_baseline(n, owned: list[tuple[str, str]], *,
                   meter_links: tuple[str, ...] | list[str] = (), bought: frozenset[str] = frozenset()) -> BaselinePlan:
     """Which owned rows the baseline removes or keeps (see the module docstring).
     `bought`: extendable assets whose start size is stated as bought (E1-14):
     the baseline keeps nothing of them."""
-    first = _first_period(n)
-    removed, kept, fixed, flags = [], [], [], []
+    removed, kept, fixed, starts, flags = [], [], [], [], []
     for comp, name in owned:
         spec = _FRAMES.get(comp)
         df = getattr(n, spec[0], None) if spec else None
@@ -101,10 +115,10 @@ def plan_baseline(n, owned: list[tuple[str, str]], *,
         if bool(df.at[name, f"{col}_extendable"]):
             built = _num(df.at[name, f"{col}_opt"]) if f"{col}_opt" in df.columns else None
             built = start if built is None else built
-            by = _num(df.at[name, "build_year"]) if "build_year" in df.columns else None
-            later = first is not None and by is not None and by > first
-            keep = 0.0 if later or name in bought else start
+            keep = 0.0 if name in bought or built_later(n, df.loc[name]) else start
             fixed.append((comp, name, keep))
+            if keep > _EPS_MW and priced(comp, df.loc[name]):
+                starts.append(name)
             if built - keep > _EPS_MW:
                 removed.append((comp, name, keep))
                 if typed == 0.0:
@@ -117,7 +131,7 @@ def plan_baseline(n, owned: list[tuple[str, str]], *,
             if typed is None:
                 flags.append(f"baseline_typing_mismatch:{name}")
     return BaselinePlan(removed=tuple(removed), kept=tuple(kept), flags=tuple(flags),
-                        fixed=tuple(fixed))
+                        fixed=tuple(fixed), starts=tuple(starts))
 
 
 def reference_supplies(n, cfg) -> tuple[dict, ...]:
@@ -388,7 +402,7 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         relaxed += ("baseline_targets_left_out:" + ",".join(targets),)
     if relaxed:
         plan = BaselinePlan(removed=plan.removed, kept=plan.kept,
-                            flags=plan.flags + relaxed, fixed=plan.fixed)
+                            flags=plan.flags + relaxed, fixed=plan.fixed, starts=plan.starts)
     got = Baseline(network=base, lost_load=sink.get("last_lost_load"), plan=plan, digest=key)
     with _CACHE_LOCK:
         if len(_CACHE) >= _CACHE_MAX:

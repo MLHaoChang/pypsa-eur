@@ -254,7 +254,9 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     flags.extend(f"asset_lifetime_unknown:{a.name}" for a in case.assets
                  if a.lifetime_years is None)
     # Generation per asset (degraded) — the PTC and LCOE read it. An asset
-    # without a degradation entry is not established (plan C5, C12).
+    # without a degradation entry is not established (plan C5, C12). Of an asset
+    # that partly stood there already, only the added size's energy (E1-14).
+    added = {a.name: a.added_share for a in case.assets}
     assets_e = sorted({a for t in case.templates for a in t.energy_mwh})
     for a in assets_e:
         f = degr(a)
@@ -266,7 +268,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         for i in range(tl.n):
             t = by_year[i]
             if op[i] and t is not None:
-                arr[i] = t.energy_mwh.get(a, 0.0) * f[i]
+                arr[i] = t.energy_mwh.get(a, 0.0) * f[i] * added.get(a, 1.0)
         energy[a] = arr
     reasons["operating"] = sorted(set(reasons["operating"]))
 

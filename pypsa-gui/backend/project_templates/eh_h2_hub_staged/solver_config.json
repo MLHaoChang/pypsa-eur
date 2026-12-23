@@ -218,7 +218,6 @@
     ],
     "cod_by_asset": {
       "electrolyser": "2027-01-01",
-      "fuel_cell": "2027-01-01",
       "h2_storage": "2027-01-01",
       "site_battery": "2027-01-01",
       "solar_park": "2027-01-01",
@@ -253,7 +252,7 @@
       "electrolyser_new_2027": "afa_25",
       "electrolyser_new_2030": "afa_25",
       "electrolyser_new_2035": "afa_25",
-      "fuel_cell": "afa_20",
+      "fuel_cell": "afa_10",
       "grid_import": "afa_20",
       "h2_storage": "afa_20",
       "site_battery": "afa_10",
@@ -315,7 +314,6 @@
       "source": "assumed",
       "value": {
         "electrolyser": "2027-01-01",
-        "fuel_cell": "2027-01-01",
         "h2_storage": "2027-01-01",
         "site_battery": "2027-01-01",
         "solar_park": "2027-01-01",
@@ -358,7 +356,7 @@
         "electrolyser_new_2027": "afa_25",
         "electrolyser_new_2030": "afa_25",
         "electrolyser_new_2035": "afa_25",
-        "fuel_cell": "afa_20",
+        "fuel_cell": "afa_10",
         "grid_import": "afa_20",
         "h2_storage": "afa_20",
         "site_battery": "afa_10",

@@ -189,10 +189,14 @@ def template(request):
 def baseline(client, session_ctx, install_network, template, tmp_path):
     """The shipped template network as the run's project (in place of
     `tests.test_workflow_tools.baseline`, which the run fixtures build on),
-    read back from its netCDF as a saved project is."""
+    read back from its netCDF as a saved project is. The single-year hub's fuel cell
+    starts at 10 MW here, so its objective has a constant (it ships from 0, E1-14)."""
     from services.solver_service import SolverConfig
 
-    T.BUILDERS[template]().export_to_netcdf(tmp_path / "template.nc")
+    n = T.BUILDERS[template]()
+    if template == "eh_h2_hub":
+        n.links.at["fuel_cell", "p_nom"] = 10.0
+    n.export_to_netcdf(tmp_path / "template.nc")
     install_network(pypsa.Network(tmp_path / "template.nc"))
     name = f"H2 Hub {template}"
     response = client.post(f"/api/projects/{name}")
@@ -759,7 +763,7 @@ def test_a_queued_h2_hub_solve_is_verified_on_the_runs_total_with_its_constant(
         )
     total = _compute_run_objective(saved.network, saved.solver_state["solver_config"])
     assert total is not None and evidence["objective"] == total
-    if template == "eh_h2_hub":  # its constant carries the built assets' CAPEX
+    if template == "eh_h2_hub":  # its constant carries the start size's CAPEX
         assert float(saved.network.objective) != total
 
 
