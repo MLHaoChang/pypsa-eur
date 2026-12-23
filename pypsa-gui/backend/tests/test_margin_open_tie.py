@@ -177,6 +177,84 @@ def test_a_battery_that_shares_the_supplys_name_is_judged_on_its_own():
     assert f["unpriceable"] == ["up"] and f["not_counted"] == {"up": ["poc"]}
 
 
+def test_a_supply_with_outage_data_is_not_named():
+    f = reserve_margin_facts(_open(_net()), _cfg())
+    assert f["not_counted"] == {} and f["unpriceable"] == []
+    assert NOT_COUNTED not in _codes(_open(_net()))
+
+
+def test_nothing_is_logged_when_every_supply_counts():
+    lines = []
+    reserve_margin_facts(_net(), _cfg(), emit=lines.append)
+    assert not [x for x in lines if "not counted" in x]
+
+
+def test_a_refused_supply_has_no_asset_row():
+    f = reserve_margin_facts(_no_data(_net()), _cfg())
+    assert f["unpriceable"] == ["up"] and f["stash"]["assets"] == []
+
+
+@pytest.mark.parametrize("most, unpriceable", [(50.0, ["up"]), (0.0, [])])
+def test_an_import_the_solve_sizes_counts_at_what_it_may_become(most, unpriceable):
+    n = _no_data(_net(links=(("poc", 0.0, 0.002),)))
+    n.links.at["poc", "p_nom_extendable"] = True
+    n.links.at["poc", "p_nom_max"] = most
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
+
+
+@pytest.mark.parametrize("kind", ["line", "reverse"])
+@pytest.mark.parametrize("best, unpriceable", [(1.0, ["up"]), (0.0, [])])
+def test_every_kind_of_way_round_is_read_at_its_best_hour(kind, best, unpriceable):
+    n = _open(_no_data(_net()))
+    hours = [0.0, best, 0.0, 0.0]
+    if kind == "line":
+        n.add("Line", "round", bus0="grid", bus1="site", s_nom=5.0, x=0.1, r=0.01)
+        n.lines_t.s_max_pu["round"] = hours
+    else:
+        n.add("Link", "round", bus0="site", bus1="grid", p_nom=5.0, carrier="AC")
+        n.links.at["round", "p_max_pu"] = 0.0
+        n.links_t.p_min_pu["round"] = [-h for h in hours]
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
+
+
+def test_a_supply_gone_before_the_import_opens_needs_no_data():
+    n, _ = _two_periods(_no_data(_net()))
+    n.links_t.p_max_pu["poc"] = [0.0] * 4 + [1.0] * 4
+    n.generators.at["up", "build_year"] = 2025
+    n.generators.at["up", "lifetime"] = 6
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
+
+
+def test_a_second_way_in_through_other_imports_still_needs_the_data():
+    n = _open(_no_data(_net()))
+    n.add("Bus", "mid", carrier="AC")
+    n.add("Link", "l1", bus0="grid", bus1="mid", p_nom=5.0, carrier="AC")
+    n.add("Link", "l2", bus0="mid", bus1="site", p_nom=5.0, carrier="AC")
+    n.links.loc[["l1", "l2"], "eh_role"] = "grid_import"
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+@pytest.mark.parametrize("rating, unpriceable", [(1.0, ["up"]), (0.0, [])])
+def test_a_supply_one_step_upstream_is_judged_at_the_import(rating, unpriceable):
+    n = _no_data(_net())
+    n.add("Bus", "far", carrier="AC")
+    n.add("Link", "feed", bus0="far", bus1="grid", p_nom=50.0, carrier="AC")
+    n.generators.at["up", "bus"] = "far"
+    n.links.at["poc", "p_max_pu"] = rating
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
+
+
+@pytest.mark.parametrize(
+    "rate, unpriceable", [(0.0, []), (1.0, ["far"]), (1.5, ["far"])]
+)
+def test_a_batterys_entered_rate_is_judged_as_before(rate, unpriceable):
+    n = _open(_net())
+    n.add("StorageUnit", "far", bus="grid", carrier="AC", p_nom=5.0, max_hours=4.0)
+    n.storage_units.loc["far", ["outage_rate_value", "mttr_hours"]] = [rate, 10.0]
+    n.storage_units["outage_rate_basis"] = "FOR"
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
+
+
 # ── chains, storage ───────────────────────────────────────────────────────
 
 

@@ -798,17 +798,16 @@ def _import_trees(topo: dict) -> tuple[dict[int, int], dict[int, set[str]]]:
 
 
 def _link_shut(n, lk: str, snaps, links_active) -> bool:
-    """Whether a ``grid_import`` Link delivers 0 MW in EVERY hour of ``snaps``,
-    whatever its size when it is extendable: not active, unrated, or its
-    p_max_pu, its energization schedule or its efficiency at 0 throughout."""
+    """Whether a ``grid_import`` Link delivers 0 MW in EVERY hour of ``snaps``:
+    not active, unrated (``_branch_rated``: an extendable one at its
+    p_nom_max), or its p_max_pu, its energization schedule or its efficiency at
+    0 throughout. Only whether power passes is read, never how much."""
     from services.adequacy.energization import capped_mw
     from services.adequacy.eh_stages import link_attr_series
 
     if not bool(links_active.get(lk, False)) or not _branch_rated(n, "links", lk, "p_nom"):
         return True
-    ext = "p_nom_extendable" in n.links.columns and bool(n.links.at[lk, "p_nom_extendable"])
-    size = 1.0 if ext else float(n.links.at[lk, "p_nom"])
-    sending = capped_mw(n, lk, size * link_attr_series(n, lk, "p_max_pu", 1.0)[0])
+    sending = capped_mw(n, lk, link_attr_series(n, lk, "p_max_pu", 1.0)[0])
     delivered = sending * link_attr_series(n, lk, "efficiency", 1.0)[0]
     return not bool((pd.Series(delivered, index=n.snapshots).reindex(snaps) > 0).any())
 
@@ -831,7 +830,7 @@ def _let_in_by_no_import(n, elec_buses: set[str], imports: list[str], members: l
         links_active = active("links", P)
         for mem in members:
             key = (mem["kind"], mem["name"])
-            if key in let_in or not bool(active(mem["comp"], P).get(mem["name"], False)):
+            if not bool(active(mem["comp"], P).get(mem["name"], False)):
                 continue
             closed: tuple = ()
             for _target, links, fanout in paths.get(topo["stage_of"].get(mem["bus"]), ()):
