@@ -592,10 +592,15 @@ def band_distance(pcc, requirement, profile) -> list[dict]:
     return list(best.values())
 
 
-def open_reactive_limits(reactive, pcc, requirement, profile) -> dict[str, str]:
+#: The need of a limit that could not be judged, against ``reactive`` for one not met. The app's pages know it by
+#: this name (``financeModel.ts``).
+REACTIVE_NOT_JUDGED = "reactive limit, not judged"
+
+
+def open_reactive_limits(reactive, pcc, requirement, profile) -> dict[str, tuple[str, str]]:
     """
     The operator's P-dependent reactive limits that the exchange with the
-    purchase does not keep, or that cannot be judged: ``{limit: reason}``,
+    purchase does not keep, or that cannot be judged: ``{limit: (need, reason)}``,
     ``limit`` one of ``curve`` (the Q band), ``curve_range`` (P outside its
     range) and ``power_factor``. The study sizes and dispatches to the constant
     limit, so no other candidate of the library would answer these. Judged on
@@ -609,14 +614,17 @@ def open_reactive_limits(reactive, pcc, requirement, profile) -> dict[str, str]:
     out = {}
 
     def reason(limit_text, period, hour, allowed, q):
-        return (f"the study sizes reactive equipment to the constant limit of {q_limit:.2f} Mvar; in {period}, hour "
-                f"{hour}, {limit_text} allows {abs(allowed):.3f} Mvar of {'import' if q > 0 else 'export'} and the "
-                f"exchange is {abs(q):.3f} Mvar")
+        does = "draws" if q > 0 else "supplies"
+        return "reactive", (
+            f"in {period}, hour {hour}, {limit_text} allows {abs(allowed):.3f} Mvar when the site {does} reactive "
+            f"power, but it {does} {abs(q):.3f} Mvar. The study can't size equipment for this limit yet; it uses the "
+            f"constant limit of {q_limit:.2f} Mvar.")
 
     if curve:
         why = _why_unknown(curve, hours, p_ref)
         if why:
-            out["curve"] = f"the operator's curve of reactive power against active power cannot be judged: {why}"
+            out["curve"] = (REACTIVE_NOT_JUDGED,
+                            f"the operator's curve of reactive power against active power cannot be judged: {why}")
         else:
             solved = [h for h in hours if math.isfinite(h.q_final)]
             _, worst, _ = _q_band_status(curve, solved, p_ref, "q_final")
@@ -626,13 +634,14 @@ def open_reactive_limits(reactive, pcc, requirement, profile) -> dict[str, str]:
             beyond = [h for h in solved if q_band_at(curve, h.p / p_ref) is None]
             if beyond:
                 h = beyond[0]
-                out["curve_range"] = (f"the operator's curve gives no limit at this power: {h.p:.2f} MW in {h.period}, "
+                out["curve_range"] = (REACTIVE_NOT_JUDGED,
+                                      f"the operator's curve gives no limit at this power: {h.p:.2f} MW in {h.period}, "
                                       f"hour {h.hour}; it covers {curve['points'][0][0] * p_ref:.2f} to "
                                       f"{curve['points'][-1][0] * p_ref:.2f} MW ({_count(len(beyond), 'hour')} outside)")
     if sides:
         why = _why_unknown(profile[sides[0]], hours, p_ref)
         if why:
-            out["power_factor"] = f"the operator's power factor limit cannot be judged: {why}"
+            out["power_factor"] = REACTIVE_NOT_JUDGED, f"the operator's power factor limit cannot be judged: {why}"
         else:
             kept = [h for h in hours if math.isfinite(h.q_final) and abs(h.p) >= PF_MIN_P_SHARE * p_ref]
             status, worst = _pf_status(profile, kept, "q_final")

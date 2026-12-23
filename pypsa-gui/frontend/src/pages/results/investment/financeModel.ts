@@ -923,6 +923,10 @@ function exportTargetWords(v: string): string {
  *  report and workbook and the assistant (`services/finance/campus_cost.py`, pinned by its test). */
 export const CAMPUS_COST_PRELIMINARY = 'The cost of the campus equipment is preliminary: no finished joint optimisation confirms it.'
 export const CAMPUS_COST_INCOMPLETE = 'The cost of the campus equipment is incomplete: it leaves out what the unmet needs would take.'
+export const CAMPUS_COST_BOTH = `${CAMPUS_COST_INCOMPLETE} It is also preliminary: no finished joint optimisation confirms it.`
+/** A need whose limit could not be judged, not one that is not met (`gridspine.static.campus_compliance`). */
+export const CAMPUS_NOT_JUDGED = 'reactive limit, not judged'
+export const allNotJudged = (needs: { need: string }[]) => needs.length > 0 && needs.every(u => u.need === CAMPUS_NOT_JUDGED)
 
 /** "2039", "2039 and 2051"; at most five years, then "and N more". */
 function yearsWords(when: string): string {
@@ -930,6 +934,8 @@ function yearsWords(when: string): string {
   if (years.length > 5) return `${years.slice(0, 5).join(', ')} and ${years.length - 5} more`
   return years.length > 1 ? `${years.slice(0, -1).join(', ')} and ${years[years.length - 1]}` : when
 }
+
+const COST_PRELIMINARY = 'campus_cost_preliminary', COST_INCOMPLETE = 'campus_needs_unresolved'
 
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   campus_cost_preliminary: () => CAMPUS_COST_PRELIMINARY,
@@ -1097,6 +1103,11 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
   return flags.flatMap(f => {
     if (f.startsWith(LIFE_ENDS) || f.startsWith(AFTER_HORIZON) || stated.has(f)) return []
+    // both marks on the equipment's cost are one sentence, where the unmet needs stand
+    if (flags.includes(COST_INCOMPLETE) && flags.includes(COST_PRELIMINARY)) {
+      if (f === COST_PRELIMINARY) return []
+      if (f === COST_INCOMPLETE) return [line(CAMPUS_COST_BOTH, f)]
+    }
     if (f.startsWith(LIFETIME_UNKNOWN)) {
       // One line for every asset of unknown lifetime, where the first one stood (timeline.py: not checked).
       if (lifetimeSaid) return []

@@ -1,7 +1,7 @@
 // The finance form and report mappings (IC P4 WP4.7a/b), without a DOM.
 import { describe, expect, it } from 'vitest'
 import {
-  assetLabel, projectFlagLines, projectFlagWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
+  assetLabel, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY, projectFlagLines, projectFlagWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
   baselineCaveats, basisStatement, cashflowPivot, cashTotals, counterfactualStatement, errorKey, errorsFor, established, financeErrors, fmtCell,
   fmtHeadline, headlines, numOrNull, parseRateOrList, perYearLists, progressFraction, progressText,
   rateOrListText, studyProgress, studyStale, toTable, waccGate, withKey,
@@ -520,6 +520,15 @@ describe('a code with no words stays out of the text, in the title (UX rule c, G
       { text: `Levelised storage cost is not established: ${UNDESCRIBED_REASON}.`, code: 'lcos_not_established:brand_new:bess' },
     ])
     for (const l of projectFlagLines(['new_flag:keep:this'])) expect(l.text).not.toMatch(SNAKE)
+  })
+
+  it('says both marks on the campus equipment cost in one sentence, the unmet needs first', () => {
+    const texts = (flags: string[]) => projectFlagLines(flags).map(l => l.text)
+    const both = CAMPUS_COST_INCOMPLETE + ' It is also preliminary: no finished joint optimisation confirms it.'
+    expect(texts(['campus_needs_unresolved', 'campus_cost_preliminary'])).toEqual([both])
+    expect(texts(['campus_cost_preliminary', 'campus_needs_unresolved'])).toEqual([both])
+    expect(texts(['campus_cost_preliminary'])).toEqual([CAMPUS_COST_PRELIMINARY])
+    expect(texts(['campus_needs_unresolved'])).toEqual([CAMPUS_COST_INCOMPLETE])
   })
   it('words every reason lcos.py gives, and an unknown one plainly with its code in the title', () => {
     const reasons = ['wacc_nominal_missing', 'degradation_missing:bess_a', 'charging_cost_not_established:bess_a',

@@ -16,8 +16,12 @@ import pandas as pd
 import pytest
 
 from gridspine.static import campus_joint, campus_milp
-from gridspine.static.campus_compliance import band_distance, open_reactive_limits
-from gridspine.static.campus_invest import SelectionState, select_assets
+from gridspine.static.campus_compliance import (
+    REACTIVE_NOT_JUDGED,
+    band_distance,
+    open_reactive_limits,
+)
+from gridspine.static.campus_invest import SelectionState, leave_open, select_assets
 from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_reactive import ReactiveRequirement
@@ -77,8 +81,12 @@ def test_a_profile_without_such_a_limit_leaves_nothing_open():
 def test_the_reason_compares_mvar_with_mvar_at_the_worst_hour():
     out = _limits({"pf_min_lagging": LAGGING}, (3, 40, 13.0, 13.0), (7, 25, 14.4, 14.4))
     assert out == {
-        "power_factor": "the study sizes reactive equipment to the constant limit of 15.00 Mvar; in 2030, hour 7, "
-        "the power factor limit of 0.95 allows 8.217 Mvar of import and the exchange is 14.400 Mvar"
+        "power_factor": (
+            "reactive",
+            "in 2030, hour 7, the power factor limit of 0.95 allows 8.217 Mvar when the site draws reactive power, "
+            "but it draws 14.400 Mvar. The study can't size equipment for this limit yet; it uses the constant "
+            "limit of 15.00 Mvar.",
+        )
     }
 
 
@@ -87,12 +95,12 @@ def test_the_curve_is_judged_in_both_directions():
     q = {"q_capability_pq": CURVE}
     assert _limits(q, (0, 50, 10.0, 10.0), (1, 50, -10.0, -10.0)) == {}
     assert (
-        "allows 10.000 Mvar of import and the exchange is 10.500 Mvar"
-        in _limits(q, (0, 50, 10.5, 10.5))["curve"]
+        "allows 10.000 Mvar when the site draws reactive power, but it draws 10.500 Mvar."
+        in _limits(q, (0, 50, 10.5, 10.5))["curve"][1]
     )
     assert (
-        "allows 10.000 Mvar of export and the exchange is 10.500 Mvar"
-        in _limits(q, (0, 50, -10.5, -10.5))["curve"]
+        "allows 10.000 Mvar when the site supplies reactive power, but it supplies 10.500 Mvar."
+        in _limits(q, (0, 50, -10.5, -10.5))["curve"][1]
     )
 
 
@@ -113,12 +121,12 @@ def test_an_unsolved_hour_does_not_hide_the_hour_that_breaks_a_limit():
     both = {"q_capability_pq": CURVE, "pf_min_lagging": LAGGING}
     out = _limits(both, (0, 40, 14.0, float("nan")), (1, 40, 14.0, 14.0))
     assert set(out) == {"curve", "power_factor"}
-    assert all("in 2030, hour 1, " in reason for reason in out.values())
+    assert all("in 2030, hour 1, " in reason for _, reason in out.values())
 
 
 def test_a_study_wholly_outside_the_curves_range_says_only_that():
     out = _limits({"q_capability_pq": CURVE}, (4, 10, 1.0, 1.0))
-    assert set(out) == {"curve_range"} and "(1 hour outside)" in out["curve_range"]
+    assert set(out) == {"curve_range"} and "(1 hour outside)" in out["curve_range"][1]
 
 
 def test_an_hour_outside_the_curves_range_has_its_own_reason():
@@ -130,8 +138,11 @@ def test_an_hour_outside_the_curves_range_has_its_own_reason():
         (5, 12, 1.0, 1.0),
     )
     assert out == {
-        "curve_range": "the operator's curve gives no limit at this power: 10.00 MW in 2030, hour 4; it covers "
-        "20.00 to 60.00 MW (2 hours outside)"
+        "curve_range": (
+            REACTIVE_NOT_JUDGED,
+            "the operator's curve gives no limit at this power: 10.00 MW in 2030, hour 4; it covers "
+            "20.00 to 60.00 MW (2 hours outside)",
+        )
     }
 
 
@@ -146,8 +157,27 @@ def test_a_limit_that_cannot_be_judged_stays_open(limit, key):
     out = _limits(limit, (0, 40, 1.0, 1.0), req={**REQ, "p_ref_mw": None})
     assert (
         set(out) == {key}
-        and "cannot be judged: connection capacity (P_ref) unknown" in out[key]
+        and out[key][0] == REACTIVE_NOT_JUDGED
+        and "cannot be judged: connection capacity (P_ref) unknown" in out[key][1]
     )
+
+
+def test_a_limit_not_judged_does_not_read_as_one_not_met():
+    """The row that says nothing is needed stays true for one that could not be judged."""
+    columns = ["need", "status", "reason", "existing", "kind", "units", "capex_eur"]
+    row = dict(zip(columns, ["reactive", "not_needed", "", False, "none", 0, 0.0]))
+    out = {
+        "investment": pd.DataFrame([row], columns=columns),
+        "unresolved": [],
+        "cost": pd.DataFrame({"period": [2030]}),
+    }
+    judged, unknown = ("reactive", "over"), (REACTIVE_NOT_JUDGED, "no limit")
+    got = leave_open(out, {"curve_range": unknown})["investment"]
+    assert list(got["need"]) == ["reactive", REACTIVE_NOT_JUDGED]
+    assert list(got["status"]) == ["not_needed", "unresolved"]
+    both = leave_open(out, {"curve_range": unknown, "power_factor": judged})
+    assert list(both["investment"]["reason"]) == ["over", "no limit"]
+    assert [u["need"] for u in both["unresolved"]] == ["reactive", REACTIVE_NOT_JUDGED]
 
 
 # --- whole studies ----------------------------------------------------------
@@ -276,7 +306,7 @@ def test_a_cheaper_joint_purchase_that_opens_a_limit_does_not_replace_the_least_
     tmp_path, monkeypatch
 ):
     """Only the check of the joint purchase finds the limit open: the round's, then the final one."""
-    broken = {"curve": "open"}
+    broken = {"curve": ("reactive", "open")}
     monkeypatch.setattr(campus_joint, "study_open_limits", lambda *a: broken)
     out = _joint_of(tmp_path, PROFILE)
     assert out["fallback"] == campus_milp.KEEPS_MORE_LIMITS

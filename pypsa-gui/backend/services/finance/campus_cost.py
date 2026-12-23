@@ -7,6 +7,16 @@ from __future__ import annotations
 
 PRELIMINARY = "The cost of the campus equipment is preliminary: no finished joint optimisation confirms it."
 INCOMPLETE = "The cost of the campus equipment is incomplete: it leaves out what the unmet needs would take."
+BOTH = (
+    f"{INCOMPLETE} It is also preliminary: no finished joint optimisation confirms it."
+)
+
+
+def marks(preliminary: bool, incomplete: bool) -> list[str]:
+    """The sentence for a cost with these marks, none or one."""
+    if preliminary and incomplete:
+        return [BOTH]
+    return [PRELIMINARY] if preliminary else [INCOMPLETE] if incomplete else []
 
 
 def cost_marks(payload: dict | None) -> list[str]:
@@ -19,13 +29,8 @@ def cost_marks(payload: dict | None) -> list[str]:
         if isinstance(payload.get("campus_study"), dict)
         else {}
     )
-    marks = (
-        [PRELIMINARY]
-        if payload.get("extra_assets") and study.get("preliminary") is not False
-        else []
+    return marks(
+        bool(payload.get("extra_assets")) and study.get("preliminary") is not False,
+        bool(study.get("unresolved"))
+        or "campus_needs_unresolved" in (payload.get("flags") or []),
     )
-    if study.get("unresolved") or "campus_needs_unresolved" in (
-        payload.get("flags") or []
-    ):
-        marks.append(INCOMPLETE)
-    return marks

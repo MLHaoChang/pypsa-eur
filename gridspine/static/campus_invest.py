@@ -1472,7 +1472,7 @@ def reactive_scope(study, req, profile) -> dict:
             "band_hours_outside": hours_outside_curve(pcc, limits, profile)}
 
 
-def study_open_limits(study, req, profile) -> dict[str, str]:
+def study_open_limits(study, req, profile) -> dict[str, tuple[str, str]]:
     """``campus_compliance.open_reactive_limits`` of a re-check."""
     return open_reactive_limits(study.q, _pcc_table(study),
                                 {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
@@ -1480,20 +1480,20 @@ def study_open_limits(study, req, profile) -> dict[str, str]:
 
 def leave_open(out, open_limits) -> dict:
     """``out`` (a finished result's ``investment`` and ``unresolved``) with each
-    limit of ``open_limits`` (``study_open_limits``) as an unresolved reactive
-    need: in ``unresolved`` and as a row of the table, which the app reads.
-    What was bought stays bought and priced; a reactive row that says
-    ``not_needed`` becomes the first of them."""
-    inv, reasons = out["investment"], list(open_limits.values())
-    unresolved = [*out["unresolved"], *({"need": "reactive", "reason": r} for r in reasons)]
+    limit of ``open_limits`` (``study_open_limits``) as an unresolved need: in
+    ``unresolved`` and as a row of the table, which the app reads. What was
+    bought stays bought and priced; a reactive row that says ``not_needed``
+    becomes the first limit not met."""
+    inv, left = out["investment"], sorted(open_limits.values(), key=lambda x: x[0] != "reactive")
+    unresolved = [*out["unresolved"], *({"need": n, "reason": r} for n, r in left)]
     idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
-    if reasons and len(idle):
+    if left and left[0][0] == "reactive" and len(idle):
         inv = inv.copy()
-        inv.loc[idle[0], ["status", "reason"]] = ["unresolved", reasons.pop(0)]
-    if reasons:
-        rows = [{"need": "reactive", "existing": False, "kind": "none", "units": 0, "status": "unresolved", "reason": r,
+        inv.loc[idle[0], ["status", "reason"]] = ["unresolved", left.pop(0)[1]]
+    if left:
+        rows = [{"need": n, "existing": False, "kind": "none", "units": 0, "status": "unresolved", "reason": r,
                  "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
-                 "invest_period": min(out["cost"]["period"])} for r in reasons]
+                 "invest_period": min(out["cost"]["period"])} for n, r in left]
         more = pd.DataFrame(rows, columns=inv.columns).astype(inv.dtypes.to_dict())
         inv = pd.concat([inv, more], ignore_index=True)
     return {**out, "investment": inv, "unresolved": unresolved}

@@ -16,7 +16,7 @@ import { nk } from '../../../utils/queryKeys'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
-  AVOIDED_PREFIX, basisStatement, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
+  AVOIDED_PREFIX, allNotJudged, basisStatement, CAMPUS_NOT_JUDGED, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
   uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
@@ -268,9 +268,7 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
       <p data-testid="ic-campus-method">
         {c.method ? `From the grid study's ${c.method} result.`
           : 'The report does not say which grid study result this came from.'}
-        {c.rows.length > 0 && ' Bought as owner capex, beside the network assets.'}
-        {c.preliminary && ` ${CAMPUS_COST_PRELIMINARY}`}
-        {n > 0 && ` ${CAMPUS_COST_INCOMPLETE}`}</p>
+        {c.rows.length > 0 && ' Bought as owner capex, beside the network assets.'}</p>
       {c.rows.length > 0 && (
         <div className="overflow-x-auto">
           <table className="text-[11px] w-full" data-testid="ic-campus-assets">
@@ -309,8 +307,10 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
       ))}
       {n > 0 && (
         <div role="note" className="text-warn" data-testid="ic-campus-unresolved">
-          <p>The grid study found no equipment for {n === 1 ? '1 need' : `${n} needs`}, so by this
-            {' '}screening the design does not meet the grid-code profile:</p>
+          <p>The grid study {c.unresolved.some(u => u.need === CAMPUS_NOT_JUDGED) ? (allNotJudged(c.unresolved)
+            ? 'could not judge' : 'could not meet or judge') : 'found no equipment for'} {n === 1 ? '1 need' : `${n} needs`},
+            {' '}so by this screening {allNotJudged(c.unresolved) ? 'it is not shown that the design meets'
+              : 'the design does not meet'} the grid-code profile:</p>
           <ul className="pl-3 list-disc">
             {c.unresolved.slice(0, MAX_NEEDS_LISTED).map((u, i) => <li key={i}>{u.need}: {u.reason}</li>)}
             {n > MAX_NEEDS_LISTED && <li>+{n - MAX_NEEDS_LISTED} more</li>}

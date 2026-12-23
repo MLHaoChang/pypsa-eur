@@ -1286,7 +1286,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     if best is None or state.stands_against(frozenset(best_open), best.cost, c8_cost):
         why = ("no AC-feasible point was found" if best is None else
                KEEPS_MORE_LIMITS if best_open.keys() != state.open_limits else
-               f"no AC-feasible point is cheaper than the least-cost choice ({best.cost:,.0f} against "
+               f"no AC-feasible point is cheaper than the least-cost choice (EUR {best.cost:,.0f} against "
                f"{c8_cost:,.0f} per year)")
         if stop == "cancelled":
             why = f"cancelled after {len(history) - 1} iteration(s): {why}"

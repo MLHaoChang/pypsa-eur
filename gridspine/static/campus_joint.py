@@ -389,7 +389,7 @@ def select_joint(
         left_open = study_open_limits(held.study, req, state.profile)
         if state.stands_against(frozenset(left_open), mine, cost):
             why = (
-                f"no purchase that holds at every hour is cheaper than the least-cost choice ({cost:,.0f} per year)"
+                f"no purchase that holds at every hour is cheaper than the least-cost choice (EUR {cost:,.0f} per year)"
                 if left_open.keys() == state.open_limits
                 else KEEPS_MORE_LIMITS
             )

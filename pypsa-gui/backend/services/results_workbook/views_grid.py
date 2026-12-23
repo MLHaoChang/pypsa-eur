@@ -328,11 +328,9 @@ def _electrical_design(run, project) -> ViewData | None:
     if res.get("investment_out_of_date"):
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     cost = res.get("cost") or []
-    if cost and state.get("owner_assets_preliminary") is not False:
-        d.notes.append(f"{run.name}: {campus_cost.PRELIMINARY}")
-    if cost and res.get("unresolved"):
-        d.notes.append(f"{run.name}: {campus_cost.INCOMPLETE}")
     if cost:
+        d.notes += [f"{run.name}: {m}" for m in campus_cost.marks(
+            state.get("owner_assets_preliminary") is not False, bool(res.get("unresolved")))]
         periods = {str(p) for p in _periods(n)}
         for field, label, unit in (("capex_eur", "Electrical capex", "EUR"),
                                    ("capex_replacement_eur", "Electrical capex, renewals", "EUR"),

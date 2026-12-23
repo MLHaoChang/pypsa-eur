@@ -12,7 +12,7 @@ import openpyxl
 import pytest
 
 from services import chat_tools
-from services.finance.campus_cost import INCOMPLETE, PRELIMINARY, cost_marks
+from services.finance.campus_cost import BOTH, INCOMPLETE, PRELIMINARY, cost_marks
 from services.finance.export_xlsx import build_workbook
 from services.reports import chapters
 
@@ -53,7 +53,7 @@ FRONTEND = (
         ),
         (
             {"extra_assets": [ASSET], "campus_study": {"unresolved": [NEED]}},
-            [PRELIMINARY, INCOMPLETE],
+            [BOTH],
         ),
         (
             {"flags": ["campus_needs_unresolved"]},
@@ -71,6 +71,13 @@ def test_the_page_says_the_same_sentences():
     text = FRONTEND.read_text(encoding="utf-8")
     assert f"CAMPUS_COST_PRELIMINARY = '{PRELIMINARY}'" in text
     assert f"CAMPUS_COST_INCOMPLETE = '{INCOMPLETE}'" in text
+    assert BOTH.replace(INCOMPLETE, "`${CAMPUS_COST_INCOMPLETE}") + "`" in text
+
+
+def test_the_page_knows_a_limit_that_could_not_be_judged_by_its_name():
+    compliance = pytest.importorskip("gridspine.static.campus_compliance")
+    text = FRONTEND.read_text(encoding="utf-8")
+    assert f"CAMPUS_NOT_JUDGED = '{compliance.REACTIVE_NOT_JUDGED}'" in text
 
 
 def test_the_workbook_the_report_and_the_assistant_carry_both_marks():
@@ -86,7 +93,7 @@ def test_the_workbook_the_report_and_the_assistant_carry_both_marks():
     report.sections["project"].payload.update(added)
     summary = openpyxl.load_workbook(io.BytesIO(build_workbook(report)))["Summary"]
     caveats = [r[1] for r in _values(summary) if r[0] == "Caveat"]
-    assert caveats[-2:] == [PRELIMINARY, INCOMPLETE]
+    assert caveats[-1:] == [BOTH] and PRELIMINARY not in caveats
 
     stored = _ic_report()
     payload = stored["sections"]["project"]["payload"]
@@ -98,10 +105,9 @@ def test_the_workbook_the_report_and_the_assistant_carry_both_marks():
         _collect(ic_report=stored).sections[chapters.INVESTMENT].payload
     )
     assert [ln for ln in lines if "campus equipment" in ln] == [
-        f"Investment case: {PRELIMINARY}",
-        f"Investment case: {INCOMPLETE}",
+        f"Investment case: {BOTH}",
     ]
     out = chat_tools._ic_summary({"status": "done"}, stored)
-    assert len(out["flags"]) < 9 and out["campus_cost"] == [PRELIMINARY, INCOMPLETE]
+    assert len(out["flags"]) < 9 and out["campus_cost"] == [BOTH]
     del payload["extra_assets"], payload["campus_study"]
     assert "campus_cost" not in chat_tools._ic_summary({"status": "done"}, stored)

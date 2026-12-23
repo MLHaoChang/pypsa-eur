@@ -29,7 +29,7 @@
 // One line under Investment says which of the two feeds the investment case
 // (owner decision 2026-10-12: the joint optimisation when it is fresh and found
 // its own choice, else the least-cost one), so the switch is never silent.
-import { assetLabel, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY } from './results/investment/financeModel'
+import { allNotJudged, assetLabel, CAMPUS_COST_BOTH, CAMPUS_COST_INCOMPLETE, CAMPUS_NOT_JUDGED, CAMPUS_COST_PRELIMINARY } from './results/investment/financeModel'
 import {
   type BandDistance, type CampusMilp, type CampusState, type CostBasis, type CostRow, type HistoryRow, type HorizonScope, type HubCost,
   type InvestmentRow, type InvestScope, type InvestStatus, type MilpHistoryRow, type MilpStop, type MilpSummary, type ParallelScope, type PccTapControl,
@@ -230,10 +230,9 @@ function CostMarks({ preliminary, incomplete, milp }: { preliminary: boolean; in
   const ended = !milp?.stale && (milp?.results?.stop === 'converged' || milp?.results?.stop === 'delta_floor')
   return (
     <p data-testid="invest-cost-marks" className="text-[12px] text-warn mb-2">
-      {[preliminary && CAMPUS_COST_PRELIMINARY,
-        // with a need no library item meets, the joint optimisation refuses the site: that need comes first
-        preliminary && !ended && !incomplete && 'Run the joint optimisation to its end.',
-        incomplete && CAMPUS_COST_INCOMPLETE].filter(Boolean).join(' ')}
+      {!incomplete ? CAMPUS_COST_PRELIMINARY : preliminary ? CAMPUS_COST_BOTH : CAMPUS_COST_INCOMPLETE}
+      {/* with a need no library item meets, the joint optimisation refuses the site: that need comes first */}
+      {!incomplete && !ended && ' Run the joint optimisation to its end.'}
     </p>
   )
 }
@@ -246,12 +245,14 @@ function BandDistanceLine({ scope }: { scope?: InvestScope | null }) {
   const rows = scope?.band_distance ?? []
   const left = scope?.band_hours_outside ?? 0
   if (!rows.length && !left) return null
-  const part = (d: BandDistance) => {
+  const part = (d: BandDistance, i: number) => {
+    const first = i === 0
     const text = d.mvar >= 0 ? mvarText(d.mvar) : -d.mvar <= Q_TOL_MVAR ? 'at the limit' : `outside by ${mvarText(-d.mvar)}`
-    return `${d.direction} ${text} (${d.period}, hour ${d.hour})`
+    return `${text} when ${first ? 'the site' : 'it'} ${d.direction === 'import' ? 'draws' : 'supplies'} reactive power (${d.period}, hour ${d.hour})`
   }
+  const outside = rows.some(d => -d.mvar > Q_TOL_MVAR)
   return (
-    <p data-testid="invest-band-distance" className="text-[12px] mb-2">
+    <p data-testid="invest-band-distance" className={`text-[12px] mb-2 ${outside ? 'text-warn' : ''}`}>
       {rows.length > 0 && `Distance to the operator's reactive limit: ${rows.map(part).join(', ')}. `
         + 'Judged with everything in service; not judged in outages. '}
       {left > 0 && `${left === 1 ? '1 hour lies' : `${left} hours lie`} outside the power range of the operator's curve, `
@@ -260,13 +261,17 @@ function BandDistanceLine({ scope }: { scope?: InvestScope | null }) {
   )
 }
 
+const unmetOf = (milp?: CampusMilp | null) => (milp?.results?.investment ?? [])
+  .filter(x => x.status === 'unresolved').map(x => ({ need: x.need, reason: x.reason ?? '' }))
+
 /** The needs a choice leaves open, each with its reason. */
 function UnmetNeeds({ rows, testid }: { rows: { need: string; reason: string }[]; testid: string }) {
   if (!rows.length) return null
   return (
     <div data-testid={testid} role="alert" className="mt-3 rounded border border-danger/50 bg-danger/5 px-3 py-2">
       <div className="text-[12px] font-semibold text-danger">
-        {rows.length === 1 ? '1 need' : `${rows.length} needs`} the study could not meet
+        {rows.length === 1 ? '1 need' : `${rows.length} needs`} the study could not {allNotJudged(rows) ? 'judge'
+          : rows.some(u => u.need === CAMPUS_NOT_JUDGED) ? 'meet or judge' : 'meet'}
       </div>
       <ul className="text-[12px] mt-1 space-y-1">
         {rows.map((u, i) => (
@@ -281,11 +286,13 @@ const mvarText = (v: number) => `${v.toFixed(2)} Mvar`
 
 /** Owner decision 2026-10-13: the needs the run the case uses could not meet are passed to the
  *  investment case, which flags the case. Said only when there are any. */
-function IcUnresolvedLine({ count }: { count: number }) {
+function IcUnresolvedLine({ count, notJudged }: { count: number; notJudged: boolean }) {
   if (!(count > 0)) return null
   return (
     <p data-testid="invest-ic-unresolved" className="text-[12px] text-warn mb-2">
-      {count === 1
+      {notJudged
+        ? `${count === 1 ? '1 need' : `${count} needs`} that could not be judged ${count === 1 ? 'is' : 'are'} passed to the investment case as a flag: it is not shown that the case is compliant.`
+        : count === 1
         ? '1 unresolved need is passed to the investment case as a flag: the case is not compliant without it.'
         : `${count} unresolved needs are passed to the investment case as a flag: the case is not compliant without them.`}
     </p>
@@ -335,7 +342,8 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
           sources (source: literature) or assumed where none was found, not quotes.
         </p>
         <IcSourceLine state={state} />
-        <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0} />
+        <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0}
+                          notJudged={allNotJudged(state.owner_assets_method === 'milp' ? unmetOf(state.milp) : unresolved)} />
         {marks}
         <BandDistanceLine scope={r.scope} />
         {r.cost_basis && <CostBasisLine basis={r.cost_basis} />}
@@ -411,7 +419,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
   const s = m.summary
   const comparison = m.comparison ?? []
   const saving = s.c8_cost - s.milp_cost
-  const unmet = (m.investment ?? []).filter(x => x.status === 'unresolved').map(x => ({ need: x.need, reason: x.reason ?? '' }))
+  const unmet = unmetOf(milp)
   return (
     <div data-testid="campus-milp">
       <PageSection title="Joint optimisation" hint="every asset chosen together (MILP), beside the least-cost choice">
@@ -435,6 +443,9 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
         )}
         <MilpHours s={s} />
         <CostMarks preliminary={s.finished !== true} incomplete={unmet.length > 0} milp={milp} />
+        {s.finished === true && unmet.length === 0 && !milp.stale && (
+          <p data-testid="milp-confirms" className="text-[12px] mb-1">This confirms the cost of the campus equipment.</p>
+        )}
         <BandDistanceLine scope={m.scope} />
         {m.fallback != null && (
           <p data-testid="milp-fallback" className="text-[12px] mb-1">
@@ -526,6 +537,9 @@ function MilpHistoryList({ rows }: { rows: MilpHistoryRow[] }) {
   )
 }
 
+/** A need no item was tried for: what it takes is not known, so it has no units and no cost. */
+const unknown = (x: InvestmentRow) => x.status === 'unresolved' && x.library_id == null
+
 function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; testid?: string }) {
   return (
     <TableScroll>
@@ -558,11 +572,11 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
                 {x.library_id ? <span title={x.library_id}>{assetLabel(x.library_id)}</span> : '—'}
                 {x.length_km != null && <span className="text-muted"> · {x.length_km} km</span>}
               </td>
-              <td className="pr-3 tabular-nums">{x.units}</td>
+              <td className="pr-3 tabular-nums">{unknown(x) ? '—' : x.units}</td>
               <td data-testid="invest-bought" className="pr-3 tabular-nums whitespace-nowrap">{boughtText(x)}</td>
               <td className="pr-3 tabular-nums">{x.library_id == null ? '—' : (x.invest_period ?? '—')}</td>
-              <td className="pr-3 tabular-nums text-right">{formatEur(x.capex_eur)}</td>
-              <td className="pr-3 tabular-nums text-right">{formatEur(x.annualised_eur_per_a)}</td>
+              <td className="pr-3 tabular-nums text-right">{unknown(x) ? '—' : formatEur(x.capex_eur)}</td>
+              <td className="pr-3 tabular-nums text-right">{unknown(x) ? '—' : formatEur(x.annualised_eur_per_a)}</td>
               <td className="pr-3">{x.existing ? 'yes' : 'no'}</td>
               <td><Tag tone={STATUS_TONE[x.status]}>{STATUS_TEXT[x.status] ?? x.status}</Tag></td>
             </tr>

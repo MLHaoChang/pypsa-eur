@@ -27,7 +27,15 @@ const q = new URLSearchParams(location.search), site = q.get('site')!, joint = q
 document.documentElement.dataset.theme = q.get('theme') ?? 'light'
 useUIStore.setState({ uiMode: 'expert', currentProject: 'Demo' } as never)
 const all = { dc: ${fs.readFileSync(path.join(DIR, 'eh_datacenter.json'), 'utf8')}, con: ${fs.readFileSync(path.join(DIR, 'eh_concentrator_staged.json'), 'utf8')} } as any
-const g = all[site === 'ic' ? 'con' : site], rows = g.results.investment as any[]
+const limit = site === 'limit'                       // example figures: the data center with a tighter operator's curve
+const g = all[site === 'ic' ? 'con' : limit ? 'dc' : site]
+if (limit) {
+  const reason = "in 2030, hour 158, the operator's curve allows 14.000 Mvar when the site draws reactive power, but it draws 15.509 Mvar. The study can't size equipment for this limit yet; it uses the constant limit of 19.20 Mvar."
+  g.results.investment = g.results.investment.map((r: any) => r.need === 'reactive' ? { ...r, status: 'unresolved', reason } : r)
+  g.results.unresolved = [{ need: 'reactive', reason }]
+  g.results.scope.band_distance = g.results.scope.band_distance.map((d: any) => d.direction === 'import' ? { ...d, mvar: -1.51, band_mvar: 14 } : d)
+}
+const rows = g.results.investment as any[]
 const unmet = rows.filter(r => r.status === 'unresolved'), bought = rows.filter(r => r.status === 'chosen')
 const finished = joint && g.milp?.summary?.finished === true
 const state = { campus_yaml: 'campus:', skipped: [], profiles: {}, settings: null, stale: false, hub_cost: null, hub_cost_reason: null,
@@ -60,6 +68,7 @@ try {
     ['preliminary-light', 'site=dc', 'light', '[data-testid=campus-investment]', 520],
     ['joint-confirmed-light', 'site=dc&joint=1', 'light', '[data-testid=campus-milp]', 440],
     ['incomplete-light', 'site=con', 'light', '[data-testid=campus-investment]', 620],
+    ['unmet-limit-dark', 'site=limit', 'dark', '[data-testid=campus-investment]', 760],
     ['investment-case-dark', 'site=ic', 'dark', '[data-testid=ic-campus]', 420],
   ].filter(x => !ONLY || ONLY.split(',').includes(x[0]))) {
     const p = await (await b.newContext({ viewport: { width: 1040, height: 1200 }, deviceScaleFactor: 2 })).newPage()
