@@ -136,7 +136,7 @@ def _apart(load, count, **unit):
     """The cost with each module as a unit of its own."""
     n = _net(load, **unit)
     row = n.generators.loc["u"]
-    keep = [c for c in row.index if c.startswith("ramp_limit")]
+    keep = [c for c in row.index if c.startswith("ramp_limit") or c == "start_up_cost"]
     for k in range(1, count):
         n.add(
             "Generator",
@@ -190,6 +190,37 @@ def test_a_plant_of_modules_costs_what_its_modules_cost_apart(seed):
         assert plant < apart
     else:
         assert plant == pytest.approx(apart)
+
+
+def test_a_module_that_stops_gave_no_more_than_its_stop_limit():
+    """2 x 10 MW give 14 MW at most in the hour before one stops at 4, not 16 (974 then). Apart they cost 1,568: the
+    one that stops could not come down from 8 to 4 in an hour, which the rows on the sum cannot see."""
+    load = [18.0, 20.0, 10.0, 20.0, 16.0, 8.0]
+    limits = {
+        "ramp_limit_up": 0.1,
+        "ramp_limit_down": 0.2,
+        "ramp_limit_start_up": 1.0,
+        "ramp_limit_shut_down": 0.4,
+        "start_up_cost": 30.0,
+    }
+    cost, plan = _solve(_net(load, modules=2, **limits))
+    assert plan[1] == 14.0
+    assert cost == pytest.approx(1172.0)
+    assert _apart(load, 2, **limits) == pytest.approx(1568.0)
+
+
+def test_a_module_that_starts_gives_no_more_than_its_start_limit():
+    """One module at 10 MW; the second starts at 6 at most, so 16 of the 18 MW, whatever the first could ramp."""
+    edges = {"ramp_limit_start_up": 0.6, "ramp_limit_shut_down": 0.6}
+    n = _net(
+        [6.0, 10.0, 18.0],
+        modules=2,
+        **edges,
+        p_min_pu=0.6,
+        ramp_limit_up=1.0,
+        ramp_limit_down=1.0,
+    )
+    assert _solve(n)[1] == [6.0, 10.0, 16.0]
 
 
 def test_a_module_that_starts_hides_no_ramp_down_of_the_other():
@@ -347,6 +378,18 @@ def test_which_relaxed_plans_read_out_of_date(unit, reached):
     n = _process(**unit)
     assert R.touches(n, SolverConfig()) is reached
     assert R.touches(n, SolverConfig(process_uc="binary")) is False
+
+
+@pytest.mark.parametrize("extendable, reached", [(False, True), (True, False)])
+def test_an_island_plan_with_availability_by_hour_reads_out_of_date(
+    extendable, reached
+):
+    from services.solver_service import SolverConfig
+
+    unit = {**NO_LIMIT, "p_max_pu": [1.0, 0.5, 1.0]}
+    n = _net([5.0] * 3, **unit, committable=False, p_nom_extendable=extendable)
+    assert R.touches(n, SolverConfig()) is False
+    assert R.touches(n, SolverConfig(island_constraints=True)) is reached
 
 
 @pytest.mark.parametrize("extendable, reached", [(False, True), (True, False)])

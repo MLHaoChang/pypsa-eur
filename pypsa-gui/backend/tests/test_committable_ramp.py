@@ -509,6 +509,16 @@ def test_a_covered_unit_with_scenarios_is_refused():
         R.wrap_lp(n, None)
 
 
+def test_an_island_unit_with_scenarios_is_refused_once_it_is_on_off():
+    """The island commits its generators after the rows are chained, so the solve itself checks again."""
+    n = _net(ramp_limit_start_up=0.5, committable=False)
+    n.set_scenarios({"a": 0.5, "b": 0.5})
+    fn = R.wrap_lp(n, None, island=True)
+    n.generators["committable"] = n.generators.index.get_level_values("name") == "gt"
+    with pytest.raises(R.ScenariosNotCovered, match="gt"):
+        fn(n, n.snapshots)
+
+
 def test_a_rate_without_a_start_time_keeps_the_static_limits():
     """Both columns are needed to derive the limits; with one, the unit's own ramp attributes stand."""
     n = _net(ramp_limit_start_up=0.5, ramp_limit_up=0.3)
