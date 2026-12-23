@@ -270,6 +270,23 @@ def test_a_line_or_transformer_round_the_import_counts_as_open(active, unpriceab
         assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable, comp
 
 
+@pytest.mark.parametrize("bus0, bus1", [("grid", "site"), ("site", "grid")])
+@pytest.mark.parametrize("comp", ["Line", "Transformer"])
+def test_a_line_or_transformer_is_open_from_either_end(comp, bus0, bus1):
+    n = _open(_no_data(_net()))
+    n.add(comp, "round", bus0=bus0, bus1=bus1, x=0.1, s_nom=5.0)
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_a_supply_that_reaches_a_critical_bus_without_a_load_still_needs_the_data():
+    n = _open(_no_data(_net()))
+    n.add("Bus", "hall", carrier="AC")
+    n.add("Link", "feeder", bus0="grid", bus1="hall", p_nom=5.0, carrier="AC")
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
+    n.buses["eh_critical"] = n.buses.index == "hall"
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
 def _second_import(n, **attrs):
     n.add("Link", "second", p_nom=30.0, carrier="AC", **attrs)
     n.links.at["second", "eh_role"] = "grid_import"
