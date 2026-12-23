@@ -44,7 +44,8 @@ import { CREATE_LABEL } from './newProjectVocabulary'
 
 export interface NewProjectWizardProps {
   existingProjects: ProjectInfo[]
-  onConfirm: (name: string) => void  // legacy "create blank" handler
+  // "Create blank". `overwrite` is true only when the overwrite warning was shown.
+  onConfirm: (name: string, overwrite: boolean) => void
   onClose: () => void
   isPending: boolean
   // Which tab to land on. The projects home surfaces the four tabs as four
@@ -184,8 +185,9 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
 
   const trimmed = name.trim()
   const existing = existingProjects.find(p => p.name === trimmed)
-  const willOverwrite = existing !== undefined && existing.bus_count > 0
-  const commit = () => { if (trimmed) onConfirm(trimmed) }
+  // Whatever its bus count: an empty project can still hold a chat history.
+  const willOverwrite = existing !== undefined
+  const commit = () => { if (trimmed) onConfirm(trimmed, willOverwrite) }
   // P30 (B6): the backend's own projects root (local mode). Hosted mode
   // (404 → null) and a failed read show no line rather than a wrong path.
   // The folder itself is never named (gate B6-1): the backend's allocator
@@ -250,7 +252,7 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
             A project named <strong>{trimmed}</strong> already exists with {existing.bus_count} buses.
-            Creating a new project here will <strong>overwrite it</strong>.
+            Creating a new project here will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>
       )}
@@ -535,6 +537,10 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
 
 // ── Tab 4: Clone — fork an existing project ───────────────────────────────
 
+function hasUnsaved(info: { depth: number; unsaved: boolean } | undefined): boolean {
+  return !!info && (info.unsaved || info.depth > 0)
+}
+
 function CloneTab({ existingProjects, onClose, initialSource }: {
   existingProjects: ProjectInfo[]
   onClose: () => void
@@ -544,6 +550,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
   const setCurrentProject = useUIStore(s => s.setCurrentProject)
   const setProjectName    = useUIStore(s => s.setProjectName)
   const currentProject    = useUIStore(s => s.currentProject)
+  const readOnly          = useUIStore(s => s.readOnly)
   const openInWorkbench = useOpenInWorkbench()
   const [sourceId, setSourceId] = useState<string | null>(initialSource ?? null)
   const [newName, setNewName]   = useState('')
@@ -560,7 +567,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
     staleTime: 10_000,
   })
 
-  // Dirty-state probe. Any pending undo means there are unsaved edits in the
+  // Dirty-state probe. Pending undo steps or unsaved results mean work in the
   // CURRENT project that the clone's `projectsApi.load(source)` step will
   // discard (load REPLACES the in-memory network with the source's contents).
   // We warn the user before they hit Clone — the established pattern in this
@@ -572,10 +579,14 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
     refetchInterval: 3000,
     staleTime: 0,
   })
-  const dirty = (undoInfo?.depth ?? 0) > 0
+  // `unsaved` too: a project that was just solved has depth 0 and unsaved results.
+  const dirty = hasUnsaved(undoInfo)
+  // How far the clone got: before `load` ran, or when it was refused, the
+  // network in memory is still the user's own.
+  const loadStage = useRef<'before' | 'loading' | 'loaded'>('before')
 
   const cloneMut = useMutation({
-    mutationFn: async ({ src, dest }: { src: string; dest: string }) => {
+    mutationFn: async ({ src, dest, overwrite }: { src: string; dest: string; overwrite: boolean }) => {
       // Load source into memory then save under destination. Two-step is
       // simpler than a backend clone endpoint and uses existing primitives.
       // After load(src) the backend is bound to `src`; save(dest, rebind=true)
@@ -583,8 +594,34 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // to `dest` so the post-clone setCurrentProject(dest) below stays in sync
       // — otherwise saving the clone would 409 against the stale `src` binding.
       // expect is omitted: this is a deliberate save-under-a-new-name.
+      // force only after the overwrite warning: it also replaces the chat there.
+      // Duplicating the open project: its unsaved edits belong in the copy, and
+      // load(src) would drop them from memory, so save them first. In a
+      // read-only tab they are someone else's: load(src) saves those itself,
+      // and this caller's save would be refused.
+      loadStage.current = 'before'
+      if (currentProject != null) {
+        // Read at the click: the polled value can be 3 s old, and a failed
+        // read is unknown, never clean.
+        let fresh
+        try {
+          fresh = await networkApi.undoInfo()
+        } catch {
+          throw new Error(`Could not check “${currentProject}” for unsaved changes. Nothing was changed. Try again.`)
+        }
+        qc.setQueryData(nk(currentProject, 'undoInfo'), fresh)
+        if (hasUnsaved(fresh)) {
+          if (src !== currentProject && !dirty) {
+            // The user has not seen the warning that these would be discarded.
+            throw new Error(`“${currentProject}” has unsaved changes. Nothing was changed. Save them first, or duplicate again to discard them.`)
+          }
+          if (src === currentProject && !readOnly) await projectsApi.save(src, false, true, src)
+        }
+      }
+      loadStage.current = 'loading'
       await projectsApi.load(src)
-      const res = await projectsApi.save(dest, false, true, undefined, true)
+      loadStage.current = 'loaded'
+      const res = await projectsApi.save(dest, overwrite, true, undefined, true)
       return res
     },
     onSuccess: (res) => {
@@ -606,17 +643,15 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // axios's generic "Request failed with status code 409", never the
       // server's typed message.
       const detail = (e as { response?: { data?: { detail?: unknown } } }).response?.data?.detail
-      const errorKind = detail && typeof detail === 'object'
-        ? (detail as { error_kind?: unknown }).error_kind
-        : undefined
+      const status = (e as { response?: { status?: number } }).response?.status ?? 0
       const msg = formatApiDetail(detail, e.message)
 
-      if (errorKind === 'solver_in_flight') {
-        // `load(src)` was refused (409) BEFORE it touched anything — the
-        // queue still owns the source's context. There is no partial state
-        // to recover from, so the "reopen your original project" advice
-        // below would be actively wrong here: show the server's own
-        // actionable message instead.
+      const refused = status >= 400 && status < 500
+      if (loadStage.current === 'before' || (loadStage.current === 'loading' && refused)) {
+        // The check, the first save or `load(src)` was refused BEFORE anything
+        // was loaded. There is no partial state to recover from, so the
+        // "reopen your original project" advice below would be actively wrong
+        // here: show the server's own actionable message instead.
         toast.error(`Clone failed: ${msg}`, { duration: 8000 })
         appLog('ERROR', `Clone failed: ${msg}`)
         return
@@ -628,7 +663,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // because we can't reliably distinguish "save failed" from "saved
       // partially". Tell the user explicitly.
       toast.error(
-        `Clone failed: ${msg}. The in-memory network may now be “${sourceId}” — reopen your original project to recover.`,
+        `Clone failed: ${msg.replace(/\.$/, '')}. The in-memory network may now be “${sourceId}”. Reopen your original project to recover.`,
         { duration: 8000 },
       )
       appLog('ERROR', `Clone failed: ${msg}`)
@@ -637,15 +672,16 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
 
   const trimmed = newName.trim()
   // Overwrite detection. Mirrors BlankTab's `willOverwrite` logic so users
-  // see the same yellow banner pattern across tabs. `bus_count > 0` filters
-  // out empty projects (which are safe to overwrite without warning).
+  // see the same yellow banner pattern across tabs. Empty projects count
+  // too: they can hold a chat history.
   const destExisting = freshList.find(p => p.name === trimmed)
-  const willOverwrite = destExisting !== undefined && destExisting.bus_count > 0
+  const willOverwrite = destExisting !== undefined
   // Will the load step lose unsaved edits to the current project? Only when
   // there's an active project AND it's different from both src/dest AND there
-  // are pending undo steps. If src === currentProject, no edits to lose
-  // (load(src) just reloads the project the user already has open).
-  const willDropDirty = dirty && currentProject != null && currentProject !== sourceId
+  // are unsaved edits or results. If src === currentProject, the clone saves them
+  // to the source first (see cloneMut).
+  const willDropDirty = dirty && currentProject != null && sourceId != null && currentProject !== sourceId
+  const willSaveSource = dirty && sourceId != null && currentProject === sourceId
   const canClone = sourceId && trimmed && trimmed !== sourceId
 
   return (
@@ -674,6 +710,11 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
             ))
           )}
         </div>
+        {willSaveSource && (
+          <p className="mt-1.5 text-xs text-muted">
+            {sourceId} has unsaved changes: they are saved to {sourceId} first, so both copies keep them.
+          </p>
+        )}
       </div>
 
       <label className="flex flex-col gap-1.5">
@@ -690,7 +731,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
 
       {/* Warnings (yellow). Two cases worth flagging up-front so the user
           doesn't lose work:
-            1. Destination overwrites an existing non-empty project.
+            1. Destination overwrites an existing project.
             2. The current project has unsaved edits that the load step will
                discard (load replaces in-memory state).
           Both surface as the same banner style as BlankTab.willOverwrite. */}
@@ -699,7 +740,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
             A project named <strong>{trimmed}</strong> already exists with {destExisting!.bus_count} buses.
-            Cloning will <strong>overwrite it</strong>.
+            Cloning will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>
       )}
@@ -707,8 +748,8 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
         <div className="flex items-start gap-2 px-3 py-2 bg-warn/10 border border-warn/30 rounded text-xs text-warn">
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
-            <strong>{currentProject}</strong> has unsaved edits ({undoInfo?.depth ?? 0} undo step{(undoInfo?.depth ?? 0) === 1 ? '' : 's'})
-            that will be <strong>discarded</strong> when the source project is loaded.
+            <strong>{currentProject}</strong> has unsaved changes
+            {(undoInfo?.depth ?? 0) > 0 && ` (${undoInfo!.depth} undo step${undoInfo!.depth === 1 ? '' : 's'})`} that will be <strong>discarded</strong> when the source project is loaded.
             Cancel and save first if you want to keep them.
           </span>
         </div>
@@ -722,7 +763,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           Cancel
         </button>
         <button
-          onClick={() => sourceId && canClone && cloneMut.mutate({ src: sourceId, dest: trimmed })}
+          onClick={() => sourceId && canClone && cloneMut.mutate({ src: sourceId, dest: trimmed, overwrite: willOverwrite })}
           disabled={!canClone || cloneMut.isPending}
           className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40 ${
             willOverwrite || willDropDirty
@@ -735,7 +776,9 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
             : willOverwrite
             ? 'Overwrite & Clone'
             : willDropDirty
-            ? 'Discard edits & Clone'
+            ? 'Discard changes & clone'
+            : willSaveSource
+            ? 'Save & clone'
             : 'Duplicate project'}
         </button>
       </div>

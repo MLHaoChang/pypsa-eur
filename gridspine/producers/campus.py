@@ -96,6 +96,7 @@ from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
     TIE_OPEN_TOL_MW,
+    clipped,
     quoted,
     validate_hourly,
     validate_pcc,
@@ -798,8 +799,8 @@ def _connection_groups(n, ac) -> dict:
             continue
         ends = {frozenset((links.at[x, "bus0"], links.at[x, "bus1"])) for x in members}
         if len(ends) != 1 or not next(iter(ends)) <= set(ac):
-            raise ContractError(f"The links {quoted(members)} have the same “Physical connection”, “{text}”, but do not "
-                                "join the same two electrical buses. Correct the text or the buses.")
+            raise ContractError(f"The links {quoted(members)} have the same “Physical connection”, “{clipped(text)}”, but "
+                                "do not join the same two electrical buses. Correct the text or the buses.")
         out.update(dict.fromkeys(members, members))
     return out
 
@@ -856,24 +857,34 @@ def _branches(n, campus) -> dict:
     pcc = str(c["pcc"].get("bus"))
     bus[pcc] = c["pcc"].get("pypsa_name") or bus.get(pcc)
     project = {*links.index, *n.lines.index, *n.transformers.index}
-    joins = {x: {links.at[x, "bus0"], links.at[x, "bus1"]} for x in links.index}
+    between = {}                      # {two project buses: the links between them that no element names}
+    for x, *ends in zip(links.index, links["bus0"], links["bus1"]):
+        if x not in named:
+            between.setdefault(frozenset(ends), []).append(x)
+    between = {ends: tuple(names) for ends, names in between.items()}
+    joins = dict(zip(links.index, map(frozenset, zip(links["bus0"], links["bus1"]))))
     beside = {}                       # {the two campus buses: the project buses of the named elements between them}
     for eid, (_, a, b) in elements.items():
-        beside.setdefault(frozenset((str(a), str(b))), []).extend(joins[x] for x in out[eid])
+        beside.setdefault(frozenset((str(a), str(b))), set()).update(joins[x] for x in out[eid])
+    at = {x: i for i, x in enumerate(links.index)}
+    beside = {pair: tuple(sorted((x for ends in known for x in between.get(ends, ())), key=at.get))
+              for pair, known in beside.items() if known}
     unplaced = {}                     # {the two campus buses: the elements whose project buses are not both known}
     for eid, (e, a, b) in elements.items():
         if project.isdisjoint(links_of(e)):
-            between, ends = frozenset((str(a), str(b))), {bus.get(str(a)), bus.get(str(b))}
-            known = [ends] if ends <= set(n.buses.index) else beside[between]
-            if known:
-                out[eid] = tuple(x for x in links.index if x not in named and joins[x] in known)
+            pair, ends = frozenset((str(a), str(b))), {bus.get(str(a)), bus.get(str(b))}
+            if ends <= set(n.buses.index):
+                out[eid] = between.get(frozenset(ends), ())
+            elif pair in beside:
+                out[eid] = beside[pair]
             else:
-                unplaced.setdefault(between, []).append(eid)
-    placed = {x for names in out.values() for x in names}
+                unplaced.setdefault(pair, []).append(eid)
+    placed = {x for names in set(out.values()) for x in names}
     free = {x: _direction(n, x) for x in links.index
             if x not in placed and not _switched_off(links, x) and _rating(links, x) > 0
             and all(_is_ac(n, links.at[x, end]) for end in ("bus0", "bus1"))}
-    opposite = [x for x, ends in free.items() if ends[::-1] in free.values()]
+    directions = set(free.values())
+    opposite = [x for x, ends in free.items() if ends[::-1] in directions]
     for ends, eids in unplaced.items():
         if len(eids) > 1:
             known = {bus.get(b) for b in ends} & set(n.buses.index)
@@ -895,21 +906,28 @@ def check_connections(n, campus) -> None:
     drawn as two, or one cable for links that no longer are one."""
     links = n.links
     text = {x: _connection_of(links, x) for x in links.index}
-    drawn = {}
+    drawn, drawn_as = {}, {}          # {text: {element: its links}}; {links: the elements that may be them}
     stated = {str(eid) for section in ("transformers", "cables") for eid, e in (campus["campus"].get(section) or {}).items()
               if links_of(e)}
-    for eid, names in _branches(n, campus).items():
+    branches = _branches(n, campus)
+    for eid, names in branches.items():
         if eid in stated and len(names) > 1 and (len({text[x] for x in names}) > 1 or not text[names[0]]):
-            raise ContractError(f"The campus file draws the links {quoted(names)} as one connection, “{eid}”, but the "
-                                f"project no longer gives them the same “Physical connection”. {DRAFT_AGAIN}")
+            raise ContractError(f"The campus file draws the links {quoted(names)} as one connection, “{clipped(eid)}”, but "
+                                f"the project no longer gives them the same “Physical connection”. {DRAFT_AGAIN}")
+        drawn_as.setdefault(names, []).append(eid)
+    for names, eids in drawn_as.items():
+        by_text = {}
         for x in names:
             if text[x]:
-                drawn.setdefault(text[x], {}).setdefault(eid, []).append(x)
+                by_text.setdefault(text[x], []).append(x)
+        for t, xs in by_text.items():
+            drawn.setdefault(t, {}).update(dict.fromkeys(eids, xs))
     for t, elements in drawn.items():
-        if len(elements) > 1 and len({x for xs in elements.values() for x in xs}) > 1:
-            links_drawn = dict.fromkeys(x for xs in elements.values() for x in xs)
+        links_drawn = dict.fromkeys(x for xs in {id(xs): xs for xs in elements.values()}.values() for x in xs)
+        if len(elements) > 1 and len(links_drawn) > 1:
             raise ContractError(f"The project gives the links {quoted(links_drawn)} the same “Physical connection”, but "
-                                f"the campus file draws them as separate connections: {quoted(elements)}. {DRAFT_AGAIN}")
+                                f"the campus file draws them as separate connections: "
+                                f"{quoted(eid for eid in branches if eid in elements)}. {DRAFT_AGAIN}")
 
 
 def unstated_connections(n, campus) -> dict:
@@ -918,18 +936,31 @@ def unstated_connections(n, campus) -> dict:
     drawn as another element, while not both say which connection they are:
     the two may be one, so no pass of a result that uses both counts
     (``unstated_reason`` says it in words)."""
-    links, out = n.links, {}
-    drawn = [(x, eid) for eid, names in _branches(n, campus).items() for x in names]
-    ends = {x: _direction(n, x) for x, _ in drawn}
-    for x, eid in drawn:
-        for y, other in drawn:
-            if other == eid or ends[x] != ends[y][::-1]:
-                continue
-            if _connection_of(links, x) and _connection_of(links, y):
-                continue
-            out[eid] = sorted((x, y))
-            break
-    return out
+    branches, elements = _branches(n, campus), {}
+    for eid, names in branches.items():
+        elements.setdefault(names, []).append(eid)
+    ends = {x: _direction(n, x) for x in {x for names in elements for x in names}}
+    text = {x: _connection_of(n.links, x) for x in ends}
+    # Per direction the first link and the first one of another element, among all links and among those without a
+    # text. That is all a counterpart is looked up in, so nothing is compared pair by pair. Of the elements with the
+    # same links the first two are enough: whichever asks, one of them is another element.
+    first = {}
+    for eid, names in branches.items():
+        for x in names if eid in elements[names][:2] else ():
+            for key in ((ends[x], False), (ends[x], True))[:1 if text[x] else 2]:
+                found = first.setdefault(key, [(x, eid)])
+                if len(found) == 1 and found[0][1] != eid:
+                    found.append((x, eid))
+    out = {}
+    for names, eids in elements.items():
+        pair = None
+        for i, eid in enumerate(eids):
+            if i < 3:                 # from the third on, elements with the same links all read the same
+                pair = next((sorted((x, y)) for x in reversed(names)
+                             for y, other in first.get((ends[x][::-1], bool(text[x])), ()) if other != eid), None)
+            if pair:
+                out[eid] = pair
+    return {eid: out[eid] for eid in branches if eid in out}
 
 
 def unstated_reason(unstated) -> str:
