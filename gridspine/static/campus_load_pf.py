@@ -59,6 +59,8 @@ BY_SIDE = ("campus_voltage", "pcc_reactive")
 #: Rows no load's power factor moves here: the grid voltage, which this load flow holds, and the fault current. A real
 #: grid's voltage does move with a load's Mvar; the voltage stability study covers that. ``lower`` reads every other row.
 UNMOVED = ("pcc_voltage", "switchgear")
+#: Rows of a campus with switches only, which is refused here.
+NOT_HERE = ("switch_loading",)
 #: ``detail`` in words, and what it says as fields: how many cases of the check have no load flow solution and the
 #: first of them; the Mvar a pass takes from the site's own units, which units and on what rating.
 COLUMNS = ("case", "check", "side", "status", "value", "limit", "unit", "worst_period", "worst_hour", "worst_case",
@@ -253,7 +255,7 @@ def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: Sizi
             # the table refuses a study without one solved hour: nothing is judged, and every check says so
             why = f"No load-flow solution in {_named(unsolved.cases)}."
             sides = zip(BY_SIDE, ("low", "drawing") if case == LOWER else ("high", "feeding"))
-            rest = [c for c, reads in READS.items() if reads and c not in BY_SIDE + UNMOVED] if case == LOWER else []
+            rest = [c for c, reads in READS.items() if reads and c not in BY_SIDE + UNMOVED + NOT_HERE] if case == LOWER else []
             checks += [_with_unsolved(_row(case, c, s, "unknown", detail=why), unsolved) for c, s in [*sides, *((c, None) for c in rest)]]
             continue
         compliance = _compliance(study, req, profile)
