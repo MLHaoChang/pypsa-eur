@@ -99,6 +99,7 @@ RULE_HELPERS = {
     "services.solver.envelope_floors": ("_flagged",),
     "services.solver.process_uc": ("_fallback_truthy",),
     "services.solver.split_storage": ("_tagged",),
+    "services.vintage_service": ("get_all_bounds",),
 }
 
 
