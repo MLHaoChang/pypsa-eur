@@ -251,6 +251,17 @@ def test_the_on_site_unit_stays_on_a_load_trip_and_drops_on_a_facility_trip():
 # reactive range, connection, SCR
 # --------------------------------------------------------------------------
 
+def test_the_steps_and_the_reactive_range_name_an_overload():
+    """A 1 km line rated 0.1 kA (19 MVA): 30 MW barely move the voltage and overload it; its trip relieves it."""
+    net = _net(km=1.0)
+    net.line["max_i_ka"] = 0.1
+    df = assess_connection(net, Facility(bus="BUS_02", load_mw=30.0), branch_contingencies(net), PROFILE)
+    for check in ("energisation", "q_lead", "q_lag"):
+        row = _row(df, check)
+        assert row["status"] == "fail" and "overload of BUS_01-BUS_02-1" in row["detail"], check
+    assert _row(df, "load_trip")["status"] == "pass"
+
+
 def test_the_reactive_range_is_the_dcc_maximum_and_a_weak_line_cannot_deliver_it():
     net = _net(km=120.0)
     fac = Facility(bus="BUS_02", load_mw=60.0)
