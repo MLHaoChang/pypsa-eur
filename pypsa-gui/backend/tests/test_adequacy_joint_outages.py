@@ -590,8 +590,9 @@ def test_the_words():
     assert text == (
         "Several units rarely fail together: none of the 200 runs has a shortfall. "
         "What outages of “sun” do can't be worked out exactly, so they count at their worst. "
-        "This assumes the fuel lasts through every outage. "
-        "The upper end of the range therefore counts what it may add: up to 0.876 h/yr. "
+        "The upper end can therefore be too high. "
+        "The upper end of the range therefore counts what it may add: up to 0.876 h/yr, "
+        "or more if the fuel runs out during an outage. "
         "Raise the simulation runs per check to at least 6,000 to settle it."
     )
     other = {**line, "name": "poc", "expected_draws": 0.2}
@@ -600,6 +601,23 @@ def test_the_words():
         "outage of “poc” is so rare" in text and "only 3 of the 200 runs have" in text
     )
     assert "Check the outage data of the units" in text
+    assert "fuel" not in rare_outages.rare_text([other], 200, 2000)
+    whole = {**line, "roughly": [J.EVERYTHING]}
+    assert (
+        "There are too many combinations of outages to work out exactly, so every "
+        "hour counts at its worst. The upper end can therefore be too high."
+    ) in rare_outages.rare_text([whole], 200, 2000)
+
+
+def test_several_units_are_no_name():
+    several = rare_outages.SEVERAL
+    for names, want in (
+        (["poc"], "of “poc”"),
+        ([several], "of several units at once"),
+        (["poc", several], "of “poc” and of several units at once"),
+        ([several, "a", "b"], "of “a” and “b” and of several units at once"),
+    ):
+        assert rare_outages.outages_of(names) == want
 
 
 def test_all_years_short_leaves_no_doubt():

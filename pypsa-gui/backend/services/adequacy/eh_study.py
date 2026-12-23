@@ -792,12 +792,12 @@ def _stage_mc_certify(st: _Study) -> None:
             years=horizon_years, short=scope.get("critical_parts"))
 
     if rare_held:
-        # What would withhold the pass without those lines is said as well:
-        # more runs alone would not bring it back.
+        # What would withhold the pass without those lines is said first: more
+        # runs would not bring it back.
         feeder_bound = None
         _, also, bound = _bounded("pass", None, float(drawn_ci[1]))
         if bound:
-            note = f"{note} {also}"
+            note = f"{also} {note}"
             rare_held["text"] = note
     else:
         verdict, note, feeder_bound = _bounded(verdict, note, hi)

@@ -167,7 +167,9 @@ def test_both_reasons_for_no_pass_are_said():
     _, payload, note = _held(_night_shift(1.0))
     assert payload["verdict"] == "inconclusive"
     assert "Several units rarely fail together" in note
-    assert "over “side_link” only 1 MW reach them. Larger Links would settle it" in note
+    link = "over “side_link” only 1 MW reach them. Larger Links would settle it"
+    # First the one that more runs do not settle.
+    assert note.index(link) < note.index("Several units rarely fail together")
     assert payload["rare_outages_held"]["text"] == note
     _, payload, note = _held(_night_shift(20.0))
     assert "Several units rarely fail together" in note and "side_link" not in note
