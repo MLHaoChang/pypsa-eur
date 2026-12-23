@@ -79,7 +79,7 @@ _NEVER_BOUND = (
 
 NEVER_BOUND_WITH_MARGIN_COPY_V1 = (
     _NEVER_BOUND + "A reserve margin is already in force, and the missing "
-    "hours come from outages beyond what it covers. A higher margin may help: the \""
+    'hours come from outages beyond what it covers. A higher margin may help: the "'
     + MARGIN_LOOP_PANEL_LABEL
     + '" on this tab searches for it, with the same target.'
 )

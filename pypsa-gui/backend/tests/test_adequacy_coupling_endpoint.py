@@ -1113,17 +1113,26 @@ def test_a_limit_without_a_solution_is_not_called_outages(client, install_networ
     n = _network()
     n.generators.loc["peak", "p_nom_max"] = 39.8
     _setup(client, install_network, n)
-    r = client.post(LOOP_URL, json={"target_lole_h": 0.5, "draws": 64, "eps0": 50.0, "seed": 5})
+    r = client.post(
+        LOOP_URL, json={"target_lole_h": 0.5, "draws": 64, "eps0": 50.0, "seed": 5}
+    )
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=600.0)
     assert body["status"] == "unreachable", body
     first, last = body["iterations"][0], body["iterations"][-1]
-    assert first["ens_mwh"] == pytest.approx(0.8, abs=1e-3) and first["binding"] != "system_cap"
+    assert (
+        first["ens_mwh"] == pytest.approx(0.8, abs=1e-3)
+        and first["binding"] != "system_cap"
+    )
     assert "infeasible" in str(last["condition"]).lower()
     assert "one of these limits has no solution" in body["verdict"]
     assert "Allow more supply" in body["verdict"]
-    assert body["verdict"].startswith("This search did not reach the target; a larger plan may.")
-    assert "outages" not in body["verdict"] and "serves all demand" not in body["verdict"]
+    assert body["verdict"].startswith(
+        "This search did not reach the target; a larger plan may."
+    )
+    assert (
+        "outages" not in body["verdict"] and "serves all demand" not in body["verdict"]
+    )
 
 
 def test_no_ending_says_that_no_plan_can_reach_the_goal():
@@ -1135,7 +1144,9 @@ def test_no_ending_says_that_no_plan_can_reach_the_goal():
         results.NEVER_BOUND_WITH_MARGIN_COPY_V1,
         results.UNREACHABLE_COPY_V1,
     ):
-        assert copy.startswith("This search did not reach the target; a larger plan may.")
+        assert copy.startswith(
+            "This search did not reach the target; a larger plan may."
+        )
         assert "does not try spare units or a second transformer" in copy
         assert "no cap can" not in copy
 
