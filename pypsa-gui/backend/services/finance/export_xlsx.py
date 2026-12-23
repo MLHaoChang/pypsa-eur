@@ -194,7 +194,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
     campus = project_payload.get("campus_study")
     if campus:
         n = campus.get("not_costed")
-        rows.append(["Campus items not costed", "not recorded" if n is None else n])
+        rows.append(["Campus items without a cost", "not recorded" if n is None else n])
     for jur, h in sorted(report.packs.items()):
         rows.append([f"Pack {jur}", h])
     for name in IC_REPORT_SECTIONS:

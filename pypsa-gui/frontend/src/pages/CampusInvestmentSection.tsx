@@ -248,9 +248,9 @@ function NotCostedLine({ count, table, run, testid = 'invest-not-costed' }: {
   return (
     <p data-testid={testid} className="text-[12px] mt-2">
       {count == null
-        ? `How many items are not costed was not recorded for this run. Run the ${run} again to see them.`
-        : `${count === 1 ? '1 item is' : `${count} items are`} not costed and not in these costs: see ${
-          count === 1 ? 'its reason' : 'their reasons'} in the ${table}.`}
+        ? `This run did not record which items have no cost. Run the ${run} again to see them.`
+        : `${count === 1 ? '1 item has no cost and is' : `${count} items have no cost and are`} not in these costs. The ${
+          table} gives the ${count === 1 ? 'reason' : 'reasons'}.`}
     </p>
   )
 }

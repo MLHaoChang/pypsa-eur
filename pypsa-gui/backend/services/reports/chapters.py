@@ -185,11 +185,12 @@ def investment_disclosures(payload: dict) -> list[str]:
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     left_out = payload.get("campus_items_not_costed", 0)
     if left_out is None:
-        out.append("Investment case — how many campus items are not costed was not recorded; run the grid study "
-                   "again to see them.")
+        out.append("Investment case — the grid study did not record which campus items have no cost; run it again "
+                   "to see them.")
     elif left_out:
-        out.append(f"Investment case — {left_out} campus {'item is' if left_out == 1 else 'items are'} not costed "
-                   "and not in these figures; the grid study gives each reason.")
+        out.append(f"Investment case — {left_out} campus {'item has' if left_out == 1 else 'items have'} no cost "
+                   f"and {'is' if left_out == 1 else 'are'} not in these figures; the grid study's investment table "
+                   f"gives the {'reason' if left_out == 1 else 'reasons'}.")
     if payload.get("island_breakeven_text"):
         out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
                    "capability would have to reach, not a value the case earns; it is not in the NPV.")

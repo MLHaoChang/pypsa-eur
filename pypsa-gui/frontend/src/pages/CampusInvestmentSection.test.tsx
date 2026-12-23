@@ -165,13 +165,13 @@ describe('investment: what was bought', () => {
     expect(line.textContent).not.toMatch(/€/)
     expect([...line.querySelectorAll('td')].slice(3, 8).map(c => c.textContent)).toEqual(['—', '—', '—', '—', '—'])
     expect(screen.getByTestId('invest-not-costed').textContent)
-      .toBe('2 items are not costed and not in these costs: see their reasons in the Investment table.')
+      .toBe('2 items have no cost and are not in these costs. The Investment table gives the reasons.')
   })
 
   it.each([
-    [1, /^1 item is not costed and not in these costs: see its reason/],
-    [null, /^How many items are not costed was not recorded for this run/],
-    [undefined, /^How many items are not costed was not recorded for this run/],
+    [1, /^1 item has no cost and is not in these costs\. The .* gives the reason\.$/],
+    [null, /^This run did not record which items have no cost\./],
+    [undefined, /^This run did not record which items have no cost\./],
   ])('says how many items the costs leave out (%s)', async (count, words) => {
     api.state.mockResolvedValue(stateWith(results({ not_costed: count })))
     renderPanel()
@@ -533,8 +533,8 @@ describe('the joint optimisation beside the least-cost choice', () => {
   })
 
   it.each([
-    [4, /^4 items are not costed and not in these costs: see their reasons in the table below\.$/],
-    [undefined, /not recorded for this run\. Run the joint optimisation again to see them\.$/],
+    [4, /^4 items have no cost and are not in these costs\. The table below gives the reasons\.$/],
+    [undefined, /did not record which items have no cost\. Run the joint optimisation again to see them\.$/],
   ])('says how many items its cost leaves out (%s)', async (count, words) => {
     api.state.mockResolvedValue(withMilp({ results: milpResults({ not_costed: count }) }))
     renderPanel()

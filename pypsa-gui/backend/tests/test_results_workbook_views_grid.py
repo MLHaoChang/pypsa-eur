@@ -402,10 +402,10 @@ def test_electrical_design_sums_only_whole_capex_and_never_annualised_cost(net, 
 
 
 @pytest.mark.parametrize("count, shown, said", [
-    (2, 2, "2 items are not costed and not in these costs"),
-    (1, 1, "1 item is not costed and not in these costs"),
+    (2, 2, "2 items have no cost and are not in these costs"),
+    (1, 1, "1 item has no cost and is not in these costs"),
     (0, 0, None),
-    (None, "not_established", "how many items are not costed is not recorded"),
+    (None, "not_established", "this run did not record which items have no cost"),
 ])
 def test_electrical_design_says_what_its_costs_leave_out(net, projects, monkeypatch, count, shown, said):
     from services import campus_electrical_service as ce
@@ -413,9 +413,9 @@ def test_electrical_design_says_what_its_costs_leave_out(net, projects, monkeypa
     state["results"]["not_costed"] = count
     monkeypatch.setattr(ce, "get_state", lambda p: state)
     ws = _wb(_build(net, ["electrical_design"], project_for=projects.project_for))[TITLES["electrical_design"]]
-    assert _key(ws, "Items not costed", HORIZON) == shown
+    assert _key(ws, "Items without a cost", HORIZON) == shown
     text = " ".join(str(c) for r in ws.iter_rows(values_only=True) for c in r if isinstance(c, str))
-    assert (said in text) if said else "not costed and" not in text and "not recorded" not in text
+    assert (said in text) if said else "no cost" not in text and "not record" not in text
 
 
 def test_grid_forming_counts_cases_no_capacity_fixes(net, projects, monkeypatch):

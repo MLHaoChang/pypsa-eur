@@ -307,16 +307,16 @@ def _with_bank(**more):
 
 
 @pytest.mark.parametrize(
-    "more, gone",
+    "more, price",
     [
-        ({}, ""),
+        ({}, "its price is not known"),
         (
             {"library_id": "GONE"},
-            " (library_id GONE is not in the library the run used)",
+            "its library entry “GONE” is not in the library the run used",
         ),
     ],
 )
-def test_compensation_without_a_price_is_never_said_to_exist(tmp_path, more, gone):
+def test_compensation_without_a_price_is_never_said_to_exist(tmp_path, more, price):
     out = _run(tmp_path, _with_bank(**more))
     r = row(out, "compensation CAP1")
     assert (r["status"], r["existing"], r["units"], _empty(r)) == (
@@ -325,10 +325,7 @@ def test_compensation_without_a_price_is_never_said_to_exist(tmp_path, more, gon
         0,
         True,
     )
-    assert (
-        r["reason"]
-        == f"the campus file does not say whether it exists, and its price is not known{gone}"
-    )
+    assert r["reason"] == f"{price}, and the campus file does not say whether it exists"
     assert out["scope"]["not_costed"] == _run(tmp_path)["scope"]["not_costed"] + 1
 
 
