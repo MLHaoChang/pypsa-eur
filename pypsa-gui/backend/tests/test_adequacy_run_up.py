@@ -285,6 +285,66 @@ def test_a_level_that_a_year_does_not_settle_is_said():
     assert not plan.refills and plan.repeats * 168 >= 8760
 
 
+def test_what_the_start_can_still_change_goes_on_the_upper_end(monkeypatch):
+    # A run-up that is far too short on purpose: any share of draws may differ.
+    monkeypatch.setattr(run_up, "TRIAL_SHARE", 1.0)
+    week = _week([_unit("a", 12.3, 0.2, 4.0)], [_store(10.0, 386.0)])
+    plan = run_up.plan_of(week)
+    assert plan.repeats == 2
+    hours, mwh = plan.left["ALL"]
+    # The same outages from full and from empty, two weeks before.
+    seen = {"draws": run_up.TRIAL_DRAWS, "seed": 0}
+    empty, full = (simulate(week, initial_soc_frac=x, **seen) for x in (0.0, 1.0))
+    assert hours >= (empty[0] - full[0]).mean() - 1e-6 > 50.0
+    res = mc.mc_adequacy(week, draws=2000, max_draws=2000, seed=1)
+    lole, eue = simulate(week, draws=2000, seed=1)
+    assert res["run_up"]["start_can_add_h"] == hours
+    for ci, more in (("lole_ci", hours), ("eue_ci", mwh)):
+        lo, hi = res[ci]
+        assert hi - res["lole_hours" if ci == "lole_ci" else "eue_mwh"] > more
+        assert res["by_period"]["ALL"][ci] == pytest.approx([lo, hi])
+    # So the range still reaches the 233 h of a run-up that is long enough.
+    assert res["lole_hours"] < 200.0 and res["lole_ci"][1] > 233.0
+
+
+def test_a_level_nothing_settles_starts_empty():
+    flat = _week([_unit("a", 10.0, 0.01)], [_store(10.0, 100.0)])
+    plan = run_up.plan_of(flat)
+    assert not plan.refills and not plan.left
+    assert np.array_equal(plan.start["ALL"][0], [0.0])
+    none = replace(flat, storage=())
+    assert simulate(flat, draws=500, seed=3)[0].mean() == pytest.approx(
+        simulate(none, draws=500, seed=3)[0].mean()
+    )
+
+
+def test_a_run_with_a_rare_outage_in_every_draw_has_a_run_up_of_its_own():
+    # 200 h of repairs: after such an outage the store settles slowly.
+    week = _week(
+        [_unit("a", 12.3, 0.2, 4.0), _unit("rare", 2.0, 1e-6, 200.0)],
+        [_store(10.0, 386.0)],
+    )
+    [line] = rare_outages.rare_outages(week, 500)
+    marked, _ = rare_outages._with_certain(week, (), line.place)
+    repeats = run_up.plan_of(marked).repeats
+    assert repeats > run_up.plan_of(week).repeats
+    chance = rare_outages.touch_probability(1e-6, 200.0, 168 * (repeats + 1))
+    assert line.chance == pytest.approx((chance,), rel=1e-9)
+    # The run it is weighed with is the one that has this run-up.
+    seen = []
+
+    def run(hub, _areas, draws):
+        seen.append(mc.mc_adequacy(hub, draws=draws, max_draws=draws, seed=1))
+        return seen[-1]
+
+    base = mc.mc_adequacy(week, draws=500, max_draws=500, seed=1)
+    res = rare_outages.with_rare_outages(base, week, run)
+    assert [x["run_up"]["repeats"] for x in seen] == [repeats]
+    assert res["rare_outages"][0]["upper_h"] == pytest.approx(
+        chance * seen[0]["lole_ci"][1]
+    )
+
+
 def test_the_plan_is_worked_out_once_for_all_batches(monkeypatch):
     week = CASES["one unit"]()
     calls = []
