@@ -411,6 +411,13 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     expect(screen.queryByTestId('hub-results-stale')).toBeNull()
   })
 
+  it('a corrected rule → "Out of date" and the server\'s own reason, no edit (E4-26)', async () => {
+    const note = 'An app update now counts something else. Run the study again.'
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: true, out_of_date_note: note })
+    mount()
+    expect((await screen.findByTestId('hub-results-edited')).textContent).toBe(`Out of date: ${note}`)
+  })
+
   it('edited and review stale → only the edited banner', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: true })
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true, edited_since_study: true }))

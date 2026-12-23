@@ -60,7 +60,7 @@ import type { SimulationStatus } from '../api/types'
  *  finished study decides the Guided line on its own record — dispatch does
  *  not (deferred spec 2026-09-28 §3.2). */
 function solveLine(status: SimulationStatus | undefined, guided = false,
-  hubStudy: string | null = null, reviewStale = false, editedSince = false): string | null {
+  hubStudy: string | null = null, reviewStale = false, editedSince = false, corrected = false): string | null {
   if (!status) return null
   if (status.running) return 'A solve is running right now.'
   if (guided && hubStudy === 'running') return 'The hub study is running — follow it in Hub design.'
@@ -78,6 +78,7 @@ function solveLine(status: SimulationStatus | undefined, guided = false,
     // was edited). Live dispatch the backend marks stale still falls through
     // to the pre-P28 stale-dispatch sentence below (gate R-1 wording).
     // Otherwise the done sentence claims nothing about the current network.
+    if (editedSince && corrected) return 'An app update corrected the reliability calculation after the last study ran. Run the study again in Hub design.'
     if (editedSince) return 'The network has been edited since the last study — run it again in Hub design.'
     if (reviewStale) return 'A study has run, but the network was solved since — run it again in Hub design.'
     if (status.dispatch !== 'stale') return 'The last study’s results are in Hub design.'
@@ -182,10 +183,12 @@ export default function ChatLaunchGreeting() {
   // Results card). `null` (Unavailable) never selects a sentence.
   const editedSince = (hubStudy as { edited_since_study?: boolean | null } | null | undefined)
     ?.edited_since_study === true
+  // The server's own reason: a corrected rule, not an edit, made the study out of date.
+  const corrected = !!(hubStudy as { out_of_date_note?: string | null } | null | undefined)?.out_of_date_note
   // Re-read the record and the review when the polled edit counter moves, so
   // the sentence follows an edit without a reload. Guided only.
   useNetworkRevisionInvalidation(guided && !!currentProject)
-  const solve = solveLine(status, guided, hubStatus, reviewStale, editedSince)
+  const solve = solveLine(status, guided, hubStatus, reviewStale, editedSince, corrected)
   const needsKey = keySettings?.configured === false && !effectiveReady
 
   return (

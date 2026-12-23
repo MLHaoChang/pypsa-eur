@@ -40,7 +40,8 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "staged_links_and_stores",
         staged_links_or_stores,
-        "Links and stores built in stages are now counted from their own build year. "
+        "An app update now counts links and stores built in stages from their own build year. "
+        "This study ran before it, so its early periods can show too few hours of unserved load. "
         "Run the study again.",
     ),
 )

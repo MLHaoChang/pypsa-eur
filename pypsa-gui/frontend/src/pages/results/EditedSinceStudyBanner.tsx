@@ -14,7 +14,7 @@ export function EditedSinceStudyBanner({ edited, note, testId }: {
     <div className="mx-3 my-1">
       <p data-testid={testId}
         className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-        {note || EDITED_TEXT}
+        {note ? `Out of date: ${note}` : EDITED_TEXT}
       </p>
     </div>
   )

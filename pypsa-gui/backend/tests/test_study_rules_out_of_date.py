@@ -152,3 +152,12 @@ def test_each_rule_speaks_for_itself_and_may_read_the_record_alone(
     assert study_state.out_of_date_note(record, ctx=live) == spare.note
     record.update(study_rules.mark())
     assert study_state.out_of_date_note(record, ctx=live) is None
+
+
+def test_the_chat_s_words_for_a_front_start_with_out_of_date():
+    from services.adequacy.front_words import OUT_OF_DATE_TEXT, describe_front
+
+    record = {"status": "done", "edited_since_study": True}
+    assert describe_front(record, "front", 1)["out_of_date"] == OUT_OF_DATE_TEXT
+    words = describe_front({**record, "out_of_date_note": NOTE}, "front", 1)
+    assert words["out_of_date"] == f"Out of date: {NOTE}"

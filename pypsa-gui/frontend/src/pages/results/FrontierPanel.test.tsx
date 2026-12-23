@@ -229,6 +229,6 @@ describe('FrontierPanel — edited since the study (LC-41)', () => {
     const note = 'Links and stores built in stages are now counted from their own build year. Run the study again.'
     vi.mocked(resultsApi.getFrontier).mockResolvedValue({ ...DONE, edited_since_study: true, out_of_date_note: note } as never)
     renderPanel()
-    expect((await screen.findByTestId('frontier-edited')).textContent).toBe(note)
+    expect((await screen.findByTestId('frontier-edited')).textContent).toBe(`Out of date: ${note}`)
   })
 })

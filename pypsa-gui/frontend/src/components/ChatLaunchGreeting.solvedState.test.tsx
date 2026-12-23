@@ -333,6 +333,17 @@ describe('greeting: edited since the study (P33b)', () => {
     await vi.waitFor(() => expect(line()).toBe(EDITED))
   })
 
+  it('a corrected rule → the app update is the cause, not an edit (E4-26)', async () => {
+    useUIStore.setState({ uiMode: 'guided' })
+    vi.mocked(simulationApi.getStatus).mockResolvedValue({ ...NONE })
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+      { status: 'done', edited_since_study: true, out_of_date_note: 'An app update …' } as never)
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review(false, true) as never)
+    renderGreeting()
+    await vi.waitFor(() => expect(line()).toBe(
+      'An app update corrected the reliability calculation after the last study ran. Run the study again in Hub design.'))
+  })
+
   it('edited and review stale → edited wins', async () => {
     useUIStore.setState({ uiMode: 'guided' })
     vi.mocked(simulationApi.getStatus).mockResolvedValue({ ...NONE })

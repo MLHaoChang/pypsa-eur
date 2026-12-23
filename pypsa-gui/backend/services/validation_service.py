@@ -2046,7 +2046,7 @@ def _check_lopf(n, solver_config) -> list[Issue]:
                  f"Split storage {name}: {why}; change its sizes, bounds or hours.")
             for name, why in size_conflicts(n)]
     out += [_err("split_storage_stages", "Store", name,
-                 f"Split storage {name} has size limits per period, and the solve cannot yet keep its power and "
+                 f"Split storage “{name}” has size limits per period, and the solve cannot yet keep its power and "
                  "its energy together in each period. Remove the limits per period from its charger, discharger "
                  "and cells, or use one battery per stage, each with its build year.")
             for name in staged_members(n)]
