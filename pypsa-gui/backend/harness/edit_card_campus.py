@@ -449,8 +449,13 @@ def _campus_label(path: list[str]) -> tuple[str, str]:
 
 def _has_comments(text: str) -> bool:
     """Whether the YAML ``text`` has a comment: a "#" outside every value."""
-    values = [(t.start_mark.index, t.end_mark.index) for t in yaml.scan(text) if isinstance(t, yaml.ScalarToken)]
-    return any(not any(a <= m.end() - 1 < b for a, b in values) for m in re.finditer(r"(?:^|\s)#", text))
+    comment, at = re.compile(r"(?:^|(?<=\s))#"), 0
+    for t in yaml.scan(text):  # the values come in the text's order: look only between them
+        if isinstance(t, yaml.ScalarToken):
+            if comment.search(text, at, t.start_mark.index):
+                return True
+            at = t.end_mark.index
+    return comment.search(text, at) is not None
 
 
 def _first_three(parts: list[str], sep: str = ", ") -> str:

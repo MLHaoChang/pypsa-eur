@@ -7,6 +7,8 @@ import json
 
 import pandas as pd
 import pypsa
+from types import SimpleNamespace
+
 import pytest
 import yaml
 from fastapi import HTTPException
@@ -501,6 +503,32 @@ def test_a_sign_inside_a_text_is_no_comment():
 
     assert not _has_comments("a: 'x # y'\nb: c#d\n")
     assert _has_comments("a: 1 # why\n") and _has_comments("# why\na: 1\n")
+    assert _has_comments("a: |\n  x\n# why\nb: 1\n") and _has_comments("a: 1\n# end\n")
+    assert not _has_comments("a: |\n  x # y\nb: 1\n")
+
+
+def test_the_search_for_comments_reads_a_large_file_once(monkeypatch):
+    """Each stretch between two values is searched once, so the time grows with the size, not its square."""
+    import re
+
+    from harness import edit_card_campus as card
+
+    searched = 0
+
+    class Counting:
+        def __init__(self, pattern):
+            self.pattern = re.compile(pattern)
+
+        def search(self, text, start=0, end=None):
+            nonlocal searched
+            end = len(text) if end is None else end
+            searched += end - start
+            return self.pattern.search(text, start, end)
+
+    monkeypatch.setattr(card, "re", SimpleNamespace(compile=Counting))
+    text = "a:\n" + "- 'x # y'\n" * 2_000
+    assert not card._has_comments(text)
+    assert 0 < searched <= len(text)
 
 
 _NOTE = {"unit": "bess", "field": "droop_pct", "settings": 5.0, "campus": 4.0}
