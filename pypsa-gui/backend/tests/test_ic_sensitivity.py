@@ -944,8 +944,12 @@ def test_a_step_leaves_only_the_binary_check_out(monkeypatch):
     """Its check could reach nobody; besides the stepped input every solver setting is the case's."""
     from services.solver_service import SolverConfig
 
-    cfg = SolverConfig(process_uc="binary", mip_gap=0.03, finance={"wacc_nominal": 0.08})
-    ctx = types.SimpleNamespace(network=pypsa.Network(), solver_state={"solver_config": cfg})
+    cfg = SolverConfig(
+        process_uc="binary", mip_gap=0.03, finance={"wacc_nominal": 0.08}
+    )
+    ctx = types.SimpleNamespace(
+        network=pypsa.Network(), solver_state={"solver_config": cfg}
+    )
     _fake_saved(monkeypatch)
     monkeypatch.setattr(ics, "_load_saved", lambda sd, name: ctx)
     seen = []
@@ -955,8 +959,14 @@ def test_a_step_leaves_only_the_binary_check_out(monkeypatch):
         return "warning", "infeasible"
 
     with pytest.raises(ics.S.StepRefused, match="found no answer"):
-        ics.evaluate("/x", "P", {"fingerprint": "f", "assumptions_hash": "h"},
-                     "discount_rate:low", threading.Event(), solve=solve)
+        ics.evaluate(
+            "/x",
+            "P",
+            {"fingerprint": "f", "assumptions_hash": "h"},
+            "discount_rate:low",
+            threading.Event(),
+            solve=solve,
+        )
     ((conf, uc_check),) = seen
     assert uc_check is False and conf.finance != cfg.finance
     assert dataclasses.replace(conf, finance=cfg.finance) == cfg
