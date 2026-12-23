@@ -214,9 +214,9 @@ describe('CloneTab — duplicating the open project with unsaved edits', () => {
 })
 
 describe('CloneTab — what a finished clone says', () => {
-  it.each([[undefined, 1], ['the notice of the save', 0]])('with side_files_warning %j: %i success toast', async (side_files_warning, toasts) => {
+  it.each([[undefined, undefined, 1], [undefined, 'the notice about the grid study', 1], ['the notice of the save', undefined, 0], ['the notice of the save', 'the notice about the grid study', 0]])('with side_files_warning %j and grid_study_warning %j: %i success toast', async (side_files_warning, grid_study_warning, toasts) => {
     vi.mocked(projectsApi.load).mockResolvedValue({} as never)
-    vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'source_copy', side_files_warning } as never)
+    vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'source_copy', side_files_warning, grid_study_warning } as never)
     useUIStore.setState({ currentProject: null })
     await driveClone()
     await waitFor(() => expect(useUIStore.getState().currentProject).toBe('source_copy'))

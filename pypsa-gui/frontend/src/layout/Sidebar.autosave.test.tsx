@@ -130,8 +130,8 @@ describe('autosave while the tab and the backend disagree', () => {
 })
 
 describe('what a finished duplicate says', () => {
-  it.each([[undefined, 1], ['the notice of the save', 0]])('with side_files_warning %j: %i success toast', async (side_files_warning, toasts) => {
-    vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'demo_copy', bus_count: 3, ts_columns_saved: 0, side_files_warning } as never)
+  it.each([[undefined, undefined, 1], [undefined, 'the notice about the grid study', 1], ['the notice of the save', undefined, 0], ['the notice of the save', 'the notice about the grid study', 0]])('with side_files_warning %j and grid_study_warning %j: %i success toast', async (side_files_warning, grid_study_warning, toasts) => {
+    vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'demo_copy', bus_count: 3, ts_columns_saved: 0, side_files_warning, grid_study_warning } as never)
     renderSidebar()
     await userEvent.click(screen.getByRole('button', { name: 'Project menu' }))
     await userEvent.click(await screen.findByText('Duplicate project'))

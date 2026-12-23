@@ -39,7 +39,10 @@ describe('projectsApi.save: the notice of an incomplete copy', () => {
     post.mockResolvedValue({ data: { ...saved, side_files_warning: notice, grid_study_warning: study } } as never)
     await act(async () => { await projectsApi.save('Copy') })
     expect(screen.getByRole('alert').textContent).toContain(notice)
-    expect(screen.getByText(study)).toBeTruthy()
+    // The app shows its toasts at the bottom, the newest lowest and first in the
+    // page: so this one is above the one about the grid study.
+    expect(screen.getByText(study).compareDocumentPosition(screen.getByRole('alert')))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
   it('shows nothing when the response has no notice', async () => {
