@@ -545,12 +545,17 @@ def test_a_turn_that_never_ran_stops_watching_its_client(how, monkeypatch):
 
     class Watcher(chat._DisconnectWatcher):
         def __init__(self, *args, **kwargs):
-            super().__init__(*args, poll_seconds=0.01, **kwargs)
+            super().__init__(*args, poll_seconds=0, **kwargs)
             watchers.append(self)
 
     monkeypatch.setattr(chat, "_DisconnectWatcher", Watcher)
 
+    response_over = asyncio.Event()
+
     async def receive():
+        # The client reads as gone only from here on, so a poll during the
+        # response cannot set the flag this test reads.
+        await response_over.wait()
         return {"type": "http.disconnect"}
 
     async def send_(_message):
@@ -568,6 +573,7 @@ def test_a_turn_that_never_ran_stops_watching_its_client(how, monkeypatch):
         else:
             with pytest.raises(Exception):  # noqa: B017 — ClientDisconnect or OSError
                 await response(_scope("2.4"), receive, send_)
+        response_over.set()
         await asyncio.sleep(0.1)
 
     asyncio.run(drive())

@@ -16,7 +16,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
-import { resultsApi } from '../../api/simulation'
+import { resultsApi, simulationApi } from '../../api/simulation'
 import AdequacyTab from './AdequacyTab'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
@@ -37,6 +37,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
       getEhRedundancy: vi.fn(), getEhLevers: vi.fn(),
       getEhDtc: vi.fn(), getEhDtcPlanning: vi.fn(),
     },
+    simulationApi: { ...actual.simulationApi, getStatus: vi.fn() },
   }
 })
 
@@ -84,6 +85,7 @@ beforeEach(() => {
   useUIStore.setState({ currentProject: 'Demo' })
   // The NO-DATA state is the default: every adequacy surface serves 204 before
   // anything has been run, and this tab must render in full anyway.
+  vi.mocked(simulationApi.getStatus).mockReset().mockResolvedValue({ running: false, status: 'completed' } as never)
   vi.mocked(resultsApi.getAdequacy).mockReset().mockResolvedValue(null as never)
   vi.mocked(resultsApi.getCopt).mockReset().mockResolvedValue(null as never)
   vi.mocked(resultsApi.getFrontier).mockReset().mockResolvedValue(null as never)
@@ -228,5 +230,30 @@ describe('AdequacyTab — Reports button (WP7b)', () => {
     expect(useUIStore.getState().reportGenerateRequest).toBe(true)
     useUIStore.getState().clearReportGenerateRequest()
     expect(useUIStore.getState().reportGenerateRequest).toBe(false)
+  })
+})
+
+describe('AdequacyTab — dispatch without its solve settings', () => {
+  const SETTINGS_NOT_KEPT =
+    "The settings of this network's last solve are not known. Run the solve again to see this result."
+  const statusWith = (solve_settings_kept: boolean) =>
+    vi.mocked(simulationApi.getStatus).mockResolvedValue({
+      running: false, status: 'idle', dispatch: 'fresh', solve_settings_kept,
+    } as never)
+
+  it('says the settings were not kept, never that no target was set', async () => {
+    statusWith(false)
+    renderTab()
+    expect((await screen.findByTestId('adequacy-settings-not-kept')).textContent).toBe(`Not available for this run${SETTINGS_NOT_KEPT}`)
+    expect(screen.getAllByText(SETTINGS_NOT_KEPT)).toHaveLength(1)
+    expect(screen.queryByTestId('adequacy-no-target')).toBeNull()
+  })
+
+  it('a solve whose settings were kept still says that no target was set', async () => {
+    statusWith(true)
+    renderTab()
+    await vi.waitFor(() => expect(simulationApi.getStatus).toHaveBeenCalled())
+    expect(await screen.findByTestId('adequacy-no-target')).toBeTruthy()
+    expect(screen.queryByTestId('adequacy-settings-not-kept')).toBeNull()
   })
 })

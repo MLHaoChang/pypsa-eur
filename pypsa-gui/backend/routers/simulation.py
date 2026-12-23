@@ -217,6 +217,13 @@ def _state_snapshot() -> dict:
         return dict(_state)
 
 
+def settings_not_kept(state) -> bool:
+    """Whether the run state describes no solve, so dispatch in the network came from elsewhere: a file
+    that holds a solve was imported, or an import was undone. A project loaded with
+    dispatch reads "completed"."""
+    return state.get("status") == "idle" and not state.get("last_solve_settings")
+
+
 def _solver_in_flight() -> bool:
     """
     True when a solver worker thread is still alive — either actively
@@ -2101,6 +2108,9 @@ def get_status():
     if dispatch != "none":
         stamp = (getattr(network, "meta", None) or {}).get("assistant_solve_at")
         solved_at = stamp if isinstance(stamp, str) else None
+    # False: the dispatch came with an import or an undone import, so nothing says which standards its
+    # solve had, and the results pages must not read their absence as "solved without".
+    settings_kept = dispatch == "none" or not settings_not_kept(s)
     objective = s["objective"]
     basis_network = network
     if dispatch == "none":
@@ -2129,6 +2139,7 @@ def get_status():
         # 'fresh' | 'stale' | 'none' — see comment above.
         "dispatch": dispatch,
         "solved_at": solved_at,
+        "solve_settings_kept": settings_kept,
     }
 
 
