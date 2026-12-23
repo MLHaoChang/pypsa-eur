@@ -122,7 +122,7 @@ def test_a_reactive_demand_typed_on_the_load_reaches_the_study_and_is_not_varied
     ce.run(hub, {**SETTINGS, "invest": True})
     spec = yaml.safe_load((ce.campus_dir(hub) / ce.CAMPUS_FILE).read_text())
     (u,) = [u for u in spec["campus"]["units"].values() if u["kind"] == "load"]
-    assert u["pf"] == {"value": pytest.approx(0.8), "source": "user"}
+    assert u["pf"] == {"value": pytest.approx(0.8), "source": "project"}
     out = _results(hub)
     assert "error" not in out and {r["basis"] for r in out["loads"]} <= {"stated"}
     assert not [r for r in out["loads"] if r["case"] == "unity"]

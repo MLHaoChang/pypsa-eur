@@ -200,7 +200,7 @@ def _load_pf(n, stated, name, skipped) -> dict:
     if d["pf_lowest"] < pf - PF_SAME:
         skipped.append(f"load {name}: its reactive demand does not follow its MW. At power factor {pf:.3g} (its peak) "
                        f"up to {left_out_mvar(n, name, pf):.3g} Mvar of another hour is left out")
-    return {"value": pf, "source": "user"}
+    return {"value": pf, "source": "project"}
 
 
 def state_default_load_pf(units: dict) -> None:

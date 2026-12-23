@@ -87,7 +87,7 @@ def test_the_draft_takes_the_stated_demand_and_no_default_replaces_it():
     assert plain["pf"] == {"value": default_load_pf(None), "source": "assumed"}
     p = plain["p_mw"]["value"]
     _, u, d = drafted(p * 0.75)  # tan = 0.75: power factor 0.8
-    assert u["pf"] == {"value": pytest.approx(0.8), "source": "user"}
+    assert u["pf"] == {"value": pytest.approx(0.8), "source": "project"}
     assert not [x for x in d.skipped if "leading" in x or "does not follow" in x]
     u["load_kind"] = {"value": "it", "source": "template"}
     state_default_load_pf(d.spec["campus"]["units"])
@@ -107,7 +107,7 @@ def test_the_campus_solves_with_the_stated_mvar():
 
 def test_a_leading_demand_is_drafted_at_one_and_named():
     _, u, d = drafted(-2.0)
-    assert u["pf"] == {"value": 1.0, "source": "user"}
+    assert u["pf"] == {"value": 1.0, "source": "project"}
     (note,) = [x for x in d.skipped if "leading" in x]
     assert u["pypsa_name"] in note and "2 Mvar" in note
 
@@ -154,11 +154,14 @@ def test_the_draft_names_the_mvar_its_one_power_factor_leaves_out():
     assert name in note and f"{p.max() * 0.375:.3g} Mvar" in note
 
 
-def test_only_a_power_factor_takes_the_source_user():
+@pytest.mark.parametrize("source", ["project", "user"])
+def test_only_a_power_factor_takes_a_source_without_a_document(source):
     from gridspine.ingest.campus import build_campus
     from gridspine.schema.contracts import ContractError
 
     _, u, d = drafted(None)
-    u["p_mw"]["source"] = "user"
-    with pytest.raises(ContractError, match="p_mw has unknown source 'user'"):
+    u["pf"]["source"] = source
+    build_campus(d.spec)
+    u["p_mw"]["source"] = source
+    with pytest.raises(ContractError, match=f"p_mw has unknown source '{source}'"):
         build_campus(d.spec)

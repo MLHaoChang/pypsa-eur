@@ -59,10 +59,10 @@ function Scalar({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 }
 
 function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: { value: unknown; source: unknown } }) {
-  // gridspine takes `user` for a load's power factor only
+  // gridspine takes `project` and `user` for a load's power factor only
   const isPf = path[path.length - 1] === 'pf'
   const words: Record<string, string> = isPf
-    ? { ...ISLAND_SOURCE_WORDS, user: 'From the project (entered or imported)' } : ISLAND_SOURCE_WORDS
+    ? { ...ISLAND_SOURCE_WORDS, project: 'From the project (entered or imported)', user: 'Entered in the campus file' } : ISLAND_SOURCE_WORDS
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
