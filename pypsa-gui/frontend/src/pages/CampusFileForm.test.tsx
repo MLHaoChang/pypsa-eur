@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi, describe } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -50,7 +50,7 @@ it('source options read in words; an unknown source shows as "Unrecognised sourc
   const tree = { campus: { pcc: { sk_min_mva: { value: 1, source: 'guess' } } } }
   render(<CampusFileForm tree={tree} onSet={() => {}} onRemove={() => {}} />)
   const select = screen.getByLabelText('Minimum short-circuit power (MVA): source') as HTMLSelectElement
-  expect([...select.options].map(o => o.text)).toEqual(['Unrecognised source', 'Measured', 'Datasheet', 'Assumed'])
+  expect([...select.options].map(o => o.text)).toEqual(['Unrecognised source', 'Measured', 'Datasheet', 'Assumed', 'Entered in the campus file'])
   expect(document.body.textContent).not.toMatch(/guess/)
 })
 
@@ -129,7 +129,7 @@ it('a number can be cleared and retyped; text that is not a number is not passed
   fireEvent.change(field, { target: { value: '12x' } })
   expect(onSet).not.toHaveBeenCalled()
   fireEvent.change(field, { target: { value: '2500' } })
-  expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva', 'value'], 2500)
+  expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva'], { value: 2500, source: 'user' })
 })
 
 // Package G, G2: what each load is.
@@ -256,4 +256,52 @@ it('says what the default leaves out for an electrolyser and for IT, and nothing
     withPf(pf, user(kind))
     expect(screen.queryByTestId('load-pf-note')).toBeNull()
   }
+})
+
+describe('where a value comes from (E7-07)', () => {
+  const file = (field: string, value: number, source: string, over = {}) =>
+    ({ campus: { units: { BESS: { kind: 'bess', bus: 'MV', pypsa_name: 'bess', [field]: { value, source }, ...over } } } })
+  const options = (el: HTMLElement) => [...el.querySelectorAll('option')].map(o => o.textContent)
+
+  it.each([
+    ['result', 'Size chosen by the solve'],
+    ['project', 'From the project (entered or imported)'],
+    ['calculated', 'Calculated from assumed values'],
+  ])('shows %s in words, and offers it only while the value has it', (source, word) => {
+    const onSet = vi.fn()
+    const { rerender } = render(<CampusFileForm tree={file('p_mw', 10, source)} onSet={onSet} onRemove={() => {}} />)
+    const pick = () => screen.getByLabelText(/: source$/) as HTMLSelectElement
+    expect(pick().selectedOptions[0].textContent).toBe(word)
+    fireEvent.change(screen.getAllByRole('textbox').find(i => (i as HTMLInputElement).value === '10')!, { target: { value: '12' } })
+    expect(onSet).toHaveBeenLastCalledWith(['campus', 'units', 'BESS', 'p_mw'], { value: 12, source: 'user' })
+    rerender(<CampusFileForm tree={file('p_mw', 12, 'user')} onSet={onSet} onRemove={() => {}} />)
+    expect(pick().selectedOptions[0].textContent).toBe('Entered in the campus file')
+    expect(options(pick())).toEqual(['Measured', 'Datasheet', 'Assumed', 'Entered in the campus file'])
+  })
+
+  it.each([
+    ['result', 12, 'result', 'The last solve now gives 12 MW. The study still uses 10 MW from this file. To use the new value, enter it above.'],
+    ['project', 12, 'project', 'The project now gives 12 MW. The study still uses 10 MW from this file. To use the new value, enter it above.'],
+    ['result', 10.005, 'result', null], // rounding
+    ['user', 12, 'result', null], // the user's own number is not behind anything
+    ['assumed', 12, 'result', null],
+  ] as const)('says where a %s value of 10 is behind %f', (source, now, from, want) => {
+    render(<CampusFileForm tree={file('p_mw', 10, source)} onSet={() => {}} onRemove={() => {}}
+                           siteValues={{ units: { bess: { p_mw: { value: now, source: from } } } }} />)
+    expect(screen.queryByTestId(/^campus-behind-/)?.textContent ?? null).toBe(want)
+  })
+
+  it('compares no share of an element with the whole', () => {
+    render(<CampusFileForm tree={file('p_mw', 5, 'project', { pypsa_share: 0.5 })} onSet={() => {}} onRemove={() => {}}
+                           siteValues={{ units: { bess: { p_mw: { value: 10, source: 'project' } } } }} />)
+    expect(screen.queryByTestId(/^campus-behind-/)).toBeNull()
+  })
+
+  it('says that the one fault level of the project is taken as the highest', () => {
+    const pcc = (source: string) => ({ campus: { pcc: { bus: 'GRID', pypsa_name: 'grid', sk_max_mva: { value: 250, source } } } })
+    const { container, rerender } = render(<CampusFileForm tree={pcc('project')} onSet={() => {}} onRemove={() => {}} />)
+    expect(container.textContent).toContain('The project’s fault level, taken as the highest.')
+    rerender(<CampusFileForm tree={pcc('assumed')} onSet={() => {}} onRemove={() => {}} />)
+    expect(container.textContent).not.toContain('taken as the highest')
+  })
 })

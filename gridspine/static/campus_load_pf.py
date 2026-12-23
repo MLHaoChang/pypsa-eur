@@ -38,6 +38,7 @@ from gridspine.ingest.campus import IT_LOAD, LOAD_KIND, build_campus
 from gridspine.ingest.load_pf import PF_SAME
 from gridspine.ranking.select import _top_k_spread
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.sources import is_assumed
 from gridspine.static.campus_compliance import READS, Q_TOL, _named, unsolved_cases, withdraw_unsolved
 from gridspine.static.campus_flow import SizingCriteria
 from gridspine.static.campus_invest import _compliance, _installed, _pcc_table, _study
@@ -135,7 +136,7 @@ def with_load_pf(spec, case, active_front_ends=frozenset(), project_kinds=None, 
             continue
         value, basis = None, "assumed"
         now = (project_kinds or {}).get(str(uid))
-        if pf.get("source") == "assumed":
+        if is_assumed(pf.get("source")):
             value = 1.0 if case == UNITY else lower_pf(u, u.get("pypsa_name") in active_front_ends, now)
             basis = "simulated" if value == ELECTROLYSIS_LOWER_PF else "assumed"
         own = lowest.get(str(uid)) if case == LOWER else None

@@ -111,6 +111,7 @@ try:
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
+    from gridspine.schema.sources import PROJECT, RESULT, USER
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS, DC_LOAD_CSV
     from gridspine.handoff import harmonic_filter_export as hfe
@@ -1610,6 +1611,7 @@ def get_state(project) -> dict:
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
         # The reactive demand the project states on a load now, for the form: {name: {pf, p_mw, q_mvar, q_leading_mvar}}.
         "site_load_demands": _site_demands_or_none(project) if campus.is_file() else {},
+        "site_values": _site_values_or_none(project) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
@@ -2414,9 +2416,9 @@ def _check_base(sidecar: Path, base: str | None) -> None:
 #: block) and the island requirements (section 8's card).
 ISLAND_PATCH_KEYS = ("units", "requirements")
 #: The source a user's own edit of a tagged number takes ({value, source}); the
-#: client never sends a source (GK B3 K2). gridspine's sources are measured,
-#: datasheet and assumed: an entered value is no longer assumed.
-EDITED_SOURCE = "datasheet"
+#: client never sends a source (GK B3 K2). Until E7-07 this was "datasheet",
+#: which nobody had named: a "datasheet" in an older file can be such an edit.
+EDITED_SOURCE = "user"
 
 
 def _bad_patch(where: str, why: str) -> HTTPException:
@@ -2731,6 +2733,31 @@ def _site_demands_or_none(project) -> dict:
         return _read_site_demands(_file_key(_network(project)))
     except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
         logger.warning("campus load demands not read for %s", project.name, exc_info=True)
+        return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_values(nc_key: tuple) -> dict:
+    with _netcdf_lock():
+        spec = cs.draft_from_project(nc_key[0]).spec["campus"]
+    out = {}
+    for section, items in (*((s, spec.get(s) or {}) for s in ("units", "transformers", "cables")), ("pcc", {"": spec["pcc"]})):
+        for item in items.values():
+            # the power factor has its own note (``site_load_demands``), which knows the Mvar behind it
+            values = {f: v for f, v in item.items()
+                      if f != "pf" and isinstance(v, dict) and v.get("source") in (RESULT, PROJECT)}
+            if values and item.get("pypsa_name"):
+                out.setdefault(section, {})[item["pypsa_name"]] = values
+    return out
+
+
+def _site_values_or_none(project) -> dict:
+    """What a draft made now would take over from the project and its solve, ``{section: {project name: {field:
+    {value, source}}}}``, so that the form can say where the file is behind. Never fails the state."""
+    try:
+        return _read_site_values(_file_key(_network(project)))
+    except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
+        logger.warning("campus values not read from the project %s", project.name, exc_info=True)
         return {}
 
 

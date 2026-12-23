@@ -31,6 +31,7 @@ import pickle
 
 import pandas as pd
 
+from gridspine.schema.sources import is_assumed
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
@@ -139,7 +140,7 @@ def island_cases(campus, rows, unit_rows=None) -> dict:
 
 def _assumed_params(campus, elements, fields=None):
     p = campus.params
-    sel = p[(p["source"] == "assumed") & p["element"].astype(str).isin({str(e) for e in elements})]
+    sel = p[p["source"].map(is_assumed) & p["element"].astype(str).isin({str(e) for e in elements})]
     if fields is not None:
         sel = sel[sel["param"].isin(fields)]
     return {f"{e}.{f}" for e, f in zip(sel["element"], sel["param"])}

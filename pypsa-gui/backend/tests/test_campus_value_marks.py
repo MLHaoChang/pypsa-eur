@@ -1,0 +1,107 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""Where a value of the campus file comes from, in the app (SOURCE-FLAG-1, engine check E7-07)."""
+
+import json
+
+import pypsa
+import pytest
+import yaml
+
+from gridspine.schema.sources import is_assumed
+from services import campus_electrical_service as ce
+from services import campus_island_report as report
+from services import project_registry
+from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
+from tests.test_campus_scan_and_grid_code_since_run import SETTINGS
+
+
+def _tags(x):
+    if isinstance(x, dict):
+        if set(x) == {"value", "source"}:
+            yield x
+        else:
+            for v in x.values():
+                yield from _tags(v)
+
+
+def _all_assumed(text):
+    spec = yaml.safe_load(text)
+    for t in _tags(spec):
+        t["source"] = "assumed"
+    return yaml.safe_dump(spec, sort_keys=False)
+
+
+def _edit_network(project, change):
+    path = project_registry.project_dir(project) / ce.NETWORK_FILE
+    n = pypsa.Network(str(path))
+    change(n)
+    path.unlink()
+    n.export_to_netcdf(str(path))
+
+
+def test_a_draft_through_the_app_marks_what_the_plan_gave(hub):  # noqa: F811
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])["campus"]
+    assert {u["p_mw"]["source"] for u in spec["units"].values()} <= {"result", "project"}
+    assert {t["sn_mva"]["source"] for t in spec["transformers"].values()} == {"calculated"}
+
+
+def test_an_old_file_and_its_run_stay_as_they_are(hub):  # noqa: F811
+    """A file drafted before the marks says "assumed" everywhere: the marks alone make nothing out of date, and the
+    study's figures and verdicts are the same with either file."""
+    new = ce.draft(hub)["campus_yaml"]
+    old = _all_assumed(new)
+    ce.save_campus(hub, old)
+    ce.run(hub, {**SETTINGS, "invest": True})
+    state = ce.get_state(hub)
+    assert state["stale"] is False and state["campus_yaml"] == old
+    before = state["results"]
+    ce.save_campus(hub, new)
+    ce.run(hub, {**SETTINGS, "invest": True})
+    after = ce.get_state(hub)["results"]
+    for table in ("selection", "transformers", "compensation", "short_circuit", "investment", "cost"):
+        assert json.dumps(after[table], default=str) == json.dumps(before[table], default=str), table
+    for table in ("compliance", "compliance_invested"):
+        assert json.dumps(after[table], default=str) == json.dumps(before[table], default=str), table
+
+
+def test_the_state_says_what_the_project_gives_now(hub):  # noqa: F811
+    drafted = yaml.safe_load(ce.draft(hub)["campus_yaml"])["campus"]["units"]
+    unit = next(u for u in drafted.values() if u["kind"] == "load" and u["p_mw"]["source"] == "project")
+    name = unit["pypsa_name"]
+    now = ce.get_state(hub)["site_values"]["units"][name]["p_mw"]
+    assert now == unit["p_mw"]
+
+    def double(n):
+        for table in (n.loads_t.p, n.loads_t.p_set):
+            if name in table:
+                table[name] = 2 * table[name]
+        n.loads.loc[name, "p_set"] = 2 * n.loads.at[name, "p_set"]
+
+    _edit_network(hub, double)
+    state = ce.get_state(hub)
+    assert state["site_values"]["units"][name]["p_mw"]["value"] == pytest.approx(2 * now["value"])
+    assert "pf" not in state["site_values"]["units"][name]
+
+
+def test_values_that_cannot_be_read_never_fail_the_state(hub, monkeypatch):  # noqa: F811
+    ce.draft(hub)
+    ce._read_site_values.cache_clear()
+    monkeypatch.setattr(ce.cs, "draft_from_project", lambda *a, **k: 1 / 0)
+    assert ce.get_state(hub)["site_values"] == {}
+
+
+def test_an_edit_in_the_app_is_the_users_own_and_never_a_datasheet():
+    assert ce._merge_value("x", {"value": 4.0, "source": "assumed"}, 5.0) == {"value": 5.0, "source": "user"}
+
+
+@pytest.mark.parametrize("word", ["assumed", "user", "datasheet", "a word of tomorrow"])
+def test_the_island_report_lists_what_counts_as_assumed(word):
+    island = {
+        "requirements": {"values": {"sustained_h": 4.0}, "sources": {"sustained_h": word}, "frequency_limits": {},
+                         "scenarios": [], "linearised_uc": False, "ride_through_storage": None},
+        "units": {"B": {"kind": "bess", "sources": {"droop_pct": word}}},
+    }
+    assert bool(report._requirements(island)["assumed_rows"]) is is_assumed(word)
+    assert bool(report._units(island)["assumed_rows"]) is is_assumed(word)

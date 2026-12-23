@@ -69,6 +69,7 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.sources import ASSUMED, is_assumed
 from gridspine.static.campus_flow import SizingCriteria, apply_hour
 from gridspine.templates.grid_codes import q_band_at
 
@@ -165,7 +166,7 @@ def supplier_rating(campus, unit_ids=None) -> str:
     said = params[params["element"].isin(units.index) & (params["param"] == "s_mva")]
     low, high = f"{min(ratings):.3g}", f"{max(ratings):.3g}"
     return ", ".join([f"rated power factor {low}" + (f" to {high}" if high != low else ""),
-                      *sorted(set(said["source"].astype(str)))])
+                      *sorted({ASSUMED if is_assumed(s) else str(s) for s in said["source"]})])
 
 
 def _circle_q(s: float, p: float) -> float:
