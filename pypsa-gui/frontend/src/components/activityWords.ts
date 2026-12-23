@@ -134,11 +134,11 @@ export const loopStatusWord = (status: string, noData = false): string =>
 
 /** The key under a `not_confident` loop's warn chip (adequacy loops 04): what the colour means, in words. */
 export const NOT_CONFIDENT_KEY =
-  'Not confident: the estimate is at or below the LOLE goal, but not by enough to call it a pass.'
+  'Not decided: the estimate is at or below the LOLE goal, but not by enough to call it a pass.'
 
 /** Plain words for the source's own end state where it says more than the plain status (met, refused, expired…). */
 export const NATIVE_OUTCOME_WORDS: Record<string, string> = {
-  met: 'Target met', not_confident: 'Not confident', budget_exhausted: 'Budget used up', unreachable: 'Could not be reached', refused: 'Refused',
+  met: 'Target met', not_confident: 'Not decided', budget_exhausted: 'Budget used up', unreachable: 'Could not be reached', refused: 'Refused',
   aborted: 'Stopped', rejected: 'Denied', expired: 'Expired', revoked: 'Withdrawn',
   followed_up: 'Followed up', superseded: 'Replaced',
 }

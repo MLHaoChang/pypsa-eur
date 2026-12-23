@@ -469,8 +469,9 @@ export interface CouplingMcBlock {
   engine: string
   fidelity: string
   lole_hours: number
-  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
-  lole_ci: [number, number] | null
+  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the plan
+   *  (E4-27; no upper end for a plan that misses), or a 95 % one in a loop without `draws_limit`. */
+  lole_ci: [number, number | null] | null
   eue_mwh: number
   eue_ci: [number, number] | null
   n_samples: number
@@ -498,6 +499,18 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
+/** E4-27: where the plan being priced stands; `rare_runs` while outages too rare to draw are simulated on their own. */
+export type LoopDrawingState = LoopDraws | { rare_runs: true }
+
+export interface LoopDraws {
+  draws: number
+  /** The count at which it will probably be decided; null when no count would, as far as can be seen. */
+  expected_draws: number | null
+  limit_draws: number
+  seconds_left: number | null
+  seconds_left_at_most: number
+}
+
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
   /** E4-03: the time steps' length; absent when every step is one hour. */
@@ -510,7 +523,12 @@ export interface CouplingLoopPayload {
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   eps0: number
   max_solves: number
@@ -523,7 +541,7 @@ export interface CouplingLoopPayload {
    *  time limit), or `raised: …` when it raised. `base_restored` is false
    *  only when that final re-solve did not put the plan in place. */
   base_restore_status?: string | null
-  /** 95% CI upper bound cleared the target. Reported, never iterated for. */
+  /** The range's upper end cleared the target. Reported, never iterated for. */
   confident: boolean
   eps_star: number | null
   /** Smallest NONZERO LOLE these draws can resolve; null when unknowable. */
@@ -628,7 +646,12 @@ export interface MarginLoopPayload {
   target_lole_h: number
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   /** The margin the search STARTED from — measured by the probing solve
    *  (spec §2.3), never a user parameter. Null until the probe lands. */
@@ -1965,8 +1988,8 @@ export const resultsApi = {
   startCouplingLoop: (body: CouplingLoopRequestBody) =>
     client.post('/results/coupling_loop', body).then(r => r.data),
   // Asks a running loop to stop. IDEMPOTENT and 200 even when the run is
-  // already finishing: the controller checks the stop event between iterates,
-  // so an abort costs at most the iterate in flight; the loop ran on a
+  // already finishing: the stop event is read before each solve and while
+  // outages are drawn, so an abort costs at most the solve in flight; the loop ran on a
   // private copy, so the user's network is left as it was. 404 only when no
   // loop has ever been recorded.
   // Phase 12e: every study can be stopped. Same contract as the loops' —

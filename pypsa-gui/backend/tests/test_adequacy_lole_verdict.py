@@ -213,11 +213,11 @@ def test_the_not_confident_copy_names_the_settle_and_the_network_left():
     from services.adequacy.lole_verdict import not_confident_copy
 
     text = not_confident_copy(_nc_mc(), 2.0, "ε = 0.035‱")
-    assert text.startswith("Not confident")
+    assert text.startswith("Not decided")
     assert (
         "one more sampled draw as heavy as the heaviest seen would put it above" in text
     )
-    assert "About 1200 draws would settle it, if the estimate and its range" in text
+    assert "About 1,200 draws would settle it, if the estimate and its range" in text
     assert "not a pass" in text
     assert "so your network is unchanged and does not hold that plan" in text
 
@@ -252,10 +252,12 @@ def test_goal_fields_prefer_the_nearest_iterate():
         "event_h": 0.73,
         "settle_draws": 1200,
         "settle_reason": None,
+        "range_h": None,
     }
     assert goal_fields(None, final)["event_h"] == 0.1
     assert goal_fields(None, None) == {
         "event_h": None,
         "settle_draws": None,
         "settle_reason": None,
+        "range_h": None,
     }

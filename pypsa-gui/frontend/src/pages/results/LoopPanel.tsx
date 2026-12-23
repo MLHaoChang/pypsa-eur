@@ -18,6 +18,7 @@ import { blockerMessage, ciRange, trim } from './McPanel'
 import { signFirstEuro } from '../../utils/format'
 import { figureHint, figureName } from '../../utils/figureWords'
 import { REFERENCE_CONDITION_WORDS } from './OperationalGap'
+import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
 import { StepClockNote } from './StepClockNote'
 
 // ── The adequacy-coupled planning loop (Phase 7, plan §3 / spec §4) ──────────
@@ -165,8 +166,14 @@ export function loleCell(
   mc: CouplingMcBlock | null | undefined,
   unit: string,
   floor: number | null | undefined,
+  /** E4-27: `lole_ci` is the range that decided the plan; the estimate stands beside it. */
+  decides = false,
 ): string {
   if (!mc) return '—'
+  if (decides && mc.lole_ci) {
+    const [low, high] = mc.lole_ci
+    return `${trim(mc.lole_hours)} (${high == null ? `above ${trim(low)}` : ciRange([low, high])}) ${unit}`
+  }
   if (mc.lole_hours <= 0) {
     if (floor != null && isFinite(floor) && floor > 0) {
       return `< ${trim(floor)} ${unit}`
@@ -174,8 +181,14 @@ export function loleCell(
     return `${trim(mc.lole_hours)} ${unit} — unknown resolution (this horizon `
       + 'carries no positive weight, so the sampler cannot state a floor)'
   }
-  return ciRange(mc.lole_ci, unit) ?? `${trim(mc.lole_hours)} ${unit}`
+  return ciRange(mc.lole_ci as [number, number] | null, unit) ?? `${trim(mc.lole_hours)} ${unit}`
 }
+
+/** The head of that column. A loop from before E4-27 has no `draws_limit` and still shows a 95 % range. */
+export const loleRangeHead = (decides: boolean) => (decides ? '(almost surely)' : '(95% CI)')
+export const DECIDING_RANGE_HINT = 'The estimate, and the range that decides: a plan meets the goal when the whole '
+  + 'range lies at or below it, and misses it when the whole range lies above. '
+  + 'A plan that misses has no upper end: it is settled before rare outages are drawn often enough.'
 
 /**
  * Which LEVER a loop drives, in the words the restore sentence needs.
@@ -302,7 +315,7 @@ export function notHeldWord(payload: { base_restore_status?: string | null }): s
 const STATUS_CLASS: Record<string, string> = {
   running: 'bg-panel border border-border text-muted',
   met: 'bg-accent/10 text-accent',
-  // Adequacy loops 04: at or below the goal but not confidently; never met.
+  // Adequacy loops 04, E4-27: not decided against the goal; never met.
   not_confident: 'bg-warn/10 text-warn',
   unreachable: 'bg-warn/10 text-warn',
   budget_exhausted: 'bg-warn/10 text-warn',
@@ -393,6 +406,9 @@ export function LoopPanel() {
   })
 
   const rows: CouplingIteration[] = payload?.iterations ?? []
+  // E4-27: drawn up to the limit without a decision; the estimate may lie above the goal, and the verdict says it all.
+  const decides = payload?.draws_limit != null
+  const undecided = payload?.status === 'not_confident' && decides
   const floor = payload?.resolution_floor_h ?? null
 
   return (
@@ -411,9 +427,11 @@ export function LoopPanel() {
             Solves the plan under an energy cap, runs the sequential MC on the
             plan that solve produced, retunes the cap and re-solves — until the
             plan meets your target on the <strong>MC's own LOLE</strong> rather
-            than on the LP proxy's shed energy. Each iterate is a full capacity
-            expansion plus a sampling run, so a study is minutes to tens of
-            minutes; it runs on a copy, so you can keep editing the network.
+            than on the LP proxy's shed energy. Outages are drawn until the plan is
+            clearly below or above the target, starting with the goal's MC draws.
+            Each iterate is a full capacity expansion plus these draws, so a study
+            takes minutes, or hours on a large site; it runs on a copy, so you can
+            keep editing the network.
           </p>
 
           {/* ── the goal (h/yr; the backend puts it on the horizon basis) ── */}
@@ -435,11 +453,12 @@ export function LoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes. Your network is not touched."
+                title={LOOP_ABORT_TITLE}
               >
                 <Square size={9} /> Abort
               </button>
             )}
+            {running && <LoopDrawing drawing={payload?.drawing} testId="loop-drawing" />}
             {blocked && (
               <span className="text-[10px] text-warn" data-testid="loop-blocked">
                 Blocked: {blocked}
@@ -532,7 +551,7 @@ export function LoopPanel() {
                     ε* {compact(payload.eps_star)}‱
                   </span>
                 )}
-                {/* `confident` is the 95% CI upper bound clearing the target —
+                {/* `confident` is the upper end of the range clearing the target —
                     a DRAWS property, reported and never iterated for. A badge
                     on a false value would certify a claim the study did not
                     make, so it renders only on true. */}
@@ -540,7 +559,7 @@ export function LoopPanel() {
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px]"
                     data-testid="loop-confident"
-                    title="The 95% CI upper bound also clears the target, not just the mean — the verdict survives the sampling error at these draws."
+                    title="The upper end of the range also meets the target, not only the estimate."
                   >
                     <ShieldCheck size={10} /> confident
                   </span>
@@ -553,7 +572,7 @@ export function LoopPanel() {
                 </span>
                 {/* A false here means the final re-solve did not put the
                     verified plan in place: invisible unless it is said. */}
-                <span
+                {!running && <span
                   className={'text-[10px] font-mono '
                     + (payload.base_restored ? 'text-muted' : 'text-danger')}
                   data-testid="loop-restored"
@@ -561,9 +580,9 @@ export function LoopPanel() {
                   {payload.base_restored
                     ? restoredWord(payload)
                     : notHeldWord(payload)}
-                </span>
+                </span>}
               </div>
-              {payload.status === 'not_confident' && (
+              {payload.status === 'not_confident' && !undecided && (
                 <p className="text-[10px] text-warn" data-testid="loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>
@@ -577,7 +596,7 @@ export function LoopPanel() {
                 <span className="text-[10px] text-muted font-mono" title={figureHint('expected_shortfall')}>
                   Final {figureName('expected_shortfall').toLowerCase()}{' '}
                   <span data-testid="loop-final-lole">
-                    {loleCell(payload.final.mc, unit, floor)}
+                    {loleCell(payload.final.mc, unit, floor, decides)}
                   </span>
                 </span>
               )}
@@ -606,7 +625,7 @@ export function LoopPanel() {
                     <th className="text-left  font-medium py-1 pr-3">Solve</th>
                     <th className="text-left  font-medium py-1 pr-3">Bound by</th>
                     <th className="text-right font-medium py-1 pr-3">Cost</th>
-                    <th className="text-left  font-medium py-1 pr-3" title={figureHint('expected_shortfall')}>{figureName('expected_shortfall')} (95% CI)</th>
+                    <th className="text-left  font-medium py-1 pr-3" title={decides ? DECIDING_RANGE_HINT : figureHint('expected_shortfall')}>{figureName('expected_shortfall')} {loleRangeHead(decides)}</th>
                     <th className="text-left  font-medium py-1">Note</th>
                   </tr>
                 </thead>
@@ -627,7 +646,7 @@ export function LoopPanel() {
                         {r.cost_eur != null ? eur(r.cost_eur) : '—'}
                       </td>
                       <td className="py-0.5 pr-3" data-testid={`loop-iter-${i}-lole`}>
-                        {loleCell(r.mc, unit, floor)}
+                        {loleCell(r.mc, unit, floor, decides)}
                       </td>
                       {/* A plateau iterate's metrics were REUSED, not sampled:
                           the plan hash repeated, so the MC would have been

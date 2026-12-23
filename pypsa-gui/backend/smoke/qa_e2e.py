@@ -2638,7 +2638,7 @@ def suite_S17():
         verdict_ok = verdict_ok and (
             (res or {}).get("final") is None
             and near_goal.get("verdict") == "not_confident"
-            and str((res or {}).get("verdict", "")).startswith("Not confident"))
+            and str((res or {}).get("verdict", "")).startswith("Not decided"))
 
     met_ok = True
     if (res or {}).get("status") == "met":

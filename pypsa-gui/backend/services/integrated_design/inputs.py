@@ -107,7 +107,7 @@ RULE_HELPERS = {
     "services.adequacy.eh_readiness": ("_NOT_EQUIPMENT_KW",),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
-    "services.solver.process_uc": ("_fallback_truthy",),
+    "services.solver.process_uc": ("_fallback_truthy", "process_mask"),
     "services.solver.split_storage": ("_tagged",),
 }
 

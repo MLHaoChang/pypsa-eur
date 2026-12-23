@@ -26,6 +26,10 @@ import pandas as pd
 import pypsa
 import pytest
 
+from tests.loop_draws import answer_looks
+
+from services.adequacy.enough_draws import LOOP_STREAM, MAX_LOOP_DRAWS
+from services.adequacy.lole_verdict import MIN_LOOK, looks
 from services.adequacy.coupling import MAX_LOOP_SOLVES
 from routers.results import MARGIN_LOOP_PANEL_LABEL
 from services.adequacy.lever_text import format_lever_value
@@ -40,6 +44,15 @@ SEED = 5
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────
+
+
+def assert_ends_with_the_range(body):
+    """E4-27: a met verdict ends with the shortfall and the range that decided it."""
+    from services.adequacy.lole_verdict import met_range_text
+
+    sentence = met_range_text(body["final"], body["horizon_years"])
+    assert "almost surely" in sentence
+    assert body["verdict"].endswith(sentence), body["verdict"]
 
 
 def _network() -> pypsa.Network:
@@ -221,6 +234,8 @@ class _Stubs:
     def mc_adequacy(self, inputs, **kw):
         self.mc_kwargs.append(dict(kw))
         i = min(len(self.mc_kwargs) - 1, len(self.lole_seq) - 1)
+        if kw.get("until") is not None:
+            answer_looks(kw["until"], self.lole_seq[i])
         return _metrics(self.lole_seq[i], by_period=self.by_period)
 
     def run_simulation(self, cfg, n, lock, stop_event, log_queue, **kw):
@@ -317,13 +332,13 @@ _422_CASES = [
         {"target_lole_h": 1.0},
         ["myopic"],
     ),
-    # weights are 1.0, so the floor is exactly 1/draws = 0.05 h.
+    # weights are 1.0, so the floor is exactly 1/256,000 h.
     (
         "below_floor",
         _network,
         {},
-        {"target_lole_h": 0.001, "draws": 20},
-        ["20", "floor"],
+        {"target_lole_h": 1e-6, "draws": 20},
+        ["256000", "floor", "Allow more shortfall"],
     ),
 ]
 
@@ -614,6 +629,7 @@ def test_restore_final_leaves_the_certified_cap_applied(
 
     body = _poll(client)
     assert body["status"] == "met", body
+    assert_ends_with_the_range(body)
     assert body["restore"] == restore
     assert body["eps_star"] == pytest.approx(100.0)
     assert body["base_restored"] is True
@@ -659,7 +675,9 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
     plain = stubs.mc_adequacy
 
     def with_event(inputs, **kw):
-        return {**plain(inputs, **kw), "event_h": 0.2}
+        out = {**plain(inputs, **kw), "event_h": 0.2}
+        answer_looks(kw["until"], 0.95, 0.2)
+        return out
 
     # template-e2e 59 (2), GK A (53) 3: the `restore_ok=False` case (a
     # closing re-solve that fails) is gone with the closing re-solve; a
@@ -694,6 +712,7 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
         1.0,
         f"the energy strictness ε = {format_lever_value(nearest['eps_permyriad'])}‱",
         base_restored=True,
+        years=body["horizon_years"],
     )
     assert "ran on a copy" in body["verdict"]
 
@@ -837,18 +856,13 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     assert set(row["mc"]["by_period"]) == {"ALL"}
     assert body["final"] == row
 
-    # §3's normative CRN call: one batch of exactly N draws.
-    # `stop_event=None` is passed EXPLICITLY since Phase 12e, and belongs in
-    # this contract rather than being tolerated by it: this call is a REPLAY of
-    # the baseline's batch sequence, which is what the loop's common random
-    # numbers rest on, so a live flag here would truncate the replay and return
-    # a wrong answer with `status="ok"`. The value is the default, so nothing
-    # about the call changed — but the explicitness is the point, and
-    # `test_F1j_no_replay_call_site_can_forward_the_stop_flag` enforces it
-    # statically over the source.
-    assert stubs.mc_kwargs == [
-        {"draws": DRAWS, "seed": SEED, "max_draws": DRAWS, "stop_event": None}
-    ]
+    # E4-27: drawn until decided, on the loop's own random numbers. The stop
+    # reaches the draws, since a stopped plan is never judged (`BatchStopped`).
+    (kw,) = stubs.mc_kwargs
+    assert (kw["draws"], kw["max_draws"]) == (MIN_LOOK, MAX_LOOP_DRAWS)
+    assert (kw["seed"].entropy, kw["seed"].spawn_key) == (SEED, (LOOP_STREAM,))
+    assert kw["until"] is not None and not kw["stop_event"].is_set()
+    assert set(kw) == {"draws", "max_draws", "seed", "until", "stop_event"}
 
 
 def test_the_payload_names_steps_that_are_not_one_hour(
@@ -1138,7 +1152,7 @@ def test_end_to_end_against_a_real_network_and_real_solves(client, install_netwo
         assert row["eps_permyriad"] > 0
         if row["mc"] is not None:
             assert row["mc"]["engine"] == "mc"
-            assert row["mc"]["n_samples"] == DRAWS
+            assert row["mc"]["n_samples"] in looks(DRAWS, MAX_LOOP_DRAWS)
             assert (
                 row["mc"]["lole_ci"][0]
                 <= row["mc"]["lole_hours"]
@@ -1149,7 +1163,8 @@ def test_end_to_end_against_a_real_network_and_real_solves(client, install_netwo
         assert body["final"]["mc"]["lole_hours"] <= 4.0
     # The floor is lifted from a REAL evaluation, not recomputed off the body.
     if any(r["mc"] for r in body["iterations"]):
-        assert body["resolution_floor_h"] == pytest.approx(1.0 / DRAWS)
+        n = body["iterations"][-1]["mc"]["n_samples"]
+        assert body["resolution_floor_h"] == pytest.approx(1.0 / n)
 
 
 @pytest.mark.slow
@@ -1454,15 +1469,15 @@ def test_dc17_the_frontier_record_names_the_ram_state_and_what_it_applied(
 def test_stop_reaches_the_extra_runs_for_rare_outages(
     client, install_network, monkeypatch
 ):
-    """The replay itself never gets the flag; the runs `against_goal` adds do,
-    so Stop does not wait for all of them (Security (15))."""
+    """The draws and the extra runs that `draw_plan` adds both get the flag, so
+    Stop does not wait for all of them (Security (15))."""
     from services.adequacy import coupling_loop_runner as runner
 
     given = []
-    real = runner.against_goal
+    real = runner.draw_plan
     monkeypatch.setattr(
         runner,
-        "against_goal",
+        "draw_plan",
         lambda *a, **kw: given.append(kw["stop_event"]) or real(*a, **kw),
     )
     stubs = _Stubs(lole_seq=[0.5])
@@ -1471,12 +1486,12 @@ def test_stop_reaches_the_extra_runs_for_rare_outages(
     r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
     assert r.status_code == 200, r.text
     _poll(client)
-    assert len(given) == 1 and isinstance(given[0], threading.Event)
+    assert given and all(isinstance(x, threading.Event) for x in given)
 
 
 def _undrawn_connection() -> pypsa.Network:
-    """100 MW behind one connection that is out for 500 h once in a long time: 200 draws of a week hold no such outage,
-    so the simulation alone sees no shortfall, while the outage is worth 0.3 h."""
+    """100 MW behind one connection that is out for 5,000 h once in a very long time: 256,000 draws of a week hold no
+    such outage, so the simulation alone sees no shortfall, while the outage is worth 0.00002 h."""
     n = _network()
     n.remove("Generator", "firm")
     n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
@@ -1486,9 +1501,9 @@ def _undrawn_connection() -> pypsa.Network:
         bus="b",
         carrier="gas",
         p_nom=100.0,
-        outage_rate_value=0.002,
+        outage_rate_value=1e-7,
         outage_rate_basis="FOR",
-        mttr_hours=500.0,
+        mttr_hours=5000.0,
     )
     n.loads["p_set"] = 100.0
     return n
@@ -1506,18 +1521,18 @@ def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
     _install_stubs(monkeypatch, stubs)
     monkeypatch.setattr(mc, "mc_adequacy", real)
     _setup(client, install_network, _undrawn_connection())
-    goal = {"target_lole_h": 0.15, "draws": 200, "seed": SEED, "max_solves": 2}
+    goal = {"target_lole_h": 1e-5, "draws": 200, "seed": SEED, "max_solves": 2}
     r = client.post(LOOP_URL, json=goal)
     assert r.status_code == 200, r.text
     body = _poll(client)
     assert body["nearest"], body
     nearest = body["nearest"]["mc"]
     assert nearest["lole_hours"] == 0.0  # no draw holds the outage
-    assert nearest["lole_ci"][1] > 0.15
+    assert nearest["lole_ci"][1] > 1e-5
     assert [r["name"] for r in nearest["rare_outages"]] == ["connection"]
     assert nearest["goal"]["held_by"] == ["connection"]
     assert body["status"] == "not_confident" and body["confident"] is False
-    assert "too few outages of “connection”" in body["verdict"]
+    assert "utages of “connection” are too rare to draw often enough" in body["verdict"]
 
 
 def test_the_loop_says_from_start_to_end_that_it_uses_the_bad_case(

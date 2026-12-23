@@ -27,21 +27,30 @@ import sys
 import numpy as np
 
 __all__ = [
+    "DECIDE_DRAWN",
     "MIN_DRAWN",
     "RareOutage",
     "against_goal",
+    "draw_chances",
     "expected_pocket_outages",
+    "joint_chance",
     "left_out",
     "quoted",
     "raise_upper_end",
     "rare_outages",
     "rare_text",
+    "sharpened",
     "touch_probability",
     "with_rare_outages",
 ]
 
 #: Expected draws that hold an outage, below which a unit counts as too rarely drawn.
 MIN_DRAWN = 10.0
+
+#: Expected draws that hold an outage before a sizing loop may call a goal reached (``enough_draws``). Higher than
+#: ``MIN_DRAWN``, which only decides between counting an outage and its line on the upper end: with 10, the loop's
+#: repeated looks passed up to 6.4 % of plans exactly at the goal instead of 2.5 %; with 30 at most 2.3 % (GK A2 (14)).
+DECIDE_DRAWN = 30.0
 
 #: Extra simulations for one result: each costs as much as the one it corrects, on every plan a loop tries.
 MAX_EXTRA_RUNS = 8
@@ -157,8 +166,29 @@ def _with_certain(inputs, areas, place: tuple) -> tuple:
     return inputs, tuple(area if i == k else a for i, a in enumerate(areas))
 
 
-def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
-    """Everything ``n_samples`` draws hold too few outages of."""
+def draw_chances(inputs, areas=()):
+    """Per period, the chance that one draw holds an outage of each thing that can fail, except a pocket's feeders."""
+    for _name, _kind, chain, _place, members in _chains(inputs, areas):
+        yield _period_chances(inputs, chain, members)
+
+
+def _period_chances(inputs, chain, members) -> list[float]:
+    out = []
+    for _label, start, end in inputs.periods:
+        if members and not any(_serves(u, start, end) for u in members):
+            out.append(0.0)
+            continue
+        step_h = None if inputs.step_h is None else inputs.step_h[start:end]
+        p = touch_probability(chain.q, chain.mttr_hours, end - start, step_h)
+        # Any of a park's k machines: at most k times the chance of one (``mc._park``).
+        out.append(min(1.0, getattr(chain, "machines", 1) * p))
+    return out
+
+
+def rare_outages(
+    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN
+) -> list[RareOutage]:
+    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period."""
     n = int(n_samples or 0)
     if n <= 0:
         return []
@@ -170,26 +200,18 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
         q = float(chain.q)
         if q <= 0.0:
             continue
-        # Any of a park's k machines: at most k times the chance of one (``mc._park``).
         k = getattr(chain, "machines", 1)
         chance, hours, mwh = [], [], []
-        for _label, start, end in inputs.periods:
-            if members and not any(_serves(u, start, end) for u in members):
-                p = 0.0
-            else:
-                step_h = None if inputs.step_h is None else inputs.step_h[start:end]
-                p = min(
-                    1.0,
-                    k * touch_probability(q, chain.mttr_hours, end - start, step_h),
-                )
-            rare = 0.0 < n * p < MIN_DRAWN
+        by_period = _period_chances(inputs, chain, members)
+        for (_label, start, end), p in zip(inputs.periods, by_period):
+            rare = p > 0.0 and n * p < least
             per_hour = (p if store else min(1.0, k * q)) if rare else 0.0
             w = weights[start:end]
             chance.append(p if rare else 0.0)
             hours.append(per_hour * float(w.sum()))
             mwh.append(per_hour * float((w * load[start:end]).sum()))
         if any(chance):
-            needed = math.ceil(MIN_DRAWN / min(p for p in chance if p > 0.0))
+            needed = math.ceil(least / min(p for p in chance if p > 0.0))
             out.append(
                 RareOutage(
                     str(name),
@@ -286,13 +308,25 @@ def with_rare_outages(
 
     ``stop_event``: set, no further run starts. A run that raises ``BatchStopped`` or comes back with fewer draws is
     thrown away. The lines it would have lowered stay as they are."""
-    from services.adequacy.mc import BatchStopped
-
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
     rare = rare_outages(inputs, n, areas=areas)
     if not rare:
         return res
+    rare = sharpened(
+        res, rare, inputs, run, areas=areas, passes=passes, stop_event=stop_event
+    )
+    return raise_upper_end(res, rare, inputs)
+
+
+def sharpened(
+    res: dict, rare, inputs, run, *, areas=(), passes=None, stop_event=None, draws=None
+) -> list[RareOutage]:
+    """``rare`` with lower lines where a run says so (``with_rare_outages``). ``draws`` per run, those of ``res`` if
+    None."""
+    from services.adequacy.mc import BatchStopped
+
+    n = int(draws or res["n_samples"])
 
     def settled(lines):
         if stop_event is not None and stop_event.is_set():
@@ -313,7 +347,7 @@ def with_rare_outages(
             hub, sides = _with_certain(hub, sides, line.place)
         together = simulated(hub, sides)
         if together is None:
-            return raise_upper_end(res, rare, inputs)
+            return rare
         runs_left -= 1
         ends = _upper_ends(together, inputs)
         rare = [_at_most(line, ends) for line in rare]
@@ -326,7 +360,7 @@ def with_rare_outages(
             break
         ends = _upper_ends(raise_upper_end(alone, rare[i + 1 :], inputs), inputs)
         rare[i] = _at_most(rare[i], ends)
-    return raise_upper_end(res, rare, inputs)
+    return rare
 
 
 def against_goal(
@@ -372,7 +406,7 @@ def against_goal(
     )
 
 
-def _joint_chance(feeders, load, step_h=None) -> float:
+def joint_chance(feeders, load, step_h=None) -> float:
     """The exact chance that every one of ``feeders`` (``(name, q, mttr)``) is out in one step with ``load``.
 
     Past ``MAX_JOINT_FEEDERS`` the chance that all are out in the first such step alone, which is never above it: too
@@ -420,7 +454,7 @@ def expected_pocket_outages(inputs, n_samples: int) -> dict:
     out = {}
     for p in inputs.pockets:
         chances = [
-            _joint_chance(
+            joint_chance(
                 p.feeders,
                 np.asarray(p.load, dtype=float)[start:end],
                 None if inputs.step_h is None else inputs.step_h[start:end],

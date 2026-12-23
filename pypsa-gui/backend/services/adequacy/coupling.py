@@ -95,7 +95,7 @@ import logging
 import math
 
 from services.adequacy.lole_verdict import lole_verdict
-from services.adequacy.mc import MAX_DRAWS
+from services.adequacy.mc import MAX_DRAWS, BatchStopped
 
 logger = logging.getLogger(__name__)
 
@@ -115,9 +115,8 @@ NOTHING_TO_SAMPLE = "nothing to sample: no electrical generator carries resolvab
 # `run_coupling_loop` returns, and the runners' "failed" when the controller
 # returned nothing. A record still "running" is not finished. Only "met"
 # meets the target (study harness issue 05: the gate's converged fact).
-# "not_confident" (adequacy loops 04, GK A (25)): no iterate passed
-# `lole_verdict`, but one sat at or below the goal without confidence and
-# within one more sampled draw of it. It is never met, done or a pass.
+# "not_confident" (adequacy loops 04, GK A (25); E4-27): no plan was shown to
+# meet the goal, but one could not be decided. It is never met, done or a pass.
 LOOP_STATUSES = frozenset({"met", "not_confident", "budget_exhausted",
                            "unreachable", "aborted", "failed"})
 
@@ -190,7 +189,8 @@ def _mc_block(metrics: dict) -> dict:
         "engine": "mc",
         "fidelity": "sequential_mc",
         "lole_hours": float(metrics["lole_hours"]),
-        "lole_ci": [float(lo), float(hi)],
+        # No upper end for a plan that misses (`enough_draws`).
+        "lole_ci": [float(lo), None if hi is None else float(hi)],
         "eue_mwh": float(metrics.get("eue_mwh") or 0.0),
         "eue_ci": [float(elo), float(ehi)],
         "n_samples": int(metrics.get("n_samples") or 0),
@@ -250,8 +250,9 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     one of the three unreachability mechanisms), so the bracket is a search
     heuristic and only evaluated iterates are answers (plan [S5]).
 
-    ``stop_event`` is checked before every solve, so an abort costs at most
-    the iterate already in flight. ``on_iteration`` is called with each row as
+    ``stop_event`` is checked before every solve, and an ``evaluate`` stopped
+    on the way raises ``BatchStopped``, so an abort costs at most the solve in
+    flight. ``on_iteration`` is called with each row as
     it completes — evaluated, reused OR failed — and is where the route grows
     its record; this module never touches storage.
     """
@@ -383,6 +384,12 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if metrics is None:
             try:
                 plan_hash, fresh = evaluate()
+            except BatchStopped:
+                # A plan is never judged by the draws a stop left it.
+                row = _row(e, status, "stopped while drawing outages",
+                           cost, ens, cap, binding, False, None)
+                _emit(row)
+                return row, "aborted", None
             except Exception as exc:                          # noqa: BLE001
                 logger.exception("coupling loop: evaluate raised at eps=%r", e)
                 row = _row(e, status, f"evaluate failed: {exc}",
@@ -414,11 +421,12 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                        cost, ens, cap, binding, False, None)
             _emit(row)
             return row, "error", None
-        # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
+        # Adequacy loops 04 (D2): the LOLE-vs-goal verdict. It rides on the
         # iterate's `mc` block, so every reader of a row reads the same word.
-        mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
-                                  mc["event_h"], mc["n_samples"], MAX_DRAWS,
-                                  mc.get("rare_outages"))
+        # A plan drawn until it was decided (`enough_draws`) brings its own.
+        mc["goal"] = metrics.get("goal") or lole_verdict(
+            mc["lole_hours"], mc["lole_ci"], target, mc["event_h"],
+            mc["n_samples"], MAX_DRAWS, mc.get("rare_outages"))
         row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
@@ -445,8 +453,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             break
         row, kind, plan_hash = _iterate(eps)
 
-        if kind == "error":
-            verdict = "failed"
+        if kind in ("error", "aborted"):
+            verdict = "failed" if kind == "error" else kind
             break
         if kind == "infeasible":
             # Nested feasibility: every tighter ε is infeasible too. No met
@@ -521,8 +529,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # the study never solved.
             break
         row, kind, plan_hash = _iterate(mid)
-        if kind == "error":
-            verdict = "failed"
+        if kind in ("error", "aborted"):
+            verdict = "failed" if kind == "error" else kind
             break
         if kind in ("infeasible", "failed"):
             # Neither half of the bracket is now trustworthy and the answer in
@@ -554,12 +562,15 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     if verdict is None:
         # See the module docstring, adjudication 2.
         verdict = "met" if final is not None else "budget_exhausted"
-    if final is None and unsure and verdict in ("budget_exhausted", "unreachable"):
-        # A plan at or below the goal exists but more draws, not more
-        # solves, would settle it: neither "unreachable" nor a spent budget.
+    # A plan at or below the goal exists but more draws, not more solves, would
+    # settle it: neither "unreachable" nor a spent budget. One undecided above
+    # the goal only says that "unreachable" isn't shown either.
+    near = [r for r in unsure if r["mc"]["lole_hours"] <= target]
+    if final is None and (near or (unsure and verdict == "unreachable")) \
+            and verdict in ("budget_exhausted", "unreachable"):
         verdict = "not_confident"
     nearest = min(
-        unsure,
+        near or unsure,
         key=lambda r: (r["cost_eur"] if r["cost_eur"] is not None
                        else math.inf, -r["eps_permyriad"]),
     ) if verdict == "not_confident" else None

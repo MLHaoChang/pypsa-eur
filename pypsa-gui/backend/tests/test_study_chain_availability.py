@@ -94,10 +94,12 @@ def dc_model():
 def test_template_metric_converts_to_and_from_lole_and_eue(dc_model):
     m = av.system_metric(dc_model, target=0.999)
     a = m["availability"]
-    # No support data on the template: issue 14's pin, ≈ 22.6 h/yr.
-    assert a == pytest.approx(0.9974228180653114, abs=1e-12)
+    # No support data on the template. The bad case of ASSUMED-RANGE-1, worked out by hand: the grid
+    # (0.069967 × 1,395.8 h a year out) and the four engines (12.33196 % out, all four needed) are both
+    # out 0.457 % of the time; the transformer (0.2065 %) and the balance of plant follow in series.
+    assert a == pytest.approx(0.99325694, abs=2e-7)
     assert m["lole_hours_per_year"] == pytest.approx((1 - a) * 8760.0)
-    assert m["lole_hours_per_year"] == pytest.approx(22.58, abs=0.01)
+    assert m["lole_hours_per_year"] == pytest.approx(59.07, abs=0.01)
     load = dc_model.assumptions["critical_peak_mw"]
     assert m["critical_load_mw"] == load > 0
     assert m["eue_mwh_per_year"] == pytest.approx(m["lole_hours_per_year"] * load)
