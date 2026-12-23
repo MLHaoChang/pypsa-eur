@@ -12,6 +12,7 @@ reading only the active project's uploads.
 from __future__ import annotations
 
 import io
+import threading
 
 import pytest
 from fastapi import HTTPException, UploadFile
@@ -342,7 +343,7 @@ def test_the_milp_start_is_carded_and_its_card_starts_nothing(hub, monkeypatch):
     card = edit_card.preview("campus_start_milp", {"project_id": "Chat Hub", "k": 4})
     assert calls == []  # the card is built; no job started
     (job,) = [r for r in card["rows"] if r["role"] == "typed"]  # one change: the job; its settings are a note
-    assert (job["old"], job["new"]) == ("not started", "running")
+    assert (job["old"], job["new"]) == ("not started", "started")
     assert job["settings"]["k"] == 4 and job["settings"]["invest"] is True and job["settings"]["n_minus_1"] is True
     notes = " ".join(r["note"] for r in card["rows"] if r["role"] == "note")
     assert "Hours per criterion: 4" in notes and "Transformer N-1: yes" in notes
@@ -371,7 +372,7 @@ def test_the_turn_loop_starts_no_milp_job_before_the_card_is_approved(hub, monke
 
 
 def test_a_second_milp_start_gets_the_handlers_own_409(hub, monkeypatch):
-    monkeypatch.setitem(ce._MILP_SLOT, "active", {"state": "running", "project": "Other", "thread": None})
+    monkeypatch.setitem(ce._MILP_JOBS, ce._milp_key(hub), {"state": "queued", "stop_event": threading.Event()})
     monkeypatch.setattr(ce, "profiles", lambda project: {"eu_rfg_dcc_ce": "EU"}, raising=False)
     with pytest.raises(HTTPException) as exc:
         chat_tools.campus_start_milp("Chat Hub")
@@ -793,12 +794,10 @@ def test_the_extract_card_says_the_document_goes_to_the_extraction_provider(code
 
 
 def _fake_milp_start(record_settings=None):
-    def start(project, settings):
+    def start(project, settings, user=None):
         s = ce._settings(settings, ce.profiles(project))  # the real start's merge and checks
-        basis = ce.campus_dir(project) / ce.MILP_SUBDIR / ce.MILP_BASIS_FILE
-        basis.parent.mkdir(parents=True, exist_ok=True)
-        basis.write_text(__import__("json").dumps({"settings": {**s, **(record_settings or {})}, "inputs": {}}))
-        ce._MILP_JOBS[ce._milp_key(project)] = {"state": "running", "started_at": 1.0, "project": project.name}
+        ce._MILP_JOBS[ce._milp_key(project)] = {"state": "running", "started_at": 1.0, "project": project.name,
+                                                "settings": {**s, **(record_settings or {})}}
         return {"state": "running"}
     return start
 
@@ -809,10 +808,33 @@ def test_the_milp_receipt_reads_the_new_job_and_its_recorded_settings(hub, monke
     kind, receipt = _through_the_loop("campus_start_milp", {"k": 4})
     assert kind is None and receipt["outcome"] == "verified", [r for r in receipt["rows"] if r["role"] != "note"]
     job = next(r for r in receipt["rows"] if r["field"] == "job")
-    assert job["readback"] == "running"
+    assert job["readback"] == "started"
     assert receipt["says"].startswith("Starts the campus joint optimisation in the background (Hours per criterion: 4; "
                                       "Connection-agreement power factor: the grid code's widest range;")
     assert "Design margin: 20%" in receipt["says"] and "Transformer N-1: yes" in receipt["says"]
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_the_milp_receipt_reads_the_campus_study_that_runs_first(hub, monkeypatch, same):
+    from services import solve_queue as sq
+
+    def start(project, settings, user=None):
+        s = ce._settings(settings, ce.profiles(project))
+        job, _created = sq.solve_queue.enqueue_unique(
+            project.name, project_key=project_registry.registry_key(project),
+            storage_dir=str(project_registry.project_dir(project)),
+            solver_config_json=__import__("json").dumps(s if same else {**s, "k": 9}),
+            enqueued_by_user_id=user.id, kind=sq.KIND_CAMPUS)
+        return {"state": "queued", "run_job": {"id": str(job.id)}}
+
+    monkeypatch.setattr(ce, "_MILP_JOBS", {})
+    monkeypatch.setattr(ce, "run_queued", lambda *a, **k: None)
+    monkeypatch.setattr(ce, "start_milp_job", start)
+    try:
+        _kind, receipt = _through_the_loop("campus_start_milp", {"k": 4})
+    finally:
+        sq.solve_queue.reset_for_tests()
+    assert receipt["outcome"] == ("verified" if same else "uncertain")
 
 
 @pytest.mark.parametrize("fake", ["other_settings", "no_new_job", "other_profile"])
@@ -826,7 +848,7 @@ def test_a_milp_start_whose_job_or_settings_differ_is_uncertain(hub, monkeypatch
         args["profile"] = "eu_rfg_dcc_ce"
         monkeypatch.setattr(ce, "start_milp_job", _fake_milp_start({"profile": "us_ieee2800_nerc"}))
     else:
-        monkeypatch.setattr(ce, "start_milp_job", lambda project, settings: {"state": "running"})
+        monkeypatch.setattr(ce, "start_milp_job", lambda project, settings, user=None: {"state": "running"})
     kind, receipt = _through_the_loop("campus_start_milp", args)
     assert kind is None and receipt["outcome"] == "uncertain"
 

@@ -124,6 +124,35 @@ def test_a_failing_run_is_a_failed_job_with_its_reason(hub, monkeypatch):
     assert "the campus file names no PCC" in _job(job["id"])["error"]
 
 
+@pytest.mark.parametrize("ending", ["completed", "failed", "aborted", "gfm_settings"])
+def test_only_a_finished_campus_run_starts_the_joint_optimisation(hub, monkeypatch, ending):
+    import threading
+
+    from services import campus_island_tuning as cit
+
+    db, user, project = hub
+    started, gate = [], threading.Event()
+    monkeypatch.setattr(ce, "_milp_after_run", lambda p: started.append(str(p.storage_path)))
+    monkeypatch.setattr(ce, "run", fake_run([], fail="rank" if ending == "failed" else None, gate=gate))
+    if ending == "gfm_settings":
+        monkeypatch.setattr(cit, "recommend", lambda *a, **k: {})
+        job, _created = sq.solve_queue.enqueue_unique(
+            project.name, project_key=project_registry.registry_key(project),
+            storage_dir=str(project_registry.project_dir(project)),
+            solver_config_json='{"action": "%s", "allow_i_max": false}' % cit.ACTION, enqueued_by_user_id=user.id,
+            kind=sq.KIND_CAMPUS)
+        job = {"id": str(job.id)}
+    else:
+        job = ce.enqueue_run(project, {}, user)
+    if ending == "aborted":
+        assert _wait(lambda: _job(job["id"])["status"] == "running")
+        sq.solve_queue.abort(uuid.UUID(job["id"]))
+    gate.set()
+    want = "completed" if ending == "gfm_settings" else ending
+    assert _wait(lambda: _job(job["id"])["status"] == want), _job(job["id"])
+    assert started == ([str(project_registry.project_dir(project))] if ending == "completed" else [])
+
+
 def test_a_run_that_cannot_start_is_refused_in_the_request(hub, monkeypatch):
     db, user, project = hub
     monkeypatch.setattr(ce, "run", lambda *a, **k: pytest.fail("never queued"))

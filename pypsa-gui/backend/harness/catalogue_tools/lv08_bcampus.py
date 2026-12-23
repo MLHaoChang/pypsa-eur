@@ -56,13 +56,13 @@ TOOLS = [
     ),
     _t(
         "campus_milp_status",
-        "The joint optimisation (MILP) background job of a hub project's campus study, as the panel polls it: {job: {state running|done|cancelled|failed, iteration, max_iter, best_cost and c8_cost (EUR per year), message, error}, or null when no job ran since the backend started}. campus_get_milp reads the result. Safety: read.",
+        "The joint optimisation (MILP) background job of a hub project's campus study, as the panel polls it: {job: {state queued|running|done|cancelled|failed|out_of_date, place (in the queue while queued), iteration, max_iter, best_cost and c8_cost (EUR per year; c8_cost is the preliminary least-cost pick), message, error}, or null when no job ran since the backend started}. A finished campus run starts this job itself. out_of_date: the campus run changed while the job waited, so it did not run; run the campus study again. Until it is done, call any purchase cost preliminary. campus_get_milp reads the result. Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],
     ),
     _t(
         "campus_start_milp",
-        "Start the joint optimisation (MILP) of a hub project's campus study, as the panel's Joint optimisation button does (the user confirms a card of the settings first), with campus_run_study's settings (omitted ones take the panel's defaults). It needs a finished campus run and takes minutes: follow it with campus_milp_status and read the result with campus_get_milp; campus_cancel_milp stops it. 409 while one runs or under another user's edit lock; 422 for a bad setting. Safety: execution_long_running.",
+        "Start the joint optimisation (MILP) of a hub project's campus study, as the panel's Joint optimisation button does (the user confirms a card of the settings first), with campus_run_study's settings (omitted ones take the panel's defaults). A finished campus_run_study starts it by itself, so use this only to start it again. Without an up-to-date campus run with these settings it queues that run first (state queued, run_job: the queue job), and the joint optimisation starts after it. It takes minutes to hours and waits while another one runs (state queued, place): follow it with campus_milp_status and read the result with campus_get_milp; campus_cancel_milp stops it. 409 while this project has one waiting or running or under another user's edit lock; 422 for a bad setting. Safety: execution_long_running.",
         {
             "project_id": {"type": "string"},
             "k": {"type": "integer", "minimum": 1, "maximum": 50},
@@ -78,7 +78,7 @@ TOOLS = [
     ),
     _t(
         "campus_cancel_milp",
-        "Ask a hub project's running joint optimisation (MILP) to stop; it keeps the least-cost choice. Returns {state, cancelling}; 404 when no job ran since the backend started. Safety: write.",
+        "Take a hub project's waiting joint optimisation (MILP) out of the queue, or ask the running one to stop; the least-cost choice is kept. Returns {state, cancelling}; 404 when no job ran since the backend started. Safety: write.",
         {"project_id": {"type": "string"}},
         ["project_id"],
     ),

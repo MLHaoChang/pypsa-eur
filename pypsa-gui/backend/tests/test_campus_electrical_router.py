@@ -167,7 +167,7 @@ RUNNING = {"state": "running", "iteration": None, "max_iter": None, "best_cost":
 
 def test_the_milp_routes_answer_202_200_and_200_and_call_their_service_functions(client, hub, monkeypatch):
     calls = []
-    monkeypatch.setattr(ce, "start_milp_job", lambda p, s: calls.append(("start", p.name, s)) or RUNNING)
+    monkeypatch.setattr(ce, "start_milp_job", lambda p, s, user=None: calls.append(("start", p.name, s)) or RUNNING)
     monkeypatch.setattr(ce, "milp_job_status", lambda p: calls.append(("status", p.name)) or RUNNING)
     monkeypatch.setattr(ce, "cancel_milp_job",
                         lambda p: calls.append(("cancel", p.name)) or {"state": "running", "cancelling": True})
@@ -194,7 +194,7 @@ def test_the_milp_status_of_a_project_that_never_ran_it_is_null_and_cancel_is_40
 def test_a_second_milp_job_is_409_and_bad_settings_are_422_before_the_service(client, hub, monkeypatch):
     from fastapi import HTTPException
 
-    def busy(p, s):
+    def busy(p, s, user=None):
         raise HTTPException(status_code=409, detail="a joint optimisation (MILP) is already running")
 
     monkeypatch.setattr(ce, "start_milp_job", busy)

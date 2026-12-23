@@ -190,6 +190,7 @@ def _milp_settings_text(settings: dict) -> str:
 
 
 _NOT_STARTED = "not started"
+_STARTED = "started"
 
 
 def _milp_preview(args: dict) -> list[dict]:
@@ -208,39 +209,50 @@ def _milp_preview(args: dict) -> list[dict]:
     def prior(project):
         from services import campus_electrical_service as ce
 
-        return ce.milp_job_status(project)
+        return ce.milp_job_status(project) or {}, (ce.run_job_state(project) or {}).get("id")
 
-    before = ec._campus(args, prior) or {}
+    before, study = ec._campus(args, prior)
     name = "Joint optimisation"
-    job = _row(name, "job", "job", before.get("state") or _NOT_STARTED, "running")
+    job = _row(name, "job", "job", before.get("state") or _NOT_STARTED, _STARTED)
     # Which record is the earlier job's: the receipt needs a NEW record, not the old one still running.
     return [{**job, "says_name": "the joint optimisation job", "prior_started_at": before.get("started_at"),
+             "prior_study": study,
              "settings": settings},
             _note(name, 0, f"Settings: {_milp_settings_text(settings)}."),
-            _note(name, 1, "Runs for minutes in the background from the last campus run; cancelling keeps the "
-                           "least-cost choice.")]
+            _note(name, 1, "Runs in the background for minutes, on a large project for hours. It starts from the last "
+                           "campus run; when that one is missing or out of date, the campus study runs first. It waits "
+                           "while another optimisation runs. Cancelling keeps the least-cost choice.")]
+
+
+def _run_job_settings(project, job_id: str) -> dict:
+    """The run settings a campus job of the solve queue carries; {} when its row is gone."""
+    from harness.job_readback import _rows
+    from services.project_registry import registry_key
+
+    _kind, _status, config = _rows(registry_key(project)).get(job_id, (None, None, None))
+    return json.loads(config or "{}")
 
 
 def _milp_back(args: dict, rows: list[dict]) -> list:
-    """The job record the start made (its state), read only when the run
-    directory's basis file records the settings the card showed."""
+    """``started`` when the start made a new job record, waiting or not, with
+    the settings the card showed, or queued the campus study that starts it."""
     def run(project):
         from services import campus_electrical_service as ce
 
-        record = ce.milp_job_status(project) or {}
-        basis = ce.campus_dir(project) / ce.MILP_SUBDIR / ce.MILP_BASIS_FILE
-        try:
-            recorded = json.loads(basis.read_text()).get("settings") or {}
-        except (OSError, ValueError):
-            recorded = {}
+        record, study = ce.milp_job_status(project) or {}, ce.run_job_state(project) or {}
         out = []
         for row in rows:
             if row["role"] == "note":
                 out.append(None)
                 continue
             new = record.get("started_at") is not None and record.get("started_at") != row["prior_started_at"]
+            if not new and study.get("id") not in (None, row["prior_study"]):
+                recorded = _run_job_settings(project, study["id"])
+            else:
+                recorded = (record.get("settings") or {}) if new else {}
             same = all(ec._same(recorded.get(k, _NOT_STARTED), v) for k, v in row["settings"].items())
-            out.append(record.get("state") if new and same else None)
+            state = record.get("state") if new else study.get("status")
+            out.append(None if not same else _STARTED if state in ("queued", "running", "done") else state)
         return out
 
     return ec._campus(args, run)

@@ -300,7 +300,7 @@ class _Thread:
     "tool, registry, keyer",
     [
         ("campus_cancel_island_cuts", cic._JOBS, cic._job_key),
-        ("campus_cancel_milp", ce._MILP_JOBS, lambda p: str(ce.campus_dir(p))),
+        ("campus_cancel_milp", ce._MILP_JOBS, ce._milp_key),
     ],
 )
 class TestCancel:
@@ -557,6 +557,38 @@ def test_a_milp_start_with_an_old_record_is_not_completed(hub, monkeypatch):
     note = _note("campus_start_milp")
     ce._prepare_milp_dir(d, _settings(project))
     assert _verdict(note)["outcome"] != "completed"
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_a_waiting_milp_start_is_completed_with_the_settings_asked_for(hub, monkeypatch, same):
+    """run_milp/ is set up when its turn comes, so its record is what there is to read."""
+    _db, _user, project = hub
+    _milp_inputs(project, monkeypatch)
+    note = _note("campus_start_milp", k=2)
+    record = _record(project, state="queued", shape="milp")
+    record["settings"] = _settings(project, k=2 if same else 3)
+    ce._MILP_JOBS[ce._milp_key(project)] = record
+    assert (_verdict(note)["outcome"] == "completed") is same
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_a_milp_start_that_queued_the_campus_study_first_is_completed(hub, monkeypatch, same):
+    _db, user, project = hub
+    monkeypatch.setattr(ce, "run", fake_run([]))
+    monkeypatch.setattr(ce, "_milp_after_run", lambda p: None)
+    note = _note("campus_start_milp", k=2)
+    ce.enqueue_run(project, _settings(project, k=2 if same else 3), user)
+    assert (_verdict(note)["outcome"] == "completed") is same
+
+
+def test_a_waiting_milp_job_that_was_taken_out_of_the_queue_reads_cancelled(hub):
+    _db, _user, project = hub
+    record = _record(project, state="queued", shape="milp")
+    ce._MILP_JOBS[ce._milp_key(project)] = record
+    note = _note("campus_cancel_milp")
+    assert _verdict(note)["outcome"] != "cancelled"
+    record["state"] = "cancelled"
+    assert _verdict(note)["outcome"] == "cancelled"
 
 
 def test_a_milp_start_that_prepared_nothing_is_failed(hub, monkeypatch):

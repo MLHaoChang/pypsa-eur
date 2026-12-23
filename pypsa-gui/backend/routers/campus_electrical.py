@@ -11,13 +11,14 @@ The asset library the investment step buys from (plan C9) is under
 ``/{name}/library``: ``GET``, ``PUT`` (validated by the engine's loader; 422
 names the entry and field, 413 over 1 MB) and ``POST /library/reset``.
 
-The joint optimisation (plan C12, the MILP of C11) is a background job:
-``POST /{name}/milp`` starts it with the run settings (202 with its record;
-409 while a job runs for any project; the least-cost run is made first, in
-the request, unless a fresh one with these settings exists), ``GET
+The joint optimisation (plan C12, the MILP of C11) is a background job. A
+finished campus run starts it. ``POST /{name}/milp`` starts it again with the
+run settings (202 with its record, ``queued`` while another project's runs;
+without a fresh campus run with these settings that run is queued first, in
+``run_job``, and starts it; 409 while the project has one open), ``GET
 /{name}/milp`` is its record (``null`` when none has run since the backend
-started) and ``POST /{name}/milp/cancel`` asks it to stop, keeping its best
-point (404 when none has run). Starting and cancelling check the edit lock.
+started) and ``POST /{name}/milp/cancel`` takes it out of the queue or asks it
+to stop, keeping its best point (404 when none has run). Starting and cancelling check the edit lock.
 
 ``GET /{name}/owner-assets`` (part three D2) lists what the investment run
 bought as the extra owner assets of the investment case, with the study's
@@ -234,8 +235,8 @@ async def start_milp(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Start the joint optimisation (MILP, minutes) with these run settings;
-    poll ``GET /{name}/milp``."""
+    """Start the joint optimisation (MILP, minutes to hours) with these run
+    settings, or queue the campus run it needs; poll ``GET /{name}/milp``."""
     _check_lock(proj, db, user)
     return await run_in_threadpool(ce.start_milp_job, _row(proj, db), body.model_dump(), user)
 
@@ -252,7 +253,7 @@ def cancel_milp(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Ask the running job to stop; it keeps the least-cost choice."""
+    """Take a waiting job out of the queue, or ask the running one to stop; the least-cost choice is kept."""
     _check_lock(proj, db, user)
     return ce.cancel_milp_job(_row(proj, db))
 

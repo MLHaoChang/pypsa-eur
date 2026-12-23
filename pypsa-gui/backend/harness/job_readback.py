@@ -261,6 +261,7 @@ def _view(record, running) -> dict | None:
         "started_at": record.get("started_at"),
         "project": record.get("project"),
         "shape": "cuts" if "trials" in record else "milp",
+        "settings": record.get("settings"),
         "running": bool(running(record)),
         "stop": bool(record["stop_event"].is_set()),
         "exited": thread is not None
@@ -305,6 +306,11 @@ def note(tool: str, args: dict) -> dict:
             out.update(record=record, view=view, before={"job": view})
         if tool in _CANCEL or tool == "campus_apply_island_cuts":
             return out
+        if tool == "campus_start_milp":  # without a fresh campus study it queues one, which starts the job
+            from services import project_registry
+
+            key = project_registry.registry_key(project)
+            out.update(key=key, rows_before=set(_rows(key)))
         plan = _file_plan(tool, args, project)
         files = _snapshot_files(plan)
         out.update(
@@ -386,6 +392,8 @@ def read(note_: dict | None) -> dict:
             out.update(record=record, view=view, after={"job": view})
             if tool in _CANCEL or tool == "campus_apply_island_cuts":
                 return out
+            if "rows_before" in note_:
+                out["rows"] = _rows(note_["key"])
         if "plan" in note_:
             files = _snapshot_files(note_["plan"])
             out["data"] = files
@@ -503,7 +511,9 @@ def _cancel_verdict(note_, read_) -> dict:
     if view is None or read_["record"] is not note_["record"]:
         # the registry no longer holds the job (a restart): not evidenced
         return {"outcome": "uncertain", "reason": "readback_failed"}
-    if not was["running"]:
+    if was.get("state") == "queued" and view["state"] == "cancelled":
+        return {"outcome": "cancelled", "reason": None}  # it waited: no thread to end
+    if not was["running"] and was.get("state") != "queued":
         return {"outcome": "failed", "reason": "not_as_requested"}
     if view["state"] == "cancelled" and view["exited"]:
         return {"outcome": "cancelled", "reason": None}
@@ -512,6 +522,27 @@ def _cancel_verdict(note_, read_) -> dict:
     if not view["running"]:  # it ended on its own before the stop took
         return {"outcome": "partial", "reason": "not_as_requested"}
     return {"outcome": "failed", "reason": "not_as_requested"}
+
+
+def _open_as_asked(note_, read_) -> bool:
+    """The job's record waits or runs with the settings the call gave."""
+    view = read_.get("view") or {}
+    return (
+        view.get("state") in ("queued", "running")
+        and read_.get("record") is not note_.get("record")
+        and view.get("settings") == note_["plan"]["basis"][1]
+    )
+
+
+def _queued_instead(note_, read_) -> bool:
+    """One new campus study in the solve queue, with the settings the call gave."""
+    rows, before = read_.get("rows") or {}, note_.get("rows_before") or set()
+    new = [rows[i] for i in rows if i not in before]
+    if len(new) != 1 or read_.get("record") is not note_.get("record"):
+        return False
+    kind, _status, config = new[0]
+    asked = {k: v for k, v in (_json(config) or {}).items() if not k.startswith("_")}
+    return kind == "campus" and asked == note_["plan"]["basis"][1]
 
 
 def classify(note_: dict | None, read_: dict | None) -> dict:
@@ -551,6 +582,10 @@ def _verdict(note_: dict | None, read_: dict | None) -> dict:
     if tool == "campus_apply_island_cuts":
         return _start_verdict(note_, read_)
     bad = _files_not_done(note_, read_)
+    if tool == "campus_start_milp" and _queued_instead(note_, read_):
+        return {"outcome": "completed", "reason": None}
+    if bad and tool == "campus_start_milp" and _open_as_asked(note_, read_):
+        bad = []  # run_milp/ is set up when the job's turn comes
     if bad:
         changed = read_["after_files"] != note_["files"]
         return {

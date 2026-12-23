@@ -2,13 +2,13 @@
 background job (plan C12).
 
 The MILP takes minutes on a real site, so the panel runs it as a job, in
-the repo's report-job shape: one job at a time, a record the status route
+the repo's report-job shape: one at a time, the others waiting, a record the status route
 serves, a stop event the loop honours between iterations.
 
 What is checked here:
-* starting answers a running record and refuses a second job (409), for
-  this project or any other, while one runs;
-* the least-cost run is made first, or reused when it is fresh;
+* starting answers a running record and refuses a second job (409) of the
+  project; another project's waits its turn;
+* a finished campus run starts it; without a fresh one the start queues one;
 * the job writes into ``campus_electrical/run_milp/`` and never touches the
   least-cost files in ``run/``;
 * cancel ends the job as "cancelled", keeping its best result;
@@ -21,6 +21,7 @@ real least-cost pick and calls ``progress`` and ``should_stop`` like the
 loop, so they run in seconds. One test runs the real MILP on the mini hub.
 """
 import hashlib
+import shutil
 import threading
 import time
 
@@ -80,8 +81,8 @@ class FakeEngine:
     ``step`` the test releases. ``should_stop`` is asked before each
     iteration after the warm start, as the loop asks it."""
 
-    def __init__(self, iterations=3, fail=False):
-        self.iterations, self.fail = iterations, fail
+    def __init__(self, iterations=3, fail=False, pick=True):
+        self.iterations, self.fail, self.pick = iterations, fail, pick      # pick=False: no least-cost pick, only the loop
         self.step = threading.Semaphore(0)
         self.calls = []
         self.netcdf_free = None
@@ -93,8 +94,8 @@ class FakeEngine:
         self.netcdf_free = lock.acquire(blocking=False)
         if self.netcdf_free:
             lock.release()
-        out = cs.invest_campus(run_dir, library, **kw)
-        c8 = float(out["cost"]["annualised_eur_per_a"].sum())
+        out = cs.invest_campus(run_dir, library, **kw) if self.pick else {}
+        c8 = float(out["cost"]["annualised_eur_per_a"].sum()) if self.pick else 1000.0
         rows, stop = [], "converged"
         for i in range(self.iterations):
             if i > 0:
@@ -187,22 +188,193 @@ def test_the_status_of_a_project_that_never_ran_the_job_is_none(hub):
     assert ce.get_state(hub)["milp"] == {"status": None, "results": None, "stale": False}
 
 
-def test_a_second_job_is_refused_for_this_project_and_any_other_while_one_runs(hub, other_hub, monkeypatch):
+def test_a_second_job_of_a_project_is_refused_and_another_projects_waits_its_turn(hub, other_hub, monkeypatch, quick):
     engine = FakeEngine()
     monkeypatch.setattr(ce, "_milp_engine", engine)
     start(hub, SETTINGS)
-    for project in (hub, other_hub):
-        with pytest.raises(HTTPException) as exc:
-            start(project, SETTINGS)
-        assert exc.value.status_code == 409 and "already running" in exc.value.detail
-    assert ce._milp_key(other_hub) not in ce._MILP_JOBS
+    with pytest.raises(HTTPException) as exc:
+        start(hub, SETTINGS)
+    assert exc.value.status_code == 409 and "already running" in exc.value.detail
+    waiting = start(other_hub, SETTINGS)
+    assert (waiting["state"], waiting["place"]) == ("queued", 1)
+    assert waiting["message"] == "waiting for another optimisation, place 1 in the queue"
+    assert hub.name not in str(waiting) and hub.name not in str(ce.get_milp(other_hub))    # no other project's name
+    with pytest.raises(HTTPException) as exc:
+        start(other_hub, SETTINGS)
+    assert exc.value.status_code == 409 and hub.name not in exc.value.detail
+    assert len(engine.calls) == 1
     finish(hub, engine)
-    engine2 = FakeEngine(iterations=1)
-    monkeypatch.setattr(ce, "_milp_engine", engine2)
-    assert start(other_hub, SETTINGS)["state"] == "running"      # the slot is free again
-    finish(other_hub)
+    wait_until(lambda: ce.milp_job_status(other_hub)["state"] == "running")
+    assert "place" not in ce.milp_job_status(other_hub)
+    finish(other_hub, engine)
     assert ce.milp_job_status(other_hub)["state"] == "done"
     assert ce.milp_job_status(hub)["state"] == "done"                        # each project keeps its own record
+
+
+# ── the queue: started by the campus run, one at a time ─────────────────────
+
+#: Stages of the campus run that the joint optimisation reads nothing from.
+SCREENS = ("_harmonic_scan", "_harmonic_filter", "_psse_bundles", "_powerfactory_bundles", "_harmonic_emission",
+           "_voltage_stability", "_voltage_control", "_dips_restart", "_ssti_screens", "_planning", "_strength")
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    """The campus run without its later screens."""
+    for name in SCREENS:
+        monkeypatch.setattr(ce, name, lambda *a, **k: None)
+
+
+def campus_run(project, settings=SETTINGS):
+    """A campus run as the solve queue makes it, up to the joint optimisation it starts."""
+    ce.run(project, settings)
+    ce._milp_after_run(project)
+
+
+def test_a_finished_campus_run_starts_the_joint_optimisation_and_one_without_purchases_does_not(hub, monkeypatch, quick):
+    engine = FakeEngine(iterations=1, pick=False)
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    campus_run(hub, {**SETTINGS, "invest": False})
+    assert ce.milp_job_status(hub) is None
+    campus_run(hub)
+    finish(hub)
+    assert ce.milp_job_status(hub)["state"] == "done"
+    assert ce.get_milp(hub)["stale"] is False
+
+
+@pytest.mark.parametrize("ending", ["done", "failed", "cancelled", "deleted"])
+def test_the_next_one_starts_after_every_ending(hub, other_hub, monkeypatch, quick, ending):
+    engine = FakeEngine(fail=ending == "failed", pick=False)
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    start(hub, SETTINGS)
+    wait_until(lambda: record_of(hub)["iteration"] == 0)
+    first = record_of(hub)
+    start(other_hub, SETTINGS)
+    if ending == "cancelled":
+        ce.cancel_milp_job(hub)
+    if ending == "deleted":
+        shutil.rmtree(ce.campus_dir(hub))
+    for _ in range(10):
+        engine.step.release()
+    wait_until(lambda: len(engine.calls) == 2)
+    first["thread"].join(timeout=60)
+    assert first["state"] == ("cancelled" if ending == "deleted" else ending)
+    engine.fail = False
+    if ending == "deleted":
+        assert first["message"] == ce.MILP_GONE
+        assert not (project_registry.project_dir(hub) / ce.SUBDIR).exists()                # no folder comes back
+
+
+def test_two_endings_at_the_same_moment_start_one(hub, other_hub, monkeypatch, quick):
+    engine = FakeEngine(pick=False)
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    ce.run(hub, SETTINGS)
+    ce.run(other_hub, SETTINGS)
+    with monkeypatch.context() as m:
+        m.setattr(ce, "_next_milp", lambda: None)
+        ce._queue_milp(hub, ce._settings(SETTINGS, ce.profiles(hub), hub))
+        ce._queue_milp(other_hub, ce._settings(SETTINGS, ce.profiles(other_hub), other_hub))
+    gate = threading.Barrier(8)
+
+    def end():
+        gate.wait()
+        ce._next_milp()
+
+    threads = [threading.Thread(target=end) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert [record_of(p)["state"] for p in (hub, other_hub)] == ["running", "queued"]
+    finish(hub, engine)
+    wait_until(lambda: record_of(other_hub)["thread"] is not None)
+    finish(other_hub, engine)
+
+
+def test_a_waiting_one_is_cancelled_at_once_and_never_runs(hub, other_hub, monkeypatch, quick):
+    engine = FakeEngine(pick=False)
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    start(hub, SETTINGS)
+    start(other_hub, SETTINGS)
+    assert ce.cancel_milp_job(other_hub)["state"] == "cancelled"
+    status = ce.milp_job_status(other_hub)
+    assert (status["state"], status["message"]) == ("cancelled", "cancelled before it started")
+    finish(hub, engine)
+    assert len(engine.calls) == 1 and ce._MILP_WAITING == []
+
+
+def test_a_new_campus_run_ends_the_old_optimisation_which_never_writes_over_the_new_one(hub, monkeypatch, quick):
+    engine = FakeEngine(pick=False)
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    campus_run(hub)
+    wait_until(lambda: record_of(hub)["iteration"] == 0)
+    old = record_of(hub)
+    campus_run(hub, {**SETTINGS, "k": 2})                                 # the old thread still holds run_milp/
+    new = record_of(hub)
+    assert new is not old and (old["state"], new["state"]) == ("running", "queued")
+    assert old["message"] == "cancelled: the campus study was run again"
+    assert len(engine.calls) == 1
+    for _ in range(10):
+        engine.step.release()
+    wait_until(lambda: new["state"] == "done")
+    assert old["state"] == "cancelled" and record_of(hub) is new
+    res = ce.get_milp(hub)
+    assert res["stale"] is False and res["status"]["settings"]["k"] == 2
+
+
+def test_a_campus_run_that_fails_before_its_sizing_leaves_the_optimisation_running(hub, monkeypatch, quick):
+    """One that fails while it buys has replaced the sizing, so the earlier job ends with it."""
+    engine = FakeEngine(pick=False)
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    campus_run(hub)
+    wait_until(lambda: record_of(hub)["iteration"] == 0)
+    def refused(*a, **k):
+        raise ce.ContractError("no")
+
+    with monkeypatch.context() as m:
+        m.setattr(ce.cs, "prepare_campus", refused)
+        with pytest.raises(HTTPException):
+            ce.run(hub, {**SETTINGS, "k": 2})
+    assert ce._milp_open(record_of(hub))
+    finish(hub, engine)
+    assert record_of(hub)["state"] == "done" and ce.get_milp(hub)["stale"] is False
+
+
+def test_a_waiting_one_whose_campus_study_changed_is_out_of_date_and_runs_nothing(hub, other_hub, monkeypatch, quick):
+    engine = FakeEngine(pick=False)
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    start(hub, SETTINGS)
+    start(other_hub, SETTINGS)
+    spec = yaml.safe_load(ce.get_state(other_hub)["campus_yaml"])
+    spec["campus"]["pcc"]["sk_max_mva"]["value"] = 2500.0
+    ce.save_campus(other_hub, yaml.safe_dump(spec))
+    monkeypatch.setattr(ce, "run", lambda *a, **k: pytest.fail("a waiting job never makes the campus run"))
+    finish(hub, engine)
+    wait_until(lambda: ce.milp_job_status(other_hub)["state"] == "out_of_date")
+    assert ce.milp_job_status(other_hub)["message"] == ce.MILP_OUTDATED
+    assert len(engine.calls) == 1 and ce._MILP_SLOT["active"] is None
+
+
+def test_a_waiting_one_whose_project_is_deleted_ends_and_no_folder_comes_back(hub, other_hub, monkeypatch, quick):
+    engine = FakeEngine(pick=False)
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    start(hub, SETTINGS)
+    start(other_hub, SETTINGS)
+    waiting, folder = record_of(other_hub), project_registry.project_dir(other_hub)
+    shutil.rmtree(folder)
+    finish(hub, engine)
+    wait_until(lambda: waiting["finished_at"] is not None)
+    assert (waiting["state"], waiting["message"]) == ("cancelled", ce.MILP_GONE)
+    assert not folder.exists() and len(engine.calls) == 1
+
+
+def test_a_start_without_a_fresh_campus_study_queues_the_study(hub, monkeypatch, quick):
+    asked = []
+    monkeypatch.setattr(ce, "enqueue_run", lambda p, s, u: asked.append((p.name, s, u)) or {"id": "j1", "status": "queued"})
+    out = ce.start_milp_job(hub, SETTINGS, "the user")
+    assert asked == [("Milp Hub", SETTINGS, "the user")]
+    assert out["state"] == "queued" and out["run_job"]["id"] == "j1" and "campus study runs first" in out["message"]
+    assert ce.milp_job_status(hub) is None and ce._MILP_WAITING == []
 
 
 def test_the_job_refuses_settings_that_do_not_invest_and_bad_settings(hub, monkeypatch):
