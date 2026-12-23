@@ -824,9 +824,8 @@ from tests.test_dc_fuel_cell_candidate import T, _h, _heads
 from services import excel_workbook as X
 from services.asset_schema.fields import schema_payload
 from tests.test_energy_hub_template_staged import _without_technology
-from tests._outage_data_before import with_former_outage_data
-# DC 21 M1: without the `eh_technology` label and with the failure data of that time, master's export.
-n = with_former_outage_data(_without_technology(T.BUILDERS["eh_datacenter"]()))
+# DC 21 M1: without the `eh_technology` label, master's export.
+n = _without_technology(T.BUILDERS["eh_datacenter"]())
 print(json.dumps([_h(_heads(X.template_bytes())),
                   _h(_heads(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
@@ -840,7 +839,8 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
 
     Taken again on 23 December 2026 for ASSUMED-RANGE-1: without the five columns of the assumed failure data
     (``outage_range`` and its two cases) all three digests are master's. And again for OUTAGE-DATA-4: the
-    template gains the one column ``replacement_hours``, the schema that field and the new machine classes."""
+    template and the export gain the one column ``replacement_hours``, the schema that field and the new
+    machine classes."""
     import subprocess
     import sys
 
@@ -854,7 +854,7 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
         "7f0d1bcc374a0730",
-        "edfb8916691892c9",
+        "6629efd89cdd1962",
         "cb59330bc7669e4a",
     ]
 
