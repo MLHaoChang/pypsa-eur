@@ -82,7 +82,7 @@ from gridspine.readback.channels import (
     read_pscad,
     refuse_status_marker,
 )
-from gridspine.readback.judge import PRE_WINDOW_S, UNKNOWN, case_status, judge
+from gridspine.readback.judge import PASS, PRE_WINDOW_S, UNKNOWN, case_status, judge
 from gridspine.schema.contracts import ContractError
 
 MANIFEST = "manifest.json"
@@ -103,6 +103,14 @@ _NO_RAW = object()  # equal to no RAW name
 #: Channel-contract versions this reader knows.
 KNOWN_CONTRACT_VERSIONS = CONTRACT_VERSIONS
 NOT_JUDGED = ("flat", "f_ramp", "phase_jump")
+#: Per battery kind, the checks that read active power: a genset without a governor keeps a constant power, so in a
+#: pack that is ``incomplete`` they are no pass.
+POWER_ROWS = {
+    "fault_3ph": ("active_power_recovery", "active_power_ramp"),
+    "fault_1ph": ("active_power_recovery", "active_power_ramp"),
+    "p_step": ("rise_time", "settling_time", "overshoot"),
+    "f_step": ("droop",),
+}
 NO_CONNECTED = "no connected channel (contract v1)"
 CONNECTED_READ = (
     "stays_connected is judged from the contract's 'connected' channel "
@@ -464,7 +472,7 @@ def _judge_one(
         pmw, _ = _pu(frame, "p_poc_mw", "MW", ratings.rated_mw, "rated P")
         if pmw is not None:
             take("p", pmw, "pu")
-            p_rows = ("active_power_recovery", "active_power_ramp")
+            p_rows = POWER_ROWS[case.kind]
         if case.kind == "fault_1ph":
             note = ONE_PHASE
     elif case.kind in ("v_step", "q_step", "p_step"):
@@ -492,7 +500,7 @@ def _judge_one(
                 return _unknown_case(case.case_id, case.kind, why)
         take("y", y, "pu")
         if case.kind == "p_step":
-            p_rows = ("rise_time", "settling_time", "overshoot")
+            p_rows = POWER_ROWS[case.kind]
         elif case.kind == "q_step":
             q_rows = ("rise_time", "settling_time", "overshoot")
         y0 = _pre_mean(frame, y, case.t_event_s, PRE_WINDOW_S)
@@ -518,7 +526,7 @@ def _judge_one(
             return _unknown_case(case.case_id, case.kind, why)
         take("f", frame.channel("f_hz"), frame.units["f_hz"])
         take("p", pmw, "pu")
-        p_rows = ("droop",)
+        p_rows = POWER_ROWS[case.kind]
     else:
         return _unknown_case(
             case.case_id, case.kind, f"kind {case.kind!r} is not judged by GC-07"
@@ -621,6 +629,8 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         "contract_version": manifest["contract_version"],
     }
     for c in cases:
+        if "incomplete" in manifest:
+            _no_power_pass(c, str(manifest["incomplete"]["why"]))
         c.update(stamp)
         c["status"] = case_status(c["rows"])
         for row in c["rows"]:
@@ -658,14 +668,21 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         header["system_case_results"] = [
             f for f in extra if f"{RESULTS_DIR}/{f}" in outputs
         ]
-    if (
-        "incomplete" in manifest
-    ):  # a genset without a governor: its island results are no verdict
+    if "incomplete" in manifest:
         header["incomplete"] = manifest["incomplete"]
     if own is not None:  # an unrated pack's header keeps master's keys (GK A R6)
         header["rating_source"] = own.rating_source
         header["campus_data_hash"] = own.campus_data_hash
     return {"header": header, "cases": cases}
+
+
+def _no_power_pass(case: dict, why: str) -> None:
+    """A pass that rests on the active power becomes unknown, with the pack's reason ``why``; a fail stays."""
+    for row in case["rows"]:
+        if row["check"] in POWER_ROWS.get(case["kind"], ()) and row["status"] == PASS:
+            row["status"] = UNKNOWN
+            row["detail"] = f"{row['detail']}; {why}" if row["detail"] else why
+            case["detail"] = why
 
 
 def _add_poll_log(result: dict, results: Path, case_id: str) -> None:

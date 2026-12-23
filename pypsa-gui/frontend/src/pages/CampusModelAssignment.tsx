@@ -82,10 +82,10 @@ export function noteWords(note: string): string | null {
     // the gas turbine is a genset, so its unitName is its id
     return `The steam turbine of ${steam[1]} is modelled as a machine of its own. It follows ${steam[1]} with a delay and uses an assumed machine model.${rest ? ` ${rest}` : ''}`
   }
-  const ungoverned = /^no governor: .+? at an inertia of (\S+) s .+? the governor's data(?:; (.+))?$/.exec(note)
+  const ungoverned = /^no governor: the one this tool drafts is (.+) at an inertia of (\S+) s, .+? the governor's data(?:; (.+))?$/.exec(note)
   if (ungoverned) {
-    const rest = noteWords(ungoverned[2] ?? '')
-    return `The governor that the app can draft is not stable enough at an inertia of ${ungoverned[1]} s, so none is written. Ask the supplier for the governor’s data.${rest ? ` ${rest}` : ''}`
+    const rest = noteWords(ungoverned[3] ?? '')
+    return `The governor that the app can draft is ${ungoverned[1]} at an inertia of ${ungoverned[2]} s, so none is written. Ask the supplier for the governor’s data.${rest ? ` ${rest}` : ''}`
   }
   if (note.startsWith('infinite bus')) return 'The grid is an infinite source until the island trip.'
   const assumed = /^typical or assumed values: (.+) \(see Drafted values\)$/.exec(note)

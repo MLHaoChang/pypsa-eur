@@ -11,6 +11,7 @@ back through ``readback.pack.judge_pack`` with hand-written result CSVs under
 
 import csv
 import json
+import shutil
 
 import numpy as np
 import pytest
@@ -437,3 +438,81 @@ def test_a_listed_symlink_out_of_the_pack_is_refused(fresh, tmp_path):
     (fresh / "manifest.json").write_text(json.dumps(m))
     with pytest.raises(ContractError, match="'README.md', which is not a file inside"):
         judge_pack(fresh, PROFILE, RATINGS)
+
+
+# --- a pack without a governor ----------------------------------------------------------
+
+
+def _incomplete(out, tmp_path):
+    copy = tmp_path / "pack"
+    shutil.copytree(out, copy)
+    m = json.loads((copy / "manifest.json").read_text())
+    m["incomplete"] = {"no_governor": ["GEN1"], "why": "This pack is incomplete."}
+    (copy / "manifest.json").write_text(json.dumps(m))
+    return copy
+
+
+def test_results_of_an_incomplete_pack_do_not_pass_on_active_power(judged, tmp_path):
+    _m, out, complete = judged
+    j = judge_pack(_incomplete(out, tmp_path), PROFILE, RATINGS)
+    before, after = (
+        {c["case_id"]: c for c in x["cases"]}[PASS_ID] for x in (complete, j)
+    )
+    assert (before["status"], after["status"]) == ("pass", "unknown")
+    assert after["detail"] == "This pack is incomplete."
+    changed = {k for k, r in _rows(after).items() if r != _rows(before)[k]}
+    assert changed == {
+        k
+        for k, r in _rows(before).items()
+        if k in ("active_power_recovery", "active_power_ramp") and r["status"] == "pass"
+    }
+    assert "active_power_recovery" in changed
+    for k in changed:
+        assert _rows(after)[k]["status"] == "unknown"
+        assert _rows(after)[k]["detail"].endswith("This pack is incomplete.")
+    assert {c["case_id"]: c["status"] for c in j["cases"]}[TRIP_ID] == "fail"
+
+
+@pytest.mark.parametrize(
+    "kind, check",
+    [
+        ("fault_3ph", "active_power_recovery"),
+        ("fault_3ph", "active_power_ramp"),
+        ("fault_1ph", "active_power_recovery"),
+        ("fault_1ph", "active_power_ramp"),
+        ("p_step", "rise_time"),
+        ("p_step", "settling_time"),
+        ("p_step", "overshoot"),
+        ("f_step", "droop"),
+    ],
+)
+def test_each_check_on_active_power_is_no_pass_without_a_governor(kind, check):
+    def row(name, status, detail=""):
+        return {"check": name, "status": status, "detail": detail}
+
+    case = {
+        "kind": kind,
+        "detail": "",
+        "rows": [
+            row(check, "pass", "base"),
+            row(check, "fail"),
+            row("stays_connected", "pass"),
+        ],
+    }
+    RB._no_power_pass(case, "why")
+    assert case["rows"] == [
+        row(check, "unknown", "base; why"),
+        row(check, "fail"),
+        row("stays_connected", "pass"),
+    ]
+    assert case["detail"] == "why"
+
+
+def test_a_voltage_step_does_not_rest_on_the_governor():
+    case = {
+        "kind": "v_step",
+        "detail": "",
+        "rows": [{"check": "rise_time", "status": "pass", "detail": ""}],
+    }
+    RB._no_power_pass(case, "why")
+    assert case["rows"][0]["status"] == "pass" and case["detail"] == ""

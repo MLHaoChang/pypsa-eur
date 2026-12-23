@@ -138,8 +138,21 @@ def fits(gov, h) -> tuple:
         check({**gov, "k": k}, h, gov["tmax"])
         for k in (gov["k"], gov["k"] * gov["tmax"])
     ]
-    worst = min(checks, key=lambda c: (c.ok, c.margin_deg))
+    # an unstable loop first: its margin is only a distance, which can be wide
+    worst = min(
+        checks,
+        key=lambda c: (c.ok, c.growth < 0.0, c.growth_slow < 0.0, c.margin_deg),
+    )
     return worst.ok, worst
+
+
+def refusal(c: Check) -> str:
+    """Why ``c`` is not ok, in words. A margin is named only when it is the reason."""
+    if not c.growth < 0.0:
+        return "unstable"
+    if not c.growth_slow < 0.0:
+        return f"unstable at {DELAY_FACTOR:g} times the engine's delay"
+    return f"not stable enough (phase margin {c.margin_deg:.0f}°, at least {MIN_MARGIN_DEG:g}° needed)"
 
 
 def load_step(gov, h, p0, dp, f0, t_end=20.0, dt=1e-3) -> tuple:

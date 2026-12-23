@@ -364,10 +364,8 @@ def _degov1(campus, uid, block, mbase, num, mid) -> tuple:
     line = format_record(num, mid, "DEGOV1", gov, version=DYR_VERSION)
     ok, worst = governor.fits(_read_degov1(line), h)
     if not ok:
-        return None, [], (f"no governor: the one this tool drafts is not stable enough at an inertia of {h:g} s "
-                          f"(phase margin {worst.margin_deg:.0f}°, at least {governor.MIN_MARGIN_DEG:g}° needed at full "
-                          "load, alone on the island; it must also stay stable at twice the engine's delay). Ask the "
-                          "supplier for the governor's data")
+        return None, [], (f"no governor: the one this tool drafts is {governor.refusal(worst)} at an inertia of {h:g} s, "
+                          "at full load, alone on the island. Ask the supplier for the governor's data")
     src = {"droop": f"{_source(campus, uid, 'droop_pct')} x MBASE / P_n" if droop else "campus (isochronous)",
            "tmax": "P_n / MBASE", **dict.fromkeys(governor.MEASURED, governor.MEASURED_SOURCE)}
     return line, [(uid, "DEGOV1", k, gov[k], src.get(k, TYPICAL)) for k in _DEGOV1_FIELDS], None

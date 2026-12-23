@@ -120,6 +120,24 @@ def test_a_genset_it_does_not_hold_is_refused(h, why):
     }[why]
 
 
+@pytest.mark.parametrize(
+    "h, words",
+    [
+        (0.1, "unstable"),
+        (0.3, "unstable"),
+        (0.4, "unstable at 2 times the engine's delay"),
+        (0.5, "not stable enough (phase margin "),
+    ],
+)
+def test_the_refusal_gives_the_reason_that_counts(h, words):
+    """An unstable loop can lie far from -1, so its margin would read as a good one."""
+    _ok, worst = G.fits(drafted(), h)
+    assert G.refusal(worst).startswith(words)
+    assert ("margin" in G.refusal(worst)) == (h == 0.5)
+    if h == 0.1:
+        assert worst.margin_deg > G.MIN_MARGIN_DEG and worst.growth > 0.0
+
+
 def test_the_step_settles_on_the_droop_and_an_isochronous_one_returns_to_nominal():
     # 5 % of 50 Hz on 12.5 MVA x 0.1 pu of load.
     assert G.load_step(drafted(), 1.5, 0.0, 0.1, 50.0)[1] == pytest.approx(
@@ -229,7 +247,8 @@ def test_a_genset_the_governor_does_not_hold_gets_none_and_the_pack_says_so(
     )
     ((uid, why),) = [o for o in b.omitted if o[0] == "GEN1"]
     assert (
-        "not stable enough at an inertia of 0.4 s" in why and "Ask the supplier" in why
+        "unstable at 2 times the engine's delay at an inertia of 0.4 s" in why
+        and "Ask the supplier" in why
     )
     row = b.assignment.set_index("unit_id").loc["GEN1"]
     assert row["status"] == "missing" and why in row["note"]

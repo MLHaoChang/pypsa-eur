@@ -131,12 +131,12 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     expect(document.body.textContent).not.toContain('cannot word yet')
   })
   it('names a genset written without a governor as that, and says why', async () => {
-    const note = 'no governor: the one this tool drafts is not stable enough at an inertia of 0.4 s (phase margin 11°, at least 30° needed at full load, alone on the island; it must also stay stable at twice the engine\'s delay). Ask the supplier for the governor\'s data; typical or assumed values: GENSAL 8, SEXS 6 (see Drafted values)'
+    const note = 'no governor: the one this tool drafts is unstable at 2 times the engine\'s delay at an inertia of 0.4 s, at full load, alone on the island. Ask the supplier for the governor\'s data; typical or assumed values: GENSAL 8, SEXS 6 (see Drafted values)'
     const rows = [{ unit_id: 'GEN1', kind: 'genset', records: 'GENSAL SEXS', status: 'missing', note }, ROWS[3]]
     api.psse.mockResolvedValue(withRows(rows))
     renderSection()
     expect((await screen.findByTestId('model-assignment-row-GEN1')).textContent).toBe(
-      'GEN1gensetGENSAL SEXSNo governorThe governor that the app can draft is not stable enough at an inertia of 0.4 s, so none is written. Ask the supplier for the governor’s data. Assumed values in GENSAL (8) and SEXS (6). The README lists each one.')
+      'GEN1gensetGENSAL SEXSNo governorThe governor that the app can draft is unstable at 2 times the engine\'s delay at an inertia of 0.4 s, so none is written. Ask the supplier for the governor’s data. Assumed values in GENSAL (8) and SEXS (6). The README lists each one.')
     expect(screen.getByTestId('model-assignment-expert').querySelector('summary')!.textContent).toBe(
       'Model assignment · 2 units: 1 with no governor, 1 with no model')
     expect(screen.getByTestId('model-assignment-key').textContent).toContain('No governorthe machine is written, but its engine keeps a constant power')
