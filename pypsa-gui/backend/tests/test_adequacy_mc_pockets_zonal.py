@@ -419,7 +419,8 @@ def test_b3_a_reliable_pocket_is_not_a_pass_on_draws_that_never_saw_its_outage()
 
     res = judged(1e-3)
     assert res["lole_hours"] == 0.0 and res["goal"]["verdict"] == "not_confident"
-    assert res["goal"]["held_by"] == ["it_f"]
+    # Drawn itself, at its own rate: enough of its outages take far more than the 1,000 draws there are.
+    assert res["goal"]["settle_draws"] > 1000
     assert res["lole_ci"][1] >= 1e-6 * 8760.0
     # A goal clearly over the feeder's hours and one full step in a draw is met.
     assert judged(1.0)["goal"]["verdict"] == "pass"

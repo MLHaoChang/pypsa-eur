@@ -18,6 +18,7 @@ from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
 from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
+from tests._against_goal import against_goal
 
 
 def _unit(name, mw, q=0.01, mttr=200.0, **kw):
@@ -88,7 +89,7 @@ def test_one_unit_out_reads_as_before():
     """``rare_outages`` has the exact figure of a single unit already."""
     site = _site([_unit("poc", 10.0, 1e-4)], hours=168, weight=8760 / 168)
     res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=0)
-    out = rare_outages.against_goal(res, site, None, seed=0)
+    out = against_goal(res, site, None, seed=0)
     assert [x["name"] for x in out["rare_outages"]] == ["poc"]
     assert out["lole_ci"][1] == pytest.approx(0.876)
 
@@ -556,7 +557,7 @@ def test_a_line_that_is_there_already_is_not_counted_twice():
     only the rest up to theirs."""
     site = _site([_unit("poc", 10.0, 1e-4), _unit("gen", 5.0)], hours=8760)
     res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=0)
-    out = rare_outages.against_goal(res, site, None, seed=0)
+    out = against_goal(res, site, None, seed=0)
     [(exact, _)] = J.figures(site)
     assert out["lole_ci"][1] == pytest.approx(max(res["lole_ci"][1], exact), rel=0.02)
 

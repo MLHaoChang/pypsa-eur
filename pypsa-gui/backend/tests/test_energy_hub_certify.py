@@ -283,7 +283,7 @@ def _goal_pack(target, draws=500):
 
 # Owner decision on #1927: the start refuses only a goal that no number of draws
 # up to the limit resolves: 256,000 since the study draws on by itself (E4-32).
-CAP_REFUSAL = ("Simulation runs per check: the 0.0001 h/yr goal cannot be decided. "
+CAP_REFUSAL = ("Reliability goal: the 0.0001 h/yr goal cannot be decided. "
                "A check that finds no shortfall cannot show it is met. With "
                "256,000 runs, the most there are, one full time step without "
                "supply still counts as 0.000204 h/yr. Allow more shortfall in the goal.")

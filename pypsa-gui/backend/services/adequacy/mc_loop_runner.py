@@ -316,7 +316,7 @@ def start_mc(
             from services.adequacy.enough_draws import draw_plan, study_seed
 
             metrics = draw_plan(
-                lambda hub, _areas, **kw: mc_adequacy(hub, **kw), inputs, target_horizon,
+                lambda hub, _areas, *, stop_event, **kw: mc_adequacy(hub, stop_event=stop_event, **kw), inputs, target_horizon,
                 first=draws, seed=seed, seeded=study_seed, stop_event=stop_event,
                 keep_stopped=True, cov_target=cov_target, progress=on_drawing)
             # Phase 12c: ELCC compares runs of the same draws, so its rows keep
@@ -387,7 +387,7 @@ def start_mc(
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
-                        _goal_block(metrics, mc_goal["target_lole_h"]),
+                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon),
                         common_cause_block), maintenance_block),
                     "draws": {"first_batch": draws, "max": MAX_LOOP_DRAWS,
                               "cov_target": cov_target},
@@ -586,15 +586,19 @@ def _sidecar_basis(project_dir) -> dict | None:
         shutil.rmtree(snap, ignore_errors=True)
 
 
-def _goal_block(metrics: dict, target: dict) -> dict | None:
+def _goal_block(metrics: dict, target: dict, target_horizon: float | None) -> dict | None:
     """How ``enough_draws`` decided this run against the project's goal, with
     the goal in h/yr and where it came from (``default`` = the site type's
     assumed goal); None when no goal applies. Stored with the result, so a
     later goal change never re-labels it."""
     if metrics.get("goal") is None:
         return None
-    return {"target_lole_h": float(target["value"]),
-            "target_source": target["source"], **metrics["goal"]}
+    from services.adequacy.lole_verdict import undecided_text
+
+    goal, target_h = metrics["goal"], float(target["value"])
+    return {"target_lole_h": target_h, "target_source": target["source"], **goal,
+            **({"undecided": undecided_text(metrics, target_horizon, target_horizon / target_h)}
+               if goal["verdict"] == "not_confident" else {})}
 
 
 def _installed(n, name: str) -> dict | None:

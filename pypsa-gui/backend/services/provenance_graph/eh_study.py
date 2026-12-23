@@ -547,7 +547,7 @@ _LABELS = {
     "goal/basis": "goal basis",
     "goal/unit": "goal unit",
     "site_archetype": "site type",
-    "mc/draws": "MC draws",
+    "mc/draws": "Draws at the first look",
     "mc/horizon_years": "horizon years",
     "mc/seed": "MC seed",
     "mc/cov_target": "MC convergence target",

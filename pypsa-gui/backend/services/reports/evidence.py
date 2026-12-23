@@ -530,7 +530,8 @@ def _t_certification(payload: dict) -> EvidenceTable:
         ("LOLE interval", _lole_interval(payload)),
         ("EUE", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
         ("EUE interval", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
-        ("Draws (sampled / requested)",
+        ("Draws (sampled / at the first look)" if "limit_draws" in payload
+         else "Draws (sampled / requested)",
          f"{F.fmt_number(payload.get('n_samples'))} / "
          f"{F.fmt_number(payload.get('draws_requested'))}"),
         ("Converged", F.fmt_number(payload.get("converged"))),

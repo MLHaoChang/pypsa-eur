@@ -50,6 +50,10 @@ MAX_LOOP_DRAWS = 256_000
 #: Draws of a run that has a rare outage in every draw (``PlanDraws._sharpen``).
 RARE_RUN_DRAWS = 2_000
 
+#: Draws times hours simulated at once: what 250 draws of a year take. A shorter time series takes more draws at
+#: once, which is much faster, in the same memory.
+BATCH_CELLS = 250 * 8760
+
 #: The loops' own random numbers: the study or run that confirms a plan must not repeat the draws that picked it.
 #: Batches spawn ``0, 1, ...`` from a seed, so a key this large is no batch of another run with the same seed.
 LOOP_STREAM = 2**32 - 2**21
@@ -338,6 +342,10 @@ class PlanDraws:
         )
 
 
+def _batch(inputs) -> int:
+    return max(BATCH_CELLS // max(len(inputs.weights), 1), 250)
+
+
 def study_seed(seed: int) -> np.random.SeedSequence:
     """The random numbers of a study, a fresh sequence each time as ``loop_seed``."""
     return np.random.SeedSequence(int(seed))
@@ -374,7 +382,7 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress, stop_event=stop_event,
                      cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS)  # fmt: skip
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
-                   until=plan, stop_event=stop_event)  # fmt: skip
+                   until=plan, batch=_batch(inputs), stop_event=stop_event)  # fmt: skip
     stopped = plan.verdict is None and not plan.settled and stop_event is not None and stop_event.is_set()
     if stopped and not (keep_stopped and plan.looked):
         raise BatchStopped

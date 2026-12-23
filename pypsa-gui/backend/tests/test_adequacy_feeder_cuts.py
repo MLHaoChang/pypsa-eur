@@ -16,6 +16,7 @@ from services.adequacy import critical_feeders as cf
 from services.adequacy import mc, rare_outages
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
+from tests._against_goal import against_goal
 
 H = 48
 
@@ -285,7 +286,7 @@ def test_two_feeders_out_count_though_one_alone_costs_something(eff):
     blind = 0
     for seed in range(1, 7):
         res = mc.mc_adequacy(inputs, draws=500, max_draws=500, seed=seed)
-        out = rare_outages.against_goal(res, inputs, 2.0, seed=seed)
+        out = against_goal(res, inputs, 2.0, seed=seed)
         blind += res["lole_ci"][1] < 2.0
         assert out["lole_ci"][1] > 2.0
     assert blind
@@ -346,7 +347,7 @@ def test_a_loss_one_way_does_not_hide_what_two_cost_the_other_way():
     empty = 0
     for seed in range(12):
         res = mc.mc_adequacy(inputs, draws=500, max_draws=500, seed=seed)
-        out = rare_outages.against_goal(res, inputs, 2.0, seed=seed)
+        out = against_goal(res, inputs, 2.0, seed=seed)
         empty += res["lole_ci"][1] == 0.0
         assert out["lole_ci"][1] > 3.5
     assert empty

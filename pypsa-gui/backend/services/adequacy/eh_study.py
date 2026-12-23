@@ -473,7 +473,7 @@ def draws_short_for(weight: tuple[float, float] | None, pack,
     target_h = float(target) * years
     if w_min / MAX_LOOP_DRAWS <= target_h:
         return None
-    return (f"Simulation runs per check: the {float(target):g} h/yr goal "
+    return (f"Reliability goal: the {float(target):g} h/yr goal "
             "cannot be decided. A check that finds no shortfall cannot show "
             f"it is met. With {MAX_LOOP_DRAWS:,} runs, the most there are, one full "
             "time step without supply still counts as "
@@ -614,11 +614,12 @@ def _stage_mc_certify(st: _Study) -> None:
     areas = tuple(zonal.areas) if zonal is not None else ()
     goal_h = None if target is None else float(target) * horizon_years
 
-    def _simulate(hub, sides, **kw):
+    def _simulate(hub, sides, *, stop_event, **kw):
         if zonal is None:
-            return mc_mod.mc_adequacy(hub, **kw)
+            return mc_mod.mc_adequacy(hub, stop_event=stop_event, **kw)
         return zonal_mod.zonal_mc_adequacy(
-            dataclasses.replace(zonal, hub=hub, areas=sides), **kw)
+            dataclasses.replace(zonal, hub=hub, areas=sides),
+            stop_event=stop_event, **kw)
 
     def _missed(res, rows=()):
         """DC COH 29b: a sampled pocket whose draws held no outage, or few,

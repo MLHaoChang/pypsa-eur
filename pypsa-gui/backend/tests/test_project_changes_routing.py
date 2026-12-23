@@ -333,7 +333,7 @@ def test_solver_card_refuses_schema_invalid_value_with_no_card(grid):
 def test_solver_goal_fields_get_labels(grid):
     frames = _card(grid, "update_solver_config", {"partial": {"target_lole_h": 3.0, "mc_draws": 200}})
     rows = [r for r in frame(frames, "tool_pending_confirmation")["edit_card"]["rows"] if r["role"] == "typed"]
-    assert [(r["label"], r["unit"]) for r in rows] == [("Allowed shortfall", "h/yr"), ("Simulation runs per check", "")]
+    assert [(r["label"], r["unit"]) for r in rows] == [("Allowed shortfall", "h/yr"), ("Simulation runs at the first look", "")]
 
 
 def test_solver_finance_key_refuses(grid):
