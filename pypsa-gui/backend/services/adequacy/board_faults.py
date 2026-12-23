@@ -263,6 +263,44 @@ def in_two(
     )
 
 
+@dataclass(frozen=True)
+class SectionLoss:
+    """What a fault of one section takes from the other, for a check of what happens at that moment. ``lost``: every
+    element not connected to the other section any more, by its name in the layout. ``apart``: of those, the loads that a
+    source of their own still feeds, as an island by themselves. ``second_feed``: the loads that stay because they hang
+    on both sections."""
+
+    section: str
+    lost: frozenset[str]
+    apart: frozenset[str]
+    second_feed: frozenset[str]
+
+
+def section_loss(layout: Layout, section: str) -> SectionLoss:
+    pair = next((p for p in layout.boards.values() if section in p), ())
+    if len(pair) != 2:
+        raise LayoutError(f"{section} is not one of two sections")
+    (other,) = set(pair) - {section}
+    ends: dict[str, set[str]] = {}
+    for c in layout.connections:
+        ends.setdefault(c.element, set()).add(c.section)
+    # Connected is enough: a plant behind a feeder that only carries towards its board still relieves the feeder.
+    joined = replace(
+        layout,
+        connections=(*layout.connections, Connection("", other)),
+        both_ways=frozenset(ends),
+    ).reached({""}, (section,))
+    lost = {
+        x
+        for x, on in ends.items()
+        if not on & joined or (section in on and x not in layout.loads and len(on) == 2)
+    }
+    both = {x for x in layout.loads if set(pair) <= ends.get(x, set())}
+    return SectionLoss(
+        section, frozenset(lost), layout.served((section,)) & lost, frozenset(both)
+    )
+
+
 def can_split(layout: Layout, board: str) -> bool:
     """Whether two sections could help: a board in one piece with at least two sources or feeders into it."""
     if len(layout.boards[board]) != 1:

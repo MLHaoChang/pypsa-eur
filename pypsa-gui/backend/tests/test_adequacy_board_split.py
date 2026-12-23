@@ -198,3 +198,19 @@ def test_engines_that_differ_only_in_their_outages_are_not_equal():
     supply = dataclasses.replace(supply, units=units)
     groups = bs._groups(layout, "main", supply, set(), {})
     assert ["engine_0", "engine_2"] in groups and ["engine_1"] in groups
+
+
+def test_a_plant_on_a_board_that_stays_fed_is_not_lost():
+    layout, supply = site(feeders=1, sun=False)
+    layout = dataclasses.replace(
+        layout,
+        connections=(*layout.connections, bf.Connection("sun", "far")),
+        sources=layout.sources | {"sun"},
+    )
+    supply = dataclasses.replace(supply, must_take={"sun": SUN})
+    held = {"grid": 0, "engine_0": 0, "feeder_0": 1, "load": 1}
+    held |= {f"engine_{k}": 1 for k in range(1, 6)}
+    found = bs.best_split(layout, "main", supply, rates=RATES, fixed=held)
+    without = supply.short_share({"grid", "engine_0"})
+    assert found.shares["main"] == pytest.approx(without)
+    assert without < supply.short_share({"grid", "engine_0", "sun"})

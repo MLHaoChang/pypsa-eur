@@ -108,12 +108,8 @@ def best_split(
 
 
 def _share(layout, section, supply, known) -> float:
-    """What a fault of ``section`` leaves the site without: each source with no path to the board's other section."""
-    pair = next(p for p in layout.boards.values() if section in p)
-    (other,) = set(pair) - {section}
-    lost = frozenset(
-        x for x in layout.sources if other not in layout.reached({x}, (section,))
-    )
+    """The share of a fault of ``section``, without the sources it cuts off from the board's other section."""
+    lost = bf.section_loss(layout, section).lost & layout.sources
     if lost not in known:
         known[lost] = supply.short_share(lost)
     return known[lost]

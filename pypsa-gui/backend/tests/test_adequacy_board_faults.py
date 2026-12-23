@@ -281,3 +281,69 @@ def test_a_wrong_layout_or_split_is_refused():
             B.board_faults(whole, short_share=shares)
     with pytest.raises(B.LayoutError, match="above 0"):
         B.Rates(math.nan)
+
+
+def test_what_a_section_fault_takes_from_the_other_section():
+    """A second board hangs on section 1 and has an engine of its own; a third hangs on section 2."""
+    layout = B.Layout(
+        {"m": ("m1", "m2"), "far": ("far",), "off": ("off",)},
+        tuple(
+            B.Connection(x, s)
+            for x, s in [
+                ("grid", "m1"),
+                ("battery", "m1"),
+                ("town", "m1"),
+                ("engine", "m2"),
+                ("both", "m1"),
+                ("both", "m2"),
+                ("cable", "m1"),
+                ("cable", "far"),
+                ("own engine", "far"),
+                ("ward", "far"),
+                ("cable 2", "m2"),
+                ("cable 2", "off"),
+                ("office", "off"),
+                ("sun", "off"),
+            ]
+        ),
+        frozenset({"grid", "engine", "own engine", "sun"}),
+        frozenset({"town", "both", "ward", "office"}),
+        frozenset({"cable"}),
+    )
+    first = B.section_loss(layout, "m1")
+    # The sun stays: its board is still on section 2, though that cable only carries towards the board.
+    gone = {"grid", "battery", "town", "cable", "own engine", "ward"}
+    assert first.lost == gone
+    assert first.apart == {"ward"}
+    assert first.second_feed == {"both"}
+    second = B.section_loss(layout, "m2")
+    assert second.lost == {"engine", "cable 2", "office", "sun"}
+    assert second.apart == {"office"}
+    assert second.second_feed == {"both"}
+    with pytest.raises(B.LayoutError, match="not one of two sections"):
+        B.section_loss(layout, "far")
+
+
+def test_a_board_that_feeds_into_the_other_section_stays_with_what_is_on_it():
+    """A solar field on a board of its own, whose cable only carries towards section 2; and a cable from section 1 to
+    that same board, which goes with section 1."""
+    layout = B.Layout(
+        {"m": ("m1", "m2"), "field": ("field",)},
+        tuple(
+            B.Connection(x, s)
+            for x, s in [
+                ("grid", "m1"),
+                ("engine", "m2"),
+                ("out", "field"),
+                ("out", "m2"),
+                ("spare", "m1"),
+                ("spare", "field"),
+                ("sun", "field"),
+                ("town", "m2"),
+            ]
+        ),
+        frozenset({"grid", "engine", "sun"}),
+        frozenset({"town"}),
+    )
+    assert B.section_loss(layout, "m1").lost == {"grid", "spare"}
+    assert B.section_loss(layout, "m2").lost == {"engine", "out", "town"}

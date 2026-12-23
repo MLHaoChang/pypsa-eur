@@ -17,7 +17,7 @@ The search may split any board of the site in two, with a coupler and second fee
 
 **2. Which layouts are offered.** For each board with at least two infeeds (`can_split`):
 - **Every split by number per kind is tried** (equal units are interchangeable); two feeders to the same place go to different sections. It needs no draws: without a battery, the share of a section fault that is short follows exactly from the units' outage table and the load. The lowest sum of hours wins; at a tie, the more balanced split. Above a limit of combinations, the best one found is taken and the result says so.
-- It matters: on the data centre one engine beside the grid connection and five on the other section give 0.70 h/yr for the main board, three and three give 1.39 (grid 40 MW, six engines of 10 MW, 5 % out, load feeders doubled). Built: `services/adequacy/board_split.py`. GK A2 had 0.55 for the first; close to that comes out only if the sun stays when its section fails (0.47). Being checked.
+- It matters: on the data centre one engine beside the grid connection and five on the other section give 0.70 h/yr for the main board, three and three give 1.39 (grid 40 MW, six engines of 10 MW, 5 % out, load feeders doubled). Built: `services/adequacy/board_split.py`. The planning lead's own script gives the same within 0.01, with the sun lost together with its section.
 - On staged sites a unit stays on its section in later periods; only new units are dealt.
 - One generator row is one machine with one breaker, as in the reliability engine; the sizing adds units as rows of their own. So a row is never split over both sections.
 - Exception: the campus file can state several machines in one row (`unit_mw` below the rating). Then the hours count one breaker for all of them, which is too few, and the island check answers "not checked". The split of such a board is shown with that reason and never reads "reached", until each machine has its own row.
@@ -50,7 +50,10 @@ All prices are read from the project's own library, where the user can change th
 - **Coupler's current:** the largest transfer between the sections, also with one infeed out.
 - **Feeder cable:** current from the peak in MVA (the load's own power factor) against the cable's derated capacity as the campus study uses it; parallel cables when none carries it alone; each feeder carries the whole load. It must also withstand the short circuit (#3239) and keep the voltage drop.
 - **A load or board at another voltage** needs a second transformer with its bays, not only a cable.
-- **A board that already stands** (a fact of the site, shown and editable): the price reads "at least EUR ..., the rebuild and its outage are not in it". Two fields, empty by default: the rebuild's price and the length of its outage, both from the same quote. Until both are filled in, the design is never called the cheapest; then it is ranked by its full cost. Finance decides how the outage counts.
+- **A board that already stands** (a fact of the site, shown and editable): the price reads "at least EUR ..., the rebuild and its outage are not in it". Three fields, empty by default (finance): the rebuild's price, the length of its outage in hours, and what the outage costs in EUR (lost production, rented generators; 0 is allowed but has to be entered). Until all three are filled in, the design is never called the cheapest, and the result names what is missing; then it is ranked by its full cost.
+  - Price and outage cost are two one-off lines in the year of the rebuild, counted once in the search, the campus investment and the investment case. The outage cost is an expense of that year: no upkeep, renewal, depreciation or end value.
+  - For information: the hours and the MWh the load would have used, "Planned outage, not part of the reliability figure." The value of lost load is not used.
+  - Tests: all three needed; an entered 0 counts as filled in; the outage cost is in the total once and in no yearly or depreciation line; the reliability figure is the same with and without it.
   - If no design with a complete price reaches the goal, the page says that first and then: "splitting your existing board would bring ... h/yr; enter a price for the rebuild and the search can weigh it".
   - The microgrid template's board stands already, so this applies to it.
 - **Assumed part:** shown in EUR beside the total. If the cheapest layout changes when the assumed parts cost twice as much, the result says so.
@@ -141,7 +144,7 @@ Microgrid, one feeder for the homes, every short hour counted, 650 years, librar
 - A coupler above one bay's rated current; a second feeder across two voltages; a power factor below 1 that needs the next larger cable.
 - Data centre, one and five engines against three and three: GK A2's table.
 - A feeder the engine draws is counted once; two feeders with 0 km add nothing.
-- An existing board: never the cheapest until both fields are filled in; then ranked by its full cost.
+- An existing board: never the cheapest until all three fields are filled in; then ranked by its full cost.
 - The price's parts, the second feeder included, are in the total once, not twice and not never.
 - No name of a template or element changes a result (renamed network, same figures).
 
