@@ -339,3 +339,44 @@ def test_a_critical_load_on_the_fuel_bus_adds_to_the_need():
     island["units"]["burner"] = {"kind": "load", "critical": True}
     out = _survival(n, island)
     assert out["state"] == S.FAILS and "needs 648 MWh" in out["reason"]
+
+
+@pytest.mark.live_solve
+def test_a_plan_that_needs_its_outage_fuel_every_day_is_told_so():
+    """600 MWh cover the outage, but 5 hours without the tie burn 125 of them."""
+    n = _net({"e_nom": 600.0}, supply=30.0)
+    n.generators_t.p_max_pu["delivery"] = [0.0] * 10 + [1.0] * 38
+    n.links_t.p_max_pu["tie"] = [0.0] * 5 + [1.0] * 43
+    n.storage_units.loc["bess", "max_hours"] = 0.01
+    out = _survival(n, _island(n))
+    assert out["state"] == S.FAILS and out["shortfalls"] == []
+    assert (
+        "hold the fuel for the outage in every hour (“Fuel” 600 MWh)" in out["reason"]
+    )
+
+
+@pytest.mark.live_solve
+def test_a_tank_without_a_stated_start_is_taken_as_full_and_says_so():
+    """PyPSA starts it empty: nothing states a level, so its size alone counts."""
+    for size, state in ((600.0, S.SURVIVES), (599.0, S.FAILS)):
+        n = _net({"e_nom": size, "e_cyclic": False})
+        out = _survival(n, _island(n))
+        assert out["state"] == state, out["reason"]
+    n = _net({"e_nom": 600.0, "e_cyclic": False})
+    assert "without a stated start level is taken as full" in I.fuel_notes(
+        _survival(n, _island(n))
+    )
+    n = _net(
+        {"e_nom": 700.0, "e_cyclic": False, "e_initial": 300.0}
+    )  # stated: not enough
+    assert _survival(n, _island(n))["state"] == S.FAILS
+
+
+@pytest.mark.live_solve
+def test_a_delivery_is_shown_beside_the_hours_and_never_counted():
+    n = _net({"e_nom": 60.0})
+    out = _survival(n, _island(n, fuel_delivery_h=2.0))
+    assert out["state"] == S.FAILS and out["fuel"]["lasts_h"] == pytest.approx(2.4)
+    assert "A fuel delivery takes 2 h" in I.fuel_notes(
+        out
+    ) and "not counted" in I.fuel_notes(out)

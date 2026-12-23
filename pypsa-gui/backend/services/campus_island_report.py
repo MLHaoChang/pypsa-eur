@@ -120,7 +120,8 @@ NOT_CHECKED_WORDS = "Not checked"
 def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
     """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
     status says it all. ``limits``: False for the baseline, which has none. ``services.solver.island`` owns the rules and the words."""
-    from services.solver.island import INFEASIBLE, NOT_CHECKED, capital, fuel_shortfall, refusal_words
+    from services.solver.island import (
+        INFEASIBLE, NOT_CHECKED, PIPELINE_WORDS, capital, fuel_shortfall, refusal_words)
 
     status, reason = v.get("status"), v.get("reason")
     if status == NOT_CHECKED:
@@ -135,6 +136,8 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
         # Only an unchecked variant has a reason beside its shortfall.
         reason = f"{short}. The rest was not checked: {reason}" if reason else short
         status = "Fuel too small" if status == "ok" else status
+    elif status == "ok" and ((v.get("facts") or {}).get("fuel") or {}).get("status") == "pipeline":
+        reason = reason or PIPELINE_WORDS
     if reason:
         reason = capital(reason)
         reason += "" if reason.endswith(".") else "."

@@ -241,7 +241,15 @@ def survival(n, island, *, solve=None) -> dict:
             "reason": (
                 "; ".join(f"{s['row']}: {s['sentence']}" for s in short)
                 if short
-                else "the plan as built cannot hold the island rows (the solve with them is infeasible)"
+                else ". ".join(
+                    filter(
+                        None,
+                        (
+                            "the plan as built cannot hold the island rows (the solve with them is infeasible)",
+                            rows.fuel_level_words(facts),
+                        ),
+                    )
+                )
             ),
         }
     return {

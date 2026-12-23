@@ -828,6 +828,17 @@ PIPELINE_WORDS = ("power and frequency hold; the fuel for the hours asked for is
                   "pipeline. If the pipeline holds during a grid outage, say so in the island requirements")
 
 
+def fuel_level_words(facts) -> str | None:
+    """Where a plan has no solution and no row names the cause: the fuel its tanks must hold in every hour."""
+    fuel = (facts or {}).get("fuel") or {}
+    kept = [b for b in fuel.get("kept_every_hour") or () if b in (fuel.get("buses") or {})]
+    if not kept:
+        return None
+    what = "; ".join(f"{_named([b])} {_mwh(fuel['buses'][b]['need_mwh'])[0]} MWh" for b in kept)
+    return (f"A possible cause: the tanks have to hold the fuel for the outage in every hour ({what}), and the plan "
+            "may need some of it in normal operation. A larger tank leaves room for both.")
+
+
 def fuel_notes(facts) -> str:
     """What the fuel check assumed or left out, in sentences; empty where it checked none."""
     fuel = (facts or {}).get("fuel") or {}
@@ -961,6 +972,7 @@ def _is_text(value) -> bool:
 def _fuel_readable(fuel) -> bool:
     if not (isinstance(fuel, dict) and _optional(fuel, "status", _is_text) and _optional(fuel, "reason", _is_text)
             and _optional(fuel, "unchecked", _texts) and _optional(fuel, "notes", _texts)
+            and _optional(fuel, "kept_every_hour", _texts)
             and _optional(fuel, "lasts_h", _number) and _optional(fuel, "hours", _number)):
         return False
     buses = fuel.get("buses") or {}
@@ -2415,7 +2427,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         source = "assumed" if delivery[1] == "assumed" else "stated"
         out["notes"].append(f"A fuel delivery takes {delivery[0]:g} h ({source}); "
                             "it is shown for comparison and not counted.")
-    states, lasts = set(), []
+    states, lasts, kept = set(), [], set()
 
     def keep(bus, entry):
         """One entry a bus: its worst period (a shortfall, then the greater need)."""
@@ -2523,11 +2535,22 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}], buses=buses, gens_of=gens_of,
                    out_mw=out_mw, eta=eta, burnt=burnt, tanks=tanks, unlimited={*piped, *held}, capped=not free,
                    needs=needs)
+        kept.update(b for b in buses if b not in {*piped, *held} and not _levels_modelled(n).isdisjoint(tanks[b]))
+        if any(not _levels_modelled(n).issuperset(tanks[b]) for b in buses):
+            note("A tank without a stated start level is taken as full when the outage starts.")
+    if kept:
+        out["kept_every_hour"] = sorted(kept)
     if states:
         out["status"] = "fail" if "fail" in states else "pipeline"
     if lasts:
         out["lasts_h"] = min(lasts)
     return out
+
+
+def _levels_modelled(n) -> set[str]:
+    """The Stores whose level the solve knows: cyclic, or with a stated start. Any other starts at PyPSA's
+    default of nothing, which states no level: it is taken as full when the outage starts."""
+    return {s for s in n.stores.index if bool(n.stores.at[s, "e_cyclic"]) or float(n.stores.at[s, "e_initial"]) > 0}
 
 
 def _unit_sizes(n, g, per_mw, rating, k) -> list[float]:
@@ -2590,7 +2613,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
                 if b in reserve:
                     drawn = (use[b] * xr_series(pd.Series(h, steps), steps)).sum() / eta[b]
                     m.add_constraints(reserve[b] - drawn >= burnt[b], name=f"Island-fuel-energy-{b}-{i}{tag}")
-    of_model = {s for s in n.stores.index if bool(n.stores.at[s, "e_cyclic"]) or float(n.stores.at[s, "e_initial"]) > 0}
+    of_model = _levels_modelled(n)
     for b, held in reserve.items():
         known = isinstance(held, float)
         sizes = any(_nominal(n, "Store", s, attr="e_nom")[0] is not None for s in tanks[b])
