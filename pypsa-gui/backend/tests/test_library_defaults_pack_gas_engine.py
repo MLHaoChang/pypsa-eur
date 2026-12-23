@@ -139,9 +139,9 @@ def test_no_regional_pack_rests_on_an_engine_while_its_gas_genset_is_a_turbine()
 
 def test_the_templates_other_technologies_cost_what_they_did():
     """The templates' pin moved from 2026-12-07. Turbine, combined cycle, fuel cells, batteries and the rest keep every
-    value; only the gas genset's four and rows added since differ."""
+    value; only the gas genset and the campus transformers' prices differ."""
     old, new = ({r.key: r.value for r in load_defaults_pack(v).cost_values} for v in ("2026-12-07", NEW))
     assert {"scgt.investment.efficiency", "ccgt.investment.efficiency", "sofc.stack.overnight"} <= old.keys() <= new.keys()
     assert {k for k in old if old[k] != new[k] and not k.startswith("transformer.")} == {
-        f"gas-genset.investment.{p}" for p in PARAMETERS
+        f"gas-genset.investment.{p}" for p in PARAMETERS if p != "lifetime"  # 25 years for both
     }
