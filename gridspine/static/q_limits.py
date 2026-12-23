@@ -349,12 +349,13 @@ class OutageCheck:
                 v[self.at[k]] *= n.v_set / abs(v[self.at[k]])
         return v
 
-    def wrong(self, v, fixed, out=(), without=None) -> dict:
+    def wrong(self, v, fixed, out=(), without=None, gave=None) -> dict:
         """
         The nodes that break a rule at the bus voltages ``v`` (complex pu, bus-table order) of an outage.
 
         ``fixed``: the nodes held at a limit in that solution. ``out``: ``(table, index)`` of each branch taken
         out. ``without``: a node whose only machine is out; it holds no voltage, so it is not judged.
+        ``gave``: ``(node, Mvar)`` of a static generator that is out: the node's machines give that too now.
         """
         i = self.y @ v
         for b in out:
@@ -365,6 +366,8 @@ class OutageCheck:
         q_bus = (v * np.conj(i)).imag * self.base_mva
         nodes = {k: n for k, n in self.nodes.items() if k != without}
         q = {k: q_bus[self.at[k]] - self.other[k] for k in nodes}
+        if gave is not None and gave[0] in q:
+            q[gave[0]] += gave[1]
         vm = {k: abs(v[self.at[k]]) for k in nodes}
         return _wrong(nodes, fixed, q, vm)
 

@@ -505,7 +505,8 @@ def _within_limits(work, solved, jobs, batch) -> dict:
     if not check.plain:
         gridmodel_for(solved.net)          # refuses what the screen does not judge, whoever solves it
     out, left, without, seen, afresh = {}, [], {}, {}, set()
-    machine_buses = {b for n in solved.nodes.values() for b in n.buses}
+    at_bus = {b: k for k, n in solved.nodes.items() for b in n.buses}
+    gave = {}                              # key -> (node, Mvar) of a static generator lost beside its machines
     todo: dict = {}
     for key, (gone, lost) in jobs.items():
         node = None
@@ -513,7 +514,7 @@ def _within_limits(work, solved, jobs, batch) -> dict:
             node = next((k for k, n in solved.nodes.items() if lost[1] in n.gens), None)
         shared = node is not None and len(solved.nodes[node].gens) > 1
         if lost is not None and lost[0] == "sgen":
-            shared = int(work.sgen.at[lost[1], "bus"]) in machine_buses
+            gave[key] = (at_bus.get(int(work.sgen.at[lost[1], "bus"])), float(work.res_sgen.at[lost[1], "q_mvar"]))
         if not check.plain or shared:
             left.append(key)               # what the machines left on that bus must give has changed
             continue
@@ -539,7 +540,7 @@ def _within_limits(work, solved, jobs, batch) -> dict:
                         out[key] = got[key]
                     continue
                 seen[key].add(fixed)
-                wrong = check.wrong(volts[key], dict(fixed), jobs[key][0], without[key])
+                wrong = check.wrong(volts[key], dict(fixed), jobs[key][0], without[key], gave.get(key))
                 if not wrong:
                     out[key] = got[key]
                     continue
