@@ -397,6 +397,14 @@ def test_a_battery_that_cannot_deliver_is_refused_by_name():
         _solve(n, _sidecar())
 
 
+@pytest.mark.parametrize("held_s", [None, 600.0])
+def test_a_battery_that_may_not_be_emptied_at_all_is_refused_in_words(held_s):
+    with pytest.raises(
+        I.IslandRefusal, match="storage unit b: e_min_pu 1 is 1 or more"
+    ):
+        _solve(_net(floor=1.0), _sidecar(battery_reserve_s=held_s))
+
+
 def test_above_a_minute_a_plan_that_starts_too_low_charges_in_its_first_hour():
     """0.2 MWh at the start give 0.2 · 0.9 / (605 / 3600) = 1.071 MW; the step
     is 2.5 MW, so the battery takes 1.429 MW from the first moment on."""
@@ -425,10 +433,12 @@ def test_above_a_minute_several_batteries_each_hold_their_full_rating():
         )
 
 
-@pytest.mark.parametrize("slow_until", [2039, 2100])
-def test_the_longest_of_the_periods_times_goes_on_record(slow_until):
-    """A genset of 45 s that is there in the first period only, or in both;
-    the other one takes 15 s."""
+@pytest.mark.parametrize(
+    "slow_from, slow_until", [(2030, 2039), (2030, 2100), (2040, 2100)]
+)
+def test_the_longest_of_the_periods_times_goes_on_record(slow_from, slow_until):
+    """A genset of 45 s that is there in the first period only, in both, or in
+    the later one only; the other one takes 15 s."""
     n = _net(load=2.0)
     n.set_investment_periods([2030, 2040])
     n.add(
@@ -437,8 +447,8 @@ def test_the_longest_of_the_periods_times_goes_on_record(slow_until):
         bus="site",
         p_nom=20.0,
         marginal_cost=1000.0,
-        build_year=2030,
-        lifetime=slow_until - 2030,
+        build_year=slow_from,
+        lifetime=slow_until - slow_from,
     )
     slow = _genset(start_s=40.0, sync_s=5.0, unit_mw=_a(5.0))
     island = _sidecar(more={"slow": slow})
@@ -497,6 +507,15 @@ def test_a_site_without_a_battery_is_not_told_that_nothing_is_reserved():
     )
 
 
+def test_the_report_says_when_a_site_needs_no_reserve():
+    from services.campus_island_report import _plan_reserve_text
+
+    assert _plan_reserve_text({"needed": False}) == (
+        "No reserve is needed: the backup requirements of this site do not ask it to carry its load through an "
+        "outage of the grid without a break."
+    )
+
+
 def test_the_report_says_until_when_a_battery_must_last():
     """The words are gridspine's own, so the plan and the check say the same."""
     from gridspine.static.frequency import battery_must_last
@@ -512,6 +531,24 @@ def test_the_report_says_until_when_a_battery_must_last():
             {**held, "loss_mw": {"None": 0.08}, "loss_assumed": False}
         )
         assert f"It needs {needed:g} s, until {until}. The plan reserves" in said
+
+
+@pytest.mark.parametrize(
+    "seconds, too_short", [(20.0, True), (50.0, False), (60.0, False)]
+)
+def test_the_report_says_when_the_time_set_is_too_short(seconds, too_short):
+    from services.campus_island_report import _plan_reserve_text
+
+    said = _plan_reserve_text(
+        {
+            "seconds": seconds,
+            "needed_s": 50.0,
+            "for": "the event settles",
+            "loss_mw": {"None": 0.08},
+            "loss_assumed": False,
+        }
+    )
+    assert said.endswith("The time set is shorter than the time needed.") is too_short
 
 
 def test_a_dispatch_with_fixed_sizes_forgets_what_the_sizing_held():
