@@ -230,10 +230,10 @@ def island_flow(campus, rows, online=None, settings=IslandSettings(), p_limits=N
     When the second pass does not settle, nothing confirms a limit the first
     took too early, so neither "holds" nor a refusal that rests on it stands;
     a first answer without one keeps its reason."""
-    first, settled, early = _solve(campus, rows, online, settings, p_limits, damped=False)
+    first, settled, early = _solve(campus, rows, online, settings, damped=False, p_limits=p_limits)
     if settled and not early:
         return first
-    second, confirmed, _ = _solve(campus, rows, online, settings, p_limits, damped=True)
+    second, confirmed, _ = _solve(campus, rows, online, settings, damped=True, p_limits=p_limits)
     return second if confirmed or early else first
 
 
@@ -246,7 +246,7 @@ def _q_share(w, last, now):
     return min(1.0, 2.0 * w, w * last / (last - now)) if last * now < 0 or abs(now) < abs(last) else w
 
 
-def _solve(campus, rows, online, settings, p_limits, damped):
+def _solve(campus, rows, online, settings, damped, p_limits=None):
     """One pass of the outer loops, with its own ``max_iter`` rounds:
     ``(result, settled, early)``. ``settled``: the loops came to an end, on an
     operating point or with every source at its limit. ``early``: a limit was
