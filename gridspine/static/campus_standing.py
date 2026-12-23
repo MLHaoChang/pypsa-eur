@@ -114,13 +114,13 @@ def added_bays(
 
 def not_said(campus: dict, bus: str, built) -> list:
     """The feeders at ``bus`` of the campus file for which it does not say whether they stand."""
-    units = {str(k): u for k, u in campus["units"].items()}
+    said = {str(k) for k, u in campus["units"].items() if P_EXISTING in u}
+    for kind in ("transformers", "cables"):
+        said |= {k for k, x in (campus.get(kind) or {}).items() if "existing" in x}
+    comp = campus.get("compensation") or []
+    said |= {str(x["name"]) for x in comp if "existing" in x}
     known = standing_feeders(campus, bus, built)
-    return [
-        f
-        for f in feeders(campus, bus, built)
-        if f not in known and not (f in units and P_EXISTING in units[f])
-    ]
+    return [f for f in feeders(campus, bus, built) if f not in known and f not in said]
 
 
 def added_note(before: dict, bus: str, added: dict, built) -> str:
