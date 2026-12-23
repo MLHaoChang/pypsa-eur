@@ -954,7 +954,7 @@ def _without_motors(less) -> str:
     if not less:
         return ""
     what = ", ".join(f"{w} (EUR {a - b:,.0f} less)" if a - b > 0 else w for w, a, b in less)
-    return f"; with the stated motors alone {what}: {MOTOR_SETTLE}"
+    return f". With the stated motors alone {what}. {MOTOR_SETTLE}"
 
 
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),
@@ -978,8 +978,9 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     short_circuit = low.assign(**{c: low[h] for c, h in _HIGH_END.items() if h in low})
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     was = choose_switchgear(low, lib, f_hz, criteria.margin, switchgear)
-    sg["flag"] = [f if f != "declared_below_chosen" or d < w else NOT_DECIDED_FLAG
-                  for f, d, w in zip(sg["flag"], sg["declared_ka"], was["chosen_ka"])]
+    # one flag of several may be joined to it (``join_flags``)
+    sg["flag"] = [f.replace("declared_below_chosen", NOT_DECIDED_FLAG) if isinstance(f, str) and declared >= stated_only else f
+                  for f, declared, stated_only in zip(sg["flag"], sg["declared_ka"], was["chosen_ka"])]
     smaller = [(f"{b} {w:g} kA", c, e) for b, w, s, c, e in
                zip(sg["bus"], was["chosen_ka"], sg["chosen_ka"], sg["capex_eur"], was["capex_eur"]) if w == w and w != s]
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
@@ -1008,7 +1009,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                 else join_flags("declared_below_chosen" if all(below) else NOT_DECIDED_FLAG if below[0] else None,
                                 None if c["withstand_evaluated"] else "withstand_not_evaluated"))
         if w["chosen_id"] is not None and (w["chosen_id"], w["runs"]) != (c["chosen_id"], c["runs"]):
-            thinner.append((f"{name} {w['runs']} x {w['section_mm2']:g} mm2", c["capex_eur"], w["capex_eur"]))
+            thinner.append((f"{name} {w['runs']} x {w['section_mm2']:g} mm²", c["capex_eur"], w["capex_eur"]))
         rows.append({**row, "design_i_ka": float(top.i_ka),
                      "design_case": f"{top.case}, period {int(top.period)} hour {int(top.hour)}",
                      "ith_ka": ith_ka, **c, "flag": flag})

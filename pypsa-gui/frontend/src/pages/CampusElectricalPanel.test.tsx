@@ -558,6 +558,16 @@ describe('CampusElectricalPanel', () => {
     expect(row).not.toContain('41.65 to')
   })
 
+  it('Short circuit: a rated bus whose current could not be calculated does not read "not decided"', async () => {
+    const st = sized()
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], adequate: null, ip_max_ka: null as unknown as number }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    const row = (await screen.findByTestId('fault-IT_BUS-2030')).textContent
+    expect(row).toContain('current not known')
+    expect(row).not.toContain('not decided')
+  })
+
   it('Short circuit: a bus with no declared rating reads "Not declared", and the switchgear chosen sits under it', async () => {
     const st = sized()
     st.results!.short_circuit = [{ ...st.results!.short_circuit[0], rated_ka: null, adequate: null }]

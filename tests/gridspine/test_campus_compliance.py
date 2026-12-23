@@ -81,7 +81,7 @@ def report(**over):
 def test_switchgear_that_passes_still_names_the_motors():
     sc = inputs()["short_circuit"].iloc[:1]
     note = "no motor data for MILL: motors there would raise this current"
-    assert report(short_circuit=sc.assign(motor_note=note)).loc["switchgear", "detail"].endswith(f"; {note}")
+    assert report(short_circuit=sc.assign(motor_note=note)).loc["switchgear", "detail"].endswith(f". {note}")
     for none in ("", float("nan")):
         assert report(short_circuit=sc.assign(motor_note=none)).loc["switchgear", "detail"].endswith(")")
 

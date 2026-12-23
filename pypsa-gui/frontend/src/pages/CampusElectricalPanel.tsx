@@ -1068,7 +1068,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
                   <td className={`pr-3 ${f.ikss_min_end_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.ikss_min_end_ka == null ? 'Not calculated' : `${num(f.ikss_min_end_ka)} kA`}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
-                  <td>{f.adequate == null ? (f.rated_ka == null ? <Tag tone="neutral">nothing to judge against</Tag> : <Tag tone="warn">not decided</Tag>)
+                  <td>{f.adequate == null ? (f.rated_ka == null ? <Tag tone="neutral">nothing to judge against</Tag> : <Tag tone="warn">{[f.ikss_max_ka, f.ip_max_ka, f.ikss_max_high_ka, f.ip_max_high_ka].some(ka => ka === null) ? 'current not known' : 'not decided'}</Tag>)
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
                 </tr>
               ))}

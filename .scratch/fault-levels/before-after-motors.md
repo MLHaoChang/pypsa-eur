@@ -31,6 +31,8 @@ Low end: the stated motors. High end: also the rest of every load as motors, 6 x
 | `eh_microgrid_staged`, ISLAND 11 kV | 17.33 to 22.44 | 36.21 to 48.28 |
 | `eh_concentrator_staged`, SITE 33 kV | 6.91 to 9.09 | 14.51 to 19.89 |
 
+The table is the last year of each template. A load or a UPS counts from the year it is built: `eh_concentrator_staged` has 4.48 to 6.13 kA at SITE in 2027 and 5.58 to 7.23 kA in 2030, without its third mill and the later flotation. A UPS carries its loads up to its own rating; in the data centres that is the whole IT load.
+
 No template has a switchgear rating here, so none has a verdict to move. A test site has each one: a 20 kV bus, 57.74 kA from the grid, one load of 10 MW, which gives 2.24 kA as motors.
 
 | Rating above the grid's 57.74 kA | Load says | Verdict |

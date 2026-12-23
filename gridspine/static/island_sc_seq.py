@@ -288,7 +288,7 @@ def genset_k(campus, uid, unit_trafo=None):
 
 
 def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", gfm_override=None,
-                 inside=None, theta=None) -> SeqNet:
+                 inside=None, theta=None, built=None) -> SeqNet:
     """The three sequence networks of the campus with ``sources`` online
     (``{unit: MVA}``, as ``ISC._sources``), islanded or grid-connected.
     ``inside`` is a fault bus inside a power station unit (a genset's own
@@ -425,7 +425,7 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
             if str(net.sgen.at[i, "name"]) in campus.units.index:
                 continue
             inj[at[int(net.sgen.at[i, "bus"])]] += float(net.sgen.at[i, "k"]) * float(net.sgen.at[i, "sn_mva"]) / sbase
-        for b, s in motor_sources(campus)[0].items():           # Z2 = Z1; no path to earth
+        for b, s in motor_sources(campus, built=built)[0].items():           # Z2 = Z1; no path to earth
             y1[at[b], at[b]] += s / sbase
             y2[at[b], at[b]] += s / sbase
 
@@ -803,14 +803,14 @@ def unbalanced_fault_levels(campus, online=None, island=True, gfl_min_case=None,
     grid-connected campus with every unit installed in ``online``."""
     gfl = _gfl_min_case(campus, gfl_min_case)
     sources = ISC._sources(campus, online)
-    nets = {case: sequence_net(campus, sources, island, case, gfl, gfm_override) for case in ("max", "min")}
+    nets = {case: sequence_net(campus, sources, island, case, gfl, gfm_override, built=online) for case in ("max", "min")}
     inner = _unit_buses(campus, sources)
     rows = []
     for bus in nets["max"].buses:
         row = {"bus": bus}
         notes = []
         for case in ("max", "min"):
-            sn = (sequence_net(campus, sources, island, case, gfl, gfm_override, inside=bus) if bus in inner
+            sn = (sequence_net(campus, sources, island, case, gfl, gfm_override, inside=bus, built=online) if bus in inner
                   else nets[case])
             for fault in FAULTS:
                 res = solve_fault(sn, bus, fault)

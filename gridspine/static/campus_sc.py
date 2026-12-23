@@ -133,7 +133,7 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False, 
     ik_max = net.res_bus_sc["ikss_ka"].copy()
     ip_max = net.res_bus_sc["ip_ka"].copy()
     ik_high, ip_high = ik_max, ip_max
-    if motors and has_range(campus):
+    if motors and has_range(campus, installed):
         top = machine_net(campus, installed, island=island, high=True)
         VF.calc_sc(top, case="max", ip=True)
         ik_high, ip_high = top.res_bus_sc["ikss_ka"], top.res_bus_sc["ip_ka"]
@@ -148,7 +148,7 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False, 
     # GC-01b: machine_net shorts each bypassed series capacitor (IEC 60909-0)
     cap_note = (f"; series capacitor(s) {bypassed} neglected: assumes the MOV or bypass conducts for every fault"
                 if bypassed else "")
-    note = motor_note(campus) if motors else ""
+    note = motor_note(campus, installed) if motors else ""
     rows = []
     for i in net.bus.index:
         name = str(net.bus.at[i, "name"])
@@ -162,7 +162,7 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False, 
             rated = float(ratings.at[name, "value"])
             adequate, detail = judge_range((row["ikss_max_ka"], row["ip_max_ka"]),
                                            (row["ikss_max_high_ka"], row["ip_max_high_ka"]), rated, f_hz)
-            detail += f"; {note}" if note else ""
+            detail += f". {note}" if note else ""
             row.update(rated_ka=rated, rating_source=ratings.at[name, "source"], adequate=adequate, detail=detail)
         row["detail"] += cap_note
         if end_of_fault and not ik_end[i][1]:

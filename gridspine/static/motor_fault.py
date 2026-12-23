@@ -29,7 +29,12 @@ import math
 
 import pandapower as pp
 
-from gridspine.static.motor_start import ETA_PF_RATED, METHOD_NAMES, START_MULTIPLE
+from gridspine.static.motor_start import (
+    ETA_PF_RATED,
+    METHOD_NAMES,
+    START_MULTIPLE,
+    s_start_mva,
+)
 from gridspine.static.voltage_factor import c_factor
 
 #: A drive that can feed back: 3 times its rated current with R/X 0.10
@@ -51,7 +56,8 @@ LEDGER = (
     "a load states its largest motor alone, or none. The maximum has two ends: the low end counts the stated motors, the "
     f"high end takes the rest of each load as motors too, {START_MULTIPLE['dol']:g} times rated current. Switchgear fails "
     "when the low end is above its rating, passes when both are within it, and is not decided between the two. "
-    "A load behind a UPS feeds nothing back",
+    "What a UPS carries of a load, up to its own rating, feeds nothing back (a UPS with a rectifier, assumed). A motor "
+    "stated for a load that the UPS carries only in part counts whole",
 )
 
 
@@ -95,48 +101,100 @@ def _rx(motor, kv) -> float:
     return MOTOR_RX_MV if kv > 1.0 else MOTOR_RX_LV
 
 
-def _behind_ups(campus) -> set:
-    """The loads a UPS carries: its rectifier feeds nothing back."""
+def _present(campus, kind, built) -> list:
+    """The units of ``kind`` that exist: those in ``built``, or all (None)."""
+    ids = campus.units.index[campus.units["kind"] == kind]
+    return [str(u) for u in ids if built is None or u in built]
+
+
+def _behind_ups(campus, built=None) -> dict:
+    """
+    ``{load: MW}``: what a UPS carries of each load, up to its own rating. Its
+    rectifier feeds nothing back (owner, MOTOR-RANGE-2). A UPS smaller than
+    the loads it names carries the same share of each.
+    """
     blocks = campus.island.get("units", {})
-    return {
-        str(i)
-        for u in campus.units.index[campus.units["kind"] == "ups"]
-        for i in blocks[u]["it_load"]
-    }
-
-
-def unstated_motors(campus) -> dict:
-    """
-    ``{load: MW}``: what may be motors and is not stated (owner,
-    MOTOR-RANGE-1): a load's rating less its stated motor. A load that states
-    ``motors_total_kw`` leaves nothing open.
-    """
-    units = campus.units[campus.units["kind"] == "load"]
+    loads = set(_present(campus, "load", built))
+    mw = campus.units["p_mw"].astype(float)
     out = {}
-    for uid in units.index.difference(_behind_ups(campus)).difference(
-        list(campus.motor_totals)
-    ):
-        rest = (
-            float(units.at[uid, "p_mw"])
-            - campus.motors.get(uid, {"motor_kw": 0.0})["motor_kw"] / 1000.0
-        )
-        if rest > 1e-9:
-            out[str(uid)] = rest
+    for u in _present(campus, "ups", built):
+        mine = [i for i in map(str, blocks[u]["it_load"]) if i in loads]
+        total = sum(mw[i] for i in mine)
+        for i in mine:
+            share = min(1.0, mw[u] / total) if total > 0 else 1.0
+            out[i] = min(mw[i], out.get(i, 0.0) + share * mw[i])
     return out
 
 
-def _entries(campus, high) -> list:
+def _stated(campus, built=None) -> dict:
+    """
+    ``{load: motor}``: the stated motors that can feed a fault: not those of
+    a load that is not built, nor of one a UPS carries whole.
+    """
+    behind, mw = _behind_ups(campus, built), campus.units["p_mw"]
+    there = set(_present(campus, "load", built))
+    return {
+        u: m
+        for u, m in campus.motors.items()
+        if u in there and behind.get(u, -1.0) < float(mw[u]) - 1e-9
+    }
+
+
+def _stated_mw(campus, uid) -> float:
+    """The largest motor a load states, 0 where it states none."""
+    return campus.motors.get(uid, {"motor_kw": 0.0})["motor_kw"] / 1000.0
+
+
+def unstated_motors(campus, built=None) -> dict:
+    """
+    ``{load: MW}``: what may be motors and is not stated (owner,
+    MOTOR-RANGE-1): a load's rating less its stated motor and less what a UPS
+    carries. A load that states ``motors_total_kw`` leaves nothing open.
+    """
+    behind, out = _behind_ups(campus, built), {}
+    for uid in _present(campus, "load", built):
+        if uid in campus.motor_totals:
+            continue
+        rest = (
+            float(campus.units.at[uid, "p_mw"])
+            - _stated_mw(campus, uid)
+            - behind.get(uid, 0.0)
+        )
+        if rest > 1e-9:
+            out[uid] = rest
+    return out
+
+
+def _rest_of_totals(campus, built=None) -> dict:
+    """
+    ``{load: MW}``: a stated total less the load's largest motor, at most
+    what no UPS carries.
+    """
+    behind = _behind_ups(campus, built)
+    out = {}
+    for uid in _present(campus, "load", built):
+        if uid in campus.motor_totals:
+            free = float(campus.units.at[uid, "p_mw"]) - behind.get(uid, 0.0)
+            total = campus.motor_totals[uid] / 1000.0
+            out[uid] = (min(total, free) if uid in behind else total) - _stated_mw(
+                campus, uid
+            )
+    return out
+
+
+def _entries(campus, high, built=None) -> list:
     """
     ``[(load, motor, k)]``: the stated motors, the rest of a stated total,
     and at the ``high`` end what else may be motors; both rests direct on
-    line.
+    line. ``built``: the units that exist (None: every one).
     """
     rest = {
-        u: kw / 1000.0 - campus.motors.get(u, {"motor_kw": 0.0})["motor_kw"] / 1000.0
-        for u, kw in campus.motor_totals.items()
+        **_rest_of_totals(campus, built),
+        **(unstated_motors(campus, built) if high else {}),
     }
-    rest = {**rest, **(unstated_motors(campus) if high else {})}
-    stated = [(u, m, fault_multiple(m, high)[0]) for u, m in campus.motors.items()]
+    stated = [
+        (u, m, fault_multiple(m, high)[0]) for u, m in _stated(campus, built).items()
+    ]
     others = [
         (u, {"motor_kw": mw * 1000.0, "start_method": "dol"}, START_MULTIPLE["dol"])
         for u, mw in rest.items()
@@ -145,20 +203,20 @@ def _entries(campus, high) -> list:
     return [e for e in stated + others if e[2]]
 
 
-def has_range(campus) -> bool:
+def has_range(campus, built=None) -> bool:
     """Whether the maximum has two ends."""
-    return bool(unstated_motors(campus)) or any(
+    return bool(unstated_motors(campus, built)) or any(
         fault_multiple(m) != fault_multiple(m, high=True)
-        for m in campus.motors.values()
+        for m in _stated(campus, built).values()
     )
 
 
-def add_motors(net, campus, high=False) -> None:
+def add_motors(net, campus, high=False, built=None) -> None:
     """
     Put the campus's motors on ``net`` (a short-circuit copy): the stated
     ones, and with ``high`` the rest of each load as well.
     """
-    for uid, motor, k in _entries(campus, high):
+    for uid, motor, k in _entries(campus, high, built):
         bus, kv = _bus(net, uid)
         pp.create_motor(
             net,
@@ -174,7 +232,7 @@ def add_motors(net, campus, high=False) -> None:
         )
 
 
-def motor_sources(campus, high=False) -> tuple[dict, dict]:
+def motor_sources(campus, high=False, built=None) -> tuple[dict, dict]:
     """
     ``({bus index: MVA}, {bus index: kA})``, complex: what the motors of
     ``add_motors`` take at nominal voltage as an impedance, and the current ``c``
@@ -182,14 +240,11 @@ def motor_sources(campus, high=False) -> tuple[dict, dict]:
     do: ``island_sc.current_source_fault`` and ``island_sc_seq``.
     """
     shunts, currents = {}, {}
-    for uid, motor, k in _entries(campus, high):
+    for uid, motor, k in _entries(campus, high, built):
         bus, kv = _bus(campus.net, uid)
         rx = _rx(motor, kv)
         s = (
-            k
-            * motor["motor_kw"]
-            / 1000.0
-            / ETA_PF_RATED
+            s_start_mva(motor["motor_kw"], k)
             * math.sqrt(1.0 + rx**2)
             / complex(rx, 1.0)
         )
@@ -201,7 +256,7 @@ def motor_sources(campus, high=False) -> tuple[dict, dict]:
 
 
 #: What a user can do about a range.
-SETTLE = "motors_total_kw of a load in the campus file settles it (0: no motors)"
+SETTLE = "The total motor power of a load, stated in the campus file, settles it (0: no motors)"
 
 
 def _names(uids) -> str:
@@ -215,13 +270,14 @@ def feeds_fault(campus) -> bool:
     return bool(_entries(campus, high=True))
 
 
-def motor_note(campus) -> str:
+def motor_note(campus, built=None) -> str:
     """
     Which motors both ends of the maximum count, which only the high end
     does and what settles it; empty for a campus without a load.
     """
     parts, counted = [], []
-    for uid, motor in sorted(campus.motors.items()):
+    behind, there = _behind_ups(campus, built), _present(campus, "load", built)
+    for uid, motor in sorted(_stated(campus, built).items()):
         k, assumed = fault_multiple(motor, high=True)
         what = f"{uid} ({motor['motor_kw'] / 1000.0:g} MW, {METHOD_NAMES[motor['start_method']]}, "
         if not k:
@@ -238,15 +294,18 @@ def motor_note(campus) -> str:
     totals = [
         f"{u} ({kw / 1000.0:g} MW in all{', assumed' if u in assumed_total else ''})"
         for u, kw in sorted(campus.motor_totals.items())
+        if u in there and behind.get(u, -1.0) < float(campus.units.at[u, "p_mw"]) - 1e-9
     ]
     if counted or totals:
         parts.append(f"motors counted: {', '.join(counted + totals)}")
-    if rest := unstated_motors(campus):
+    if rest := unstated_motors(campus, built):
         parts.append(
             f"not stated how much of {_names(rest)} is motors ({sum(rest.values()):.4g} MW): none at the low end, "
             f"all of it at the high end, {START_MULTIPLE['dol']:g} x rated current, assumed. {SETTLE}"
         )
-    loads = {str(u) for u in campus.units.index[campus.units["kind"] == "load"]}
-    if it := _behind_ups(campus) & loads:
-        parts.append(f"{_names(it)} behind a UPS cannot feed back")
-    return "; ".join(parts)
+    if behind:
+        parts.append(
+            f"{_names(behind)} behind a UPS cannot feed back ({sum(behind.values()):.4g} MW, up to the UPS's rating; "
+            "a UPS with a rectifier is assumed)"
+        )
+    return ". ".join(p[0].upper() + p[1:] for p in parts)

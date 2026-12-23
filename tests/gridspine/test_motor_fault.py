@@ -117,8 +117,8 @@ def test_a_low_voltage_motor_has_the_damped_ratio():
 
 def test_the_motors_leave_the_campus_net_and_the_minimum_net_alone():
     c = _bus(_motor())
-    assert len(machine_net(c, set(), case="min").motor) == 0
-    assert len(machine_net(c, set()).motor) == 1
+    assert len(machine_net(c, {"MILL"}, case="min").motor) == 0
+    assert len(machine_net(c, {"MILL"}).motor) == 1
     assert len(c.net.motor) == 0
 
 
@@ -140,11 +140,11 @@ def _battery():
 
 
 def test_an_island_on_converters_alone_has_its_motors_too():
-    plain = island_fault_levels(_bus(extra=_battery()), online={"BESS"}).set_index(
+    plain = island_fault_levels(_bus(extra=_battery()), online={"BESS", "MILL"}).set_index(
         "bus"
     )
     with_motor = island_fault_levels(
-        _bus(_motor(), extra=_battery()), online={"BESS"}
+        _bus(_motor(), extra=_battery()), online={"BESS", "MILL"}
     ).set_index("bus")
     battery = 1.2 * 12.0 / (SQ3 * 20.0)
     assert OWN_KA + battery == pytest.approx(1.7606, abs=1e-4)
@@ -179,7 +179,7 @@ def test_a_genset_beside_the_motor_and_the_battery_gives_the_same_sum():
     }
     alone, beside = (
         island_fault_levels(
-            _bus(_motor(), extra={**_battery(), **more}), online={"BESS", *more}
+            _bus(_motor(), extra={**_battery(), **more}), online={"BESS", "MILL", *more}
         ).set_index("bus")
         for more in ({}, small)
     )
@@ -281,24 +281,111 @@ def test_the_note_says_which_total_of_the_motors_is_assumed(source, words):
     assert words in note
 
 
-def test_a_load_behind_a_ups_adds_nothing_at_either_end():
+def _ups_site(ups_mw=60.0, **load):
+    """50 MW of IT load on MV2, a UPS beside it."""
     spec = ups_campus_spec()
     units = spec["campus"]["units"]
-    it = units["UPS1"]["island"]["it_load"]
+    units["UPS1"].update(p_mw=t(ups_mw), s_mva=t(ups_mw + 1.0))
+    units["DC_LOAD"].update(load)
+    return spec
+
+
+def test_a_load_behind_a_ups_adds_nothing_at_either_end():
+    spec = _ups_site()
+    units = spec["campus"]["units"]
     units["PUMP"] = {
         "kind": "load",
-        "bus": units[it[0]]["bus"],
+        "bus": units["DC_LOAD"]["bus"],
         "p_mw": t(2.0),
         "pf": t(0.9),
     }
     c = build_campus(spec)
     assert MF.unstated_motors(c) == {"PUMP": 2.0}
-    assert MF.motor_note(c).endswith(f"; {it[0]} behind a UPS cannot feed back")
+    assert MF.motor_note(c).endswith(
+        ". DC_LOAD behind a UPS cannot feed back (50 MW, up to the UPS's rating; a UPS with a rectifier is assumed)"
+    )
+
+
+@pytest.mark.parametrize(
+    "load", [{}, {**_motor(kw=500.0)}, {"motors_total_kw": t(500.0)}]
+)
+def test_motors_that_a_ups_carries_whole_add_nothing(load):
+    c = build_campus(_ups_site(**load))
+    assert MF._entries(c, high=True) == [] and "otors counted" not in MF.motor_note(c)
+
+
+@pytest.mark.parametrize(
+    "load, rest",
+    [
+        ({}, 42.0),  # what the 8 MW UPS cannot carry
+        (_motor(kw=2000.0), 40.0),
+        ({"motors_total_kw": t(5000.0)}, None),
+        ({"motors_total_kw": t(49000.0)}, None),
+    ],
+)
+def test_a_ups_smaller_than_its_load_leaves_the_rest_open(load, rest):
+    c = build_campus(_ups_site(8.0, **load))
+    assert MF.unstated_motors(c) == ({"DC_LOAD": pytest.approx(rest)} if rest else {})
+    total = sum(m["motor_kw"] for _, m, _ in MF._entries(c, high=True))
+    stated = load.get("motors_total_kw", {}).get("value")
+    assert total == pytest.approx(min(stated, 42000.0) if stated else 42000.0)
+
+
+def test_a_small_ups_is_shared_by_its_loads_and_two_carry_no_more_than_the_load():
+    spec = _ups_site(8.0)
+    units = spec["campus"]["units"]
+    units["IT2"] = {
+        "kind": "load",
+        "bus": "MV2",
+        "p_mw": t(30.0),
+        "pf": t(0.9),
+    }
+    units["UPS1"]["island"]["it_load"] = ["DC_LOAD", "IT2"]
+    assert MF._behind_ups(build_campus(spec)) == pytest.approx(
+        {"DC_LOAD": 5.0, "IT2": 3.0}
+    )
+    units["UPS2"] = {**units["UPS1"], "p_mw": t(200.0), "s_mva": t(201.0)}
+    assert MF._behind_ups(build_campus(spec)) == {"DC_LOAD": 50.0, "IT2": 30.0}
+
+
+def test_a_load_that_is_not_built_yet_has_no_motors():
+    """57.74 kA from the grid passes 58.5 kA; the mill of a later period adds 1.34 kA."""
+    c = _bus(_motor())
+    c.params = pd.concat(
+        [
+            c.params,
+            pd.DataFrame(
+                [
+                    {
+                        "element": "A",
+                        "param": "ik_rated_ka",
+                        "value": 58.5,
+                        "source": "datasheet",
+                    }
+                ]
+            ),
+        ]
+    )
+    before, after = (
+        campus_fault_levels(c, s).set_index("bus").loc["A"] for s in (set(), {"MILL"})
+    )
+    assert before["ikss_max_ka"] == pytest.approx(
+        _row(_bus())["ikss_max_ka"], rel=1e-12
+    )
+    assert (before["adequate"], before["motor_note"]) == (True, "")
+    assert after["adequate"] is False
+
+
+def test_a_ups_that_is_not_built_yet_carries_nothing():
+    c = build_campus(_ups_site())
+    assert MF.unstated_motors(c, {"DC_LOAD"}) == {"DC_LOAD": 50.0}
+    assert MF.unstated_motors(c, {"DC_LOAD", "UPS1"}) == {}
+    assert MF.has_range(c, {"DC_LOAD"}) and not MF.has_range(c, {"DC_LOAD", "UPS1"})
 
 
 def test_the_island_has_both_ends_too():
     plain = (
-        island_fault_levels(_bus(extra=_battery()), online={"BESS"})
+        island_fault_levels(_bus(extra=_battery()), online={"BESS", "MILL"})
         .set_index("bus")
         .loc["A"]
     )
@@ -307,7 +394,7 @@ def test_the_island_has_both_ends_too():
     )
     none = (
         island_fault_levels(
-            _bus({"motors_total_kw": t(0.0)}, extra=_battery()), online={"BESS"}
+            _bus({"motors_total_kw": t(0.0)}, extra=_battery()), online={"BESS", "MILL"}
         )
         .set_index("bus")
         .loc["A"]
@@ -473,7 +560,7 @@ def test_the_unbalanced_faults_of_the_island_count_the_motors_too(genset):
             "xd_pp": t(0.15),
             "rx_sc": t(0.07),
         }
-    on = set(units)
+    on = {*units, "MILL"}
     plain, motor = (_bus(m, extra=units) for m in (None, _motor()))
     was, now = (
         unbalanced_fault_levels(c, online=on).set_index("bus") for c in (plain, motor)
@@ -521,10 +608,10 @@ def test_new_equipment_is_chosen_for_the_whole_load_as_motors_and_says_so(
     assert chosen == 40.0  # 29.4 kA and the margin
     assert out["cables"]["ith_ka"].iloc[0] > 29.0
     assert beside["cables"].startswith(
-        MF.CABLE_BASIS + "; with the stated motors alone CB1 2 x 240 mm2 (EUR "
+        MF.CABLE_BASIS + ". With the stated motors alone CB1 2 x 240 mm² (EUR "
     )
     assert beside["switchgear"].startswith(
-        MF.SWITCHGEAR_BASIS + "; with the stated motors alone "
+        MF.SWITCHGEAR_BASIS + ". With the stated motors alone "
     )
     assert "MV1 31.5 kA (EUR " in beside["switchgear"] and beside[
         "switchgear"
@@ -558,3 +645,22 @@ def test_a_declared_cable_follows_the_same_three_states(tmp_path, declared, flag
         ikss_max_high_ka=sc["ikss_max_ka"] + 8.0, ip_max_high_ka=sc["ip_max_ka"] + 16.0
     ).to_csv(run / D.SHORT_CIRCUIT_CSV, index=False)
     assert D.rate_campus(run)["cables"].iloc[0]["flag"] == flag
+
+
+def test_a_not_decided_rating_stays_so_beside_a_period_without_a_current(tmp_path):
+    run = _run(tmp_path)
+    sc = pd.read_csv(run / D.SHORT_CIRCUIT_CSV)
+    sc["rated_ka"] = sc["rated_ka"].where(sc["bus"] != "MV1", 31.5)
+    sc = sc.assign(
+        ikss_max_high_ka=sc["ikss_max_ka"] + 8.0, ip_max_high_ka=sc["ip_max_ka"] + 16.0
+    )
+    gap = sc.assign(
+        period=sc["period"].max() + 1,
+        ikss_max_ka=math.nan,
+        ip_max_ka=math.nan,
+        ikss_max_high_ka=math.nan,
+        ip_max_high_ka=math.nan,
+    )
+    pd.concat([sc, gap]).to_csv(run / D.SHORT_CIRCUIT_CSV, index=False)
+    flag = D.rate_campus(run)["switchgear"].set_index("bus").at["MV1", "flag"]
+    assert flag == "motors_not_decided; partly_evaluated"
