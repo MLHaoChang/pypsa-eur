@@ -278,6 +278,9 @@ class FinanceInputs(BaseModel):
     # STEPS: entry j = the loss from operating year j+1 to j+2, compounded, the last
     # entry repeating (NOT SAM's cumulative-vs-nameplate schedule) — plan C5.
     degradation_by_asset: dict[str, float | list[float]] = Field(default_factory=dict)
+    # The share of a fuel-burning generator's cost per MWh that is fuel, and so grows at the
+    # `fuel` rate; the rest grows at `opex` (E5-03). Absent: 1.0, and the case says it is assumed.
+    fuel_share_by_asset: dict[str, float] = Field(default_factory=dict)
     # The case's dates and length (plan C2): the axis, eligibility and the
     # pack's dated rules. `analysis_years` None → the run is refused.
     analysis_years: int | None = Field(default=None, ge=1, le=60)
@@ -332,6 +335,9 @@ class FinanceInputs(BaseModel):
             rates = d if isinstance(d, list) else [d]
             if not rates or any(not (0.0 <= r < 1.0) for r in rates):
                 raise ValueError(f"degradation for {asset!r} must be rates in [0, 1)")
+        for asset, share in self.fuel_share_by_asset.items():
+            if not 0.0 <= share <= 1.0:
+                raise ValueError(f"the fuel share for {asset!r} must be from 0 to 100 %")
         return self
 
 

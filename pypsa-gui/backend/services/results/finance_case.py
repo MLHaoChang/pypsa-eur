@@ -59,6 +59,9 @@ What it builds:
   (P2's percent as a fraction; a type without the field → None, the engine's
   `ppa`), tenor, price (the money-year indexed price, only where the amount is
   proportional to it) and `changes_dispatch`.
+* **The fuel in a generator's running cost (E5-03)** — an owner generator that burns
+  fuel has two `vom` lines: `asset:fuel:Generator:<name>` in the growth class `fuel`
+  and the rest on its ledger key in `opex` (`fuel_growth.fuel_fractions`).
 * **Degradation links (C5)** — the export split (`LedgerInputs.export_split`,
   `export_revenue_to="asset_owner"`) is decomposed per owner Generator
   (`<key>:<asset>`, `degrades_with` the asset; the rest stays on `<key>`);
@@ -225,6 +228,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.results.fuel_growth import fuel_fractions
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -366,6 +370,11 @@ def _line_key(ln: P.ValueFlowLine, inputs: P.LedgerInputs) -> str:
     if ln.source == "contract":
         return f"contract:{ln.contract_id}:{_contract_stream(inputs, ln.source_id)}"
     return f"{ln.source}:{ln.source_id}"
+
+
+def _fuel_key(key: str) -> str:
+    """The key of the fuel part of a generator's running cost (`asset:opex:Generator:<name>`)."""
+    return key.replace("asset:opex:", "asset:fuel:", 1)
 
 
 def _owner_sign(ln: P.ValueFlowLine, owner: str) -> float | None:
@@ -570,7 +579,8 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                     contracts: dict, fin, gen: dict[str, float | None],
                     site_gens: list[str], gen_links: list[str], flags: list[str],
                     other_output: Collection[tuple[str, str]] = (),
-                    products: Collection[str] = ()) -> list[TemplateLine]:
+                    products: Collection[str] = (),
+                    fuel: dict[str, float] | None = None) -> list[TemplateLine]:
     """The owner's template lines of one period. Money years (review B4):
     contract lines stay in the template's (the period year — P2 indexes their
     prices to it); every other line is in the BASE year (P2 does not escalate
@@ -650,9 +660,18 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
         if a.source == "asset" and not _is_commodity(a) and a.stream in ("vom", "fuel"):
             if comp == "Generator" and a.asset in owner_gens:
                 degrades = a.asset                  # Σ w·p·mc of the asset itself
-        lines.append(TemplateLine(key=key, amount=a.amount, degrades_with=degrades,
-                                  product=a.asset in products,
-                                  other_output=(comp, a.asset) in other_output, **base))
+        whole = TemplateLine(key=key, amount=a.amount, degrades_with=degrades,
+                             product=a.asset in products,
+                             other_output=(comp, a.asset) in other_output, **base)
+        part = (fuel or {}).get(a.asset) if comp == "Generator" and a.stream == "vom" else None
+        if not part or a.amount is None:
+            lines.append(whole)
+            continue
+        # The fuel in it grows at the fuel rate (E5-03): same stream, its own growth class.
+        burnt = a.amount * part
+        lines.append(dataclasses.replace(whole, key=_fuel_key(key), amount=burnt, esc_class="fuel"))
+        if abs(a.amount - burnt) > 1e-9 * abs(a.amount):
+            lines.append(dataclasses.replace(whole, amount=a.amount - burnt))
     return lines
 
 
@@ -1663,6 +1682,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
         not_owned = {key for key, a in ledger_accs[k].items()
                      if a.source == "asset" and not _is_commodity(a)
                      and _asset_of(a) not in owned and _asset_of(a) not in replaced}
+        not_owned |= {_fuel_key(key) for key in not_owned}
         for ln in templates_actual[k]:
             if ln.source == "connection" or (ln.source == "split"
                                              and str(ln.source_id).startswith("connection:")):
@@ -2889,7 +2909,10 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         k = _key(p)
         accs[k] = _owner_lines(ledger, inputs, owner, k, flags, contracts=contracts,
                                owned_names=owned_names)
-        actual[k] = _template_lines(accs[k], k=k, year=info[k][0], base_year=base_year,
+        paid = {a.asset for a in accs[k].values() if a.source == "asset" and a.stream == "vom"}
+        fuel = fuel_fractions(n, [a for a in inputs.assets if a.name in paid], fin, k,
+                              _mask(n, p), flags)
+        actual[k] = _template_lines(accs[k], k=k, fuel=fuel, year=info[k][0], base_year=base_year,
                                     inputs=inputs, vf=vf, owner=owner, owned=owned,
                                     owner_gens=owner_gens, contracts=contracts, fin=fin,
                                     gen=gens[k], site_gens=site_gens, gen_links=gen_links,

@@ -1326,6 +1326,8 @@ export interface FinanceInputs {
   contingency_share?: number | null
   escalation?: Partial<Record<EscalationClass, number>>
   degradation_by_asset?: Record<string, number | number[]>
+  /** The share of a fuel-burning generator's cost per MWh that is fuel; absent: 1, stated as assumed. */
+  fuel_share_by_asset?: Record<string, number>
   analysis_years?: number | null
   acquisition_date?: string | null
   construction_start?: string | null

@@ -305,6 +305,14 @@ def _only(spec, keys: list[str]):
     return spec.model_copy(update={k: None for k in KEYS if k not in keys})
 
 
+# The finance inputs typed per asset, which a changed unit takes along.
+ASSET_FIELDS = (
+    "degradation_by_asset",
+    "depreciation_class_by_asset",
+    "fuel_share_by_asset",
+)
+
+
 def finance(cfg: dict, tpl, tid: str, planning, spec, keys: list[str]) -> dict:
     """The solver config's ``finance``/``commercial``/``finance_assumed`` with
     ``keys``' entries replaced by those ``spec`` offers; an unchanged unit's
@@ -312,7 +320,7 @@ def finance(cfg: dict, tpl, tid: str, planning, spec, keys: list[str]) -> dict:
     if not keys or not cfg.get("finance"):
         return cfg
     fin = copy.deepcopy(cfg["finance"])
-    for field in ("degradation_by_asset", "depreciation_class_by_asset"):
+    for field in ASSET_FIELDS:
         if isinstance(fin.get(field), dict):
             fin[field] = {a: v for a, v in fin[field].items() if not _is_unit(a, keys)}
     out = {
@@ -421,7 +429,7 @@ def _put_back(fields: dict, then: dict, keys: list[str]) -> dict:
     out = copy.deepcopy(fields)
     fin, was = out.get("finance"), then.get("finance") or {}
     if isinstance(fin, dict):
-        for f in ("degradation_by_asset", "depreciation_class_by_asset"):
+        for f in ASSET_FIELDS:
             if not isinstance(fin.get(f), dict):
                 continue
             kept = {a: v for a, v in fin[f].items() if not _is_unit(a, keys)}

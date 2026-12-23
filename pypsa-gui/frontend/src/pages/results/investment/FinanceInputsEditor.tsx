@@ -174,9 +174,9 @@ function BlurInput({ label, a11y, shown, commit, report, width = 'w-40' }: {
 
 /** A per-asset map (COD dates, degradation, depreciation classes). No entry =
  *  not stated; clearing a value removes the entry (never a 0). */
-function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report, assets }: {
-  title: string; unit?: string; noun: string; path: string; map: Record<string, unknown> | undefined
-  kind: 'date' | 'rateOrList' | 'text'
+function AssetMap({ title, unit, hint, noun, path, map, kind, onChange, errors, report, assets }: {
+  title: string; unit?: string; hint?: string; noun: string; path: string; map: Record<string, unknown> | undefined
+  kind: 'date' | 'rateOrList' | 'share' | 'text'
   onChange: (next: Record<string, unknown>) => void
   errors: Errs; report: Report; assets: string
 }) {
@@ -196,13 +196,14 @@ function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report
                         commit={t => { put(asset, t.trim() || undefined); return true }} />
     }
     return <BlurInput label={label} a11y={a} shown={pctListText(v)} report={report}
-                      commit={t => { const p = parsePctList(t); if (p === null) return false
+                      commit={t => { const p = parsePctList(t); if (p === null || (kind === 'share' && Array.isArray(p))) return false
                                      put(asset, p); return true }} />
   }
   const taken = name.trim() !== '' && name.trim() in (map ?? {})
   return (
     <fieldset className="border border-border rounded p-2 space-y-1">
       <legend className="font-semibold">{heading}</legend>
+      {hint && <p className="text-muted">{hint}</p>}
       {entries.length === 0 && <p className="text-muted">None stated.</p>}
       {entries.map(([asset, v]) => (
         <div key={asset} className="flex items-start gap-2">
@@ -391,7 +392,7 @@ function IncentiveEditor({ inc, i, set, remove, errors, report, currency }: {
 /** Every top-level path the form places; the rest of a 422 is shown at the top. */
 const PLACED = ['currency', 'currency_year', 'price_basis', 'financial_close', 'acquisition_date', 'construction_start', 'analysis_years',
   'annualise', 'cod_by_asset', 'capex_phasing', 'contingency_share', 'replacement_rule', 'escalation',
-  'degradation_by_asset',
+  'degradation_by_asset', 'fuel_share_by_asset',
   'debt', 'tax_pack_id', 'hebesatz_pct', 'state_rate', 'tax_losses', 'financing_fee_tax', 'pwa_met',
   'small_business_163j', 'depreciation_class_by_asset', 'incentives', 'wacc_nominal', 'cost_of_equity',
   'inflation', 'reserves_rate', 'terminal_value', 'solve_ppa', 'island_outage']
@@ -468,6 +469,8 @@ function Form({ d, set, errors, report, assets }: {
       <fieldset className="border border-border rounded p-2 space-y-1">
         <legend className="font-semibold">Escalation (nominal, % a year)</legend>
         <p className="text-muted">A class with cashflows and no rate is not established; type 0 for none.</p>
+        <p className="text-muted">The fuel rate applies to fuel you buy and to the fuel in the running cost of a generator that
+          burns fuel or uses hydrogen. The opex rate applies to the rest.</p>
         {ESCALATION.map(c => (
           <PctField key={c} label={`Escalation ${c}`} value={esc[c]} errors={e(`escalation.${c}`)}
                     onChange={v => set('escalation', withKey(esc, c, v === null ? undefined : v))} />
@@ -478,6 +481,10 @@ function Form({ d, set, errors, report, assets }: {
       <AssetMap title="Degradation" noun="a degradation rate" path="degradation_by_asset" unit="%" map={d.degradation_by_asset}
                 kind="rateOrList" errors={errors} report={report} assets={assets}
                 onChange={m => set('degradation_by_asset', m)} />
+      <AssetMap title="Fuel share of running cost" noun="a fuel share" path="fuel_share_by_asset" unit="%" map={d.fuel_share_by_asset}
+                hint="For a generator that burns fuel and has no fuel curve. Not stated: all of its cost per MWh is taken as fuel."
+                kind="share" errors={errors} report={report} assets={assets}
+                onChange={m => set('fuel_share_by_asset', m)} />
       <fieldset className="border border-border rounded p-2 space-y-2">
         <legend className="font-semibold">Debt</legend>
         {debt.length === 0 && <p className="text-muted">No tranches: the case is all equity.</p>}
