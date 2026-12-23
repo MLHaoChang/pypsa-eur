@@ -117,7 +117,9 @@ Before (after ticket 01) and after, nominal EUR/MWh, on the nine shipped templat
 | `eh_microgrid` | 18.71 | not established: adds almost none | same |
 | `eh_microgrid_staged` | 56.16 | not established: adds almost none | same |
 
-The hydrogen hub's 84.46 may move again: E1-14 looks at its fuel cell (a 10 MW start size with a price).
+Solved again on master bd213267, with the sizing at the real rate (#3116): hybrid 94.36 to 94.59, staged concentrator 0.82 to 82.53, hydrogen hub 12.33 before and 85.27 with the product rule off, staged ammonia 8.35 and 59.48; the other five are not established for the same reasons. NPV and IRR are equal in all nine.
+
+The hydrogen hub's figure may move again: E1-14 looks at its fuel cell (a 10 MW start size with a price).
 
 ### Ammonia: from -28.82 in the first prototype to 57.65
 
