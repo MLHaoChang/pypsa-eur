@@ -34,7 +34,7 @@ Norway counts lasting faults only and leaves voluntary waiting out of the repair
 
 **Rate without hours:** CIGRE 1978, substation transformers 100 to 300 kV, one failure in 45 years, more than 1,000 failures in the survey ([2], table 4, p. 9).
 
-**From share to pair:** NERC gives no rate. The hours are the longest of the sources with a count, 1,178.5 h; 0.35 % then means 0.0260 failures a year, one in 38 years. That lies between IEEE (one in 65) and CIGRE (one in 45) on one side and the East German recommendation for 110 kV (one in 30, [2], p. 5) on the other.
+**From share to pair:** NERC gives no rate. The hours are the longest of the sources with a count, 1,178.5 h; 0.35 % then means 0.0260 failures a year, one in 38 years. For comparison: IEEE one in 65, CIGRE one in 45, the East German recommendation for 110 kV one in 30 ([2], p. 5).
 
 **By voltage:** below 200 kV the counted hours are far lower, 0.1 to 1.3 h/yr. Networks there usually have a second transformer or a spare, which this row does not have. So a lower bad end for 110 kV is not proposed.
 
@@ -49,7 +49,7 @@ Norway counts lasting faults only and leaves voluntary waiting out of the repair
 | Source | Counted | Failures a year | Hours each | h/yr |
 |---|---|---|---|---|
 | CIGRE 1974-77, 100 to 200 kV ([2], tables 15 and 16, pp. 24 and 25) | intervals fit more than 100 each | 1/24 (minor), 1/60 (major) | 20 (minor), 95 (major) | highest x longest **4.0**; both kinds added 2.4 |
-| CIGRE 1988-89, 100 to 200 kV ([2], table 17, p. 30) | not given | 1/140 | 49 | 0.35 |
+| CIGRE 1988-89, 100 to 200 kV ([2], table 17, p. 29) | not given | 1/140 | 49 | 0.35 |
 | Germany 2004-2011, 110 kV ([4], pp. 36 and 38) | 23 to 206 per kind | 0.0003 to 0.0032 | 4 to 19 | below 0.1 |
 
 ## Questions for GK A2
