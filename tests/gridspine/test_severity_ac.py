@@ -31,6 +31,7 @@ from gridspine.static.contingency import (
     screen_n1,
 )
 from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
+from gridspine.static import q_limits as QL
 from gridspine.static.loadflow import apply_snapshot
 
 from tests.gridspine.test_shortcircuit import _hour_tables
@@ -132,9 +133,7 @@ def test_every_unit_outage_matches_pandapower_at_the_light_decommitted_hour(fixt
             uid = table.at[i, "name"]
             w = copy.deepcopy(net)
             getattr(w, kind).at[i, "in_service"] = False
-            try:
-                pp.runpp(w)
-            except pp.LoadflowNotConverged:
+            if QL.solve(w) is None:             # pandapower, with every machine within its limits
                 assert not rows.at[uid, "converged"] and not rows.at[uid, "islanded"], uid
                 continue
             row = rows.loc[uid]

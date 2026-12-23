@@ -906,7 +906,7 @@ def screen_n2(net, candidates, dispatch, loads, hour, registry, prune_threshold_
 def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
     """The plan's Step 5 as code: full AC N-2 as ground truth, threshold = the
     largest value that keeps every pair creating a violation the base case did
-    not already have. Returns (threshold, report)."""
+    not already have, and every pair without a solution. Returns (threshold, report)."""
     cset, work, solved, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
     base_ld = solved_loading_pct(work)
     base_vm = work.res_bus["vm_pu"].values
@@ -917,9 +917,10 @@ def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
     live = [(cid, a, b) for cid, (a, b) in zip(cset["contingency_id"], pairs) if not estimates[cid][0]]
     verified = _limited_pairs(work, solved, [(a, b) for _c, a, b in live])
 
-    flagged, by_voltage_only, n_connected = [], [], 0
+    flagged, by_voltage_only, unsolved, n_connected = [], [], [], 0
     for (cid, _a, _b), (converged, _islanded, ld, vm) in zip(live, verified):
         if not converged:
+            unsolved.append(cid)
             continue
         n_connected += 1
         new_branch = ((ld > LOADING_MAX_PCT) & ~base_branch_viol).any()
@@ -929,14 +930,15 @@ def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
             if new_bus and not new_branch:
                 by_voltage_only.append(cid)
 
-    if flagged:
-        threshold = float(min(estimates[cid][2] for cid in flagged))
+    if flagged or unsolved:
+        threshold = float(min(estimates[cid][2] for cid in flagged + unsolved))
     else:
         threshold = 0.0
     report = {
         "ac_pairs_connected": n_connected,
         "ac_pairs_with_new_violation": len(flagged),
         "new_violation_pairs": flagged,
+        "pairs_without_solution": unsolved,
         "flagged_by_voltage_only": by_voltage_only,
         "min_dc_loading_among_flagged": threshold,
         "base_case_overloaded_branches": int(base_branch_viol.sum()),

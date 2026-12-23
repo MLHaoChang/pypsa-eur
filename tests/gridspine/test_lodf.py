@@ -39,6 +39,7 @@ from gridspine.static.contingency import (
     screen_n2,
 )
 from gridspine.static.contingency_set import branch_contingencies, n2_candidates
+from gridspine.static import q_limits as QL
 from gridspine.static.lodf import (
     N2_LEDGER,
     dc_base,
@@ -222,19 +223,17 @@ def test_screen_n2_at_zero_threshold_verifies_every_connected_pair(screened, sna
     assert results["islanded"].sum() == 473
     verified = results[~results["islanded"]]
     assert len(verified) == 562
-    # One double outage diverges in AC on this snapshot — a result, recorded as
-    # converged=False, islanded=False, sentinel severity. Pinned so a change in
-    # that count is seen.
+    # 203 double outages have no solution with every machine within its reactive
+    # limits: a result, recorded as converged=False, islanded=False, sentinel
+    # severity. Pinned so a change in that count is seen. Without limits one is left.
     diverged = verified.loc[~verified["converged"], "contingency_id"].tolist()
-    assert diverged == ["BUS_05-BUS_08-1--BUS_06-BUS_07-1"], diverged
+    assert len(diverged) == 203
+    assert "BUS_05-BUS_08-1--BUS_06-BUS_07-1" in diverged
     assert (verified.loc[~verified["converged"], "severity"] == NON_CONVERGED_SEVERITY).all()
 
 
-def test_screen_n2_results_agree_with_the_n1_style_definitions(screened, snapshot):
-    """One verified pair, re-solved by pandapower with both branches out."""
-    results, _log = screened
-    row = results[~results["islanded"]].iloc[0]
-    a, b = row["contingency_id"].split("--")
+def _pair_out(snapshot, cid):
+    a, b = cid.split("--")
     state = dc_base(snapshot["net"])
     ids = [_id_of(state, a), _id_of(state, b)]
     net = copy.deepcopy(snapshot["net"])
@@ -244,7 +243,48 @@ def test_screen_n2_results_agree_with_the_n1_style_definitions(screened, snapsho
             net.line.at[net.line.index[k], "in_service"] = False
         else:
             net.trafo.at[net.trafo.index[k - nl], "in_service"] = False
-    pp.runpp(net)
+    return net
+
+
+@pytest.mark.parametrize("cid, solvable", [
+    ("BUS_16-BUS_21-1--BUS_28-BUS_29-1", False),
+    ("BUS_05-BUS_06-1--BUS_22-BUS_23-1", True),
+])
+def test_a_pair_without_a_solution_has_none_for_any_set_of_machines_at_a_limit(screened, snapshot, cid, solvable):
+    """Not by the screen's own search: every subset of the machines at their
+    highest reactive power, each solved by pandapower. (All 19,683 sets with the
+    lowest too were tried once, for 12 pairs without a solution: none is valid.)"""
+    results, _log = screened
+    assert bool(results.set_index("contingency_id").at[cid, "converged"]) is solvable
+    net = _pair_out(snapshot, cid)
+    nodes = QL.machine_nodes(net)
+    valid = []
+    for n in range(len(nodes) + 1):
+        for at_max in itertools.combinations(nodes, n):
+            work = copy.deepcopy(net)
+            work.gen["in_service"] &= ~work.gen["bus"].isin(at_max)
+            for k in at_max:
+                pp.create_sgen(work, k, p_mw=net.gen.loc[nodes[k].gens, "p_mw"].sum(), q_mvar=nodes[k].q_max)
+            try:
+                pp.runpp(work)
+            except pp.LoadflowNotConverged:
+                continue
+            vm, q = work.res_bus["vm_pu"], work.res_gen["q_mvar"]
+            if all(
+                vm[k] <= node.v_set + 1e-6 if k in at_max
+                else node.q_min - 0.01 <= q[node.gens].sum() <= node.q_max + 0.01
+                for k, node in nodes.items()
+            ):
+                valid.append(at_max)
+    assert len(valid) == (1 if solvable else 0)
+
+
+def test_screen_n2_results_agree_with_the_n1_style_definitions(screened, snapshot):
+    """One verified pair, re-solved by pandapower with both branches out."""
+    results, _log = screened
+    row = results[results["converged"]].iloc[0]
+    net = _pair_out(snapshot, row["contingency_id"])
+    assert QL.solve(net) is not None
     want = solved_loading_pct(net).max()
     assert row["max_branch_loading_pct"] == pytest.approx(want, rel=1e-6)
     assert row["min_vm_pu"] == pytest.approx(net.res_bus["vm_pu"].min(), abs=1e-6)
@@ -271,8 +311,9 @@ def test_measured_threshold_loses_no_pair_with_a_new_ac_violation(snapshot):
     """The plan's Step 5 as code, and its result on case39 at hour 0 (measured
     2026-09-05): threshold 92.22 %, which prunes NOTHING.
 
-    520 of 561 connected pairs create a violation the base case did not have,
-    none by voltage alone. The lowest DC estimate among them is also the lowest
+    With the machines within their reactive limits 203 of the 562 connected pairs
+    have no solution, and 318 of the other 359 create a violation the base case
+    did not have, none by voltage alone. The lowest DC estimate among them is also the lowest
     over ALL connected pairs, so any threshold that keeps every flagged pair
     keeps every pair. The pairs at the bottom sit at 92 % in DC with zero
     predicted new overloads while AC finds one: the blind spot is DC
@@ -281,8 +322,9 @@ def test_measured_threshold_loses_no_pair_with_a_new_ac_violation(snapshot):
     the code produces."""
     s = snapshot
     threshold, report = measure_prune_threshold(s["net"], s["n2"], s["dispatch"], s["loads"], HOUR, s["reg"])
-    assert report["ac_pairs_connected"] == 561
-    assert report["ac_pairs_with_new_violation"] == 520
+    assert report["ac_pairs_connected"] == 359
+    assert report["ac_pairs_with_new_violation"] == 318
+    assert len(report["pairs_without_solution"]) == 203
     assert report["flagged_by_voltage_only"] == []
     assert report["base_case_overloaded_branches"] == 3
     assert threshold == pytest.approx(92.22, abs=0.01)
@@ -290,6 +332,7 @@ def test_measured_threshold_loses_no_pair_with_a_new_ac_violation(snapshot):
 
     _results, log = screen_n2(s["net"], s["n2"], s["dispatch"], s["loads"], HOUR, s["reg"], prune_threshold_pct=threshold)
     kept = set(log.loc[log["decision"] == "verified", "contingency_id"])
+    assert set(report["pairs_without_solution"]) <= kept
     assert set(report["new_violation_pairs"]) <= kept
     connected = log[log["decision"] != "islanded"]
     assert (log["decision"] == "pruned").sum() == 0

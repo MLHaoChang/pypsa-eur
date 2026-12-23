@@ -205,6 +205,7 @@ def test_a_machine_that_must_give_too_much_is_named_as_the_likely_cause():
     note = run_lf(net).reactive_note
     assert "Must give more than the grid needs: G_BUS_30 (at least 540 Mvar, needed" in note
     assert "G_BUS_32 (at least 550 Mvar" in note and "Cannot give" not in note
+    assert note.endswith("Check these limits")
 
 
 
@@ -275,12 +276,37 @@ def test_machines_on_one_bus_share_their_limits():
 def test_the_slack_is_not_limited_but_named_with_the_machines_on_its_bus():
     net = _two_bus(max_q_mvar=0.5, min_q_mvar=0.0)
     net.ext_grid["max_q_mvar"], net.ext_grid["min_q_mvar"] = 5.0, -5.0
+    pp.create_ext_grid(net, 0, name="SPARE", in_service=False, max_q_mvar=900.0, min_q_mvar=-900.0)
     pp.create_gen(net, 0, p_mw=5, vm_pu=1.0, name="G2", max_q_mvar=1.0, min_q_mvar=0.0)
     solved = QL.solve(net)
     assert set(solved.nodes) == {1}
     assert "the slack at A gives" in QL.limits_note(net) and "more than its limit of 6" in QL.limits_note(net)
     net.ext_grid["max_q_mvar"] = 500.0
     assert QL.limits_note(net) == ""
+
+
+def test_a_machine_that_is_the_slack_is_not_limited_and_is_named():
+    net = _two_bus(max_q_mvar=5.0, min_q_mvar=0.0)
+    net.ext_grid["in_service"] = False
+    pp.create_gen(net, 0, p_mw=50, vm_pu=1.0, name="G2", slack=True, max_q_mvar=1.0, min_q_mvar=0.0)
+    solved = QL.solve(net)
+    assert solved.fixed == {1: "max"} and set(solved.nodes) == {1}
+    assert net.res_gen.at[1, "q_mvar"] > 1.0 and "more than its limit of 1" in QL.limits_note(net)
+
+
+def test_a_machine_at_its_limit_keeps_its_scaled_power():
+    net = _two_bus(max_q_mvar=1.0, min_q_mvar=0.0)
+    net.gen["scaling"] = 0.5
+    assert QL.solve(net).fixed == {1: "max"}
+    assert net.res_gen.at[0, "p_mw"] == pytest.approx(5.0)
+
+
+def test_a_machine_on_a_bus_out_of_service_is_not_judged():
+    net = _two_bus()
+    dead = pp.create_bus(net, 110, name="DEAD", in_service=False)
+    pp.create_gen(net, dead, p_mw=1, vm_pu=1.0, name="G2", max_q_mvar=1.0, min_q_mvar=0.5)
+    solved = QL.solve(net)
+    assert set(solved.nodes) == {1} and solved.fixed == {}
 
 
 def test_machines_joined_by_a_closed_coupler_share_their_limits():
