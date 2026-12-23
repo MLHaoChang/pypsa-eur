@@ -255,8 +255,10 @@ def test_an_unresolved_compensation_need_says_it_too(tmp_path, plant):
 def test_a_need_without_any_candidate_names_the_campus_voltage_it_leaves_too_low(
     tmp_path, mw, vk, low
 ):
-    """The voltage is the site's own limit, so the need is not only one for the limit of demand sites. The
-    investment page and the service tell the two apart by this text."""
+    """
+    The voltage is the site's own limit, so the need is not only one for the limit of demand sites. The
+    investment page and the service tell the two apart by this text.
+    """
     spec = ci.single_spec()
     spec["campus"]["pcc"]["generating_plant"] = True
     spec["campus"]["units"]["DC_LOAD"]["pf"] = ci.t(0.85)
