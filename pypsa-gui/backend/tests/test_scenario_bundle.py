@@ -830,9 +830,11 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
 # `routers.results._ic_assumptions` hash (the IC digest half of
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
 # (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit.
+# Moved once since, by the German tax pack's own hash alone: the pack gained the campus lives and
+# the earlier declining-balance windows (with the old pack hash the old digests come back).
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "48271a4ac7a291511362ca2535ac7e96",
-    "eh_datacenter_staged": "22aeaab84ff4e842e66d7a157063424a",
+    "eh_datacenter": "d3c2d7182dcef19d0058312520eb80c2",
+    "eh_datacenter_staged": "c2a223d701a256305afda78e1a5fca06",
 }
 
 
