@@ -323,3 +323,12 @@ def test_the_network_is_only_read():
     before = n.lines.copy()
     reserve_margin_facts(n, _cfg())
     pd.testing.assert_frame_equal(n.lines, before)
+
+
+def test_a_rating_that_cannot_be_read_takes_no_part():
+    n = _ring()
+    n.add("Transformer", "t", bus0="a", bus1="b", s_nom=50.0, x=0.1)
+    n.transformers["s_nom"] = n.transformers["s_nom"].astype(object)
+    n.transformers.at["t", "s_nom"] = "unknown"
+    assert _firm(n) == pytest.approx(15.0)
+    assert _said(n) == []

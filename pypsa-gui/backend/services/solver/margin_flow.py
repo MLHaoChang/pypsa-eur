@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+import pandas as pd
 
 from services.solver.deliverable import Arc, Group, Supply, firm_capacity
 
@@ -99,8 +100,11 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
     for net in (now, sized):
         for comp in ("buses", "line_types", "transformer_types", "lines", "transformers"):
             getattr(net.c, comp).static = getattr(n, comp).copy()
+        for comp in ("lines", "transformers"):
+            df = getattr(net, comp)
+            df["s_nom"] = pd.to_numeric(df.s_nom, errors="coerce").fillna(0.0)
     # Without a size there is no impedance to scale from: then that of 1 MVA, or of one line of its type.
-    per = {comp: getattr(n, comp).s_nom.astype(float).copy() for comp in ("lines", "transformers")}
+    per = {comp: getattr(now, comp).s_nom.copy() for comp in ("lines", "transformers")}
     none = {comp: mw <= 0 for comp, mw in per.items()}
     typed = none["lines"] & n.lines.type.isin(n.line_types.index)
     sized.lines.loc[typed, "num_parallel"] = 1.0
@@ -131,7 +135,7 @@ def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
     """The lines and transformers of rings that can carry nothing in one of ``hours``, though they are there: shut,
     or without a size. For the margin that is an open switch. PyPSA's solve keeps such a line in its ring, and then
     less power goes around it (E1-41)."""
-    from services.adequacy.supply_reach import _per_hour
+    from services.adequacy.supply_reach import _number, _per_hour
     from services.solver.adequacy import active_mask
 
     every, dead = [], set()
@@ -140,9 +144,10 @@ def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
         there = active_mask(n, comp, period)
         for name in df.index[there.reindex(df.index, fill_value=False).to_numpy(dtype=bool)]:
             r = df.loc[name]
-            if r.s_nom <= 0 and (r.s_nom_extendable or comp == "transformers"):
+            size = _number(r, "s_nom")  # one that can't be read counts as none, as in ``branch_ways``
+            if size <= 0 and (r.s_nom_extendable or comp == "transformers"):
                 continue
-            mw = _per_hour(n, comp, name, "s_max_pu", 1.0) * (1.0 if r.s_nom_extendable else r.s_nom)
+            mw = _per_hour(n, comp, name, "s_max_pu", 1.0) * (1.0 if r.s_nom_extendable else size)
             if (mw[hours] <= 0).any():
                 dead.add((comp, str(name)))
             one = np.ones(len(mw))
