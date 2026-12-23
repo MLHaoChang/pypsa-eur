@@ -1047,6 +1047,12 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
         "closed-form figure, 0.22 h/yr, which takes each feeder's outages as "
         "independent."
     ) in pay["critical_feeder_note"]
+    assert (
+        "The upper end of the range also holds what a rare outage of "
+        "critical_feeder and critical_feeder_2 may cost the rest of the hub, up to "
+        f"{both['upper_h_per_year']:.2f} h/yr. The must-stay-on bus's own hours can "
+        "be in it a second time, which makes the range too high, never too low"
+    ) in pay["critical_feeder_note"]
 
 
 def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
