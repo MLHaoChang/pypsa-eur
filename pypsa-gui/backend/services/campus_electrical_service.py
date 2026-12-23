@@ -2973,10 +2973,12 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 except BaseException as exc:
                     _clear_investment(work)    # never half a purchase beside the new sizing
                     _publish_run(work, published)
+                    _supersede_milp(project)
                     if isinstance(exc, ContractError):
                         raise _unprocessable(exc)
                     raise
             _publish_run(work, published)
+            _supersede_milp(project)
             (d / SETTINGS_FILE).write_text(json.dumps(s))
         finally:
             # A failure here must not hide the abort or the refusal.
@@ -3055,6 +3057,7 @@ def run_queued(job, progress, stop_event) -> None:
         cit.run_queued(project, settings, progress=report, should_stop=stop_event.is_set)
         return
     run(project, settings, progress=report, should_stop=stop_event.is_set)
+    _milp_after_run(project)
 
 
 def run_job_state(project):
@@ -3077,10 +3080,13 @@ def run_job_state(project):
 #
 # The report job's shape (``services/reports/report_job.py``): a ``record``
 # per project, published in ``_MILP_JOBS`` and served without ``thread`` and
-# ``stop_event``; one job at a time in the process (``_MILP_SLOT``); the stop
-# event is the loop's ``should_stop``, asked before each iteration and
-# between the finite-difference solves. The record is in memory: after a
-# restart there is no status, and the results on disk still read back.
+# ``stop_event``; one job at a time in the process (``_MILP_SLOT``), the others
+# waiting in order (``_MILP_WAITING``); the stop event is the loop's
+# ``should_stop``, asked before each iteration and between the
+# finite-difference solves. The record is in memory: after a restart there is
+# no status, and the results on disk still read back. A campus run of the
+# solve queue starts it (``_milp_after_run``). It is no solve-queue job
+# itself: that would block the project's other solves for its whole length.
 
 MILP_SUBDIR = "run_milp"
 MILP_SUMMARY_FILE = "campus_milp_summary.json"
@@ -3089,11 +3095,18 @@ THREAD_NAME = "campus-milp"
 
 _MILP_LOCK = threading.Lock()
 _MILP_SLOT: dict = {"active": None}
+#: Records that wait for the slot, in order; at most one per project.
+_MILP_WAITING: list = []
 _MILP_JOBS: dict = {}
+_MILP_PRIVATE = ("thread", "stop_event", "target", "context", "run_files", "due")
+MILP_GONE = "ended: the project was deleted, renamed or moved"
+MILP_OUTDATED = "not started: the campus study it was meant for has changed. Run the campus study again"
 
 
 def _milp_key(project) -> str:
-    return str(campus_dir(project))
+    """The project's id and folder, not its name: a project that takes over
+    the folder or the name of another never sees its job. Creates nothing."""
+    return f"{project_registry.registry_key(project)}|{project_registry.project_dir(project) / SUBDIR}"
 
 
 def _milp_engine(run_dir, library, **kw):
@@ -3117,10 +3130,21 @@ def _record_running(record) -> bool:
 
 
 def _public(record):
+    """The record as the API gives it; a waiting one with its ``place``."""
     if not record:
         return None
     with _MILP_LOCK:
-        return {k: v for k, v in record.items() if k not in ("thread", "stop_event")}
+        out = {k: v for k, v in record.items() if k not in _MILP_PRIVATE}
+        place = next((i for i, r in enumerate(_MILP_WAITING, 1) if r is record), None)
+    if place is not None:
+        out.update(place=place, message=f"waiting for another optimisation, place {place} in the queue")
+    return out
+
+
+def _milp_open(record) -> bool:
+    """Waiting, or running without having been told to stop."""
+    return bool(record) and not record["stop_event"].is_set() and (
+        record["state"] == "queued" or _record_running(record))
 
 
 def _least_cost_total(run_dir: Path) -> float:
@@ -3191,7 +3215,7 @@ def _milp_stale(project, d: Path) -> bool:
 
 def _milp_state(project, d: Path) -> dict:
     results = _milp_results(d / MILP_SUBDIR)
-    return {"status": _public(_MILP_JOBS.get(str(d))), "results": results,
+    return {"status": _public(_MILP_JOBS.get(_milp_key(project))), "results": results,
             "stale": bool(results) and _milp_stale(project, d)}
 
 
@@ -3226,11 +3250,12 @@ def milp_job_status(project):
     """The project's job record, without its thread and stop event; None
     when no job has run for it since the backend started."""
     require_capacity_expansion(project)
+    _next_milp()
     return _public(_MILP_JOBS.get(_milp_key(project)))
 
 
 def cancel_milp_job(project) -> dict:
-    """Ask the running job to stop. The loop ends before its next iteration
+    """Take a waiting job out of the queue, or ask the running one to stop. The loop ends before its next iteration
     (or between two hours or finite-difference solves) and the job keeps the
     least-cost choice, which was judged at every hour: state ``cancelled``. Idempotent once the job has ended;
     404 when no job has run for the project."""
@@ -3239,11 +3264,33 @@ def cancel_milp_job(project) -> dict:
     if record is None:
         raise HTTPException(status_code=404, detail="no joint optimisation has run for this project since the backend started")
     with _MILP_LOCK:
-        running = _record_running(record)
-        if running:
-            record["stop_event"].set()
-            record["message"] = "cancelling: the loop stops before its next iteration"
-        return {"state": record["state"], "cancelling": running}
+        return {"cancelling": _stop_record(record), "state": record["state"]}
+
+
+def _stop_record(record, waiting="cancelled before it started",
+                 running="cancelling: the loop stops before its next iteration") -> bool:
+    """Under ``_MILP_LOCK``: a waiting record ends at once, a running one is
+    asked to stop. True when it still has to stop."""
+    if record["state"] == "queued":
+        _MILP_WAITING[:] = [r for r in _MILP_WAITING if r is not record]
+        record["stop_event"].set()
+        record.update(state="cancelled", stop="cancelled", finished_at=time.time(), message=waiting)
+    if not _record_running(record):
+        return False
+    record["stop_event"].set()
+    record["message"] = running
+    return True
+
+
+def _supersede_milp(project) -> None:
+    """The results of a new campus run are in place: the project's joint
+    optimisation, waiting or running, was meant for the earlier ones."""
+    record = _MILP_JOBS.get(_milp_key(project))
+    if record is None:
+        return
+    why = "cancelled: the campus study was run again"
+    with _MILP_LOCK:
+        _stop_record(record, waiting=why, running=why)
 
 
 def _prepare_milp_dir(d: Path, s: dict) -> Path:
@@ -3269,10 +3316,40 @@ def _clear_milp_results(milp_dir: Path) -> None:
         (milp_dir / name).unlink(missing_ok=True)
 
 
-def _run_milp_job(record: dict, milp_dir: Path, kw: dict) -> None:
-    """The worker body: the MILP into ``run_milp/``, its progress published
-    on the record. Reads and writes only ``run_milp/``."""
-    stop = record["stop_event"]
+def _run_files(d: Path) -> dict:
+    """The hashes of the campus run a job is made for."""
+    with _lock(d / "run"):
+        return {name: _sha256_file(d / "run" / name) for name in _milp_inputs() if (d / "run" / name).is_file()}
+
+
+def _folder_id(path: Path):
+    """Which folder ``path`` is now, or None: a project deleted, renamed or
+    moved while its job runs leaves none, or another project's."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
+
+
+def _end_milp(record: dict, state: str, message: str, **more) -> None:
+    with _MILP_LOCK:
+        record.update(state=state, message=message, finished_at=time.time(), **more)
+
+
+def _run_milp_job(record: dict) -> None:
+    """The worker body, when the record's turn has come: check that the
+    least-cost run it was meant for is still there and fresh, set up
+    ``run_milp/`` from it and run the MILP there. It never makes a
+    least-cost run itself: that is the solve queue's. The slot is held until
+    this returns, so two jobs never write one ``run_milp/``."""
+    project, stop, s = record["target"], record["stop_event"], record["settings"]
+    d = project_registry.project_dir(project) / SUBDIR         # not campus_dir: a deleted project stays deleted
+    milp_dir = d / MILP_SUBDIR
+    folder = None
+
+    def gone() -> bool:
+        return folder is not None and _folder_id(milp_dir) != folder
 
     def progress(iteration, max_iter, summary):
         with _MILP_LOCK:
@@ -3290,85 +3367,151 @@ def _run_milp_job(record: dict, milp_dir: Path, kw: dict) -> None:
                 record["message"] = f"checking every hour: {done} of {total}"
 
     try:
-        out = _milp_engine(milp_dir, milp_dir / USED_LIBRARY_FILE, progress=progress, should_stop=stop.is_set,
+        if not (d / "run").is_dir():
+            return _end_milp(record, "cancelled", MILP_GONE, stop="cancelled")
+        if _run_files(d) != record["run_files"] or not _least_cost_fresh(project, d, s):
+            return _end_milp(record, "out_of_date", MILP_OUTDATED)
+        _prepare_milp_dir(d, s)
+        folder = _folder_id(milp_dir)
+        kw = {"criteria": SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"]), "profile": s["profile"],
+              "pf": s["pf"], "profile_dirs": (d / GRID_CODES_SUBDIR,),
+              "pcc_switchgear": not s["pcc_switchgear_by_operator"], "pcc_tap_control": s["pcc_tap_control"]}
+        out = _milp_engine(milp_dir, milp_dir / USED_LIBRARY_FILE, progress=progress, due=record["due"],
+                           should_stop=lambda: stop.is_set() or gone(),
                            on_hours=on_hours, workers=parallel.workers(), **kw)
+        if gone():
+            return _end_milp(record, "cancelled", MILP_GONE, stop="cancelled")
         summary = {k: (v.item() if hasattr(v, "item") else v) for k, v in out["summary"].items()}
         from services.atomic_io import atomic_write_text
 
         # whole or absent: _milp_results reads it while the job may be writing it
         atomic_write_text(milp_dir / MILP_SUMMARY_FILE, json.dumps({"summary": summary, "fallback": out["fallback"]}))
         cancelled = summary["stop"] == "cancelled"
-        with _MILP_LOCK:
-            record.update(state="cancelled" if cancelled else "done", finished_at=time.time(), stop=summary["stop"],
-                          best_cost=summary["milp_cost"], c8_cost=summary["c8_cost"],
-                          message=("cancelled: the least-cost choice is kept" if cancelled else
-                                   "done: the least-cost choice is kept" if out["fallback"] else "done"))
-    except Stopped:                            # before the least-cost choice was there: no result to keep
-        _clear_milp_results(milp_dir)
-        with _MILP_LOCK:
-            record.update(state="cancelled", finished_at=time.time(), stop="cancelled",
-                          message="cancelled before there was a result")
+        _end_milp(record, "cancelled" if cancelled else "done",
+                  "cancelled: the least-cost choice is kept" if cancelled else
+                  "done: the least-cost choice is kept" if out["fallback"] else "done",
+                  stop=summary["stop"], best_cost=summary["milp_cost"], c8_cost=summary["c8_cost"])
     except Exception as exc:                                    # noqa: BLE001 - recorded on the job
-        logger.exception("campus MILP job failed")
+        if gone() or not (d / "run").is_dir():
+            return _end_milp(record, "cancelled", MILP_GONE, stop="cancelled")
         _clear_milp_results(milp_dir)
+        if isinstance(exc, Stopped):           # before the least-cost choice was there: no result to keep
+            return _end_milp(record, "cancelled", "cancelled before there was a result", stop="cancelled")
+        logger.exception("campus MILP job failed")
+        _end_milp(record, "failed", "failed", error=str(exc) or type(exc).__name__)
+
+
+def _milp_worker(record: dict) -> None:
+    try:
+        _run_milp_job(record)
+    finally:
         with _MILP_LOCK:
-            record.update(state="failed", finished_at=time.time(), error=str(exc) or type(exc).__name__,
-                          message="failed")
+            if _MILP_SLOT["active"] is record:
+                _MILP_SLOT["active"] = None
+        _next_milp()
 
 
-def start_milp_job(project, settings: dict) -> dict:
-    """Start the joint optimisation (plan C11) for the project as a
-    background job and answer its record (``state`` ``running``).
+def _next_milp() -> None:
+    """Start the first waiting job when the slot is free. Called whenever one
+    is queued, ends or is asked about; the slot is claimed under the lock, so
+    two endings at the same moment start one."""
+    while True:
+        with _MILP_LOCK:
+            active = _MILP_SLOT["active"]
+            if _record_running(active):
+                return
+            if active is not None and active["state"] == "running":        # its thread died without a word
+                active.update(state="failed", message="failed", error="it ended unexpectedly", finished_at=time.time())
+            _MILP_SLOT["active"] = None
+            if not _MILP_WAITING:
+                return
+            record = _MILP_WAITING.pop(0)
+            thread = threading.Thread(target=lambda: record["context"].run(_milp_worker, record), daemon=True,
+                                      name=THREAD_NAME)
+            record.update(state="running", started_at=time.time(), thread=thread,
+                          message="starting: the least-cost pick is re-solved as the warm start")
+            _MILP_SLOT["active"] = record
+            try:
+                thread.start()
+                return
+            except RuntimeError as exc:        # no thread to be had: the next one gets its turn
+                record.update(state="failed", message="failed", error=str(exc), finished_at=time.time())
 
-    In the request: the settings are checked as ``run`` checks them (and
-    must invest); the slot is claimed, so a second job, for this project or
-    any other, is a 409 while one runs; the least-cost run is made, unless
-    one with these settings is there and fresh; and ``run_milp/`` is set up
-    from it. A refusal on the way frees the slot and leaves no record. The
-    thread then runs only the MILP, which reads ``run_milp/`` alone: no
-    NetCDF, no PyPSA lock."""
+
+def _milp_record(project, s: dict, **more) -> dict:
+    from types import SimpleNamespace
+
+    # The project as plain values: the request's row is not the waiting thread's to read.
+    target = SimpleNamespace(name=project.name, storage_path=str(project.storage_path), id=getattr(project, "id", None),
+                             org_id=getattr(project, "org_id", None), project_kind=getattr(project, "project_kind", None))
+    return {"state": "queued", "project": project.name, "settings": s, "started_at": time.time(), "finished_at": None,
+            "iteration": None, "max_iter": None, "best_cost": None, "c8_cost": None, "stop": None, "error": None,
+            "message": "", "thread": None, "stop_event": threading.Event(), "target": target,
+            "context": contextvars.copy_context(), "run_files": {}, "due": None, **more}
+
+
+def _queue_milp(project, s: dict) -> dict:
+    """Queue the joint optimisation of the campus run in ``run/`` and start it
+    when the slot is free. 409 while the project has one open."""
+    d = campus_dir(project)
+    record = _milp_record(project, s, run_files=_run_files(d), c8_cost=_least_cost_total(d / "run"))
+    try:
+        with _netcdf_lock():       # read here, not when its turn comes: the job's thread reads no NetCDF
+            record["due"] = cs.due_hours(d / "run")
+    except ContractError as exc:
+        raise _unprocessable(exc)
+    key = _milp_key(project)
+    with _MILP_LOCK:
+        if _milp_open(_MILP_JOBS.get(key)):
+            raise HTTPException(status_code=409, detail=MILP_ALREADY)
+        _MILP_JOBS[key] = record
+        _MILP_WAITING.append(record)
+    _next_milp()
+    return record
+
+
+MILP_ALREADY = ("a joint optimisation of this project is already running or waiting; wait for it to finish or cancel it")
+
+
+def _milp_after_run(project) -> None:
+    """The joint optimisation of the campus run the solve queue has just
+    finished, when that run chose what to buy. A start that fails is on the
+    job's record; the campus run is done either way."""
+    s: dict = {}
+    try:
+        s = json.loads((campus_dir(project) / SETTINGS_FILE).read_text())
+        if s["invest"]:
+            _queue_milp(project, s)
+    except Exception as exc:                                    # noqa: BLE001 - recorded on the job
+        logger.exception("campus MILP job could not be queued")
+        error = str(getattr(exc, "detail", None) or exc) or type(exc).__name__
+        with _MILP_LOCK:
+            _MILP_JOBS[_milp_key(project)] = _milp_record(project, s, state="failed", message="failed", error=error,
+                                                          finished_at=time.time())
+
+
+def start_milp_job(project, settings: dict, user=None) -> dict:
+    """The joint optimisation (plan C11) for the project, as a background
+    job; answers its record, ``state`` ``running`` or, while another one has
+    the slot, ``queued`` with its ``place``.
+
+    The settings are checked as ``run`` checks them (and must invest). It
+    needs a least-cost run with these settings that is fresh. Without one,
+    the campus study is queued (``enqueue_run``), which starts the joint
+    optimisation when it is done; the answer is then ``queued`` with
+    ``run_job``, and there is no record yet."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     s = _settings(settings, profiles(project), project)
     if not s["invest"]:
         raise HTTPException(status_code=422, detail="the joint optimisation chooses what to buy: run it with invest on")
-    key = str(d)
-    record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
-              "iteration": None, "max_iter": None, "best_cost": None, "c8_cost": None, "stop": None, "error": None,
-              "message": "the least-cost run first", "thread": None, "stop_event": threading.Event()}
-    with _MILP_LOCK:
-        if _record_running(_MILP_SLOT["active"]):
-            other = _MILP_SLOT["active"]["project"]
-            raise HTTPException(status_code=409, detail=f"a joint optimisation (MILP) is already running for project "
-                                                        f"'{other}'; wait for it to finish or cancel it")
-        previous = _MILP_JOBS.get(key)
-        _MILP_JOBS[key] = record
-        _MILP_SLOT["active"] = record
-    try:
-        if not _least_cost_fresh(project, d, s):
-            run(project, s)
-        milp_dir = _prepare_milp_dir(d, s)
-        record["c8_cost"] = _least_cost_total(milp_dir)
-        record["message"] = "starting: the least-cost pick is re-solved as the warm start"
-        kw = {"criteria": SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"]), "profile": s["profile"],
-              "pf": s["pf"], "profile_dirs": (grid_codes_dir(project),),
-              "pcc_switchgear": not s["pcc_switchgear_by_operator"], "pcc_tap_control": s["pcc_tap_control"]}
-        with _netcdf_lock():       # read here: the job reads no NetCDF
-            kw["due"] = cs.due_hours(milp_dir)
-        ctx = contextvars.copy_context()
-        thread = threading.Thread(target=lambda: ctx.run(_run_milp_job, record, milp_dir, kw), daemon=True,
-                                  name=THREAD_NAME)
-        record["thread"] = thread
-        thread.start()
-    except BaseException:
-        with _MILP_LOCK:
-            if previous is None:
-                _MILP_JOBS.pop(key, None)
-            else:
-                _MILP_JOBS[key] = previous
-            _MILP_SLOT["active"] = None
-        raise
-    return _public(record)
+    if _milp_open(_MILP_JOBS.get(_milp_key(project))):
+        raise HTTPException(status_code=409, detail=MILP_ALREADY)
+    if not _least_cost_fresh(project, d, s):
+        job = enqueue_run(project, settings, user)
+        return {"state": "queued", "project": project.name, "settings": s, "started_at": None, "finished_at": None,
+                "run_job": job, "message": "the campus study runs first; the joint optimisation starts after it"}
+    return _public(_queue_milp(project, s))
 
 
 # ── the PSS/E hand-off bundles of the latest run (grid-compliance 23) ────────

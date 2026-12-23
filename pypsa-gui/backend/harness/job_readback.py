@@ -247,8 +247,7 @@ def _registry(tool: str, project):
     from services import project_registry
 
     if tool in ("campus_start_milp", "campus_cancel_milp"):
-        key = str(project_registry.project_dir(project) / ce.SUBDIR)
-        return ce._MILP_JOBS, key, ce._MILP_LOCK, ce._record_running
+        return ce._MILP_JOBS, ce._milp_key(project), ce._MILP_LOCK, ce._record_running
     key = cic._job_key(project)
     return cic._JOBS, key, cic._LOCK, cic._running
 

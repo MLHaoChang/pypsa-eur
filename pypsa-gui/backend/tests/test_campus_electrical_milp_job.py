@@ -58,7 +58,8 @@ def other_hub(user_and_db):  # noqa: F811
 @pytest.fixture(autouse=True)
 def _clean_slot():
     yield
-    for rec in list(ce._MILP_JOBS.values()):
+    waiting, ce._MILP_WAITING[:] = list(ce._MILP_WAITING), []
+    for rec in [*ce._MILP_JOBS.values(), *waiting, *filter(None, [ce._MILP_SLOT["active"]])]:
         if rec.get("stop_event") is not None:
             rec["stop_event"].set()
         t = rec.get("thread")
@@ -119,6 +120,17 @@ class FakeEngine:
         return out
 
 
+def start(project, settings):
+    """The campus study first, when it is not there and fresh: the job no longer makes it."""
+    try:
+        s = ce._settings(settings, ce.profiles(project), project)
+        if s["invest"] and not ce._least_cost_fresh(project, ce.campus_dir(project), s):
+            ce.run(project, settings)
+    except HTTPException:
+        pass                                    # the start itself must refuse it
+    return ce.start_milp_job(project, settings)
+
+
 def record_of(project):
     return ce._MILP_JOBS[ce._milp_key(project)]
 
@@ -149,7 +161,7 @@ def digests(d):
 def test_start_answers_a_running_record_without_the_thread_or_the_event(hub, monkeypatch):
     engine = FakeEngine()
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    rec = ce.start_milp_job(hub, SETTINGS)
+    rec = start(hub, SETTINGS)
     assert rec["state"] == "running" and rec["started_at"] > 0 and rec["finished_at"] is None
     assert {"iteration", "max_iter", "best_cost", "c8_cost", "message"} <= set(rec)
     assert "thread" not in rec and "stop_event" not in rec
@@ -178,16 +190,16 @@ def test_the_status_of_a_project_that_never_ran_the_job_is_none(hub):
 def test_a_second_job_is_refused_for_this_project_and_any_other_while_one_runs(hub, other_hub, monkeypatch):
     engine = FakeEngine()
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     for project in (hub, other_hub):
         with pytest.raises(HTTPException) as exc:
-            ce.start_milp_job(project, SETTINGS)
+            start(project, SETTINGS)
         assert exc.value.status_code == 409 and "already running" in exc.value.detail
     assert ce._milp_key(other_hub) not in ce._MILP_JOBS
     finish(hub, engine)
     engine2 = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine2)
-    assert ce.start_milp_job(other_hub, SETTINGS)["state"] == "running"      # the slot is free again
+    assert start(other_hub, SETTINGS)["state"] == "running"      # the slot is free again
     finish(other_hub)
     assert ce.milp_job_status(other_hub)["state"] == "done"
     assert ce.milp_job_status(hub)["state"] == "done"                        # each project keeps its own record
@@ -197,7 +209,7 @@ def test_the_job_refuses_settings_that_do_not_invest_and_bad_settings(hub, monke
     monkeypatch.setattr(ce, "_milp_engine", FakeEngine())
     for bad, match in (({"invest": False}, "invest"), ({"k": 0}, "k"), ({"profile": "nowhere"}, "nowhere")):
         with pytest.raises(HTTPException) as exc:
-            ce.start_milp_job(hub, {**SETTINGS, **bad})
+            start(hub, {**SETTINGS, **bad})
         assert exc.value.status_code == 422 and match in exc.value.detail
     assert ce.milp_job_status(hub) is None and ce._MILP_SLOT["active"] is None
 
@@ -206,7 +218,7 @@ def test_a_failed_least_cost_run_frees_the_slot_and_leaves_no_record(hub, monkey
     monkeypatch.setattr(ce, "_milp_engine", FakeEngine())
     (ce.campus_dir(hub) / ce.CAMPUS_FILE).unlink()
     with pytest.raises(HTTPException) as exc:
-        ce.start_milp_job(hub, SETTINGS)
+        start(hub, SETTINGS)
     assert exc.value.status_code == 422
     assert ce.milp_job_status(hub) is None and ce._MILP_SLOT["active"] is None
 
@@ -217,7 +229,7 @@ def test_the_least_cost_run_is_made_first_when_there_is_none(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
     assert ce.get_state(hub)["results"] is None
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     state = ce.get_state(hub)
     assert state["results"]["investment"] and state["settings"]["pf"] == 0.95
     finish(hub, engine)
@@ -242,7 +254,7 @@ def test_the_summary_is_written_whole_never_truncated_in_place(hub, monkeypatch)
     monkeypatch.setattr(Path, "write_text", write_text)
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     finish(hub, engine)
     assert record_of(hub)["state"] == "done"
     assert ce.MILP_SUMMARY_FILE in atomic
@@ -256,7 +268,7 @@ def test_a_fresh_least_cost_run_with_the_same_settings_is_reused_and_otherwise_r
     for settings, expect in ((SETTINGS, 0), ({**SETTINGS, "margin": 0.3}, 1)):
         engine = FakeEngine(iterations=1)
         monkeypatch.setattr(ce, "_milp_engine", engine)
-        ce.start_milp_job(hub, settings)
+        start(hub, settings)
         finish(hub, engine)
         assert len(runs) == expect, settings
     # a stale least-cost run is run again, even with the same settings
@@ -265,7 +277,7 @@ def test_a_fresh_least_cost_run_with_the_same_settings_is_reused_and_otherwise_r
     ce.save_campus(hub, yaml.safe_dump(spec))
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, {**SETTINGS, "margin": 0.3})
+    start(hub, {**SETTINGS, "margin": 0.3})
     finish(hub, engine)
     assert len(runs) == 2
 
@@ -277,7 +289,7 @@ def test_the_job_writes_into_run_milp_and_never_touches_the_least_cost_files(hub
     before = digests(run)
     engine = FakeEngine()
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     finish(hub, engine)
     assert digests(run) == before
     milp = ce.campus_dir(hub) / ce.MILP_SUBDIR
@@ -298,7 +310,7 @@ def test_the_job_writes_into_run_milp_and_never_touches_the_least_cost_files(hub
 def test_the_operator_owned_pcc_switchgear_setting_reaches_the_milp(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, {**SETTINGS, "pcc_switchgear_by_operator": True})
+    start(hub, {**SETTINGS, "pcc_switchgear_by_operator": True})
     finish(hub, engine)
     assert engine.calls[0]["pcc_switchgear"] is False
 
@@ -306,7 +318,7 @@ def test_the_operator_owned_pcc_switchgear_setting_reaches_the_milp(hub, monkeyp
 def test_who_moves_the_pcc_taps_reaches_the_milp(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, {**SETTINGS, "pcc_tap_control": "grid_operator"})
+    start(hub, {**SETTINGS, "pcc_tap_control": "grid_operator"})
     finish(hub, engine)
     assert engine.calls[0]["pcc_tap_control"] == "grid_operator"
 
@@ -316,7 +328,7 @@ def test_who_moves_the_pcc_taps_reaches_the_milp(hub, monkeypatch):
 def test_cancel_ends_the_job_as_cancelled_and_keeps_its_best_result(hub, monkeypatch):
     engine = FakeEngine(iterations=5)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     engine.step.release()
     wait_until(lambda: record_of(hub)["iteration"] == 1)
     out = ce.cancel_milp_job(hub)
@@ -342,7 +354,7 @@ def test_cancel_without_a_job_is_404(hub):
 def test_a_failed_job_leaves_no_results_and_frees_the_slot(hub, monkeypatch):
     engine = FakeEngine(fail=True)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     finish(hub, engine)
     status = ce.milp_job_status(hub)
     assert status["state"] == "failed" and "gave up" in status["error"]
@@ -352,19 +364,19 @@ def test_a_failed_job_leaves_no_results_and_frees_the_slot(hub, monkeypatch):
     assert not (milp / cs.INVESTMENT_CSV).exists() and not (milp / cs.COST_CSV).exists()   # no half a result
     engine2 = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine2)
-    assert ce.start_milp_job(hub, SETTINGS)["state"] == "running"
+    assert start(hub, SETTINGS)["state"] == "running"
     finish(hub)
 
 
 def test_a_new_job_clears_the_previous_results_until_it_has_its_own(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     finish(hub)
     assert ce.get_state(hub)["milp"]["results"] is not None
     engine2 = FakeEngine(iterations=3)
     monkeypatch.setattr(ce, "_milp_engine", engine2)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     assert ce.get_state(hub)["milp"]["results"] is None
     finish(hub, engine2)
     assert ce.get_state(hub)["milp"]["results"]["summary"]["iterations"] == 2
@@ -375,7 +387,7 @@ def test_a_new_job_clears_the_previous_results_until_it_has_its_own(hub, monkeyp
 def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(hub, monkeypatch):
     engine = FakeEngine()
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     running = ce.get_state(hub)["milp"]
     assert running["status"]["state"] == "running" and running["results"] is None
     finish(hub, engine)
@@ -399,7 +411,7 @@ def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(hub, monk
 def test_a_fallback_reaches_the_state_with_its_reason(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     finish(hub)
     res = ce.get_state(hub)["milp"]["results"]
     assert res["fallback"] == "no AC-feasible point is cheaper than C8's" and res["summary"]["fallback"] is True
@@ -409,7 +421,7 @@ def test_a_fallback_reaches_the_state_with_its_reason(hub, monkeypatch):
 def milp_done(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     finish(hub)
     assert ce.get_state(hub)["milp"]["stale"] is False
     return hub
@@ -462,7 +474,7 @@ def test_the_milp_job_refuses_a_project_of_another_kind(user_and_db):  # noqa: F
     db, user = user_and_db
     created = gs.create_study(db, user, "Planning Study", config={"hours": 24, "k": 1, "window": 24, "overlap": 0})
     study = db.get(Project, uuid.UUID(created["id"]))
-    for action in (lambda p: ce.start_milp_job(p, {}), ce.milp_job_status, ce.cancel_milp_job):
+    for action in (lambda p: start(p, {}), ce.milp_job_status, ce.cancel_milp_job):
         with pytest.raises(HTTPException) as exc:
             action(study)
         assert exc.value.status_code == 409
@@ -472,7 +484,7 @@ def test_the_milp_job_refuses_a_project_of_another_kind(user_and_db):  # noqa: F
 
 def test_the_real_milp_runs_as_a_job_on_the_mini_hub(hub):
     t0 = time.time()
-    rec = ce.start_milp_job(hub, SETTINGS)
+    rec = start(hub, SETTINGS)
     assert rec["state"] == "running"
     record_of(hub)["thread"].join(timeout=240)
     elapsed = time.time() - t0
@@ -497,7 +509,7 @@ def test_the_copilots_read_carries_the_status_the_summary_and_the_caveats(hub, m
     assert empty["status"] is None and empty["summary"] is None and empty["stale"] is False
     engine = FakeEngine(iterations=2)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, SETTINGS)
+    start(hub, SETTINGS)
     finish(hub, engine)
     out = ce.get_milp(hub)
     assert out["status"]["state"] == "done" and "thread" not in out["status"]

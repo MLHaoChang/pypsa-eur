@@ -237,7 +237,7 @@ async def start_milp(
     """Start the joint optimisation (MILP, minutes) with these run settings;
     poll ``GET /{name}/milp``."""
     _check_lock(proj, db, user)
-    return await run_in_threadpool(ce.start_milp_job, _row(proj, db), body.model_dump())
+    return await run_in_threadpool(ce.start_milp_job, _row(proj, db), body.model_dump(), user)
 
 
 @router.get("/{name}/milp")
