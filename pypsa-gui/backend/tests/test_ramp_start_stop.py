@@ -184,6 +184,10 @@ ONE = {"ramp_limit_start_up": 0.2, "ramp_limit_shut_down": 0.2}
         ({}, True),  # no limit typed for the start: 100 %, not 20 %
         (ONE, False),  # one limit for all: PyPSA's rows were right
         ({**ONE, "pv": True}, True),
+        (
+            {**ONE, "p_max_pu": [1.0, 0.5, 1.0]},
+            True,
+        ),  # a relaxed plan read the wrong hour's availability
         ({**ONE, "modules": 1}, False),
         ({**ONE, "p_nom": 20.0, "p_nom_mod": 10.0}, True),
         ({"committable": False}, False),
@@ -251,6 +255,63 @@ def test_the_start_and_stop_check_solves_with_the_rows():
         n, n.snapshots, False, SolverConfig(), {"output_flag": False}, {}
     )
     assert status == "ok" and cost == pytest.approx(30.0)
+
+
+RELAXED = {"linearized_unit_commitment": True}
+
+
+@pytest.mark.parametrize("kind", ["Generator", "Link"])
+@pytest.mark.parametrize("cost, relaxed", [(0.0, 25.0), (1.0, 25.5)])
+def test_a_relaxed_plan_starts_the_unit_too(kind, cost, relaxed):
+    """Load 0, then 5 MW for 5 hours: 25 in energy, and a start of half the unit. PyPSA's row wanted
+    2 x (10 - 2) - 4 = 12 MW at the start, more than the unit has: 2,500, all of it bought."""
+    n = _net([0.0] + [5.0] * 5, kind=kind, start_up_cost=cost)
+    assert _solve(n, **RELAXED)[0] == pytest.approx(relaxed)
+
+
+def test_a_relaxed_plan_reads_the_availability_of_its_own_hour():
+    """10 MW, then 5 because no more is available. Both hours can be served without a stop: 15."""
+    n = _net(
+        [10.0, 5.0],
+        p_max_pu=[1.0, 0.5],
+        up_time_before=1,
+        p_init=10.0,
+        ramp_limit_down=0.5,
+        start_up_cost=50.0,
+        shut_down_cost=50.0,
+    )
+    assert _solve(n, **RELAXED)[0] == pytest.approx(15.0)
+
+
+def test_a_relaxed_plan_stops_from_the_minimum_of_the_hour_it_leaves():
+    """The unit must run in the first hour, at its minimum of 2 MW, and stops as the minimum rises to 6."""
+    n = _net(
+        [2.0, 0.0], p_min_pu=[0.2, 0.6], up_time_before=1, min_up_time=2, p_init=4.0
+    )
+    assert _solve(n, **RELAXED)[0] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_a_relaxed_plan_is_never_dearer_than_the_on_off_plan(seed):
+    pick = random.Random(seed).choice
+    cost = pick([0.0, 20.0])
+    unit = {
+        "kind": pick(["Generator", "Link"]),
+        "start_up_cost": cost,
+        "shut_down_cost": cost,
+        "min_up_time": pick([0, 2]),
+        "ramp_limit_up": pick([0.2, 0.4]),
+        "ramp_limit_down": pick([0.2, 0.4]),
+        "ramp_limit_start_up": pick([0.4, 0.6, float("nan")]),
+        "ramp_limit_shut_down": pick([0.4, 0.6, float("nan")]),
+    }
+    if seed % 2:
+        unit["p_max_pu"] = [pick([0.6, 0.8, 1.0]) for _ in range(6)]
+    if seed % 3 == 0:
+        unit["p_min_pu"] = [pick([0.2, 0.3, 0.4]) for _ in range(6)]
+    load = [pick([0.0, 3.0, 4.0, 5.0, 8.0, 10.0]) for _ in range(6)]
+    on_off, relaxed = (_solve(_net(load, **unit), **kw)[0] for kw in ({}, RELAXED))
+    assert relaxed <= on_off + 1e-6
 
 
 def test_a_gas_turbine_candidate_reads_out_of_date_only_where_the_ramp_is_slow():

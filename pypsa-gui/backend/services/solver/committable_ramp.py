@@ -13,7 +13,7 @@ Ramp rows of committable generators and links (DC study chain 42, E1-32; the rep
    ``p_t ≥ (RSD − RD) · P`` there. With RD = 0.2 and no shut-down limit a unit starts at 80 % load or not at all.
 
 This module covers every committable unit with a ramp limit set (`units`), but those whose own size is optimised
-without modules: PyPSA writes them as big-M rows on the start and the stop, which are right. It masks PyPSA's ramp
+without modules: PyPSA writes their ramp rows as big-M rows on the start and the stop, which are right. It masks PyPSA's ramp
 cells of the unit and writes them from the units kept on and started. ``P`` is the size one status step stands for
 (the module, or the whole unit), ``u`` PyPSA's start-up variable, so ``s_t − u_t`` stay on and
 ``u_t − s_t + s_{t−1}`` stop:
@@ -24,6 +24,12 @@ cells of the unit and writes them from the units kept on and started. ``P`` is t
 
 with ``N`` the number of modules (1 for a whole unit). For a whole unit ``u`` is then exactly 1 at a start. Of
 several modules one may stop while an idle one starts in its place, which books a start.
+
+**A relaxed plan** (``linearized_unit_commitment``) has more rows from PyPSA for a unit whose start and stop cost
+the same, 0 included (`RELAXED`). Two of them cut off right plans: the one on a stop has the wrong sign on its
+start term, so a start needs ``p_t ≥ (2·(RSD − RD) − minimum) · P``, and the one on the hour before reads the
+availability of the hour after. `_relaxed_rows` writes them again, so the relaxed plan is never dearer than the
+on/off plan.
 
 An unset limit is 1 (PyPSA's ``fillna(1.0)``); a row is left out where both its limits are unset or the unit
 is inactive. The first snapshot uses ``up_time_before`` and ``p_init`` as PyPSA does, or the previous
@@ -62,6 +68,9 @@ def own_rows(comp: str) -> tuple[str, str]:
     up, down = rows(comp)
     return f"{up}-committable", f"{down}-committable"
 
+
+#: PyPSA's rows of a relaxed plan that `_relaxed_rows` writes again, by the end of their name.
+RELAXED = ("com-p-before", "com-partly-start-up", "com-partly-shut-down")
 
 UP, DOWN = rows("Generator")
 OWN_UP, OWN_DOWN = own_rows("Generator")
@@ -134,7 +143,7 @@ def _own_values(c, attr, names) -> pd.DataFrame:
 def touches(n, cfg=None) -> bool:
     """Whether the rows give another plan than before E1-32 (`solve_rules`): a covered unit whose start or stop
     limit is not its ramp limit, or one of a fixed size that has modules or stands beside a plain unit the solve
-    sizes (PyPSA then read another size, or none)."""
+    sizes (PyPSA then read another size, or none), or a whole unit whose bounds vary by hour (`RELAXED`)."""
     for comp in COMPONENTS:
         names = units(n, comp)
         if names.empty:
@@ -154,6 +163,15 @@ def touches(n, cfg=None) -> bool:
                 if max(start, 1.0) > ramp or (start < ramp and not single[u]):
                     return True
             names = names[~stated]
+        whole = names[(module.loc[names] <= 0).to_numpy()]
+        cost = (
+            g.reindex(columns=["start_up_cost", "shut_down_cost"])
+            .loc[whole]
+            .fillna(0.0)
+        )
+        timed = {u for a in ("p_max_pu", "p_min_pu") for u in c.dynamic[a].columns}
+        if timed & set(whole[(cost.iloc[:, 0] == cost.iloc[:, 1]).to_numpy()]):
+            return True  # a relaxed plan's `RELAXED` rows; also said of an on/off plan
         for ramp, edge in (_UP_LIMITS, _DOWN_LIMITS):
             r, e = _own_values(c, ramp, names), _own_values(c, edge, names)
             # A start or stop limit below the ramp limit was right for a single module.
@@ -312,7 +330,76 @@ def _component_rows(n, sns, comp: str) -> int:
     either = mask_up | mask_down
     m.add_constraints(start_up - s <= 0, name=f"{comp}-com-start-is-on", mask=either)
     _only_the_off_start(n, m, comp, g, module, start_up + s_prev, either)
+    if f"{comp}-{RELAXED[0]}" in m.constraints:
+        least, most = (
+            c.get_bounds_pu(attr="p")[i].sel(snapshot=sns, **sel) for i in (0, 1)
+        )
+        _relaxed_rows(
+            m,
+            comp,
+            names,
+            sns,
+            p,
+            s,
+            s_prev,
+            start_up,
+            active,
+            *(x * size for x in (least, most, up, down, start, shut)),
+        )
     return len(names)
+
+
+def _relaxed_rows(
+    m,
+    comp,
+    names,
+    sns,
+    p,
+    s,
+    s_prev,
+    start_up,
+    active,
+    least,
+    most,
+    up,
+    down,
+    start,
+    shut,
+) -> None:
+    """PyPSA's `RELAXED` rows of the covered units, written rightly (Hua and Baldick 2017, limits in MW). With whole
+    units each says no more than the unit's own limits: running on, starting, stopping or off."""
+    ours = m.constraints[f"{comp}-{RELAXED[0]}"].indexes["name"].intersection(names)
+    if ours.empty or len(sns) < 2:
+        return
+    for end in RELAXED:
+        data = m.constraints[f"{comp}-{end}"].data
+        data["labels"] = data["labels"].where(
+            ~data["labels"].coords["name"].isin(ours), -1
+        )
+    before = p.shift(snapshot=1)
+    lowest = np.minimum(
+        least, least.shift(snapshot=1)
+    )  # of the two hours: a limit may vary by hour
+    rows_ = (
+        before
+        - shut * s_prev
+        - (most.shift(snapshot=1).fillna(0.0) - shut) * (s - start_up),
+        p
+        - before
+        - (lowest.fillna(0.0) + up) * s
+        + lowest.fillna(0.0) * s_prev
+        + (lowest.fillna(0.0) + up - start) * start_up,
+        before
+        - p
+        - shut * s_prev
+        + (shut - down) * s
+        + (least + down - shut) * start_up,
+    )
+    at = {"snapshot": sns[1:], "name": ours}
+    for end, row in zip(RELAXED, rows_, strict=True):
+        m.add_constraints(
+            row.sel(**at) <= 0, name=f"{comp}-{end}-committable", mask=active.sel(**at)
+        )
 
 
 def _hour_before(c, names, g, module, i) -> tuple[DataArray, DataArray]:
