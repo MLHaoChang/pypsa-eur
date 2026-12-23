@@ -344,8 +344,10 @@ def _hourly_year(**vf_over):
 # Pinned (HiGHS 1.x): 15 operating years, all equity, one 25 % layer on SL-10,
 # every class escalating 2 %, PV degrading 0.5 %/yr. The LP's optimum is
 # degenerate in dispatch (money can move between lines that degrade
-# differently), hence 1e-5.
-EQUITY_IRR_POST_TAX = 0.36893450      # energy-item S (plan C5 review); 0.36207517 before E5-24
+# differently), hence 1e-5. Was 0.36207517 while the panels' ageing also shrank what the battery
+# spends on charging (E5-23).
+# 0.36202955 with that; the investment paid a year earlier, in that year's money (E5-24), gives the pin.
+EQUITY_IRR_POST_TAX = 0.36888881      # energy-item S (plan C5 review)
 
 
 @pytest.mark.live_solve
@@ -363,7 +365,9 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     export = n.links_t.p0["export"].to_numpy(float)
     assert float((w * export).sum()) > 0
     inputs, vf, ledger, _res = _ledger(n, cfg)
-    case = _case(n, cfg)
+    # No capacity lost is stated for the battery: its fade has its own tests (`test_battery_fade.py`).
+    kept = {"pv": 0.005, "bess": [0.0]}
+    case = _case(n, cfg, _fin(degradation_by_asset=kept))
     (t,), (cf,) = case.templates, case.counterfactual
     assert (t.first_year, t.money_year, case.base_year, case.cod) == (2030, 2030, 2030, COD)
     # The template is the ledger's owner net to the cent (the C5 pair nets 0).
@@ -399,9 +403,10 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     assert irr is not None and np.isfinite(irr)
     assert irr == pytest.approx(EQUITY_IRR_POST_TAX, abs=1e-5)
     # LCOE (review B1): the PV + BESS's own costs are the BESS's vom only (the
-    # commodity and the C5 pair are no longer "asset costs"): 141.87 $/MWh (143.23 before E5-24),
-    # was 609.46 with the key mismatch.
-    assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(141.87, abs=0.01)
+    # commodity and the C5 pair are no longer "asset costs"): 143.23 $/MWh,
+    # was 609.46 with the key mismatch; 143.21 since the panels' ageing leaves the battery's
+    # charging alone (E5-23), 141.85 with the investment paid a year earlier (E5-24).
+    assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(141.85, abs=0.01)
 
     # C6 / C10 inputs and the hash.
     assets = {a.name: a for a in case.assets}
@@ -418,8 +423,8 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     assert _refused(n, cfg, _fin(cod_by_asset={"pv": COD, "bess": date(2030, 7, 1)})).code == \
         "cod_mismatch"
     h = finance_case_hash(case)
-    assert len(h) == 16 and h == finance_case_hash(_case(n, cfg))
-    assert h != finance_case_hash(_case(n, cfg, _fin(wacc_nominal=0.08)))
+    assert len(h) == 16 and h == finance_case_hash(_case(n, cfg, _fin(degradation_by_asset=kept)))
+    assert h != finance_case_hash(_case(n, cfg, _fin(degradation_by_asset=kept, wacc_nominal=0.08)))
 
 
 # ── C3: the template must be a year ─────────────────────────────────────────

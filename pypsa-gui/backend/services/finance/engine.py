@@ -46,7 +46,7 @@ from services.finance.money_year import first_investment_factor
 from services.finance.case import (
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
-from services.finance.cashflow import Operating, build_operating
+from services.finance.cashflow import Operating, build_operating, whole_lines
 from services.finance.debt import Debt, build_debt
 from services.finance.incentives import Incentives, build_incentives
 from services.finance.lcos import storage_lcos
@@ -464,7 +464,7 @@ def _asset_costs(op: Operating, case: FinanceCase) -> np.ndarray:
     still counts here as a cost.)"""
     shared = {ln.key for t in case.counterfactual for ln in t.lines}
     out = np.zeros(op.tl.n)
-    for key, arr in op.lines.items():
+    for key, arr in whole_lines(op.lines, op.line_meta).items():
         meta = op.line_meta.get(key)
         if meta is not None and meta.value_not_cost:
             continue

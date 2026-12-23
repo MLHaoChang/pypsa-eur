@@ -212,6 +212,24 @@ describe('FinanceInputsEditor', () => {
     expect(Object.keys((putBody() as Record<string, any>).degradation_by_asset)).toEqual(['pv', 'bess'])
   })
 
+  it('a battery at 0 % follows its wear curve until "No loss" is stated', async () => {
+    const f = structuredClone(FINANCE) as Record<string, any>
+    f.degradation_by_asset = { pv: 0.005, bess: 0 }
+    api.getFinance.mockResolvedValue({ finance: f as never, digest: 'digest-1', status: 'ok' })
+    renderEditor()
+    await screen.findByTestId('fi-tranche-1')
+    expect(screen.getByText(/still follows its wear curve/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'No loss, bess' }))
+    expect(screen.getByText('No capacity is lost.')).toBeTruthy()
+    expect(screen.queryByText(/still follows its wear curve/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Use the wear curve, bess' }))
+    expect(screen.queryByText('No capacity is lost.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'No loss, bess' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
+    await waitFor(() => expect(api.putFinance).toHaveBeenCalled())
+    expect((putBody() as Record<string, any>).degradation_by_asset).toEqual({ pv: 0.005, bess: [0] })
+  })
+
   it('an edited single rate and list still convert from %', async () => {
     renderEditor()
     await screen.findByTestId('fi-tranche-1')

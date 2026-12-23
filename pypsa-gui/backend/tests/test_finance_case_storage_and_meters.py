@@ -170,7 +170,8 @@ def test_the_storage_charging_cost_is_what_the_site_paid(solved):
     # The engine's LCOS on it, by the hand formula: capex 600,000 / 1.02 at close
     # (index 0 = 2029), the BESS's vom (0.5 €/MWh discharged) and the charging
     # cost escalating 2 % from 2030, discharge flat; WACC 7 %, 15 years.
-    r = run_case(case)
+    # No capacity lost is stated: the fade has its own tests (`test_battery_fade.py`).
+    r = run_case(_build(n, cfg, _fin(degradation_by_asset={"pv": 0.0, "bess": [0.0]})))
     vom = 0.5 * W * dis.sum()
     num, den = 600_000.0 / 1.02, 0.0
     for k in range(1, 16):

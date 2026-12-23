@@ -284,8 +284,11 @@ def test_the_investment_case_is_the_developers_standalone_case(solved):
     # The PPAs settle; the wholesale import is one line apart from the tariff (trap 2).
     assert lines["contract:ppa_wind:ppa_energy"].amount is not None
     assert lines["contract:ppa_wind:ppa_energy"].price_qty_mwh is not None
-    wholesale = [k for k in lines if k.startswith("import_price")]
-    assert len(wholesale) <= 1
+    # A battery's part of it (E5-23) is no second import.
+    wholesale = [k for k, ln in lines.items() if k.startswith("import_price") and ln.part_of is None]
+    # The battery charges at the wholesale price too, so its line gives up the battery's part.
+    assert [ln.part_of for k, ln in lines.items() if k.startswith("import_price:") and ":battery:" in k] == wholesale
+    assert len(wholesale) == 1
     assert not any(f.startswith("difference_line_single_class") for f in case.flags)
 
 

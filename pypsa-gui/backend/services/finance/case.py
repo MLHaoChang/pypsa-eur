@@ -76,6 +76,12 @@ class TemplateLine:
     start_year: int | None = None
     contract_id: str | None = None
     degrades_with: str | None = None            # the asset whose degradation scales it (plan C5)
+    #: The part of the line that `degrades_with` scales; the rest stays whole (E5-23: a battery's
+    #: variable cost fades as far as its export). One line, so no reader sees a part given back.
+    fading_share: float = 1.0
+    #: The key of the line this one was split from. A split writes no cost and no revenue: readers
+    #: that tell them apart by sign add the parts up first (`cashflow.whole_lines`).
+    part_of: str | None = None
     tariff_item: str | None = None
     counterparty: str = "external"
     source: str = "template"
@@ -101,6 +107,10 @@ class TemplateLine:
     # prices or costs, so a multi-period adapter states those in the base year
     # (WP4.6a review B4). Escalation runs from it.
     money_year: int | None = None
+
+    def faded(self, f):
+        """The part of the line left when its asset has `f` of its output or capacity."""
+        return 1.0 - self.fading_share * (1.0 - f)
 
     @property
     def value_not_cost(self) -> bool:
@@ -155,6 +165,11 @@ class StorageYear:
     charge_import_cost: float | None
     charge_surplus_cost: float | None
     om_keys: tuple[str, ...] = ()
+    #: What the asset adds to the site's export revenue by moving energy between hours (E5-23):
+    #: (export − the export without it) × the export price; None = no price per interval. And the
+    #: share of its discharge that leaves the site.
+    export_value: float | None = 0.0
+    exported_share: float = 0.0
     money_year: int | None = None
     #: The year's cycling from the dispatch (DC chain 45): equivalent full
     #: cycles (store-side energy discharged / energy capacity) and the

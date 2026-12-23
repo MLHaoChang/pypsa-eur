@@ -124,7 +124,8 @@ def changed_words(part: str) -> str:
     return _CHANGED_WORDS.get(part, part)
 
 
-def case_rules(commercial: dict | None, finance: dict | None = None, *, investment_moved: bool = False) -> dict[str, int]:
+def case_rules(commercial: dict | None, finance: dict | None = None, *, investment_moved: bool = False,
+               degradation: str | None = None) -> dict[str, int]:
     """{rule: version} of the app's own rules that reach this case, for the staleness key: a new
     version makes the cases it touches read out of date, and no other. Raise the version when the
     rule changes; add a rule only for the cases whose figures it can move.
@@ -145,7 +146,9 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *, investme
     `first_investment_money` 1 (E5-24): the first investment is moved from the case's money to the
     years it is paid in. Every case with a capex growth rate other than 0, or without one.
     `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of
-    operation. `investment_moved` (`finance_case.investment_year_moved`)."""
+    operation. `investment_moved` (`finance_case.investment_year_moved`).
+    `battery_fade` 1 (E5-23): a battery's export margin, and the charging and variable cost
+    behind it, follow its remaining capacity. A case with a `degradation` digest: an owned storage that cycles."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
     ppas = [c for c in contracts if contract_type(c) == "ppa"]
     cfds = [c for c in contracts if contract_type(c) == "cfd"]
@@ -165,6 +168,7 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *, investme
         "first_investment_money": finance is not None
         and (finance.get("escalation") or {}).get("capex") != 0,
         "investment_year": investment_moved,
+        "battery_fade": degradation is not None,
     }
     return {rule: 1 for rule, applies in rules.items() if applies}
 
@@ -201,7 +205,7 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     A part only when the network carries one, so a key without it stays as
     it was.
 
-    `case_rules` is `case_rules(commercial, finance)`, present only when one of the app's rules
+    `case_rules` is `case_rules(commercial, finance, …)`, present only when one of the app's rules
     reaches the case, so every other key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
@@ -224,7 +228,7 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
-    if rules := case_rules(commercial, finance, investment_moved=investment_moved):
+    if rules := case_rules(commercial, finance, investment_moved=investment_moved, degradation=degradation):
         parts["case_rules"] = rules
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds

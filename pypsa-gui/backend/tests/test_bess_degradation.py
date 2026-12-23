@@ -184,7 +184,9 @@ def _case(
         contingency_share=0.0,
         analysis_years=12,
         escalation={"opex": 0.0, "tariff": 0.0, "export": 0.0, "capex": 0.0},
-        degradation_by_asset={"bess": 0.0},
+        degradation_by_asset={
+            "bess": [0.0]
+        },  # no capacity lost: these tests are about the life
         tax_losses="offset_other_income",
         financing_fee_tax="not_deducted",
         wacc_nominal=0.07,
@@ -269,8 +271,8 @@ def test_the_cycling_life_sets_the_replacement_and_its_cost_reaches_the_total():
         x["by_year"][0]
     )
     assert out["disclosed_as_ignored"] == [
-        "capacity fade is not fed back into the dispatch: later years' battery "
-        "energy and arbitrage are optimistic"
+        "capacity fade scales what the battery earns and moves, but its dispatch is "
+        "not chosen again: the bill it saves in later years is not reduced"
     ]
 
 
@@ -324,6 +326,8 @@ def test_a_case_without_cycling_is_unchanged_and_hashes_as_on_master():
     from services.results.finance_case import finance_case_hash
 
     case = _case(None)
+    stated = case.inputs.model_copy(update={"degradation_by_asset": {"bess": 0.0}})
+    case = dataclasses.replace(case, inputs=stated)
     out, flags = dg.apply(case, P)
     assert out is case and flags == []
     # Literals from master f9b4341a (before DC chain 45) for the same case.

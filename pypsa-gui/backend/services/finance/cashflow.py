@@ -26,6 +26,7 @@ from services.finance.replacements import (
     Replacement, TerminalTerm, on_axis, remaining_life_terms, schedule,
 )
 from services.finance.replacements import notes as replacement_notes
+from services.finance.degradation import capacity_by_year
 from services.finance.metrics import powers
 from services.finance.timeline import Timeline
 
@@ -74,6 +75,21 @@ def esc_class_for(stream: str) -> str:
         return STREAM_CLASS[stream]
     except KeyError:
         raise ValueError(f"no escalation class for stream {stream!r}") from None
+
+
+def whole_lines(lines: dict[str, np.ndarray | None], meta: dict[str, TemplateLine]) -> dict[str, np.ndarray | None]:
+    """`lines` with every part added to the line it was split from (`TemplateLine.part_of`); None when
+    a part is not known. For a reader that takes a negative amount as a cost."""
+    out: dict[str, np.ndarray | None] = {}
+    for key, arr in lines.items():
+        ln = meta.get(key)
+        whole = key if ln is None or ln.part_of is None else ln.part_of
+        if whole not in out:
+            out[whole] = arr
+        else:
+            had = out[whole]
+            out[whole] = None if had is None or arr is None else had + arr
+    return out
 
 
 @dataclass
@@ -179,7 +195,13 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     money_year = [(t.money_year if t.money_year is not None else case.base_year) for t in by_year]
     deg_cache: dict[str | None, np.ndarray | None] = {None: np.where(op, 1.0, 0.0)}
 
+    storages = {name for t in case.templates for name in t.storage}
+
     def degr(asset: str | None) -> np.ndarray | None:
+        if asset not in deg_cache and asset in storages:
+            # No rate and no curve: nothing says that it fades, so it does not.
+            fade = capacity_by_year(case, tl, asset)
+            deg_cache[asset] = deg_cache[None] if fade is None else fade
         if asset not in deg_cache:
             spec = fin.degradation_by_asset.get(asset)
             # Operating year k from the asset's own COD (P5: a later stage is
@@ -242,6 +264,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                 reasons["operating"].append(f"degradation_missing:{ln.degrades_with}")
                 ok = False
                 break
+            left = ln.faded(f_deg[i])
             my = ln.money_year if ln.money_year is not None else money_year[i]
             leg_p = ln.price_leg
             if ln.amount_by_year:
@@ -250,7 +273,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                     reasons["operating"].append(f"year_not_priced:{key}:{int(y)}")
                     ok = False
                     break
-                arr[i] = v * f_deg[i]
+                arr[i] = v * left
             elif leg_p is not None:
                 # Two legs in one line: the price leg at the contract's rate, the
                 # reference leg at the market's (REFERENCE_CLASS).
@@ -260,11 +283,11 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                     ok = False
                     break
                 p_esc, r_esc = _two_legs(ln, r, r_ref, int(y) - my, int(y) - case.base_year)
-                arr[i] = (p_esc + r_esc) * f_deg[i]
+                arr[i] = (p_esc + r_esc) * left
                 pl, rl = legs.setdefault(key, (np.zeros(tl.n), np.zeros(tl.n)))
-                pl[i], rl[i] = p_esc * f_deg[i], r_esc * f_deg[i]
+                pl[i], rl[i] = p_esc * left, r_esc * left
             else:
-                arr[i] = ln.amount * (1.0 + r) ** (int(y) - my) * f_deg[i]
+                arr[i] = ln.amount * (1.0 + r) ** (int(y) - my) * left
         lines[key] = arr if ok else None
         meta[key] = first
     horizon = tl.cod_year + tl.analysis_years - 1
@@ -301,7 +324,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     if reasons["operating"]:
         revenue = costs = None
     else:
-        vals = [v for v in lines.values() if v is not None]
+        vals = [v for v in whole_lines(lines, meta).values() if v is not None]
         revenue = np.sum([np.clip(v, 0, None) for v in vals], axis=0) if vals else np.zeros(tl.n)
         costs = np.sum([np.clip(-v, 0, None) for v in vals], axis=0) if vals else np.zeros(tl.n)
 
