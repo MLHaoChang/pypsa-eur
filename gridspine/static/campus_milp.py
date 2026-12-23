@@ -215,6 +215,7 @@ from gridspine.static.campus_invest import (
     ranked_annual,
     select_assets, study_from, taps_dispatch, with_measures,
 )
+from gridspine.static.campus_ratings import CableAssumptions
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
 from gridspine.static.campus_sc import PEAK_FACTOR, campus_fault_levels
 from gridspine.static.campus_taps import Taps, tap_table
@@ -1141,7 +1142,8 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
                        criteria: SizingCriteria = SizingCriteria(), max_iter: int = MAX_ITER,
                        pcc_switchgear: bool = True, adaptive: bool = True, c8=None,
                        progress=None, should_stop=None, parallel: ParallelRules = ParallelRules(),
-                       pcc_tap_control: str = "campus", period_years=None, not_judged=None) -> dict:
+                       pcc_tap_control: str = "campus", period_years=None, not_judged=None,
+                       cables: CableAssumptions = CableAssumptions()) -> dict:
     """The joint asset choice (module docstring). ``adaptive=False`` holds
     ``beta`` at 1 and ``Delta`` at its start, for comparison. ``c8`` is
     C8's result if already computed; else C8 runs with ``parallel``, the
@@ -1150,7 +1152,8 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     (plan C15): the taps are set by C8's rule inside every AC evaluation,
     and ``period_years``, the project's investment-period weightings (plan
     C14), passed to C8, as is ``not_judged`` (nothing is bought for those
-    elements here either, and their loading is no constraint); the purchases and their renewals are written as C8
+    elements here either, and their loading is no constraint) and ``cables``
+    (what a bought cable is chosen by); the purchases and their renewals are written as C8
     writes them, and the ranking, as C8's, leaves the renewals out
     (``ranked_annual``).
 
@@ -1176,7 +1179,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     if c8 is None:
         c8 = select_assets(campus_spec, hourly, selection, library, req, profile, criteria,
                            pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
-                           period_years=period_years, not_judged=not_judged)
+                           period_years=period_years, not_judged=not_judged, cables=cables)
     state = c8["state"]
     prob = _Problem(campus_spec, hourly, library, req, criteria, state, pcc_tap_control)
     prob.should_stop = should_stop

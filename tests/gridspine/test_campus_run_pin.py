@@ -62,7 +62,9 @@ def content_hash(path: Path) -> str:
         if path.name.startswith("campus_compliance"):
             df = df.map(_before_issue_24)
         if path.name == "campus_investment.csv":
-            df = df.map(lambda x: x.replace(_CABLE_CHECKS, "") if isinstance(x, str) else x)
+            df = df.map(
+                lambda x: x.replace(_CABLE_CHECKS, "") if isinstance(x, str) else x
+            )
         text = df.to_csv(index=False, float_format="%.6g")
     elif path.suffix in (".json", ".yaml"):
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(

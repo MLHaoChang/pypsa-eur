@@ -91,8 +91,11 @@ def test_a_bought_cable_carries_the_current_as_laid(tmp_path, select):
     assert loading["status_with_measures"] == "pass"
 
 
-def test_without_derating_the_library_s_current_counts_as_it_is(tmp_path):
-    out = _bought(tmp_path, *THREE, cables=CableAssumptions(derating=1.0))
+@pytest.mark.parametrize("select", [select_assets, select_assets_milp])
+def test_without_derating_the_library_s_current_counts_as_it_is(tmp_path, select):
+    out = _bought(
+        tmp_path, *THREE, select=select, cables=CableAssumptions(derating=1.0)
+    )
     got = row(out, "cable CB1")
     assert (got["library_id"], got["units"]) == ("C630", 2)
     assert out["spec"]["campus"]["cables"]["CB1"]["max_i_ka"]["value"] == 0.95
