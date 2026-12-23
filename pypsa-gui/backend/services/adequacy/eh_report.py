@@ -417,29 +417,36 @@ PRODUCT_HUB_NOTE = (
     "the study shows one.")
 
 
-def _sells_a_product(n, bus_kind: pd.Series) -> bool:
+UNKNOWN_CURTAILMENT_NOTE = (
+    "The cost per MWh is not established: the solve didn't keep how much load the data centre curtailed.")
+
+
+def _sells_a_product(n, electric: pd.Series) -> bool:
     """Whether a Generator took something other than electricity out of the hub, as a buyer does.
     Heat let go for nothing is waste, not a product."""
+    from services.solver_service import _canonical_load_carrier_key
+
     p = n.generators_t.p
     gens = n.generators.reindex(p.columns)
-    kind = gens["bus"].map(bus_kind)
-    taken = (p * gens["sign"] < -1e-6).any() & (kind != "electrical")
+    taken = (p * gens["sign"] < -1e-6).any() & ~gens["bus"].map(electric).astype(bool)
     cost = n.get_switchable_as_dense("Generator", "marginal_cost").reindex(columns=p.columns)
-    waste = (kind == "heat") & ((p * cost).sum() >= 0)
+    heat = gens["bus"].map(n.buses["carrier"]).map(_canonical_load_carrier_key) == "heat"
+    waste = heat & ((p * cost).sum() >= 0)
     return bool((taken & ~waste).any())
 
 
 def served_electricity_mwh(n, cfg, *, captured: dict | None = None) -> tuple[float | None, str | None]:
     """The electricity the cost at target is divided by, as ``(MWh, None)``, or ``(None, why)``.
 
-    Demand less the unserved energy the solve ``captured``, weighted as the objective weights
+    Demand less what the solve ``captured`` as not delivered: unserved energy, demand response and
+    curtailed data-centre load, whose price is in the cost. Weighted as the objective weights
     the cost it is divided into: by the snapshots' ``objective`` weights, and over the years with
     the discounting. A hub that also makes a product has no such figure (owner decision
     BC-LCOE-2): its cost can't be put on the electricity alone. The bus tells a product from
-    electricity, not the load's own carrier, which may name a use."""
+    electricity (`site_peak.electric_bus`), not the load's own carrier, which may name a use."""
     from services.adequacy.demand import lp_demand_frame
+    from services.adequacy.site_peak import electric_bus
     from services.solver.assumptions import auto_discount_factors
-    from services.solver_service import _canonical_load_carrier_key
 
     if getattr(cfg, "solve_strategy", "full") != "full":
         return None, WINDOWED_SOLVE_NOTE
@@ -448,14 +455,19 @@ def served_electricity_mwh(n, cfg, *, captured: dict | None = None) -> tuple[flo
     if scaled is not None and not scaled.empty:
         demand[scaled.columns] = scaled
     demand = demand.loc[:, n.loads["active"].reindex(demand.columns).astype(bool)]
-    bus_kind = n.buses["carrier"].map(_canonical_load_carrier_key)
-    kind = n.loads["bus"].map(bus_kind).reindex(demand.columns)
-    if (demand.sum()[kind != "electrical"] > 0).any() or _sells_a_product(n, bus_kind):
+    electric = pd.Series({bus: electric_bus(n, bus) for bus in n.buses.index}, dtype=bool)
+    on_electric = n.loads["bus"].map(electric).reindex(demand.columns).astype(bool)
+    if (demand.sum()[~on_electric] > 0).any() or _sells_a_product(n, electric):
         return None, PRODUCT_HUB_NOTE
+    captured = captured or {}
+    curtailed = captured.get("dc_curtailment") or {}
+    if curtailed.get("capture_failed"):
+        return None, UNKNOWN_CURTAILMENT_NOTE
     served = demand.sum(axis=1)
-    lost = (captured or {}).get("lost_load_t")
-    if lost is not None:
-        served = served - lost.clip(lower=0.0).sum(axis=1).reindex(served.index).fillna(0.0)
+    for missed in (captured.get("lost_load_t"), captured.get("dsr_t"), curtailed.get("p_t")):
+        if missed is not None:
+            missed = pd.DataFrame(missed).clip(lower=0.0).sum(axis=1)
+            served = served - missed.reindex(served.index).fillna(0.0)
     served = served * n.snapshot_weightings["objective"]
     if getattr(cfg, "multi_investment_periods", False) and isinstance(n.snapshots, pd.MultiIndex):
         discount = auto_discount_factors(n, cfg)
@@ -813,9 +825,10 @@ def _withhold_old_unit_costs(tea, periods: bool):
 
 def old_shortfall_cost(body: dict) -> bool:
     """Whether a stored study took too much off its cost at target for unserved energy (before
-    E1-28): it left some unserved over several investment periods, which a solve can discount."""
+    E1-28): it left some unserved over several investment periods, which a solve can discount. An
+    unknown amount reads as some."""
     return (body.get("period_basis") == "npv_multi_period"
-            and bool(body.get("achieved_ens_permyriad"))
+            and body.get("achieved_ens_permyriad") != 0
             and not (body.get("tea") or {}).get("electricity_only"))
 
 

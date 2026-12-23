@@ -91,18 +91,54 @@ DISCOUNTED = STAGED | dict(voll=5000.0, auto_discount_periods=True, discount_rat
 @pytest.mark.parametrize(
     "grid_mw, settings, lost_mwh",
     [
+        # 1 of the 7 and 5 of the 11 MW go unserved in a year; one period, no years.
+        (6.0, None, 6.0 * 4380.0),
         # 2 of the 11 MW go unserved in every period.
         (9.0, DISCOUNTED, 2.0 * 4380.0 * 15.0),
         # Only 2040 is short: 11 and 19 MW of demand on 11 MW (the growth is the profile's).
         (11.0, DISCOUNTED | dict(load_scalers={"2040": 2.0}), 8.0 * 4380.0 * 5.0),
     ],
-    ids=["every period", "one period"],
+    ids=["no periods", "every period", "one period"],
 )
 def test_unserved_energy_is_not_served_in_its_own_period(grid_mw, settings, lost_mwh):
-    n = _hub(True)
+    n = _hub(settings is not None)
     n.generators.loc["grid", "p_nom"] = grid_mw
-    tea, lost = _cost_per_mwh(n, **settings)
+    tea, lost = _cost_per_mwh(n, **(settings or dict(voll=5000.0)))
     assert lost == pytest.approx(lost_mwh)
+    assert tea.lcoe_eur_per_mwh == pytest.approx(PRICE)
+
+
+@pytest.mark.parametrize("settings", [None, STAGED | dict(voll=5000.0), DISCOUNTED])
+def test_load_called_off_for_a_price_is_not_served(settings):
+    """8 of the 7 and 11 MW can be bought: 15 MWh at 30 and 3 MWh called off at 100 are 750,
+    and 15 are served, in every pair of hours."""
+    n = _hub(settings is not None)
+    n.generators.loc["grid", "p_nom"] = 8.0
+    called = dict(
+        dsr_price_eur_per_mwh=100.0, dsr_share_of_load=0.5, dsr_buses=["site"]
+    )
+    tea, lost = _cost_per_mwh(n, **((settings or dict(voll=5000.0)) | called))
+    assert lost == pytest.approx(0.0)
+    assert tea.lcoe_eur_per_mwh == pytest.approx(750.0 / 15.0)
+
+
+def test_curtailed_data_centre_load_is_not_served():
+    n = _hub(False)
+    whole, _ = R.served_electricity_mwh(n, SolverConfig())
+    p = pd.Series([0.0, 3.0], index=n.snapshots)
+    capture = {"dc_curtailment": {"p_t": p, "capture_failed": False}}
+    served, _ = R.served_electricity_mwh(n, SolverConfig(), captured=capture)
+    assert whole - served == pytest.approx(3.0 * 4380.0)
+    capture["dc_curtailment"] = {"p_t": None, "capture_failed": True}
+    out = R.served_electricity_mwh(n, SolverConfig(), captured=capture)
+    assert out == (None, R.UNKNOWN_CURTAILMENT_NOTE)
+
+
+@pytest.mark.parametrize("carrier", ["DC", "low voltage", ""])
+def test_every_name_of_an_electric_bus_is_electricity(carrier):
+    n = _hub(False)
+    n.buses.loc["site", "carrier"] = carrier
+    tea, _ = _cost_per_mwh(n, voll=0.0)
     assert tea.lcoe_eur_per_mwh == pytest.approx(PRICE)
 
 
@@ -271,6 +307,8 @@ def test_an_older_report_with_unserved_energy_withholds_its_cost_at_target():
         "note": R.OLD_COST_AT_TARGET_NOTE,
     }
     assert out["completeness"] == {"cost": "not_established", "tea": "ok"}
+    unknown = R.mark_legacy_report(old | {"achieved_ens_permyriad": None})
+    assert unknown["cost_at_target_eur"] is None
     for kept in (
         {"period_basis": "single_period"},
         {"achieved_ens_permyriad": 0.0},
