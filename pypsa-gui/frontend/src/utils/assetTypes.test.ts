@@ -59,7 +59,7 @@ describe('ASSET_TYPES', () => {
       'pvRoof', 'pv', 'wind', 'gasTurbine', 'thermal',
       'flywheel', 'pumpedHydro', 'caes', 'h2store', 'thermalStore', 'bess', 'store',
       'electrolyser', 'fuelCell', 'heatPump', 'chp',
-      'offtake', 'load',
+      'offtake', 'dataHall', 'load',
       'transformer', 'feeder', 'manifold', 'switchyard',
     ])
   })

@@ -86,6 +86,8 @@ const OFFTAKE_RE = /(^|[^a-z])(h2|hydrogen)([^a-z]|$)|heat|gas/i
 const BATTERY_RE = /batter|li-?ion|bess/i
 /** An electrical carrier (an empty carrier counts as electricity, PyPSA's default). */
 const ELECTRICAL_RE = /^(ac|dc|electricity|electric|el|power)?$/i
+/** A load that serves computers, as the data-centre templates and people name it. */
+const DATA_HALL_NAME_RE = /(^|[^a-z])it[ _-]?load|data[ _-]?(hall|cent)/i
 /** Matches nothing: a fallback that is a generic stand-in for every carrier it catches. */
 const NEVER_RE = /(?!)/
 
@@ -132,8 +134,9 @@ const RAW_TYPES: Omit<AssetTypeSpec, 'color' | 'colourToken'>[] = [
 
   // ── Demand ────────────────────────────────────────────────────────────────
   { id: 'offtake', label: 'Offtake (H₂ / heat)', icon: 'factory', match: [{ cls: 'Load', carrier: OFFTAKE_RE }] },
-  // The Load fallback: a data hall, sized from its IT load.
-  { id: 'load', label: 'Data hall', icon: 'load_elec', match: [{ cls: 'Link', carrier: /data.?cent/i, port: 'bus0' }, { cls: 'Load', genericUnless: ELECTRICAL_RE }] },
+  { id: 'dataHall', label: 'Data hall', icon: 'load_elec', match: [{ cls: 'Link', carrier: /data.?cent/i, port: 'bus0' }, { cls: 'Load', carrier: /data.?cent/i }, { cls: 'Load', carrier: ELECTRICAL_RE, name: DATA_HALL_NAME_RE }] },
+  // The Load fallback: any other electrical load.
+  { id: 'load', label: 'Electrical load', icon: 'load_elec', match: [{ cls: 'Load', genericUnless: ELECTRICAL_RE }] },
 
   // ── Infrastructure ────────────────────────────────────────────────────────
   { id: 'transformer', label: 'Transformer', icon: 'transformer', match: [{ cls: 'Transformer' }] },

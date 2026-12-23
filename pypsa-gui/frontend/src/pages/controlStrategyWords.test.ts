@@ -89,6 +89,11 @@ describe('controlStrategyStateWords', () => {
     expect(controlStrategyStateWords({ state: 'unknown', cause: null, missing: [] }, true))
       .toBe('Not yet available: the last campus run kept no record of its inputs. Run the grid checks again.')
   })
+  it('a project without the grid is told that this does not apply, not to run a study', () => {
+    for (const cause of ['no_connection', 'open_connection'] as const) {
+      expect(controlStrategyStateWords({ state: 'not_run', cause, missing: [] })).toMatch(/^Does not apply: .+ no grid strength/)
+    }
+  })
   it('the page and the server say the same sentence per cause', async () => {
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')

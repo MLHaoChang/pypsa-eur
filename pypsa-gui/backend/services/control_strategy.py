@@ -102,9 +102,12 @@ LINE_START = (
 )
 
 #: Why a finished run has no strength table (state ``not_evaluated``): per ``cause``, one sentence.
+#: ``no_connection`` and ``open_connection`` also stand on ``not_run``, where a run would not help.
 #: The study's own failure text is an exception's, so it is not repeated here: the grid readiness
 #: rows carry it. The page has the same sentences (``controlStrategyWords.ts``, parity-tested).
 NO_STRENGTH = {
+    "no_connection": "Does not apply: this project has no connection to the grid, so there is no "
+    "grid strength to base this control on.",
     "open_connection": "Does not apply: the connection to the grid is normally open, so there is "
     "no grid strength to base this control on.",
     "no_converter": "Nothing to propose: the campus file has no converter.",
@@ -155,6 +158,25 @@ def _no_strength(project, run) -> str:
         units, _, _ = _units(_spec(project)["campus"])
         return "failed" if units else "no_converter"
     return "open_connection" if verdict == ce.STRENGTH_NOT_EVALUATED else "no_results"
+
+
+def _without_grid(project) -> str | None:
+    """Why no campus run can give a grid strength, before one ran: ``no_connection`` (no bus is marked as
+    the connection point) or ``open_connection`` (every link there is held open); None otherwise, and
+    when the project's network cannot be read."""
+    import pypsa
+    from gridspine.producers.campus import _marked, _open_tie_rating
+
+    try:
+        n = pypsa.Network(str(ce._network(project)))
+        marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
+        poc = [b for b, v in zip(n.buses.index, marked) if _marked(v)]
+        if not poc:
+            return "no_connection"
+        return "open_connection" if len(poc) == 1 and _open_tie_rating(n, poc[0]) else None
+    except Exception:  # noqa: BLE001 - the page then asks for a run, whose own refusal names the fault
+        logger.warning("whether %s has a grid connection is not known", project.name, exc_info=True)
+        return None
 
 
 def _mva(cell) -> float:
@@ -438,7 +460,8 @@ def _rerun(run, units, pcc):
 
 def proposal(project) -> dict:
     """``{state, reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing,
-    k_gfm_assumed, cut_off, basis}``. ``state``, the first that holds: ``not_run`` (no campus run), ``unknown`` (the
+    k_gfm_assumed, cut_off, basis}``. ``state``, the first that holds: ``not_run`` (no campus run;
+    ``cause`` says when the project has no grid connection to judge), ``unknown`` (the
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``not_evaluated`` (the run has no
     strength table: ``cause`` is why, a key of ``NO_STRENGTH``, from the run's record), ``incomplete`` (a converter bus or
@@ -464,8 +487,12 @@ def proposal(project) -> dict:
     table = run / ce.cs.STRENGTH_CSV
     kept = (manifest, table, run / ce.STRENGTH_META, run / ce.STRENGTH_ERROR)
     if not any(f.is_file() for f in kept):
-        out["reason"] = (
-            "Run the campus study first: the control strategy reads its grid-strength results"
+        cause = _without_grid(project)
+        out.update(
+            cause=cause,
+            reason=NO_STRENGTH[cause]
+            if cause
+            else "Run the campus study first: the control strategy reads its grid-strength results",
         )
         return out
     if (

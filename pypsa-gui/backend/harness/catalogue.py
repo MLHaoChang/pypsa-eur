@@ -397,7 +397,8 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _empty(
         "get_vintage_results",
-        "Per-vintage p_nom_opt aggregates from the most recent solve. Safety: read.",
+        "Per-vintage p_nom_opt aggregates from the most recent solve; `study` has the sizes a finished "
+        "Guided study chose. Safety: read.",
     ),
     _t(
         "get_timeseries",

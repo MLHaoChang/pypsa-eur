@@ -887,3 +887,15 @@ def test_solved_settings_given_only_a_network_reads_the_live_state(monkeypatch):
     monkeypatch.setattr(R, "_results_run", lambda: pytest.fail("resolved a run"))
     monkeypatch.setitem(R._state, "last_solve_settings", {"k": 9})
     assert R._solved_settings(None, object()) == {"k": 9}
+
+
+def test_the_canvas_reads_the_sizes_the_study_chose(client, after_study):
+    """Walkthrough issue 19: the study's solve is a copy, so the project's own components keep size 0."""
+    n = study_solve.fallback()["network"]
+    sizes = client.get("/api/network/vintage_results").json()["study"]["sizes"]
+    assert sizes["Generator"] == pytest.approx(n.generators.p_nom_opt.to_dict())
+
+
+def test_the_projects_own_solve_names_no_study_sizes(client, install_network, monkeypatch):
+    _live_twin(install_network, monkeypatch)
+    assert client.get("/api/network/vintage_results").json()["study"] is None

@@ -58,7 +58,7 @@ describe('buildAssetNodes over the fixture', () => {
   it('types, labels, colours and icons come from the shared taxonomy', () => {
     expect(byName('PV')).toMatchObject({ typeId: 'pv', typeLabel: 'PV field', color: 'var(--color-asset-pv)', icon: 'sun' })
     expect(byName('Gas')).toMatchObject({ typeId: 'thermal', typeLabel: 'Engine gensets (gas)' })
-    expect(byName('DataHall')).toMatchObject({ typeId: 'load', typeLabel: 'Data hall', icon: 'load_elec' })
+    expect(byName('DataHall')).toMatchObject({ typeId: 'dataHall', typeLabel: 'Data hall', icon: 'load_elec' })
     expect(byName('H2 offtake')).toMatchObject({ typeId: 'offtake' })
     expect(byName('BESS')).toMatchObject({ typeId: 'bess', icon: 'battery' })
     expect(byName('H2 tank')).toMatchObject({ typeId: 'h2store', icon: 'hydrogen' })

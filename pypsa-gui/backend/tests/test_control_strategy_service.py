@@ -153,6 +153,29 @@ def test_no_strength_table_is_not_run(hub):
     assert cst.proposal(hub)["state"] == "not_run"
 
 
+@pytest.mark.parametrize("cause", ["no_connection", "open_connection"])
+def test_a_project_without_the_grid_is_not_asked_for_a_run(hub, cause):
+    """Walkthrough issue 18: no campus run can give a grid strength here, so none is asked for."""
+    import pypsa
+
+    path = project_registry.project_dir(hub) / "network.nc"
+    n = pypsa.Network(str(path))
+    if cause == "no_connection":
+        n.buses["eh_poc"] = False
+    else:
+        n.links.loc["grid_import", ["p_min_pu", "p_max_pu"]] = 0.0
+    n.export_to_netcdf(str(path))
+    prop = cst.proposal(hub)
+    assert (prop["state"], prop["cause"]) == ("not_run", cause)
+    assert prop["reason"] == cst.NO_STRENGTH[cause]
+
+
+def test_a_network_that_cannot_be_read_still_asks_for_a_run(hub):
+    (project_registry.project_dir(hub) / "network.nc").write_bytes(b"damaged")
+    prop = cst.proposal(hub)
+    assert prop["cause"] is None and prop["reason"].startswith("Run the campus study first")
+
+
 def _no_table(project, error=None, meta=None):
     """A finished run without a strength table, with what its strength stage recorded."""
     run = _run(project)
@@ -187,7 +210,7 @@ def test_failed_does_not_apply_and_never_run_are_three_answers(hub):
         (neither, "no_results"),
     ):
         assert prop["cause"] == cause and prop["reason"] == cst.NO_STRENGTH[cause]
-    assert len(set(cst.NO_STRENGTH.values())) == len(cst.NO_STRENGTH) == 4
+    assert len(set(cst.NO_STRENGTH.values())) == len(cst.NO_STRENGTH) == 5
     assert all(p["rows"] == [] for p in (failed, not_judged, neither))
 
 

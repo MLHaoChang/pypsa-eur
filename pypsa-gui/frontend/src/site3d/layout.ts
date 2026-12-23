@@ -410,8 +410,8 @@ function candidatesFor(input: SiteInput, ctx: MatchContext, lib: readonly AssetT
  */
 function rooftopPass(objects: SiteObject[], candidates: Candidate[], lib: readonly AssetType[], sizing: SizingMode, footprints: Record<string, AssetFootprint>): void {
   const roofTypes = new Set(lib.filter(t => t.zone === 'roof').map(t => t.id))
-  const hallType = lib.find(t => t.geometry.template === 'hall')?.id
-  const halls = objects.filter(o => o.kind === hallType)
+  const hallTypes = new Set(lib.filter(t => t.geometry.template === 'hall').map(t => t.id))
+  const halls = objects.filter(o => hallTypes.has(o.kind))
   if (!halls.length) return
   const hall = halls.reduce((a, b) => (b.areaM2 > a.areaM2 ? b : a))
   // The hall's body is its first part: its top is the roof. The rooftop

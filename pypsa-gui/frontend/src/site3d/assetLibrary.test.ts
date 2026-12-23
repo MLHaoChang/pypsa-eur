@@ -259,7 +259,10 @@ describe('data-centre plant kinds', () => {
   const kind = (cls: string, comp: Record<string, unknown> & { name: string }) => matchType(cls, comp, ctx)?.type.id
   it('matches the staged template by component name', () => {
     expect(kind('Load', { name: 'cooling', bus: 'dc_mv', carrier: 'AC' })).toBe('dcCooling')
-    expect(kind('Load', { name: 'it_load', bus: 'it_bus', carrier: 'AC' })).toBe('load')
+    expect(kind('Load', { name: 'it_load', bus: 'it_bus', carrier: 'AC' })).toBe('dataHall')
+    expect(kind('Load', { name: 'village', bus: 'it_bus', carrier: 'AC' })).toBe('load')
+    expect(kind('Load', { name: 'tenant', bus: 'it_bus', carrier: 'data centre' })).toBe('dataHall')
+    expect(kind('Load', { name: 'transit_load', bus: 'it_bus', carrier: 'AC' })).toBe('load')
     expect(kind('Link', { name: 'site_transformer', bus0: 'dc_mv', bus1: 'it_bus', carrier: 'AC' })).toBe('dcSubstation')
     expect(kind('Link', { name: 'grid_import', bus0: 'grid', bus1: 'dc_mv', carrier: 'AC' })).toBe('dcSubstation')
     expect(kind('Bus', { name: 'dc_mv', carrier: 'AC' })).toBe('dcSwitchgear')

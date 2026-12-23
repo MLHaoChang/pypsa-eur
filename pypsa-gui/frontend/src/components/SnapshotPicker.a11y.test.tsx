@@ -88,3 +88,13 @@ it('enables the Results toggle once a solve run through the queue lands, without
   await waitFor(() => expect(toggle.disabled).toBe(false), { timeout: 8000 })
   expect(useUIStore.getState().resultsOverlayEnabled).toBe(false)
 }, 12000)
+
+it('shows the results of a finished Guided study, which records no solve of its own', async () => {
+  vi.mocked(simulationApi.getStatus).mockResolvedValue({
+    status: 'idle', condition: null, solve_time: null, dispatch: 'fresh', objective: 3_473_806 } as never)
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={qc}><SnapshotPicker /></QueryClientProvider>)
+  const toggle = await screen.findByRole('button', { name: /Results/ }) as HTMLButtonElement
+  await waitFor(() => expect(toggle.disabled).toBe(false))
+  expect(screen.queryByText('Run a simulation to enable')).toBeNull()
+})

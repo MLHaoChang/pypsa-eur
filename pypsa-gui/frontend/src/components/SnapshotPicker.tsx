@@ -4,6 +4,7 @@ import { STATUS_POLL_MS } from '../site3d/useDispatchFresh'
 import { Eye, EyeOff, ChevronLeft, ChevronRight, Play, Pause, Layers } from 'lucide-react'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
+import { hasSolvedDispatch } from '../utils/solvedDispatch'
 import { networkApi } from '../api/network'
 import { simulationApi, resultsApi } from '../api/simulation'
 
@@ -51,7 +52,7 @@ export default function SnapshotPicker() {
     queryKey: nk(currentProject, 'simulationStatus'), queryFn: simulationApi.getStatus,
     staleTime: 5_000,
     // A solve run through the queue or API never touches this page: poll only while the toggle is disabled.
-    refetchInterval: (q) => (q.state.data?.condition && q.state.data.solve_time != null ? false : STATUS_POLL_MS),
+    refetchInterval: (q) => (hasSolvedDispatch(q.state.data) ? false : STATUS_POLL_MS),
   })
   // AC PF status — when available, decorate the timestamp with a ✓ / ✗
   // glyph reflecting the current snapshot's convergence so users see
@@ -154,7 +155,7 @@ export default function SnapshotPicker() {
 
   const idx = Math.max(activeRange.start, Math.min(resultsSnapshotIdx, activeRange.end))
   const stamp = snap?.snapshots?.[idx] ?? ''
-  const hasResults = !!status?.condition && status.solve_time != null
+  const hasResults = hasSolvedDispatch(status)
   const windowLen = activeRange.end - activeRange.start + 1
   const localIdx = idx - activeRange.start
 
