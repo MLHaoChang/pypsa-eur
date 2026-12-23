@@ -571,6 +571,7 @@ def _campus(hub, rows=ROWS, as_is=None, revision=7, cases=CASES):
     _table(as_is or ROWS).to_csv(run / ce.cs.COMPLIANCE_CSV, index=False)
     _cases(run, cases)
     _history(run)
+    (run / ce.cs.INVEST_SCOPE_JSON).write_text('{"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}')
     step = {
         "id": "solve.3",
         "tool": run_actions.CAMPUS,
@@ -694,6 +695,17 @@ def test_a_missing_invested_table_is_no_evidence_and_the_as_is_table_is_never_re
     assert (
         run_actions.run_files(run) is None
     )  # a settle with no invested table records no run
+
+
+def test_purchases_checked_at_the_selected_hours_only_are_no_evidence(hub):
+    """E9-01: an older run without the mark of a check at every hour is out of date, whatever its table says."""
+    run, step = _campus(hub)
+    assert _contingency(hub, step)["verdict"] == "pass"
+    (run / ce.cs.INVEST_SCOPE_JSON).write_text('{"pcc_switchgear": "campus"}')
+    _settle(run, step)
+    result = _contingency(hub, step)
+    assert result["verdict"] == "not_evaluated"
+    assert "at the selected hours only" in result["reason"]
 
 
 @pytest.mark.parametrize("check", run_actions.CONTINGENCY_CHECKS)

@@ -277,8 +277,8 @@ def test_an_unmatched_branch_shows_on_the_row_and_the_row_never_reads_pass(draft
         row["verdict"] == "fail"
     )  # tripping the one transformer fails; GHOST alone would read unknown
     assert row["note"] == (
-        f"Contingencies from TSO list TSO 2026.con, uploaded {_today(drafted)}. 2 cases screened at each period's "
-        "maximum-import and maximum-export hour. 2 fail. 1 contingency of the list was left out, so the screen "
+        f"Contingencies from TSO list TSO 2026.con, uploaded {_today(drafted)}. 1 outage screened "
+        "at every hour of the project (12). 1 fails. GRID_MV in 2030 fails at 12 of 12 hours. 1 contingency of the list was left out, so the screen "
         "cannot pass (GHOST). Not screened from the list: line 5 “OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 9”: "
         "no branch with that circuit between those buses."
     )
@@ -502,7 +502,7 @@ def test_matching_is_judged_again_at_run_time_after_a_campus_edit(drafted):
     assert row["verdict"] == "unknown"
     assert row["note"] == (
         f"Contingencies from TSO list tso.con, uploaded {_today(drafted)}. No contingency was screened, so the "
-        "screen cannot pass. 2 hours had no contingency to screen. 1 contingency of the list was left out, so "
+        "screen cannot pass. No contingency to screen (period 2030 hours 0-11). 1 contingency of the list was left out, so "
         "the screen cannot pass (SECOND). Not screened from the list: line 2 “OPEN BRANCH FROM BUS 1 TO BUS 2 "
         "CKT 2”: no branch with that circuit between those buses."
     )
@@ -515,7 +515,7 @@ def test_a_list_that_matches_nothing_is_never_a_pass(drafted):
     assert row["verdict"] == "unknown"
     assert row["note"] == (
         f"Contingencies from TSO list ghost.con, uploaded {_today(drafted)}. No contingency was screened, so the "
-        "screen cannot pass. 2 hours had no contingency to screen. 1 contingency of the list was left out, so the screen cannot pass (GHOST). "
+        "screen cannot pass. No contingency to screen (period 2030 hours 0-11). 1 contingency of the list was left out, so the screen cannot pass (GHOST). "
         "Not screened from the list: line 2 “OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 9”: "
         "no branch with that circuit between those buses."
     )

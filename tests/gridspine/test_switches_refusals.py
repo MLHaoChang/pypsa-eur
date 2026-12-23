@@ -114,11 +114,15 @@ NETS = {
     ),
     "drivers/campus_study.py:_gc03_hour_net": (
         {"apply_snapshot", "registry_from_net"},
-        ("_gc03_fault_net", "planning_campus"),
+        ("_gc03_fault_net", "_planning_hour"),
     ),
     "drivers/campus_study.py:planning_campus": (
-        {"branch_contingencies", "read_contingency_list", "screen_planning"},
+        {"read_contingency_list"},
         "the run's file",
+    ),
+    "drivers/campus_study.py:_planning_hour": (
+        {"branch_contingencies", "screen_planning"},
+        "itself",
     ),
     "drivers/campus_study.py:_gc03_fault_net": (
         {"genset_machine", "registry_from_net"},
@@ -265,6 +269,7 @@ def test_a_listed_reader_of_units_never_touches_the_net():
 #: file, and the island net, whose only borrower ``units_from_campus`` refuses.
 BORROWED = {
     ("handoff/campus_bundle.py", "_source"),
+    ("static/campus_invest.py", "_hour_context"),  # the joint choice builds its campus first, which refuses
     ("static/island_flow.py", "_build"),
     ("static/island_sc.py", "_param"),
     ("static/island_sc_seq.py", "_p"),

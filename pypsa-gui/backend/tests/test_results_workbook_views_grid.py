@@ -246,7 +246,7 @@ def _hub_state(scale: float = 1.0, results: bool = True) -> dict:
                   "annualised_eur_per_a": 21_000.0 * scale}],
         "compliance_invested": [{"check": "pcc_reactive", "status_as_is": "fail",
                                  "status_with_measures": "pass", "value_with_measures": 9.0}],
-        "history": [], "unresolved": [], "taps": None, "tap_hours_moved": None, "scope": None,
+        "history": [], "unresolved": [], "taps": None, "tap_positions": None, "tap_hours_moved": None, "scope": None,
         "cost_basis": None, "harmonic_scan": None, "voltage_stability": None,
     }
     return {"results": res if results else None, "stale": False, "grid_code_changed": False}

@@ -255,7 +255,8 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
             <p className="text-[12px] text-muted">
               A steady-state AC load-flow study at the hub's critical hours. It sizes the transformers and the
               reactive compensation, checks short circuit against the switchgear, and checks the PCC against
-              the chosen grid code. It is not a dynamic study, and not a compliance certificate.
+              the chosen grid code. The purchases and the outage (N-1) screen are checked at every hour of the
+              project. It is not a dynamic study, and not a compliance certificate.
             </p>
           </PageSection>
         </div>

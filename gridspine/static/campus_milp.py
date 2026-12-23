@@ -1157,8 +1157,9 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     per iteration), ``sizing`` (the transformer sizing the margin was
     judged by, on C8's dispatch), ``lin_errors`` (per trial and constraint, AC minus the
     linear prediction, in scale units), ``comparison`` (per need, C8
-    against the MILP), ``summary`` and ``fallback`` (None, or why C8's
-    result is returned)."""
+    against the MILP), ``summary``, ``fallback`` (None, or why C8's
+    result is returned) and ``chosen`` (the problem and the point returned,
+    None for C8's; for ``campus_joint``)."""
     if c8 is None:
         c8 = select_assets(campus_spec, hourly, selection, library, req, profile, criteria,
                            pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
@@ -1294,6 +1295,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
         out = _result(c8, prob, best, hist, c8_cost, stop)
     out["lin_errors"] = pd.DataFrame(lin_rows, columns=["iteration", "constraint", "error"])
     out["sizing"] = (best.study if out["fallback"] is None else state.study).sizing
+    out["chosen"] = (prob, best if out["fallback"] is None else None)
     return out
 
 

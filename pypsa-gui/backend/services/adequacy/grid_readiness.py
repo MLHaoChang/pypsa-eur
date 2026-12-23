@@ -2765,6 +2765,28 @@ def _gc03_missing(run: pathlib.Path, what: str, campus_yaml: str) -> str:
     return f"No campus run with the {what} yet: run the campus study"
 
 
+#: A planning record from before every hour was judged (E9-01).
+PLANNING_TWO_HOURS = ("Out of date: this run screened each outage at two hours per period, and an outage can overload "
+                      "the plant at another")
+_PLANNING_HOURS = ("hours_due", "hours_judged", "hours_failed", "failing_hours")
+
+
+def _planning_failing(frame) -> str:
+    """The failing outages of a planning table with their hours, the most failing hours first; the first three."""
+    bad = frame[frame["verdict"].astype(str) == "fail"].copy()
+    bad = bad.sort_values("hours_failed", ascending=False, kind="stable")
+    words = []
+    for r in bad.head(3).to_dict("records"):
+        n, load, at = _num(r["hours_failed"]), _num(r.get("worst_loading_pct")), _num(r.get("worst_loading_hour"))
+        worst = (f", {load:.1f} % loading at worst (hour {int(at)})"
+                 if load is not None and at is not None and load > 100 else "")
+        words.append(f"{r['contingency_id']} in {r['period']} fails at {int(n or 0)} of "
+                     f"{int(_num(r['hours_due']) or 0)} hours{worst}.")
+    if len(bad) > 3:
+        words.append(f"{len(bad) - 3} more fail{'s' if len(bad) == 4 else ''}.")
+    return " ".join(words)
+
+
 def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     """(verdict, note) of a planning summary, judged on its own counts: a pass needs the summary's "pass"
     and no failing, non-converged, unscreened or excluded case; a summary whose verdict or counts disagree
@@ -2774,27 +2796,40 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     if cases is None or failures is None or not all(isinstance(v, list) for v in lists.values()):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
+    due, judged = _count(meta.get("hours_total")), _count(meta.get("hours_judged"))
+    from gridspine.static.every_hour import out_of_date
+
+    if (out_of_date(meta) or due is None or judged is None
+            or (cases and frame is not None and not set(_PLANNING_HOURS) <= set(frame.columns))):
+        return None, PLANNING_TWO_HOURS
     if nc or failures:
         expect = "fail"
     elif cases == 0:
         expect = "not_evaluated"
-    elif un or ex:
+    elif un or ex or judged < due:
         expect = "incomplete"
     else:
         expect = "pass"
     table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
                 and int((frame["verdict"].astype(str) == "fail").sum()) == failures) if cases else True
-    if meta.get("verdict") != expect or failures > cases or not table_ok:
+    if expect == "pass":  # a pass needs every row passing at every hour due
+        table_ok = table_ok and bool((frame["verdict"].astype(str) == "pass").all()
+                                     and (frame["hours_judged"] == frame["hours_due"]).all())
+    if meta.get("verdict") != expect or failures > cases or judged > due or not table_ok:
         return None, "The run's planning record disagrees with its own counts"
-    words = [f"{cases} case{'s' if cases != 1 else ''} screened at each period's maximum-import and "
-             f"maximum-export hour.", f"{failures} fail{'s' if failures == 1 else ''}."]
+    periods = frame["period"].nunique() if cases else 1
+    words = [f"{cases} outage{'s' if cases != 1 else ''}{' (each period counted)' if periods > 1 else ''} screened at "
+             + (f"every hour of the project ({due})." if judged == due else f"{judged} of {due} hours, so the screen "
+                "cannot pass."), f"{failures} fail{'s' if failures == 1 else ''}."]
+    if failures and (failing := _planning_failing(frame)):
+        words.append(failing)
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
     if nc:
-        words.append(f"{nc} load flow{'s' if nc != 1 else ''} did not solve, and each counts as a violation "
+        words.append("The load flow has no solution before any outage, which fails every outage of the hour "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
     if un:
-        words.append(f"{un} hour{'s' if un != 1 else ''} had no contingency to screen.")
+        words.append(f"No contingency to screen ({', '.join(map(str, lists['unscreened'][:3]))}{', …' if un > 3 else ''}).")
     if ex:
         words.append(f"{ex} contingenc{'ies' if ex != 1 else 'y'} of the list {'were' if ex != 1 else 'was'} "
                      f"left out, so the screen cannot pass "
@@ -2814,8 +2849,8 @@ def _planning_rows(inp: _Inputs) -> list[dict]:
 
 def _planning_judged(inp: _Inputs) -> list[dict]:
     """The planning-criteria screen of the campus run (``campus_study.planning_campus``): thermal, voltage
-    and angle limits after each contingency of the campus N-1 or of the TSO's stored list (GC-26), at each
-    period's maximum-import and maximum-export hour. A pass needs every case screened and passing (fail
+    and angle limits after each contingency of the campus N-1 or of the TSO's stored list (GC-26), at every
+    hour of the project (E9-01). A pass needs every case screened and passing (fail
     closed), and the run must have screened the list stored now."""
     import pandas as pd
 
@@ -2850,8 +2885,9 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=f"{note}: rerun the campus study", **common)]
     source = meta.get("source") if isinstance(meta.get("source"), str) else "the campus N-1"
-    # the violations: failing cases and load flows that did not solve
-    violations = meta["failures"] + len(meta["not_converged"])
+    # the violations: the failing outages; hours without a load flow solution fail each of them, and count
+    # by themselves only where nothing was screened
+    violations = meta["failures"] or len(meta["not_converged"])
     return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
                  note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
 
@@ -3302,7 +3338,8 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
                                               project_registry.project_dir(project) / ce.NETWORK_FILE)):
                 return None, False, True
             try:
-                return rows, ce._stale(project, d), False
+                older = name == cs.COMPLIANCE_INVESTED_CSV and not ce.invested_every_hour(d / "run")
+                return rows, older or ce._stale(project, d), False
             except Exception:  # noqa: BLE001 - a corrupt manifest is a named unreadable state, not a crash
                 return None, False, True
     return None, False, False

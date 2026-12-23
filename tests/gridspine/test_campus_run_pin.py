@@ -97,6 +97,8 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     return {f.name: content_hash(f) for f in sorted(run.iterdir())}
 
 
+# E9-01: the investment is judged at every hour, so its dispatch table has every hour, its scope says how
+# many, and the run notes the processes used. The purchases, the cost and the verdicts here are as before.
 MASTER = {
     False: {
         "campus.yaml": "84e15adf89828cd6",
@@ -104,9 +106,9 @@ MASTER = {
         "campus_compliance_invested.csv": "742272a89a67bfa2",
         "campus_cost.csv": "5f7df15c0995d3bc",
         "campus_hourly.csv": "2e8f3414f964249e",
-        "campus_invest_dispatch.csv": "5ea1fb1f86adf380",
+        "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "0d25e60122b9e513",
+        "campus_invest_scope.json": "ac00d1e9b3fa13f7",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "6f5a2243bebf5f3b",
         "campus_investment.csv": "9b693e1f4e16191a",
@@ -123,6 +125,7 @@ MASTER = {
         "campus_short_circuit.csv": "aeeadb05e159dd55",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "bf0e05bf9c738699",
+        "campus_workers.json": "a8570c04970d7b8a",
     },
     True: {
         "campus.yaml": "d688948fdd1b5f6c",
@@ -130,9 +133,9 @@ MASTER = {
         "campus_compliance_invested.csv": "81ca66e3a70f31f0",
         "campus_cost.csv": "346e7bc713cbbcf0",
         "campus_hourly.csv": "2e8f3414f964249e",
-        "campus_invest_dispatch.csv": "5ea1fb1f86adf380",
+        "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "0d25e60122b9e513",
+        "campus_invest_scope.json": "ac00d1e9b3fa13f7",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
         "campus_investment.csv": "4ac4c5344a1f1a95",
@@ -149,6 +152,7 @@ MASTER = {
         "campus_short_circuit.csv": "0c2700246a188390",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "2fca442a6fa7d81a",
+        "campus_workers.json": "a8570c04970d7b8a",
     },
 }
 

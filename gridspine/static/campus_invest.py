@@ -219,6 +219,8 @@ from gridspine.static.campus_flow import (
 from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
+from gridspine.static.every_hour import judge_hours
+from gridspine.static.planning_hours import period_hours
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
 from gridspine.templates.grid_codes import load_grid_code
 
@@ -389,25 +391,57 @@ def taps_dispatch(campus, rows, req, tapper):
     return r, flows, log, hunted
 
 
+@dataclasses.dataclass(frozen=True)
+class HourRun:
+    """How the hours of a study are run: over ``workers`` processes, hours
+    with the same inputs once (``alike``, ``every_hour.alike_hours``; None runs
+    each), ``should_stop()`` asked between two hours (``parallel.Stopped``),
+    ``progress(done, total)`` told as they finish."""
+    workers: int = 1
+    alike: dict | None = None
+    should_stop: object = None
+    progress: object = None
+
+
+def _hour_context(campus, rows_of, req, recheck, profile, pcc_tap_control):
+    tapper = Taps(campus, profile, pcc_tap_control) if recheck and profile is not None else None
+    return campus, rows_of, req, recheck, tapper
+
+
+def _study_hour(context, key):
+    """One hour of ``_study``: ``(ReactiveResult, flows, tap log, hunted)``. An error names the hour."""
+    campus, rows_of, req, recheck, tapper = context
+    refuse_built(campus)
+    try:
+        if recheck:
+            return taps_dispatch(campus, rows_of[key], req, tapper)
+        return reactive_need(campus, rows_of[key], req, residual=True), solve_cases(campus, rows_of[key]), {}, False
+    except ContractError as exc:
+        raise ContractError(f"investment, period {key[0]} hour {key[1]}: {exc}") from exc
+    except Exception as exc:
+        raise RuntimeError(f"investment, period {key[0]} hour {key[1]}: {type(exc).__name__}: {exc}") from exc
+
+
 def _study(campus, hours, rows_of, installed, req, criteria, recheck, profile=None,
-           pcc_tap_control="campus") -> _Study:
+           pcc_tap_control="campus", run: HourRun = HourRun(), given=None) -> _Study:
     """Part one's calculation on ``campus``. ``recheck`` dispatches the real
     equipment only and solves every case with that dispatch in place; with
-    ``profile`` it also sets the on-load taps (plan C15, ``campus_taps``)."""
+    ``profile`` it also sets the on-load taps (plan C15, ``campus_taps``).
+    ``run`` says how the hours are run. ``given`` (``{hour: a _study_hour
+    result}``) are hours solved already, taken as they are."""
+    given = given or {}
+    context = (campus, rows_of, req, recheck, profile, pcc_tap_control)
+    todo = [h for h in hours if h not in given]
+    ran = {**given, **judge_hours(todo, _study_hour, _hour_context, context, alike=run.alike, n_workers=run.workers,
+                                  should_stop=run.should_stop, progress=run.progress)} if todo else given
+    tapper = _hour_context(*context)[-1]
     reactive, flows, taps, hunted = {}, {}, [], []
-    tapper = Taps(campus, profile, pcc_tap_control) if recheck and profile is not None else None
     for key in hours:
-        rows = rows_of[key]
-        if recheck:
-            r, flows[key], log, hunt = taps_dispatch(campus, rows, req, tapper)
-            if tapper is not None:
-                taps += tapper.rows(key, log)
-            if hunt:
-                hunted.append(key)
-        else:
-            r = reactive_need(campus, rows, req, residual=True)
-            flows[key] = solve_cases(campus, rows)
-        reactive[key] = r
+        reactive[key], flows[key], log, hunt = ran[key]
+        if tapper is not None:
+            taps += tapper.rows(key, log)
+        if hunt:
+            hunted.append(key)
     return study_from(campus, reactive, flows, installed, req, criteria, recheck, tap_table(taps), tapper,
                       tuple(hunted))
 
@@ -1006,7 +1040,8 @@ def _failures(study, compliance, needs, req, criteria):
     if not study.converged:
         bad = [k for k, r in study.reactive.items() if not r.converged] + \
               [k for k, cs in study.flows.items() if not all(f.converged for f in cs.values())]
-        return [*out, (None, "load_flow", f"the re-solve did not converge at (period, hour) {sorted(set(bad))}", 0)]
+        where = "; ".join(period_hours(p, [h for q, h in bad if q == p]) for p in sorted({p for p, _ in bad}))
+        return [*out, (None, "load_flow", f"the re-solve did not converge at {where}", 0)]
     q = study.q[study.q["converged"].astype(bool)]
     excess = q["q_final_mvar"].abs() - req.q_limit_mvar
     if (excess > Q_TOL).any():
@@ -1423,7 +1458,7 @@ def _dispatch_table(study):
 def select_assets(campus_spec, hourly, selection, library, req, profile, criteria: SizingCriteria = SizingCriteria(),
                   max_iter: int = MAX_ITER, pcc_switchgear: bool = True,
                   parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus",
-                  period_years=None) -> dict:
+                  period_years=None, run: HourRun = HourRun()) -> dict:
     """Least-cost assets for ``campus_spec`` at the selected hours, AC-checked
     (module docstring). ``profile`` is a grid-code profile or its name.
 
@@ -1447,7 +1482,9 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
 
     ``period_years`` is ``{period: years}``, the project's investment-period
     weightings (plan C14, ``period_spans``); None takes every span as
-    assumed. The horizon they give, and its notes, are ``scope["horizon"]``."""
+    assumed. The horizon they give, and its notes, are ``scope["horizon"]``.
+
+    ``run`` says how the hours are run (``HourRun``)."""
     profile = load_grid_code(profile) if isinstance(profile, str) else profile
     if pcc_tap_control not in PCC_TAP_CONTROL:
         raise ContractError(f"pcc_tap_control is {pcc_tap_control!r}; allowed {list(PCC_TAP_CONTROL)}")
@@ -1460,7 +1497,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     installed = _installed(hourly)
     periods = sorted(installed)
     spans, span_source = period_spans(periods, period_years)
-    base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False)
+    base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False, run=run)
     as_is = _compliance(base, req, profile)
     skip = frozenset() if pcc_switchgear else frozenset({str(campus_spec["campus"]["pcc"]["bus"])})
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel)
@@ -1469,7 +1506,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     for it in range(1, max_iter + 1):
         spec, added = _apply(campus_spec, needs, lib_by_id)
         study = _study(build_campus(spec), hours, rows_of, installed, req, criteria, recheck=True, profile=profile,
-                       pcc_tap_control=pcc_tap_control)
+                       pcc_tap_control=pcc_tap_control, run=run)
         compliance = _compliance(study, req, profile, trial=True)
         fails = [f for f in _failures(study, compliance, needs, req, criteria)
                  if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in skip]

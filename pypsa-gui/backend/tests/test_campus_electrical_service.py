@@ -485,15 +485,17 @@ def test_the_pcc_switchgear_is_costed_to_the_campus_unless_the_operator_owns_it(
     ce.draft(hub)
     mine = ce.run(hub, {"k": 1, "pf": 0.95})
     from gridspine.static.campus_invest import ParallelRules
+    hours = {"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
     rules = ParallelRules().scope()                   # plan C13: the rules for adding units, written with the run
     def scope(res):                                   # plan C14 adds the horizon, the hub's one period: one year
         assert res["results"]["scope"]["horizon"]["period_years"] == {"2030": 1}
         return {k: v for k, v in res["results"]["scope"].items() if k != "horizon"}
-    assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus"}
+    assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", **hours}
     assert mine["settings"]["pcc_switchgear_by_operator"] is False
     assert [r["status"] for r in pcc_switchgear_rows(mine["results"])] == ["chosen"]
     theirs = ce.run(hub, {"k": 1, "pf": 0.95, "pcc_switchgear_by_operator": True})
-    assert scope(theirs) == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus"}
+    assert scope(theirs) == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus",
+                             **hours}
     assert theirs["settings"]["pcc_switchgear_by_operator"] is True
     assert not [r for r in pcc_switchgear_rows(theirs["results"]) if r["status"] == "chosen"]
     assert theirs["results"]["cost"][0]["capex_eur"] < mine["results"]["cost"][0]["capex_eur"]
@@ -531,15 +533,22 @@ def test_who_moves_the_pcc_taps_reaches_the_engine_and_is_saved_with_the_setting
     assert seen == ["campus", "grid_operator"]
 
 
-def test_the_hours_that_moved_a_tap_are_counted_once_each():
+def test_the_hours_that_moved_a_tap_are_counted_once_each(tmp_path, monkeypatch):
     """Counted by hand: hour 7 moved two units in two cases, hour 19 one,
-    hour 3 none; a run that did not invest has no count."""
+    hour 3 none; a run that did not invest has no count. The rows handed out
+    are the furthest moves, in the table's own order."""
     row = lambda h, case, unit, moved: {"period": 2030, "hour": h, "case": case, "transformer": unit,
                                         "group": "TR1+TR2", "tap_pos": moved, "ratio_pct": 100.0, "moved_by": moved}
     taps = [row(7, "intact", "TR1", -2), row(7, "intact", "TR2", -2), row(7, "N-1:TR1", "TR2", -4),
             row(19, "intact", "TR1", 1), row(3, "intact", "TR1", 0)]
-    assert ce._tap_hours_moved(taps) == 2
-    assert ce._tap_hours_moved([]) == 0 and ce._tap_hours_moved(None) is None
+    table = tmp_path / "taps.csv"
+    assert ce._taps(table) == {"taps": None, "tap_positions": None, "tap_hours_moved": None}
+    pd.DataFrame(taps).to_csv(table, index=False)
+    assert ce._taps(table) == {"taps": taps, "tap_positions": 5, "tap_hours_moved": 2}
+    monkeypatch.setattr(ce, "TAP_ROWS", 2)
+    assert ce._taps(table) == {"taps": [taps[0], taps[2]], "tap_positions": 5, "tap_hours_moved": 2}
+    pd.DataFrame(taps[:0], columns=list(taps[0])).to_csv(table, index=False)
+    assert ce._taps(table) == {"taps": [], "tap_positions": 0, "tap_hours_moved": 0}
 
 
 def test_the_taps_are_read_back_with_the_results_and_the_hours_that_moved_one_are_counted(hub):
@@ -730,7 +739,8 @@ def test_the_investment_summary_for_the_copilot_carries_the_caveats_with_the_num
     assert out["library_is_default"] is True and out["stale"] is False
     from gridspine.static.campus_invest import ParallelRules
     assert {k: v for k, v in out["scope"].items() if k != "horizon"} == {
-        "pcc_switchgear": "campus", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus"}
+        "pcc_switchgear": "campus", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus",
+        "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
     # plan C14: the hub is one period, so the horizon is one year, said with the run
     h = out["scope"]["horizon"]
     assert h["period_years"] == {"2030": 1} and h["source"] == {"2030": "single period: one year"}
@@ -1078,7 +1088,7 @@ def fake_investment(project, rows, library_text=None, scope="campus"):
     run_dir = ce.campus_dir(project) / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows, columns=INVEST_COLUMNS).to_csv(run_dir / ce.cs.INVESTMENT_CSV, index=False)
-    (run_dir / ce.cs.INVEST_SCOPE_JSON).write_text(json.dumps({"pcc_switchgear": scope}))
+    (run_dir / ce.cs.INVEST_SCOPE_JSON).write_text(json.dumps({"pcc_switchgear": scope, "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}))
     (run_dir / ce.USED_LIBRARY_FILE).write_text(library_text or default_library_text())
     return run_dir
 

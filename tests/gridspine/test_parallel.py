@@ -3,7 +3,9 @@ the same tables in the same order at any worker count, a worker's error
 raised with its traceback, and a stop that leaves no worker behind."""
 import json
 import multiprocessing
+import os
 import time
+from concurrent.futures.process import BrokenProcessPool
 
 import pandas as pd
 import pytest
@@ -92,6 +94,19 @@ def test_the_first_failure_in_input_order_is_raised_as_serially():
     assert multiprocessing.active_children() == []
 
 
+def _dies_at_hour_two(context, item):
+    if item[1] == 2:
+        time.sleep(1.0)  # the hours before it are done by then
+        os._exit(1)
+    return item
+
+
+def test_a_worker_that_dies_names_the_first_hour_without_a_result():
+    hours = [(2030, h) for h in range(3)]
+    with pytest.raises(BrokenProcessPool, match="process died.*period 2030 hour 2 is the first without a result"):
+        P.ordered_map(_dies_at_hour_two, hours, _context, (0,), n_workers=2)
+
+
 def test_the_study_and_the_cuts_are_the_same_tables_at_any_worker_count():
     camp = ups_campus(transfers=False, scenarios=("seamless", "ups_bridged", "planned"))
     ih, iu = island_tables()
@@ -111,7 +126,7 @@ def test_the_driver_writes_the_same_bytes_at_any_worker_count(tmp_path):
     from gridspine.drivers import campus_study as D
     from tests.gridspine.test_campus_island_frequency_driver import campus_spec, write_run
 
-    names = (D.FREQ_E1_HOURLY_CSV, D.FREQ_EVENTS_CSV, D.FREQ_LOSSES_CSV, D.FREQ_BRIDGE_CSV, D.FREQ_PLANNED_CSV,
+    names = (D.FREQ_EVENTS_CSV, D.FREQ_LOSSES_CSV, D.FREQ_BRIDGE_CSV, D.FREQ_PLANNED_CSV,
              D.FREQ_UPS_CSV, D.FREQ_SUMMARY_JSON, D.FREQ_CUTS_CSV, D.CAMPUS_MANIFEST)
     out = {}
     for n in (1, 2):
@@ -122,8 +137,7 @@ def test_the_driver_writes_the_same_bytes_at_any_worker_count(tmp_path):
         # the count used, never more than the items, beside the manifest (hashed elsewhere), not in it
         assert json.loads((run / D.WORKERS_JSON).read_text()) == {
             "island_frequency": P.used(n, len(D.island_hours(run))),
-            "cuts": P.used(n, len(F.cut_events(pd.read_csv(run / D.FREQ_EVENTS_CSV),
-                                               pd.read_csv(run / D.FREQ_E1_HOURLY_CSV))))}
+            "cuts": P.used(n, len(F.cut_events(pd.read_csv(run / D.FREQ_EVENTS_CSV))))}
         assert n == 1 or json.loads((run / D.WORKERS_JSON).read_text())["island_frequency"] == 2   # three hours, two workers
     assert len(out[1][D.FREQ_CUTS_CSV]) > 100 and out[1] == out[2]
 

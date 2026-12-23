@@ -376,14 +376,15 @@ def test_the_pcc_switchgear_scope_is_a_study_setting_and_is_written(tmp_path, pr
     assert f"switchgear {pcc}" not in set(by_operator["investment"]["need"])
     from gridspine.static.campus_invest import ParallelRules
     rules = ParallelRules().scope()
+    hours = {"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
 
     def scope():
         got = json.loads((run / INVEST_SCOPE_JSON).read_text())
         assert got["horizon"]["period_years"] == {"2030": 1, "2040": 1}                  # plan C14
         return {k: v for k, v in got.items() if k != "horizon"}
-    assert scope() == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus"}
+    assert scope() == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus", **hours}
     invest_campus(run)
-    assert scope() == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus"}
+    assert scope() == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", **hours}
     # the rules for adding units next to existing ones are passed on and written with the run (plan C13)
     invest_campus(run, parallel=ParallelRules(uk_tol=0.075))
     written = json.loads((run / INVEST_SCOPE_JSON).read_text())["parallel"]
@@ -450,6 +451,11 @@ def test_investing_by_milp_writes_c8s_files_and_the_milp_history(tmp_path, proje
     assert set(_judged(comp)["status_with_measures"]) <= {"pass", "not_rated"}
     s = out["summary"]
     assert s["milp_cost"] <= s["c8_cost"] + 1e-6
+    # the purchase was checked at every hour of the project, the joint choice made for some of them (E9-01)
+    every = {(p, h) for p in (2030, 2040) for h in range(6)}
+    assert set(zip(out["pcc"]["period"], out["pcc"]["hour"])) == every
+    assert s["hours_total"] == s["hours_judged"] == 12 and 2 <= s["hours_in_set"] <= 12 and s["rounds"] >= 1
+    assert s["plant_from"] == ("least_cost" if s["fallback"] else "joint")
     cost = pd.read_csv(run / COST_CSV)
     assert list(cost["period"]) == [2030, 2040]
     cmp_ = pd.read_csv(run / MILP_COMPARISON_CSV)
@@ -461,19 +467,23 @@ def test_investing_by_milp_writes_c8s_files_and_the_milp_history(tmp_path, proje
 def test_a_cancelled_milp_still_writes_its_files_and_the_least_cost_pick_takes_no_hooks(tmp_path, project):
     """``invest_campus(method="milp")`` hands ``progress`` and ``should_stop``
     to the loop (plan C12): cancelled at once, it writes the same files with
-    C8's result, flagged, and ``stop == "cancelled"``."""
+    C8's result, flagged, and ``stop == "cancelled"``. Stopped before that result
+    is there, either method writes nothing (E9-01)."""
     import pandas as pd
     from gridspine.drivers.campus_study import MILP_COMPARISON_CSV, MILP_HISTORY_CSV
+    from gridspine.static.parallel import Stopped
     run = tmp_path / "run"
     prepare_campus(run, draft_from_project(project).spec, project)
     rank_campus(run, k=1)
     with pytest.raises(ContractError, match="milp"):
         invest_campus(run, progress=lambda *a: None)
-    with pytest.raises(ContractError, match="milp"):
-        invest_campus(run, should_stop=lambda: False)
+    for method in ("least_cost", "milp"):
+        with pytest.raises(Stopped):
+            invest_campus(run, method=method, should_stop=lambda: True)
     assert not (run / INVESTMENT_CSV).exists()
     seen = []
-    out = invest_campus(run, method="milp", progress=lambda i, n, s: seen.append((i, n)), should_stop=lambda: True)
+    out = invest_campus(run, method="milp", progress=lambda i, n, s: seen.append((i, n)),
+                        should_stop=lambda: bool(seen))
     assert out["summary"]["stop"] == "cancelled" and out["summary"]["fallback"] is True
     assert seen == [(0, 20)]
     for name in (INVESTMENT_CSV, COST_CSV, INVESTED_YAML, COMPLIANCE_INVESTED_CSV, MILP_HISTORY_CSV,

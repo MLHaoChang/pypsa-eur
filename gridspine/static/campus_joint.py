@@ -1,0 +1,365 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+The joint asset choice held against every hour of a study (E9-01).
+
+The MILP (``campus_milp``) needs seconds per hour and iteration, so it chooses
+over a small set of hours. What it chooses is then re-checked by AC load flow
+at every hour. The worst failing hour of each check joins the set and the
+choice is made again, until the purchase holds at every hour or the search
+ends: at ``JointLimit``, at an hour without a load flow solution, or when an
+hour of the set fails again. Then the least-cost choice, itself judged at
+every hour, stands. So the purchase returned holds at every hour, and is the
+cheapest found for the hours in the set only.
+"""
+
+import dataclasses
+import time
+
+import pandas as pd
+
+from gridspine.ingest.campus import build_campus
+from gridspine.static import parallel
+from gridspine.static.campus_flow import SizingCriteria, size_transformers
+from gridspine.static.campus_invest import (
+    HourRun,
+    _compliance,
+    _dispatch_table,
+    _failures,
+    _hour_context,
+    _investment,
+    _pcc_table,
+    _study_hour,
+    ParallelRules,
+    ranked_annual,
+    select_assets,
+    study_from,
+    with_measures,
+)
+from gridspine.static.campus_milp import (
+    COST_TOL,
+    HISTORY_COLUMNS,
+    select_assets_milp,
+)
+from gridspine.static.campus_taps import tap_table
+from gridspine.static.every_hour import HOURS_RULE, judge_hours
+
+
+@dataclasses.dataclass(frozen=True)
+class JointLimit:
+    """How long the joint choice may search: ``rounds`` of choosing and re-checking, and ``seconds`` in all."""
+
+    rounds: int = 5
+    seconds: float = 3600.0
+
+
+@dataclasses.dataclass
+class _Candidate:
+    """One round's purchase, judged at every hour."""
+
+    needs: list
+    added: dict
+    spec: dict
+    study: object
+    compliance: pd.DataFrame
+    fails: list
+    joint: bool
+
+
+def _recheck(out, c8, hours, rows_of, req, criteria, pcc_tap_control, run) -> _Candidate:
+    """
+    The round's choice at every hour of ``hours``: the joint dispatch at
+    the hours it was chosen for, the least-cost dispatch rule at the others
+    and for the sizing margin, as in the choice itself.
+    """
+    prob, best = out.get("chosen") or (None, None)
+    state = c8["state"]
+    if best is None:
+        needs, added, spec, own = state.needs, state.added, c8["spec"], {}
+    else:
+        needs, spec, added = prob.realise(best.point)
+        own = best.study.flows
+    campus = build_campus(spec)
+    context = (campus, rows_of, req, True, state.profile, pcc_tap_control)
+    ran = judge_hours(
+        hours,
+        _study_hour,
+        _hour_context,
+        context,
+        alike=run.alike,
+        n_workers=run.workers,
+        should_stop=run.should_stop,
+        progress=run.progress,
+    )
+    tapper = _hour_context(*context)[-1]
+    taps, hunted = [], []
+    for h in hours:
+        if h not in own:
+            taps += tapper.rows(h, ran[h][2])
+            hunted += [h] if ran[h][3] else []
+    if own:
+        taps += best.study.taps.to_dict("records")
+    study = study_from(
+        campus,
+        {h: best.study.reactive[h] if h in own else ran[h][0] for h in hours},
+        {h: own.get(h, ran[h][1]) for h in hours},
+        state.installed,
+        req,
+        criteria,
+        True,
+        tap_table(taps).sort_values(["period", "hour"], kind="stable", ignore_index=True),
+        tapper,
+        hunted,
+    )
+    study.sizing = size_transformers({h: ran[h][1] for h in hours}, campus, criteria)
+    compliance = _compliance(study, req, state.profile, trial=True)
+    fails = [
+        f
+        for f in _failures(study, compliance, needs, req, criteria)
+        if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in state.skip_buses
+    ]
+    return _Candidate(needs, added, spec, study, compliance, fails, best is not None)
+
+
+def _worst_hours(cand: _Candidate) -> list:
+    """The worst hour of each failing check: ``[((period, hour), check)]``."""
+    study, out = cand.study, []
+
+    def peak(table, column):
+        r = table.loc[table[column].astype(float).idxmax()]
+        return int(r["period"]), int(r["hour"])
+
+    for key, check, _, _ in cand.fails:
+        if check == "transformer_loading":
+            need = next(n for n in cand.needs if n.key == key)
+            net = study.campus.net
+            names = dict(zip(net.bus.index, net.bus["name"].astype(str)))
+            pair = (need.target["hv_bus"], need.target["lv_bus"])
+            units = {
+                str(t.name)
+                for t in net.trafo[["name", "hv_bus", "lv_bus"]].itertuples(index=False)
+                if (names[int(t.hv_bus)], names[int(t.lv_bus)]) == pair
+            }
+            rows = study.trafo[study.trafo["trafo"].isin(units)]
+            if float(rows["loading_pct"].astype(float).max()) > 100.0 + 1e-9:
+                out.append((peak(rows, "loading_pct"), check))
+            sized = study.sizing[study.sizing["worst_unit"].isin(units) & ~study.sizing["adequate"].astype(bool)]
+            out += [
+                ((int(r.worst_period), int(r.worst_hour)), check)
+                for r in sized.itertuples(index=False)
+            ]
+        elif check == "cable_loading":
+            rows = study.line[study.line["cable"] == key.split(" ", 1)[1]]
+            out.append((peak(rows, "loading_pct"), check))
+        elif check == "pcc_reactive":
+            q = study.q.assign(size=study.q["q_final_mvar"].abs())
+            out.append((peak(q, "size"), check))
+        elif check in ("pcc_voltage", "campus_voltage"):
+            r = cand.compliance.set_index("check").loc[check]
+            out.append(((int(r["worst_period"]), int(r["worst_hour"])), check))
+    return out
+
+
+def _joins(cand: _Candidate, chosen: list) -> tuple:
+    """``(hours to add, "")`` after a round that does not hold, or ``([], why the search ends)``."""
+    lost = [f[2] for f in cand.fails if f[1] == "load_flow"]
+    if lost:
+        return [], f"the purchase has no load flow solution at every hour: {lost[0]}"
+    worst = _worst_hours(cand)
+    new = list(dict.fromkeys(h for h, _ in worst if h not in chosen))
+    if new:
+        return new, ""
+    if worst:
+        (period, hour), check = worst[0]
+        return [], (
+            f"{check.replace('_', ' ')} still fails at period {period}, hour {hour}, though the choice was made "
+            "for that hour"
+        )
+    return [], cand.fails[0][2]
+
+
+def _comparison(c8, needs, investment) -> pd.DataFrame:
+    """Per need, the least-cost choice over every hour against the purchase returned."""
+
+    def side(choices, inv):
+        inv = inv[inv["action"] != "renew"]  # plan C14: not ranked
+        costs = inv.groupby("need")["annualised_eur_per_a"].sum()
+        labels = {
+            n.key: n.choice.label if n.choice is not None and n.pos >= 0 else "as described"
+            for n in choices
+        }
+        return labels, costs
+
+    (a, a_cost), (b, b_cost) = side(c8["state"].needs, c8["investment"]), side(needs, investment)
+    return pd.DataFrame(
+        [
+            {
+                "need": k,
+                "c8_choice": a.get(k, "none"),
+                "milp_choice": b.get(k, "none"),
+                "c8_annualised_eur_per_a": float(a_cost.get(k, 0.0)),
+                "milp_annualised_eur_per_a": float(b_cost.get(k, 0.0)),
+            }
+            for k in dict.fromkeys([*a, *b])
+        ]
+    )
+
+
+def select_joint(
+    campus_spec,
+    hourly,
+    hours,
+    start,
+    library,
+    req,
+    profile,
+    criteria: SizingCriteria = SizingCriteria(),
+    pcc_switchgear: bool = True,
+    parallel_rules: ParallelRules = ParallelRules(),
+    pcc_tap_control: str = "campus",
+    period_years=None,
+    run: HourRun = HourRun(),
+    limit: JointLimit = JointLimit(),
+    progress=None,
+) -> dict:
+    """
+    The joint choice from the hours ``start``, holding at every hour of
+    ``hours`` (module docstring). Both are ``[(period, hour)]``.
+
+    Returns ``campus_milp.select_assets_milp``'s shapes for the purchase that
+    stands, every table over every hour. ``milp_history`` has the round and the
+    number of hours it chose for; ``summary`` adds ``hours``,
+    ``hours_in_set``, ``rounds``, ``seconds``, ``limit_rounds``,
+    ``limit_seconds`` and ``plant_from`` (``joint`` or ``least_cost``).
+    ``stop`` is that of the last round's loop, or ``limit``, ``cancelled`` or
+    ``not_held``. A stop before the least-cost choice is there raises
+    ``parallel.Stopped``; a later one returns the least-cost choice.
+    """
+
+    def table(some):
+        return pd.DataFrame(some, columns=["period", "hour"])
+
+    common = dict(
+        pcc_switchgear=pcc_switchgear,
+        parallel=parallel_rules,
+        pcc_tap_control=pcc_tap_control,
+        period_years=period_years,
+    )
+    args = (library, req, profile, criteria)
+    full = select_assets(campus_spec, hourly, table(hours), *args, run=run, **common)
+    state = full["state"]
+    cost = ranked_annual(full["investment"])
+    chosen = list(dict.fromkeys(start))
+    for sized in (state.study.sizing, state.study.compensation):  # the hours that size the plant
+        for p, h in sized[["worst_period", "worst_hour"]].dropna().itertuples(index=False):
+            chosen.append((int(p), int(h)))
+    chosen = [h for h in dict.fromkeys(chosen) if h in state.rows_of]
+
+    t0 = time.monotonic()
+
+    def cancelled():
+        return run.should_stop is not None and run.should_stop()
+
+    def ends():
+        return cancelled() or time.monotonic() - t0 > limit.seconds
+
+    capped = dataclasses.replace(run, should_stop=ends)
+    history, why, stop, held, rounds, in_set = [], "", "", None, 0, len(chosen)
+    while not why and held is None:
+        if rounds == limit.rounds or ends():
+            stop = "cancelled" if cancelled() else "limit"
+            break
+        rounds += 1
+        in_set = len(chosen)
+        try:
+            one = HourRun(should_stop=ends)
+            c8 = select_assets(campus_spec, hourly, table(chosen), *args, run=one, **common)
+            told = None if progress is None else (
+                lambda i, n, s, r=rounds: progress(i, n, {**s, "c8_cost": cost, "round": r, "hours": in_set})
+            )
+            out = select_assets_milp(
+                campus_spec, hourly, table(chosen), *args, c8=c8, progress=told, should_stop=ends, **common
+            )
+            history.append(out["milp_history"].assign(round=rounds, hours=in_set))
+            stop = out["summary"]["stop"]
+            if stop == "cancelled":
+                stop = "cancelled" if cancelled() else "limit"
+                break
+            cand = _recheck(out, c8, hours, state.rows_of, req, criteria, pcc_tap_control, capped)
+        except parallel.Stopped:
+            stop = "cancelled" if cancelled() else "limit"
+            break
+        if not cand.fails:
+            held = cand
+            break
+        new, why = _joins(cand, chosen)
+        chosen += new
+        if why:
+            stop = "not_held"
+    seconds = time.monotonic() - t0
+    if stop == "cancelled":
+        why = f"cancelled in round {rounds}, before a purchase held at every hour"
+    elif stop == "limit":
+        why = (
+            f"the search limit ({limit.rounds} rounds, {limit.seconds:.0f} s) was reached before a purchase held "
+            "at every hour"
+        )
+    keep = full
+    if held is not None:
+        inv, costs, horizon = _investment(
+            held.needs,
+            held.added,
+            held.spec,
+            held.study,
+            library,
+            state.lib_by_id,
+            state.periods,
+            *state.horizon,
+        )
+        mine = ranked_annual(inv)
+        if state.feasible and mine >= cost - COST_TOL:
+            why = f"no purchase that holds at every hour is cheaper than the least-cost choice ({cost:,.0f} per year)"
+            held = None
+        else:
+            keep = {
+                "investment": inv.drop(columns=["lifetime_a"]),
+                "cost": costs,
+                "compliance": with_measures(state.as_is, held.compliance),
+                "dispatch": _dispatch_table(held.study),
+                "spec": held.spec,
+                "history": full["history"],
+                "unresolved": [],
+                "pcc": _pcc_table(held.study),
+                "short_circuit": held.study.short_circuit,
+                "taps": held.study.taps,
+                "scope": {**full["scope"], "horizon": horizon},
+            }
+    needs = state.needs if held is None else held.needs
+    columns = [*HISTORY_COLUMNS, "round", "hours"]
+    summary = {
+        "method": "milp",
+        "hours_rule": HOURS_RULE,
+        "fallback": held is None,
+        "reason": why if held is None else "",
+        "stop": stop,
+        "c8_cost": cost,
+        "milp_cost": cost if held is None else mine,
+        "c8_feasible": bool(state.feasible),
+        "iterations": sum(int(h["iteration"].max()) for h in history if len(h)),
+        "hours_total": len(hours),
+        "hours_judged": len(hours),
+        "hours_in_set": in_set,
+        "rounds": rounds,
+        "seconds": round(seconds, 1),
+        "limit_rounds": limit.rounds,
+        "limit_seconds": limit.seconds,
+        "plant_from": "joint" if held is not None and held.joint else "least_cost",
+    }
+    return {
+        **{k: v for k, v in keep.items() if k != "state"},
+        "milp_history": pd.concat(history, ignore_index=True)[columns] if history else pd.DataFrame(columns=columns),
+        "comparison": _comparison(full, needs, keep["investment"]),
+        "fallback": why if held is None else None,
+        "summary": summary,
+    }
