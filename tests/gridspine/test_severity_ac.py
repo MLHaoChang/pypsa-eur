@@ -17,7 +17,6 @@ exception, because one bad hour must not lose the year; it is reported.
 import copy
 
 import numpy as np
-import pandapower as pp
 import pandas as pd
 import pytest
 

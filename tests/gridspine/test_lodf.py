@@ -26,7 +26,6 @@ import itertools
 
 import numpy as np
 import pandapower as pp
-import pandas as pd
 import pytest
 
 from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net

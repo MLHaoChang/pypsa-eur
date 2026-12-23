@@ -220,7 +220,12 @@ def _run(w, last, options) -> bool:
     if last is not None:
         starts.insert(
             0,
-            {**options, "init": "auto", "init_vm_pu": last["vm_pu"], "init_va_degree": last["va_degree"]},
+            {
+                **options,
+                "init": "auto",
+                "init_vm_pu": last["vm_pu"],
+                "init_va_degree": last["va_degree"],
+            },
         )
     for how in starts:
         try:
@@ -232,8 +237,10 @@ def _run(w, last, options) -> bool:
 
 
 def _settle(net, nodes, start, last, options):
-    """Solve, fix or release, solve again. A state seen before means the changes chase each other
-    and nothing is solved; in 805 outages of the 14, 39 and 118-bus grids none did."""
+    """
+    Solve, fix or release, solve again. A state seen before means the changes chase each other
+    and nothing is solved; in 805 outages of the 14, 39 and 118-bus grids none did.
+    """
     fixed, seen = dict(start), set()
     for _ in range(MAX_ROUNDS):
         w = model(net, nodes, fixed)
@@ -382,7 +389,10 @@ def no_solution_note(net) -> str:
         return f"{said}, and none without the limits either"
     low, high = [], []
     for n in nodes.values():
-        q, names = float(w.res_gen["q_mvar"].loc[n.gens].sum()), ", ".join(_named(net, n.gens))
+        q, names = (
+            float(w.res_gen["q_mvar"].loc[n.gens].sum()),
+            ", ".join(_named(net, n.gens)),
+        )
         if q < n.q_min - Q_TOL_MVAR:
             low.append(f"{names} (at least {n.q_min:.0f} Mvar, needed {q:.0f})")
         elif q > n.q_max + Q_TOL_MVAR:
@@ -429,7 +439,9 @@ def _slack_note(net, node, slack, at_slack, lo, hi) -> list:
             for i in grid.index
             if bool(grid.at[i, "in_service"]) and node[int(grid.at[i, "bus"])] == k
         ]
-        gens = [g for g in net.gen.index[at_slack] if node[int(net.gen.at[g, "bus"])] == k]
+        gens = [
+            g for g in net.gen.index[at_slack] if node[int(net.gen.at[g, "bus"])] == k
+        ]
         q = float(net.res_ext_grid["q_mvar"].loc[ext].sum()) + float(
             net.res_gen["q_mvar"].loc[gens].sum()
         )

@@ -1,4 +1,5 @@
-"""Load flow with the machines' reactive power limits (E2-21): ``static/q_limits`` and the outage screens on it.
+"""
+Load flow with the machines' reactive power limits (E2-21): ``static/q_limits`` and the outage screens on it.
 
 Three independent answers to compare with: pandapower's own ``enforce_q_lims``
 (where its answer obeys both rules), every combination of machines at a limit
@@ -31,7 +32,9 @@ from tests.gridspine.test_contingency import ISLANDING
 
 def _grid(name, share=1.0):
     net = getattr(pn, name)()
-    net.trafo["i0_percent"] = 0.0  # lightsim2grid does not solve the 118-bus case's negative ones
+    net.trafo["i0_percent"] = (
+        0.0  # lightsim2grid does not solve the 118-bus case's negative ones
+    )
     net.bus["name"] = [f"B{i}" for i in net.bus.index]
     net.gen["name"] = [f"G{i}" for i in net.gen.index]
     net.ext_grid["name"] = "SLACK"
@@ -72,7 +75,8 @@ def _breaks(net):
         if q[k] > n.q_max + 0.02 or q[k] < n.q_min - 0.02:
             out.append((k, "beyond"))
         elif not held and not (
-            (abs(q[k] - n.q_max) < 0.02 and v[k] < n.v_set) or (abs(q[k] - n.q_min) < 0.02 and v[k] > n.v_set)
+            (abs(q[k] - n.q_max) < 0.02 and v[k] < n.v_set)
+            or (abs(q[k] - n.q_min) < 0.02 and v[k] > n.v_set)
         ):
             out.append((k, "wrong side"))
     return out
@@ -92,7 +96,10 @@ def test_the_118_bus_line_that_passed_at_0_929_pu_is_at_0_886():
     assert _breaks(net) == [] and _breaks(free) != []
 
 
-@pytest.mark.parametrize("name, share", [("case14", 1.0), ("case14", 1.15), ("case39", 1.0), ("case39", 1.15)])
+@pytest.mark.parametrize(
+    "name, share",
+    [("case14", 1.0), ("case14", 1.15), ("case39", 1.0), ("case39", 1.15)],
+)
 def test_it_gives_pandapowers_own_answer(name, share):
     net = _grid(name, share)
     compared = 0
@@ -108,13 +115,17 @@ def test_it_gives_pandapowers_own_answer(name, share):
             continue
         if not _breaks(theirs):
             compared += 1
-            assert ours.res_bus["vm_pu"].to_numpy() == pytest.approx(theirs.res_bus["vm_pu"].to_numpy(), abs=1e-6)
-            assert ours.res_gen["q_mvar"].to_numpy() == pytest.approx(theirs.res_gen["q_mvar"].to_numpy(), abs=0.02)
+            assert ours.res_bus["vm_pu"].to_numpy() == pytest.approx(
+                theirs.res_bus["vm_pu"].to_numpy(), abs=1e-6
+            )
+            assert ours.res_gen["q_mvar"].to_numpy() == pytest.approx(
+                theirs.res_gen["q_mvar"].to_numpy(), abs=0.02
+            )
     assert compared > 10
 
 
 def test_a_machine_at_a_limit_is_released_when_it_could_hold_its_voltage_with_less():
-    """pandapower never releases one: on the 118-bus grid its answer breaks the rule in some outages."""
+    """Pandapower never releases one: on the 118-bus grid its answer breaks the rule in some outages."""
     net = _grid("case118", 1.05)
     broken = 0
     for i in net.line.index[100:140]:
@@ -140,7 +151,11 @@ def test_of_every_combination_of_machines_at_a_limit_it_finds_the_one_that_is_co
             pp.runpp(work)
         except pp.LoadflowNotConverged:
             continue
-        q = {k: float(work.res_gen.loc[n.gens, "q_mvar"].sum()) for k, n in solved.nodes.items() if k not in fixed}
+        q = {
+            k: float(work.res_gen.loc[n.gens, "q_mvar"].sum())
+            for k, n in solved.nodes.items()
+            if k not in fixed
+        }
         v = {k: float(work.res_bus.at[k, "vm_pu"]) for k in solved.nodes}
         if not QL._wrong(solved.nodes, fixed, q, v):
             good.append(fixed)
@@ -170,7 +185,9 @@ def test_several_machines_at_a_limit_do_not_end_on_the_low_voltage_solution():
         work.gen["min_q_mvar"], work.gen["max_q_mvar"] = lo - wider, hi + wider
         got = QL._settle(work, QL.machine_nodes(work), fixed, last, {})
         fixed, last = got.fixed, got.net.res_bus
-    assert last["vm_pu"].to_numpy() == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
+    assert last["vm_pu"].to_numpy() == pytest.approx(
+        net.res_bus["vm_pu"].to_numpy(), abs=1e-6
+    )
 
 
 def _short():
@@ -193,7 +210,10 @@ def test_no_solution_is_none_and_never_the_last_figure():
     lf = run_lf(net)
     assert not lf.converged and lf.bus.empty
     assert "within its reactive power limits" in lf.reactive_note
-    assert "Cannot give what the grid needs: G_BUS" in lf.reactive_note and "Check these limits" in lf.reactive_note
+    assert (
+        "Cannot give what the grid needs: G_BUS" in lf.reactive_note
+        and "Check these limits" in lf.reactive_note
+    )
 
 
 def test_a_machine_that_must_give_too_much_is_named_as_the_likely_cause():
@@ -203,10 +223,12 @@ def test_a_machine_that_must_give_too_much_is_named_as_the_likely_cause():
     net.gen["max_q_mvar"] += 400.0
     assert QL.solve(net) is None
     note = run_lf(net).reactive_note
-    assert "Must give more than the grid needs: G_BUS_30 (at least 540 Mvar, needed" in note
+    assert (
+        "Must give more than the grid needs: G_BUS_30 (at least 540 Mvar, needed"
+        in note
+    )
     assert "G_BUS_32 (at least 550 Mvar" in note and "Cannot give" not in note
     assert note.endswith("Check these limits")
-
 
 
 # --- the limits themselves ----------------------------------------------------------------------------------
@@ -217,7 +239,15 @@ def _two_bus(**gen):
     a, b = (pp.create_bus(net, 110, name=n) for n in ("A", "B"))
     pp.create_ext_grid(net, a, vm_pu=1.0, name="GRID")
     pp.create_line_from_parameters(
-        net, a, b, 50, r_ohm_per_km=0.06, x_ohm_per_km=0.4, c_nf_per_km=9, max_i_ka=1, name="L"
+        net,
+        a,
+        b,
+        50,
+        r_ohm_per_km=0.06,
+        x_ohm_per_km=0.4,
+        c_nf_per_km=9,
+        max_i_ka=1,
+        name="L",
     )
     pp.create_load(net, b, p_mw=60, q_mvar=30, name="D")
     pp.create_gen(net, b, p_mw=10, vm_pu=1.0, name="G1", **gen)
@@ -232,9 +262,15 @@ def _need():
 
 def test_exactly_at_the_limit_is_within_it():
     need = _need()
-    held, short = _two_bus(max_q_mvar=need, min_q_mvar=0.0), _two_bus(max_q_mvar=need - 1.0, min_q_mvar=0.0)
+    held, short = (
+        _two_bus(max_q_mvar=need, min_q_mvar=0.0),
+        _two_bus(max_q_mvar=need - 1.0, min_q_mvar=0.0),
+    )
     assert QL.solve(held).fixed == {} and QL.solve(short).fixed == {1: "max"}
-    assert held.res_bus.at[1, "vm_pu"] == pytest.approx(1.0) and short.res_bus.at[1, "vm_pu"] < 1.0
+    assert (
+        held.res_bus.at[1, "vm_pu"] == pytest.approx(1.0)
+        and short.res_bus.at[1, "vm_pu"] < 1.0
+    )
     assert short.res_gen.at[0, "q_mvar"] == pytest.approx(need - 1.0)
     assert short.res_gen.at[0, "p_mw"] == pytest.approx(10.0)
     assert len(short.gen) == 1 and not len(short.sgen) and not len(short.res_sgen)
@@ -256,7 +292,10 @@ def test_zero_and_zero_is_a_limit_and_says_to_check_it():
     lf = run_lf(net)
     assert net.res_gen.at[0, "q_mvar"] == pytest.approx(0.0)
     assert lf.bus.at["B", "vm_pu"] < 0.97
-    assert "G1: the limits are 0 and 0 Mvar" in lf.reactive_note and "check them" in lf.reactive_note
+    assert (
+        "G1: the limits are 0 and 0 Mvar" in lf.reactive_note
+        and "check them" in lf.reactive_note
+    )
 
 
 def test_machines_on_one_bus_share_their_limits():
@@ -264,11 +303,17 @@ def test_machines_on_one_bus_share_their_limits():
 
     def pair(second_max):
         net = _two_bus(max_q_mvar=need / 2, min_q_mvar=0.0)
-        pp.create_gen(net, 1, p_mw=0, vm_pu=1.0, name="G2", max_q_mvar=second_max, min_q_mvar=0.0)
+        pp.create_gen(
+            net, 1, p_mw=0, vm_pu=1.0, name="G2", max_q_mvar=second_max, min_q_mvar=0.0
+        )
         return net
 
     enough, short, free = pair(need / 2 + 0.1), pair(need / 2 - 1.0), pair(np.nan)
-    assert QL.solve(enough).fixed == {} and QL.solve(short).fixed == {1: "max"} and QL.solve(free).fixed == {}
+    assert (
+        QL.solve(enough).fixed == {}
+        and QL.solve(short).fixed == {1: "max"}
+        and QL.solve(free).fixed == {}
+    )
     assert short.res_gen["q_mvar"].tolist() == pytest.approx([need / 2, need / 2 - 1.0])
     assert "no reactive power limit stated for G2" in QL.limits_note(free)
 
@@ -276,11 +321,15 @@ def test_machines_on_one_bus_share_their_limits():
 def test_the_slack_is_not_limited_but_named_with_the_machines_on_its_bus():
     net = _two_bus(max_q_mvar=0.5, min_q_mvar=0.0)
     net.ext_grid["max_q_mvar"], net.ext_grid["min_q_mvar"] = 5.0, -5.0
-    pp.create_ext_grid(net, 0, name="SPARE", in_service=False, max_q_mvar=900.0, min_q_mvar=-900.0)
+    pp.create_ext_grid(
+        net, 0, name="SPARE", in_service=False, max_q_mvar=900.0, min_q_mvar=-900.0
+    )
     pp.create_gen(net, 0, p_mw=5, vm_pu=1.0, name="G2", max_q_mvar=1.0, min_q_mvar=0.0)
     solved = QL.solve(net)
     assert set(solved.nodes) == {1}
-    assert "the slack at A gives" in QL.limits_note(net) and "more than its limit of 6" in QL.limits_note(net)
+    assert "the slack at A gives" in QL.limits_note(
+        net
+    ) and "more than its limit of 6" in QL.limits_note(net)
     net.ext_grid["max_q_mvar"] = 500.0
     assert QL.limits_note(net) == ""
 
@@ -288,10 +337,21 @@ def test_the_slack_is_not_limited_but_named_with_the_machines_on_its_bus():
 def test_a_machine_that_is_the_slack_is_not_limited_and_is_named():
     net = _two_bus(max_q_mvar=5.0, min_q_mvar=0.0)
     net.ext_grid["in_service"] = False
-    pp.create_gen(net, 0, p_mw=50, vm_pu=1.0, name="G2", slack=True, max_q_mvar=1.0, min_q_mvar=0.0)
+    pp.create_gen(
+        net,
+        0,
+        p_mw=50,
+        vm_pu=1.0,
+        name="G2",
+        slack=True,
+        max_q_mvar=1.0,
+        min_q_mvar=0.0,
+    )
     solved = QL.solve(net)
     assert solved.fixed == {1: "max"} and set(solved.nodes) == {1}
-    assert net.res_gen.at[1, "q_mvar"] > 1.0 and "more than its limit of 1" in QL.limits_note(net)
+    assert net.res_gen.at[
+        1, "q_mvar"
+    ] > 1.0 and "more than its limit of 1" in QL.limits_note(net)
 
 
 def test_a_machine_at_its_limit_keeps_its_scaled_power():
@@ -304,7 +364,9 @@ def test_a_machine_at_its_limit_keeps_its_scaled_power():
 def test_a_machine_on_a_bus_out_of_service_is_not_judged():
     net = _two_bus()
     dead = pp.create_bus(net, 110, name="DEAD", in_service=False)
-    pp.create_gen(net, dead, p_mw=1, vm_pu=1.0, name="G2", max_q_mvar=1.0, min_q_mvar=0.5)
+    pp.create_gen(
+        net, dead, p_mw=1, vm_pu=1.0, name="G2", max_q_mvar=1.0, min_q_mvar=0.5
+    )
     solved = QL.solve(net)
     assert set(solved.nodes) == {1} and solved.fixed == {}
 
@@ -314,18 +376,31 @@ def test_machines_joined_by_a_closed_coupler_share_their_limits():
     net = _two_bus(max_q_mvar=need * 0.2, min_q_mvar=0.0)
     c = pp.create_bus(net, 110, name="C")
     pp.create_switch(net, 1, c, et="b", closed=True)
-    pp.create_gen(net, c, p_mw=0, vm_pu=1.0, name="G2", max_q_mvar=need * 0.8 + 0.1, min_q_mvar=0.0)
+    pp.create_gen(
+        net,
+        c,
+        p_mw=0,
+        vm_pu=1.0,
+        name="G2",
+        max_q_mvar=need * 0.8 + 0.1,
+        min_q_mvar=0.0,
+    )
     solved = QL.solve(net)
     assert solved.fixed == {} and [n.gens for n in solved.nodes.values()] == [[0, 1]]
     net.switch["closed"] = False
-    pp.create_line_from_parameters(net, 1, c, 1, r_ohm_per_km=0.06, x_ohm_per_km=0.4, c_nf_per_km=9, max_i_ka=1)
+    pp.create_line_from_parameters(
+        net, 1, c, 1, r_ohm_per_km=0.06, x_ohm_per_km=0.4, c_nf_per_km=9, max_i_ka=1
+    )
     assert len(QL.solve(net).nodes) == 2
 
 
 # --- the outage screens -------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name, share", [("case14", 1.15), ("case39", 1.0), ("case39", 1.15), ("case118", 1.0)])
+@pytest.mark.parametrize(
+    "name, share",
+    [("case14", 1.15), ("case39", 1.0), ("case39", 1.15), ("case118", 1.0)],
+)
 def test_every_outage_of_the_screen_is_the_outage_solved_alone(name, share):
     """The batch holds the voltages of its start, so a machine released there must start at its set voltage."""
     net = _grid(name, share)
@@ -346,8 +421,12 @@ def test_every_outage_of_the_screen_is_the_outage_solved_alone(name, share):
         if converged:
             n += 1
             assert _breaks(alone) == []
-            assert vm == pytest.approx(alone.res_bus["vm_pu"].to_numpy(), abs=2e-6), row.contingency_id
-            assert loading == pytest.approx(CON.solved_loading_pct(alone), abs=1e-3), row.contingency_id
+            assert vm == pytest.approx(alone.res_bus["vm_pu"].to_numpy(), abs=2e-6), (
+                row.contingency_id
+            )
+            assert loading == pytest.approx(CON.solved_loading_pct(alone), abs=1e-3), (
+                row.contingency_id
+            )
     assert n > 10
 
 
@@ -356,7 +435,9 @@ def test_one_model_does_the_work_and_pandapower_solves_none_of_it(monkeypatch):
     solved = QL.solve(net)
     alone = []
     real = CON._solved_here
-    monkeypatch.setattr(CON, "_solved_here", lambda *a, **k: alone.append(1) or real(*a, **k))
+    monkeypatch.setattr(
+        CON, "_solved_here", lambda *a, **k: alone.append(1) or real(*a, **k)
+    )
     built = []
     build = CON.gridmodel_for
     monkeypatch.setattr(CON, "gridmodel_for", lambda *a: built.append(1) or build(*a))
@@ -367,10 +448,15 @@ def test_one_model_does_the_work_and_pandapower_solves_none_of_it(monkeypatch):
 def test_every_pair_of_outages_is_the_pair_solved_alone():
     net = _grid("case39", 1.05)
     solved = QL.solve(net)
-    at = [(k.element_type, k.element_index) for k in branch_keys(net).itertuples(index=False)]
+    at = [
+        (k.element_type, k.element_index)
+        for k in branch_keys(net).itertuples(index=False)
+    ]
     pairs = [(a, b) for a, b in itertools.combinations(range(0, len(at), 4), 2)]
     n = 0
-    for (a, b), (converged, islanded, _ld, vm) in zip(pairs, CON._limited_pairs(net, solved, pairs)):
+    for (a, b), (converged, islanded, _ld, vm) in zip(
+        pairs, CON._limited_pairs(net, solved, pairs)
+    ):
         alone = copy.deepcopy(net)
         for t, i in (at[a], at[b]):
             take_out(alone, t, i)
@@ -391,7 +477,9 @@ def test_losing_a_static_generator_beside_a_machine_counts_its_reactive_power():
     solved = QL.solve(net)
     alone = copy.deepcopy(net)
     alone.sgen["in_service"] = False
-    assert solved.fixed == {} and QL.solve(alone).fixed == {1: "max"}      # it now needs all it has
+    assert solved.fixed == {} and QL.solve(alone).fixed == {
+        1: "max"
+    }  # it now needs all it has
     got = CON.limited_outcomes(net, solved, rows)["S1"]
     assert got[3] == pytest.approx(alone.res_bus["vm_pu"].to_numpy(), abs=2e-6)
 
@@ -403,7 +491,9 @@ def test_a_grid_with_a_bus_out_of_service_is_screened_one_outage_at_a_time():
     assert not QL.OutageCheck(solved).plain
     rows = branch_contingencies(net)
     got = CON.limited_outcomes(net, solved, rows)
-    same = CON.limited_outcomes(*(lambda n: (n, QL.solve(n)))(_grid("case14", 1.15)), rows)
+    same = CON.limited_outcomes(
+        *(lambda n: (n, QL.solve(n)))(_grid("case14", 1.15)), rows
+    )
     assert set(got) == set(same)
     for cid, (converged, islanded, _ld, vm) in got.items():
         assert (converged, islanded) == same[cid][:2], cid
@@ -420,7 +510,9 @@ def test_a_unit_the_grid_does_not_have_is_refused_by_name():
 
 def test_losing_a_static_generator_does_not_excuse_the_machine_with_the_same_index():
     net = _grid("case14", 1.1)
-    pp.create_sgen(net, 3, p_mw=5, q_mvar=30.0, name="S1", index=0)      # gen 0 stands on bus 1
+    pp.create_sgen(
+        net, 3, p_mw=5, q_mvar=30.0, name="S1", index=0
+    )  # gen 0 stands on bus 1
     rows = _set(net).iloc[[-1]].assign(contingency_id="S1", element_ids=[["S1"]])
     solved = QL.solve(net)
     alone = copy.deepcopy(net)
@@ -452,14 +544,31 @@ def test_the_capacity_search_judges_nothing_in_such_an_hour(stuck):
     assert "within its reactive power limits in this hour" in got["not_evaluated"]
 
 
-def test_the_connection_check_judges_nothing_in_such_an_hour_and_still_reports_the_strength(stuck):
+def test_the_connection_check_judges_nothing_in_such_an_hour_and_still_reports_the_strength(
+    stuck,
+):
     rows = assess_connection(
-        stuck, Facility("BUS_16", 100.0), branch_contingencies(stuck), load_grid_code("eu_rfg_dcc_ce"), sk_min_mva=5000.0
+        stuck,
+        Facility("BUS_16", 100.0),
+        branch_contingencies(stuck),
+        load_grid_code("eu_rfg_dcc_ce"),
+        sk_min_mva=5000.0,
     ).set_index("check")
     judged = rows.drop(index="scr_load")
-    assert set(judged.index) == {"connection", "energisation", "load_trip", "facility_trip", "q_lead", "q_lag"}
+    assert set(judged.index) == {
+        "connection",
+        "energisation",
+        "load_trip",
+        "facility_trip",
+        "q_lead",
+        "q_lag",
+    }
     assert (judged["status"] == "not_judged").all()
-    assert judged["detail"].str.contains("within its reactive power limits in this hour").all()
+    assert (
+        judged["detail"]
+        .str.contains("within its reactive power limits in this hour")
+        .all()
+    )
     assert rows.at["scr_load", "status"] == "reported"
 
 
@@ -475,22 +584,40 @@ def test_a_study_records_such_an_hour_and_finishes(tmp_path):
     net = load_case39_res()
     units = list(registry_from_net(net).index)
     share = float(net.load["p_mw"].sum()) / len(units)
-    pd.DataFrame([{"unit_id": u, "hour": 0, "p_mw": share, "q_mvar": 0.0, "status": 1} for u in units]).to_csv(
-        tmp_path / "d.csv", index=False
-    )
+    pd.DataFrame(
+        [
+            {"unit_id": u, "hour": 0, "p_mw": share, "q_mvar": 0.0, "status": 1}
+            for u in units
+        ]
+    ).to_csv(tmp_path / "d.csv", index=False)
     buses = net.bus.loc[net.load["bus"], "name"].to_numpy()
     pd.DataFrame(
-        {"bus": buses, "hour": 0, "p_mw": net.load["p_mw"].to_numpy(), "q_mvar": net.load["q_mvar"].to_numpy()}
+        {
+            "bus": buses,
+            "hour": 0,
+            "p_mw": net.load["p_mw"].to_numpy(),
+            "q_mvar": net.load["q_mvar"].to_numpy(),
+        }
     ).to_csv(tmp_path / "l.csv", index=False)
     out = tmp_path / "study"
     run_study(
-        StudyConfig(outdir=out, from_external=tmp_path / "d.csv", from_external_loads=tmp_path / "l.csv", k=1)
+        StudyConfig(
+            outdir=out,
+            from_external=tmp_path / "d.csv",
+            from_external_loads=tmp_path / "l.csv",
+            k=1,
+        )
     )
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["status"] == "completed" and manifest["non_converged_hours"] == [0]
     n1 = manifest["screening"]["0"]
-    assert n1["n1_islanded"] == len(ISLANDING) and n1["n1_diverged"] == n1["n1_rows"] - len(ISLANDING)
+    assert n1["n1_islanded"] == len(ISLANDING) and n1["n1_diverged"] == n1[
+        "n1_rows"
+    ] - len(ISLANDING)
     assert manifest["n2_prune_threshold_measured"] == {"0": None}
     row = ranked_snapshots(out).iloc[0]
     assert stage_status(out)["hours_without_solution"] == [0]
-    assert not row["converged"] and "within its reactive power limits" in row["reactive_note"]
+    assert (
+        not row["converged"]
+        and "within its reactive power limits" in row["reactive_note"]
+    )

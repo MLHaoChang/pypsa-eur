@@ -80,7 +80,7 @@ from gridspine.static.contingency_set import (
     n2_candidates,
     unit_contingencies,
 )
-from gridspine.static.loadflow import LFResult, apply_snapshot, run_lf
+from gridspine.static.loadflow import apply_snapshot, run_lf
 from gridspine.static.lodf import N2_LEDGER, dc_base, to_sensitivities
 from gridspine.static.shortcircuit import FAULT_LEDGER, fault_levels
 from gridspine.static.strength import SCR_LEDGER, scr
