@@ -554,7 +554,7 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
       await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
                            campus_study: { study_method: 'least_cost', preliminary, unresolved } })
       const line = screen.getByTestId('ic-campus-method').textContent ?? ''
-      expect([/cost is preliminary/.test(line), /cost is incomplete/.test(line)]).toEqual([isPreliminary, isIncomplete])
+      expect([/equipment is preliminary/.test(line), /equipment is incomplete/.test(line)]).toEqual([isPreliminary, isIncomplete])
     })
 
   it('tags assumed costs and says they are generic defaults', async () => {

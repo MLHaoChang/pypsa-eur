@@ -34,16 +34,16 @@ from gridspine.static.campus_invest import (
     _study_hour,
     leave_open,
     ranked_annual,
-    select_assets,
     reactive_scope,
+    select_assets,
     study_from,
     study_open_limits,
     unsolved_hours,
     with_measures,
 )
 from gridspine.static.campus_milp import (
-    KEEPS_MORE_LIMITS,
     HISTORY_COLUMNS,
+    KEEPS_MORE_LIMITS,
     select_assets_milp,
 )
 from gridspine.static.campus_taps import tap_table
