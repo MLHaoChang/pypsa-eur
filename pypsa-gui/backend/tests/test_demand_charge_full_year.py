@@ -193,27 +193,17 @@ def test_a_solve_from_before_reads_out_of_date_only_where_it_would_change(weight
     (None, None, False),
     (None, {"poc_link": 3}, False),
 ])
-def test_the_input_digest_is_marked_only_where_the_charge_changes(weight, commercial, marked,
-                                                                 monkeypatch):
-    from services import workflow_tools as W
+def test_the_solve_rule_reaches_only_where_the_charge_changes(weight, commercial, marked):
+    from services.solver import solve_rules
 
-    ctx = types.SimpleNamespace(
-        network=_flat(weight=weight), user_ts={}, storage_dir=None,
-        solver_state={"solver_config": types.SimpleNamespace(commercial=commercial)})
-    assert L.demand_scaled_by_config(ctx.network, commercial) is marked
-    monkeypatch.setattr(L, "demand_scaled_by_config", lambda n, c: False)
-    before = _digest(W, ctx)
-    monkeypatch.undo()
-    assert (_digest(W, ctx) != before) is marked
+    def outdated(n):
+        return "demand-charge-full-year" in solve_rules.outdated(n, cfg)
 
-
-def _digest(W, ctx):
-    from services.solver_service import SolverConfig
-
-    cfg = SolverConfig()
-    cfg.commercial = ctx.solver_state["solver_config"].commercial
-    ctx.solver_state = {"solver_config": cfg}
-    return W._network_input_fingerprint(ctx)
+    n, cfg = _flat(weight=weight), types.SimpleNamespace(commercial=commercial)
+    assert L.demand_scaled_by_config(n, commercial) is marked
+    assert outdated(n) is marked
+    solve_rules.record(n, cfg)
+    assert not outdated(n)
 
 
 def test_the_workbook_says_how_the_charge_was_scaled(monkeypatch):
