@@ -776,7 +776,7 @@ def test_an_import_link_supplies_the_part_it_ends_in(laid, firm):
 
 def _behind_a_grid(ratio, *, firm=False, more=()):
     """5 MW at b on an import Link alone, whose grid has two units of 6 MW,
-    each out 10 %; 8 MW at a that cannot get there."""
+    each out 10 %; 8 MW at a, of which 1 MW can get there."""
     n = _hub()
     n.add("Bus", "grid")
     n.add("Link", "poc", bus0="grid", bus1="b")
@@ -820,6 +820,8 @@ def _behind_a_grid(ratio, *, firm=False, more=()):
     [
         (1.0, 0.1 * 0.1),  # one of the two units brings the 5 MW
         (0.5, 1 - 0.9 * 0.9),  # half is lost on the way: it takes both
+        # It would take 16.7 MW. Both send 11: 3.3 MW, and 1 MW comes from a.
+        (0.3, 1.0),
     ],
 )
 def test_the_grid_behind_an_import_has_to_supply_its_losses_too(ratio, share, firm):
@@ -867,6 +869,36 @@ def test_only_hours_a_row_of_its_own_has_are_left_out(kw, share):
     found, _ = hp.short_parts(n, net, [pocket], inputs, {"crit": five})
     assert [p.buses for p in found if p.unmet.any()] == [["crit", "mid"]]
     assert sum(p.unmet for p in found) == pytest.approx([share, share])
+
+
+def test_a_load_behind_the_must_stay_on_bus_is_no_part_of_its_row():
+    # The row has the hours of “crit”, not those of “shed” on its own Link.
+    n = pypsa.Network(snapshots=range(2))
+    for b in ("a", "crit", "shed"):
+        n.add("Bus", b)
+    n.add("Generator", "g", bus="a")
+    five, none, most = np.full(2, 5.0), np.zeros(2), np.full(2, 20.0)
+    inputs = MCInputs(
+        units=(CoptUnit(name="g", capacity_mw=50.0, q=0.0, mttr_hours=8.0),),
+        residual=2 * five,
+        weights=np.ones(2),
+        periods=(("ALL", 0, 2),),
+    )
+    net = _net(
+        n,
+        {"f": ("a", "crit", 0.0, none, most), "s": ("crit", "shed", 0.1, none, most)},
+    )
+    pocket = cf.Pocket(
+        buses=["crit"],
+        feeders=["f"],
+        u=0.0,
+        load=2 * five,
+        feeder_mw={"f": most},
+        pocket_buses=["crit", "shed"],
+    )
+    found, _ = hp.short_parts(n, net, [pocket], inputs, {"crit": five, "shed": five})
+    [part] = [p for p in found if p.unmet.any()]
+    assert part.buses == ["shed"] and part.unmet == pytest.approx([0.1, 0.1])
 
 
 @pytest.mark.parametrize("before_rate, named", [(0.05, True), (4e-7, False)])
