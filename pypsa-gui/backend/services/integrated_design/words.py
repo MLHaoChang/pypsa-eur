@@ -90,7 +90,8 @@ CHANGED = {
 CHANGED_OTHER = "other inputs"
 
 MOST_ROWS = 50
-MOST_NAME, MOST_TEXT = 100, 300
+# A line of the app's own sentences with a name in it stays whole; only a text from outside is ever cut.
+MOST_NAME, MOST_TEXT = 100, 600
 
 NO_LOAD_FLOW = "no load flow of the outages"
 LOAD_FLOW = "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so {worse}."
