@@ -22,11 +22,11 @@ Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
 MW. The hours themselves change, so an older study with such feeders is marked
 whatever it says.
 
-Revision 5 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
+Revision 7 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
 limited too, and Links inside the hub that carry too little take a "pass" away.
 The same studies are marked as for revisions 3 and 4.
 
-Revision 6 (E4-35): where a week stands for the year, storage enters it as the
+Revision 8 (E4-35): where a week stands for the year, storage enters it as the
 outages before left it (``run_up``), not full. An older study is spared only
 when its network has no storage, or none of its hours stand for others.
 """
@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 6
+ENGINE_REVISION = 8
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -67,7 +67,7 @@ def outdated(record, n=None) -> bool:
     return (
         (made_with < 2 and not _proved(_unaffected, n))
         or (
-            made_with < 5
+            made_with < 7
             and (_may_have_passed(report) or _has_critical_feeders(report))
         )
         or not _proved(_no_run_up, n)
