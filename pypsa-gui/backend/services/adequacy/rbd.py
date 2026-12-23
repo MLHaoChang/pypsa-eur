@@ -411,7 +411,9 @@ def component_paths(
             for name in sh.members:
                 comp_up[name] = comp_up[name] & shock_up[j]
     sbs = _standbys(b)
-    streams = np.random.default_rng(standby_seed).spawn(len(sbs)) if sbs else []
+    streams = mc._named_streams(
+        np.random.default_rng(standby_seed), (("Standby", s.name) for s in sbs)
+    )
     sb_up = {
         s.name: np.isin(
             mc.sample_ctmc_states(standby_rates(s), hours, draws, streams[j]),

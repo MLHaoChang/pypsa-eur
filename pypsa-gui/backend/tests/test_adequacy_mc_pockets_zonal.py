@@ -241,7 +241,7 @@ def _z3_fixture(pockets):
         pockets=pockets,
         grid=grid,
         h=h,
-        common_mode=(CommonMode(link="link:imp", q=0.02, mttr_hours=6.0, stream=0),),
+        common_mode=(CommonMode(link="link:imp", q=0.02, mttr_hours=6.0),),
     )
 
 
@@ -493,15 +493,15 @@ def _golden_zonal():
         import_idx=(0,),
         firm_import_mw=np.zeros(GH),
         delivery_ratio=np.full(GH, 0.98),
-        stream=0,
-        common_mode=(CommonMode(link="link:imp", q=0.02, mttr_hours=6.0, stream=0),),
+        common_mode=(CommonMode(link="link:imp", q=0.02, mttr_hours=6.0),),
     )
     return ZonalInputs(hub=hub, areas=(area,))
 
 
 def test_b5_the_zonal_result_without_pockets_is_masters_whole_dict():
     # GK A B5: blocks, trace and the mc_adequacy payload, pinned from master
-    # 298c73bf (the generator ran this fixture there).
+    # bd213267 (the generator ran this fixture there, its engine reading each
+    # machine's stream by its name).
     golden = json.loads(
         (
             Path(__file__).parent / "fixtures" / "dc_coh_28_zonal_no_pocket.json"

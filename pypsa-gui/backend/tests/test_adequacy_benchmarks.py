@@ -211,9 +211,9 @@ def test_copt_reproduces_rbts_published_lole():
 #
 # ⚠ ONE SOFTENING, STATED UP FRONT: clause (b) is HARD on RTS-79 and
 # REPORT-ONLY on RBTS. The RBTS's ~1.09 h/yr is a rarer, clumpier event
-# (per-draw CoV 3.98 vs 1.71), so a 5% half-width needs ~26,800 draws rather
-# than the ~4,200 RTS-79 needs. That budget was RUN once to prove the point
-# (4.63% half-width at 26,809 draws — see the RBTS docstring); the default
+# (per-draw CoV 3.88 vs 1.69), so a 5% half-width needs ~21,700 draws rather
+# than the ~4,700 RTS-79 needs. More than that was RUN once to prove the point
+# (4.46% half-width at 26,809 draws — see the RBTS docstring); the default
 # does not pay for it, and the RBTS test reports its shortfall instead of
 # asserting the width. The RTS-79 width assertion is not softened and this
 # exemption must not be extended to it.
@@ -225,8 +225,8 @@ def test_copt_reproduces_rbts_published_lole():
 # (b) alone is satisfiable by a converged wrong answer. Only the conjunction
 # says "precise AND right". The anti-vacuity demonstration for this pair is
 # recorded in the task report: at BENCH_DRAWS=50 assertion (a) still passes
-# for RTS-79 (the published 9.39 h sits inside a [5.69, 14.83] interval) while
-# (b) fails at a 48.63% half-width — exactly the division of labour claimed
+# for RTS-79 (the published 9.39 h sits inside a [5.38, 13.82] interval) while
+# (b) fails at a 44.91% half-width — exactly the division of labour claimed
 # above, and proof that (b) is not a formality that any run would satisfy.
 #
 # DRAW BUDGET is `BENCH_DRAWS` (env, default 5000) and is deliberately
@@ -248,10 +248,13 @@ BENCH_SEED = 20260828
 # BENCH_SEED and BENCH_DRAWS_DEFAULT draws — NOT published claims, and not
 # comparable to the COPT anchors above (a 5000-draw estimate of 9.39 is not
 # the analytic 9.394...). Their job is described in _assert_mc_anchor.
-RTS79_MC_ANCHOR_LOLE_H = 9.1066
-RTS79_MC_ANCHOR_EUE_MWH = 1142.65809647
-RBTS_MC_ANCHOR_LOLE_H = 1.1464
-RBTS_MC_ANCHOR_EUE_MWH = 10.720859624000001
+# RE-PINNED because each machine now reads the random stream of its name, not of
+# its place in the fleet. The values come from master bd213267's engine with
+# only that choice of stream changed. Same seed, never re-rolled.
+RTS79_MC_ANCHOR_LOLE_H = 9.6554
+RTS79_MC_ANCHOR_EUE_MWH = 1206.2709007529998
+RBTS_MC_ANCHOR_LOLE_H = 1.0564
+RBTS_MC_ANCHOR_EUE_MWH = 10.020223554300001
 
 # The COPT gate's tolerance band (+/- 1.0% on LOLE), reused for the
 # belt-and-braces mean check. See the per-test docstrings and the note below
@@ -266,10 +269,10 @@ BENCH_LOLE_REL = 0.01
 # convenience: a bare 1% band on the MC mean would demand the point estimate
 # be FIVE TIMES more accurate than the engine's own 95% interval says it is,
 # which no amount of correctness buys — only draws do. MEASURED at the pinned
-# seed and the default budget: RTS-79 lands 3.02% below published (z = -1.29
-# standard errors, i.e. ordinary sampling noise) and RBTS 4.99% above
-# (z = +0.84). Purchasing a 1% half-width would take ~106,000 draws for
-# RTS-79 and ~670,000 for RBTS. So the choice was between a band that admits
+# seed and the default budget: RTS-79 lands 2.83% above published (z = +1.15
+# standard errors, i.e. ordinary sampling noise) and RBTS 3.25% below
+# (z = -0.61). Purchasing a 1% half-width would take ~117,000 draws for
+# RTS-79 and ~540,000 for RBTS. So the choice was between a band that admits
 # the sampling error, a two-order-of-magnitude budget, or re-rolling the seed
 # until the noise flattered the engine; the last is disqualifying and the
 # second buys nothing this gate needs.
@@ -440,16 +443,16 @@ def test_mc_reproduces_rts79_published_lole():
       (a) 9.39 lies inside the MC 95% CI;
       (b) the CI half-width is <= 5% of 9.39, i.e. <= 0.4695 h.
     Neither is redundant: at 50 draws (a) still passes — the interval is
-    [5.69, 14.83] h, a +/-48.6% band that contains almost any answer — while
+    [5.38, 13.82] h, a +/-44.9% band that contains almost any answer — while
     (b) fails; and conversely (b) alone would be met by a tightly converged
     but wrong number. Both, together, are "precise and right".
 
     THIRD, BELT AND BRACES: (c) the mean is additionally held inside the COPT
     gate's +/- 1.0% convention band WIDENED BY THE MC'S OWN 95% HALF-WIDTH —
     see the module note above for why the bare 1% band is not assertable at
-    any budget this gate can afford (it would need ~106,000 draws), and for
+    any budget this gate can afford (it would need ~117,000 draws), and for
     the measured deviation it was rejected on rather than a preference. At the
-    pinned seed the mean lands 3.02% below published, z = -1.29 standard
+    pinned seed the mean lands 2.83% above published, z = +1.15 standard
     errors: ordinary noise, not a defect.
 
     FOURTH, the exact-regression anchor at the bottom: this reconstruction's
@@ -525,7 +528,7 @@ def test_mc_reproduces_rbts_published_lole():
       (c) the mean lies inside the COPT convention band widened by the 95%
           half-width (module note above);
       (d) the exact-regression anchor at rel = 1e-9.
-    BE HONEST ABOUT WHAT THAT LEAVES. With an 11.6% half-width at the default
+    BE HONEST ABOUT WHAT THAT LEAVES. With a 10.4% half-width at the default
     budget, (a) and (c) can only exclude an engine error LARGER than roughly
     that — a 5% bias would pass unseen. The tripwire that does not degrade
     with the budget is (d): it pins the exact seeded value, so any change to
@@ -535,15 +538,15 @@ def test_mc_reproduces_rbts_published_lole():
     is not a published number" would gut this test.
 
     MEASURED (pinned seed, default 5000 draws, recorded in the task report):
-    LOLE = 1.1464 h, CI [1.0200, 1.2728], half-width 11.58% of published,
-    per-draw CoV 3.98, deviation +4.99% = +0.84 standard errors. The
-    extrapolated budget for a 5% half-width, ~26,800 draws, was then RUN once
-    (BENCH_DRAWS=26809, 73 s): half-width 4.63%, CI [1.0282, 1.1294], mean
-    -1.20% from published (-0.51 standard errors), EUE 9.797 vs 9.8613. So
+    LOLE = 1.0564 h, CI [0.9428, 1.1700], half-width 10.41% of published,
+    per-draw CoV 3.88, deviation -3.25% = -0.61 standard errors. More than the
+    extrapolated budget for a 5% half-width, ~21,700 draws, was then RUN once
+    (BENCH_DRAWS=26809): half-width 4.46%, CI [1.0311, 1.1285], mean
+    -1.11% from published (-0.49 standard errors), EUE 9.415 vs 9.8613. So
     the criterion is met on this system when the draws are paid for — the
     softening is a property of the budget, not of the engine, and that run is
     the evidence rather than an assurance. It stays a report line and not the
-    default because 27k draws is 7x the default's wall time for a fact this
+    default because 27k draws is 5x the default's wall time for a fact this
     docstring can simply state.
 
     The RTS-79 width assertion is NOT softened, and this exemption must not be

@@ -55,20 +55,21 @@ def _fleet(H=8760, units=None):
 
 
 def test_rbd_without_groups_is_masters_output():
-    # Literals recorded from master 0fee749d on this exact call.
+    # Worked out on master bd213267's engine reading each machine's stream by its name,
+    # on this exact call. The closed form is 0.96.
     pair = _pair(q=0.2)
-    assert _sha(rbd.simulate(pair, hours=500, draws=20, seed=3)) == "2451c27d0fc2f7fa"
+    assert _sha(rbd.simulate(pair, hours=500, draws=20, seed=3)) == "ed84c6a2b9eccf23"
     x = rbd.cross_check(pair, hours=500, draws=20, seed=3)
-    assert (x.mc_mean, x.mc_sem) == (0.9441, 0.010373523991392703)
+    assert (x.mc_mean, x.mc_sem) == (0.9642999999999999, 0.007287010794268761)
 
 
 def test_mc_without_groups_is_masters_output():
     units = _units()
-    assert _sha(mc.sample_capacity(units, 300, 8, 11)) == "45df83929214f086"
-    assert _sha(mc.sample_unit_states(units, 300, 8, 11)) == "26179e8c988d024b"
+    assert _sha(mc.sample_capacity(units, 300, 8, 11)) == "645971b20bb16b68"
+    assert _sha(mc.sample_unit_states(units, 300, 8, 11)) == "f6e950ab929d6f46"
     lole, eue = mc.simulate(_fleet(H=2000), draws=20, seed=5)
-    assert (float(lole.sum()), float(eue.sum())) == (43.0, 430.0)
-    assert _sha(lole) == "495c78200b9e551c"
+    assert (float(lole.sum()), float(eue.sum())) == (3.0, 30.0)
+    assert _sha(lole) == "cb1630f5b42cac53"
 
 
 def test_group_streams_leave_every_units_own_stream_alone():

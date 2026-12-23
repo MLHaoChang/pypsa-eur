@@ -31,7 +31,7 @@ events: given which events are down, the members of the down groups are down
 two-state chain as a component and ANDs it into its members' paths;
 ``mc.sample_capacity`` does the same for the adequacy fleet
 (``MCInputs.common_cause``, built by ``mc_inputs`` from the same groups,
-resolved by unit name). Both spawn the events' streams after every unit's,
+resolved by unit name). The events' streams are apart from the units',
 so each unit keeps its own random stream and no groups means bit-identical.
 
 Maintenance windows coupled to these failures are ``maintenance.py``.

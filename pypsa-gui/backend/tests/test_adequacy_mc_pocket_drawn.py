@@ -114,13 +114,14 @@ def test_a_block_function_stand_in_gets_no_sink_and_no_key():
 
 
 def test_the_draws_are_masters_bit_for_bit():
-    # GK A C4: master 53df00f9 gives exactly these on this pocket fixture.
+    # GK A C4: worked out on master bd213267's engine reading each machine's stream by its name
+    # gives exactly these on this pocket fixture; 0.3 x 600 h = 180 h expected.
     res = mc_adequacy(
         _inputs(pockets=(_pocket(qs=(0.3,)),)), draws=50, seed=5, cov_target=1.0
     )
-    assert res["lole_hours"] == 185.7
-    assert list(res["lole_ci"]) == [172.28040298667653, 199.11959701332344]
-    assert res["eue_mwh"] == 928.5
+    assert res["lole_hours"] == 184.6
+    assert list(res["lole_ci"]) == [173.3512461134577, 195.84875388654228]
+    assert res["eue_mwh"] == 923.0
     assert res["pocket_cut_cells_drawn"]["it"] > 0
 
 

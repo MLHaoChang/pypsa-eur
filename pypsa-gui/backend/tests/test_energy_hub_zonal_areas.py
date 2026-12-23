@@ -82,13 +82,13 @@ def _areas(frozen):
     return frozen.scope["grid_areas"]
 
 
-def test_a_single_grid_is_one_area_on_stream_zero():
+def test_a_single_grid_is_one_area():
     n = certifiable_weak_network()
     n.links.at["import_poc", "p_nom"] = 50.0
     frozen = _freeze(n)
     [area] = _areas(frozen)
     assert area["sampled"] is True and area["links"] == ["import_poc"]
-    assert Z.single_area(frozen.zonal_inputs).stream == 0
+    assert Z.single_area(frozen.zonal_inputs) is frozen.zonal_inputs.areas[0]
 
 
 def test_two_sampled_grids_are_two_areas():
@@ -100,7 +100,11 @@ def test_two_sampled_grids_are_two_areas():
     assert [a["units"] for a in areas] == [["gen_a"], ["gen_b"]]
     assert all(a["sampled"] for a in areas)
     z = frozen.zonal_inputs
-    assert [a.stream for a in z.areas] == [0, 1]
+    # Each grid's machine has a stream of its own.
+    grid_a, grid_b = (
+        MC.sample_unit_states(a.grid.units, 400, 64, SEED) for a in z.areas
+    )
+    assert not np.array_equal(grid_a, grid_b)
     # Each area owns its own Link unit position in the hub fleet.
     names = [u.name for u in z.hub.units]
     assert [[names[i] for i in a.import_idx] for a in z.areas] == [

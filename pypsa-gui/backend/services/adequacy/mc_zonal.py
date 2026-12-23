@@ -31,8 +31,9 @@ sampled Link per area (and no firm-block Link) the per-draw LOLE / EUE are
 bit-identical to v1 (pinned by tests, one area and two). Several sampled
 Links into ONE area are summed within the area first, which can differ
 from v1's unit-by-unit float32 order by rounding only. Each grid area
-samples from its own tagged substream (``GRID_STREAM_KEY − k``), so adding
-an area moves no hub draw and no other area's draw.
+samples under a key of its own, and each machine in it by its name
+(``mc._named_streams``), so adding an area moves no hub draw and no other
+area's draw.
 
 Grid storage (plan 2026-09-28, WP1) follows a pinned non-anticipative
 policy (see ``simulate_zonal_blocks``); several disconnected grid
@@ -60,12 +61,10 @@ from services.adequacy.mc import (
     sample_capacity,
 )
 
-#: The grid area's substream key, appended to the batch seed's spawn key.
-#: Unit substreams are ``spawn_key + (i,)`` for positions ``i < len(units)``,
-#: so a key this large cannot collide with any fleet position.
+#: The grid side's substream key, appended to the batch seed's spawn key, so a
+#: grid machine never shares a stream with a hub machine of its name.
 GRID_STREAM_KEY = 2**32 - 1
-#: Common-mode chains (WP4): ``CM_STREAM_KEY − j``. 2²⁰ below the grid keys,
-#: so neither range can reach the other for any realistic area / event count.
+#: Common-mode chains (WP4), each by its Link's name.
 CM_STREAM_KEY = 2**32 - 2**20
 
 
@@ -87,7 +86,6 @@ class GridArea:
     #                               netted out of hub.residual in the v1 snapshot
     delivery_ratio: np.ndarray    # (H,) MW delivered at the hub per MW
     #                               withdrawn from the grid (Link efficiency)
-    stream: int = 0               # the area's index k → substream GRID_STREAM_KEY − k
     # WP4: common-mode events that take this area's Links AND its grid down
     # together — (CommonMode, ...), one two-state chain each.
     common_mode: tuple = ()
@@ -100,7 +98,6 @@ class CommonMode:
     link: str
     q: float
     mttr_hours: float
-    stream: int                   # global index j → substream CM_STREAM_KEY − j
 
 
 @dataclass(frozen=True)
@@ -126,10 +123,8 @@ def _seed_sequence(seed) -> np.random.SeedSequence:
 
 def _fresh(ss: np.random.SeedSequence, extra_key: tuple = ()) -> np.random.SeedSequence:
     """
-    A NEW SeedSequence equal to ``ss`` (plus an optional key). Needed
-    because ``sample_capacity`` spawns from the sequence it is given, and
-    spawning advances the sequence's child counter — reusing one object for
-    two calls would hand the second call different children.
+    A NEW SeedSequence equal to ``ss`` (plus an optional key), so that no call
+    can advance the sequence another call reads.
     """
     return np.random.SeedSequence(ss.entropy,
                                   spawn_key=(*ss.spawn_key, *extra_key),
@@ -222,9 +217,8 @@ class _AreaState:
                     f"{g.residual.size} vs {H} hours, periods "
                     f"{len(g.periods)} vs {len(hub.periods)}) — both must come "
                     "from the same network snapshot")
-            key = GRID_STREAM_KEY - int(area.stream)
             self.grid_t = np.ascontiguousarray(sample_capacity(
-                g.units, H, draws, _fresh(ss, (key,)), periods=g.periods).T)
+                g.units, H, draws, _fresh(ss, (GRID_STREAM_KEY,)), periods=g.periods).T)
             self.stores = (_active_storage(g, True, ())
                            if grid_storage_enabled else ())
         self.any_series = any(getattr(s, "capacity_series", None) is not None
@@ -240,7 +234,7 @@ class _AreaState:
             chain = CoptUnit(name=f"cm:{cm.link}", capacity_mw=1.0,
                              q=float(cm.q), mttr_hours=float(cm.mttr_hours))
             up = np.ascontiguousarray(sample_capacity(
-                (chain,), H, draws, _fresh(ss, (CM_STREAM_KEY - int(cm.stream),)),
+                (chain,), H, draws, _fresh(ss, (CM_STREAM_KEY,)),
                 periods=hub.periods).T).astype(np.float64)
             self.cm_up = up if self.cm_up is None else self.cm_up * up
         self.soc_frac = float(initial_soc_frac)
