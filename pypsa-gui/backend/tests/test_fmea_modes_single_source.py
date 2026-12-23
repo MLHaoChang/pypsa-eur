@@ -168,6 +168,17 @@ def test_the_rows_carry_the_studys_finish_time_and_edit_state(study, monkeypatch
     assert R.get_fmea_modes()["edited_since_study"] is None
 
 
+def test_the_rows_of_a_corrected_study_say_so(study, monkeypatch):
+    """E4-44: these rows are what the correction changes."""
+    import services.study_state as study_state
+
+    field = {"corrected_since_study": True, "corrected_since_text": "why"}
+    monkeypatch.setattr(study_state, "corrected_since_field", lambda *_, **__: field)
+    assert R.get_fmea_modes().items() >= field.items()
+    monkeypatch.setattr(study_state, "corrected_since_field", lambda *_, **__: {})
+    assert "corrected_since_study" not in R.get_fmea_modes()
+
+
 def test_the_live_copt_is_not_computed_for_study_rows(study, monkeypatch):
     """GK C5: a COPT refusal cannot 422 a study-sourced read."""
     import services.adequacy.copt_endpoint as ce
@@ -345,7 +356,16 @@ def test_the_results_workbook_lists_the_study_rows_and_says_so(study, monkeypatc
     assert len(frame) == len(fmea_top_modes(PAYLOAD))
     note = next(n for n in view.notes if "Energy Hub study" in n)
     assert "out of date" in note
+    assert "the network was edited since that study" in note
     assert "a contingency sweep run after the study replaces them" in note
+    monkeypatch.setattr(
+        study_state,
+        "corrected_since_field",
+        lambda *_, **__: {"corrected_since_study": True},
+    )
+    note = next(n for n in _fmea(run).notes if "Energy Hub study" in n)
+    assert "an app update corrected the reliability calculation" in note
+    assert "so they are out of date" in note and "edited" not in note
 
 
 # ── edges the mutant run found untested (GK C6) ──────────────────────────

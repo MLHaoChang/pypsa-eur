@@ -198,6 +198,7 @@ def build_fmea_modes_payload(
     study_fmea_top: dict | None = None,
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
+    study_corrected: dict | None = None,
     study_maintenance_note: str | None = None,
     project_dir=None,
 ) -> dict | None:
@@ -213,8 +214,8 @@ def build_fmea_modes_payload(
     finished at the very second the study did does not take over: it must
     finish strictly after. In study mode the live COPT is never computed, so
     its refusals (422) cannot block the study's rows. ``study_edited_since``
-    (``study_state.edited_since``: True, False or None for cannot tell) and
-    the study's finish time travel with the rows so the worksheet can date
+    (``study_state.edited_since``: True, False or None for cannot tell),
+    ``study_corrected`` (``study_state.corrected_since_field``) and the study's finish time travel with the rows so the worksheet can date
     them and mark them out of date.
 
     DC chain 72 PR 2d: stored maintenance windows are disclosed with
@@ -227,7 +228,7 @@ def build_fmea_modes_payload(
     from services.adequacy.ram_inputs import maintenance_note, mw_note_field
 
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
-                              study_edited_since)
+                              study_edited_since, study_corrected)
     if study is not None:
         return {**study, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
@@ -335,6 +336,7 @@ def _study_fmea_modes(
     finished_at: float | None,
     sweep: dict | None,
     edited_since: bool | None = None,
+    corrected: dict | None = None,
 ) -> dict | None:
     """The ``/fmea_modes`` body from the study's ``fmea_top`` rows, or None
     when the live path answers (no rows, or a sweep finished after it).
@@ -360,7 +362,8 @@ def _study_fmea_modes(
             **({"study_basis_refused": payload["basis_refused"]}
                if payload.get("basis_refused") else {}),
             "study_finished_at": finished_at,
-            "edited_since_study": edited_since}
+            "edited_since_study": edited_since,
+            **(corrected or {})}
 
 
 #: The finished statuses whose record can hold the report it stored.
@@ -369,12 +372,12 @@ _STUDY_REPORT_STATUSES = ("done", "aborted", "failed")
 
 def study_fmea_args(state: dict) -> dict:
     """``build_fmea_modes_payload``'s study arguments from a solver state: the
-    last EH study's ``fmea_top`` payload, finish time and whether the network
-    was edited since (``study_state.edited_since``). Empty while a study
+    last EH study's ``fmea_top`` payload, finish time, and whether the network
+    was edited or the calculation corrected since (``study_state``). Empty while a study
     runs, when the record did not write the stored report, or when that
     report has no such section (template-e2e 24)."""
     from services.adequacy.eh_report import load_eh_report
-    from services.study_state import edited_since
+    from services.study_state import corrected_since_field, edited_since
 
     # GK M1 (#2092): the stored report is the record's only when that study
     # wrote it. ``run_eh_study`` clears the store when it starts and stores
@@ -394,5 +397,6 @@ def study_fmea_args(state: dict) -> dict:
     return {"study_fmea_top": section.payload,
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
+            "study_corrected": corrected_since_field(record),
             "study_maintenance_note": recorded_maintenance_note(
                 getattr(report, "notes", None))}

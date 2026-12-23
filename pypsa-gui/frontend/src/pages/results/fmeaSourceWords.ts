@@ -3,6 +3,8 @@
 // module so the tab and its tests read the same sentences (UX 32, items 1, 2, 4).
 import type { ModesPayload } from './fmea'
 import { runStamp } from '../../components/SourceRunLine'
+import { CORRECTED_REASON, studyCorrected } from '../../utils/correctedStudy'
+import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
 
 // The rows keep the study's order (GK C2, the owner's Q2 rule): the two
 // engines' figures are never ranked together, so the lines say what the
@@ -51,10 +53,13 @@ export function studyRepriceText(modes: ModesPayload | null | undefined): string
   return isStudySourced(modes) ? STUDY_REPRICE : null
 }
 
-/** True only when the backend knows the network was edited after the study
- *  (`edited_since_study`); null (cannot tell) and false are not stale. */
-export function studyRowsOutOfDate(modes: ModesPayload | null | undefined): boolean {
-  return isStudySourced(modes) && modes?.edited_since_study === true
+/** Why the study's rows are out of date: an app update corrected the
+ *  calculation, or the backend knows the network was edited after the study
+ *  (`edited_since_study`; null, cannot tell, and false are not stale). */
+export function studyRowsOutOfDate(modes: ModesPayload | null | undefined): string | null {
+  if (!isStudySourced(modes)) return null
+  if (studyCorrected(modes)) return CORRECTED_REASON
+  return modes?.edited_since_study === true ? OUT_OF_DATE_REASON : null
 }
 
 /** True only when the live rows carry a finished sweep's rows and the backend

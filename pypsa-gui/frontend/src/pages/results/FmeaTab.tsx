@@ -267,7 +267,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
 
       {studyRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-study-stale">
-          <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
+          <ResultState state="stale" reason={studyRowsOutOfDate(modesPayload)!} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (
