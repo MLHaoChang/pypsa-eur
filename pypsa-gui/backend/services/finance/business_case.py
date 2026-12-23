@@ -232,8 +232,12 @@ def _volume_line(ln: LineItem, at: str = "volume_class") -> bool:
 def _scaled_line(ln: TemplateLine, f: float) -> TemplateLine:
     """The line × `f` in all its parts; not established when one overflows."""
     out = ln.scaled(f)
-    parts = [out.amount, out.price_qty_mwh, *(v for _y, v in out.amount_by_year),
-             *(b.amount for b in out.battery)]
+    parts = [
+        out.amount,
+        out.price_qty_mwh,
+        *(v for _y, v in out.amount_by_year),
+        *(b.amount for b in out.battery),
+    ]
     return out if all(v is None or math.isfinite(v) for v in parts) else ln.scaled(None)
 
 
