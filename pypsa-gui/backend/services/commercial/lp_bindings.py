@@ -1470,14 +1470,11 @@ def demand_year_unscaled(n, info: dict | None, cfg) -> bool:
 
 
 def demand_scaled_by_config(n, commercial) -> bool:
-    """`scales_demand_to_the_year` for a stored commercial setup; False for
-    none, and for one that cannot be read (it cannot be solved either)."""
+    """`scales_demand_to_the_year` for a stored commercial setup, False for none.
+    Raises for one that cannot be read: the caller then takes it as reached."""
     if not commercial or not len(n.snapshots):
         return False
-    try:
-        return scales_demand_to_the_year(n, _parse(commercial))
-    except Exception:  # noqa: BLE001
-        return False
+    return scales_demand_to_the_year(n, _parse(commercial))
 
 
 def _times(f: float) -> str:

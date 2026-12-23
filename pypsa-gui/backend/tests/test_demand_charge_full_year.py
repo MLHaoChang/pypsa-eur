@@ -306,7 +306,7 @@ def test_a_solve_from_before_reads_out_of_date_only_where_it_would_change(
         (None, _commercial(_tariff(_item())), True),
         (1.0, _commercial(_tariff(_item())), False),
         (None, None, False),
-        (None, {"poc_link": 3}, False),
+        (None, {"poc_link": 3}, True),  # cannot be read: never wrongly current
     ],
 )
 def test_the_solve_rule_reaches_only_where_the_charge_changes(
@@ -318,7 +318,6 @@ def test_the_solve_rule_reaches_only_where_the_charge_changes(
         return "demand_charge_full_year" in solve_rules.outdated(n, cfg)
 
     n, cfg = _flat(weight=weight), types.SimpleNamespace(commercial=commercial)
-    assert L.demand_scaled_by_config(n, commercial) is marked
     assert outdated(n) is marked
     solve_rules.record(n, cfg)
     assert not outdated(n)
