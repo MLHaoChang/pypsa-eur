@@ -80,6 +80,9 @@ from gridspine.templates.grid_codes import band_for, q_band_at
 
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
           "pcc_power_factor")
+#: How the detail of a rated bus starts whose current has no value: neither a
+#: pass nor open for want of motor data.
+NO_CURRENT = "fault current not known"
 #: Added to the clause of the PCC checks of a normally open tie
 #: (``requirement["tie_open"]``): they are made at the tie's rating, as
 #: grid-connected operation.
@@ -476,13 +479,15 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     # switchgear
     rated = short_circuit[short_circuit["rated_ka"].notna()]
     unrated = short_circuit[short_circuit["rated_ka"].isna()]
-    # a rated bus without a verdict lies between the two ends of the motors (campus_sc.judge_range)
+    # a rated bus without a verdict lies between the two ends of the motors, or its current is not known (campus_sc.judge_range)
     open_ = rated[rated["adequate"].isna()]
     failing = [f"{r.bus}: {r.detail}" for r in rated.drop(open_.index).itertuples(index=False) if not _true(r.adequate)]
     if failing:
         status = "fail"
     elif len(open_):
-        status = "not_decided"
+        unknown = open_[open_["detail"].astype(str).str.startswith(NO_CURRENT)]
+        status = "unknown" if len(unknown) else "not_decided"
+        open_ = unknown if len(unknown) else open_
     elif len(unrated):
         status = "not_rated"
     else:

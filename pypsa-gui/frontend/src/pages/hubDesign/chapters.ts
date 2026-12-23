@@ -188,6 +188,7 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
       reason: 'The grid checks (voltage, loading, reactive power) have not run.' }
   }
   const left = [after.without_limit && `${after.without_limit} without a limit`,
+    after.not_decided && `${after.not_decided} not decided`,
     after.not_checked && `${after.not_checked} not checked`].filter(Boolean)
   return {
     label, value: `${after.pass} of ${after.judged}`, open,

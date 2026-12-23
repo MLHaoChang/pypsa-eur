@@ -149,14 +149,14 @@ describe('chapterTiles', () => {
 
   it('grid plan reads the one count: its after-run rows, counted once by the backend', () => {
     const count = (after: Partial<GridReadinessCount['after_run']>) =>
-      countFixture({ after_run: { state: 'ready', pass: 2, judged: 3, without_limit: 0, not_checked: 0, ...after } })
+      countFixture({ after_run: { state: 'ready', pass: 2, judged: 3, without_limit: 0, not_decided: 0, not_checked: 0, ...after } })
     const campus = (stale = false, rows: unknown[] = [{}]) => ({ results: { compliance: rows }, stale }) as never
     let t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({}) } })
     expect(t.grid_plan).toMatchObject({ state: 'ready', value: '2 of 3', unit: 'checks pass',
       basis: 'Grid checks, with the proposed measures', open: { panel: 'campusResults' } })
     // an unknown check is neither passed nor counted; the tile says how many were left out and why
-    t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({ pass: 1, judged: 1, without_limit: 1, not_checked: 1 }) } })
-    expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass · 1 without a limit · 1 not checked' })
+    t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({ pass: 1, judged: 1, without_limit: 1, not_decided: 1, not_checked: 1 }) } })
+    expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass · 1 without a limit · 1 not decided · 1 not checked' })
     t = byId({ ...NONE, grid: { campus: campus(true), notHub: false, count: count({ state: 'stale' }) } })
     expect(t.grid_plan.state).toBe('stale')
     t = byId({ ...NONE, grid: { campus: null, notHub: false, count: count({ state: 'not_run', judged: null, pass: null }) } })

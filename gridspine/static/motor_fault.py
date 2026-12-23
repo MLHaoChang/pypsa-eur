@@ -176,7 +176,10 @@ def motor_note(campus) -> str:
         else:
             what += f"{k:g} x rated current{', assumed' if assumed else ''})"
         counted.append(what)
-    totals = [f"{u} ({kw / 1000.0:g} MW in all)" for u, kw in sorted(campus.motor_totals.items())]
+    p = campus.params
+    assumed_total = set(p.loc[(p["param"] == "motors_total_kw") & (p["source"] == "assumed"), "element"])
+    totals = [f"{u} ({kw / 1000.0:g} MW in all{', assumed' if u in assumed_total else ''})"
+              for u, kw in sorted(campus.motor_totals.items())]
     if counted or totals:
         parts.append(f"motors counted: {', '.join(counted + totals)}")
     if (rest := unstated_motors(campus)):

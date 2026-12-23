@@ -19,6 +19,7 @@ import pytest
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import (
+    NO_CURRENT,
     CHECKS,
     NO_LIMIT,
     READS,
@@ -99,6 +100,15 @@ def test_switchgear_between_the_two_ends_of_the_motors_is_not_a_pass(other, stat
     row = report(short_circuit=sc).loc["switchgear"]
     assert (row["status_as_is"], row["status_with_measures"]) == (status, status)
     assert row["detail"] == ("MV1: the other bus" if status == "fail" else "PCC: not decided: two ends")
+
+
+def test_switchgear_whose_current_is_not_known_is_unknown_not_open_for_the_motors():
+    sc = inputs()["short_circuit"].copy()
+    sc["detail"] = ["not decided: two ends", f"{NO_CURRENT}: Ik'' nan kA"]
+    sc["adequate"] = pd.Series([None, None], dtype=object)
+    sc.loc[1, "rated_ka"] = 10.0
+    row = report(short_circuit=sc).loc["switchgear"]
+    assert row["status_as_is"] == "unknown" and row["detail"].startswith(f"MV1: {NO_CURRENT}")
 
 
 def test_every_check_is_reported_once():

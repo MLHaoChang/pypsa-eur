@@ -1290,7 +1290,7 @@ export interface GridReadinessCount {
     pass_after_mitigation: number; total: number }
   /** Figures are null until a run is read: not judged is never 0. */
   after_run: { state: 'not_run' | 'ready' | 'stale' | 'unreadable'; pass: number | null; judged: number | null
-    without_limit: number | null; not_checked: number | null }
+    without_limit: number | null; not_decided: number | null; not_checked: number | null }
   text: { guided: string; expert: string; headline: string }
 }
 

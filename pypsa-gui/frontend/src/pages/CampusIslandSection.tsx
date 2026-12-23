@@ -73,7 +73,7 @@ const COLUMN_WORDS: Record<string, string> = {
   initial_ka: 'Initial current (kA)', fault_total_ka: 'Total fault current (kA)', bypass_ka: 'Bypass current (kA)',
   pickup_ka: 'Pickup (kA)', s: 'Margin', grid_ikss_max_ka: 'Grid max fault current (kA)',
   grid_to_island: 'Grid-to-island ratio', relay_n1_ka: 'Relay current, one out (kA)', i_max_pu: 'Current limit (pu)',
-  ik1_max_ka: '1-phase max (kA)', ik2_max_ka: '2-phase max (kA)', ik3_max_ka: '3-phase max (kA)',
+  ik1_max_ka: '1-phase max, stated motors only (kA)', ik2_max_ka: '2-phase max, stated motors only (kA)', ik3_max_ka: '3-phase max, stated motors only (kA)',
   ik1_min_ka: '1-phase min (kA)', ik2_min_ka: '2-phase min (kA)', ik3_min_ka: '3-phase min (kA)',
   earth_path: 'Earth path', earth_assumed: 'Earth assumed', ic_e_ka: 'Earth current (kA)', note: 'Note',
   method: 'Method', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',

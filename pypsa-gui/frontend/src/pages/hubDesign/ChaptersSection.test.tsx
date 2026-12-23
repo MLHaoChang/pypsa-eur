@@ -112,7 +112,7 @@ describe('ChaptersSection', () => {
   it('a grid-check count that could not be read still offers the run', async () => {
     vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
     vi.mocked(campusApi.gridReadiness).mockResolvedValue({ count:
-      countFixture({ after_run: { state: 'unreadable', pass: null, judged: null, without_limit: 0, not_checked: 0 } }) } as never)
+      countFixture({ after_run: { state: 'unreadable', pass: null, judged: null, without_limit: 0, not_decided: 0, not_checked: 0 } }) } as never)
     mount()
     await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('read_failed'))
     expect(screen.getByTestId('hub-run-grid-checks-button')).toBeTruthy()

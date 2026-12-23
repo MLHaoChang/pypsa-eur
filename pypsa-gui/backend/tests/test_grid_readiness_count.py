@@ -53,6 +53,7 @@ def test_not_run_is_not_evaluated_never_zero():
         "pass": None,
         "judged": None,
         "without_limit": None,
+        "not_decided": None,
         "not_checked": None,
     }
     assert c["text"]["guided"] == (
@@ -77,6 +78,7 @@ def test_unreadable_run_is_named_never_zero():
         "pass": None,
         "judged": None,
         "without_limit": None,
+        "not_decided": None,
         "not_checked": None,
     }
     assert c["text"]["expert"].endswith(
@@ -99,6 +101,7 @@ def test_ready_counts_only_judged_rows_and_says_why_the_rest_are_left_out():
         "pass": 2,
         "judged": 3,
         "without_limit": 1,
+        "not_decided": 0,
         "not_checked": 2,
     }
     assert c["text"]["guided"].endswith("grid checks after the run: 2 of 3 pass")
@@ -120,8 +123,17 @@ def test_blank_nan_or_unknown_status_is_never_judged():
         "pass": 1,
         "judged": 2,
         "without_limit": 2,
+        "not_decided": 0,
         "not_checked": 3,
     }
+
+
+def test_a_check_between_the_two_ends_of_the_motors_is_counted_by_itself():
+    """MOTOR-RANGE-1: it was checked, so it is not "not checked", and it is no pass."""
+    c = readiness_count(SUMMARY, [_row("pass"), _row("not_decided"), _row("unknown")])
+    a = c["after_run"]
+    assert (a["pass"], a["judged"], a["not_decided"], a["not_checked"]) == (1, 1, 1, 1)
+    assert c["text"]["guided"].endswith("1 of 1 pass, 1 not decided until the motors are stated")
 
 
 def test_stale_run_never_reads_ready():

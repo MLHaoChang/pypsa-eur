@@ -15,6 +15,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import motor_fault as MF
 from gridspine.static.campus_sc import campus_fault_levels, judge_range
+from gridspine.static.campus_compliance import NO_CURRENT
 from gridspine.static.island_sc import island_fault_levels, machine_net
 from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_campus_ratings import _run
@@ -171,6 +172,22 @@ def test_both_ends_by_hand_and_the_peak_decides_too():
     assert judge_range((10.0, 24.0), (10.0, 26.0), 10.0, 50)[0] is None
     assert judge_range((10.0, 24.0), (10.0, 25.0), 10.0, 50)[0] is True
     assert judge_range((10.0, 26.0), (10.0, 27.0), 10.0, 50)[0] is False
+
+
+@pytest.mark.parametrize("low, high, verdict", [
+    ((math.nan, 24.0), (9.0, 24.0), None), ((9.0, math.nan), (9.0, 24.0), None), ((9.0, 24.0), (math.nan, 24.0), None),
+    ((9.0, 24.0), (9.0, math.nan), None), ((math.nan, 24.0), (math.nan, 24.0), None), ((math.nan, 26.0), (9.0, 27.0), False),
+    ((math.inf, 24.0), (math.inf, 24.0), False)])
+def test_a_current_without_a_value_never_passes_and_is_not_put_down_to_the_motors(low, high, verdict):
+    ok, detail = judge_range(low, high, 10.0, 50)
+    assert ok is verdict and "not decided" not in detail
+    assert detail.startswith(NO_CURRENT) is (verdict is None)
+
+
+@pytest.mark.parametrize("source, words", [("assumed", "(0 MW in all, assumed)"), ("datasheet", "(0 MW in all)")])
+def test_the_note_says_which_total_of_the_motors_is_assumed(source, words):
+    note = MF.motor_note(_bus({"motors_total_kw": {"value": 0.0, "source": source}}))
+    assert words in note
 
 
 def test_a_load_behind_a_ups_adds_nothing_at_either_end():

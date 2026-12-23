@@ -37,6 +37,7 @@ import math
 import pandas as pd
 
 from gridspine.static import voltage_factor as VF
+from gridspine.static.campus_compliance import NO_CURRENT
 from gridspine.static.island_sc import machine_net
 from gridspine.static.island_sc_seq import NOT_SETTLED
 from gridspine.static.motor_fault import has_range, motor_note
@@ -67,7 +68,8 @@ NOT_DECIDED = "not decided"
 
 
 def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
-    """``(adequate, detail)`` for one bus against its switchgear rating."""
+    """``(adequate, detail)`` for one bus against its switchgear rating;
+    None (``NO_CURRENT``) where a current that breaks nothing has no value."""
     peak_rated = PEAK_FACTOR[int(f_hz)] * rated_ka
     problems = []
     if ik_ka > rated_ka:
@@ -76,19 +78,21 @@ def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
         problems.append(f"peak {ip_ka:.2f} kA above the rated peak withstand {peak_rated:.2f} kA")
     if problems:
         return False, "; ".join(problems)
+    if math.isnan(ik_ka) or math.isnan(ip_ka) or math.isnan(rated_ka):
+        return None, f"{NO_CURRENT}: Ik'' {ik_ka:.2f} kA and peak {ip_ka:.2f} kA against {rated_ka:g} kA"
     return True, f"Ik'' {ik_ka:.2f} kA and peak {ip_ka:.2f} kA within {rated_ka:g} kA / {peak_rated:.2f} kA"
 
 
 def judge_range(low, high, rated_ka: float, f_hz: int):
     """``(adequate, detail)`` where the current lies between ``low`` and
     ``high``, each ``(ik_ka, ip_ka)``: False when the low end fails, True
-    when both ends pass, None (not decided) otherwise."""
+    when both ends pass, None otherwise: not decided, or ``NO_CURRENT``."""
     ok, detail = judge(*low, rated_ka, f_hz)
     if not ok or low == high:
         return ok, detail
     high_ok, high_detail = judge(*high, rated_ka, f_hz)
-    if high_ok:
-        return True, high_detail
+    if high_ok is not False:
+        return high_ok, high_detail
     return None, f"{NOT_DECIDED}: {detail} without motors that are not stated; with all of them {high_detail}"
 
 
