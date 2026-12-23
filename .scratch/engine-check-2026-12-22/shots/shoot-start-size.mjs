@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 // E1-14 shots: "already there, or bought?" beside the figures (Guided's run panel, Expert's case), the line after a click and after the next run, and
-// the block in the finance inputs. A temporary page under pypsa-gui/frontend/src is served by vite and removed in
+// the block in the finance inputs. E1-16: the notes about the compared site. A temporary page under pypsa-gui/frontend/src is served by vite and removed in
 // `finally`; every API answer is a mock. Run: SHOTS_OUT=<scratch dir> node shoot-start-size.mjs, then
 // scripts/coord/shots.sh; commit .small only.
 import fs from 'node:fs'
@@ -45,19 +45,21 @@ createRoot(document.getElementById('root')!).render(
 // The sentences are the server's own (services/finance/baseline_text.py).
 const ask = { asset: 'fuel_cell', size: '10 MW', cost: 7346917, answer: null, note: '“fuel_cell” starts at 10 MW, worth €\u00a07.3\u00a0m. Is that size already on the site, or does the project buy it? The NPV and the IRR need the answer.' }
 const there = { asset: 'fuel_cell', size: '10 MW', cost: null, answer: 'there', note: '10 MW of “fuel_cell” is already on the site, so the case charges only the size that is added. Its upkeep counts on both sides. Its replacement at the end of its life counts on neither.' }
+const notes = ["The CO2 limit and the minimum renewable share of the project do not apply to the site as it stands today. The comparison assumes that the site may go on as it is.", "The site as it stands today can't serve up to 1,240 MWh a year that the project serves, because its grid connection is full in those hours. The case counts this in favour of the project: \u20ac\u00a03.7\u00a0m a year at the project's value of lost load, \u20ac\u00a03,000/MWh.", "The project leaves up to 12 MWh a year unserved that the site as it stands today serves. The case counts this against the project: \u20ac\u00a036\u00a0k a year at the project's value of lost load, \u20ac\u00a03,000/MWh."]
 const report = row => { const no = row.answer === null
   return { case_id: 'investment_case', assumptions_hash: 'abcdef0123456789', packs: {}, currency: 'EUR',
     project_irr_pre_tax: no ? null : 0.081, project_irr_post_tax: no ? null : 0.066, npv_at_wacc: no ? null : 1840000,
     lcoe_finance_consistent_eur_per_mwh: 55.5, ppa_price_for_target_irr_eur_per_mwh: null, min_dscr: null, avg_dscr: null, llcr: null, plcr: null,
     wacc_vs_discount_rate_consistent: true, completeness: { project: 'ok' },
     sections: { project: { status: 'ok', payload: { has_counterfactual: true, counterfactual: { present: true, counterfactual_basis: 'site_today',
-      basis: 'the site as it is today, without the assets the plan adds', notes: [row.note], start_sizes: [row] } } } } } }
+      basis: 'the site as it is today, without the assets the plan adds', notes: row.notes ?? [row.note], plain_notes: row.plain ?? [], start_sizes: row.notes ? [] : [row] } } } } } }
 const v = spawn(FE + '/node_modules/.bin/vite', ['--port', String(P), '--host', '127.0.0.1', '--strictPort'], { cwd: FE, stdio: 'ignore' })
 try {
   const b = await chromium.launch(), url = `http://127.0.0.1:${P}/src/harnessstart.tmp.html`
   for (let i = 0; i < 150; i++) { try { if ((await fetch(url)).ok) break } catch {} await new Promise(r => setTimeout(r, 200)) }
   for (const [name, view, theme, row, sel, stored] of [['guided-light', 'guided', 'light', ask, '#frame'], ['expert-light', 'expert', 'light', ask, 'top'],
-    ['expert-dark', 'expert', 'dark', ask, 'top'], ['clicked-light', 'expert', 'light', ask, 'top', { fuel_cell: 'bought' }], ['answered-light', 'expert', 'light', there, 'top', { fuel_cell: 'there' }], ['inputs-light', 'inputs', 'light', ask, '[data-testid=fi-start-sizes]']]) {
+    ['expert-dark', 'expert', 'dark', ask, 'top'], ['clicked-light', 'expert', 'light', ask, 'top', { fuel_cell: 'bought' }], ['answered-light', 'expert', 'light', there, 'top', { fuel_cell: 'there' }], ['inputs-light', 'inputs', 'light', ask, '[data-testid=fi-start-sizes]'],
+    ['notes-light', 'expert', 'light', { answer: 'there', notes, plain: [notes[0], notes[2]] }, '[data-testid=ic-cf-notes]']]) {
     const p = await (await b.newContext({ viewport: { width: 900, height: 520 }, deviceScaleFactor: 2 })).newPage()
     p.on('pageerror', e => console.log(name, 'pageerror', e.message))
     await p.route(u => u.pathname.startsWith('/api/'), r => {
@@ -69,7 +71,7 @@ try {
       return r.fulfill({ status: 404, json: {} })
     })
     await p.goto(`${url}?view=${view}&theme=${theme}`)
-    await p.getByTestId(view === 'inputs' ? 'fi-start-sizes' : 'ic-start-sizes').waitFor({ timeout: 40000 }); await p.waitForTimeout(1200)
+    await p.getByTestId(view === 'inputs' ? 'fi-start-sizes' : row.notes ? 'ic-cf-notes' : 'ic-start-sizes').waitFor({ timeout: 40000 }); await p.waitForTimeout(1200)
     if (sel === 'top') await p.screenshot({ path: `${OUT}/start-size-${name}.png` })
     else await p.locator(sel).screenshot({ path: `${OUT}/start-size-${name}.png` })
   }
