@@ -501,6 +501,13 @@ export interface MilpSummary {
   limit_seconds?: number
   /** Which method the purchase shown comes from. */
   plant_from?: 'joint' | 'least_cost'
+  /** The search ended by itself with a purchase that holds; absent in an older run. */
+  finished?: boolean
+  /** No need is left open; `unmet` names those that are. */
+  complete?: boolean
+  unmet?: { need: string; reason: string }[]
+  /** Whether the two costs can be set side by side: both leave the same needs open. */
+  comparable?: boolean
 }
 
 /** What the last finished job chose (`run_milp/`). `fallback` is the reason the

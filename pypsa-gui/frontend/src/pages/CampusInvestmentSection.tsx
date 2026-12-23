@@ -373,8 +373,12 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
           </p>
         )}
         <p data-testid="milp-summary" className="text-[12px] mb-1">
-          Joint optimisation {formatEur(s.milp_cost)}/a against least cost {formatEur(s.c8_cost)}/a
-          {saving > 1 ? `, ${formatEur(saving)}/a less` : ''}. {iterationsText(s.iterations)} after the warm start,{' '}
+          Joint optimisation {formatEur(s.milp_cost)}/a
+          {m.fallback == null && s.finished === false ? ' (stopped early, not proven cheapest)' : ''}
+          {s.comparable === false
+            ? '. The least-cost choice does not pass the same checks, so the two costs are not compared'
+            : ` against least cost ${formatEur(s.c8_cost)}/a${saving > 1 ? `, ${formatEur(saving)}/a less` : ''}`}
+          {'. '}{iterationsText(s.iterations)} after the warm start,{' '}
           {STOP_TEXT[m.stop] ?? m.stop}.
         </p>
         {m.stop === 'cancelled' && (
@@ -383,6 +387,14 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
               ? 'the best choice found so far is shown, AC-checked.'
               : 'the least-cost choice is kept.'}
           </p>
+        )}
+        {s.unmet != null && s.unmet.length > 0 && (
+          <div data-testid="milp-unmet" className="text-[12px] text-warn mb-1">
+            The design is not complete. Its cost leaves out what is not met:
+            <ul className="list-disc pl-4">
+              {s.unmet.map(u => <li key={u.need}>{u.need}: {u.reason}</li>)}
+            </ul>
+          </div>
         )}
         <MilpHours s={s} />
         {m.fallback != null && (

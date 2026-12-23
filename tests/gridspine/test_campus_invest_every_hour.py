@@ -469,6 +469,7 @@ def test_a_stopped_search_gives_its_design_when_it_holds_at_every_hour(
     s = out["summary"]
     assert (out["fallback"], s["plant_from"], s["milp_cost"]) == (None, "joint", 90.0)
     assert s["finished"] is finished and s["complete"] is True and s["unmet"] == []
+    assert s["comparable"] is True
     assert s["reason"] == ("" if finished else campus_joint.STOPPED_EARLY)
 
 
@@ -486,6 +487,21 @@ def test_a_stopped_design_that_fails_at_an_hour_is_no_result(run, monkeypatch):
     )
     s = _joint(run)["summary"]
     assert (s["fallback"], s["stop"], s["finished"]) == (True, "limit", False)
+
+
+def test_a_least_cost_choice_that_fails_is_not_compared(run, monkeypatch):
+    """The same design at a higher cost stands, since the least-cost choice passes no longer."""
+    _stopped_with_a_design(monkeypatch, (100.0, 110.0), stop="converged")
+    orig = campus_joint.select_assets
+
+    def failing(*a, **kw):
+        out = orig(*a, **kw)
+        out["state"].feasible = out["state"].holds = False
+        return out
+
+    monkeypatch.setattr(campus_joint, "select_assets", failing)
+    s = _joint(run)["summary"]
+    assert (s["fallback"], s["milp_cost"], s["comparable"]) == (False, 110.0, False)
 
 
 def test_a_design_with_an_open_need_never_beats_a_complete_one_on_cost(

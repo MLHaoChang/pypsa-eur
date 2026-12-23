@@ -274,7 +274,9 @@ def select_joint(
     ``hours_in_set``, ``rounds``, ``seconds``, ``limit_rounds``,
     ``limit_seconds``, ``plant_from`` (``joint`` or ``least_cost``),
     ``finished`` (the search ended by itself with a purchase that holds),
-    ``complete`` (no need is left open) and ``unmet``, ``[{need, reason}]``.
+    ``complete`` (no need is left open), ``unmet``, ``[{need, reason}]``, and
+    ``comparable`` (the least-cost choice passes every other check and leaves
+    the same needs open, so the two costs can be set side by side).
     ``reason`` says why the least-cost choice stands, or ``STOPPED_EARLY``
     for a joint purchase of a search that did not finish.
     ``stop`` is that of the last round's loop, or ``limit``, ``cancelled`` or
@@ -392,7 +394,7 @@ def select_joint(
         )
     keep = full
     finished = held is not None and stop not in ("limit", "max_iter")
-    unmet = full["unresolved"]
+    unmet, comparable = full["unresolved"], state.holds
     if held is not None:
         inv, costs, horizon = _investment(
             held.needs,
@@ -415,6 +417,7 @@ def select_joint(
             held = None
         else:
             unmet = held.unmet
+            comparable = state.holds and open_needs == state.unmet
             keep = {
                 "investment": inv.drop(columns=["lifetime_a"]),
                 "cost": costs,
@@ -438,6 +441,7 @@ def select_joint(
         "finished": finished,
         "complete": bool(state.feasible) if held is None else not unmet,
         "unmet": unmet,
+        "comparable": comparable,
         "stop": stop,
         "c8_cost": cost,
         "milp_cost": cost if held is None else mine,
