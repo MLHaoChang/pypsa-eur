@@ -240,6 +240,30 @@ def test_a_new_unit_that_makes_a_solvers_residue_does_not_pass_the_limit(residue
     assert "lcoe_not_established:investment_adds_almost_no_energy" in r.flags
 
 
+@pytest.mark.parametrize("mwh, shown", [(5.0, True), (0.0, False)])
+def test_without_a_comparison_site_the_figure_is_over_all_energy(mwh, shown):
+    base = _case(fin_over={"degradation_by_asset": {"pv": 0.0}})
+    case = dataclasses.replace(
+        base,
+        templates=(
+            Template(
+                first_year=2031,
+                lines=(BILL,),
+                energy_mwh={"pv": 1.0},
+                electricity_mwh={"pv": mwh},
+            ),
+        ),
+        counterfactual=(),
+    )
+    r = run_case(case, layers=LAYER)
+    assert (_lcoe(r) is not None) is shown
+    # Nothing is compared, so no flag speaks of an increment or a limit.
+    assert not any(
+        f == "lcoe_on_incremental_value" or f.startswith("lcoe_not_established")
+        for f in r.flags
+    )
+
+
 def test_an_investment_that_lowers_the_cost_of_its_electricity_has_no_lcoe():
     fuel = _line("asset:opex:Generator:old", "fuel", -10.0)
     r = _run(
