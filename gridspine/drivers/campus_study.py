@@ -297,7 +297,7 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
-                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note")
+                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "governor_notes")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
 METHODS = ("least_cost", "milp")
@@ -491,6 +491,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     writes."""
     from gridspine.static import frequency as F
     from gridspine.static import parallel
+    from gridspine.static.governor import frequency_notes
 
     run_dir = Path(run_dir)
     campus = load_run_campus(run_dir)
@@ -540,6 +541,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         # E1 and the GFM bridge are not judged at these island hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
+        "governor_notes": frequency_notes(campus, F._limits(campus)[0]["transition"]["f_min_hz"]),
     }
     _write_text_atomic(run_dir / FREQ_SUMMARY_JSON, json.dumps(summary, indent=2))
     return summary

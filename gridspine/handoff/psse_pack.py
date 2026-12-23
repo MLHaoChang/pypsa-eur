@@ -127,6 +127,12 @@ SUBDIR = "psse_v35"
 PACK = "psse"
 PACK_VERSION = "1"
 BATTERY_JSON = "battery.json"
+#: What a pack says when a genset has no governor.
+INCOMPLETE = (
+    "This pack is incomplete. No governor is written for {}, so its engine keeps a constant power: "
+    "a run can look plausible and still be wrong. Its island cases give no frequency result until "
+    "the supplier's governor data is added."
+)
 #: the manifest's ``system_cases`` and ``dispatch_points``, repeated as a hashed file
 SYSTEM_JSON = "system_cases.json"
 MANIFEST = "manifest.json"
@@ -237,6 +243,20 @@ def _dyr_heads(dyr_lines) -> set:
         for h in (_DYR_HEAD.match(ln) for ln in dyr_lines)
         if h is not None
     }
+
+
+def _no_governor(campus, dyr_lines) -> list:
+    """The synchronous machines of ``dyr_lines`` that no governor record names, by unit."""
+    models = {}
+    for ln in dyr_lines:
+        if h := _DYR_HEAD.match(ln):
+            models.setdefault((int(h[1]), h[2].strip()), set()).add(ln.split("'")[1])
+    return [
+        uid
+        for uid, num, mid, *_ in machine_records(campus.net)
+        if "GENSAL" in (own := models.get((num, mid.strip()), set()))
+        and not own & {"DEGOV1", "GGOV1", "TGOV1"}
+    ]
 
 
 def _no_record(campus, dyr_lines):
@@ -839,6 +859,11 @@ def write_psse_pack(
     if ratings is not None:
         manifest.update(ratings.as_dict())
     manifest.update(system)
+    if no_governor := _no_governor(campus, sync_lines):  # only then, so bytes stay
+        manifest["incomplete"] = {
+            "no_governor": no_governor,
+            "why": INCOMPLETE.format(", ".join(no_governor)),
+        }
     if chain_fingerprint is not None:
         manifest["chain_fingerprint"] = chain_fingerprint
     (out / "README.md").write_text(_readme(manifest), encoding="utf-8")
@@ -960,6 +985,8 @@ def _system_readme(m) -> list:
 
 def _readme(m) -> str:
     lines = [f"# {m['case']}: PSS/E v{m['psse_version']} study pack", ""]
+    if "incomplete" in m:
+        lines += [f"**{m['incomplete']['why']}**", ""]
     if m["not_for_submission"]:
         mark = m["not_for_submission"]
         lines += [f"**{mark[:1].upper()}{mark[1:]}.**", ""]

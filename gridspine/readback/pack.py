@@ -658,6 +658,10 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         header["system_case_results"] = [
             f for f in extra if f"{RESULTS_DIR}/{f}" in outputs
         ]
+    if (
+        "incomplete" in manifest
+    ):  # a genset without a governor: its island results are no verdict
+        header["incomplete"] = manifest["incomplete"]
     if own is not None:  # an unrated pack's header keeps master's keys (GK A R6)
         header["rating_source"] = own.rating_source
         header["campus_data_hash"] = own.campus_data_hash
