@@ -413,11 +413,11 @@ def test_a_rolling_horizon_starts_from_the_previous_window():
     n.optimize.create_model(snapshots=sns, include_objective_constant=False)
     R.add_rows(n, sns)
     coeffs, _, rhs = _row(n.model, R.OWN_UP, 2)
-    # p2 − 10 − RU·P·(s2 − u2) − RSU·P·u2 ≤ 0
+    # p2 − 10 − RU·P·(s2 − u2) − RSU·P·u2 ≤ 0, u2 this module's start of the window
     assert coeffs == {
         ("Generator-p", 2): 1.0,
         ("Generator-status", 2): pytest.approx(-20.0),
-        ("Generator-start_up", 2): pytest.approx(10.0),
+        ("Generator-window_start_up", "gt"): pytest.approx(10.0),
     }
     assert rhs == pytest.approx(10.0)
 

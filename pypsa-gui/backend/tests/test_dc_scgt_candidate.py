@@ -283,12 +283,10 @@ def test_min_load_start_ramp_and_heat_rate_reach_the_lp():
             key = (name, pos["snapshot"] == t)
             terms[key] = terms.get(key, 0.0) + float(k)
     rsu = 1 - 5 / 60
-    assert terms[("Generator-status", True)] == pytest.approx(
-        -rsu * 20.0
-    )  # this hour's start
-    assert terms[("Generator-status", False)] == pytest.approx(
-        -(1.0 - rsu) * 20.0
-    )  # RU·P − RSU·P
+    # RU·P for a unit kept on (E1-32: this hour's status, not the hour before), RSU·P for one started
+    assert terms[("Generator-status", True)] == pytest.approx(-20.0)
+    assert ("Generator-status", False) not in terms
+    assert terms[("Generator-start_up", True)] == pytest.approx((1.0 - rsu) * 20.0)
     lo = m.constraints["Generator-com-mod-p-lower"].sel(snapshot=t, name="scgt_new")
     assert -0.20 * 20.0 in [pytest.approx(float(k)) for k in lo.coeffs.values.ravel()]
     obj = m.objective.expression

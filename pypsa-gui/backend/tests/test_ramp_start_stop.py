@@ -204,3 +204,59 @@ def test_a_limit_that_varies_by_hour_reaches_the_plan():
     n = _net([5.0] * 3, **ONE)
     n.generators_t.ramp_limit_up["u"] = [0.2, 0.2, 0.3]
     assert R.touches(n)
+
+
+@pytest.mark.parametrize("horizon", [1, 2, 3])
+def test_solved_in_windows_the_unit_keeps_its_limits_between_them(horizon):
+    """A window's first hour goes on from the hour before: no second start, no missing limit."""
+    n = _net([4.0, 10.0, 10.0, 10.0, 8.0, 8.0], ramp_limit_start_up=0.4)
+    n.optimize.optimize_with_rolling_horizon(
+        horizon=horizon,
+        solver_name="highs",
+        extra_functionality=R.wrap_lp(n, None),
+        solver_options={"output_flag": False},
+    )
+    assert n.generators_t.p["u"].round(6).tolist() == [4.0, 6.0, 8.0, 10.0, 8.0, 8.0]
+
+
+@pytest.mark.parametrize(
+    "before, load, want",
+    [
+        (
+            3.0,
+            8.0,
+            8.0,
+        ),  # a part of the unit, below its minimum of 4: off, so it may start
+        (3.0, 0.0, 0.0),
+        (4.0, 8.0, 6.0),  # running: up by its ramp
+        (4.0, 0.0, 0.0),
+    ],
+)
+def test_a_window_after_a_relaxed_plan_starts_as_the_start_and_stop_check_says(
+    before, load, want
+):
+    n = _net([before, before, load, load])
+    n.generators_t.p = n.loads_t.p_set.rename(columns={"l": "u"}) * 1.0
+    n.generators_t.status = 0.2 * n.generators_t.p
+    _solve(n, snapshots=n.snapshots[2:])
+    assert n.generators_t.p["u"].iloc[2] == pytest.approx(want)
+
+
+def test_the_start_and_stop_check_solves_with_the_rows():
+    from services.solver import process_uc
+    from services.solver_service import SolverConfig
+
+    n = _net([5.0] * 6, kind="Link")
+    status, _, cost = process_uc._solve_window(
+        n, n.snapshots, False, SolverConfig(), {"output_flag": False}, {}
+    )
+    assert status == "ok" and cost == pytest.approx(30.0)
+
+
+def test_a_gas_turbine_candidate_reads_out_of_date_only_where_the_ramp_is_slow():
+    # 30 % a minute is the whole module within an hour; a start of 5 minutes leaves 55. At one an hour,
+    # nothing changed. A turbine of 1 % a minute had to stop from 40 % load or more.
+    n = _net([5.0] * 3, modules=1)
+    for rate, reached in ((0.30, False), (0.01, True)):
+        n.generators.loc["u", [R.RATE, R.START_H]] = [rate, 5 / 60]
+        assert R.touches(n) is reached

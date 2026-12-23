@@ -564,10 +564,11 @@ def solve_uc(network, cfg, island=_UNSET):
 
 
 def _default_solve(n, extra_functionality, **kw):
+    from services.solver.committable_ramp import wrap_lp
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the disposable copy; study harness #42
-    return n.optimize(solver_name="highs", extra_functionality=extra_functionality, **kw)
+    return n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw)
 
 
 def binding_rows(n, tol=1e-6) -> list[dict]:

@@ -141,16 +141,27 @@ def touches(n, cfg=None) -> bool:
             continue
         c = n.c[comp]
         g = c.static
-        if RATE in g.columns and g.loc[names, RATE].notna().any():
-            return True
+        module = _modules(g).loc[names]
+        most = pd.to_numeric(g.loc[names, "p_nom_max"], errors="coerce")
+        single = (module > 0) & (most <= module)
+        if RATE in g.columns and START_H in g.columns:
+            hours = snapshot_hours(n)
+            stated = g.loc[names, [RATE, START_H]].notna().all(axis=1).to_numpy()
+            for u in names[stated]:
+                ramp, start = limits(
+                    *g.loc[u, [RATE, START_H, "p_min_pu"]].astype(float), hours
+                )
+                if max(start, 1.0) > ramp or (start < ramp and not single[u]):
+                    return True
+            names = names[~stated]
         for ramp, edge in (_UP_LIMITS, _DOWN_LIMITS):
-            if (_own_values(c, ramp, names) != _own_values(c, edge, names)).any(
-                axis=None
-            ):
+            r, e = _own_values(c, ramp, names), _own_values(c, edge, names)
+            # A start or stop limit below the ramp limit was right for a single module.
+            if ((e > r) | ((e < r) & ~single[names])).any(axis=None):
                 return True
         fixed = names[~_flag(g.loc[names, "p_nom_extendable"])]
         if len(fixed) and (
-            (_modules(g).loc[fixed] > 0).any()
+            (module.loc[fixed] > 0).any()
             or (_flag(g["p_nom_extendable"]) & ~_flag(g["committable"])).any()
         ):
             return True
@@ -263,18 +274,10 @@ def _component_rows(n, sns, comp: str) -> int:
     )
     first = DataArray([1] + [0] * (len(sns) - 1), coords=[sns])
     before = c.dynamic[COMPONENTS[comp]]
-    if sns[0] != n.snapshots[0] and not before.empty:
+    window = sns[0] != n.snapshots[0] and not before.empty
+    if window:
         i = n.snapshots.get_loc(sns[0]) - 1
-        p_init = DataArray(
-            before.iloc[i].reindex(names).fillna(0.0).values, coords=[names]
-        )
-        status = c.dynamic["status"]
-        s0 = (
-            status.iloc[i].reindex(names)
-            if not status.empty
-            else pd.Series(np.nan, index=names)
-        )
-        s_init = DataArray(s0.fillna(1.0).astype(float).values, coords=[names])
+        p_init, s_init = _hour_before(c, names, g, module, i)
     else:
         initially_up = c.da.up_time_before.sel(**sel) > 0
         p_init = c.da.p_init.sel(**sel).where(initially_up, 0)
@@ -289,6 +292,8 @@ def _component_rows(n, sns, comp: str) -> int:
     p_prev = p.shift(snapshot=1) + p_init * first
     s = 1 * status_var
     s_prev = status_var.shift(snapshot=1) + s_init * first
+    if window:
+        start_up = _started_first(m, comp, start_up, s, s_init, first)
     kept, stopped = s - start_up, start_up - s + s_prev
 
     own_up, own_down = own_rows(comp)
@@ -308,6 +313,45 @@ def _component_rows(n, sns, comp: str) -> int:
     m.add_constraints(start_up - s <= 0, name=f"{comp}-com-start-is-on", mask=either)
     _only_the_off_start(n, m, comp, g, module, start_up + s_prev, either)
     return len(names)
+
+
+def _hour_before(c, names, g, module, i) -> tuple[DataArray, DataArray]:
+    """The output and the units on in snapshot ``i``, the hour before a window. A linearised plan may hold a part
+    of a unit there: as in the start and stop check (`process_uc._start_from_plan`), a whole unit below its
+    minimum load counts as off, and it then starts from no output."""
+    p = c.dynamic[COMPONENTS[c.name]].iloc[i].reindex(names).fillna(0.0)
+    status = c.dynamic["status"]
+    on = pd.Series(np.nan, index=names)
+    if not status.empty:
+        on = status.iloc[i].reindex(names)
+    count = np.maximum(
+        on.fillna(0.0).round(), np.ceil(p / module.where(module > 0) - 1e-6)
+    )
+    least = c.da.p_min_pu.isel(snapshot=i).sel(name=names).values * g["p_nom"]
+    whole = (p >= np.maximum(least * (1 - 1e-6), 1e-6 * g["p_nom"])) | (
+        (least <= 0) & (on.round() >= 1)
+    )
+    on = count.where(module > 0, whole.astype(float))
+    return (
+        DataArray(p.where(on > 0, 0.0).values, coords=[names]),
+        DataArray(on.astype(float).values, coords=[names]),
+    )
+
+
+def _started_first(m, comp, start_up, s, s_init, first):
+    """The starts, those of a later window's first hour by a variable of its own: PyPSA counts a unit that was
+    running before the window as started again there (it reads no status with a minimum up time of 0)."""
+    u0 = m.add_variables(
+        lower=0, coords=[s_init.indexes["name"]], name=f"{comp}-window_start_up"
+    )
+    at = {"snapshot": 0}
+    m.add_constraints(
+        u0 - s.isel(at) >= -s_init, name=f"{comp}-com-window-start-at-least"
+    )
+    m.add_constraints(
+        u0 - start_up.isel(at) <= 0, name=f"{comp}-com-window-start-is-booked"
+    )
+    return start_up * (1 - first) + u0 * first
 
 
 def _only_the_off_start(n, m, comp, g, module, on_before_and_started, mask) -> None:
