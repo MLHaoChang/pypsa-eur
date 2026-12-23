@@ -436,3 +436,10 @@ UX (68) has the last word on the wording; both points were sent.
 - A calculated value counts as assumed as soon as one of its inputs is.
 - "Pass, on 2 assumed values" stays provisional until the owner has seen it; the pages do not copy it yet.
 - The pages' sentences come from `services/integrated_design/words.py`, which imports the source words from `services/value_sources.py` once PR 1a is merged. Tell that session when it is.
+
+UX (68), 23 December, 02:00Z, yes to both (word for word):
+
+1. A confirmed default still counts as assumed in a result. Show "Library · confirmed" without the chip, and the sentence "Confirmed: the result still lists it as assumed." beside it or as its hint. Counts of assumed values must include confirmed ones, so the input page and the result agree.
+2. "Assumed, library value" in running sentences; in a table the chip "Assumed" at the value and the plain word in the column "Source". Where the library's name is recorded, that column shows the name ("Defaults library, 2026"), otherwise "Library".
+
+For PR 1b: the sentence stands beside the value, not as a hint, since the source is never hover-only (TCU-05). A test holds that the count on the input page equals the count in the result with one confirmed default.
