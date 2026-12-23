@@ -180,7 +180,7 @@ const dc: Site = {
   id: 'dc', label: 'Data centre', siteType: 'Weak grid', figures: CALC, targets: [allLoad({ tight: 3 })], grid: 'connected', gridText: 'a grid connection of 40 MW',
   periods: [{ year: 2027, weight: 1, note: '', grow: 1 }],
   units: [{ id: 'gen', one: 'generator', many: 'generators', size: '10 MW each', price: [5.815] }, { id: 'bat', one: 'battery', many: 'batteries', size: '5 MW / 20 MWh each', price: [4.867] }, { id: 'tr', one: 'second transformer', many: 'transformers', size: '50 MVA', price: [1.76], single: true }],
-  sets: dcSets, net: 0.5, unjudged: 18.4, time: WEEK, mustStay: true, maintenance: true, noFailure: { units: 'rooftop solar', one: true }, sized: sized(19, gear(2.3, { gen: 0.1, bat: 0.1 }), [{ label: 'Cooling, two of three units out', hours: 0.2, source: LIBRARY }]),
+  sets: dcSets, net: 0.5, unjudged: 18.4, time: WEEK, mustStay: true, maintenance: true, noFailure: { units: 'rooftop solar', one: true }, sized: sized(19, gear(2.342, { gen: 0.103, bat: 0.103 }), [{ label: 'Cooling, two of three units out', hours: 0.2, source: LIBRARY }]),
   rule: { words: 'Island limits in the optimisation', where: 'Solver settings', keeps: h => (h.gen ?? 0) >= 4 },
   offer: { not_reached: h => !h.tr, rule_only: h => (h.gen ?? 0) <= 3 },
   leftOver: 'What is left comes almost only from the one transformer: 18.1 h/yr. More generators or batteries do not help there, a second transformer does.',
@@ -218,7 +218,7 @@ const mgSets = ([[0, 0, f(7.9, 7.6, 8.2), f(5.9, 5.6, 6.3)], [1, 0, f(2.7, 2.7, 
   }))
 const microgrid: Site = {
   ...dc, id: 'microgrid', label: 'Microgrid', siteType: 'Off-grid', figures: `${CALC.replace('Everything else', 'The hospital’s own shortfall and everything else')}`, grid: 'absent', gridText: 'no grid connection',
-  targets: [allLoad({ tight: 3 }), hospital(1)], rule: undefined, unjudged: undefined, net: 0, noFailure: { units: 'solar and wind' }, mustStay: undefined, maintenance: undefined, complete: undefined, sized: sized(8, gear(2.4, { gen: 0.1, bat: 0.1, feed: -0.45 })),
+  targets: [allLoad({ tight: 3 }), hospital(1)], rule: undefined, unjudged: undefined, net: 0, noFailure: { units: 'solar and wind' }, mustStay: undefined, maintenance: undefined, complete: undefined, sized: sized(8, gear(2.333, { gen: 0.103, bat: 0.103, feed: -0.394 })),
   units: [{ id: 'gen', one: 'diesel set', many: 'diesel sets', size: '3 MW each', price: [1.4] }, { id: 'bat', one: 'battery', many: 'batteries', size: '3 MW / 12 MWh each', price: [2.9] }, { id: 'feed', one: 'second hospital cable', many: 'cables', size: '1 km', single: true }],
   sets: mgSets, offer: { not_reached: h => !h.feed },
   restsOn: { text: 'This rests on an assumed cable of 1 km to the hospital. At 2 km the cable alone gives 3.9 h/yr, and only a second one helps.', unless: 'feed' },

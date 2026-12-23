@@ -3,7 +3,7 @@
 
 # Building the pages: small PRs
 
-Order agreed with UX (68) and P0 (6) on 23 December 2026; the planning lead's answer is open. About 1,500 lines each with tests, stacked on #3098 and #3119. Reviews: UX, GK app, second pass; Security for PR 1.
+Order agreed with UX (68), P0 (6) and the planning lead (6) on 23 December 2026. About 1,500 lines each with tests, stacked on #3098 and #3119. Reviews: UX, GK app, second pass; Security for PR 1.
 
 | PR | What | Needs | Lines |
 |---|---|---|---|
@@ -58,7 +58,10 @@ From GK app (`p0-verdict-app.md`, 4 and 5) and Security (15):
 | Source of every input ("Assumed") | `InputValue.source`; None: "Other inputs can be assumed too; their source is not recorded." | #3200 |
 | Lines for some studies only | ids in `not_modelled`. The page prints what is there, with the constant's text, and never relies on a full list; a fourth line comes with P0's PR 2 | #3200 |
 
-## Open
+## Owner decisions of 23 December, by PR
 
-- The planning lead's answer to the order.
-- Whether protection trips, breaker failures and cooling come on top of the switchgear hours (planning lead).
+- **1:** a result names the units whose failure data are assumed (ASSUMED-RANGE-1). Which one decides, and the machines the site already has: `Index.assumed_range` (#3217), one sentence per `cause`, and "may be too good" where `good_only` is not empty. This comes with PR 2.
+- **3:** a grid check reads "Pass, on 2 assumed values", totals "8 passes, 5 on assumed values" (INPUT-ASSUMED-1). `Check.assumed` (#3217); where an engine gives None: "Pass, assumed values not known", counted apart. The price of electrical equipment can be "preliminary" or "incomplete" (MILP-FRESH-2). The lifetime cost has no end value beside it (END-VALUE-1).
+- **6:** a design run has its own lane, one at a time; other calculations go on beside it (DESIGN-QUEUE-1).
+
+5a and 5b are the builder's PRs of issue 03 in `claude/reliability-network-spec`.

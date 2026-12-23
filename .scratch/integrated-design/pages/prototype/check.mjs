@@ -62,12 +62,12 @@ async function word() {
   await view(p, 'screen=result&version=full'); const kept = await text('[data-assumed]'); await go('Look at them ›'); await go('Confirm all proposed values'); await go('Save goal'); await go('Go to Readiness and run ›'); await go('Run integrated design')
   await go('Show the finished run'); assert.equal(await text('[data-assumed]'), kept, 'a kept default stays assumed')
   for (const site of STAGED) { await view(p, `screen=result&version=full&site=${site}`); const open = await p.locator('[data-block=periods]').getByText(/not checked/).count(); if (open) assert.match(await text('[data-basis]'), /One grid check was not made for \d{4}/, `${site}: a missing check of any period is named`) }
-  await view(p, 'screen=result&version=full'); assert.match(await text('[data-added]'), /Switchgear faults[^]*\+ 2\.700 h\/yr[^]*not judged or not checked\s*\+ 0\.300 h\/yr[^]*3\.865 h\/yr/)
+  await view(p, 'screen=result&version=full'); assert.match(await text('[data-added]'), /Switchgear faults[^]*\+ 2\.754 h\/yr[^]*not judged or not checked\s*\+ 0\.300 h\/yr[^]*3\.919 h\/yr/)
   assert.match(await text('[data-block=verdict]'), /Rooftop solar has no failure data\. The goal counts as reached only when every unit has them\./); assert.equal(await p.locator('[data-example]').count(), 0)
-  // While a unit has no failure data, no set “would reach” the goal, a cheaper one that breaks a rule neither.
-  await view(p, 'screen=result'); assert.match(await text('[data-rule]'), /a cheaper set has its whole range within the goal: € 19\.2 m, 3 generators/); await view(p, 'screen=result&version=full')
+  // Three generators end at 3.02 h/yr, above the goal: no cheaper set that breaks the rule is named.
+  await view(p, 'screen=result'); assert.equal(await p.locator('[data-rule]').count(), 0); await view(p, 'screen=result&version=full')
   // The switchgear line stands in hours, says when it decides, and is not there for a delivery goal or a quick estimate.
-  assert.match(await text('[data-switchgear]'), /^Of the 3\.9 h\/yr at the upper end, 2\.7 come from switchgear faults\. Their failure rate is assumed, with repair around the clock\. They alone decide the answer/)
+  assert.match(await text('[data-switchgear]'), /^Of the 3\.9 h\/yr at the upper end, 2\.8 come from switchgear faults\. Their failure rate is assumed, with repair around the clock\. They alone decide the answer/)
   await view(p, 'screen=result&version=full&site=microgrid'); assert.match(await text('[data-switchgear]'), /^Of the 2\.8 h\/yr at the upper end, 2\.1 come from switchgear faults\. Their failure rate is assumed, with repair around the clock\.$/)
   for (const q of ['site=hydrogen', 'state=quick', 'state=not_reached']) { await view(p, `screen=result&version=full&${q}`); assert.equal(await p.locator('[data-switchgear]').count(), 0, q) }
   await view(p, 'screen=result&version=full&state=goal_reached'); assert.match(await text('[data-example]'), /^Example\. .*As shipped, no template reads “reached”/)

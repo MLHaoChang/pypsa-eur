@@ -52,7 +52,7 @@ The word needs all of: goal reached, load flow of the outages done, grid checks 
 
 - **Goal reached** only when the whole range is within the goal. **Not reached** when the whole range is outside. Otherwise **not decided**. 
 - **A unit without failure data** (planning lead, 23 December, as P0's records have it): the goal is never "reached". It is "not decided", or "not reached" where that is certain, and the units are named. An exception may come later. All nine templates have such units today.
-- **Switchgear faults** stand on the upper end only, never on the mean, with repair around the clock: every connection of a board 0.103 h/yr, every breaker that alone feeds a load 0.30 h/yr. The amount depends on the set (data centre 2.5 h/yr with two generators, microgrid 2.0 to 2.1 with a second cable). A line beside the answer says how much of the upper end they are. When they alone decide the answer, it adds that more units do not reduce them and a switchboard in two sections would.
+- **Switchgear faults** stand on the upper end only, never on the mean, with repair around the clock: every connection of a board 0.103 h/yr, every breaker that alone feeds a load 0.30 h/yr. The amount depends on the set: data centre with a second transformer 2.342 h/yr and 0.103 more per added generator, microgrid 2.333 and 0.103 more per diesel set, 0.394 less with the second feeder; a battery with its own breaker 0.103. Protection trips, breaker failures and cooling come on top (planning lead, 23 December). So no number of generators reaches 3 h/yr. A line beside the answer says how much of the upper end they are. When they alone decide the answer, it adds that more units do not reduce them and a switchboard in two sections would.
 - **Defaults:** 3 h/yr; 99 % of a contract; 97 % for the hybrid plant, of what the plant as first dimensioned would deliver without failures. All can be changed. A missed delivery counts when it is made up within 30 days.
 - **A goal for a part of the site** with the same or a looser limit says that it asks for nothing more.
 - **Baseline (BASELINE-1):** "As first dimensioned" by default. One without a figure says why.
@@ -129,7 +129,7 @@ The PRs and the fields by name are in `build-plan.md`.
 
 ## Open
 
-- With all added rows (protection 0.1, cooling 0.2, breaker 0.015, not judged or checked 0.3 h/yr) the data centre with 2 generators and a second transformer ends above 3 h/yr. The planning lead's 2.8 holds only the switchgear faults.
+- The exact switchgear hours and "no number of generators reaches 3 h/yr": GK A2 still confirms them. Until then the owner's page keeps the earlier figures.
 - The fixed list may change with P0's constant ("a flood on the site"). The app takes the constant, never a copy of the words.
 - The dashed "Example" box is for the prototype only.
 - May an effect sized in hours only stand beside "Validated" when the goal is a share? With GK A2.
