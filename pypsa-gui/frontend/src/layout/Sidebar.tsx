@@ -517,7 +517,7 @@ function ProjectSectionContent({
       const rebind = setAsCurrent
       // Explicit user saves drop the undo stack (act as a checkpoint).
       // Autosave preserves it so the user can still revert recent edits.
-      const result = await projectsApi.save(name, false, !auto, expect, rebind)
+      const result = await projectsApi.save(name, false, !auto, expect, rebind, auto)
       // Flush the diagram layout (node positions + edge waypoints) to
       // layout.json AFTER the project save creates the directory. Without
       // this, the Sidebar Save path persists network.nc but never updates

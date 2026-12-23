@@ -4,6 +4,7 @@ import axios from 'axios'
 import { authApi, type AuthUser } from '../api/auth'
 import { hasAdminConsoleAccess } from '../pages/admin/helpers'
 import { useAuthMode } from './AuthModeProvider'
+import { retryDelayMs, takeBootAnswer } from './bootAnswers'
 import { localAdminUser } from './localMode'
 import { loginWithPassword } from './requests'
 import { USER_SCOPED_ROOTS } from '../utils/queryKeys'
@@ -23,7 +24,7 @@ export function dropUserScopedQueries(qc: QueryClient): void {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { authEnabled, ready: authModeReady } = useAuthMode()
+  const { authEnabled, ready: authModeReady, unreachable: healthUnreachable, retry: retryHealth } = useAuthMode()
   const qc = useQueryClient()
   const [user, setUserState] = useState<AuthUser | null>(null)
   // The id last signed in; undefined before the first answer. A change drops user-scoped queries before any render.
@@ -34,9 +35,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signedIn.current = id
     setUserState(next)
   }, [qc])
+  // Every check, sign-in and sign-out takes the next number, so an answer to an
+  // older check never overwrites what came after it.
+  const latest = useRef(0)
   const [status, setStatus] = useState<AuthStatus>('loading')
+  const [failures, setFailures] = useState(0)
 
   const refresh = useCallback(async (): Promise<AuthUser | null> => {
+    if (healthUnreachable) {
+      await retryHealth()
+      return null
+    }
+    const turn = ++latest.current
     if (!authEnabled) {
       // A synthetic admin, not null. `null` made hasAdminConsoleAccess(null)
       // false, so /admin/* bounced to /projects — but a local user owns their
@@ -48,39 +58,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const nextUser = await authApi.me()
+      const nextUser = takeBootAnswer('me') ?? await authApi.me()
+      if (turn !== latest.current) return null
       setUser(nextUser)
       setStatus('authenticated')
+      setFailures(0)
       return nextUser
     } catch (error) {
-      setUser(null)
-      setStatus('unauthenticated')
-      if (isUnauthorized(error)) return null
+      if (turn !== latest.current) return null
+      if (isUnauthorized(error)) {
+        setUser(null)
+        setStatus('unauthenticated')
+        setFailures(0)
+      } else if (!signedIn.current) {
+        // Only a 401 says "signed out". Any other failure says nothing about the session: ask again.
+        setStatus('unreachable')
+        setFailures(n => n + 1)
+      }
       return null
     }
-  }, [authEnabled, setUser])
+  }, [authEnabled, healthUnreachable, retryHealth, setUser])
+
+  useEffect(() => {
+    if (failures === 0) return
+    const timer = setTimeout(() => void refresh(), retryDelayMs(failures))
+    return () => clearTimeout(timer)
+  }, [failures, refresh])
 
   useEffect(() => {
     if (!authModeReady) {
-      setStatus('loading')
+      setStatus(healthUnreachable ? 'unreachable' : 'loading')
       return
     }
     void refresh()
-  }, [authModeReady, refresh])
+  }, [authModeReady, healthUnreachable, refresh])
 
   const login = useCallback(async (email: string, password: string): Promise<AuthUser> => {
     const response = await loginWithPassword(email, password)
+    latest.current += 1
     setUser(response.user)
     setStatus('authenticated')
+    setFailures(0)
     return response.user
   }, [setUser])
 
   const logout = useCallback(async (): Promise<void> => {
+    latest.current += 1
+    setFailures(0)
     try {
       if (authEnabled) {
         await authApi.logout()
       }
     } finally {
+      latest.current += 1 // also for a check that started while this waited
       setUser(null)
       setStatus(authEnabled ? 'unauthenticated' : 'authenticated')
     }
@@ -111,7 +141,7 @@ export function useIsSuperAdmin(): boolean {
 /** 'unknown' while the session's user is still being read, so a caller can show nothing instead of the wrong variant. */
 export function useSuperAdminState(): 'unknown' | 'yes' | 'no' {
   const ctx = useContext(AuthContext)
-  if (ctx?.status === 'loading') return 'unknown'
+  if (ctx?.status === 'loading' || ctx?.status === 'unreachable') return 'unknown'
   return ctx?.user?.is_super_admin === true ? 'yes' : 'no'
 }
 

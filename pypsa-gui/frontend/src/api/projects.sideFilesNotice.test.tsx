@@ -33,6 +33,15 @@ describe('projectsApi.save: the notice of an incomplete copy', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('shows the notice about the grid study beside it when a save has both', async () => {
+    render(<Toaster />)
+    const study = 'The grid study was not copied: a grid study is running.'
+    post.mockResolvedValue({ data: { ...saved, side_files_warning: notice, grid_study_warning: study } } as never)
+    await act(async () => { await projectsApi.save('Copy') })
+    expect(screen.getByRole('alert').textContent).toContain(notice)
+    expect(screen.getByText(study)).toBeTruthy()
+  })
+
   it('shows nothing when the response has no notice', async () => {
     render(<Toaster />)
     post.mockResolvedValue({ data: saved } as never)

@@ -1166,6 +1166,8 @@ export interface SaveResult {
   ts_columns_saved: number; bus_count: number; snapshot_count: number
   /** Set when the save could not copy the source project's side files. */
   side_files_warning?: string
+  /** Save As / Save a Copy only: why the copy has no grid study, a sentence for the user. */
+  grid_study_warning?: string
 }
 export interface BundleImportResult {
   imported: string; summary: ImportSummary
