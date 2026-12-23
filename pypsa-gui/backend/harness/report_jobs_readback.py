@@ -298,10 +298,18 @@ def read(note_: dict | None) -> dict:
         record = _registry()
         view = _view(record)
         after = _light(root)
+        bound = _bound(view, root)
+        if view is not None and view["running"] and not bound:
+            # The job may have ended since its status was read, and its marker
+            # is gone then: read its end instead.
+            record = _registry()
+            view = _view(record)
+            after = _light(root)
+            bound = _bound(view, root)
         out = {"record": record, "view": view, "after": after}
         if note_["tool"] == ABORT or note_.get("refused") or view is None:
             return out
-        out["bound"] = _bound(view, root)
+        out["bound"] = bound
         rid = view["report_id"]
         if view["status"] == "done" and after.get(rid, {}).get("state") == "ok":
             out["stored"] = {rid: _stored(root, rid)}

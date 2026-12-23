@@ -73,6 +73,16 @@ def _wait(timeout=10.0):
     raise AssertionError("the report job never finished")
 
 
+def _threads_end():
+    """The worker clears its marker after its record says done."""
+    from services.reports.report_job import THREAD_NAME
+
+    for thread in threading.enumerate():
+        if thread.name == THREAD_NAME:
+            thread.join(timeout=10)
+            assert not thread.is_alive()
+
+
 @pytest.fixture
 def env(baseline, monkeypatch):
     import routers.report_jobs as jobs
@@ -266,8 +276,9 @@ def test_a_regenerate_that_touched_an_earlier_version_is_partial(env):
 def mapping(env, templates, monkeypatch):
     from services.reports import templates as tpl
 
-    class Failed:
-        repairs = 0
+    def propose(provider, **kw):
+        assert env.hold.wait(timeout=10)
+        return tpl._default_mapping()(kw["outline"], kw["doc"])
 
     rid = _report(env, sections=(EXEC,))
     tid = _upload(env.root, templates["corporate_untagged.docx"])
@@ -275,7 +286,7 @@ def mapping(env, templates, monkeypatch):
     monkeypatch.setattr(
         tpl,
         "_propose_mapping",
-        lambda: lambda provider, **kw: tpl._default_mapping()(kw["outline"], kw["doc"]),
+        lambda: propose,
     )
     env.install()
     return rid
@@ -285,11 +296,38 @@ def test_a_mapping_job_is_completed_while_running_and_when_done(env, mapping):
     args = {"report_id": mapping}
     note = outcomes.note_write("propose_report_mapping", args)
     rt.propose_report_mapping(**args)
+    assert rj._view(_REGISTRY())["running"]
     _check(outcomes.project_write(note), "completed")
     env.hold.set()
     _wait()
     assert store.load_meta(env.root, mapping).mapping_plan is not None
     _check(outcomes.project_write(note), "completed")
+
+
+@pytest.mark.parametrize("tool", ["generate_report", "propose_report_mapping"])
+def test_a_job_that_ends_during_the_read_is_completed(env, mapping, monkeypatch, tool):
+    """The read takes the job's status first and its marker later; the job may
+    end in between."""
+    args = {"report_id": mapping}
+    if tool == "generate_report":
+        env.install(EXEC)
+        args = {"sections": [EXEC]}
+    note = outcomes.note_write(tool, args)
+    _fn(tool)(**args)
+    real, seen = rj._light, []
+
+    def light(root):
+        if not seen:
+            seen.append(rj._view(_REGISTRY())["running"])
+            env.hold.set()
+            _wait()
+            _threads_end()
+        return real(root)
+
+    monkeypatch.setattr(rj, "_light", light)
+    verdict = outcomes.project_write(note)
+    assert seen == [True]
+    _check(verdict, "completed")
 
 
 def test_a_mapping_job_for_another_report_is_not_completed(env, mapping, templates):
@@ -300,6 +338,7 @@ def test_a_mapping_job_for_another_report_is_not_completed(env, mapping, templat
     env.install()
     note = outcomes.note_write("propose_report_mapping", {"report_id": mapping})
     rt.propose_report_mapping(report_id=other)
+    env.hold.set()
     _wait()
     verdict = outcomes.project_write(note)
     assert verdict["outcome"] in ("uncertain", "failed"), verdict
