@@ -7,6 +7,7 @@ or against an hour-by-hour dispatch written for this test.
 from __future__ import annotations
 
 import numpy as np
+import pypsa
 import pytest
 
 from services.adequacy import critical_feeders as cf
@@ -448,6 +449,40 @@ def test_a_bus_that_is_not_simulated_and_could_send_more_gets_no_pass(p_min, ver
     assert (
         "can give more than its own load and its feeders take" in (sec.note or "")
     ) is (verdict != "pass")
+
+
+@pytest.mark.parametrize(
+    "comp, kw, more",
+    [
+        # 10 MW of load and 5 MW that can go back: 15 MW at most.
+        ("Generator", {"p_nom": 15.0}, False),
+        ("Generator", {"p_nom": 16.0}, True),
+        ("StorageUnit", {"p_nom": 16.0}, True),
+        # A Store gives any MW, unless it is not built.
+        ("Store", {"e_nom": 1.0}, True),
+        ("Store", {"e_nom": 0.0}, False),
+        # What another Link brings counts; the feeder, and a Link from another
+        # bus of the pocket, bring nothing of its own.
+        ("Link", {"bus0": "grid", "p_nom": 16.0}, True),
+        ("Link", {"bus0": "aux", "p_nom": 16.0}, False),
+    ],
+)
+def test_what_a_bus_can_send_more_than_its_links_take(comp, kw, more):
+    n = pypsa.Network(snapshots=range(2))
+    for b in ("hub", "crit", "aux", "grid"):
+        n.add("Bus", b)
+    n.add("Link", "f", bus0="hub", bus1="crit", p_nom=100.0)
+    n.add(comp, "x", **({"bus1": "crit"} if comp == "Link" else {"bus": "crit"}), **kw)
+    five = np.full(2, 5.0)
+    p = cf.Pocket(
+        buses=["crit"],
+        feeders=["f"],
+        u=0.0,
+        load=2 * five,
+        pocket_buses=["crit", "aux"],
+        back={"f": (0.0, 8.0, five, np.ones(2))},
+    )
+    assert cf._can_send_more(n, p) is more
 
 
 def test_a_fail_stays_a_fail_there():

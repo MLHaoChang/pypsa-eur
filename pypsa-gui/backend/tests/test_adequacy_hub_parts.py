@@ -19,6 +19,7 @@ from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
 from services.adequacy.demand import load_by_bus
 from services.adequacy.mc import MCInputs
+from services.adequacy.mc_zonal import GridArea
 from tests.test_adequacy_feeder_sizes import _second
 from tests.test_energy_hub_critical_feeder import (
     _hub_with_one_critical_feeder,
@@ -559,6 +560,30 @@ def test_links_on_the_way_that_fail_together_give_no_pass():
     assert "“before” and “before2” can fail together" in note
 
 
+def test_links_that_fail_together_elsewhere_do_not_matter():
+    n = _hub()
+    n.add("Bus", "c")
+    none, wide = np.zeros(2), np.full(2, 20.0)
+    links = {"l": ("a", "b", 0.1, none, wide)}
+    links |= {x: ("a", "c", 0.1, none, wide) for x in ("t1", "t2")}
+    inputs = MCInputs(
+        units=(CoptUnit(name="g", capacity_mw=50.0, q=0.0, mttr_hours=8.0),),
+        residual=np.full(2, 5.0),
+        weights=np.ones(2),
+        periods=(("ALL", 0, 2),),
+    )
+    net, load = _net(n, links, together=("t1", "t2")), np.full(2, 5.0)
+    [part], why_not = hp.short_parts(n, net, [], inputs, {"b": load})
+    assert why_not is None and part.unmet == pytest.approx([0.1, 0.1])
+    assert "can fail together" in hp.short_parts(n, net, [], inputs, {"c": load})[1]
+
+
+def test_a_link_taken_as_never_failing_is_named_without_any_row():
+    assert cf.certification_note([], {"short": [], "never_out": []}) is None
+    said = cf.certification_note([], {"short": [], "never_out": ["to_annex"]})
+    assert "No outage data for “to_annex”, taken as never failing" in said
+
+
 def _net(n, links, together=()):
     """A ``HubNet`` with every bus a group: ``{Link: (bus0, bus1, outage rate,
     MW into bus0, MW into bus1)}``."""
@@ -747,6 +772,150 @@ def test_an_import_link_supplies_the_part_it_ends_in(laid, firm):
     inputs = dataclasses.replace(inputs, units=tuple(units[:1]), residual=five)
     [part] = hp.short_parts(n, net, [], inputs, {"b": five})[0]
     assert part.unmet == pytest.approx([0.1, 0.1])
+
+
+def _behind_a_grid(ratio, *, firm=False, more=()):
+    """5 MW at b on an import Link alone, whose grid has two units of 6 MW,
+    each out 10 %; 8 MW at a, of which 1 MW can get there."""
+    n = _hub()
+    n.add("Bus", "grid")
+    n.add("Link", "poc", bus0="grid", bus1="b")
+    five = np.full(2, 5.0)
+    base = {"weights": np.ones(2), "periods": (("ALL", 0, 2),)}
+    units = [CoptUnit(name="g", capacity_mw=8.0, q=0.0, mttr_hours=8.0), *more]
+    if not firm:
+        units.append(CoptUnit(name="link:poc", capacity_mw=5.0, q=0.0, mttr_hours=8.0))
+    grid = MCInputs(
+        units=tuple(
+            CoptUnit(name=x, capacity_mw=6.0, q=0.1, mttr_hours=8.0) for x in "xy"
+        ),
+        residual=np.zeros(2),
+        **base,
+    )
+    area = GridArea(
+        grid=grid,
+        import_idx=() if firm else (len(units) - 1,),
+        firm_import_mw=five * firm,
+        delivery_ratio=np.full(2, ratio),
+    )
+    inputs = MCInputs(units=tuple(units), residual=five - five * firm, **base)
+    net = _net(n, {"l": ("a", "b", 0.0, np.zeros(2), np.ones(2))})
+    net.group.pop("grid")
+    found, why = hp.short_parts(
+        n,
+        net,
+        [],
+        inputs,
+        {"b": five},
+        firm={"poc": five} if firm else {},
+        zonal=[(area, ["poc"], five)],
+    )
+    assert why is None
+    return sum((p.unmet for p in found), np.zeros(2))
+
+
+@pytest.mark.parametrize("firm", [True, False])
+@pytest.mark.parametrize(
+    "ratio, share",
+    [
+        (1.0, 0.1 * 0.1),  # one of the two units brings the 5 MW
+        (0.5, 1 - 0.9 * 0.9),  # half is lost on the way: it takes both
+        # It would take 16.7 MW. Both send 11: 3.3 MW, and 1 MW comes from a.
+        (0.3, 1.0),
+    ],
+)
+def test_the_grid_behind_an_import_has_to_supply_its_losses_too(ratio, share, firm):
+    assert _behind_a_grid(ratio, firm=firm) == pytest.approx([share, share])
+
+
+def test_a_unit_at_no_known_bus_supplies_no_part():
+    far = CoptUnit(name="nowhere", capacity_mw=50.0, q=0.0, mttr_hours=8.0)
+    assert _behind_a_grid(1.0, more=(far,)) == pytest.approx([0.01, 0.01])
+
+
+@pytest.mark.parametrize(
+    "kw, share",
+    [
+        # Its own row has the hours in which the feeder is out (20 %).
+        ({}, 0.1 * 0.8),
+        # The simulation has them, or nothing has: all hours count here.
+        ({"sampled": True}, 0.1),
+        ({"feeder_mw": {}}, 0.1),
+    ],
+)
+def test_only_hours_a_row_of_its_own_has_are_left_out(kw, share):
+    n = pypsa.Network(snapshots=range(2))
+    for b in ("a", "mid", "crit"):
+        n.add("Bus", b)
+    n.add("Generator", "g", bus="a")
+    five, none, most = np.full(2, 5.0), np.zeros(2), np.full(2, 20.0)
+    inputs = MCInputs(
+        units=(CoptUnit(name="g", capacity_mw=50.0, q=0.0, mttr_hours=8.0),),
+        residual=five,
+        weights=np.ones(2),
+        periods=(("ALL", 0, 2),),
+    )
+    net = _net(
+        n, {"l": ("a", "mid", 0.1, none, most), "f": ("mid", "crit", 0.2, none, most)}
+    )
+    row = {
+        "buses": ["crit"],
+        "feeders": ["f"],
+        "u": 0.2,
+        "load": five,
+        "pocket_buses": ["crit"],
+    }
+    pocket = cf.Pocket(**(row | {"feeder_mw": {"f": most}} | kw))
+    found, _ = hp.short_parts(n, net, [pocket], inputs, {"crit": five})
+    assert [p.buses for p in found if p.unmet.any()] == [["crit", "mid"]]
+    assert sum(p.unmet for p in found) == pytest.approx([share, share])
+
+
+def test_a_load_behind_the_must_stay_on_bus_is_no_part_of_its_row():
+    # The row has the hours of “crit”, not those of “shed” on its own Link.
+    n = pypsa.Network(snapshots=range(2))
+    for b in ("a", "crit", "shed"):
+        n.add("Bus", b)
+    n.add("Generator", "g", bus="a")
+    five, none, most = np.full(2, 5.0), np.zeros(2), np.full(2, 20.0)
+    inputs = MCInputs(
+        units=(CoptUnit(name="g", capacity_mw=50.0, q=0.0, mttr_hours=8.0),),
+        residual=2 * five,
+        weights=np.ones(2),
+        periods=(("ALL", 0, 2),),
+    )
+    net = _net(
+        n,
+        {"f": ("a", "crit", 0.0, none, most), "s": ("crit", "shed", 0.1, none, most)},
+    )
+    pocket = cf.Pocket(
+        buses=["crit"],
+        feeders=["f"],
+        u=0.0,
+        load=2 * five,
+        feeder_mw={"f": most},
+        pocket_buses=["crit", "shed"],
+    )
+    found, _ = hp.short_parts(n, net, [pocket], inputs, {"crit": five, "shed": five})
+    [part] = [p for p in found if p.unmet.any()]
+    assert part.buses == ["shed"] and part.unmet == pytest.approx([0.1, 0.1])
+
+
+@pytest.mark.parametrize("before_rate, named", [(0.05, True), (4e-7, False)])
+def test_a_feeder_and_a_part_that_break_the_goal_are_both_named(before_rate, named):
+    # Beside the part a second must-stay-on bus, on a feeder without outage data
+    # and one that is out 5 %.
+    n = _on_the_way(0.1, before_rate=before_rate)
+    _critical(n, "crit2")
+    _second(n, "feeder2", bus0="island", bus1="crit2")
+    n.links.loc["feeder2", ["outage_rate_value", "mttr_hours"]] = np.nan
+    _second(n, "feeder3", bus0="island", bus1="crit2", rate=0.05)
+    _, payload, note = _held(n)
+    assert payload["verdict"] == "inconclusive"
+    assert [p["buses"] for p in payload["feeder_bound"]["pockets"]] == [["crit2"]]
+    assert ("“crit” and “mid” together can lack supply" in note) is named
+    # The sum of the small ones is only said where nothing else is.
+    assert "Parts of the hub can lack supply" not in note
 
 
 def test_what_the_links_inside_a_part_lose_has_to_come_in_as_well():
