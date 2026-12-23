@@ -1038,150 +1038,6 @@ def _import_link_caps(n, P, topo: dict, snaps, links_active, link_q: dict,
     return caps
 
 
-def _cap_over_hours(caps: list[tuple[int, dict]], direct_mw: float, n_peak: int) -> dict:
-    """One ``cap`` for a member behind an import in some or all of the peak
-    hours: ``caps`` is ``[(hours, cap)]`` per group of hours. The MW are
-    averages over the ``n_peak`` hours, and ``direct_mw``, what it brings in
-    the hours with an open path beside the import, is part of its credit. The
-    Links and their capacity are those of most of its hours."""
-    hours = sum(h for h, _c in caps)
-    out = dict(max(caps, key=lambda c: c[0])[1])
-    if hours == n_peak and len(caps) == 1:
-        return out
-    for key in ("group_mw", "credited_mw", "member_credit_mw"):
-        out[key] = sum(h * c[key] for h, c in caps) / n_peak
-    out["member_credit_mw"] += direct_mw
-    if hours < n_peak:
-        out["reason"] += f"; behind the import in {hours} of the {n_peak} peak hours"
-    return out
-
-
-def _import_group_credit(P, topo: dict, groups: dict, link_cap: dict,
-                         notes: dict) -> float:
-    """The period's firm credit through its ``grid_import`` Links (the series
-    rule, E1/E2 and GK A (37)), written onto each member's ``assets`` row as
-    ``cap`` (E5).
-
-    Per hop of ``grid_import`` Links: ``C = Σ C_l`` with ``C_l`` the MW a
-    Link DELIVERS in P (``link_cap``: p_nom × its lowest p_max_pu in P, at
-    most its energization schedule, × efficiency) and ``A = Σ a_l C_l / C``.
-    A stage passes on ``min(U, C)`` at availability ``(dU / U) × A``, where
-    ``U`` and ``dU`` are its own fixed members (``Σ C_i``, ``Σ d_i C_i``)
-    plus what its upstream stages pass to it; a free hop passes all of it.
-    The hop into the site credits ``min(U, C) × (dU / U) × A``, so a chain
-    is capped at its tightest Link: ``min(U, C_1, C_2) × A_up × A_1 × A_2``.
-    A hop rated 0 MW passes nothing (G3).
-
-    ``groups`` is ``{stage: {"U", "dU", "rows"}}`` from the member loop;
-    ``notes`` holds the link lists ``nodata``, ``bad``, ``pu_varies`` and
-    ``eff_varies`` (``_import_link_caps``)."""
-    nxt = topo["next"]
-
-    def _hop(links: tuple) -> tuple[float, float | None]:
-        c = sum(link_cap[lk][0] for lk in links)
-        if c <= 0:
-            return 0.0, None
-        return c, sum(link_cap[lk][1] * link_cap[lk][0] for lk in links) / c
-
-    arrive: dict[int, tuple[float, float]] = {}
-
-    def _arrive(s) -> tuple[float, float]:
-        if s not in arrive:
-            g = groups.get(s) or {"U": 0.0, "dU": 0.0}
-            u, du = g["U"], g["dU"]
-            for y, (t, _l, _f) in nxt.items():
-                if t == s:
-                    pu, pdu = _pass(y)
-                    u, du = u + pu, du + pdu
-            arrive[s] = (u, du)
-        return arrive[s]
-
-    def _pass(s) -> tuple[float, float]:
-        t, links, _f = nxt[s]
-        u, du = _arrive(s)
-        if t is None or u <= 0:
-            return 0.0, 0.0
-        if not links:
-            return u, du
-        c, a = _hop(links)
-        if c <= 0:
-            return 0.0, 0.0
-        out = min(u, c)
-        return out, out * (du / u) * a
-
-    paths = _import_paths(topo)
-    root_of, _tree_links = _import_trees(topo)
-    credit_of: dict[int, float] = {}
-    for s in nxt:
-        if root_of[s] == s:
-            credit_of[s] = _pass(s)[1] if nxt[s][0] == "SITE" else 0.0
-    total = sum(credit_of.values())
-
-    tree_u: dict[int, float] = {}
-    tree_du: dict[int, float] = {}
-    for s in nxt:
-        r = root_of[s]
-        g = groups.get(s) or {"U": 0.0, "dU": 0.0}
-        tree_u[r] = tree_u.get(r, 0.0) + g["U"]
-        tree_du[r] = tree_du.get(r, 0.0) + g["dU"]
-
-    for s, g in groups.items():
-        if s not in nxt:
-            continue
-        r = root_of[s]
-        hops = [h for h in paths[s] if h[1]]
-        links = sorted({lk for h in hops for lk in h[1]})
-        caps = [_hop(h[1]) for h in hops]
-        c_l = min((c for c, _a in caps), default=0.0)
-        a_l = None
-        if c_l > 0:
-            a_l = 1.0
-            for _c, a in caps:
-                a_l *= a
-        dead_end = paths[s][-1][0] is None
-        if dead_end:
-            c_l, a_l = 0.0, None
-        credit = credit_of.get(r, 0.0)
-        names = ", ".join(links)
-        if dead_end:
-            reason = (f"no single path to the site in period {P}: the supply "
-                      "behind it reaches the site only through grid_import "
-                      "Links that lead several ways, none of them straight "
-                      "into the site, so nothing behind it is credited")
-        elif c_l > 0:
-            reason = f"capped at grid_import {names} {c_l:g} MW × {a_l:g}"
-        else:
-            reason = (f"no import capacity in period {P}: grid_import {names} "
-                      "is not active, open (p_max_pu 0) or rated 0 MW, so "
-                      "nothing behind it is credited")
-        if any(h[2] for h in paths[s]):
-            reason += ("; it also leads elsewhere through other paths, which "
-                       "are not counted")
-        for key, what in (("pu_varies", "p_max_pu"), ("eff_varies", "efficiency")):
-            varies = [lk for lk in links if lk in notes[key]]
-            if varies:
-                reason += (f"; the lowest {what} in the period is taken for "
-                           f"{', '.join(varies)}")
-        nodata = [lk for lk in links if lk in notes["nodata"]]
-        if nodata:
-            reason += ("; link availability taken as 1: no outage data "
-                       f"({', '.join(nodata)})")
-        bad = [lk for lk in links if lk in notes["bad"]]
-        if bad:
-            reason += f"; {', '.join(bad)} not counted: outage rate outside [0, 1)"
-        share = credit / tree_du[r] if tree_du.get(r, 0.0) > 0 else 0.0
-        for row, extendable, d_cap in g["rows"]:
-            cap = {"links": links, "link_mw": c_l, "link_availability": a_l,
-                   "group_mw": tree_u.get(r, 0.0), "credited_mw": credit,
-                   "member_credit_mw": 0.0 if extendable else share * d_cap,
-                   "reason": reason}
-            if extendable:
-                cap["reason"] = (reason + "; extendable behind the import: refused "
-                                 "(reserve_margin_import_group_extendable), not credited")
-            row["cap"] = cap
-    return total
-
-
 def import_group_extendable_message(groups: list[dict]) -> str:
     """The ONE sentence for option (y), shared by the preflight and the LP
     wrapper so the two refusals cannot drift."""
@@ -1507,25 +1363,17 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "import_group_extendable": [{"members": [...], "links": [...]}],
          "import_link_extendable":  [grid_import Links that are extendable]}
 
-    **The point-of-connection cap.** Generation and storage that reach the
-    site only through ``grid_import`` Links (``eh_role``) are credited as a
-    GROUP, never above what the Links deliver (``_import_topology``, per
-    period; ``_import_group_credit``): ``min(U, C_L) x A_up x A_L`` per
-    period, a chain of imports at its tightest Link, replacing the members'
-    own terms in ``firm_fixed_mw`` and ``max_achievable_mw``. Each capped
-    member's ``assets`` row carries a ``cap`` dict saying so (with its own
-    share, ``member_credit_mw``); ``capacity_mw`` is unchanged. An extendable
-    member behind such a Link is not credited and is listed in
-    ``import_group_extendable``; an extendable ``grid_import`` Link with
-    something behind it is listed in ``import_link_extendable``. The
-    preflight and the LP wrapper refuse both. A network with no
-    ``grid_import`` Link is untouched.
+    **Grid imports.** What reaches the site only through ``grid_import``
+    Links (``eh_role``, ``_import_topology``) never counts for more than they
+    deliver, times their availability. An extendable member behind such a
+    Link is not credited and is listed in ``import_group_extendable``; an
+    extendable ``grid_import`` Link with something behind it is listed in
+    ``import_link_extendable``. The preflight and the LP wrapper refuse both.
 
     **Only what reaches the site counts, by the hour (E1-31).** A member is
     credited in the peak hours in which an open path leads from its bus to a
     Load or a critical bus (``supply_paths``). The peak hours are split into
-    groups with the same branches open; the topology and the group credit
-    are worked out per group and averaged by hours. ``peak_hours_reached`` on
+    groups in which every branch and every load's share stay the same. ``peak_hours_reached`` on
     its row says how many. A fixed member without outage data that no path
     lets in in any hour is not unpriceable: it keeps a row at derate 0 and is
     named in ``not_counted``; one with data that is shut off in every peak
@@ -1683,10 +1531,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     hours_of = {P: n.snapshots.get_indexer(snapshots[(period_of == P).to_numpy()])
                 for P in periods}
 
-    # ── the point-of-connection cap (E1-E7; GK A on #1998): members reaching
-    #    the site only through `grid_import` Links are credited as a group,
-    #    at most what the Links deliver. The topology is built per period
-    #    from that period's active branches. No such Link: nothing below runs.
+    # ── the grid imports: which members lie behind them, per period from
+    #    that period's active branches. No such Link: nothing below runs.
     link_q: dict[str, float] = {}
     link_nodata: list[str] = []
     link_bad: list[str] = []
@@ -1820,13 +1666,11 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         peak_idx = peak_idx_of[P]
 
         active = {c: _active(c, P) for c in ("generators", "storage_units")}
-        # Per group of peak hours: its share of them, its topology and the
-        # per-stage accumulators for the point-of-connection cap (E4: the
-        # members, the Links and the paths are each masked for THIS period).
+        # Per group of peak hours: its share of them, its topology and what
+        # each member can feed in (all masked for THIS period).
         n_at_peak = sum(len(h) for _t, h in groups_of[P])
-        groups_p = [{"topo": t, "hours": h, "share": len(h) / n_at_peak, "stages": {}}
+        groups_p = [{"topo": t, "hours": h, "share": len(h) / n_at_peak}
                     for t, h in groups_of[P]]
-        capped_rows: dict[int, dict] = {}
         feeds: list[list[tuple]] = [[] for _g in groups_p]
         fixed_rows: dict[str, dict] = {}
         # Phase 12b: the profile frame restricted to this period, ONCE, so the
@@ -1846,9 +1690,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 continue
             connected = paths["connected"][mem["bus"]]
             d = 0.0                              # over all the peak hours
-            direct = 0.0                         # the part not behind an import
+            behind_import = False
             reached = 0
-            staged: list[tuple[dict, int, float]] = []
             for g, grp in enumerate(groups_p):
                 if not connected[grp["hours"][0]]:
                     continue
@@ -1859,15 +1702,13 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                     avail = mem["avail_static"]
                 d_g = (1.0 - mem["q"]) * avail
                 d_g = max(0.0, min(1.0, d_g if math.isfinite(d_g) else 0.0))
-                feeds[g].append((f'{mem["kind"]}:{mem["name"]}', mem["bus"],
-                                 None if mem["extendable"] else mem["p_nom"], d_g))
                 d += grp["share"] * d_g
                 reached += len(grp["hours"])
-                stage = grp["topo"]["stage_of"].get(mem["bus"]) if grp["topo"] else None
-                if stage is None:
-                    direct += grp["share"] * d_g
-                else:
-                    staged.append((grp, stage, d_g))
+                behind = bool(grp["topo"]) and mem["bus"] in grp["topo"]["stage_of"]
+                behind_import |= behind
+                if not (behind and mem["extendable"]):       # refused (option y)
+                    feeds[g].append((f'{mem["kind"]}:{mem["name"]}', mem["bus"],
+                                     None if mem["extendable"] else mem["p_nom"], d_g))
             if reached:
                 ever_reached.add((mem["kind"], mem["name"]))
             elif mem["extendable"] or mem["p_nom"] > 0:
@@ -1875,18 +1716,18 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 peaks_missed.setdefault((mem["kind"], mem["name"]), []).extend(
                     grp["hours"] for grp in groups_p)
 
-            # Behind a grid_import Link the group's credit replaces the
-            # member's (added after this loop). An extendable there is
+            # The plain sums; the flow replaces them after this loop where a
+            # branch can bind. An extendable behind a grid_import Link is
             # refused (option y), never credited.
             capacity_mw = None if mem["extendable"] else mem["p_nom"]
             if mem["extendable"]:
-                if not staged:
+                if not behind_import:
                     if d > 0:
                         ext_here.append((mem, d))
                     max_achievable += d * mem["p_nom_max"]
             else:
-                firm_fixed += direct * mem["p_nom"]
-                max_achievable += direct * mem["p_nom"]
+                firm_fixed += d * mem["p_nom"]
+                max_achievable += d * mem["p_nom"]
 
             # Phase 12h: a rate-zero unit's derate uses NO class average —
             # `(1 - 0) x avail` is the availability alone — so listing it
@@ -1946,35 +1787,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             stash["assets"].append(asset_row)
             if not mem["extendable"]:
                 fixed_rows[f'{mem["kind"]}:{mem["name"]}'] = asset_row
-            for grp, stage, d_g in staged:
-                st = grp["stages"].setdefault(stage, {"U": 0.0, "dU": 0.0, "rows": []})
-                if not mem["extendable"]:
-                    st["U"] += mem["p_nom"]
-                    st["dU"] += d_g * mem["p_nom"]
-                st["rows"].append((asset_row, bool(mem["extendable"]),
-                                   0.0 if mem["extendable"] else d_g * mem["p_nom"]))
-                capped_rows.setdefault(id(asset_row), {
-                    "row": asset_row, "caps": [],
-                    "direct_mw": 0.0 if mem["extendable"] else direct * mem["p_nom"]})
-
-        for grp in groups_p:
-            topo = grp["topo"]
-            if topo is None or not topo["next"]:
-                continue
-            notes = {"nodata": link_nodata, "bad": link_bad}
-            link_cap = _import_link_caps(
-                n, P, topo, snapshots[in_p.to_numpy()], _active("links", P),
-                link_q, energized, notes)
-            credit = _import_group_credit(P, topo, grp["stages"], link_cap, notes)
-            firm_fixed += grp["share"] * credit
-            max_achievable += grp["share"] * credit
-            for stage in grp["stages"].values():
-                for row, _ext, _d in stage["rows"]:
-                    capped_rows[id(row)]["caps"].append((len(grp["hours"]), row["cap"]))
-        for held_row in capped_rows.values():
-            held_row["row"]["cap"] = _cap_over_hours(
-                held_row["caps"], held_row["direct_mw"], n_at_peak)
-
         flow, limiting_p = None, []
         if peak > 0:
             caps = {}
@@ -1998,8 +1810,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             firm_fixed = built["firm_mw"]
             for key, row in fixed_rows.items():
                 row["credit_mw"] = built["by_supply"].get(key, 0.0)
-                if "cap" in row:
-                    row["cap"]["member_credit_mw"] = row["credit_mw"]
             if flow.simple:
                 max_achievable = firm_fixed + sum(d * m["p_nom_max"] for m, d in ext_here)
             else:

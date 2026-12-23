@@ -191,14 +191,11 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         return f if math.isfinite(f) else default
 
     def _firm(row, cap, derate) -> float:
-        """The row's firm credit: its share of the import cap when it sits
-        behind a grid_import Link (``cap``, GK A on #1998 (6)), so the rows
-        sum to the period's ``firm_fixed_mw``; else derate x capacity."""
-        if row.get("credit_mw") is not None:           # issue 07: what arrives of it
+        """The row's firm credit: what the branches let through of it where
+        one can bind (``credit_mw``, issue 07), so that the rows add up to the
+        period's figure; else derate x capacity."""
+        if row.get("credit_mw") is not None:
             return _fin(row["credit_mw"], 0.0)
-        capped = row.get("cap")
-        if isinstance(capped, dict):
-            return _fin(capped.get("member_credit_mw"), 0.0)
         return derate * cap if cap is not None else 0.0
 
     # ── first pass: built capacity and the gross credit, per row ──────────
@@ -329,10 +326,9 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                         derate_net_by_row[id(row)] = dn
                     else:
                         dn = derate            # constant: window-independent
-                    if cap is not None and (isinstance(row.get("cap"), dict)
-                                            or row.get("credit_mw") is not None):
-                        # Behind a grid import: its share of the cap, scaled
-                        # to the other window by its own derate's ratio.
+                    if cap is not None and row.get("credit_mw") is not None:
+                        # What arrives of it, scaled to the other window by
+                        # its own derate's ratio.
                         firm = _firm(row, cap, derate)
                         firm_gross += firm
                         firm_net += firm * dn / derate if derate > 0 else 0.0
