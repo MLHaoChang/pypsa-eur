@@ -231,6 +231,9 @@ def test_a_relay_without_a_side_is_listed_and_not_called_blind():
     assert out["not_determinable_hours"] == []
     assert out["not_judged_relay_hours"] == [[0, 3, "steady", "R"]]
     assert "not_judged_relay_hours" in IH.SUMMARY_KEYS
+    frames["relays"] = frames["relays"].iloc[:0]  # an earth relay alone is listed too
+    alone = IH.summary(IH.IslandStatic(**frames), [])
+    assert alone["not_judged_relay_hours"] == [[0, 3, "steady", "R"]]
 
 
 def test_an_aggregated_plant_keeps_its_relays_side():
