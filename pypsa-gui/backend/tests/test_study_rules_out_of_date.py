@@ -138,8 +138,9 @@ def test_compare_reads_the_other_project_s_own_network(project, tmp_path, monkey
 
 
 def test_each_rule_speaks_for_itself_and_may_read_the_record_alone(
-    project, monkeypatch
-):  # noqa: F811
+    project,  # noqa: F811
+    monkeypatch,
+):
     n, live, d = project
     spare = study_rules.Rule(
         "spares", lambda rec, _n: "table" in rec, "Spares moved. Run the study again."
