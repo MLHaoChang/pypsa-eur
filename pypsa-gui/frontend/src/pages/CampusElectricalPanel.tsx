@@ -66,7 +66,7 @@ import CampusHarmonicScanSection from './CampusHarmonicScanSection'
 import CampusHarmonicEmissionSection from './CampusHarmonicEmissionSection'
 import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
-import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
+import CampusIslandSection, { ISLAND_REPORT_KEY, islandNoteText, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
 import { useIsDcProject } from './useIsDcProject'
 import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
@@ -356,6 +356,8 @@ function CampusFileSection({ name, state, onChange }: {
   const has = state.campus_yaml != null
   const dirty = has && text !== state.campus_yaml
 
+  const islandNotes = state.island_notes ?? []
+  const islandDiffer = islandNotes.filter(n => n.reason === undefined).map(islandNoteText)
   return (
     <PageSection
       panelSection="campus_file"
@@ -378,6 +380,19 @@ function CampusFileSection({ name, state, onChange }: {
       {state.skipped.length > 0 && (
         <div className="text-[11.5px] text-muted mb-2">
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
+        </div>
+      )}
+      {islandNotes.length > 0 && (
+        <div data-testid="campus-island-notes" className="text-[11.5px] text-warn mb-2">
+          {islandDiffer.length > 0 && <>
+            The island settings and the campus file hold different values. Set each to the same value in both and run the
+            study again. Until then, a frequency or relay check is not judged where its limit differs:
+            <ul className="list-disc ml-5">
+              {islandDiffer.slice(0, NOTES_SHOWN).map(t => <li key={t}>{t}</li>)}
+              {islandDiffer.length > NOTES_SHOWN && <li>and {islandDiffer.length - NOTES_SHOWN} more</li>}
+            </ul>
+          </>}
+          {islandNotes.filter(n => n.reason !== undefined).map(n => <p key={n.reason}>{n.reason}</p>)}
         </div>
       )}
       {text.trim() !== '' && (
@@ -659,15 +674,17 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
 
 /** The sizing verdict describes the campus file's drafted rating. When the
  *  investment buys the group anyway (for N-1, or because the drafted rating is
- *  a placeholder), the group is planned, and the verdict is shown as context. */
+ *  a placeholder), the group is planned, and the verdict is shown as context.
+ *  A rating is never adequate while an hour has no load-flow solution; the
+ *  solved hours are enough to show that it is undersized. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
-  const verdict = t.adequate ? 'adequate' : 'undersized'
-  if (!bought) return <Tag tone={t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
+  const verdict = !t.adequate ? 'undersized' : t.unconverged_hours > 0 ? 'not confirmed' : 'adequate'
+  if (!bought) return <Tag tone={({ undersized: 'err', 'not confirmed': 'warn', adequate: 'ok' } as const)[verdict]}>{verdict}</Tag>
   return (
     <span className="whitespace-nowrap">
       <Tag tone="accent">planned</Tag>{' '}
       <span className="text-muted">
-        (drafted rating {verdict}; bought as {bought.units} × <span title={bought.library_id ?? undefined}>{bought.library_id ? assetLabel(bought.library_id) : '—'}</span>{t.n_minus_1 ? ' for N-1' : ''})
+        (drafted rating {verdict} · bought as {bought.units} × <span title={bought.library_id ?? undefined}>{bought.library_id ? assetLabel(bought.library_id) : '—'}</span>{t.n_minus_1 ? ' for N-1' : ''})
       </span>
     </span>
   )
@@ -719,7 +736,7 @@ export function CampusPsseSection({ name }: { name: string }) {
     <>
       {d.stale && (
         <p data-testid="psse-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-          These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
+          These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
       {oldCases && (
@@ -820,6 +837,8 @@ function PowerFactoryNotWritten({ b }: { b: PowerFactoryBundle }) {
 
 /** How long the download-failed notice stays before it clears. */
 const PF_NOTICE_MS = 8000
+/** Differing island values the campus file's note lists before "and N more". */
+const NOTES_SHOWN = 5
 
 /** Opens the Grid study panel with a Back pill to the results tab the link sits in. */
 function openGridStudyFrom(tab: Exclude<CampusResultsPart, 'all'>) {
@@ -856,7 +875,7 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
     <>
       {d.stale && (
         <p data-testid="pf-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-          These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
+          These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
       <ul className="space-y-2">
@@ -929,7 +948,8 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
       )}
       {(state.stale || state.grid_code_changed) && (
         <p data-testid="campus-results-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
-          {state.stale && 'The campus file or the project has changed since this run. Run the study again before using these numbers.'}
+          {state.stale && (state.island_out_of_date
+            ?? "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers.")}
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
@@ -1039,7 +1059,10 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   <td className="pr-3 tabular-nums">{num(t.max_s_intact_mva)} MVA</td>
                   <td className="pr-3 tabular-nums">{t.n_minus_1 ? `${num(t.max_s_n1_mva)} MVA` : '—'}</td>
                   <td className="pr-3 tabular-nums">{num(t.required_unit_mva)} MVA</td>
-                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.recommended_unit_mva)} MVA</td>
+                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.recommended_unit_mva)} MVA
+                    {t.unconverged_hours > 0 && <span className="block max-w-[11rem] whitespace-normal text-muted">
+                      Not confirmed: {t.unconverged_hours === 1 ? '1 hour without a load-flow solution is'
+                        : `${t.unconverged_hours} hours without a load-flow solution are`} left out.</span>}</td>
                   <td data-testid={`trafo-verdict-${t.group}`}><TrafoVerdict t={t} bought={boughtFor(r.investment, t.group)} /></td>
                 </tr>
               ))}

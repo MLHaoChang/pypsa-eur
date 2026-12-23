@@ -1,0 +1,36 @@
+import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs'
+const [,, name, mode, theme, out, sel='cs-section'] = process.argv
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })
+const c = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+await c.addInitScript(t => { localStorage.setItem('network-diagram:theme', t); localStorage.setItem('network-diagram:theme-schema', '2') }, theme)
+const p = await c.newPage()
+p.on('pageerror', e => console.log('PAGEERR', e.message.slice(0, 200)))
+await p.goto('http://127.0.0.1:5173/projects'); await p.waitForTimeout(3000)
+await p.goto('http://127.0.0.1:5173/projects'); await p.getByText(name, { exact: true }).first().click({ force: true }); await p.waitForTimeout(6000)
+await p.evaluate(async mode => {
+  const { useUIStore } = await import('/src/store/uiStore.ts')
+  useUIStore.getState().setUiMode?.(mode, { explicit: true })
+}, mode)
+await p.waitForTimeout(1500)
+await p.evaluate(async mode => {
+  const m = await import('/src/layout/flowNavigation.ts')
+  const { useUIStore } = await import('/src/store/uiStore.ts')
+  if (mode === 'expert') m.showResultsTab('grid_forming', {})
+  else {
+    await new Promise(r => setTimeout(r, 1500))
+    for (const b of document.querySelectorAll('button')) if (/^Skip tour$/.test(b.textContent.trim())) b.click()
+    const { useHubDesignStore } = await import('/src/pages/hubDesign/hubDesignStore.ts')
+    useUIStore.getState().setSlidePanel('hubDesign'); await new Promise(r => setTimeout(r, 1500))
+    useHubDesignStore.getState().setStep('results', { user: true })
+  }
+}, mode)
+await p.waitForTimeout(6000)
+await p.getByRole('button', { name: 'Skip tour' }).click({ timeout: 1500 }).catch(() => {})
+await p.getByRole('button', { name: 'Add Control' }).click({ timeout: 1500 }).then(() => p.waitForTimeout(3000)).catch(() => {})
+if (process.env.LEDGER) await p.getByText('What the screen assumed').first().click({ timeout: 4000 }).catch(() => console.log('no summary'))
+const el = p.getByTestId(sel).first()
+await el.scrollIntoViewIfNeeded({ timeout: 8000 }).catch(e => console.log('NO', sel))
+await p.waitForTimeout(800)
+await p.screenshot({ path: out })
+console.log(await p.getByTestId('cs-state').allTextContents())
+await b.close()
