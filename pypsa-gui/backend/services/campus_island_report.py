@@ -310,14 +310,18 @@ def _not_judged_text(entries) -> str:
 def _plan_reserve_text(held) -> str:
     """What the plan held (E3-10), or that it held nothing."""
     if held is None:
-        return "The plan reserves nothing for the island's losses and no energy in its batteries for an outage."
+        return ("The plan reserves nothing for the island's losses and no energy in its batteries for an outage. "
+                "Solve again with the island limits on to reserve them.")
     losses = ", ".join(f"{mw:.3g} MW" + ("" if period == "None" else f" in {period}")
                        for period, mw in held["loss_mw"].items())
     assumed = " (assumed: 1 % of the largest load)" if held["loss_assumed"] else ""
+    reserves = f"The plan reserves {losses}{assumed} for the island's losses."
+    if held["seconds"] is None:
+        return f"{reserves} It has no grid-forming battery to hold energy in."
     starts = held["for"].startswith("genset ")
     until = f"{held['for']} can have started" if starts else "the event settles"
     said = (f"Each grid-forming battery can last {held['seconds']:g} s after an outage. It needs {held['needed_s']:g} s, "
-            f"until {until}. The plan reserves {losses}{assumed} for the island's losses.")
+            f"until {until}. {reserves}")
     if held["seconds"] < held["needed_s"]:
         said += " The time set is shorter than the time needed."
     return said
@@ -375,7 +379,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
                 value = _hours_text(value)
             elif isinstance(value, list):
                 value = ", ".join(str(v) for v in value)
-        except (AttributeError, IndexError, OverflowError, TypeError, ValueError):    # an imported project can hold any value
+        except (AttributeError, LookupError, OverflowError, TypeError, ValueError):    # an imported project can hold any value
             value = UNREADABLE_TEXT
         rows.append([key, value])
     ledger = summary.get("ledger", [])

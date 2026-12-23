@@ -434,9 +434,12 @@ def load_run_campus(run_dir) -> Campus:
     return build_campus(_run_campus_spec(run_dir))
 
 
-def _plan_reserve(run_dir: Path) -> dict | None:
+def _plan_reserve(run_dir: Path, periods) -> dict | None:
     """The run's ``ISLAND_RESERVE_JSON``, checked, else None. A file that
-    cannot be read is refused: "nothing held" would hide what is short."""
+    cannot be read is refused: "nothing held" would hide what is short. It
+    comes with the network, which can be an imported one: only the losses of
+    the run's own ``periods`` are read ("None" for a plan without any), and a
+    text of ``RESERVE_FOR_CHARS`` that every answer can carry."""
     from gridspine.schema.island import ISLAND_RESERVE_JSON
 
     path = run_dir / ISLAND_RESERVE_JSON
@@ -444,14 +447,21 @@ def _plan_reserve(run_dir: Path) -> dict | None:
         return None
     try:
         held = json.loads(path.read_text())
-        numbers = [held["seconds"], held["needed_s"], *held["loss_mw"].values()]
-        if not all(math.isfinite(float(x)) and float(x) >= 0.0 for x in numbers):
-            raise ValueError(numbers)
-        return {"seconds": float(held["seconds"]), "needed_s": float(held["needed_s"]), "for": str(held["for"]),
-                "loss_mw": {str(p): float(x) for p, x in held["loss_mw"].items()},
-                "loss_assumed": held["loss_assumed"] is True}
-    except (ValueError, TypeError, KeyError, AttributeError) as exc:
-        raise ContractError(f"{ISLAND_RESERVE_JSON} of the run cannot be read; prepare the run again") from exc
+        losses = {p: float(held["loss_mw"][p]) for p in ("None", *(str(int(p)) for p in periods)) if p in held["loss_mw"]}
+        # no time at all: a plan without a grid-forming battery
+        times = [] if held["seconds"] is None is held["needed_s"] else [float(held["seconds"]), float(held["needed_s"])]
+        seconds, needed_s = times or (None, None)
+        if not all(math.isfinite(x) and x >= 0.0 for x in (*times, *losses.values())):
+            raise ValueError("a number below 0 or without a limit")
+        return {"seconds": seconds, "needed_s": needed_s, "loss_mw": losses, "loss_assumed": held["loss_assumed"] is True,
+                "for": str(held["for"])[:RESERVE_FOR_CHARS].encode("utf-8", "replace").decode("utf-8")}
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError) as exc:
+        raise ContractError(f"{ISLAND_RESERVE_JSON} of the run cannot be read; solve the plan again, then prepare "
+                            "the run again") from exc
+
+
+#: The longest reason for the reserve's time that a run keeps ("genset <name>").
+RESERVE_FOR_CHARS = 200
 
 
 def _island_tables(run_dir: Path):
@@ -643,7 +653,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
                      (FREQ_WHOLE_GENSET_CSV, study.whole_genset)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
 
-    reserve = _plan_reserve(run_dir)
+    reserve = _plan_reserve(run_dir, sorted({p for p, _ in plan}))
     fails, not_judged = F.hour_verdicts(study, plan, scenarios, tie_open)
     not_judged = {**not_judged, **no_row}
     open_hours = [h for h in hours if h in tie_open]
@@ -669,7 +679,8 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
         # batteries whose efficiency and floor the solve did not record
         "energy_assumed": F.energy_assumed(campus, unit),
         # what the plan held for the losses and in each battery (null: nothing), and what the check needs beyond it
-        "plan_reserve": reserve,
+        # (a site without "seamless" needs none, so nothing is said there)
+        **({"plan_reserve": reserve} if "seamless" in scenarios else {}),
         "reserve_short": F.reserve_short(reserve, study),
         "after_the_battery": F.after_the_battery(campus, hourly, reserve),
         # open-tie hours whose running units cannot form the island: failing, with the reason

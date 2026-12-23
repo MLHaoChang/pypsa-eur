@@ -261,7 +261,8 @@ def test_a_seeded_undersized_battery_fails_survival_with_the_row_named():
         "seamless islanding needs grid-forming MVA online at the instant (GFM storage and spinning gensets) "
         "of (1 + gfm_margin) × the critical load and the site's losses: the plan as built is short by "
     )
-    assert float(out["reason"].rsplit(" ", 1)[1]) > 0 and out["binding"] == []
+    missing = out["reason"].split("short by ")[1]
+    assert float(missing.split(" MVA. ")[0]) > 0 and out["binding"] == []
 
 
 @pytest.mark.parametrize("ending", [("warning", "infeasible"), ("ok", "optimal")])

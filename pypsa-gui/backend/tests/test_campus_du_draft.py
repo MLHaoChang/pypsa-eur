@@ -272,7 +272,7 @@ def test_what_the_plan_held_goes_with_the_island_tables_and_leaves_with_them(
     ce._write_island_tables(du_project, tmp_path, spec, nc)
     path = tmp_path / "island_reserve.json"
     assert json.loads(path.read_text()) == held
-    assert ce.cs._plan_reserve(tmp_path) == held
+    assert ce.cs._plan_reserve(tmp_path, [2030]) == held
     n = ce.cs.load_solved_network(nc)
     del n.meta[RESERVE_META]
     n.export_to_netcdf(str(nc))

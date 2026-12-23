@@ -584,7 +584,7 @@ def test_the_largest_losses_of_any_hour_are_what_the_plan_must_hold():
     )
     assert short["text"] == (
         "the island's losses reach 0.0241 MW at hour 7 of 2030, the plan held 0.02 MW: "
-        "enter 0.025 MW and solve again"
+        "enter 0.025 in “Losses of the island (MW)” in Assets & sizing, then solve again"
     )
 
 
@@ -599,7 +599,32 @@ def test_the_longest_time_of_any_event_is_what_a_battery_must_hold():
         40.0,
         40.0,
     )
-    assert "the plan held 20 s: enter 40 s and solve again" in short["text"]
+    assert (
+        "must last 40 s until" in short["text"]
+        and "the plan held 20 s: enter 40 in “Battery must last after an outage (s)” in Assets & sizing, "
+        "then solve again"
+        in short["text"]
+    )
+
+
+def test_a_need_just_above_what_the_plan_held_never_prints_the_same():
+    held_ = {"seconds": 20.0, "loss_mw": {"None": 0.5}}
+    (short,) = F.reserve_short(held_, _found([(2030, 0, 0.5004)], []))
+    assert "reach 0.5004 MW" in short["text"] and "held 0.5 MW" in short["text"]
+    assert "enter 0.51 in" in short["text"]
+
+
+@pytest.mark.parametrize(
+    "hours, said",
+    [
+        ([(2030, 3)], "hour 3 of 2030"),
+        ([(2030, 3), (2030, 4), (2035, 7)], "hours 3, 4 of 2030 and hour 7 of 2035"),
+        ([(2030, h) for h in range(5)], "hours 0, 1, 2, 3, 4 of 2030"),
+        ([(2030, h) for h in range(7)], "hours 0, 1, 2, 3, 4 of 2030, and 2 more"),
+    ],
+)
+def test_the_hours_are_named_five_at_most(hours, said):
+    assert F._named_hours(hours) == said
 
 
 @pytest.mark.parametrize("per", [{"2030": 0.03, "2040": 0.01}])
@@ -616,6 +641,20 @@ def test_each_period_is_compared_with_its_own_losses(per):
 )
 def test_the_value_to_enter_is_never_below_the_need(x, up):
     assert F._enter(x) == up
+
+
+def test_a_period_without_a_grid_forming_battery_is_compared_by_its_losses_alone():
+    """Gensets only in 2030, the battery comes in 2035: the rows hold 0.5 MW in both."""
+    found = _found([(2030, 0, 0.3), (2035, 0, 0.3)], [])
+    held_ = {"seconds": 20.0, "loss_mw": {"2030": 0.5, "2035": 0.5}}
+    assert F.reserve_short(held_, found) == []
+    (gone,) = F.reserve_short({**held_, "loss_mw": {"2035": 0.5}}, found)
+    assert (
+        gone["held"] is None and "in 2030 is not recorded: solve again" in gone["text"]
+    )
+    none = {"seconds": None, "needed_s": None, "for": "", "loss_mw": {"None": 0.5}}
+    assert F.reserve_short(none, _found([], [("E1", math.nan, 40.0)])) == []
+    assert F.after_the_battery(None, None, none) == []
 
 
 def test_the_run_compares_the_plan_and_refuses_a_file_it_cannot_read(tmp_path):
@@ -636,6 +675,12 @@ def test_the_run_compares_the_plan_and_refuses_a_file_it_cannot_read(tmp_path):
     (run / ISLAND_RESERVE_JSON).unlink()
     said = D.island_frequency_campus(run)
     assert said["plan_reserve"] is None and said["reserve_short"] == []
+    # a site without "seamless" needs no such reserve, so nothing is said of one
+    spec = spec_()
+    spec["campus"]["island"]["scenarios"] = ["ups_bridged"]
+    assert "plan_reserve" not in D.island_frequency_campus(
+        driver_run(tmp_path / "bridged", spec, rows_())
+    )
 
 
 def _site(gensets, k=0, control="gfl_fw"):
@@ -668,19 +713,27 @@ def _site(gensets, k=0, control="gfl_fw"):
     "gensets, k, says",
     [
         ({"G": (6.02, None)}, 0, []),  # 6 MW and 0.02 MW of losses
-        ({"G": (6.0, None)}, 0, ["1 hour, because the gensets do not carry"]),
+        (
+            {"G": (6.0, None)},
+            0,
+            ["1 hour (hour 2 of 2030), because the gensets do not carry"],
+        ),
         ({"G": (8.04, 2.01)}, 1, []),
         (
             {"G": (6.02, 3.01)},
             1,
-            ["3 hours, because the gensets without the largest unit"],
+            [
+                "3 hours (hours 0, 1, 2 of 2030), because the gensets without the largest unit"
+            ],
         ),
         (
             {"G": (9.0, None)},
             1,
-            ["3 hours, because the gensets without the largest unit"],
+            [
+                "3 hours (hours 0, 1, 2 of 2030), because the gensets without the largest unit"
+            ],
         ),
-        ({}, 0, ["3 hours, because the site has no genset"]),
+        ({}, 0, ["3 hours (hours 0, 1, 2 of 2030), because the site has no genset"]),
     ],
 )
 def test_the_hours_where_nothing_takes_over_from_the_battery_are_said(
@@ -690,6 +743,54 @@ def test_the_hours_where_nothing_takes_over_from_the_battery_are_said(
     monkeypatch.setattr(F, "built", lambda rows: set(rows["unit_id"]))
     said = F.after_the_battery(*_site(gensets, k), HELD)
     assert len(said) == len(says) and all(s in t for s, t in zip(says, said))
+
+
+def test_a_genset_that_starts_after_the_batterys_time_does_not_take_over(monkeypatch):
+    """G carries the 6 MW but takes 40 s; the plan held 20 s. In hour 1 it runs already."""
+    monkeypatch.setattr(F, "built", lambda rows: set(rows["unit_id"]))
+    site, hourly_ = _site({"G": (9.0, None)})
+    site.island["units"]["G"]["values"] = {"start_s": 30.0, "sync_s": 10.0}
+    hourly_.loc[(hourly_["unit_id"] == "G") & (hourly_["hour"] == 1), "p_mw"] = 2.0
+    (said,) = F.after_the_battery(site, hourly_, HELD)
+    assert (
+        "2 hours (hours 0, 2 of 2030), because the gensets that have started by then do not"
+        in said
+    )
+    assert F.after_the_battery(site, hourly_, {**HELD, "seconds": 40.0}) == []
+
+
+def test_a_reserve_from_an_imported_network_is_refused_in_words_or_made_safe(tmp_path):
+    from gridspine.schema.contracts import ContractError
+    from gridspine.schema.island import ISLAND_RESERVE_JSON
+
+    good = {
+        "seconds": 20,
+        "needed_s": 20,
+        "for": "x",
+        "loss_mw": {"2030": 1},
+        "loss_assumed": True,
+    }
+
+    def read(**changed):
+        (tmp_path / ISLAND_RESERVE_JSON).write_text(json.dumps({**good, **changed}))
+        return D._plan_reserve(tmp_path, [2030])
+
+    for bad in (
+        {"seconds": 10**400},
+        {"needed_s": 10**400},
+        {"loss_mw": {"2030": 10**400}},
+        {"loss_mw": {"2030": -1}},
+        {"loss_mw": 3},
+        {"seconds": None},
+    ):
+        with pytest.raises(ContractError, match="solve the plan again"):
+            read(**bad)
+    assert read(seconds=None, needed_s=None)["seconds"] is None
+    many = {str(y): 1.0 for y in range(100_000)} | {"\ud800": 1.0}
+    assert read(loss_mw=many)["loss_mw"] == {"2030": 1.0}
+    said = read(**{"for": "genset \ud800" + "x" * 5000})["for"]
+    assert said.startswith("genset ?x") and len(said) == D.RESERVE_FOR_CHARS
+    said.encode("utf-8")
 
 
 def test_a_site_where_nothing_takes_a_surplus_away_says_so(monkeypatch):

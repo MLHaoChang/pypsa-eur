@@ -2050,6 +2050,32 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
             "e4_cache": {}}                       # hours with the same fleet share one E4 pickup
 
 
+#: The two requirements a plan's reserve is entered in, by the app's own names (``islandWords.ts``).
+RESERVE_FIELDS = {"island_loss_mw": "Losses of the island (MW)", "battery_reserve_s": "Battery must last after an outage (s)"}
+
+
+def reserve_fix(field, value) -> str:
+    return f"enter {value:g} in “{RESERVE_FIELDS[field]}” in Assets & sizing, then solve again"
+
+
+def _apart(a, b) -> tuple:
+    """``a`` and ``b`` as text with at least three digits, and as many more as tell them apart."""
+    digits = next((d for d in range(3, 12) if f"{a:.{d}g}" != f"{b:.{d}g}"), 12)
+    return f"{a:.{digits}g}", f"{b:.{digits}g}"
+
+
+HOURS_NAMED = 5
+
+
+def _named_hours(hours) -> str:
+    """The first ``HOURS_NAMED`` of ``[(period, hour)]``, by period, and how many more there are."""
+    shown = {}
+    for period, hour in hours[:HOURS_NAMED]:
+        shown.setdefault(period, []).append(str(hour))
+    said = " and ".join(f"hour{'' if len(h) == 1 else 's'} {', '.join(h)} of {p}" for p, h in shown.items())
+    return said + (f", and {len(hours) - HOURS_NAMED} more" if len(hours) > HOURS_NAMED else "")
+
+
 def _enter(x) -> float:
     """``x`` rounded up to two figures, a value to enter that covers it."""
     step = 10.0 ** (math.floor(math.log10(x)) - 1)
@@ -2061,44 +2087,54 @@ def reserve_short(held, study) -> list:
     (E3-10): ``[{what, needs, held, enter, text}]``. ``held`` is the plan's
     ``ISLAND_RESERVE_JSON``; None, a plan that held nothing and says so
     elsewhere, compares nothing. The losses are the largest of any hour, the
-    time the longest of any event that settled."""
+    time the longest of any event that settled; a plan without a grid-forming
+    battery has no time to compare."""
     if held is None:
         return []
     short = []
     of = held["loss_mw"]
     for period, rows in study.losses[study.losses["losses_mw"].notna()].groupby("period"):
         worst = rows.loc[rows["losses_mw"].idxmax()]
-        needs, had = float(worst["losses_mw"]), float(of.get(str(int(period)), of.get("None", 0.0)))
+        needs, had = float(worst["losses_mw"]), of.get(str(int(period)), of.get("None"))
+        if had is None:
+            short.append({"what": "island_loss_mw", "needs": needs, "held": None, "enter": None,
+                          "text": f"what the plan held for the island's losses in {int(period)} is not recorded: solve again"})
+            continue
         if needs > had + 1e-9:
+            need, held_ = _apart(needs, had)
             short.append({"what": "island_loss_mw", "needs": needs, "held": had, "enter": _enter(needs),
-                          "text": f"the island's losses reach {needs:.3g} MW at hour {int(worst['hour'])} of {int(period)}, "
-                                  f"the plan held {had:.3g} MW: enter {_enter(needs):g} MW and solve again"})
+                          "text": f"the island's losses reach {need} MW at hour {int(worst['hour'])} of {int(period)}, "
+                                  f"the plan held {held_} MW: {reserve_fix('island_loss_mw', _enter(needs))}"})
     times = study.events[study.events["i_max_pu"].isna() & study.events["event"].isin(["E1", "E2", "E3", "E5"])]
-    needs, had = times["must_last_s"].astype(float).max(), float(held["seconds"])
-    if needs > had + 1e-9:
+    needs, had = times["must_last_s"].astype(float).max(), held["seconds"]
+    if had is not None and needs > had + 1e-9:
+        need, held_ = _apart(needs, had)
         short.append({"what": "battery_reserve_s", "needs": float(needs), "held": had, "enter": float(math.ceil(needs)),
-                      "text": f"a battery must last {needs:g} s until the event settles or the gensets have started, "
-                              f"the plan held {had:g} s: enter {math.ceil(needs)} s and solve again"})
+                      "text": f"a battery must last {need} s until the event settles or the gensets have started, "
+                              f"the plan held {held_} s: {reserve_fix('battery_reserve_s', math.ceil(needs))}"})
     return short
 
 
 def after_the_battery(campus, hourly, held) -> list:
     """What the plan's battery time (``held``) leaves open, as sentences: the
-    hours where the gensets that start by then, without the ``k`` largest
-    units (N+k), do not carry the critical load and the losses, and a site
-    where nothing takes a surplus away by itself."""
-    if held is None:
+    hours where the gensets that run already or start by then, without the
+    ``k`` largest units (N+k), do not carry the critical load and the losses,
+    and a site where nothing takes a surplus away by itself."""
+    if held is None or held["seconds"] is None:
         return []
     units, k = campus.island["units"], int(campus.island["requirements"]["values"]["genset_redundancy_n"])
     critical = {u for u, b in units.items() if b["kind"] == "load" and b.get("critical")}
-    gensets = {}
+    gensets, late = {}, set()
     for u, b in units.items():
         if b["kind"] == "genset":
+            v = b["values"]
+            if (v.get("start_s") or 0.0) + (v.get("sync_s") or 0.0) > held["seconds"] + 1e-9:
+                late.add(u)
             one, n = _unit_size(campus, u)
             gensets[u] = [one] * (n - 1) + [float(campus.units.at[u, "p_mw"]) - one * (n - 1)]
     short = []
     for (period, hour), rows in hourly.groupby(["period", "hour"]):
-        there = built(rows)
+        there = built(rows) - (late - set(rows.loc[rows["p_mw"] > 0.0, "unit_id"]))
         sizes = sorted(x for u, parts in gensets.items() if u in there for x in parts)
         load = -float(rows.loc[rows["unit_id"].isin(critical), "p_mw"].sum())
         loss = held["loss_mw"].get(str(int(period)), held["loss_mw"].get("None", 0.0))
@@ -2107,9 +2143,10 @@ def after_the_battery(campus, hourly, held) -> list:
     said, time = [], f"{held['seconds']:g} s"
     if short:
         without = f" without the {'' if k == 1 else f'{k} '}largest unit{'' if k == 1 else 's'}" if k else ""
-        who = "the site has no genset" if not gensets else f"the gensets{without} do not carry the critical load"
+        who = ("the site has no genset" if not gensets else
+               f"the gensets{' that have started by then' if late else ''}{without} do not carry the critical load")
         said.append(f"after the {time} nothing takes over from the batteries in {len(short)} "
-                    f"hour{'' if len(short) == 1 else 's'}, because {who}")
+                    f"hour{'' if len(short) == 1 else 's'} ({_named_hours(short)}), because {who}")
     if not any(b.get("control") == "gfl_fw" for b in units.values()):
         said.append(f"no unit lowers its output by itself when there is a surplus, so the surplus must be switched off "
                     f"within the {time}")

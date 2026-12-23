@@ -347,12 +347,13 @@ def _wrap_with_island(network, user_fn, cfg, island=_UNSET, log_queue=None,
                       delta_p_plus=None):
     """Compose ``user_fn`` with the island rows when the config opts in.
     ``island`` defaults to the solving project's sidecar."""
-    if not getattr(cfg, "island_constraints", False):
-        return user_fn
     if getattr(cfg, "mode", "lopf") != "lopf":
         return user_fn                      # a power flow builds no LP
     if getattr(network, OPERATIONAL_ATTR, False):
         return user_fn                      # skipped anyway; no sidecar read per re-solve
+    if not getattr(cfg, "island_constraints", False):
+        network.meta.pop(RESERVE_META, None)        # the plan of this solve holds none
+        return user_fn
     why = strategy_refusal(**_effective_path(network, cfg))
     if why:
         if island is _UNSET:
@@ -1367,9 +1368,12 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     if facts.get("reserve"):
         held = facts["reserve"]
         n.meta[RESERVE_META] = held
-        if held["seconds"] < held["needed_s"]:
+        if held["seconds"] is not None and held["seconds"] < held["needed_s"]:
+            from gridspine.static.frequency import reserve_fix
+
             emit(f"the grid-forming batteries hold energy for {held['seconds']:g} s; the frequency check needs "
-                 f"{held['needed_s']:g} s ({held['for']}), so it will not pass on this plan")
+                 f"{held['needed_s']:g} s ({held['for']}), so it will not pass on this plan: "
+                 f"{reserve_fix('battery_reserve_s', held['needed_s'])}, or leave that field empty")
     emit(f"N+{k} ride-through over {vals['sustained_h']:g} h from every hour; "
          f"storage {rt or 'none'}; fuel {facts['fuel']['status']}; islanding "
          f"{'/'.join(sorted(scenarios))}: {len(facts['instant']['rows'])} instant rows"
@@ -1445,11 +1449,15 @@ def _total(terms):
     return exprs[0] if len(exprs) == 1 else merge(exprs, dim="_term")
 
 
-def _losses_missing(short, margin, loss_mw) -> str:
-    """What an MVA row that falls ``short`` (MVA) would hold without: the
-    site's losses, or "" when more than those is missing."""
-    missing = short / margin
-    return f", which are the site's losses of {missing:.3g} MW" if missing <= loss_mw + 1e-9 else ""
+def _losses_missing(short, margin, loss_mw, assumed) -> str:
+    """How an MVA row that falls ``short`` (MVA) goes on after the number: the
+    unit, and what the site's losses are of it."""
+    if loss_mw <= 0.0:
+        return " MVA."
+    losses = f"{loss_mw:.3g} MW{', assumed' if assumed else ''}"
+    if short / margin <= loss_mw + 1e-9:
+        return f" MVA. Without the site's losses ({losses}) it would hold."
+    return f" MVA. This includes the site's losses ({losses})."
 
 
 def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None, says=None) -> bool:
@@ -1463,8 +1471,8 @@ def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None, says=Non
         short = float(np.max(np.asarray(const, dtype=float))) if np.size(const) else 0.0
         if short > 1e-6:
             missing = says(short) if says else ""
-            exc = IslandRefusal(f"{refuse or name}: short by {short:.4g}{missing} with nothing this "
-                                "solve can size")
+            exc = IslandRefusal(f"{refuse or name}: short by {short:.4g}{missing}"
+                                + (" Nothing this solve can size adds to it" if missing else " with nothing this solve can size"))
             exc.row, exc.short, exc.missing = refuse or name, short, missing   # a fixed check that failed, not a bad input
             raise exc
         return False
@@ -1706,7 +1714,8 @@ def _gfm_share_rows(n, m, sns, sns_p, coord, tag, units, gfm, bridge: _Lin, f0) 
     return {"rule": GFM_SHARE_RULE, "shares": shares}
 
 
-#: Where the plan's reserve stands on ``n.meta``: ``{seconds, needed_s, for, loss_mw: {period: MW}, loss_assumed}``.
+#: Where the plan's reserve stands on ``n.meta``: ``{seconds, needed_s, for, loss_mw: {period: MW}, loss_assumed}``;
+#: both times None for a plan without a grid-forming battery.
 RESERVE_META = "island_reserve"
 #: Up to this many seconds a grid-forming battery holds energy for its full rating; a longer time is held for
 #: each event's own need, which a small event leaves well below the rating (GK A2 on E3-10).
@@ -1739,7 +1748,8 @@ def _reserve_time(units, gensets, vals) -> dict:
     needed, what = frequency.battery_must_last(
         {g: (units[g]["values"].get("start_s"), units[g]["values"].get("sync_s")) for g in gensets})
     if needed != needed:
-        raise IslandRefusal(f"the battery reserve has no time to cover: {what}")
+        raise IslandRefusal(f"the battery reserve has no time to cover: {what}. Enter the start and synchronising "
+                            "time of that genset")
     return {"seconds": float(vals.get("battery_reserve_s") or needed), "needed_s": float(needed), "for": what}
 
 
@@ -1759,11 +1769,17 @@ def _battery_reserve_rows(n, m, sns, sns_p, coord, tag, gfm, seconds):
     for s in gfm:
         size, eta_out = float(su.at[s, "max_hours"]), float(su.at[s, "efficiency_dispatch"])
         # per MW of rating, in stored MWh
-        least = _e_min_pu(n, s) * size + (hours / eta_out if eta_out > 0.0 else math.inf)
-        most = size - hours * float(su.at[s, "efficiency_store"])
+        if not eta_out > 0.0:
+            raise IslandRefusal(f"battery {s} cannot deliver (efficiency_dispatch {eta_out:g})")
+        floor, give, take = _e_min_pu(n, s), hours / eta_out, hours * float(su.at[s, "efficiency_store"])
+        least, most = floor * size + give, size - take
         if least > most:
+            from gridspine.static.frequency import _enter
+
+            # the floor grows with the size, so the hours it needs do too
             raise IslandRefusal(f"battery {s} stores {size:g} h of its rating, too little to hold it for "
-                                f"{seconds:g} s both ways above its floor; it needs {size + least - most:.3g} h")
+                                f"{seconds:g} s both ways above its floor; it needs "
+                                f"{_enter((give + take) / (1.0 - floor)):g} h")
         for sign, per_mw, name in ((1.0, least, "energy"), (-1.0, most, "room")):
             lhs = _Lin(sns_p).var(soc.sel(snapshot=sns_p, name=s), sign)
             _add_nominal(lhs, n, "StorageUnit", s, -sign * per_mw)
@@ -1780,7 +1796,9 @@ def _event_reserve_rows(n, m, sns, sns_p, coord, tag, s, p_store, seconds, steps
     """The one grid-forming battery ``s`` carries each event for ``seconds``
     from the start and from the end of every hour: its planned output p plus
     the whole step (what a running genset takes of it is not credited).
-    ``steps``: ``(row, up or down, ΔP)``, the site's losses included.
+    ``steps``: ``(row, up or down, ΔP)``, the site's losses included. An hour
+    without an event has no row: E2 always asks for more output, and a battery
+    that charges from the tie stops when the tie opens (E1).
 
         up:   η_out·(e − e_min) ≥ (p + ΔP)·T/3600
         down: e_nom − e ≥ η_in·(ΔP − p)·T/3600"""
@@ -1789,8 +1807,6 @@ def _event_reserve_rows(n, m, sns, sns_p, coord, tag, s, p_store, seconds, steps
     if not eta_out > 0.0:
         raise IslandRefusal(f"battery {s} cannot deliver (efficiency_dispatch {eta_out:g})")
     soc = m.variables["StorageUnit-state_of_charge"]
-    # no event at all: it goes on giving, or taking, what it does
-    steps = [("steady-up", "up", _Lin(sns_p)), ("steady-down", "down", _Lin(sns_p)), *steps]
     for row, side, dp in steps:
         up = side == "up"
         sign, eta = (1.0, 1.0 / eta_out) if up else (-1.0, float(su.at[s, "efficiency_store"]))
@@ -1962,10 +1978,14 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
     for g in gensets:
         nom_out(mva_steady, g, 1.0 / spec(g)["cos_phi_r"])
     loss_mw = _loss_mw(n, sns_p, req)
+
+    def mva_short(short):
+        return _losses_missing(short, margin, loss_mw, vals.get("island_loss_mw") is None)
+
     _row(m, mva_steady, _Lin(sns_p).plus(margin * (l_c + loss_mw)), f"Island-mva-steady{tag}", coord,
          refuse="grid-forming MVA in the steady island (GFM storage and gensets) below "
                 "(1 + gfm_margin) × the critical load and the site's losses", facts=facts,
-         says=lambda short: _losses_missing(short, margin, loss_mw))
+         says=mva_short)
 
     # ΣK: the droop gains once the gensets have joined, less the k largest
     # genset units' (K = P_n/(R·f0), R on P_n).
@@ -1982,11 +2002,10 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
     cut_lhs: dict = {}
     if seamless:
         reserve = _reserve_time(units, gensets, vals)
-        if gfm:
-            # the longest of the periods' times, and each period's losses
-            before = facts.get("reserve")
-            facts["reserve"] = {**(before if before and before["seconds"] >= reserve["seconds"] else reserve),
-                                "loss_mw": {**(before or {}).get("loss_mw", {}), str(period): loss_mw},
+        # the losses that each period's rows hold, and the longest time of the periods with a grid-forming battery
+        before = facts.get("reserve") or {"seconds": None, "needed_s": None, "for": "", "loss_mw": {}}
+        longer = gfm and (before["seconds"] is None or reserve["seconds"] > before["seconds"])
+        facts["reserve"] = {**(reserve if longer else before), "loss_mw": {**before["loss_mw"], str(period): loss_mw},
                                 "loss_assumed": vals.get("island_loss_mw") is None}
         bridge = _seamless_rows(
             n, m, sns, sns_p, coord, tag, units=units, gensets=gensets, spinning=spinning,
@@ -2030,7 +2049,7 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
 def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gfm, upss, l_c,
                    joins_s, links, fw_units, delta_p_plus, facts, active, period, p_out,
                    nom_out, on_out, online, p_store, k_sum, margin, f0, rocof_max, df_qss,
-                   cut_lhs=None, blocks=None, event_rows=True, loss_mw=0.0, reserve_s=None):
+                   cut_lhs=None, blocks=None, event_rows=True, loss_mw=0.0, mva_short=None, reserve_s=None):
     """The ``seamless`` rows: the steps ΔP⁺ and ΔP⁻, headroom both ways, the
     MVA and inertia online at 0⁺, the droop gain, and B(t). ``cut_lhs``
     receives the 0⁺ quantities the I7 cuts bound (M, headroom both ways)."""
@@ -2077,7 +2096,9 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
 
     # The site's losses, which the solve does not have, on the unfavourable
     # side of each step: the tie carries them before it opens, or it does not.
-    for step in (dp_up, dp_down, dp_down_joined):
+    # A surplus gets them only where a battery has to take it: they are load,
+    # so a site on gensets alone is not asked to take what they use.
+    for step in (dp_up, *((dp_down, dp_down_joined) if gfm else ())):
         step.plus(loss_mw)
 
     # (b↑) upward headroom at 0⁺: the GFM storage, and the gensets online
@@ -2174,7 +2195,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
 
     if reserve_s is not None and reserve_s > FULL_RATING_S and len(gfm) == 1:
         _event_reserve_rows(n, m, sns, sns_p, coord, tag, gfm[0], p_store, reserve_s, steps)
-    elif reserve_s is not None:
+    elif reserve_s is not None and gfm:
         _battery_reserve_rows(n, m, sns, sns_p, coord, tag, gfm, reserve_s)
 
     # (c) GFM MVA at 0⁺: the GFM storage and the gensets online.
@@ -2186,7 +2207,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
     _row(m, mva, _Lin(sns_p).plus(margin * (l_c + loss_mw)), f"Island-mva-instant{tag}", coord,
          refuse="seamless islanding needs grid-forming MVA online at the instant (GFM "
                 "storage and spinning gensets) of (1 + gfm_margin) × the critical load and the "
-                "site's losses", facts=facts, says=lambda short: _losses_missing(short, margin, loss_mw))
+                "site's losses", facts=facts, says=mva_short)
 
     # (d) RoCoF at 0⁺, both steps: 2M ≥ f0·ΔP/RoCoF_max, with
     # M = Σ_spin H·s_nom + Σ_VSM H_v·s_nom + Σ_droop GFM τ_f·p_nom/(2R).
@@ -2284,9 +2305,9 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
     if not gfm:
         return steps             # no former at all: the MVA row refuses (c)
 
-    def event(lhs, taken, name, side="up"):
+    def event(lhs, taken, name):
         taken = taken.scaled(1.0).plus(loss_mw)
-        steps.append((name.removeprefix("Island-").removesuffix(tag), side, taken))
+        steps.append((name.removeprefix("Island-").removesuffix(tag), "up", taken))
         _row(m, lhs, taken, name, coord, facts=facts)
 
     loads = list(n.loads.index)          # the campus is drafted from every load of the network
@@ -2353,7 +2374,8 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
             p_out(p_u, u, 1.0)
         event(headroom_up(u), p_u, f"Island-n1-up-{u}{tag}")
         if comp == "StorageUnit":
-            event(headroom_down(u), p_u.scaled(-1.0), f"Island-n1-down-{u}{tag}", "down")
+            # no step to hold energy for: with one battery there is no row, with several each holds its rating
+            _row(m, headroom_down(u), p_u.scaled(-1.0).plus(loss_mw), f"Island-n1-down-{u}{tag}", coord, facts=facts)
     # E5
     if pv:
         lost = _Lin(sns_p)

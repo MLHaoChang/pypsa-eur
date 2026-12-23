@@ -68,12 +68,13 @@ def _net(
     return n
 
 
-def _sidecar(genset=None, **req):
+def _sidecar(genset=None, more=None, **req):
     island = _island(
         units={
             "crit": {"kind": "load", "critical": True},
             "b": dict(_BESS),
             "g": genset or _genset(start_s=10.0, sync_s=5.0, unit_mw=_a(5.0)),
+            **(more or {}),
         },
         k=0,
         scenarios=("seamless",),
@@ -269,7 +270,10 @@ def test_the_plans_reserve_is_saved_with_the_network_and_goes_with_the_rows():
 def test_a_genset_without_a_start_time_is_refused_by_name():
     island = _sidecar()
     island["units"]["g"]["values"]["start_s"] = None
-    with pytest.raises(I.IslandRefusal, match="genset g has no start"):
+    with pytest.raises(
+        I.IslandRefusal,
+        match="genset g has no start.*Enter the start and synchronising time",
+    ):
         I._reserve_time(island["units"], ["g"], island["requirements"]["values"])
 
 
@@ -298,7 +302,8 @@ def test_a_site_refused_for_its_losses_alone_is_told_so():
     n, island = _no_former(critical=False)
     with pytest.raises(
         I.IslandRefusal,
-        match=r"short by [\d.]+, which are the site's losses of 0\.08 MW with nothing",
+        match=r"short by [\d.]+ MVA\. Without the site's losses \(0\.08 MW, assumed\) it would hold\. "
+        "Nothing this solve can size adds to it$",
     ):
         _judged(n, island)
 
@@ -307,4 +312,196 @@ def test_a_site_short_of_more_than_its_losses_is_not_told_it_is_them():
     n, island = _no_former(critical=True)
     with pytest.raises(I.IslandRefusal) as said:
         _judged(n, island)
-    assert "which are the site's losses" not in str(said.value)
+    assert "MVA. This includes the site's losses (0.08 MW, assumed). Nothing" in str(
+        said.value
+    )
+    assert "it would hold" not in str(said.value)
+
+
+@pytest.mark.parametrize(
+    "short, loss, assumed, words",
+    [
+        (
+            0.48,
+            0.8,
+            True,
+            " MVA. Without the site's losses (0.8 MW, assumed) it would hold.",
+        ),
+        (0.96, 0.8, False, " MVA. Without the site's losses (0.8 MW) it would hold."),
+        (0.97, 0.8, False, " MVA. This includes the site's losses (0.8 MW)."),
+        (0.97, 0.0, False, " MVA."),
+    ],
+)
+def test_a_refusal_says_what_the_losses_are_of_what_is_missing(
+    short, loss, assumed, words
+):
+    """1.2 MVA per MW: 0.96 MVA are exactly 0.8 MW."""
+    assert I._losses_missing(short, 1.2, loss, assumed) == words
+
+
+def test_the_app_and_the_check_name_the_two_fields_alike():
+    from pathlib import Path
+
+    from gridspine.static import frequency
+
+    words = (
+        Path(__file__).parents[2] / "frontend/src/pages/islandWords.ts"
+    ).read_text()
+    for field, label in frequency.RESERVE_FIELDS.items():
+        assert f"{field}: '{label}'" in words
+
+
+def test_a_plan_solved_again_without_the_limits_forgets_what_the_earlier_one_held():
+    from types import SimpleNamespace
+
+    def wrap(n, on, **kw):
+        cfg = SimpleNamespace(island_constraints=on, mode="lopf", **kw)
+        return I._wrap_with_island(n, None, cfg, island=_sidecar())
+
+    n = _net(load=8.0)
+    _solve(n, _sidecar())
+    held = dict(n.meta[I.RESERVE_META])
+    # the same plan operated again keeps it
+    setattr(n, I.OPERATIONAL_ATTR, True)
+    wrap(n, False)
+    assert n.meta[I.RESERVE_META] == held
+    # a new plan with the limits off holds nothing
+    delattr(n, I.OPERATIONAL_ATTR)
+    assert wrap(n, False) is None
+    assert I.RESERVE_META not in n.meta
+
+
+# ── the review's own cases (GK on E3-10) ───────────────────────────────────
+
+LONG_H = 605.0 / 3600.0
+
+
+def test_the_size_a_refusal_names_solves():
+    """20 s: 1/0.9 of it to give and 0.9 of it to take are 0.01117 h; with
+    half the battery below its floor that is twice as many hours, 0.02233."""
+    n = _net(floor=0.5)
+    n.storage_units.loc["b", "max_hours"] = 0.01
+    with pytest.raises(I.IslandRefusal, match=r"it needs 0\.023 h"):
+        _solve(n, _sidecar())
+    n.storage_units.loc["b", "max_hours"] = 0.023
+    _solve(n, _sidecar())
+    n.storage_units.loc["b", "max_hours"] = 0.0223
+    with pytest.raises(I.IslandRefusal, match=r"it needs 0\.023 h"):
+        _solve(n, _sidecar())
+
+
+def test_a_battery_that_cannot_deliver_is_refused_by_name():
+    n = _net()
+    n.storage_units.loc["b", "efficiency_dispatch"] = 0.0
+    with pytest.raises(I.IslandRefusal, match="battery b cannot deliver"):
+        _solve(n, _sidecar())
+
+
+def test_above_a_minute_a_plan_that_starts_too_low_charges_in_its_first_hour():
+    """0.2 MWh at the start give 0.2 · 0.9 / (605 / 3600) = 1.071 MW; the step
+    is 2.5 MW, so the battery takes 1.429 MW from the first moment on."""
+    n = _net(load=2.0, cyclic=False, initial=0.2)
+    _solve(n, _sidecar(_long(), island_loss_mw=0.5))
+    first = float(n.storage_units_t.p["b"].iloc[0])
+    assert first == pytest.approx(0.2 * 0.9 / LONG_H - 2.5, abs=1e-6)
+    assert first == pytest.approx(-1.429, abs=1e-3)
+
+
+def test_above_a_minute_the_energy_stands_above_the_batterys_own_floor_too():
+    soc = _solve(_net(load=2.0, floor=0.1), _sidecar(_long(), island_loss_mw=0.5))
+    assert soc.tolist() == pytest.approx([2.0 + 2.5 * LONG_H / 0.9] * 4, abs=1e-6)
+
+
+def test_above_a_minute_several_batteries_each_hold_their_full_rating():
+    """Which of them carries how much of an event is not known to the plan."""
+    n = _net(load=2.0)
+    n.add("StorageUnit", "c", **n.storage_units.loc["b"].dropna().to_dict())
+    island = _sidecar(_long(), more={"c": dict(_BESS)}, island_loss_mw=0.5)
+    _solve(n, island)
+    soc = n.storage_units_t.state_of_charge
+    for battery in ("b", "c"):
+        assert soc[battery].tolist() == pytest.approx(
+            [10.0 * LONG_H / 0.9] * 4, abs=1e-6
+        )
+
+
+@pytest.mark.parametrize("slow_until", [2039, 2100])
+def test_the_longest_of_the_periods_times_goes_on_record(slow_until):
+    """A genset of 45 s that is there in the first period only, or in both;
+    the other one takes 15 s."""
+    n = _net(load=2.0)
+    n.set_investment_periods([2030, 2040])
+    n.add(
+        "Generator",
+        "slow",
+        bus="site",
+        p_nom=20.0,
+        marginal_cost=1000.0,
+        build_year=2030,
+        lifetime=slow_until - 2030,
+    )
+    slow = _genset(start_s=40.0, sync_s=5.0, unit_mw=_a(5.0))
+    island = _sidecar(more={"slow": slow})
+    n.optimize.create_model(multi_investment_periods=True)
+    I.add_island_rows(n, n.snapshots, island, delta_p_plus=0.0)
+    held = n.meta[I.RESERVE_META]
+    assert held["seconds"] == 45.0 and "slow" in held["for"]
+    assert set(held["loss_mw"]) == {"2030", "2040"}
+
+
+def test_a_charging_battery_that_trips_leaves_its_power_to_the_other():
+    """Battery b keeps the room to take what c takes: with c at 6 MW and 1 MW of
+    losses, b charges at no more than its 10 MW less 7."""
+    n = _net(holding=-100.0, cyclic=False)
+    n.add("StorageUnit", "c", **n.storage_units.loc["b"].dropna().to_dict())
+    # 12 MW that never charge at more than 6, so that c has room for b's own trip
+    n.storage_units.loc["c", ["max_hours", "p_nom", "p_min_pu"]] = 100.0, 12.0, -0.5
+    n.storage_units.loc["c", "marginal_cost_storage"] = -200.0
+    n.storage_units.loc[["b", "c"], "state_of_charge_initial"] = 5.0
+    island = _sidecar(more={"c": dict(_BESS)}, island_loss_mw=1.0)
+    _solve(n, island)
+    p = n.storage_units_t.p
+    assert p["c"].tolist() == pytest.approx([-6.0] * 4, abs=1e-6)
+    assert p["b"].min() == pytest.approx(-3.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("battery_from", [2030, 2040, None])
+def test_every_periods_losses_go_on_record_with_or_without_a_battery(battery_from):
+    """The rows hold 1 % of 8 MW in each period, also while gensets alone form the island."""
+    n = _net(load=8.0)
+    n.set_investment_periods([2030, 2040])
+    if battery_from is None:
+        n.remove("StorageUnit", "b")
+    else:
+        n.storage_units.loc["b", ["build_year", "lifetime"]] = battery_from, 100
+    n.optimize.create_model(multi_investment_periods=True)
+    running = _genset(
+        start_s=10.0, sync_s=5.0, unit_mw=_a(5.0), spinning=True, p_min_pu=_a(0.1)
+    )
+    island = _sidecar(running)
+    if battery_from is None:
+        del island["units"]["b"]
+    I.add_island_rows(n, n.snapshots, island, delta_p_plus=0.0)
+    held = n.meta[I.RESERVE_META]
+    assert held["loss_mw"] == {"2030": pytest.approx(0.08), "2040": pytest.approx(0.08)}
+    assert held["seconds"] == (None if battery_from is None else 20.0)
+
+
+def test_a_site_without_a_battery_is_not_told_that_nothing_is_reserved():
+    from services.campus_island_report import _plan_reserve_text
+
+    held = {"seconds": None, "needed_s": None, "for": "", "loss_mw": {"None": 0.08}}
+    assert _plan_reserve_text({**held, "loss_assumed": True}) == (
+        "The plan reserves 0.08 MW (assumed: 1 % of the largest load) for the island's "
+        "losses. It has no grid-forming battery to hold energy in."
+    )
+
+
+def test_a_dispatch_with_fixed_sizes_forgets_what_the_sizing_held():
+    """It sizes nothing, so it gets no rows and may empty the battery."""
+    n = _net(load=8.0)
+    _solve(n, _sidecar())
+    assert I.RESERVE_META in n.meta
+    setattr(n, I.FIXED_DESIGN_ATTR, True)
+    assert _solve(n, _sidecar()).max() == pytest.approx(0.0, abs=1e-6)
+    assert I.RESERVE_META not in n.meta

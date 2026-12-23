@@ -387,7 +387,7 @@ _ISLAND_WORDS = {
     "fuel_pipeline_holds": ("The fuel pipeline holds during a grid outage", ""),
     "genset_redundancy_n": ("Genset redundancy (N+k)", ""),
     "island_loss_mw": ("Losses of the island", "MW"),
-    "battery_reserve_s": ("Battery lasts after an outage", "s"),
+    "battery_reserve_s": ("Battery must last after an outage", "s"),
     "gfm_margin": ("Grid-forming margin", ""),
     "i_max_sensitivity_pu": ("Current limits tried", "pu"),
     "relay_sensitivity": ("Relay sensitivity", ""),
