@@ -1333,6 +1333,8 @@ def test_a_no_curve_dc_backup_assessment_matches_master():
             / "homer_02a_dc_backup_no_curve_master.json"
         ).read_text()
     )
+    # The limit of a grid loss (E4-15) is a note of its own since; the rest is master's.
+    assert got["notes"].pop().startswith("a second supply on a bus of its own")
     assert _close(got, master) == []
 
 
