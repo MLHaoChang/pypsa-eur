@@ -1,0 +1,235 @@
+"""
+How much of the supplies' firm capacity the branches let through to the loads (issue 07).
+
+**The figure.** The firm capacity is the peak times the largest factor by which all loads could grow together
+and still be covered. A supply sends at most its size. A branch passes at most its limit. What arrives at a load
+counts times the availability of the supply and of every grid import on its way.
+
+**The equations.** Flows are kept apart by their weight, the availability so far: a supply feeds in at its own
+weight, and a grid import turns weight ``w`` into ``w`` times its availability. For every group of peak hours:
+
+* at each bus and weight, what goes out is what comes in,
+* the ways of one branch share its size,
+* what arrives at a load, averaged over the hours, is the factor times its share of the peak.
+
+They are linear in the sizes too, so the solve uses the same ones with the sizes as variables (``program``).
+
+**What it leaves out.** Reactive power and the voltage law: in a ring the flow may split as it likes. The outage
+rates of ordinary branches. The power that hydrogen or heat demand takes from the plants on the way.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+__all__ = ["Arc", "Group", "Program", "Supply", "firm_capacity", "program"]
+
+
+@dataclass(frozen=True)
+class Supply:
+    name: str
+    bus: str
+    mw: float | None  # None: a size the solve chooses
+    weight: float  # its availability in these hours
+
+
+@dataclass(frozen=True)
+class Arc:
+    """One way of a branch: ``share`` MW can leave ``a`` per MW of the branch's size, and ``eff`` MW arrive at
+    ``b`` per MW that left."""
+
+    branch: str
+    a: str
+    b: str
+    share: float
+    eff: float = 1.0
+    availability: float = 1.0  # below 1 only for a grid import
+
+
+@dataclass(frozen=True)
+class Group:
+    """Peak hours in which everything is the same. ``hours`` is their part of all peak hours."""
+
+    hours: float
+    supplies: tuple[Supply, ...]
+    arcs: tuple[Arc, ...]
+    loads: dict[str, float]  # MW per bus, together the period's peak
+    sizes: dict[str, float | None]  # MW per branch; None: the solve chooses
+
+
+@dataclass
+class Program:
+    """The equations by column number: ``balance`` rows are 0, a ``limits`` row is at most its MW or its size,
+    and what ``arrive`` says for a load is the factor times ``loads``."""
+
+    columns: list[tuple] = field(default_factory=list)
+    upper: list[float] = field(default_factory=list)
+    balance: list[dict[int, float]] = field(default_factory=list)
+    limits: list[tuple[dict[int, float], str | None, float]] = field(
+        default_factory=list
+    )  # (terms, whose size bounds them or None, MW)
+    arrive: dict[str, dict[int, float]] = field(default_factory=dict)
+    loads: dict[str, float] = field(default_factory=dict)
+
+
+_ON_A_FLOW = 1e-6
+_LARGE = 5_000  # columns from which the interior-point method is the faster one
+
+
+def _weight(w: float) -> float:
+    return round(w, 9)
+
+
+def program(groups: list[Group]) -> Program:
+    out = Program()
+    for g, group in enumerate(groups):
+        _add_group(out, g, group)
+    return out
+
+
+def _add_group(out: Program, g: int, group: Group) -> None:
+    def column(key: tuple, upper: float = np.inf) -> int:
+        out.columns.append((g, *key))
+        out.upper.append(upper)
+        return len(out.columns) - 1
+
+    leaving: dict[str, list[Arc]] = {}
+    for arc in group.arcs:
+        leaving.setdefault(arc.a, []).append(arc)
+    balance: dict[tuple[str, float], dict[int, float]] = {}
+    todo: list[tuple[str, float]] = []
+
+    def node(bus: str, w: float) -> dict[int, float]:
+        if (bus, w) not in balance:
+            balance[bus, w] = {}
+            todo.append((bus, w))
+        return balance[bus, w]
+
+    for s in group.supplies:
+        if s.weight > 0 and (s.mw is None or s.mw > 0):
+            c = column(("supply", s.name), np.inf if s.mw is None else s.mw)
+            node(s.bus, _weight(s.weight))[c] = -1.0
+            if s.mw is None:
+                out.limits.append(({c: 1.0}, s.name, 0.0))
+    used: dict[str, dict[int, float]] = {}
+    while todo:
+        bus, w = todo.pop()
+        if group.loads.get(bus, 0.0) > 0:
+            c = column(("arrive", bus, w))
+            balance[bus, w][c] = 1.0
+            out.arrive.setdefault(bus, {})[c] = w * group.hours
+        for arc in leaving.get(bus, ()):
+            if arc.share <= 0 or arc.eff <= 0 or group.sizes.get(arc.branch) == 0:
+                continue
+            c = column(("flow", arc.branch, arc.a, arc.b, w))
+            balance[bus, w][c] = 1.0
+            there = node(arc.b, _weight(w * arc.availability))
+            there[c] = there.get(c, 0.0) - arc.eff
+            used.setdefault(arc.branch, {})[c] = 1.0 / arc.share
+    out.balance.extend(balance.values())
+    for branch, terms in used.items():
+        size = group.sizes[branch]
+        if size is None:
+            out.limits.append((terms, branch, 0.0))
+        elif np.isfinite(size):
+            out.limits.append((terms, None, size))
+    for bus, mw in group.loads.items():
+        if mw > 0:
+            out.loads[bus] = out.loads.get(bus, 0.0) + mw * group.hours
+
+
+def firm_capacity(groups: list[Group]) -> dict:
+    """``{"firm_mw", "factor", "by_supply": {name: MW}, "limiting": [load buses]}`` with every size known.
+    The parts of the supplies add up to ``firm_mw``."""
+    from scipy.optimize import linprog
+    from scipy.sparse import csr_matrix
+
+    p = program(groups)
+    peak = sum(p.loads.values())
+    dark = sorted(b for b in p.loads if not p.arrive.get(b))
+    if peak <= 0 or dark:
+        return {"firm_mw": 0.0, "factor": 0.0, "by_supply": {}, "limiting": dark}
+    f = len(p.columns)  # the factor's column
+    # A small cost on every flow keeps power from running in circles. It is far below what a MW is worth.
+    cost = np.array(
+        [_ON_A_FLOW if col[1] == "flow" else 0.0 for col in p.columns] + [-peak]
+    )
+
+    def matrix(rows: list[dict[int, float]]):
+        i = [k for k, row in enumerate(rows) for _ in row]
+        j = [c for row in rows for c in row]
+        v = [x for row in rows for x in row.values()]
+        return csr_matrix((v, (i, j)), shape=(len(rows), f + 1))
+
+    if any(size is not None for _t, size, _mw in p.limits):
+        raise ValueError("a size is still open")
+    buses = sorted(p.loads)
+    res = linprog(
+        cost,
+        A_ub=matrix([terms for terms, _s, _mw in p.limits]),
+        b_ub=[mw for _t, _s, mw in p.limits],
+        A_eq=matrix([{**p.arrive[b], f: -p.loads[b]} for b in buses] + p.balance),
+        b_eq=np.zeros(len(buses) + len(p.balance)),
+        bounds=[(0, u) for u in p.upper] + [(0, None)],
+        method="highs-ipm" if f > _LARGE else "highs-ds",
+    )
+    if res.status == 3:
+        raise ValueError("a supply or branch has no size limit")
+    if res.status != 0:
+        raise RuntimeError(f"the firm capacity could not be worked out: {res.message}")
+    factor = float(res.x[f])
+    price = np.abs(res.eqlin.marginals[: len(buses)])
+    limiting = [b for b, y in zip(buses, price) if y > 1e-3]
+    return {
+        "firm_mw": factor * peak,
+        "factor": factor,
+        "by_supply": _by_supply(groups, p, res.x),
+        "limiting": limiting,
+    }
+
+
+def _by_supply(groups: list[Group], p: Program, x: np.ndarray) -> dict[str, float]:
+    """Each supply's part of what arrives: flows mix evenly at every bus and weight."""
+    from scipy.sparse import coo_matrix, identity
+    from scipy.sparse.linalg import spsolve
+
+    arcs = [{(a.branch, a.a, a.b): a for a in g.arcs} for g in groups]
+    bus_of = [{s.name: (s.bus, _weight(s.weight)) for s in g.supplies} for g in groups]
+    nodes: dict[tuple, int] = {}
+    out_mw: dict[int, float] = {}
+    moves, value = [], {}
+    for c, col in enumerate(p.columns):
+        mw = max(float(x[c]), 0.0)
+        g, kind = col[0], col[1]
+        if mw <= 1e-12 or kind == "supply":
+            continue
+        if kind == "arrive":
+            i = nodes.setdefault((g, col[2], col[3]), len(nodes))
+            value[i] = value.get(i, 0.0) + mw * col[3] * groups[g].hours
+        else:
+            _g, _k, branch, a, b, w = col
+            arc = arcs[g][branch, a, b]
+            i = nodes.setdefault((g, a, w), len(nodes))
+            j = nodes.setdefault((g, b, _weight(w * arc.availability)), len(nodes))
+            moves.append((i, j, mw * arc.eff))
+        out_mw[i] = out_mw.get(i, 0.0) + mw
+    size = len(nodes)
+    if not size:
+        return {}
+    total = np.array([out_mw.get(i, 0.0) for i in range(size)])
+    safe = np.where(total > 0, total, 1.0)
+    r = np.array([value.get(i, 0.0) for i in range(size)]) / safe
+    i, j, v = (np.array(k) for k in zip(*moves)) if moves else (np.zeros(0, int),) * 3
+    pass_on = coo_matrix((v / safe[i], (i, j)), shape=(size, size))
+    worth = np.atleast_1d(spsolve((identity(size) - pass_on).tocsc(), r))
+    out: dict[str, float] = {}
+    for c, col in enumerate(p.columns):
+        if col[1] == "supply":
+            g, _kind, name = col
+            at = nodes.get((g, *bus_of[g][name]))
+            out[name] = out.get(name, 0.0) + (
+                float(x[c]) * float(worth[at]) if at is not None else 0.0
+            )
+    return out
