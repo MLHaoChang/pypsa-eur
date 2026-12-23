@@ -757,22 +757,17 @@ def test_keep_zero_capacity_defaults_to_false_across_the_whole_snapshot():
 
 
 def test_keep_zero_capacity_holds_the_crn_substreams_across_a_rebuilt_plan():
-    """★ §1.2 (plan [B1]) — the reason the flag exists.
+    """★ §1.2 (plan [B1]) — a rebuilt plan holds an untouched unit's draws.
 
-    ``sample_capacity`` keys each unit's RNG substream to its POSITION in the
-    fleet tuple. Building previously-unbuilt firm capacity is the canonical LP
-    response to a tighter cap, and under the old ``cap > 0`` membership test
-    that unit ENTERS the tuple mid-fleet, shifting every downstream unit's
-    entire outage path — common random numbers die exactly where the coupling
-    loop leans on them. With ``keep_zero_capacity=True`` the declined unit
-    stays at 0.0 MW, so membership (the NAME SET and its ORDER) is invariant
-    and an untouched unit's SAMPLED ARRAY is bit-identical across the two
-    plans. Arrays, not metrics: metrics would agree by luck long after the
-    streams had diverged.
+    ``sample_capacity`` keys each unit's RNG substream to its NAME. Building
+    previously-unbuilt firm capacity is the canonical LP response to a tighter
+    cap, and it must not move any other unit's outages. With
+    ``keep_zero_capacity=True`` the declined unit also stays in the fleet at
+    0.0 MW, so the fleet vector keeps its shape. Arrays, not metrics: metrics
+    would agree by luck long after the streams had diverged.
 
-    BROKEN VARIANT (bite): revert to dropping ``cap <= 0`` under the flag —
-    ``declined.units`` loses ``peaker``, ``base`` slides to position 0 and
-    ``np.array_equal`` on its path fails.
+    BROKEN VARIANT (bite): key the streams by position again — without the
+    flag ``base`` slides to position 0 and ``np.array_equal`` on its path fails.
     """
     H, draws, seed = 16, 64, 4
     declined = M.snapshot_inputs(_capacity_network(store_opt=0.0, peaker_opt=0.0),
@@ -800,13 +795,13 @@ def test_keep_zero_capacity_holds_the_crn_substreams_across_a_rebuilt_plan():
     # …and the array is a real two-state path, not a degenerate all-up one.
     assert set(np.unique(path_declined)) == {0.0, np.float32(60.0)}
 
-    # The contrast that makes the flag necessary: at the DEFAULT the two
-    # fleets do not even have the same members, and `base`'s path moves.
+    # At the DEFAULT the two fleets do not have the same members, and `base`
+    # still draws the same path.
     d0 = M.snapshot_inputs(_capacity_network(store_opt=0.0, peaker_opt=0.0))
     b0 = M.snapshot_inputs(_capacity_network(store_opt=0.0, peaker_opt=80.0))
     assert [u.name for u in d0.units] == ["base"]
     assert [u.name for u in b0.units] == ["peaker", "base"]
-    assert not np.array_equal(_path(d0, 0), _path(b0, 1))
+    assert np.array_equal(_path(d0, 0), _path(b0, 1))
 
 
 def test_keep_zero_capacity_admits_a_declined_store_as_a_dispatch_inert_row():

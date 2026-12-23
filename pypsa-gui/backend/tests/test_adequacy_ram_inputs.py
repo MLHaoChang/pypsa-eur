@@ -928,7 +928,8 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
         return body
 
     base = run()
-    # Recorded from master 5778188c on this exact run: no groups file is master.
+    # Worked out on master bd213267's engine reading each machine's stream by its name
+    # on this exact run: no groups file is master. Expected: 0.19 x 24 h = 4.56 h.
     assert base["result"]["common_cause"] == {
         "applied": [],
         "not_in_fleet": [],
@@ -937,7 +938,7 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     assert (
         base["result"]["metrics"]["lole_hours"],
         base["result"]["metrics"]["eue_mwh"],
-    ) == (4.0625, 175.625)
+    ) == (4.4375, 177.5)
     assert "common_cause_modelled" not in (base["result"]["goal"] or {})
     assert base["edited_since_study"] is False
     _save(d, [_g(members=["g1", "g2"], beta=0.3)])
@@ -958,7 +959,7 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     _save(d, [], expected=1)
     assert client.get("/api/results/mc").json()["edited_since_study"] is True
     body = run()
-    assert body["result"]["metrics"]["lole_hours"] == 4.0625
+    assert body["result"]["metrics"]["lole_hours"] == 4.4375
     assert body["edited_since_study"] is False
     # A renamed member refuses the run by name.
     _save(d, [_g(members=["g1", "g9"])], expected=2)

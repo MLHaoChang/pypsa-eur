@@ -1178,8 +1178,8 @@ def test_an_mc_run_reads_the_windows_and_reads_stale_after_an_edit(
     res = base["result"]
     assert "maintenance" not in res
     assert (res["metrics"]["lole_hours"], res["metrics"]["eue_mwh"]) == (
-        4.0625,
-        175.625,
+        4.4375,
+        177.5,
     )
     assert "maintenance_modelled" not in (res["goal"] or {})
     assert base["edited_since_study"] is False
@@ -1197,7 +1197,7 @@ def test_an_mc_run_reads_the_windows_and_reads_stale_after_an_edit(
         assert (
             res["goal"]["maintenance_modelled"] == "1 of 1 maintenance windows modelled"
         )
-    assert res["metrics"]["lole_hours"] > 4.0625
+    assert res["metrics"]["lole_hours"] > 4.4375
     assert body["edited_since_study"] is False
     # An identical save writes nothing, so the run stays current.
     assert _save(d, [_w("g1", 0, 12)], expected=1).version == 1

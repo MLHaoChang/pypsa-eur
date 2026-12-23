@@ -196,13 +196,13 @@ def test_the_MC_rejects_a_profile_of_the_wrong_length():
 
 # ── M2: the scalar path is byte-identical ────────────────────────────────
 
-M2_SHA256 = "aa4b3c0f25c70b6fc0bb094a071c96c28704c9c9a149e1d6a9143c148cdf2394"
+M2_SHA256 = "0531442f81d4027423a83a408c9e4cd268fbae8af1f08335e7ec616375159904"
 
 
 def test_M2_scalar_sampling_path_is_byte_identical():
     """★ M2 (v1's A2, specified): `sample_capacity` on the RBTS fleet,
     H = 8736, draws = 64, seed = 20260828 hashes to the value computed on
-    1bce9da under numpy 2.4.6. Stream stability across numpy MAJORS is NEP 19
+    master bd213267 with each machine's stream read by its name, under numpy 2.4.6. Stream stability across numpy MAJORS is NEP 19
     best-effort, so the test skips — naming the version — rather than fail
     for a reason that is not the engine's.
 

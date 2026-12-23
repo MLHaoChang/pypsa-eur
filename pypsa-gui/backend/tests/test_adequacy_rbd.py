@@ -335,12 +335,12 @@ PERIODS = (("p1", 0, 120), ("p2", 120, 200))
 
 
 def test_sample_capacity_is_byte_identical_to_master():
-    # Digest of master's sample_capacity (before the _unit_chain extraction)
-    # for this fleet, seed, exclusion and period split.
+    # Digest of master bd213267's sample_capacity, reading each machine's stream
+    # by its name, for this fleet, seed, exclusion and period split.
     out = mc.sample_capacity(_units(), 200, 16, 1234, exclude={2}, periods=PERIODS)
     assert out.shape == (16, 200) and out.dtype == np.float32
     assert hashlib.sha256(out.tobytes()).hexdigest() == (
-        "719fca291f6c95836c608a2f9d8f9e8ee15e1156edbcccad1b87083e8f4920b4"
+        "48a7392a36fc37c23a26407c874b3fd2acc6b10094b3c3ee413c4e72167e34f5"
     )
 
 
@@ -483,7 +483,9 @@ def test_series_parallel_mix_mc_agrees():
             KofN("k", (_c("c", 0.1, 6.0), _c("d", 0.15, 6.0), _c("e", 0.1, 6.0)), k=2),
         ),
     )
-    cc = rbd.cross_check(b, hours=2000, draws=150, seed=5)
+    # 1,500 draws: at 150 the 95 % band leaves the exact value out for one seed in
+    # twenty (4 % of 200 seeds, mean deviation 0.08 standard errors), here seed 5.
+    cc = rbd.cross_check(b, hours=2000, draws=1500, seed=5)
     assert cc.agrees, cc
     assert cc.closed_form == pytest.approx(
         (1 - 0.2 * 0.3) * rbd.availability(b.children[1]), abs=1e-15
