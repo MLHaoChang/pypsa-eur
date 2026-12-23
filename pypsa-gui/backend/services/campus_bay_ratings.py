@@ -85,7 +85,7 @@ def _still_library(e: dict, shipped: dict | None) -> str | None:
     return None if now == then else "higher" if now > then else "lower"
 
 
-def _price(e: dict, shipped: dict | None) -> dict:
+def _bay_price(e: dict, shipped: dict | None) -> dict:
     price = e[PRICE]
     return {
         "id": e["id"],
@@ -107,7 +107,7 @@ def _level(kv: float, entries: list, shipped: dict[str, dict]) -> dict:
         "source": rated[0]["source"] if one is not None else None,
         "differs": bool(amps),  # one value alone was taken out above
         "prices": [
-            _price(e, shipped.get(e["id"]))
+            _bay_price(e, shipped.get(e["id"]))
             for e in sorted(entries, key=lambda e: e["ik_rated_ka"]["value"])
         ],
     }
