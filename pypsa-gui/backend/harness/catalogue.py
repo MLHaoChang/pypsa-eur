@@ -985,7 +985,8 @@ TOOLS: list[dict[str, Any]] = [
         "basis or repair time of their own (`values`) with no recorded source, "
         "so any LOLE / COPT / FMEA number resting on them is an unexplained "
         "claim. `drifted` means a recorded value (`differs`) is not what the "
-        "engines read. An asset can be in both. `provenance` is null (with a note) when this "
+        "engines read. `counts` counts assets per list; an asset can be in "
+        "both. `provenance` is null (with a note) when this "
         "project is not the one in the foreground — a reconciliation against "
         "someone else's network would be worse than none. Safety: read.",
         {"name": {"type": "string"}},

@@ -240,8 +240,8 @@ def test_every_value_that_differs_is_named():
     row = _gas1(H.provenance_report(n, H.validate_entries([_entry()])))["drifted"]
     assert [d["field"] for d in row["differs"]] == [
         "outage_rate_value", "outage_rate_basis", "mttr_hours"]
-    assert row["reason"] == ("recorded outage rate, rate basis and repair time: not "
-                             "what the engines will read")
+    assert row["reason"] == ("The recorded outage rate, rate basis and repair time are "
+                             "not what the engines read.")
 
 
 def test_what_the_record_leaves_blank_is_unsourced():
@@ -261,9 +261,10 @@ def test_a_typed_repair_time_without_any_record_is_unsourced():
     n = _set(_network(rate=None), mttr_hours=500.0)
     row = _gas1(H.provenance_report(n, []))["unsourced"]
     assert row["values"] == {"mttr_hours": 500.0} and row["outage_rate_value"] is None
-    assert row["reason"].startswith("no recorded source for the asset's own repair time")
+    assert row["reason"].startswith("There is no recorded source for the asset's own repair time.")
+    assert row["used"] is False
     # Without a rate of its own the asset runs on the library's pair.
-    assert "the repair time typed on the asset is not used" in row["reason"]
+    assert "The asset's own repair time is not used, because" in row["reason"]
 
 
 def test_a_repair_time_is_compared_with_the_one_the_engines_read():
@@ -277,7 +278,7 @@ def test_a_repair_time_is_compared_with_the_one_the_engines_read():
     typed = record(500.0)["drifted"]
     assert typed["differs"] == [{"field": "mttr_hours", "recorded": 500.0, "on_network": 50.0}]
     assert "is not used" in typed["reason"]
-    assert record(50.0)["sourced"]["note"].startswith("the repair time typed on the asset is not used")
+    assert record(50.0)["sourced"]["note"].startswith("The asset's own repair time is not used")
     assert "note" not in _gas1(H.provenance_report(
         _network(), H.validate_entries([_entry()])))["sourced"]
 
@@ -305,6 +306,27 @@ def test_a_record_that_explains_only_some_values_does_not_make_the_asset_sourced
     entry = _entry(outage_rate_value=None, outage_rate_basis=None)  # the repair time agrees
     found = _gas1(H.provenance_report(_network(), H.validate_entries([entry])))
     assert set(found) == {"unsourced"}
+
+
+def test_a_record_of_the_librarys_own_values_agrees_with_the_engines():
+    """Nothing typed: the engines read 5 %, EFORd and 50 h, and so says the record."""
+    entry = _entry(outage_rate_value=0.05, mttr_hours=50.0)
+    assert set(_gas1(H.provenance_report(_network(rate=None), H.validate_entries([entry])))) == {"sourced"}
+
+
+def test_a_basis_typed_without_a_rate_is_said_not_to_be_used():
+    n = _set(_network(rate=None), outage_rate_basis="FOR", mttr_hours=500.0)
+    row = _gas1(H.provenance_report(n, []))["unsourced"]
+    assert "own rate basis and repair time are not used" in row["reason"]
+
+
+def test_a_repeated_name_is_counted_once():
+    """A broken import; the report must still open."""
+    n = _network()
+    n.generators.index = ["gas1", "gas1"]
+    report = H.provenance_report(n, [])
+    assert report["counts"]["unsourced"] == 1
+    assert _gas1(report)["unsourced"]["outage_rate_value"] == 0.031
 
 
 def test_a_float_round_trip_is_not_drift():

@@ -332,14 +332,24 @@ def _evidence_gaps(n, health: dict | None) -> list[dict]:
 
     if health:
         counts = health.get("counts", {})
-        if counts.get("unsourced"):
+        # A value no engine reads carries no number here: a gap of its own.
+        unused = sum(r.get("used") is False for r in health.get("unsourced") or [])
+        if used := counts.get("unsourced", 0) - unused:
             gaps.append({
                 "kind": "provenance", "code": "outage_rate_unsourced",
-                "subject": f"{counts['unsourced']} asset(s)",
+                "subject": f"{used} asset(s)",
                 "detail": (
                     "carry an outage rate, rate basis or repair time of their "
-                    "own with no recorded source — every reliability number here "
+                    "own with no recorded source: every reliability number here "
                     "rests on them"),
+            })
+        if unused:
+            gaps.append({
+                "kind": "provenance", "code": "outage_data_not_used",
+                "subject": f"{unused} asset(s)",
+                "detail": (
+                    "have a repair time or a rate basis of their own but no "
+                    "outage rate: the carrier library's values are used instead"),
             })
         if counts.get("drifted"):
             gaps.append({

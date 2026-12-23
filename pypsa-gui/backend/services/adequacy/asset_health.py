@@ -1,5 +1,6 @@
 """
-Where a per-asset outage rate CAME FROM — the provenance ledger.
+Where a per-asset outage rate, its basis and its repair time CAME FROM — the
+provenance ledger.
 
 `occurrence.resolve_outage_params` already resolves a rate three ways:
 ``asset`` (someone typed it on the component), ``carrier_default`` (the NERC
@@ -248,17 +249,19 @@ def save_asset_health(project_dir: pathlib.Path, entries: list) -> dict:
     return state
 
 
+#: The recorded values and their words, in the order a report names them.
 _WORDS = {"outage_rate_value": "outage rate", "outage_rate_basis": "rate basis",
           "mttr_hours": "repair time"}
-#: A repair time typed without a rate: ``resolve_outage_params`` takes the
-#: library's rate and repair time as a pair.
-_UNREAD = ("; the repair time typed on the asset is not used, because the asset "
-           "has no outage rate of its own")
 
 
 def _names(fields) -> str:
+    """``outage rate, rate basis and repair time``."""
     words = [_WORDS[f] for f in fields]
     return " and ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
+
+
+def _sentences(*parts: str | None) -> str:
+    return " ".join(p for p in parts if p)
 
 
 def _same(a, b) -> bool:
@@ -273,10 +276,6 @@ def _close(a: float | None, b: float | None) -> bool:
     return math.isclose(a, b, rel_tol=_DRIFT_RTOL, abs_tol=_DRIFT_RTOL)
 
 
-#: The recorded values, in the order a report names them.
-_FIELDS = ("outage_rate_value", "outage_rate_basis", "mttr_hours")
-
-
 def _typed(row, field: str) -> float | str | None:
     """What stands on the asset itself in ``field``; None when nothing does."""
     value = row.get(field)
@@ -285,18 +284,27 @@ def _typed(row, field: str) -> float | str | None:
     return str(value) if field == "outage_rate_basis" else _as_float(value)
 
 
-def _read(resolved, typed: dict) -> dict:
-    """What the engines read for one asset, per recorded field. The rate only
-    when it is the asset's own: the carrier library explains itself."""
+def _engine_values(resolved) -> dict:
+    """What the engines read for one asset, per recorded field."""
     if str(resolved["source"]) == "missing":
-        return dict.fromkeys(_FIELDS)
+        return dict.fromkeys(_WORDS)
     mttr = _as_float(resolved["mttr_hours"])
     return {
-        "outage_rate_value": (float(resolved["rate"])
-                              if typed["outage_rate_value"] is not None else None),
+        "outage_rate_value": float(resolved["rate"]),
         "outage_rate_basis": str(resolved["basis"]),
         "mttr_hours": mttr if math.isfinite(mttr) else None,
     }
+
+
+def _unused(typed: dict) -> str | None:
+    """The sentence on values that stand on the asset and that no engine
+    reads: ``resolve_outage_params`` takes the library's rate, basis and
+    repair time together where the asset has no rate of its own."""
+    names = [f for f, v in typed.items() if v is not None]
+    if not names or "outage_rate_value" in names:
+        return None
+    return (f"The asset's own {_names(names)} {'are' if len(names) > 1 else 'is'} not "
+            "used, because it has no outage rate of its own.")
 
 
 def provenance_report(n, entries: list[dict]) -> dict:
@@ -316,9 +324,9 @@ def provenance_report(n, entries: list[dict]) -> dict:
         (renamed, deleted, or the wrong project).
       * ``sourced``    — every value recorded, matched and current.
 
-    Each list holds an asset at most once, and ``counts`` counts its rows. An
-    asset can be both drifted and unsourced, so the counts do not add up to a
-    number of assets.
+    ``counts`` counts assets per list. Each list holds an asset at most once,
+    but an asset can be both drifted and unsourced, so the counts do not add
+    up. ``used`` False on an unsourced row: no engine reads those values.
 
     Pure: reads both sides, writes neither.
     """
@@ -334,50 +342,56 @@ def provenance_report(n, entries: list[dict]) -> dict:
             resolved = resolve_outage_params(n, component)
         except Exception:  # noqa: BLE001 — a broken frame is not our finding
             continue
-        for name in df.index:
+        # A repeated name (a broken import) counts once, by its first row.
+        resolved = resolved[~resolved.index.duplicated()]
+        for name, row in df[~df.index.duplicated()].iterrows():
             key = (component, str(name))
             asset = {"component": component, "name": str(name)}
             entry = by_key.get(key)
-            typed = {f: _typed(df.loc[name], f) for f in _FIELDS}
-            read = _read(resolved.loc[name], typed)
             if entry is not None:
                 matched.add(key)
-            recorded = {f: (entry or {}).get(f) for f in _FIELDS}
-            unread = typed["mttr_hours"] is not None and typed["outage_rate_value"] is None
+            recorded = {f: (entry or {}).get(f) for f in _WORDS}
+            typed = {f: _typed(row, f) for f in _WORDS}
+            read = _engine_values(resolved.loc[name])
+            unused = _unused(typed)
 
-            blank = {f: v for f, v in typed.items()
-                     if v is not None and recorded[f] is None}
-            if blank:
+            unrecorded = {f: v for f, v in typed.items()
+                          if v is not None and recorded[f] is None}
+            if unrecorded:
                 unsourced.append({
                     **asset,
-                    "outage_rate_value": blank.get("outage_rate_value"),
-                    "values": blank,
-                    "reason": ("no recorded source for the asset's own "
-                               + _names(blank) + (_UNREAD if unread else "")),
+                    "outage_rate_value": unrecorded.get("outage_rate_value"),
+                    "values": unrecorded,
+                    "used": unused is None,
+                    "reason": _sentences(
+                        f"There is no recorded source for the asset's own {_names(unrecorded)}.",
+                        unused),
                 })
 
             differs = [{"field": f, "recorded": recorded[f], "on_network": read[f]}
-                       for f in _FIELDS
+                       for f in _WORDS
                        if recorded[f] is not None and not _same(recorded[f], read[f])]
             if differs:
                 drifted.append({
                     **asset,
+                    # The rate alone, as before ``differs``; None: the asset has none.
                     "recorded": recorded["outage_rate_value"],
-                    "on_network": read["outage_rate_value"],
+                    "on_network": (read["outage_rate_value"]
+                                   if typed["outage_rate_value"] is not None else None),
                     "differs": differs,
-                    "reason": (
-                        f"recorded {_names(d['field'] for d in differs)}: not what "
-                        "the engines will read"
-                        + (_UNREAD if unread else "")),
+                    "reason": _sentences(
+                        f"The recorded {_names(d['field'] for d in differs)} "
+                        f"{'are' if len(differs) > 1 else 'is'} not what the engines read.",
+                        unused),
                 })
-            elif entry is not None and not blank:
+            elif entry is not None and not unrecorded:
                 sourced.append({
                     **asset,
                     "outage_rate_value": entry["outage_rate_value"],
                     "method": entry["method"],
                     "measured_at": entry["measured_at"],
                     "confidence": entry["confidence"],
-                    **({"note": _UNREAD[2:]} if unread else {}),
+                    **({"note": unused} if unused else {}),
                 })
 
     for key, entry in by_key.items():

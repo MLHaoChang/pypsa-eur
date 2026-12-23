@@ -298,6 +298,27 @@ def test_an_unsourced_failure_rate_is_an_evidence_gap():
     assert "every reliability number here rests on them" in gap["detail"]
 
 
+def test_an_unsourced_value_no_engine_reads_carries_no_number():
+    from services.adequacy.asset_health import provenance_report
+
+    n = _network()
+    n.generators["mttr_hours"] = 500.0  # no outage rate beside it
+    health = provenance_report(n, [])
+    count = health["counts"]["unsourced"]
+    assert count == len(n.generators)
+
+    def said():
+        gaps = R.build_study_report(n, _empty_read, health=health)["evidence_gaps"]
+        return {g["code"]: g["subject"] for g in gaps if g["kind"] == "provenance"}
+
+    assert said() == {"outage_data_not_used": f"{count} asset(s)"}
+    health["unsourced"][0]["used"] = True
+    health["counts"]["unsourced"] = count = count + 1
+    health["unsourced"].append({**health["unsourced"][0], "used": False})
+    assert said() == {"outage_rate_unsourced": "1 asset(s)",
+                      "outage_data_not_used": f"{count - 1} asset(s)"}
+
+
 def test_drifted_provenance_is_an_evidence_gap():
     health = {"counts": {"unsourced": 0, "drifted": 2}}
     gaps = R.build_study_report(_network(), _empty_read, health=health)["evidence_gaps"]
