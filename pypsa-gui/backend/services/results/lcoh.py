@@ -168,7 +168,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         period_level = None
 
     # Years each Link is charged for. Per-row OPEX, electricity, and H₂
-    # totals are already weighted by `weights = sw * years_s` (line ~1567),
+    # totals are already weighted by `weights = sw * years_s`,
     # so they accumulate ACROSS investment periods (e.g. multi-period run
     # over [2030(years=5), 2040(years=10)] yields totals that span 15
     # operational years). CAPEX is computed as `capital_cost × p_nom_opt`
@@ -179,8 +179,8 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     # divided by ~15× H₂ and silently understate by an order of magnitude.
     # Flat networks (no investment periods) get factor=1.0, preserving
     # the legacy per-row formula `1-yr CAPEX + 1-yr OPEX`.
-    # Of those years each Link pays for the ones it is in service: the solve
-    # charges no other (E1-26).
+    # Of those years each Link pays for the ones it is in service (E1-27), by its own
+    # build year and lifetime. Not yet: stages of limits per period (E1-26).
     active_years = active_period_years(n, "Link")
 
     for name in candidate_names:
@@ -207,6 +207,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # and is API; `fom_eur_per_year` is the FOM share of it.
         fom_eur_per_year = fom_rate * p_nom_opt
         capex_eur_per_year = (cc + fom_rate) * p_nom_opt
+        years_in_service = 1.0 if active_years is None else float(active_years.loc[name].sum())
 
         try:
             eff = float(links_df.at[name, "efficiency"])
@@ -242,6 +243,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
                 "efficiency": eff,
                 "capex_eur_per_year": capex_eur_per_year,
                 "fom_eur_per_year": fom_eur_per_year,
+                "capex_eur": capex_eur_per_year * years_in_service,
                 "vom_cost_eur": 0.0,
                 "electricity_cost_eur": 0.0,
                 "h2_produced_mwh": 0.0,
@@ -272,8 +274,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # Horizon-total CAPEX for the LCOH numerator — annualised €/yr × the
         # years the Link is in service across all investment periods. Keeps the
         # ratio's units consistent (€ / MWh_H2) regardless of horizon length.
-        capex_total_eur = capex_eur_per_year * (
-            1.0 if active_years is None else float(active_years.loc[name].sum()))
+        capex_total_eur = capex_eur_per_year * years_in_service
 
         total_cost = capex_total_eur + vom_cost + elec_cost
         lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > 0 else None
@@ -286,8 +287,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         #   - h2[P]  = Σ link_output_t (p0⁺ × eff × generators weight) over snapshots in P
         #   - elec[P] = Σ consume × bus0_price × weight over snapshots in P
         #   - vom[P] = Σ |p0| × mc × weight over snapshots in P
-        #   - capex[P] = annuitised cc × p_nom_opt × ipw.years[P]
-        #     (the asset's annual cost allocated to this period's year-span)
+        #   - capex[P] = annuitised cc × p_nom_opt × the years of P it is in service
         # All cost contributions in € for the period; LCOH[P] = sum / h2[P].
         per_period_rows: list[dict] = []
         if is_multi and unique_periods and period_level is not None:
@@ -342,6 +342,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             "efficiency": eff,
             "capex_eur_per_year": capex_eur_per_year,
             "fom_eur_per_year": fom_eur_per_year,
+            "capex_eur": capex_total_eur,
             "vom_cost_eur": vom_cost,
             "electricity_cost_eur": elec_cost,
             "h2_produced_mwh": h2_produced_mwh,
@@ -384,6 +385,8 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             "h2_produced_mwh": fleet_h2,
             "capex_eur_per_year": fleet_capex_per_year,
             "fom_eur_per_year": fleet_fom_per_year,
+            # What the LCOH counts: over all periods, as the figures below.
+            "capex_eur": fleet_capex_total,
             "vom_cost_eur": fleet_vom,
             "electricity_cost_eur": fleet_elec,
             "lcoh_eur_per_mwh_h2": fleet_lcoh,

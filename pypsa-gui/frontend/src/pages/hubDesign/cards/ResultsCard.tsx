@@ -163,6 +163,10 @@ export function ResultsCard() {
   const lcoh = report ? lcohChip(report) : null
   // The cost of ammonia per t, where the design synthesises it (issue 28a); the study's figure only.
   const lcoa = report?.tea?.lcoa_eur_per_t ?? null
+  // A cost from before the app counted plants for their years in service only: withheld, with the reason.
+  const oldCosts = report?.tea?.unit_costs_out_of_date === true
+  const lcohReason = oldCosts && lcoh?.status === 'not_established' ? lcoh.note : null
+  const lcoaReason = oldCosts && report?.tea?.lcoa_status === 'not_established' ? report.tea.lcoa_note : null
   const teaCurrency = report?.tea?.currency || 'EUR'
   const project = useUIStore(s => s.currentProject)
   const multiPeriod = report?.period_basis === 'npv_multi_period'
@@ -343,7 +347,7 @@ export function ResultsCard() {
 
       {/* The product costs share the headline's two-column grid (UX 31): hydrogen left, ammonia right,
           a lone tile in the left column. */}
-      {(lcoh?.value != null || lcoa != null) && (
+      {(lcoh?.value != null || lcoa != null || lcohReason || lcoaReason) && (
         <div data-testid="hub-results-products" className="grid grid-cols-2 gap-2">
           {/* The cost of the product, where the design makes one (issue 28): hydrogen's levelised cost per kg,
               from the study report's TEA block; absent for a design with no electrolyser. */}
@@ -353,6 +357,7 @@ export function ResultsCard() {
               hint="Levelised cost of the hydrogen this design produces, per kilogram, as the study priced it."
               state="ready" dimmed={stale || freshnessUnknown} />
           )}
+          {lcohReason && <Kpi testId="hub-results-lcoh" label="Cost of hydrogen" value="" state="stale" reason={lcohReason} />}
           {/* Ammonia's cost per tonne (issue 28a), the unit of the template's Haber-Bosch flows (t/d);
               absent for a design with no ammonia synthesis. */}
           {lcoa != null && (
@@ -361,6 +366,7 @@ export function ResultsCard() {
               hint="Levelised cost of the ammonia this design produces, per tonne, as the study priced it."
               state="ready" dimmed={stale || freshnessUnknown} />
           )}
+          {lcoaReason && <Kpi testId="hub-results-lcoa" label="Cost of ammonia" value="" state="stale" reason={lcoaReason} />}
         </div>
       )}
 

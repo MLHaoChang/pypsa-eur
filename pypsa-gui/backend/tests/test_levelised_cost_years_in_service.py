@@ -1,5 +1,5 @@
 """The cost per kg of H2 and per tonne of NH3 charges a plant for the years it is in service
-(E1-26). The oracle is the cost breakdown, which adds up to the solve's own objective."""
+(E1-27). The oracle is the cost breakdown, which adds up to the solve's own objective."""
 
 from __future__ import annotations
 
@@ -7,6 +7,11 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy.eh_report import (
+    OLD_UNIT_COST_NOTE,
+    compute_tea,
+    mark_legacy_report,
+)
 from services.results.cost_breakdown import compute_cost_breakdown
 from services.results.lcoa import compute_lcoa
 from services.results.lcoh import compute_lcoh
@@ -83,6 +88,9 @@ def test_hydrogen_pays_for_the_years_its_plant_is_in_service():
     total = out["total"]
     fixed = sum(e["capex_eur"] for e in total["by_period"])
     assert fixed == pytest.approx(_links_in_breakdown(n))
+    # The horizon's tile and column add up to the cost they stand beside.
+    assert total["capex_eur"] == pytest.approx(fixed)
+    assert sum(r["capex_eur"] for r in out["rows"]) == pytest.approx(fixed)
     cost = fixed + total["vom_cost_eur"] + total["electricity_cost_eur"]
     assert total["lcoh_eur_per_mwh_h2"] == pytest.approx(
         cost / total["h2_produced_mwh"]
@@ -96,3 +104,41 @@ def test_ammonia_pays_for_the_years_its_plant_is_in_service():
     want = {name: sum(_fixed(name, p) for p in PERIODS) for name in PLANTS}
     assert fixed == pytest.approx(want)
     assert sum(fixed.values()) == pytest.approx(_links_in_breakdown(n))
+
+
+def _stored(basis: str, tea) -> dict:
+    return {
+        "period_basis": basis,
+        "tea": tea,
+        "sections": {"tea": {"status": "ok", "payload": dict(tea)}},
+    }
+
+
+def test_a_hub_report_from_before_reads_out_of_date():
+    n = _solved("electrolysis", "H2")
+    block = compute_tea(
+        cost_eur=1.0, served_energy_mwh=1.0, network=n, cfg=SolverConfig()
+    )
+    today = block.model_dump(mode="json")
+    assert today["lcoh_eur_per_kg"] is not None
+    new = _stored("npv_multi_period", today)
+    assert mark_legacy_report(new) == new
+
+    before = {k: v for k, v in today.items() if k != "years_in_service"}
+    before |= {"lcoa_eur_per_t": 400.0, "lcoa_status": "ok"}
+    out = mark_legacy_report(_stored("npv_multi_period", before))
+    for tea in (out["tea"], out["sections"]["tea"]["payload"]):
+        assert tea["lcoh_eur_per_kg"] is None and tea["lcoa_eur_per_t"] is None
+        assert tea["lcoh_status"] == tea["lcoa_status"] == "not_established"
+        assert (
+            tea["lcoh_note"] == tea["lcoa_note"] == tea["notes"] == OLD_UNIT_COST_NOTE
+        )
+        assert tea["lcoe_eur_per_mwh"] == today["lcoe_eur_per_mwh"]
+    assert before["lcoa_eur_per_t"] == 400.0  # the record itself is not rewritten
+
+    # One period: nothing is built later, so the old figure is right.
+    flat = _stored("single_period", before)
+    assert mark_legacy_report(flat) == flat
+    # No such figure: nothing to withhold.
+    none = _stored("npv_multi_period", {"lcoe_eur_per_mwh": 1.0})
+    assert mark_legacy_report(none) == none

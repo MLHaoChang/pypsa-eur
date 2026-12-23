@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 04 — The cost per kg of hydrogen charges a plant for years before it is built
+# 04 (E1-27) — The cost per kg of hydrogen charges a plant for years before it is built
 
 Status: built
 Found by: the measurement for E1-26 (stages of limits per period in the cost breakdown).
@@ -17,8 +17,16 @@ In a project with several investment periods, `/results/lcoh` and `/results/lcoa
 | `eh_h2_hub_staged` | 2.25 €/kg | 1.93 €/kg |
 | `eh_ammonia_staged` | 1.59 €/kg | 1.34 €/kg |
 
-The cost per tonne of ammonia in `eh_ammonia_staged` does not move: its synthesis plant stands from the start. The other templates have no hydrogen plant built later.
+The cost per tonne of ammonia in `eh_ammonia_staged` does not move: its synthesis plant stands from the start. The other staged templates have no hydrogen plant.
 
 ## Rule
 
-Each plant pays for the years it is in service: `period_utils.active_period_years`, which every other surface uses.
+Each plant pays for the years it is in service, by its own build year and lifetime: `period_utils.active_period_years`, which every other surface uses. Its energy, running costs and product are the solved dispatch, which is zero outside those years.
+
+- A hub report stored before this, of a study with several investment periods, no longer shows these two costs: it says that they are out of date and to run the study again. The stored record is not changed.
+- `/results/lcoh` gives the fixed cost over the years in service (`capex_eur`), so that the horizon's tile and column add up to the cost beside them. They showed one year's cost.
+
+## Not covered
+
+- Stages of limits per period (E1-26).
+- The hub report's cost per MWh, which divides the cost of all years by one year's energy per period. Own issue.

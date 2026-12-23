@@ -4,7 +4,7 @@ ammonia-synthesis Links made (template-e2e issue 28a).
 
 It mirrors `services.results.lcoh.compute_lcoh` term for term, on the same
 helpers and weighting bases: the Link's fixed cost (annuitised investment +
-FOM, per modelled horizon, times the horizon's years), its variable O&M, its
+FOM, per modelled horizon, times the years it is in service), its variable O&M, its
 electricity at the corrected bus0 price, and every other input it draws (the
 Haber-Bosch loop's H2 on bus2) at that bus's corrected price. Divided by the
 NH3 it made, in tonnes. No by-product credit and no tank cost, as LCOH has
@@ -162,7 +162,7 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         raise _NotValued("a snapshot weighting is missing")
     # Horizon-total years for the annuitised fixed cost, as LCOH: the OPEX and
     # input sums already span every period's years through `weights`.
-    # Each Link pays for the years it is in service, as the solve charges it (E1-26).
+    # Each Link pays for the years it is in service, by its build year and lifetime (E1-27).
     active_years = None
     if is_multi_period(n):
         try:

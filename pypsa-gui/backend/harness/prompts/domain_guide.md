@@ -10,10 +10,9 @@ Domain-intelligence guide (#1): definitions, plausible ranges, foresight modes; 
 Domain knowledge — interpret results, do not recompute from raw tables.
 capacity factor = time-average of p / (p_nom * p_max_pu); curtailment =
 available VRE energy minus dispatched VRE energy. LCOE / LCOH = annualised
-CAPEX (in €/yr) divided by delivered energy — WARNING: fleet aggregation
-mixes single-year CAPEX with horizon-total OPEX across investment periods,
-so a fleet LCOE/LCOH can read low by a horizon-length factor; treat fleet
-values as approximate and prefer per-asset numbers. market value =
+CAPEX (in €/yr) divided by delivered energy; over several investment
+periods each plant's CAPEX and fixed O&M count for the years it is in
+service, as its energy and running costs do. market value =
 revenue-weighted average price a generator captures. CO2 shadow price = dual
 of the CO2 GlobalConstraint (€/t; a tighter cap raises it). Plausible ranges
 (flag values far outside as suspect): onshore/offshore wind capacity factor
