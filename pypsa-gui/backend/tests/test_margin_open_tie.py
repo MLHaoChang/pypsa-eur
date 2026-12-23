@@ -266,8 +266,17 @@ def test_every_kind_of_way_round_is_read_at_its_best_hour(kind, best, unpriceabl
 def test_a_line_or_transformer_round_the_import_counts_as_open(active, unpriceable):
     for comp in ("Line", "Transformer"):
         n = _open(_no_data(_net()))
-        n.add(comp, "round", bus0="grid", bus1="site", s_nom=0.0, x=0.1, active=active)
+        n.add(comp, "round", bus0="grid", bus1="site", s_nom=5.0, x=0.1, active=active)
         assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable, comp
+
+
+@pytest.mark.parametrize("rating", [{"s_nom": 0.0}, {"s_nom": 5.0, "s_max_pu": 0.0}])
+@pytest.mark.parametrize("comp", ["Line", "Transformer"])
+def test_a_line_or_transformer_rated_zero_is_no_way_round(comp, rating):
+    """The solve sends nothing through it (GK A (74), GK A2 (14))."""
+    n = _open(_no_data(_net()))
+    n.add(comp, "round", bus0="grid", bus1="site", x=0.1, **rating)
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
 
 
 @pytest.mark.parametrize("bus0, bus1", [("grid", "site"), ("site", "grid")])
