@@ -41,7 +41,9 @@ def test_the_real_lcoe_is_the_price_that_inflation_carries_to_the_nominal_one(ye
 
 
 def test_two_years_from_close_to_base_year_are_two_years_of_inflation():
-    close, later = (run_case(_base_year(_case(), y), layers=LAYER).metrics for y in (2030, 2032))
+    close, later = (
+        run_case(_base_year(_case(), y), layers=LAYER).metrics for y in (2030, 2032)
+    )
     assert later["lcoe_real_per_mwh"] == pytest.approx(
         close["lcoe_real_per_mwh"] * 1.02**2, rel=1e-12
     )
