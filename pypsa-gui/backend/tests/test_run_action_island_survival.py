@@ -1231,9 +1231,13 @@ def test_frequency_judged_over_the_first_window_only_is_no_evidence(hub, monkeyp
 @pytest.mark.parametrize(
     "failing, open_, verdict, words",
     [
-        ([], [[2030, 5]], "not_evaluated",
-         "no island hour is known to fail the frequency check, but 1 could not be judged to the end: an event had not "
-         "settled after 600 s"),
+        (
+            [],
+            [[2030, 5]],
+            "not_evaluated",
+            "no island hour is known to fail the frequency check, but 1 could not be judged to the end: an event had not "
+            "settled after 600 s",
+        ),
         (
             [[2030, 7]],
             [[2030, 5], [2030, 6]],
