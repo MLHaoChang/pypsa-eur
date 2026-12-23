@@ -458,6 +458,13 @@ def test_no_saved_charts_leaves_the_document_byte_equal_to_masters():
         assert hashlib.sha256(text.encode()).hexdigest() == golden
 
 
+def test_the_headline_names_the_battery_wear_inside_the_cost():
+    ev = collect_evidence(
+        study_report=None, eh_report={**_populated(), "battery_wear_eur": 107_455.0}, worksheet=_worksheet())
+    (cost,) = [r[1] for r in ev.tables["headline"].rows if "excludes load-shedding cost" in str(r[1])]
+    assert "107,455" in cost and "the wear of battery cells, not a payment" in cost
+
+
 # ── a plant with no load (template-e2e 27, TE2E-27-RUN-1) ───────────────
 
 

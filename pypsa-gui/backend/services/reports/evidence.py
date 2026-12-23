@@ -174,7 +174,7 @@ NOTHING_MEASURED_DISCLOSURE = (
 
 HEADLINE_KEYS: tuple[str, ...] = (
     "archetype", "ens_cap_permyriad", "achieved_ens_permyriad",
-    "achieved_shed_hours", "mc_lole_h", "cost_at_target_eur", "battery_wear_eur", "period_basis",
+    "achieved_shed_hours", "mc_lole_h", "cost_at_target_eur", "period_basis",
     "excludes_shed_cost", "tea", "gates", "pack_hash", "assumptions_hash",
 )
 
@@ -360,7 +360,11 @@ def _worksheet_section(worksheet: dict | None) -> EvidenceSection:
 def _headline(eh_report: dict | None) -> dict[str, Any]:
     if not isinstance(eh_report, dict):
         return {}
-    return {key: copy.deepcopy(eh_report.get(key)) for key in HEADLINE_KEYS}
+    headline = {key: copy.deepcopy(eh_report.get(key)) for key in HEADLINE_KEYS}
+    # Only where there is some, so a report without battery wear keeps its content and hash.
+    if eh_report.get("battery_wear_eur"):
+        headline["battery_wear_eur"] = eh_report["battery_wear_eur"]
+    return headline
 
 
 _PERIOD_BASIS = {"npv_multi_period": "NPV-discounted multi-period"}
