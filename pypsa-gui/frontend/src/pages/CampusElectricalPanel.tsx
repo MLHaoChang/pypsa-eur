@@ -706,7 +706,7 @@ export function CampusPsseSection({ name }: { name: string }) {
     <>
       {d.stale && (
         <p data-testid="psse-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-          These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
+          These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
       {d.bundles.some(b => b.load_kinds_known === false) && (
@@ -837,7 +837,7 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
     <>
       {d.stale && (
         <p data-testid="pf-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-          These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
+          These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
       <ul className="space-y-2">
@@ -910,7 +910,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
       )}
       {(state.stale || state.grid_code_changed) && (
         <p data-testid="campus-results-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
-          {state.stale && 'The campus file or the project has changed since this run. Run the study again before using these numbers.'}
+          {state.stale && "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers."}
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>

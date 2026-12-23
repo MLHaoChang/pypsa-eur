@@ -363,7 +363,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         terminal = None
         reasons["terminal"].append("book_value_needs_tax_basis")
     elif tv.method == "remaining_life_annuity":
-        # Each part's purchase alive at the horizon on the LP's annuity (IC S0b
+        # Each part's purchase alive at the horizon on an annuity at the LP's stated rate (IC S0b
         # plan S6, D10: GS's salvage), placed and taxed as `fixed`.
         terminal_terms, tv_reasons = remaining_life_terms(case, tl)
         if tv_reasons:

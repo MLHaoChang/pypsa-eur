@@ -160,6 +160,29 @@ def test_a_load_is_rated_at_its_peak_hour():
     assert units["it_load"][1]["kind"] == "load"
 
 
+def _grown(n, factor=1.5):
+    """``n`` as a solve with load growth leaves it: the set points as typed, the served power grown."""
+    p_set = n.get_switchable_as_dense("Load", "p_set")
+    n.loads_t.p = p_set * factor
+    return n
+
+
+def test_a_solved_load_is_rated_at_its_highest_served_power():
+    units = _by_pypsa(draft_campus(_grown(hub())).spec["campus"]["units"])
+    assert units["cooling"][1]["p_mw"]["value"] == pytest.approx(21.0)
+    assert units["offices"][1]["p_mw"]["value"] == pytest.approx(1.5)
+
+
+def test_a_load_without_a_served_series_keeps_its_set_point():
+    # Added after the solve: the served power holds the other loads only.
+    n = _grown(hub())
+    n.add("Load", "annex", bus="dc_mv", p_set=3.0)
+    n.loads_t.p = n.loads_t.p.drop(columns="annex", errors="ignore")
+    units = _by_pypsa(draft_campus(n).spec["campus"]["units"])
+    assert units["annex"][1]["p_mw"]["value"] == pytest.approx(3.0)
+    assert units["cooling"][1]["p_mw"]["value"] == pytest.approx(21.0)
+
+
 def test_the_pcc_fault_level_comes_from_the_project_or_a_typical_value_for_the_voltage():
     pcc = draft_campus(hub(sk=250.0)).spec["campus"]["pcc"]
     assert pcc["sk_max_mva"] == {"value": 250.0, "source": "assumed"}

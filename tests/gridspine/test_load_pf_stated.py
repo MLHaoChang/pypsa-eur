@@ -165,3 +165,20 @@ def test_only_a_power_factor_takes_a_source_without_a_document(source):
     u["p_mw"]["source"] = source
     with pytest.raises(ContractError, match=f"p_mw has unknown source '{source}'"):
         build_campus(d.spec)
+
+
+def test_load_growth_scales_the_mw_and_keeps_the_stated_power_factor():
+    """A solve serves the grown load; the project's own Mvar were typed for the load without growth."""
+    n = solved_hub()
+    name = n.loads.index[0]
+    p = n.get_switchable_as_dense("Load", "p_set")[name].astype(float)
+    n.loads_t.q_set[name] = 0.75 * p  # power factor 0.8 in every hour
+    before = _unit(draft_campus(n), name)
+    n.loads_t.p[name] = 1.5 * p
+    after = _unit(draft_campus(n), name)
+    assert after["p_mw"]["value"] == pytest.approx(1.5 * p.max())
+    assert before["pf"] == after["pf"] == {"value": pytest.approx(0.8), "source": "project"}
+
+
+def _unit(draft, name):
+    return next(u for u in draft.spec["campus"]["units"].values() if u.get("pypsa_name") == name)
