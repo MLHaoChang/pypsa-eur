@@ -1173,6 +1173,43 @@ def test_a_rare_outage_with_its_own_line_is_in_the_range_once():
     assert hi == pytest.approx(feeder + sum(lines.values()), abs=1e-6)
 
 
+def test_the_line_of_one_feeder_does_not_stand_for_both():
+    """By hand: two feeders of 20 MW, each out 0.4 % of the time; a unit of 5 MW beside 10 MW of load. With both out
+    the bus is short, 0.004^2 x 8,760 = 0.14 h/yr. Only the first sends power back, so it has a line and both together
+    have none: what the bus lacks then has to stay in the range. This seed draws no such
+    hour, and the line of the first feeder alone is 0.096 h/yr: a pass for a goal of 0.13."""
+    from services.pypsa_service import PyPSAService
+
+    n = _with_backup(_hub_with_one_critical_feeder(feeder_rate=0.004))
+    n.add(
+        "Link",
+        "feeder_2",
+        bus0="island",
+        bus1="crit",
+        p_nom=20.0,
+        carrier="AC",
+        eh_role="",
+        outage_rate_value=0.004,
+        mttr_hours=3000.0,
+    )
+    n.links.loc["crit_feeder", ["p_min_pu", "mttr_hours"]] = -1.0, 3000.0
+    PyPSAService.set_network(n)
+    report = S.run_eh_study(
+        n,
+        _pack(0.13).model_copy(update={"mc_draws": 500}),
+        SolverConfig(voll=VOLL),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
+        mc_seed=2,
+    )
+    pay = report.sections["certification"].payload
+    assert pay["lole_h_per_year"] == 0.0
+    assert pay["lole_ci"][1] / pay["horizon_years"] >= 0.004**2 * 8760
+    assert pay["verdict"] != "pass"
+
+
 def test_certification_leaves_the_fmea_records_feeder_rows_as_they_were():
     # DC COH 29b (GK A M1): ``bound_undrawn`` names the method on the
     # certification's own copies of the feeder rows, never on the cached
