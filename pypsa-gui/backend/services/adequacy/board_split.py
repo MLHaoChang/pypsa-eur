@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections import Counter
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
@@ -101,6 +102,44 @@ class Supply:
 
 def _plain(unit: CoptUnit) -> bool:
     return unit.profile is None and unit.capacity_series is None
+
+
+@dataclass(frozen=True)
+class SectionResult:
+    """One section of a split board, as the result records it. ``share``: of the hours of its faults, those in which
+    the rest is short. ``units``: how many of each kind stand on it. ``loss``: what its fault takes from the other
+    section, which the island check needs."""
+
+    section: str
+    elements: tuple[str, ...]
+    units: Mapping[str, int]
+    share: float
+    loss: bf.SectionLoss
+
+
+def section_results(
+    layout: bf.Layout,
+    board: str,
+    shares: Mapping[str, float],
+    kinds: Mapping[str, str] | None = None,
+) -> tuple[SectionResult, ...]:
+    """Both sections of ``board``. ``kinds``: the type of each unit on offer or in place, such as its group of joint
+    failures. A source without one is a kind of its own, never silently left out."""
+    kinds = dict(kinds or {})
+    out = []
+    for section in layout.boards[board]:
+        on = layout.on(section)
+        counted = [kinds.get(x, x) for x in on if x in kinds or x in layout.sources]
+        out.append(
+            SectionResult(
+                section=section,
+                elements=tuple(on),
+                units=dict(sorted(Counter(counted).items())),
+                share=shares[section],
+                loss=bf.section_loss(layout, section),
+            )
+        )
+    return tuple(out)
 
 
 @dataclass(frozen=True)

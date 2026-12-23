@@ -76,7 +76,13 @@ The split reaches the campus file and the campus investment, or its price is sho
 - Joints are not counted up to 2 km; above, 0.05 h/yr for each 500 m.
 - Not where the engine already draws the feeder (the hospital's). With two feeders, both out at once counts by the product; a common route is named.
 
-**6. In the result.** The layout, its parts and prices, the hours per line, and these sentences where they apply:
+**6. In the result.** The layout, its parts and prices, and the hours per line. For each section of a split board, from the first version of the record on (`section_results`), because step 7 and issue 38 read it:
+- what stands on it, and how many units of each kind (engines per group of joint failures, batteries, grid circuits);
+- the share of its faults' hours in which the rest is short;
+- what its fault takes from the other section: the names lost, the loads a source of their own still feeds, the loads that stay through a second feeder;
+- the island check of that loss: passed, failed or not checked, with the reason. "Not checked" until step 7 is in. An old record without it reads as not checked, never as passed.
+
+And these sentences where they apply:
 - It holds only if a fault in one section cannot damage the other.
 - It holds for repair around the clock.
 - The coupler is closed in normal operation. After a section fault the other section stays supplied after a short voltage dip. This needs protection that finds the faulted section and opens the coupler first, such as busbar differential protection.

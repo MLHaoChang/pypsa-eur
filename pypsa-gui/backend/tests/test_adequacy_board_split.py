@@ -284,3 +284,24 @@ def test_a_unit_behind_a_shared_limit_is_not_equal_to_one_without():
     supply = dataclasses.replace(supply, limits=limit)
     groups = bs._groups(layout, "main", supply, set(), {})
     assert ["engine_0"] in groups and ["engine_1", "engine_2"] in groups
+
+
+def test_the_result_names_the_units_and_the_loss_of_each_section():
+    layout, supply = site(engines=3, sun=True)
+    layout = dataclasses.replace(
+        layout, connections=(*layout.connections, bf.Connection("battery", "main"))
+    )
+    two = bf.in_two(layout, "main", {"engine_1", "engine_2", "battery", "feeder_0"})
+    shares = {"main": 0.4, "main (2)": 0.1}
+    kinds = {"engine_0": "gas", "engine_1": "gas", "engine_2": "diesel"}
+    kinds["battery"] = "battery"
+    first, second = bs.section_results(two, "main", shares, kinds)
+    assert (first.section, first.share) == ("main", 0.4)
+    assert first.units == {"gas": 1, "grid": 1, "sun": 1}
+    assert set(first.elements) == {"grid", "engine_0", "sun", "load"}
+    assert first.loss.lost == set(first.elements)
+    assert (second.section, second.share) == ("main (2)", 0.1)
+    assert second.units == {"battery": 1, "diesel": 1, "gas": 1}
+    assert second.loss.lost >= {"engine_1", "engine_2", "battery", "far load"}
+    with pytest.raises(KeyError):
+        bs.section_results(two, "main", {"main": 0.4})
