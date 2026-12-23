@@ -872,6 +872,28 @@ def of_a_product(label, low, sized=()):
     return M.result(up=M.upgrade(sets, outcome, 0, goal), goal=goal)
 
 
+def test_a_goal_row_without_a_figure_gives_the_reason_beside_a_judged_one():
+    goal = C.Goal(C.CAPEX, (M.LOLE3, M._delivered(C.EXPORT, 0.97, C.OF_CONTRACT)))
+    sold = M.not_judged(**M.SHARE_OF_CONTRACT)
+    sets = tuple(M.row(u, M.index(*HIT), sold, goal=goal) for u in M.SETS)
+    a = answer(M.result(up=M.upgrade(sets, C.UNDECIDED, 0, goal), goal=goal))
+    load, export = a["goals"]["rows"]
+    assert (load["note"], export["note"]) == ("", "the model has hourly steps.")
+    assert (export["after"], export["range"], export["before"]) == (None, None, None)
+    # With several goals the line on the open one names it.
+    assert "Export delivered was not judged: the model has hourly steps." in texts(a["why"])  # fmt: skip
+
+
+@pytest.mark.parametrize(("days", "said"), [(1.0, "1 day"), (30.0, "30 days")])
+def test_the_time_to_make_up_is_in_days(days, said):
+    r = of_a_product("Hydrogen", 0.985)
+    load, sold = r.goal.targets
+    goal = R(r.goal, targets=(load, R(sold, make_up=C.MakeUp(days))))
+    object.__setattr__(r, "goal", goal)
+    values = {x["name"]: x["value"] for x in W._assumed(W._Told(r))["rows"]}
+    assert values["Hydrogen delivered: time to make up"] == said
+
+
 def test_a_product_stands_in_a_sentence_as_the_project_spells_it():
     r = of_a_product("Green H₂", 0.985)
     (_, sold) = (W._Of(t, r) for t in r.goal.targets)
