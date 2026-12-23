@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pandas as pd
 import pytest
 
@@ -17,7 +19,7 @@ from gridspine.static.campus_bays import (
     read_currents,
 )
 from gridspine.static.campus_invest import COST_COLUMNS, select_assets
-from gridspine.static.campus_not_costed import not_costed_count
+from gridspine.static.campus_not_costed import not_costed, not_costed_count
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_campus_invest import (
     H7,
@@ -68,6 +70,76 @@ def test_a_cable_that_needs_no_purchase_says_so_with_its_loading(tmp_path):
     assert r["reason"].startswith("nothing to buy: loaded to at most ")
     assert "in every hour and case of the study" in r["reason"]
     assert not out["unresolved"]
+
+
+def _study_of(loadings, cases=1, **board):
+    """The final study's three tables: one hour with ``cases`` cases, the loadings of CB1, and the boards."""
+    board = {"vn_kv": 110.0, "rated_ka": 40.0, "adequate": True, **board}
+    return SimpleNamespace(
+        flows={(2030, 7): dict.fromkeys(range(cases))},
+        line=pd.DataFrame(
+            {"cable": "CB1", "loading_pct": loadings}, columns=["cable", "loading_pct"]
+        ),
+        short_circuit=pd.DataFrame(
+            [{"bus": "PCC", **board}, {"bus": "LONELY", **board}]
+        ),
+    )
+
+
+def _reasons(study, covered=(), grid_side=True, campus=None):
+    bays = SimpleNamespace(built=(), grid_side=grid_side)
+    return dict(
+        not_costed(
+            campus or wide_cable_spec()["campus"],
+            study,
+            {"switchgear": []},
+            bays,
+            set(covered),
+        )
+    )
+
+
+def test_only_what_has_no_row_yet_and_has_a_bay_gets_one():
+    assert set(_reasons(_study_of([40.0]))) == {
+        "cable CB1",
+        "switchgear PCC",
+    }  # LONELY has no feeder
+    assert set(_reasons(_study_of([40.0]), {"cable CB1"})) == {"switchgear PCC"}
+    assert set(_reasons(_study_of([40.0]), {"switchgear PCC"})) == {"cable CB1"}
+    campus = wide_cable_spec()["campus"]
+    campus["cables"] = None
+    assert set(_reasons(_study_of([]), campus=campus)) == {"switchgear PCC"}
+
+
+@pytest.mark.parametrize(
+    "loadings, cases, said",
+    [
+        ([100.0], 1, "nothing to buy: loaded to at most 100.0 %"),
+        ([40.0, 130.0], 2, "loaded to 130.0 %, and the study chose no other cable"),
+        ([130.0], 2, "loaded to 130.0 %, and the study chose no other cable"),
+        ([40.0], 2, "loading not judged: only 1 of the 2 load-flow cases"),
+        (
+            [40.0, float("nan")],
+            2,
+            "loading not judged: only 1 of the 2 load-flow cases",
+        ),
+        ([], 2, "loading not judged: only 0 of the 2 load-flow cases"),
+        ([], 0, "loading not judged: only 0 of the 0 load-flow cases"),
+    ],
+)
+def test_a_cables_reason_follows_its_loadings(loadings, cases, said):
+    assert _reasons(_study_of(loadings, cases))["cable CB1"].startswith(said)
+
+
+def test_only_the_board_at_the_grid_connection_has_a_bay_of_the_grid_operator():
+    study = _study_of([40.0])
+    study.short_circuit.loc[1, "bus"] = "MV1"
+    got = _reasons(study, grid_side=False)
+    assert got["switchgear PCC"].endswith(
+        "; the grid operator pays the bay of the grid connection"
+    )
+    assert "grid operator" not in got["switchgear MV1"]
+    assert "grid operator" not in _reasons(study)["switchgear PCC"]
 
 
 def test_a_case_without_a_loading_is_not_judged(tmp_path, monkeypatch):
@@ -141,7 +213,13 @@ def test_what_the_file_says_exists_is_kept_without_a_price(tmp_path):
     spec = wide_cable_spec()
     spec["campus"]["cables"]["CB1"]["existing"] = True
     spec["campus"]["compensation"] = [
-        {"name": "CAP1", "bus": "MV1", "kind": "capacitor_bank", "q_mvar": t(1.0), "steps": 1}
+        {
+            "name": "CAP1",
+            "bus": "MV1",
+            "kind": "capacitor_bank",
+            "q_mvar": t(1.0),
+            "steps": 1,
+        }
     ]
     out = _run(tmp_path, spec)
     for need in ("cable CB1", "compensation CAP1"):

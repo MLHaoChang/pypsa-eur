@@ -68,8 +68,8 @@ def not_costed(campus: dict, study, library: dict, bays, covered: set) -> list:
     already. ``bays`` is the study's ``BayRule``.
     """
     out = []
-    for name, cable in (campus.get("cables") or {}).items():
-        if f"cable {name}" not in covered and not cable.get("existing"):
+    for name in campus.get("cables") or {}:
+        if f"cable {name}" not in covered:
             out.append((f"cable {name}", _cable_reason(study, str(name))))
     for bus, rows in study.short_circuit.groupby("bus", sort=False):
         bus = str(bus)
