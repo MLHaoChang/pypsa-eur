@@ -97,6 +97,7 @@ from routers import (
     product_cost,
     party_scenarios,
     flow,
+    integrated_design,
     study_chain,
     time_base_fidelity,
     site_scene,
@@ -1575,6 +1576,12 @@ app.include_router(
 # and their freshness, read only. Same guard; before the catch-all.
 app.include_router(
     study_chain.router, prefix="/api/projects", tags=["study-chain"],
+    dependencies=_projects_router_guard,
+)
+# The integrated design (P0): `/{name}/integrated-design`, the stored result in
+# words, read only. Same guard; before the catch-all.
+app.include_router(
+    integrated_design.router, prefix="/api/projects", tags=["integrated-design"],
     dependencies=_projects_router_guard,
 )
 # Time-base fidelity (DC chain 12): `/{name}/time-base-fidelity`, read only.

@@ -1,0 +1,430 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The sentences of an integrated design (P0): they say what the records hold, for every site type, and nothing else."""
+
+import dataclasses
+import json
+import pathlib
+import re
+
+import pytest
+
+import project_templates.eh_templates as T
+from routers import integrated_design as route
+from services.integrated_design import contracts as C
+from services.integrated_design import inputs as I
+from services.integrated_design import store as S
+from services.integrated_design import words as W
+from tests import test_integrated_design_contracts as M
+
+R = dataclasses.replace
+LIBRARY = C.Source(C.ASSUMED, "library value")
+SWITCHGEAR = C.Sized(C.SWITCHGEAR, "Switchgear faults", 2.7, LIBRARY)
+BREAKER = C.Sized("breaker", "Breaker that fails to open", 0.015, LIBRARY)
+MISS, HIT, UNSURE = M.MISS, M.HIT, M.UNSURE
+UNDECIDED = (MISS, MISS, *[UNSURE] * 4)
+
+
+def told(r, state=S.CURRENT, **kw):
+    out = W.view(S.Design(state, r, "2026-12-23T00:00:00+00:00", **kw))
+    json.dumps(out, allow_nan=False).encode()
+    return out
+
+
+def answer(r):
+    return told(r)["answer"]
+
+
+def texts(part):
+    return [x["text"] for x in part["rows"]]
+
+
+def made(*ranges, outcome=C.PROVEN, chosen=2, more=None, **kw):
+    """A result whose sets have these ranges, each figure with ``more``."""
+    sets = tuple(M.row(u, M.index(*r, **(more or {}))) for u, r in zip(M.SETS, ranges))
+    return M.result(sets, outcome, chosen, **kw)
+
+
+def example(template, monkeypatch):
+    """The example of a shipped template that the records are tested on."""
+    seen, real = [], M.through_json
+    monkeypatch.setattr(M, "through_json", lambda r: seen.append(r) or real(r))
+    M.test_the_records_hold_an_example_of_every_shipped_template(template)
+    return seen[0]
+
+
+def held_back(r):
+    """The same result of a site with a unit without failure data."""
+    none = C.LeftOut("roof solar", "Roof solar has no outage data.", C.WORSE)
+    row = r.upgrade.row
+    indices = tuple(R(i, held_back=(none,)) for i in row.indices)
+    states = C.target_states(r.goal, indices, r.site.periods)
+    row = R(row, indices=indices, target_states=states, goal_state=C.NOT_DECIDED)
+    up = R(r.upgrade, simulated=(row,), confirmed=None, outcome=C.UNDECIDED)
+    base = R(r.baseline, result=row, no_outage_data=("roof solar",))
+    return R(r, baseline=base, upgrade=up)
+
+
+# ── every site type ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("template", sorted(T.BUILDERS))
+def test_every_shipped_template_reads_reached_or_not_decided(template, monkeypatch):
+    r = example(template, monkeypatch)
+    a = answer(r)
+    assert a["marks"][0]["id"] == C.REACHED
+    assert re.match("The site reaches (the reliability|every) goal", a["headline"])
+    assert {x["word"] for x in a["goals"]["rows"]} == {"reached"}
+    assert len(a["goals"]["rows"]) == len(r.goal.targets) * len(r.site.periods)
+
+    b = answer(held_back(r))
+    assert b["marks"][0]["id"] == C.NOT_DECIDED
+    assert b["headline"].startswith("The simulation cannot decide yet whether the site")
+    assert texts(b["why"]) == [
+        "Roof solar has no failure data. The goal counts as reached only when every unit has them."
+    ]
+    assert b["why"]["rows"][0]["place"] == {"id": "assets", "name": "Assets & sizing"}
+    assert any(x.startswith("No failure data for roof solar.") for x in texts(b["missing"]))  # fmt: skip
+    # Said once, in one form: the engine's own line on that unit is not repeated.
+    assert not any("outage data" in x for x in texts(b["missing"]))
+
+
+def test_no_site_type_is_named_in_the_code():
+    names = {*T.BUILDERS, "data cent", "datacent", "microgrid", "hydrogen", "ammonia"}
+    names |= {"concentrator", "hybrid", "hospital", "electrolys"}
+    for module in (W, route):
+        text = pathlib.Path(module.__file__).read_text().lower()
+        assert [x for x in names if x in text] == []
+
+
+# ── the answer ───────────────────────────────────────────────────────────────
+
+
+def test_a_reached_goal_stands_beside_not_validated():
+    a = answer(M.result())
+    assert [x["text"] for x in a["marks"]] == [
+        "Reliability goal reached",
+        "Not validated: no load flow of the outage states",
+    ]
+    assert a["headline"] == "€ 10 of upgrades reach the goal"
+    assert a["text"] == (
+        "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, "
+        "range 0.5 to 2.0. The goal is at most 3."
+    )
+    assert a["goal"] == (
+        "Lowest investment with expected shortfall of the critical load of at most 3 h a year."
+    )
+    assert (a["why"]["rows"], a["validated"]) == ([], "")
+
+
+def test_a_validated_design_says_what_ran_and_misses_nothing():
+    a = answer(M.valid())
+    assert a["marks"][-1] == {"id": C.VALIDATED, "text": "Validated"}
+    assert a["validated"] == W.ALL_RAN
+    assert a["missing"]["rows"] == []
+    assert a["not_covered"]["rows"] == [C.NOT_MODELLED[k] for k in M.ALWAYS]
+
+
+@pytest.mark.parametrize(
+    ("ranges", "outcome", "chosen", "headline"),
+    [
+        ([HIT] * 6, C.NOT_NEEDED, 0, "The site reaches the reliability goal without upgrades"),
+        (UNDECIDED, C.UNDECIDED, 2, "The simulation cannot decide yet whether € 10 of upgrades reach the goal"),
+        ([MISS] * 6, C.UNREACHABLE, None, "No set of the offered units reaches at most 3 h a year"),
+    ],
+    ids=["not-needed", "undecided", "unreachable"],
+)  # fmt: skip
+def test_the_headline_follows_the_search(ranges, outcome, chosen, headline):
+    if chosen is None:
+        ranges, chosen = [*ranges[:5], (8.0, 7.0, 9.0)], 5
+    assert answer(made(*ranges, outcome=outcome, chosen=chosen))["headline"] == headline
+
+
+def test_a_missed_goal_shows_the_closest_design_and_never_proposes_it():
+    a = answer(made(*[MISS] * 5, (8.0, 7.0, 9.0), outcome=C.UNREACHABLE, chosen=5))
+    assert a["text"].startswith("The closest design brings expected shortfall")
+    assert "for € 24: Generator + 2 × Generator." in a["text"]
+    assert a["text"].endswith("As first dimensioned it is 9.0.")
+    assert "The goal is not reached." in texts(a["missing"])
+
+
+def test_without_a_goal_nothing_is_reached():
+    goal = C.Goal(C.CAPEX)
+    sets = (M.row(M.NOTHING, M.index(*MISS), goal=goal),)
+    up = M.upgrade(sets, C.NO_GOAL, 0, goal, limit=C.SearchLimit(1, "10 s a set"))
+    a = answer(M.result(up=up, goal=goal))
+    assert a["marks"][0] == {"id": C.NO_GOAL, "text": "No reliability goal set"}
+    assert a["headline"] == "No reliability goal is set, so no upgrade was looked for"
+    assert a["goal"] == "Lowest investment, without a reliability goal."
+    assert (a["text"], a["goals"]["rows"]) == ("", [])
+    assert "No reliability goal is set." in texts(a["missing"])
+
+
+def test_a_failed_grid_check_is_said_in_the_headline_and_in_a_mark():
+    fault = C.Check("f", "Fault level", C.FAIL, "too high", "campus study", M.CALC)
+    where = M.design(M.G)
+    a = answer(M.result(compliance=M.compliance(where, C.FAIL, checks=(fault,))))
+    assert a["headline"].endswith("reach the goal, but one grid check fails")
+    assert a["marks"][1] == {"id": W.CHECK_FAILS, "text": "1 grid check fails"}
+    assert "A grid check fails: Fault level." in texts(a["missing"])
+
+
+def test_a_set_that_cannot_serve_its_load_is_never_said_to_reach_the_goal():
+    for dispatch, words in (
+        (C.NOT_SERVED, "cannot serve its load even when nothing fails"),
+        (C.NOT_SOLVED, "not known whether the site serves its load"),
+    ):
+        kw = dict(dispatch=dispatch, dispatch_reason="why")
+        sets = M.rows(*[HIT] * 6, **kw)
+        outcome = C.UNREACHABLE if dispatch == C.NOT_SERVED else C.UNDECIDED
+        r = M.result(sets, outcome, 0, up=M.upgrade(sets, outcome, 0, confirm=False))
+        a = answer(r)
+        assert words in a["headline"] and "reach the goal" not in a["headline"]
+        assert any(words in x for x in texts(a["missing"]))
+
+
+def test_only_sets_that_break_a_rule_reach_the_goal():
+    sets = M.limited(*[C.HELD] * 2, *[C.BROKEN] * 4)
+    up = M.upgrade(sets, C.UNREACHABLE, 0, without_limits=2)
+    limit = C.ProjectLimit("island", "Island limits", M.ASSUMED)
+    a = answer(M.result(up=up, limits=(limit,)))
+    assert (
+        a["headline"] == "No set of units within the project’s rules reaches the goal"
+    )
+    assert (
+        "Without the project’s rule “Island limits”, € 10 of upgrades would reach the goal: Generator."
+        in texts(a["beside"])
+    )
+
+
+def test_a_unit_without_a_price_is_never_free():
+    sets = M.unpriced(MISS, MISS, *[HIT] * 4)
+    a = answer(M.result(sets, candidates=M.FREE))
+    assert a["headline"] == "Units without a price reach the goal"
+    assert "€ 0" not in json.dumps(a, ensure_ascii=False)
+    assert any("no price yet, so it is not shown" in x for x in texts(a["missing"]))
+
+
+def test_a_cheaper_set_that_is_open_is_named():
+    a = answer(made(MISS, UNSURE, *[HIT] * 4, outcome=C.UNDECIDED))
+    assert any(x.startswith("Not settled: Generator for € 4 is cheaper") for x in texts(a["beside"]))  # fmt: skip
+    assert any("not shown that this design is the cheapest" in x for x in texts(a["missing"]))  # fmt: skip
+
+
+def test_first_dimensioning_is_a_sum_of_its_own():
+    first = (C.Dimensioned("Cable", 5.0, "MW", 2e6, M.CALC),)
+    sizes = C.sizes_id(first)
+    sets = M.rows(MISS, MISS, *[HIT] * 4, sizes=sizes)
+    base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
+    a = answer(M.result(sets, baseline=base))
+    assert (
+        "First dimensioning costs € 2.0 m on top: it is needed even when nothing fails. Together € 2.0 m."
+        in texts(a["beside"])
+    )
+
+
+# ── figures ──────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [(0.04, "< 0.1"), (0.0, "0.0"), (3.04, "3.04"), (2.9996, "2.9996"), (3.0, "3.0"), (12.34, "12.3")],
+)  # fmt: skip
+def test_a_figure_is_never_rounded_to_nothing_or_onto_the_limit(value, shown):
+    r = M.result()
+    assert W._Of(r.goal.targets[0], r).show(value) == shown
+
+
+def test_a_share_is_in_percent_and_its_range_goes_down():
+    export = M._delivered(C.EXPORT, 0.97, C.OF_NO_FAILURES)
+    r = M.result()
+    g = W._Of(export, r)
+    assert (g.name, g.limit, g.long) == (
+        "Export delivered",
+        "at least 97",
+        "% of the failure-free export",
+    )
+    i = M.index(0.98, 0.9696, 0.99, "share_delivered", C.EXPORT, "share", share_of=C.OF_NO_FAILURES, reference=M.REFERENCE)  # fmt: skip
+    # 96.96 and not 97.0: that would read as reached.
+    assert (g.show(i.value), g.range(i)) == ("98.0", "96.96 to 99.0")
+
+
+def switchgear(high, held=False, extra=(BREAKER,)):
+    sized = (SWITCHGEAR, *extra)
+    first = M.row(M.NOTHING, M.index(36.6, 34.0, 40.0, sized=sized))
+    rest = [M.row(u, M.index(0.04, 0.01, high, sized=sized)) for u in M.SETS[1:]]
+    if held:
+        none = C.LeftOut("roof", "Roof has no outage data.", C.WORSE)
+        first, *rest = (
+            M.row(x.units, R(x.indices[0], held_back=(none,))) for x in (first, *rest)
+        )
+    outcome = C.UNDECIDED if high > 3 or held else C.PROVEN
+    up = M.upgrade((first, *rest), outcome, 1)
+    base = M.baseline(C.FIRST_DIMENSIONED, "its assets", first, none=("roof",) if held else ())  # fmt: skip
+    return answer(M.result(up=up, baseline=base))
+
+
+def test_the_switchgear_line_says_when_it_alone_decides():
+    alone = "They alone decide the answer: more units do not reduce them, a switchboard in two sections would."
+    (x,) = switchgear(3.065)["switchgear"]["rows"]
+    assert x["decides"] is True
+    assert x["text"] == (
+        "Of the 3.1 h/yr at the upper end, 2.7 come from switchgear faults. "
+        f"Their failure rate is assumed, with repair around the clock. {alone}"
+    )
+    for high in (2.9, 6.0):
+        (x,) = switchgear(high)["switchgear"]["rows"]
+        assert x["decides"] is False and "more units" not in x["text"]
+    # With a unit without failure data they are not the only reason.
+    (x,) = switchgear(3.065, held=True)["switchgear"]["rows"]
+    assert "alone" not in x["text"] and "Without them the range would be within" in x["text"]  # fmt: skip
+    assert answer(M.result())["switchgear"]["rows"] == []
+
+
+def test_the_added_effects_add_up_as_they_are_printed():
+    (column,) = switchgear(3.065)["added"]["rows"]
+    amount = lambda x: float(re.search(r"[\d.]+", x["value"]).group())  # noqa: E731
+    assert column["title"] == "Added to the upper end of the range"
+    assert texts(column) == [
+        "Switchgear faults · Assumed, library value",
+        "Breaker that fails to open · Assumed, library value",
+    ]
+    assert column["last"]["value"] == "3.065 h/yr"
+    total = amount(column["first"]) + sum(amount(x) for x in column["rows"])
+    assert total == pytest.approx(amount(column["last"]), abs=1e-9)
+    digits = {len(x["value"].split(".")[1]) for x in (column["first"], *column["rows"], column["last"])}  # fmt: skip
+    assert len(digits) == 1
+
+
+def test_a_range_at_its_worst_does_not_invent_the_end_of_the_simulation():
+    full = M.index(8759.0, 8000.0, 8760.0, sized=(SWITCHGEAR,))
+    sets = tuple(M.row(u, full) for u in M.SETS)
+    up = M.upgrade(sets, C.UNREACHABLE, 0)
+    (column,) = answer(M.result(up=up))["added"]["rows"]
+    assert column["first"] is None
+
+
+# ── the lists ────────────────────────────────────────────────────────────────
+
+
+def test_everything_that_refuses_the_word_is_listed():
+    open_ = C.Check("u", "Voltage unbalance", C.OPEN, "the load has no figure", "campus study", M.CALC)  # fmt: skip
+    where = M.design(M.G)
+    lost = C.LeftOut("coupler", "Faults of the coupler are left out.", C.WORSE)
+    a = answer(
+        M.result(
+            compliance=M.compliance(where, C.OPEN, checks=(open_,), reason="open"),
+            left_out=(M.NO_LOAD_FLOW, M.UNCOVERED, lost),
+            time=C.TimeBasis(168, True, ("wind",)),
+        )
+    )
+    assert texts(a["missing"]) == [
+        W.LOAD_FLOW.format(worse="the real shortfall can be higher"),
+        "A grid check was not made: voltage unbalance. The load has no figure.",
+        "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and "
+        "sun, so the real figures can be better or worse.",
+        "These inputs repeat a shorter run over the year: wind.",
+        "Faults of the coupler are left out.",
+    ]
+
+
+def test_a_design_that_is_not_validated_always_says_why():
+    r = M.valid(verdict=C.Verdict(C.NOT_VALIDATED, ("a reason of the engine",)))
+    assert texts(answer(r)["missing"]) == ["a reason of the engine."]
+
+
+def test_the_lines_no_run_counts_are_the_ones_of_the_record():
+    some = (*M.ALWAYS, C.MAINTENANCE_SEASON)
+    a = answer(M.result(not_modelled=some))
+    assert a["not_covered"]["rows"] == [C.NOT_MODELLED[k] for k in some]
+
+
+def test_every_assumed_input_has_its_value_and_source():
+    known = C.InputValue("a", "IT load", 55.0, "MW", source=LIBRARY)
+    entered = R(known, id="b", label="Entered", source=C.Source("user", "typed"))
+    a = answer(M.result(inputs=(known, entered)))["assumed"]
+    names = {x["name"]: x for x in a["rows"]}
+    assert names["IT load"]["value"] == "55 MW"
+    assert names["IT load"]["source"] == "Assumed, library value"
+    assert names["Generator: repair time"]["value"] == "24 h"
+    assert names["Generator: share of the year out of service"]["value"] == "3 %"
+    assert "Entered" not in names and a["note"] == ""
+    assert sum(k["count"] for k in a["kinds"]) == len(a["rows"])
+    unknown = R(known, id="c", source=None)
+    a = answer(M.result(inputs=(known, unknown)))["assumed"]
+    assert a["note"] == W.SOURCE_UNKNOWN
+
+
+# ── names of the project, and the size of the answer ─────────────────────────
+
+
+def test_a_name_is_cut_and_loses_what_no_file_can_hold():
+    odd = "\ud800\x00\x1b" + "x" * 500
+    offer = (M.OFFER[0], R(M.OFFER[1], label=odd))
+    a = answer(made(MISS, HIT, *[HIT] * 4, chosen=1, candidates=offer))
+    assert "\x00" not in json.dumps(a) and "ud800" not in json.dumps(a)
+    names = [x["name"] for x in a["assumed"]["rows"]]
+    assert max(map(len, names)) <= W.MOST_NAME and any("x…" in x for x in names)
+
+
+def test_a_long_list_is_cut_and_says_by_how_much():
+    many = tuple(C.LeftOut(f"x{i}", f"{i} " + "é" * 2000, C.WORSE) for i in range(2000))
+    inputs = tuple(C.InputValue(f"i{i}", "ü" * 999, "ß" * 999, source=LIBRARY) for i in range(2000))  # fmt: skip
+    out = told(M.result(left_out=(M.NO_LOAD_FLOW, M.UNCOVERED, *many), inputs=inputs))
+    a = out["answer"]
+    assert len(a["missing"]["rows"]) == W.MOST_ROWS
+    assert a["missing"]["more"] == 2000 + 2 - W.MOST_ROWS
+    assert a["assumed"]["more"] > 1900
+    assert a["assumed"]["kinds"][-1]["count"] > 1900
+    assert len(json.dumps(out, ensure_ascii=False).encode()) < 200_000
+
+
+# ── the store ────────────────────────────────────────────────────────────────
+
+
+def test_each_state_has_its_sentence_and_only_a_readable_one_an_answer():
+    for state in (S.CURRENT, S.OUT_OF_DATE, S.UNKNOWN):
+        out = told(M.result(), state)
+        assert (out["state"], out["text"]) == (state, W.STATE_WORDS[state])
+        assert out["answer"]["headline"]
+    for design, state in (
+        (S.Design(S.NONE), S.NONE),
+        (S.Design(S.UNREADABLE, problem="a path /home/x"), S.UNREADABLE),
+        (S.Design(S.UNREADABLE, problem=S.STORED_BY_ANOTHER_VERSION), W.OTHER_VERSION),
+        (S.Design("<b>new</b>", M.result()), S.UNREADABLE),
+    ):
+        out = W.view(design)
+        assert out == {
+            "state": state,
+            "text": W.STATE_WORDS[state],
+            "stored_at": None,
+            "because": [],
+            "changed": {"rows": [], "more": 0},
+            "answer": None,
+        }
+
+
+def test_what_changed_is_in_words_and_names_no_file():
+    because = ("network", f"pin:{I.GRID_CODE}", "file:secret.json", "record:upgrade", "upstream:x:changed", "odd", "input:a")  # fmt: skip
+    changed = (
+        S.Changed("a", "IT load", "MW", 55.0, 60.0, True),
+        S.Changed("b", "Not known", "MW", 1.0, None, False),
+        S.Changed("c", "New", "", None, "x", True),
+    )
+    out = told(M.result(), S.OUT_OF_DATE, because=because, changed=changed)
+    assert out["because"] == [
+        "the network",
+        "the grid code",
+        "the site’s electrical data",
+        "a later run replaced a part of it",
+        "other inputs",
+    ]
+    assert out["changed"]["rows"] == [
+        {"name": "IT load", "before": "55 MW", "now": "60 MW"},
+        {"name": "New", "before": "none", "now": "x"},
+    ]
+
+
+def test_every_pin_of_a_run_has_a_word():
+    pins = {I.OUTAGE_INPUTS, I.SOLVED_SIZES, I.SETTINGS, I.GRID_CODE, I.RULES}
+    assert set(W.CHANGED_PINS) == pins

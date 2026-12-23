@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "integrated_design_result",
+  "title": "Integrated design result (least-cost upgrades for a reliability goal)",
+  "disposition": "unbuilt",
+  "reason": "Reading the stored result of an integrated design is not available from chat yet, and its page is still being built. No study step holds it.",
+  "page": "Results page",
+  "panel": null,
+  "keywords": ["integrated", "upgrades", "validated"],
+  "routes": [["GET", "/api/projects/{name}/integrated-design"]]
+ }]
+}
