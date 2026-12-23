@@ -76,7 +76,7 @@ def _campus_levels(d) -> set[float] | None:
 
 
 def _still_library(e: dict, shipped: dict | None) -> str | None:
-    """ "higher" or "lower" when the rating was changed that way and the price, made for the shipped one, was not."""
+    """How the rating was changed ("higher" or "lower") when the price, made for the shipped one, was not."""
     if shipped is None or FIELD not in e or FIELD not in shipped:
         return None
     if e[PRICE]["value"] != shipped[PRICE]["value"] or e[PRICE]["source"] == DECLARED:
