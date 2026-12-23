@@ -24,7 +24,7 @@ from services.solver.margin_flow import longer_solve_text
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _asset, _cfg, _outage, _per
-from tests.test_margin_reach import BEHIND, SITE, _firm, _random_site, _site
+from tests.test_margin_reach import BEHIND, SITE, _firm, _site
 
 
 def _narrow(mw=10.0, *, straight=True):
@@ -159,13 +159,19 @@ def test_the_check_and_the_results_name_the_load_that_limits():
 def test_what_can_still_be_built_at_the_load_counts_in_what_reaches_it():
     n = _narrow()
     n.add("Generator", "new", bus="site", carrier="gas", p_nom_extendable=True)
-    n.generators.loc["new", ["p_nom_max", "capital_cost", "marginal_cost"]] = 5.0, 1e5, 1.0
+    n.generators.loc["new", ["p_nom_max", "capital_cost", "marginal_cost"]] = (
+        5.0,
+        1e5,
+        1.0,
+    )
     _outage(n, "generators", "new", 0.0)
     per = _per(reserve_margin_facts(n, _cfg()))
     assert per["max_achievable_mw"] == pytest.approx(64.4)
     assert per["deciding"]["reaches_mw"] == pytest.approx(64.4)
     n.snapshot_weightings.loc[:] = 365.0  # a full year, as the costs of a MW are
-    n.generators.at["new", "p_nom_max"] = np.inf  # and the price where nothing but the load side is sized
+    n.generators.at["new", "p_nom_max"] = (
+        np.inf
+    )  # and the price where nothing but the load side is sized
     cfg = _cfg()
     n.optimize(
         extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
@@ -173,7 +179,9 @@ def test_what_can_still_be_built_at_the_load_counts_in_what_reaches_it():
     (row,) = reserve_margin_payload(n, n._reserve_margin_targets)["by_period"]
     assert row["price_eur_per_mw"] == pytest.approx(1e5, rel=0.02)
     assert row["price_covers"] == "year"
-    n.snapshot_weightings.loc[:] = 73.0  # a fifth of it: the solve counts a fifth of the yearly costs
+    n.snapshot_weightings.loc[:] = (
+        73.0  # a fifth of it: the solve counts a fifth of the yearly costs
+    )
     n.generators.at["new", "capital_cost"] = 2e4
     n.optimize(
         extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
@@ -185,14 +193,20 @@ def test_what_can_still_be_built_at_the_load_counts_in_what_reaches_it():
 def test_the_results_name_the_hour_its_cause_and_the_next_one():
     """The cable is shut in one hour. In the others the import holds the site down."""
     n = _site([1.0] * 7 + [0.0] + [1.0] * 16)
-    n.loads_t.p_set = pd.DataFrame({"site_load": [60.0] * 23 + [50.0]}, index=n.snapshots)
+    n.loads_t.p_set = pd.DataFrame(
+        {"site_load": [60.0] * 23 + [50.0]}, index=n.snapshots
+    )
     cfg = _cfg()
     cfg.prm_peak_hours = 24
     payload = reserve_margin_payload(n, reserve_margin_facts(n, cfg)["stash"])
     (row,) = payload["by_period"]
     assert row["firm_mw"] == pytest.approx(SITE)
     d = row["deciding"]
-    assert (d["hour"], d["shut"], d["at_limit"]) == ("2030-01-01 07:00:00", ["cable"], [])
+    assert (d["hour"], d["shut"], d["at_limit"]) == (
+        "2030-01-01 07:00:00",
+        ["cable"],
+        [],
+    )
     assert d["hours_short"] == 1  # 89.1 MW cover the 66 of the others
     assert d["next"] == {
         "hour": "2030-01-01 00:00:00",
@@ -230,7 +244,9 @@ def test_of_alike_hours_the_one_with_the_largest_load_stands_for_all():
 def test_the_rows_add_up_to_what_arrives_in_a_deciding_hour_below_the_peak():
     """The cable is shut while the load is 50 of 60 MW: 45 MW from the diesel cover 0.9 of it."""
     n = _site([0.0] + [1.0] * 23)
-    n.loads_t.p_set = pd.DataFrame({"site_load": [50.0] + [60.0] * 23}, index=n.snapshots)
+    n.loads_t.p_set = pd.DataFrame(
+        {"site_load": [50.0] + [60.0] * 23}, index=n.snapshots
+    )
     n.generators.at["diesel", "p_nom"] = 45 / 0.99
     cfg = _cfg()
     cfg.prm_peak_hours = 24
@@ -269,7 +285,9 @@ def test_wind_with_one_calm_peak_hour_keeps_its_average_credit():
     n = _site()
     n.add("Generator", "wind", bus="site", carrier="gas", p_nom=20.0)
     _outage(n, "generators", "wind", 0.0)
-    n.generators_t.p_max_pu = pd.DataFrame({"wind": [0.0] + [0.8] * 23}, index=n.snapshots)
+    n.generators_t.p_max_pu = pd.DataFrame(
+        {"wind": [0.0] + [0.8] * 23}, index=n.snapshots
+    )
     assert _firm(n) == pytest.approx(SITE + BEHIND + 20 * 0.8 * 23 / 24)
     n.links.at["poc", "p_nom"] = 10.0  # also where a connection binds
     assert _firm(n) == pytest.approx(SITE + 9.9 + 20 * 0.8 * 23 / 24)
@@ -317,7 +335,10 @@ def test_a_load_nothing_feeds_is_told_from_one_the_margin_cannot_judge(site_load
     n.add("Store", "tank", bus="h2", e_nom=100.0)
     n.add("Link", "fuel_cell", bus0="h2", bus1="alone", p_nom=10.0, eh_role="")
     text, uncounted = said()
-    assert "doesn't count feeds the load at “alone”, “tank”." in text and "supplied" in text
+    assert (
+        "doesn't count feeds the load at “alone”, “tank”." in text
+        and "supplied" in text
+    )
     assert "nothing feeds" not in text and uncounted == ["tank"]
 
 
@@ -380,7 +401,10 @@ def test_a_surplus_in_one_hour_does_not_serve_another_load_in_another_hour():
     assert _per(f)["n_peak_hours"] == 24
     assert _per(f)["firm_fixed_mw"] == pytest.approx(10.0)
     d = f["deciding"]["ALL"]
-    assert (d["reaches_mw"], d["needs_mw"]) == (pytest.approx(10.0), pytest.approx(22.0))
+    assert (d["reaches_mw"], d["needs_mw"]) == (
+        pytest.approx(10.0),
+        pytest.approx(22.0),
+    )
     assert (d["at_limit"], d["hours_short"]) == (["to_a"], 24)
 
 
@@ -464,8 +488,13 @@ def test_a_load_that_is_dark_in_one_of_several_hours_decides():
         for i in _check_reserve_margin(n, _cfg())
         if i.code == "reserve_margin_unreachable"
     ]
-    assert "nothing feeds the load at “a”, because “to_a” is shut. There is too little in 3 of the 24 peak hours." in issue.message
-    assert issue.message.endswith("Open “to_a” in that hour, or connect supply that the margin counts to it.")
+    assert (
+        "nothing feeds the load at “a”, because “to_a” is shut. There is too little in 3 of the 24 peak hours."
+        in issue.message
+    )
+    assert issue.message.endswith(
+        "Open “to_a” in that hour, or connect supply that the margin counts to it."
+    )
 
 
 def test_a_solve_with_too_many_flows_is_refused_by_name(monkeypatch):
@@ -548,7 +577,9 @@ def _by_cuts(n, hour):
     for name, bus in n.loads.bus.items():
         load[bus] += n.loads_t.p_set[name].iloc[hour]
     supply = n.generators.groupby("bus").p_nom.sum()
-    limits = n.links.p_nom * n.links_t.p_max_pu.iloc[hour].reindex(n.links.index).fillna(1.0)
+    limits = n.links.p_nom * n.links_t.p_max_pu.iloc[hour].reindex(
+        n.links.index
+    ).fillna(1.0)
     factor = np.inf
     for k in range(1, len(buses) + 1):
         for inside in combinations(buses, k):
@@ -580,16 +611,33 @@ def test_every_peak_hour_counts_with_its_own_loads(seed):
     third = np.where(first + second == 0, 1, rng.integers(0, 60, 6))
     shape = np.column_stack([first, second, third]).astype(float)
     for i in range(3):
-        n.add("Load", f"l{i}", bus=buses[i], p_set=pd.Series(shape[:, i], index=n.snapshots))
+        n.add(
+            "Load",
+            f"l{i}",
+            bus=buses[i],
+            p_set=pd.Series(shape[:, i], index=n.snapshots),
+        )
     for i in range(3):
         n.add(
-            "Generator", f"g{i}", bus=str(rng.choice(buses)), carrier="gas", p_nom=float(rng.uniform(20, 80)),
-            outage_rate_value=0.0, outage_rate_basis="EFORd",
+            "Generator",
+            f"g{i}",
+            bus=str(rng.choice(buses)),
+            carrier="gas",
+            p_nom=float(rng.uniform(20, 80)),
+            outage_rate_value=0.0,
+            outage_rate_basis="EFORd",
         )
     limits = {}
     for i in range(9):
         a, b = rng.choice(buses, 2, replace=False)
-        n.add("Link", f"k{i}", bus0=a, bus1=b, p_nom=float(rng.uniform(10, 60)), carrier="AC")
+        n.add(
+            "Link",
+            f"k{i}",
+            bus0=a,
+            bus1=b,
+            p_nom=float(rng.uniform(10, 60)),
+            carrier="AC",
+        )
         if rng.random() < 0.5:
             limits[f"k{i}"] = rng.choice([0.0, 0.5, 1.0], size=6)
     n.links_t.p_max_pu = pd.DataFrame(limits, index=n.snapshots)
@@ -598,7 +646,9 @@ def test_every_peak_hour_counts_with_its_own_loads(seed):
     f = reserve_margin_facts(n, cfg)
     assert _per(f)["n_peak_hours"] == 6
     lowest = min(_by_cuts(n, h) for h in range(6))
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(lowest * shape.sum(axis=1).max(), abs=1e-4)
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(
+        lowest * shape.sum(axis=1).max(), abs=1e-4
+    )
 
 
 # ── GK A (74) on the PR: losses of an import, the mark, and the faults no test had noticed ──
@@ -723,7 +773,9 @@ def test_a_lossy_link_that_runs_both_ways_keeps_its_losses():
 
 def test_an_efficiency_that_changes_by_the_hour_counts_in_its_hour():
     n = _behind()
-    n.links_t.efficiency = pd.DataFrame({"way": [1.0, 0.5, 1.0, 1.0]}, index=n.snapshots)
+    n.links_t.efficiency = pd.DataFrame(
+        {"way": [1.0, 0.5, 1.0, 1.0]}, index=n.snapshots
+    )
     assert _firm(n) == pytest.approx(50.0)
 
 
@@ -733,7 +785,9 @@ def test_a_link_that_runs_backward_gives_no_more_than_was_sent():
     n = _behind(efficiency=0.5, p_min_pu=-1.0)
     _ext, ways = branch_ways(n, "links", "way")
     assert ways["far", "site"][1].tolist() == [0.5] * 4
-    assert ways["site", "far"][1].tolist() == [1.0] * 4  # PyPSA would give twice as much
+    assert (
+        ways["site", "far"][1].tolist() == [1.0] * 4
+    )  # PyPSA would give twice as much
     n.loads.at["l", "bus"], n.generators.at["unit", "bus"] = "far", "site"
     assert _firm(n) == pytest.approx(100.0)
 
@@ -762,7 +816,12 @@ def test_a_schedule_on_a_link_to_be_sized_is_in_mw_of_todays_size():
 
     n = _behind(sent=40.0)
     n.links_t[ATTR] = pd.DataFrame({"way": [20.0, 40.0, 40.0, 40.0]}, index=n.snapshots)
-    assert branch_ways(n, "links", "way")[1]["far", "site"][0].tolist() == [20, 40, 40, 40]
+    assert branch_ways(n, "links", "way")[1]["far", "site"][0].tolist() == [
+        20,
+        40,
+        40,
+        40,
+    ]
     n.links.at["way", "p_nom_extendable"] = True
     extendable, ways = branch_ways(n, "links", "way")
     assert extendable and ways["far", "site"][0].tolist() == [0.5, 1.0, 1.0, 1.0]

@@ -150,7 +150,10 @@ class PeriodFlow:
         """``firm_mw`` and ``by_supply`` of the hour that decides (``at``, its group) and every group's own result,
         with the open sizes filled in from ``sizes``; one that is missing counts 0."""
         each, flows = firm_capacity([sized(g, sizes) for g in self.groups], until)
-        at = min(range(len(each)), key=lambda g: (round(each[g]["factor"], 9), -self.totals[g][0]))
+        at = min(
+            range(len(each)),
+            key=lambda g: (round(each[g]["factor"], 9), -self.totals[g][0]),
+        )
         return {
             "firm_mw": each[at]["factor"] * self.peak,
             "by_supply": each[at]["by_supply"],
@@ -172,17 +175,26 @@ def deciding_hour(flow: PeriodFlow, got: dict, factor: float) -> dict:
         held = set(one["dark"] or one["limiting"])
         full = set(one["at_limit"])
         while more := {
-            a.a for a in group.arcs if a.b in held and a.a not in held and a.branch not in full
+            a.a
+            for a in group.arcs
+            if a.b in held and a.a not in held and a.branch not in full
         }:
             held |= more
         # Where a supply is, or could send from if every branch were open.
-        fed = {s.bus for h in flow.groups for s in h.supplies if s.mw != 0 and s.weight > 0}
+        fed = {
+            s.bus for h in flow.groups for s in h.supplies if s.mw != 0 and s.weight > 0
+        }
         ways = [(a.a, a.b) for a in group.arcs] + [(a, b) for _w, a, b in flow.shut[g]]
         while more := {b for a, b in ways if a in fed and b not in fed}:
             fed |= more
-        shut = {w for w, a, b in flow.shut[g] if b in held and a not in held and a in fed}
+        shut = {
+            w for w, a, b in flow.shut[g] if b in held and a not in held and a in fed
+        }
         return sorted(name for _c, name in shut), sorted(
-            name for a in group.arcs if a.branch in full and a.b in held for name in [a.branch[1]]
+            name
+            for a in group.arcs
+            if a.branch in full and a.b in held
+            for name in [a.branch[1]]
         )
 
     def firm(g: int) -> float:
@@ -310,7 +322,9 @@ def period_flow(
         simple &= not any(mw is None for mw in group.sizes.values())
         whole &= len(place) == 1 and all(s.bus in place for s in counted)
     found = tuple(out.values())
-    alone = len(found) == 1 and not any(len(h) and not together[h].any() for h, _m in groups)
+    alone = len(found) == 1 and not any(
+        len(h) and not together[h].any() for h, _m in groups
+    )
     return PeriodFlow(
         tuple(g for g, _h, _c in found),
         whole and alone,

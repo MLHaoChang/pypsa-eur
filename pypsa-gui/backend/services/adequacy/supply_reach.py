@@ -116,7 +116,9 @@ def branch_ways(n, comp: str, name) -> tuple[bool, dict]:
         df.at[name, "p_nom_extendable" if comp == "links" else "s_nom_extendable"]
     )
     size = 1.0 if extendable else _size(n, comp, name, True)
-    if extendable and comp == "links":  # an energization schedule is in MW of today's size
+    if (
+        extendable and comp == "links"
+    ):  # an energization schedule is in MW of today's size
         size = _number(df.loc[name], "p_nom") or 1.0
     on = _active_hours(n, comp, name)
     if size <= 0 or not on.any():
@@ -141,12 +143,18 @@ def branch_ways(n, comp: str, name) -> tuple[bool, dict]:
                 back = np.divide(out, into, out=np.zeros(len(one)), where=into > 0)
                 for way, mw, eff in (
                     ((a, b), np.where(into > 0, forward * out, 0.0), there),
-                    ((b, a), np.where(out > 0, backward * into, 0.0), np.minimum(back, 1.0)),
+                    (
+                        (b, a),
+                        np.where(out > 0, backward * into, 0.0),
+                        np.minimum(back, 1.0),
+                    ),
                 ):
                     if way not in ways or mw.max() > ways[way][0].max():
                         ways[way] = (mw, eff)
     per = size if extendable else 1.0
-    return extendable, {w: (mw / per, eff) for w, (mw, eff) in ways.items() if (mw > 0).any()}
+    return extendable, {
+        w: (mw / per, eff) for w, (mw, eff) in ways.items() if (mw > 0).any()
+    }
 
 
 def _link_ways(n, name, b0: str, sized) -> dict[tuple[str, str], np.ndarray]:

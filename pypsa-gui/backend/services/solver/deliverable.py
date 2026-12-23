@@ -192,7 +192,9 @@ def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, floa
     return set(taken)
 
 
-def firm_capacity(groups: list[Group], until: float | None = None) -> tuple[list[dict], int]:
+def firm_capacity(
+    groups: list[Group], until: float | None = None
+) -> tuple[list[dict], int]:
     """Every hour with its sizes known, and how many flows the solve would need for all of them. Per hour:
     ``factor``, ``by_supply`` (what arrives of each supply, together the factor times the loads), ``limiting`` (the
     loads that hold it down), ``dark`` (the loads that nothing reaches), ``at_limit`` (the branches that do) and
