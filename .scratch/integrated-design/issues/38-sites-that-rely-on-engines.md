@@ -57,21 +57,28 @@ So **no purchase is needed if the records prove about 3 % or less; with one more
 
 1. First pass: every share at its own 95 % end at once. That is stricter than the 95 % point of all together. A design that holds here, holds.
 2. If it misses there and holds at the mean shares: the joint point. One run per share alone gives its effect c_k; failures are rare, so the effects add. Then the 95 % point of R0 + sum(c_k x alpha_k) over random shares from the source's distribution (Dirichlet, total count about 307 for 4 engines). Expect 60 to 75 % of the way from the mean to the first pass.
-3. Rate of the events that take k of m engines: m x alpha_k / sum(k x alpha_k) x the failure rate of one engine.
+3. After a joint failure each engine is repaired on its own (NUREG/CR-6890 vol. 2, p. 31). The result names this assumption: with one repair for all, 4 diesels would give 33 instead of 18 h/yr (GK A2).
+4. Rate of the events that take k of m engines: m x alpha_k / sum(k x alpha_k) x the failure rate of one engine.
 
 6 of one kind lies between 1.9 (mean) and 3.8 (first pass), so by that rule at about 3.0 to 3.3: not decided until calculated.
 
 ## Data centre at the bad end
 
-Gas engines of 10 MW, 4 existing. They only count while the grid is out (0.0362 a year x 509.2 h = 18.4 h/yr). Load less sun 43 to 50 MW, no battery. Share for engines: calculated. GK A2 confirms the engine lines by hand. Other lines: 1.8, from P0's 2.11 with both boards split less its simulated part, **not checked**, so 7 engines are "not decided" and 8 are the first candidate. Plus 0.14 per engine beyond the sixth, on the safe side.
+Gas engines of 10 MW, 4 existing. They only count while the grid is out (0.0362 a year x 509.2 h = 18.4 h/yr) or its board section is. Load less sun 43 to 50 MW, no battery. GK A2 confirms the engine lines by hand and asked for this table: **how the engines are dealt to the two sections.** Both boards in two sections, two feeds for every load, second transformer; `../repro/engine_sections.py`, **sums not checked yet by GK A2**. Goal 3 h/yr:
 
-| Engines | For the engines, h/yr | Sum | Extra cost against 6 |
-|---|---|---|---|
-| 6 of one kind | 3.0 | 4.8 | - |
-| 7 of one kind, or 4 + 3 | 0.95 | about 2.9 | EUR 5.8 million |
-| 8 of one kind, or 4 + 4 | 0.3 | about 2.4 | EUR 11.6 million |
+| Engines in total | none beside the grid connection | 1 | 2 | 3 | Extra cost against 6 |
+|---|---|---|---|---|---|
+| 6 | 3.7 | 4.0 | 4.7 | 4.8 | - |
+| **7** | **1.6** | **1.7** | 2.0 | 2.8 | **EUR 5.8 million** |
+| 8 | 0.9 | 1.0 | 1.1 | 1.5 | EUR 11.6 million |
 
-Here the number counts, not the kind. A second grid connection attacks the cause itself and is issue 06's to price. Not in it: an engine that runs three weeks on end fails more often than its yearly record says.
+- **7 engines, at most 2 beside the grid connection, reach the goal; one engine added instead of two.** Dealing them evenly (3 and 4) leaves hardly any room. It costs nothing on a new board; moving existing breakers is not priced.
+- The sum of 7 with 1 beside the grid: engines while the grid is out 0.96; loss of the grid's section 0.16 (5 connections and a trip, short in 16 % of it); two couplers 0.28; cooling 0.20; faults not cleared 0.09.
+- It assumes that the grid with its transformers carries the site alone when the engines' section is lost.
+- **Feeder cables:** with two separate feeders for each load a cable outage cuts nothing. A load with one feeder adds that cable's own hours in full (1.95 h/yr per km from the microgrid's published values). A common route of both feeders is named, not counted.
+- The grid's 18.4 h/yr is the published average, not a bad end. Twice as much would bring 7 engines to about 2.6.
+- Not in it: an engine that runs three weeks on end fails more often than its yearly record says.
+- Here the number of engines counts, not the kind. A second grid connection attacks the cause itself and is issue 06's to price.
 
 ## Conditions
 
@@ -82,6 +89,7 @@ Here the number counts, not the kind. A second grid connection attacks the cause
 5. **The result names the reason and the figure to enter,** when the engines' range alone decides. Draft for UX: "Not decided: published records put engines like these out of service between 0.2 and 12 % of the time. The goal is reached with your records at 3 % or less. Enter: failures and hours out per engine and year." The 3 % is worked out for the design shown, not a fixed text.
 6. The result shows both ways side by side: the cheapest design that holds at the bad end, and what the records would have to show for the cheaper one.
 7. The second fuel store has a price with a source, or is marked assumed. None was looked for yet.
+8. **How the engines are dealt to board sections is part of the design,** tried by the search and shown: few beside the grid connection, the rest on the other section. Issue 37 deals them in turn today.
 
 ## Tests, each with a mutant that fails it
 
