@@ -57,6 +57,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "asset_results/compute.py": (2, "prose explaining why Σweights/8760 is avoided"),
     "asset_schema/fields.py": (1, "MTTR help text restating the occurrence.py formula "
                                   "(8760 × rate / MTTR events/yr) — prose, a unit (S1a)"),
+    "integrated_design/contracts.py": (1, "HOURS_A_YEAR: the most h/yr a yearly figure can count, and whether a "
+                                          "run's hours cover a year; the records hold hours, never steps — a unit"),
     "harness/loop.py": (1, "prompt text about CSV row counts"),
     "harness/pending_readback.py": (1, "AA 42: a generated profile covers at least one weather year, so "
                                        "its artifact has at least 8760 rows at any resolution of hourly "
@@ -225,6 +227,7 @@ def test_the_inventory_is_pinned():
     # DC chain 26: solver/contingency_dispatch.py (4), π = f·D/8760 and the time-base disclosure.
     # DC chain 26 PR2: +1 there, the common-cause frequency f = λ_cc·8760 (docstring).
     # REAL-RATE-1: results/finance_case.py +1, cycles a year for the note on short-lived cells.
-    assert sum(c for c, _ in ALLOWED.values()) == 123
-    assert len(ALLOWED) == 64
+    # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
+    assert sum(c for c, _ in ALLOWED.values()) == 124
+    assert len(ALLOWED) == 65
     assert all(reason for _, reason in ALLOWED.values())

@@ -2261,7 +2261,7 @@ def get_eh_study():
     st = _state.get("eh_study")
     if not st:
         return Response(status_code=204)
-    from services.study_state import edited_since
+    from services.study_state import corrected_since_field, edited_since
     out = run_evidence.wire_record(st)
     # C#14 (and LC-30): the panel reads this report first, so a report saved
     # before a basis change is marked here as `/eh_reference_design` marks it.
@@ -2271,6 +2271,7 @@ def get_eh_study():
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)
+    out.update(corrected_since_field(st))
     return out
 
 
@@ -3787,11 +3788,13 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
 
     if not stored:
         return staleness(None, inputs_raw=None, ic_current=(None, None))
+    finance = getattr(_state["solver_config"], "finance", None)
+    tax_pack = finance.get("tax_pack_id") if isinstance(finance, dict) else None
     if not _state.get("investment_case_report"):
-        return staleness(stored, inputs_raw=_bc_raw(),
+        return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                          ic_current=(None, "investment_case_missing"))
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
-    return staleness(stored, inputs_raw=_bc_raw(),
+    return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                      ic_current=(current[0] if current else None, why))
 
 
@@ -3910,13 +3913,17 @@ def _workbook_project(run):
 
 
 def _workbook_verdict(store: dict, record) -> str | None:
-    """The finished study's verdict line for About, or None when its review is missing or stale. Called
+    """The finished study's verdict line for About, or None when its review is missing or stale, or
+    an app update corrected its calculation since. Called
     only when `study_solve.fallback()` returned the study's solve: a done, unedited study with no live
     dispatch, whose report sits in the context's store (`held["state"]` has only the ENS solve's side
     results, the report is written to the store later). The same review the Guided Results card reads."""
     from services.adequacy.eh_review import review_latest
     from services.adequacy.verdict_line import verdict_line
+    from services.study_state import corrected_since
 
+    if corrected_since(record):
+        return None
     try:
         review = review_latest(store, record if isinstance(record, dict) else None)
     except Exception:  # noqa: BLE001 - the workbook never fails for want of a verdict
@@ -4424,11 +4431,21 @@ def get_eh_redundancy():
 
 @results_router.get("/eh_levers")
 def get_eh_levers():
-    """Last import/storage lever comparison table (Phase 3c). 204 if none."""
+    """
+    Last import/storage lever comparison table (Phase 3c). 204 if none.
+
+    A later solve clears the stored table; the study record's report keeps its
+    copy, which is served with ``stale: true`` (as `/eh_reference_design` does).
+    """
+    from services.adequacy.eh_report import record_report
+
     table = _state.get("eh_lever_comparison")
-    if not table:
-        return Response(status_code=204)
-    return table
+    if table:
+        return table
+    kept = record_report(_state.get("eh_study"))
+    for key in ("sections", "levers", "payload"):      # a stored record: any step may be damaged
+        kept = kept.get(key) if isinstance(kept, dict) else None
+    return {**kept, "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
 
 
 

@@ -24,6 +24,7 @@ import asyncio
 import logging
 import threading
 import time
+from dataclasses import replace
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -479,6 +480,15 @@ def _clear_namespaced_slot(profile_id: str) -> None:
         app_secrets.clear_secret(slot)
 
 
+def _record_key_format(profile_id: str, *, saved: bool) -> None:
+    """The key itself is already stored or cleared, so a failure here is logged
+    and does not fail the request."""
+    try:
+        llm_config.record_key_format(profile_id, saved)
+    except (OSError, llm_config.ProfileValidationError) as exc:
+        logger.warning("llm profiles: key format not recorded (%s)", type(exc).__name__)
+
+
 @router.get("/settings/llm")
 def get_llm_settings(
     user: User | None = Depends(optional_user),
@@ -527,7 +537,15 @@ def put_llm_profile(
         fallback_model=body.fallback_model,
         max_output_tokens=body.max_output_tokens,
     )
+    problem = llm_config.endpoint_problem(profile)
+    if problem is not None:
+        raise HTTPException(status_code=422, detail=f"The model was not saved: {problem}.")
     profiles, active_id = llm_config.load_profiles()
+    if profile.key_env == llm_config.namespaced_key_env(profile_id):
+        # The key stays in its slot, so what is noted about it stays too.
+        previous = next((p for p in profiles if p.id == profile_id), None)
+        if previous is not None:
+            profile = replace(profile, key_format=previous.key_format)
     file_profiles = _file_profiles_excluding(profiles, profile_id)
     file_profiles.append(profile)
     try:
@@ -615,6 +633,7 @@ def put_llm_profile_key(
         status = app_secrets.set_secret(profile.key_env, body.value)
     except app_secrets.SecretValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _record_key_format(profile_id, saved=True)
     return {
         "key_present": bool(status["configured"]),
         "key_hint": status["hint"],
@@ -636,6 +655,7 @@ def delete_llm_profile_key(
             detail=f"profile {profile_id!r} has auth=none and takes no key",
         )
     status = app_secrets.clear_secret(profile.key_env)
+    _record_key_format(profile_id, saved=False)
     return {
         "key_present": bool(status["configured"]),
         "key_hint": status["hint"],
