@@ -15381,7 +15381,7 @@
     "values": {
      "build_year": 2027,
      "bus": "hub",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -15413,7 +15413,7 @@
     "values": {
      "build_year": 2030,
      "bus": "hub",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -15445,7 +15445,7 @@
     "values": {
      "build_year": 2035,
      "bus": "hub",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -16210,7 +16210,7 @@
     "values": {
      "build_year": 2027,
      "bus": "site",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -16242,7 +16242,7 @@
     "values": {
      "build_year": 2030,
      "bus": "site",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -16274,7 +16274,7 @@
     "values": {
      "build_year": 2035,
      "bus": "site",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -16842,7 +16842,7 @@
     "values": {
      "build_year": 0,
      "bus": "it_bus",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -16874,7 +16874,7 @@
     "values": {
      "build_year": 0,
      "bus": "it_bus",
-     "capital_cost": 46750.59077574218,
+     "capital_cost": 40911.93387104463,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -17421,7 +17421,7 @@
     "values": {
      "build_year": 2027,
      "bus": "it_bus",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -17453,7 +17453,7 @@
     "values": {
      "build_year": 2030,
      "bus": "it_bus",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -17485,7 +17485,7 @@
     "values": {
      "build_year": 2035,
      "bus": "it_bus",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -17517,7 +17517,7 @@
     "values": {
      "build_year": 2027,
      "bus": "it_bus",
-     "capital_cost": 46750.59077574218,
+     "capital_cost": 40911.93387104463,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -17933,7 +17933,7 @@
     "values": {
      "build_year": 0,
      "bus": "hub",
-     "capital_cost": 128210.94382590613,
+     "capital_cost": 107607.13993285953,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -18615,7 +18615,7 @@
     "values": {
      "build_year": 2027,
      "bus": "hub",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -18647,7 +18647,7 @@
     "values": {
      "build_year": 2030,
      "bus": "hub",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -18679,7 +18679,7 @@
     "values": {
      "build_year": 2035,
      "bus": "hub",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -18979,7 +18979,7 @@
     "values": {
      "build_year": 0,
      "bus": "poi",
-     "capital_cost": 63042.66138577497,
+     "capital_cost": 54250.97508340761,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -19410,7 +19410,7 @@
     "values": {
      "build_year": 0,
      "bus": "island",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -20161,7 +20161,7 @@
     "values": {
      "build_year": 2027,
      "bus": "island",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -20193,7 +20193,7 @@
     "values": {
      "build_year": 2030,
      "bus": "island",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,
@@ -20225,7 +20225,7 @@
     "values": {
      "build_year": 2035,
      "bus": "island",
-     "capital_cost": 95626.80260584055,
+     "capital_cost": 80929.05750813357,
      "carrier": "battery",
      "cyclic_state_of_charge": true,
      "discount_rate": 0.07,

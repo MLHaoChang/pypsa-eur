@@ -88,6 +88,8 @@ CATALOGUE = {
 CUSTOM = {"Generator": ["eh_flag", "capex_part_eur_per_kw"], "Bus": ["eh_sk_mva"]}
 SOLVER = {
     "discount_rate": 0.07,
+    "inflation_rate": 0.02,
+    "annuity_rate_basis": "real",
     "multi_investment_periods": True,
     "investment_periods": [2030, 2040],
 }
