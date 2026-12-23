@@ -125,3 +125,58 @@ def test_which_stored_plans_read_out_of_date():
     assert not reached(committable=False)
     assert not reached(p_nom=10.0)
     assert not reached(p_nom=10.0, p_nom_extendable=False)
+
+
+def _stages(kind, **unit):
+    """15 MW for 8 hours in 2030 and in 2035, bought power at 20. A standing on/off plant of 10 MW whose power costs
+    60 may grow by up to 20 MW in each period, in modules of 10 MW that run 4 hours at least."""
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=8, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], hours]))
+    n.investment_periods = [2030, 2035]
+    n.add("Carrier", ["AC", "gas"])
+    n.add("Bus", ["b", "fuel"], carrier="AC")
+    n.add("Load", "l", bus="b", p_set=15.0)
+    n.add("Generator", "buy", bus="b", carrier="gas", p_nom=100.0, marginal_cost=20.0)
+    n.add("Generator", "gas", bus="fuel", carrier="gas", p_nom=100.0)
+    where = {"bus": "b"} if kind == "Generator" else {"bus0": "fuel", "bus1": "b"}
+    given = {
+        "carrier": "gas",
+        "committable": True,
+        "p_nom": 10.0,
+        "p_nom_mod": 10.0,
+        "p_min_pu": 0.4,
+        "capital_cost": 1000.0,
+        "marginal_cost": 60.0,
+        "min_up_time": 4,
+        "build_year": 2025,
+        "lifetime": 40.0,
+    }
+    n.add(kind, "u", **where, **{**given, **unit})
+    limits = {str(y): {"p_nom_min": 0.0, "p_nom_max": 20.0} for y in (2030, 2035)}
+    n.meta["vintage_bounds"] = {kind: {"u": limits}}
+    return n
+
+
+@pytest.mark.parametrize("kind", ["Generator", "Link"])
+def test_a_stage_of_a_standing_plant_starts_from_standstill_too(kind):
+    """The stage copied the plant's state and was built for nothing in 2030. All bought is 2 x 8 h x 15 MW at 20 =
+    4,800. A plant that ran before stays on for its three more hours, at 4 MW: 3 x 4 x (60 - 20) = 480 more."""
+    for before, cost in ((0, 4800.0), (1, 4800.0 + 480.0)):
+        n = _stages(kind, up_time_before=before)
+        assert _run(n, multi_investment_periods=True) == pytest.approx(cost)
+        built = n.model.solution[f"{kind}-n_mod"]
+        assert built.sel(name=["u@2030", "u@2035"]).values == pytest.approx([0.0, 0.0])
+        assert n.c[kind].static.at["u", "up_time_before"] == before
+
+
+def test_a_plant_with_stages_reads_out_of_date():
+    def reached(**unit):
+        return candidate_start.touches(_stages("Generator", **unit))
+
+    assert reached()
+    assert not reached(up_time_before=0)
+    assert not reached(committable=False)
+    n = _stages("Generator")
+    n.meta["vintage_bounds"] = {}
+    assert not candidate_start.touches(n)
