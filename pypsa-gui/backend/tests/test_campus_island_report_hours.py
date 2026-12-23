@@ -173,6 +173,24 @@ def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_not
     assert ledger == ["sc: a ledger line", IH.CASE_NOTE]
 
 
+def test_a_run_of_chosen_hours_says_so_at_what_fails_and_not_as_a_row(saved):
+    words = "Judged at the chosen hours only, 5 of 168."
+    run = _run_dir(saved)
+    _static(run, summary={"hours_note": words})
+    _freq(run, summary={"hours_note": words})
+    tables = _tables(island_report(saved))
+    assert tables["static_summary"]["hours_note"] == words
+    assert tables["freq_summary"]["hours_note"] == f"{words} E1 was judged at every hour of the seamless scenario."
+    assert {t for t in tables if "hours_note" in tables[t]} == {"static_summary", "freq_summary"}
+    for t in ("static_summary", "freq_summary"):
+        assert "hours_note" not in [r[0] for r in tables[t]["rows"]]
+    _freq(run, summary={"hours_note": words, "every_hour_e1": False})
+    _static(run, summary={"hours_note": None})
+    tables = _tables(island_report(saved))
+    assert tables["freq_summary"]["hours_note"] == words
+    assert "hours_note" not in tables["static_summary"]
+
+
 def test_every_frequency_table_is_shown_with_the_frequency_model(saved):
     _freq(_run_dir(saved))
     report = island_report(saved)

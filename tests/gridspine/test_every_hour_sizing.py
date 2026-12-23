@@ -449,7 +449,7 @@ _SIZE_HOUR = cs._size_hour
 
 
 def test_a_process_that_dies_is_named_and_leaves_the_earlier_result(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, caplog
 ):
     run = tmp_path / "run"
     motors(run)
@@ -457,7 +457,8 @@ def test_a_process_that_dies_is_named_and_leaves_the_earlier_result(
     monkeypatch.setattr(cs, "_size_hour", _dies)
     with pytest.raises(
         ContractError,
-        match=r"process of the load flow ended .* of \d+ hours.*GRIDSPINE_WORKERS=1",
+        match=r"^The load flow stopped after \d+ of \d+ hours, .*Any earlier results are kept.*run the study again\.$",
     ):
         cs.size_campus(run, workers=2)
+    assert "GRIDSPINE_WORKERS=1" in caplog.text
     assert {p.name: p.read_bytes() for p in run.iterdir() if p.is_file()} == before

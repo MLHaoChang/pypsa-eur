@@ -180,12 +180,17 @@ def _hours_text(entries) -> str:
     return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
 
 
+#: Beside a frequency run's ``hours_note``: this one check is not limited to the chosen hours.
+E1_EVERY_HOUR = "E1 was judged at every hour of the seamless scenario."
+
+
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
-    other values as they are, then one ``ledger`` row per ledger line."""
+    other values as they are, then one ``ledger`` row per ledger line. A run
+    that judged chosen hours only says so in the table's ``hours_note``."""
     rows = []
     for key in keys:
-        if key in ("label", "ledger", "models") or key not in summary:
+        if key in ("label", "ledger", "models", "hours_note") or key not in summary:
             continue
         value = summary[key]
         if isinstance(value, list) and all(isinstance(e, list) for e in value):
@@ -194,7 +199,10 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
             value = ", ".join(str(v) for v in value)
         rows.append([key, value])
     rows += [["ledger", line] for line in summary.get("ledger", [])]
-    return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    table = _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    if note := summary.get("hours_note"):
+        table["hours_note"] = f"{note} {E1_EVERY_HOUR}" if summary.get("every_hour_e1") else note
+    return table
 
 
 #: Columns a later contract added (``trip_s``: the frequency check's trip
