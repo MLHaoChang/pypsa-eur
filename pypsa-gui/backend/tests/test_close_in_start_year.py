@@ -199,3 +199,37 @@ def test_which_stored_cases_moved_is_read_from_the_network(
         investment_year_moved(n, None, fin) is False
         and investment_year_moved(n, {}, None) is False
     )
+
+
+@pytest.mark.parametrize("typed", [None, 2031])
+def test_a_case_moved_is_seen_beside_older_plant_of_another_owner_and_reads_out_of_date(
+    typed,
+):
+    """The site's battery stood in 2024; the developer closes in the year its panels start."""
+    import threading
+    from types import SimpleNamespace
+
+    import pypsa
+
+    import routers.results as R
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("StorageUnit", "bess", bus="b", build_year=2024)
+    n.add("Generator", "pv", bus="b", build_year=2031)
+    owners = [
+        {"asset_id": "bess", "component": "StorageUnit", "owner": "site"},
+        {"asset_id": "pv", "component": "Generator", "owner": "developer"},
+    ]
+    cods = {} if typed is None else {"pv": f"{typed}-01-01"}
+
+    def rules(close):
+        cfg = SimpleNamespace(
+            commercial={"value_flows": {"asset_owners": owners}},
+            finance={"financial_close": f"{close}-01-01", "cod_by_asset": cods},
+        )
+        key, parts = R._ic_assumptions(cfg, n, lock=threading.RLock())
+        return key, parts.get("case_rules") or {}
+
+    assert "investment_year" in rules(2031)[1]
+    assert "investment_year" not in rules(2030)[1]
