@@ -76,6 +76,8 @@ def _proposed_rows(project) -> list[dict]:
     if not path.is_file():
         return []
     df = pd.read_csv(path)
+    if list(df.columns) == [c for c in CUT_COLUMNS if c != "outcome"]:
+        df["outcome"] = None                                # a run from before the column
     if list(df.columns) != list(CUT_COLUMNS):
         raise HTTPException(status_code=422, detail=f"{FREQ_CUTS_CSV} does not have the cut "
                                                     f"contract's columns {', '.join(CUT_COLUMNS)}")
