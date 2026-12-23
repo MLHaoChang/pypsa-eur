@@ -366,7 +366,7 @@ describe('AssistantModelSettings', () => {
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ active_profile_id: 'ollama-local' }))
     renderSection()
     const user = userEvent.setup()
-    const says = 'chats without their own model don’t answer until you choose another'
+    const says = 'Chats without their own model get no answer until you choose another one.'
 
     await user.click(await screen.findByTestId('assistant-model-delete-ollama-local'))
     const dialog = await screen.findByRole('dialog')
