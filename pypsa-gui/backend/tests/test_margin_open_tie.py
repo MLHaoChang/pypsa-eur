@@ -183,6 +183,12 @@ def test_a_supply_with_outage_data_is_not_named():
     assert NOT_COUNTED not in _codes(_open(_net()))
 
 
+def test_only_the_supply_without_data_is_named():
+    n = _open(_no_data(_net(up=(("up", 100.0, 0.01), ("known", 50.0, 0.01)))))
+    f = reserve_margin_facts(n, _cfg())
+    assert f["not_counted"] == {"up": ["poc"]} and f["unpriceable"] == []
+
+
 def test_nothing_is_logged_when_every_supply_counts():
     lines = []
     reserve_margin_facts(_net(), _cfg(), emit=lines.append)
