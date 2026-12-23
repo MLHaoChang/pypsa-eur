@@ -1,5 +1,5 @@
-"""The island steady state and short circuit at the island critical hours
-(plan I4, I5 and I5b, run at I3b's hours).
+"""The island steady state and short circuit at every hour of the plan
+(plan I4, I5 and I5b; E9-01).
 
 Plan: ``docs/superpowers/plans/2026-10-07-campus-island-operation.md``.
 
@@ -21,26 +21,32 @@ each ``(period, hour)``:
 The island holds the units built in the hour's period (``status`` 1) and no
 others (``frequency.built``). Each table has fixed columns (the
 ``*_COLUMNS`` tuples), header only where it has nothing, so the panel reads
-one shape. ``summary`` names what failed: hours not viable or off the
-gate, blind relays, earth references lost on islanding, faults that cannot
-be determined.
+one shape. The load flow's tables (I4) have rows per hour. The fault, relay and
+earth tables (I5, I5b) have a block of rows per different result, whose
+``hours`` name every hour it holds for. ``summary`` says per check how many
+hours fail and which is the worst (``CHECKS``), and names what failed: hours
+not viable or off the gate, blind relays, earth references lost on
+islanding, faults that cannot be determined.
 
 A screening, as each module says; pandapower through I4, I5 and I5b.
 """
 import dataclasses
 import hashlib
+import math
 import pickle
 
 import pandas as pd
 
+from gridspine.static import every_hour
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
+from gridspine.static.planning_hours import hour_ranges
 from gridspine.static.frequency import RUNNING_RULE, _running_campus, _running_shares, built, cold_gensets
 
 CASES = ("islanding", "steady")
 _KEY = ("period", "hour")
-_CASE_KEY = ("period", "hour", "case")
+_CASE_KEY = ("period", "hours", "case")   # one block of rows per different result, with all its hours
 
 FLOW_COLUMNS = (*_KEY, "viable", "reason", "df_hz", "delta_p_ac_mw", "sync_df_hz", "sync_dv_pu", "gate_ok",
                 "gate_problems", "assumed")
@@ -63,9 +69,10 @@ EARTH_COLUMNS = (*_CASE_KEY, "bus", "earthed_grid", "earthed_island", "lost_on_i
                  "finding")
 EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "i_pickup_e_ka", "relay_e_ka", "fault_e_ka",
                        "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
-SUMMARY_KEYS = ("label", "ledger", "models", "island_hours", "not_viable_hours", "gate_failing_hours",
+SUMMARY_KEYS = ("label", "ledger", "models", "hours_rule", "hours_total", "hours_judged",
+                "not_judged_hours", "checks", "not_viable_hours", "gate_failing_hours",
                 "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours",
-                "running_rule", "hours_note")
+                "running_rule")
 #: The model behind each table (the panel names it from this text).
 MODELS = {
     "flow": "steady-state island load flow (pandapower), droop-weighted distributed slack, P and current limits "
@@ -269,54 +276,180 @@ def _with_pickup(campus, df, base, pickup):
                               for r in df["relay"]])
 
 
-def island_static_study(campus, hourly, hours, island_unit_hourly=None) -> IslandStatic:
+def _hours_context(campus, hourly, iu):
+    """What a worker keeps for all its hours: the tables by hour and the fault tables so far."""
+    by_hour = {key: g[["unit_id", "p_mw", "status"]].reset_index(drop=True)
+               for key, g in hourly.groupby(list(_KEY))}
+    unit_rows = {key: g for key, g in iu.groupby(list(_KEY))} if iu is not None else {}
+    empty = iu.iloc[:0] if iu is not None else None
+    return campus, by_hour, unit_rows, empty, {}
+
+
+def _judge_hour(context, hour) -> dict:
+    campus, by_hour, unit_rows, empty, kept = context
+    return island_static_hour(campus, by_hour[hour], unit_rows.get(hour, empty), None, kept)
+
+
+def island_static_study(campus, hourly, hours, island_unit_hourly=None, *, workers=1, should_stop=None,
+                        progress=None) -> IslandStatic:
     """I4, I5 and I5b at ``hours``, ``[(period, hour)]``, from the campus
-    hourly table and, when given, I3a's per-unit table (validated)."""
+    hourly table and, when given, I3a's per-unit table (validated). An hour
+    reads its rows of these two tables and the campus, nothing else, so hours
+    with the same rows are calculated once."""
     from gridspine.schema.island import validate_island_unit_hourly
 
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
-    acc = {name: [] for name, _ in TABLES}
-    kept: dict = {}
-    for period, hour in hours:
-        sel = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
-        rows = sel[["unit_id", "p_mw", "status"]].reset_index(drop=True)
-        urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
-        key = {"period": int(period), "hour": int(hour)}
-        for name, part in island_static_hour(campus, rows, urows, key, kept).items():
-            acc[name] += part
-    return IslandStatic(**{name: pd.DataFrame(acc[name], columns=list(cols)) for name, cols in TABLES})
+    hours = [(int(p), int(h)) for p, h in hours]
+    read = hourly[[*_KEY, "unit_id", "p_mw", "status"]].reset_index(drop=True)
+    alike = every_hour.alike_hours(hours, [read] if iu is None else [read, iu.reset_index(drop=True)])
+    ran = every_hour.judge_hours(hours, _judge_hour, _hours_context, (campus, read, iu), alike=alike,
+                                 n_workers=workers, should_stop=should_stop, progress=progress)
+    tables = {}
+    for name, cols in TABLES:
+        rows = [{**row, "period": p, "hour": h} for (p, h), found in ran.items() for row in found[name]]
+        tables[name] = pd.DataFrame(_blocks(rows) if "hours" in cols else rows, columns=list(cols))
+    return IslandStatic(**tables)
 
 
-def _pairs(df, cols, mask):
-    if not len(df):
-        return []
-    sel = df[mask(df)]
-    return sorted({tuple(int(v) if c in _KEY else str(v) for c, v in zip(cols, r)) for r in sel[list(cols)].values})
+def _blocks(rows) -> list:
+    """The rows of a fault table with ``hours`` for ``hour``: hours of one
+    period and case whose rows are the same to the last digit share one block,
+    which names them all (``hour_ranges``)."""
+    by_hour, hours, content = {}, {}, {}
+    for row in rows:
+        by_hour.setdefault((row["period"], row["case"], row["hour"]), []).append(
+            {c: v for c, v in row.items() if c != "hour"})
+    for (period, case, hour), block in by_hour.items():
+        key = (period, case, repr(block))
+        hours.setdefault(key, []).append(hour)
+        content.setdefault(key, block)
+    return [{**row, "hours": hour_ranges(hours[key])} for key, block in content.items() for row in block]
 
 
-def summary(study: IslandStatic, hours) -> dict:
-    """What failed, by hour (``SUMMARY_KEYS``); each entry a list.
+def hours_of(text) -> list:
+    """The hours that ``hour_ranges`` wrote: ``"1, 5-7"`` is 1, 5, 6, 7."""
+    out = []
+    for part in str(text).split(","):
+        first, _, last = part.strip().partition("-")
+        out += range(int(first), int(last or first) + 1)
+    return out
+
+
+def _entries(found) -> list:
+    """``[period, hours, *what]`` of ``{(period, hour, *what)}``, the hours as ranges."""
+    hours = {}
+    for period, hour, *what in sorted(found):
+        hours.setdefault((period, *what), []).append(hour)
+    return [[period, hour_ranges(hs), *what] for (period, *what), hs in sorted(hours.items())]
+
+
+#: Each check of the summary: how the worst of its figures is found, and the unit and limit of the figure.
+#: The relays' figure is the current they see over the current they need.
+CHECKS = {
+    "island_forms": (max, None, None),
+    "flow_gate": (max, None, None),
+    "voltage": (max, "pu", None),
+    "loading": (max, "%", 100.0),
+    "relays": (min, "", 1.0),
+    "earth_relays": (min, "", 1.0),
+    "earth_reference": (max, None, None),
+}
+_LOADING_TOL = 1e-9     # as the grid-connected loading check (campus_compliance.transformer_loading)
+
+
+def _findings(study) -> dict:
+    """``{check: [(hour, failed, figure, what)]}``, one entry per row the check
+    reads; ``failed`` is None where the row has no verdict. ``figure`` is 0 for
+    a check without one; ``what`` names the row's element. A voltage's figure is
+    how far it is beyond its band, negative within it."""
+    lo, hi = IF.IslandSettings().v_band
+
+    def rows(df):
+        for r in df.to_dict("records"):
+            for h in hours_of(r["hours"]) if "hours" in r else [r["hour"]]:
+                yield (int(r["period"]), int(h)), r
+
+    def ratio(current, need):
+        return float(current) / need if need > 0 else math.inf
+
+    return {
+        "island_forms": [(h, not r["viable"], 0.0, (str(r["reason"]),)) for h, r in rows(study.flow)],
+        "flow_gate": [(h, not r["gate_ok"], 0.0, ()) for h, r in rows(study.flow)],
+        "voltage": [(h, not r["in_band"], max(lo - r["vm_pu"], r["vm_pu"] - hi),
+                     (str(r["bus"]), float(r["vm_pu"])))
+                    for h, r in rows(study.flow_bus)],
+        "loading": [(h, r["loading_pct"] > 100.0 + _LOADING_TOL, r["loading_pct"], (str(r["kind"]), str(r["branch"])))
+                    for h, r in rows(study.flow_branch)],
+        "relays": [(h, r["verdict"] == BLIND, ratio(r["relay_ka"], r["s"] * r["pickup_ka"]),
+                    (str(r["case"]), str(r["relay"]))) for h, r in rows(study.relays)],
+        "earth_relays": [(h, None if r["verdict"] == NOT_DETERMINABLE else r["verdict"] == SEQ.BLIND_E,
+                          ratio(r["relay_e_ka"], r["sensitivity"] * r["i_pickup_e_ka"]),
+                          (str(r["case"]), str(r["relay"]))) for h, r in rows(study.earth_relays)],
+        "earth_reference": [(h, bool(r["lost_on_islanding"]), 0.0, (str(r["case"]), str(r["bus"])))
+                            for h, r in rows(study.earth)],
+    }
+
+
+def _check(name, rows, due) -> tuple:
+    """``(HoursFound, the summary's entry)`` of one check: an hour fails with
+    any failing row, has no verdict with a row that has none, and stands with
+    its worst row, a failing one before any other."""
+    worst, unit, limit = CHECKS[name]
+    by_hour = {}
+    for hour, failed, figure, what in rows:
+        by_hour.setdefault(hour, []).append((failed, figure, what))
+    hours = {}
+    for hour, found in by_hour.items():
+        failing = [x for x in found if x[0]]
+        verdict = True if failing else None if any(x[0] is None for x in found) else False
+        hours[hour] = (verdict, *worst(failing or found, key=lambda x: x[1])[1:])
+    found = every_hour.summarise(hours, due, value=lambda x: x[1], failed=lambda x: x[0], worst=worst)
+    at = found.worst_hour
+    entry = {
+        "check": name,
+        "hours_failed": len(found.failing),
+        "failing_hours": _entries(found.failing),
+        "hours_without_verdict": len(found.not_judged),
+        "worst_hour": None if at is None or unit is None and not found.failing else list(at),
+        "worst_value": None if unit is None else found.worst_value,
+        "unit": unit,
+        "limit": limit,
+        "where": list(hours[at][2]) if at is not None and (unit is not None or found.failing) else [],
+    }
+    return found, entry
+
+
+def summary(study: IslandStatic, due, no_row=None) -> dict:
+    """What each check found and what failed (``SUMMARY_KEYS``), the hours of
+    each entry as ranges. ``due``:
+    the hours to judge; ``no_row``: ``{hour: why}`` for those without a result.
     ``models`` maps each table to its model (``MODELS``); the driver keys it
     by file name."""
-    f = study.flow
+    due = [(int(p), int(h)) for p, h in due]
+    findings = _findings(study)
+    checks = {name: _check(name, rows, due) for name, rows in findings.items() if rows or name == "island_forms"}
+
+    def failing(name):
+        return _entries({(*h, *what) for h, failed, _, what in findings[name] if failed})
+
+    lost = {h for found, _ in checks.values() for h in found.failing}
+    found = every_hour.summarise({h: h in lost for h, *_ in findings["island_forms"]}, due=due, value=float, failed=bool)
+    unknown = {(*h, *what) for h, failed, _, what in findings["earth_relays"] if failed is None}
+    for r in study.unbalanced.to_dict("records"):
+        if str(r["note"] or "").startswith(NOT_DETERMINABLE):
+            unknown |= {(int(r["period"]), h, str(r["case"]), str(r["bus"])) for h in hours_of(r["hours"])}
     return {
         "label": LABEL,
         "ledger": [*SC.LEDGER, *SEQ.LEDGER, CASE_NOTE, STEADY_NOTE],
         "models": dict(MODELS),
-        "island_hours": [[int(p), int(h)] for p, h in hours],
-        "not_viable_hours": [list(x) for x in _pairs(f, ("period", "hour", "reason"), lambda d: ~d["viable"].astype(bool))],
-        "gate_failing_hours": [list(x) for x in _pairs(f, _KEY, lambda d: ~d["gate_ok"].astype(bool))],
-        "blind_relay_hours": [list(x) for x in _pairs(study.relays, (*_CASE_KEY, "relay"),
-                                                       lambda d: d["verdict"] == BLIND)],
-        "blind_earth_relay_hours": [list(x) for x in _pairs(study.earth_relays, (*_CASE_KEY, "relay"),
-                                                             lambda d: d["verdict"] == SEQ.BLIND_E)],
-        "earth_lost_hours": [list(x) for x in _pairs(study.earth, (*_CASE_KEY, "bus"),
-                                                      lambda d: d["lost_on_islanding"].astype(bool))],
-        "not_determinable_hours": sorted(
-            [list(x) for x in _pairs(study.earth_relays, (*_CASE_KEY, "relay"),
-                                     lambda d: d["verdict"] == NOT_DETERMINABLE)]
-            + [list(x) for x in _pairs(study.unbalanced, (*_CASE_KEY, "bus"),
-                                       lambda d: d["note"].fillna("").str.startswith(NOT_DETERMINABLE))]),
+        **every_hour.mark(found),
+        "not_judged_hours": [[p, h, (no_row or {}).get((p, h), "the hour has no result")] for p, h in found.not_judged],
+        "checks": [entry for _, entry in checks.values()],
+        "not_viable_hours": failing("island_forms"),
+        "gate_failing_hours": failing("flow_gate"),
+        "blind_relay_hours": failing("relays"),
+        "blind_earth_relay_hours": failing("earth_relays"),
+        "earth_lost_hours": failing("earth_reference"),
+        "not_determinable_hours": _entries(unknown),
         "running_rule": RUNNING_RULE,
-        "hours_note": None,  # the driver knows how many hours the run has
     }

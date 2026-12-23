@@ -656,12 +656,13 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
     return summary
 
 
-def island_static_campus(run_dir) -> dict:
-    """The island steady state and short circuit of a ranked run at its
-    island critical hours (plan I4, I5, I5b; see the module docstring).
+def island_static_campus(run_dir, workers=1, should_stop=None, progress=None) -> dict:
+    """The island steady state and short circuit of a ranked run at every
+    hour of the plan (plan I4, I5, I5b; see the module docstring; E9-01).
     Needs the campus island data; reads I3a's per-unit table when the run
-    has the island tables, for which gensets run at each hour. Returns the
-    summary it writes."""
+    has the island tables, for which gensets run at each hour. ``workers``,
+    ``should_stop`` and ``progress`` as in ``island_frequency_campus``.
+    Returns the summary it writes."""
     from gridspine.static import island_hours as IH
 
     run_dir = Path(run_dir)
@@ -670,16 +671,18 @@ def island_static_campus(run_dir) -> dict:
         raise ContractError("the campus has no island data (no unit has an island block); "
                             "the island steady state and short circuit need it")
     tables = _island_tables(run_dir)
-    hourly, _ = campus_tables(run_dir)
-    hours = island_hours(run_dir)
-    study = IH.island_static_study(campus, hourly, hours, tables[0] if tables is not None else None)
+    unit = tables[0] if tables is not None else None
+    hourly, pcc = campus_tables(run_dir)
+    plan = {(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])}
+    hours, no_row = _hours_to_judge(plan, hourly, hourly if unit is None else unit)
+    study = IH.island_static_study(campus, hourly, hours, unit, workers=workers, should_stop=should_stop,
+                                   progress=progress)
     for name, fname in ISLAND_STATIC_CSV.items():
         table = getattr(study, name)
         if name.startswith("flow"):  # LG-05 (GK A R3): the island load flow names its cable R basis
             table = with_basis(table, campus.net)
         _write_text_atomic(run_dir / fname, table.to_csv(index=False))
-    summary = IH.summary(study, hours)
-    summary["hours_note"] = _chosen_hours_only(run_dir, pd.DataFrame(hours, columns=["period", "hour"])) or None
+    summary = IH.summary(study, sorted(plan), no_row)
     summary["models"] = {ISLAND_STATIC_CSV[name]: text for name, text in summary["models"].items()}
     _write_text_atomic(run_dir / ISLAND_STATIC_SUMMARY_JSON, json.dumps(summary, indent=2))
     return summary
