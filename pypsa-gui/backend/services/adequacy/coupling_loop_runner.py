@@ -461,7 +461,10 @@ def start_coupling_loop(
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        return _hash(mc_inputs), against_goal(metrics, mc_inputs, target, seed=seed)
+        # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
+        return _hash(mc_inputs), against_goal(
+            metrics, mc_inputs, target, seed=seed, stop_event=stop_event
+        )
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the

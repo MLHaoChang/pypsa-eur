@@ -954,3 +954,41 @@ def test_the_other_ends_keep_the_projects_common_cause_groups(tmp_path):
     case = steps(RC.fleet_at(fleet, dict.fromkeys(keys, end)))
     assert case.units[0].q < end.out
     assert case.common_cause[0].q < as_run.common_cause[0].q
+
+
+def _undrawn_connection() -> pypsa.Network:
+    """100 MW behind one connection that is out for 500 h once in 1,000 years: 2,000 draws of a week hold no such
+    outage, so the simulation alone sees no shortfall, while the outage is worth 0.01 h."""
+    n = _network()
+    n.remove("Generator", ["g1", "g2"])
+    n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
+    n.add(
+        "Generator",
+        "connection",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        outage_rate_value=0.00005,
+        outage_rate_basis="FOR",
+        mttr_hours=500.0,
+    )
+    n.loads["p_set"] = 100.0
+    return n
+
+
+def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
+    client, install_network
+):
+    """Through the endpoint, so that a merge that drops the rule there is seen (second pass (18))."""
+    install_network(_undrawn_connection())
+    _set_goal(target_lole_h=0.005 * 8760 / 168)  # 0.005 h in the week
+    r = client.post(
+        "/api/results/mc", json={"draws": 200, "seed": 5, "cov_target": COV}
+    )
+    assert r.status_code == 200, r.text
+    result = _poll(client)["result"]
+    metrics, goal = result["metrics"], result["goal"]
+    assert metrics["lole_hours"] == 0.0 and metrics["lole_ci"][1] > 0.005
+    assert [r["name"] for r in metrics["rare_outages"]] == ["connection"]
+    assert goal["verdict"] == "not_confident" and goal["confident"] is False
+    assert goal["held_by"] == ["connection"]

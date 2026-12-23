@@ -372,6 +372,61 @@ def test_a_stop_starts_no_further_run():
     assert len(runs) == 1
 
 
+@pytest.mark.parametrize("cut", ["raises", "fewer draws"])
+def test_an_extra_run_cut_short_is_thrown_away_and_its_line_stays(cut):
+    """With one rare unit, with two (together first), and with two beside unlike batteries (one by one)."""
+    fleets = [
+        ([_unit("a", cap=1.0)], (_store(),)),
+        ([_unit("a", cap=1.0), _unit("b", cap=1.0)], (_store(),)),
+        ([_unit("a", cap=1.0), _unit("b", cap=1.0)], (_store("x"), _store("y", p=3.0))),
+    ]
+    for units, storage in fleets:
+        inputs = _inputs([_unit("own", cap=5.0, q=0.0), *units], storage=storage)
+        res = _simulate(inputs, 200, seed=2)
+        runs = []
+
+        def run(hub, areas, draws):
+            runs.append(1)
+            if cut == "raises":
+                raise mc.BatchStopped
+            return {**_run(hub, areas, draws), "n_samples": draws - 1}
+
+        out = R.with_rare_outages(res, inputs, run, passes=_goal(0.0))
+        assert len(runs) == 1
+        assert out["lole_ci"] == _raw(res, inputs)["lole_ci"] and out["rare_outages"]
+
+
+@pytest.mark.parametrize(
+    "stores, first",
+    [((_store("x"), _store("y", p=3.0)), 1), ((_store("x"),), 40)],
+    ids=["one by one", "together first"],
+)
+def test_the_extra_runs_have_a_limit_and_take_the_largest_lines_first(stores, first):
+    # The more hours out, the larger the line: r39 is the largest.
+    units = [_unit(f"r{i}", cap=1.0, q=1e-5 * (i + 1)) for i in range(40)]
+    inputs = _inputs([_unit("own", cap=5.0, q=0.0), *units], storage=stores)
+    res = _simulate(inputs, 100)
+    seen = []
+
+    def run(hub, _areas, draws):
+        seen.append([u.name for u in hub.units if getattr(u, "certain_outage", 0)])
+        # As if a shortfall were still there, so that no run settles it.
+        again = _simulate(inputs, draws)
+        ends = {
+            k: {**v, "lole_ci": [0.0, 8760.0]} for k, v in again["by_period"].items()
+        }
+        return {**again, "by_period": ends}
+
+    out = R.with_rare_outages(res, inputs, run, passes=_goal(-1.0))
+    assert len(seen) == R.MAX_EXTRA_RUNS and len(seen[0]) == first
+    alone = [x for [x] in seen[first > 1 :]]
+    assert alone == [f"r{39 - i}" for i in range(len(alone))]
+    assert len(out["rare_outages"]) == 40
+    # The lines without a run of their own stay on the upper end.
+    left = sum(x["upper_h"] for x in out["rare_outages"] if x["name"] not in alone)
+    assert left > 0.0 and out["lole_ci"][1] >= min(left, 8760.0)
+
+
 @pytest.mark.parametrize("step_h", [None, np.array([1.0, 6.0, 2.0, 3.0] * 6)])
 def test_the_chance_that_all_feeders_are_out_together(step_h):
     feeders = (("a", 0.2, 8.0), ("b", 0.1, 20.0))
@@ -682,3 +737,43 @@ def test_the_draws_that_would_settle_it(own_hi, needed, settle):
     assert (got["settle_reason"] is None) == (settle is not None)
     if settle == "own":
         assert 600 < own < 1900
+
+
+def test_a_pocket_with_many_feeders_counts_as_too_rarely_drawn_at_once():
+    def expected(feeders, load, draws=2000):
+        inputs = SimpleNamespace(
+            pockets=(SimpleNamespace(name="p", feeders=feeders, load=load),),
+            periods=((0, 0, 8760),),
+            step_h=None,
+        )
+        return R.expected_pocket_outages(inputs, draws)["p"]
+
+    load, most = np.ones(8760), R.MAX_JOINT_FEEDERS
+    for q in (0.002, 1e-12):
+        many = [(f"f{i}", q, 24.0) for i in range(40)]
+        # Above 0: a pocket that is never cut off has no line.
+        assert 0.0 < expected(many, load) < R.MIN_DRAWN
+    assert expected(many, np.zeros(8760)) == 0.0
+    assert expected([*many[:39], ("sure", 0.0, 24.0)], load) == 0.0
+    # The short way out is never above the exact chance, and one feeder fewer is still exact.
+    feeders = [(f"f{i}", 0.6, 5.0) for i in range(most + 1)]
+    assert R._joint_chance(feeders, load) == pytest.approx(0.6 ** (most + 1))
+    assert R._joint_chance(feeders[:most], np.ones(200)) > 5 * 0.6**most
+
+
+def test_a_stop_reaches_the_runs_a_loop_makes(monkeypatch):
+    inputs = _inputs(
+        [_unit("a", cap=1.0), _unit("own", cap=5.0, q=0.0)], storage=(_store(),)
+    )
+    res = _simulate(inputs, 200, seed=2)
+    stop, real, seen = threading.Event(), mc.mc_adequacy, []
+
+    def pressed(*a, **kw):
+        seen.append(kw["stop_event"])
+        stop.set()
+        return real(*a, **kw)
+
+    monkeypatch.setattr(mc, "mc_adequacy", pressed)
+    out = R.against_goal(res, inputs, 1e-9, seed=2, stop_event=stop, skip_miss=False)
+    assert seen == [stop]
+    assert out["lole_ci"] == _raw(res, inputs)["lole_ci"]

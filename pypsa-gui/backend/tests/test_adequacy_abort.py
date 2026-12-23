@@ -681,6 +681,11 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
     ALLOWED_BY_FILE = {
         "services/adequacy/mc_loop_runner.py": ("start_mc",),
         "services/adequacy/eh_study.py": ("_stage_mc_certify",),
+        # A rare outage's own extra run (Security (15), 23 December 2026). It
+        # is compared with nothing: `with_rare_outages` throws one that comes
+        # back short away, and the range stays as wide as before it
+        # (`test_an_extra_run_cut_short_is_thrown_away_and_its_line_stays`).
+        "services/adequacy/rare_outages.py": ("against_goal",),
     }
 
     offenders: list[str] = []
@@ -710,7 +715,8 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
 
     for rel in ("services/adequacy/elcc.py", "services/adequacy/portfolio.py",
                 "routers/results.py", "services/adequacy/mc_loop_runner.py",
-                "services/adequacy/eh_study.py"):
+                "services/adequacy/eh_study.py",
+                "services/adequacy/rare_outages.py"):
         src = pathlib.Path(rel).read_text()
         scan(rel, src, ast.parse(src), ())
     # Each exemption must still match a function that CALLS mc_adequacy, or a
