@@ -23,18 +23,22 @@ LEDGER = (
 
 
 def c_factor(vn_kv, case):
-    """The voltage factor of a fault at a bus of ``vn_kv`` in ``case``
+    """
+    The voltage factor of a fault at a bus of ``vn_kv`` in ``case``
     (``max`` or ``min``). The maximum is the same at every
-    voltage, so ``vn_kv`` may be None there; a minimum needs it."""
+    voltage, so ``vn_kv`` may be None there; a minimum needs it.
+    """
     if case == "max":
         return C_HV["max"]
     return (C_LV if vn_kv <= LV_KV else C_HV)[case]
 
 
 def calc_sc(net, **kwargs):
-    """pandapower's ``calc_sc`` with a bus of exactly 1 kV counted as low
-    voltage; ``net``'s own voltages are as before when it returns."""
-    import pandapower.shortcircuit as sc                      # ``c_factor`` alone needs no pandapower
+    """
+    Pandapower's ``calc_sc`` with a bus of exactly 1 kV counted as low
+    voltage; ``net``'s own voltages are as before when it returns.
+    """
+    import pandapower.shortcircuit as sc  # ``c_factor`` alone needs no pandapower
 
     vn = net.bus["vn_kv"].copy()
     net.bus["vn_kv"] = vn.where(vn != LV_KV, LV_KV * (1.0 - 1e-9))
