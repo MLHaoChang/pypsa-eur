@@ -16,7 +16,7 @@
 //   * `model_fallback` and `thinking` SSE frames, previously dropped by a
 //     `default`-less switch, now render.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { render, screen, cleanup, waitFor, act } from '@testing-library/react'
+import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
@@ -850,6 +850,30 @@ it('a reopened chat whose model cannot be used asks for one and keeps the messag
   await userEvent.setup().selectOptions(screen.getByTestId('chat-model-select'), 'openai-main')
   expect(await screen.findByText(/starts a new chat/)).toBeTruthy()
   expect(useChatStore.getState().profileId).toBeNull()
+})
+
+it('puts the files of a message that was not sent back too, and keeps what was typed since', async () => {
+  localStorage.setItem('chat:autoUncheckAfterSend', '1')
+  localStorage.setItem('chat:firstSendAck', '1')
+  try {
+    noChoice()
+    renderPanel()
+    await screen.findByRole('option', { name: 'Choose a model' })
+    let answer: (f: ChatFrame) => void = () => {}
+    vi.mocked(createChatStream).mockImplementation((_req, onFrame) => { answer = onFrame; return () => {} })
+    act(() => useChatStore.getState().setAttachedFileIds(['f1']))
+    await send('hello')
+    expect(useChatStore.getState().attachedFileIds).toEqual([])
+    const box = screen.getByTestId('chat-input') as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'one more thing' } })
+    act(() => UNUSABLE.forEach(answer))
+    expect(useChatStore.getState().attachedFileIds).toEqual(['f1'])
+    expect(box.value).toBe('hello\n\none more thing')
+  } finally {
+    localStorage.removeItem('chat:autoUncheckAfterSend')
+    localStorage.removeItem('chat:firstSendAck')
+    act(() => useChatStore.getState().setAttachedFileIds([]))
+  }
 })
 
 it('switches at once and keeps the message when no answer is in the chat yet', async () => {

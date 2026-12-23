@@ -2578,6 +2578,7 @@ def test_a_reopened_chat_whose_model_cannot_be_used_asks_you_to_choose(
         stored["profiles"].append({"id": "own-profile", "wire": "newer"})
         path.write_text(json.dumps(stored), encoding="utf-8")
     record = _one_turn("sess-gone", "own-profile", model)
+    record["assistant"].insert(0, {"type": "thinking", "thinking": "x", "signature": "y"})
     if model is None:
         del record["model"]
     _write_chat_jsonl(tmp_projects_dir, "GoneProfProj", [record])
@@ -2587,6 +2588,9 @@ def test_a_reopened_chat_whose_model_cannot_be_used_asks_you_to_choose(
         assert body["last_session_id"] == "sess-gone"
         assert body["bound_profile_id"] is None
         assert body["unusable_profile_id"] == "own-profile"
+        # Only what every kind of connection can take is kept for the next model.
+        kept = [m["content"] for m in chat_service.get_session("sess-gone").messages]
+        assert "hello" in str(kept) and "thinking" not in str(kept)
 
     def send(**extra):
         resp = client.post(

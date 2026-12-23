@@ -235,3 +235,25 @@ def test_the_memory_job_names_the_model_as_the_cause(no_model):
 
     _store(DAMAGED)
     assert dream._default_provider(None, None) == (None, "", dream.ERR_ANALYZER, None)
+
+
+def test_a_run_can_be_looked_at_without_a_usable_model(no_model, monkeypatch):
+    from routers import chat
+    from services import run_monitor
+
+    _store(DAMAGED)
+    monkeypatch.setattr(
+        run_monitor, "view", lambda task_id, provider_ready: [task_id, provider_ready]
+    )
+    assert chat._run_view("t1") == ["t1", False]
+
+
+def test_a_turn_without_a_profile_of_its_own_is_refused_too(no_model):
+    from harness.session import ChatSession
+
+    _store(DAMAGED)
+    session = ChatSession(model="a-model-of-that-profile")
+    frames = list(loop.run_turn(session, "hello"))
+    errors = [p["error_kind"] for name, p in frames if name == "error"]
+    assert errors == ["active_profile_unusable"]
+    assert no_model == [] and not session.messages

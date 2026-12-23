@@ -2940,11 +2940,13 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         if (d.error_kind === 'active_profile_unusable' || d.error_kind === 'unknown_profile_id') {
           // Nothing was sent or stored, so the message goes back to the box
           // instead of staying in the chat as if somebody had received it.
-          const { messages: shown, setMessages } = useChatStore.getState()
+          const { messages: shown, setMessages, attachedFileIds, setAttachedFileIds } = useChatStore.getState()
           const unsent = shown[shown.length - 1]
           if (unsent?.role === 'user' && unsent.display === undefined) {
             setMessages(shown.slice(0, -1))
-            setInput((prev) => prev.trim() ? prev : unsent.content)
+            setInput((prev) => prev.trim() ? `${unsent.content}\n\n${prev}` : unsent.content)
+            // With its files, also when they are unchecked after a send.
+            setAttachedFileIds([...new Set([...(unsent.attachment_file_ids ?? []), ...attachedFileIds])])
           }
         }
         closeStream()
