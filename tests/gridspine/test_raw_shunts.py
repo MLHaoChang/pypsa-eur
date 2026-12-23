@@ -1,4 +1,5 @@
-"""Capacitor banks and shunt reactors in the PSS/E files of a campus hour.
+"""
+Capacitor banks and shunt reactors in the PSS/E files of a campus hour.
 
 Oracles:
 * voltages: the .raw, read back by the importer (its own parser, a PyPSA network), has the bus voltages of the
