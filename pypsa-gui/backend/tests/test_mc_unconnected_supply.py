@@ -552,6 +552,20 @@ def test_an_import_whose_landing_bus_reaches_no_load_does_not_count():
     assert _lole(n) < 24.0 and not reach_matters(n)
 
 
+def test_wind_that_reaches_only_one_of_two_import_links_matters():
+    from services.adequacy.link_supply import reach_matters
+
+    n = hand_case(1.0, role=True)
+    n.add("Bus", "east", carrier="AC")
+    n.add("Link", "tie", bus0="east", bus1="grid", p_nom=50.0, carrier="AC")
+    second = n.links.loc["import"].to_dict() | {"bus0": "east"}
+    n.add("Link", "second import", **second)
+    n.links["eh_role"] = n.links["eh_role"].fillna("")
+    assert reach_matters(n)
+    n.links.at["tie", "p_min_pu"] = -1.0
+    assert not reach_matters(n)
+
+
 def test_a_backup_link_behind_a_shut_cable_does_not_count():
     """A fuel cell of 70 MW in place of the wind farm."""
     n = hand_case(_share(range(6)))
@@ -818,6 +832,7 @@ def test_a_battery_that_no_supply_reaches_gives_once_and_never_charges(where, st
 def test_a_battery_with_no_way_in_is_found_and_part_of_the_keys():
     from services.adequacy.coupling import snapshot_hash
     from services.adequacy.elcc import baseline_key
+    from services.adequacy.link_supply import reach_matters
 
     n = _with_battery((), where="site")
     assert sampled_fleet(n).storage[0].chargeable is None
@@ -829,10 +844,12 @@ def test_a_battery_with_no_way_in_is_found_and_part_of_the_keys():
     assert (
         inputs.hidden is None
     )  # nothing seems to charge it, so nothing is hidden there
+    assert reach_matters(n)
     n.add("Bus", "yard", carrier="AC")
     n.add("Link", "next", bus0="site", bus1="yard", p_nom=60.0)
     n.add("Link", "to shed", bus0="yard", bus1="shed", p_nom=60.0)
     assert sampled_fleet(n).storage[0].chargeable is None
+    assert not reach_matters(n)
     other = dataclasses.replace(
         inputs, storage=(dataclasses.replace(inputs.storage[0], chargeable=None),)
     )
@@ -929,3 +946,24 @@ def test_a_shipped_plant_whose_supplies_all_reach_keeps_its_stored_studies(templ
     from tests.test_energy_hub_templates_e2e import T, build_for_solve
 
     assert not reach_matters(build_for_solve(T, template))
+
+
+def test_the_screening_says_which_load_a_supply_does_not_reach():
+    import contextlib
+
+    from services.adequacy.copt_endpoint import build_copt_payload
+    from services.solver_service import SolverConfig
+
+    n = _two_loads()
+    n.add(
+        "Generator",
+        "diesel",
+        bus="a",
+        p_nom=5.0,
+        carrier="gas",
+        outage_rate_value=0.02,
+        outage_rate_basis="FOR",
+        mttr_hours=24.0,
+    )
+    out = build_copt_payload(n, SolverConfig(), get_lock=contextlib.nullcontext)
+    assert "leads from “pv” to “load a”" in str(out["assumptions"])

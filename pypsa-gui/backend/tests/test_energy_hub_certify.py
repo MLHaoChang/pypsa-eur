@@ -161,6 +161,30 @@ def test_the_certification_names_steps_that_are_not_one_hour():
         assert (clock or {}).get("step_hours") == (None if hours == 1 else [3.0])
 
 
+def test_the_certification_records_a_supply_that_reaches_no_load():
+    """E4-38: the study's assumptions on the screen take these lines from here."""
+    pack = default_off_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(
+            ens_cap_permyriad=2000.0, target_lole_h=3.0,
+            certification_metric="mc_lole"),
+        "levers": default_off_grid_pack().levers.model_copy(
+            update={"storage_duration": False}),
+        "mc_draws": 20,
+    })
+    for alone in (False, True):
+        n = islanded_certify_network()
+        if alone:
+            n.add("Bus", "far", carrier="AC")
+            n.add("Link", "shut", bus0="far", bus1=n.loads.bus.iloc[0], p_nom=5.0, p_max_pu=0.0, carrier="AC")
+            n.add("Generator", "far wind", bus="far", carrier="wind", p_nom=5.0, outage_rate_value=0.01,
+                  outage_rate_basis="FOR", mttr_hours=24.0)
+        report = _run(n, pack, stages=("apply_pack", "ens_solve", "mc_certify", "assemble"))
+        lines = report.sections["certification"].payload.get("supply_reach")
+        assert (lines is not None) == alone
+    ((kind, said),) = lines
+    assert kind == "left_out" and "“far wind”" in said
+
+
 @pytest.mark.live_solve
 def test_weak_flexible_default_pipeline_certifies_with_loose_target():
     n = certifiable_weak_network()
