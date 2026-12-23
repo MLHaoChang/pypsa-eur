@@ -341,6 +341,11 @@ describe('ReliabilityBullet', () => {
     expect(screen.getByTestId('hub-results-reliability-bar').className).toContain(tone)
     expect(screen.getByTestId('hub-results-reliability-ci-words').textContent).toMatch(/from the good case .* to the bad case/)
   })
+  it('a staged plan on assumed failure data names the period both cases are for (E4-11)', () => {
+    render(<ReliabilityBullet lole={9} target={3} ci={null} stale={false} period="2035" assumed={{ good: 1, bad: 9, verdict: 'inconclusive' }} />)
+    expect(screen.getByTestId('hub-results-reliability-chart').textContent)
+      .toMatch(/Expected shortfall 1(\.0)? h\/yr to 9(\.0)? h\/yr in the 2035 period, goal 3 h\/yr/)
+  })
   it('assumed failure data without a bad case: under the goal is not a reached goal', () => {
     const assumed = assumedCases({ text: null, figure: '3.2 h a year in the good case', notes: [], good_h_per_year: 3.2, bad_h_per_year: null }, 'inconclusive')
     render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} assumed={assumed} />)
