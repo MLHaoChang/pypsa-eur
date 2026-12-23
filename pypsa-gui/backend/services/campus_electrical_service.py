@@ -2235,7 +2235,7 @@ def _settings(raw: dict, known: dict, project=None) -> dict:
                                                     f"got {s['pcc_tap_control']!r}")
     share = s["cable_derating"]
     if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1:
-        raise HTTPException(status_code=422, detail=f"cable_derating must be in (0, 1], got {share!r}")
+        raise HTTPException(status_code=422, detail=f"cable_derating must be above 0 and at most 1, got {share}")
     return s
 
 
