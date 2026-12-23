@@ -132,7 +132,7 @@ def test_a_common_cause_and_a_maintenance_window_take_every_machine():
 
 
 def test_ten_machines_come_close_to_their_average_share():
-    """The hours short of ten machines drawn one by one, beside the share taken off in every hour."""
+    """The mean output of ten machines drawn one by one, beside the share taken off in every hour."""
     out = R.CLASSES["wind_farm"].range.bad.out
     n = _net(52.0)
     inputs = sampled_fleet(n)
