@@ -220,7 +220,7 @@ def _poll(client, timeout: float = 300.0) -> dict:
         r = client.get("/api/results/mc")
         assert r.status_code == 200, r.text
         body = r.json()
-        if body.get("status") in ("done", "failed"):
+        if body.get("status") in ("done", "failed", "aborted"):
             return body
         time.sleep(0.05)
     raise AssertionError(f"the MC run never finished: {body!r}")
@@ -311,6 +311,26 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
 
 
 # ── ★ the mutual-exclusion mesh ───────────────────────────────────────────
+
+
+def test_a_run_stopped_in_its_first_batch_is_stopped_without_a_result(
+    client, install_network, session_state, monkeypatch
+):
+    from services.adequacy import mc
+
+    install_network(_network())
+    real = mc._simulate_blocks
+
+    def stopped(inputs, **kw):
+        kw["stop_event"].set()
+        return real(inputs, **kw)
+
+    monkeypatch.setattr(mc, "_simulate_blocks", stopped)
+    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert (body["status"], body["result"]) == ("aborted", None)
+    assert "before its first batch" in body["error"]
 
 
 def test_409_mesh_between_mc_frontier_sweep_and_solve(

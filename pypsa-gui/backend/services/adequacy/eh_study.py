@@ -642,6 +642,8 @@ def _stage_mc_certify(st: _Study) -> None:
             cov_target=st.mc_cov_target, stop_event=st.stop_event)
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
+    except mc_mod.BatchStopped:
+        pass  # no figures; the stop itself is recorded below
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",

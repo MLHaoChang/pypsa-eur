@@ -117,6 +117,33 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
+@pytest.mark.parametrize("odd", ["text", 5, 0, True, 1.5, [1], ["text"], [None]])
+def test_a_record_it_cannot_read_counts_as_old(odd):
+    reports = [{"pipeline": odd}, {"pipeline": {"stages": odd}}]
+    if not isinstance(odd, list):
+        reports.append(odd)
+    for report in reports:
+        assert R.outdated(_record(report=report), None) is True
+
+
+@pytest.mark.parametrize("odd", ["text", 5, True, {"a": 1}, [None, 4], [["x"]]])
+def test_the_readers_of_a_studys_steps_survive_odd_values(odd):
+    from services.adequacy.eh_review import review_report
+    from services.reports import evidence
+
+    for clock in (odd, {"notes": odd, "step_hours": odd}):
+        payload = {
+            "clock": clock,
+            "verdict": "inconclusive",
+            "below_floor": True,
+            "target_lole_h": 1.0,
+            "resolution_floor_h": 52.1,
+        }
+        assert "Metric" in str(evidence._t_certification(payload))
+        section = {"status": "ok", "note": None, "payload": payload}
+        assert review_report({"sections": {"certification": section}})
+
+
 @pytest.fixture
 def open_project(monkeypatch):
     """A project at revision 0 whose network is ``ctx.network``."""

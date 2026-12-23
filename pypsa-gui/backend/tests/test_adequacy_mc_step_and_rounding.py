@@ -9,6 +9,7 @@ and repairs run on the time index's steps, not on one hour per step.
 
 import dataclasses
 import itertools
+import time
 import types
 
 import numpy as np
@@ -257,6 +258,99 @@ def test_a_step_is_the_limit_of_ever_shorter_parts(kind):
     assert (apart[10] < apart[60] / 3 + 1e-6).all()
 
 
+def _both_ways(monkeypatch, run):
+    """``run()`` with every pair of stores compared, and with neighbours only."""
+    monkeypatch.setattr(M, "FEW_STORES", 10**9)
+    pairs = run()
+    monkeypatch.setattr(M, "FEW_STORES", 1)
+    return pairs, run()
+
+
+@pytest.mark.parametrize("kind", ["two stores", "three stores", "pocket", "two areas"])
+def test_neighbours_alone_give_the_answer_of_every_pair(kind, monkeypatch):
+    for seed in range(30):
+        pairs, neighbours = _both_ways(monkeypatch, _random_case(kind, seed, steps=8))
+        assert neighbours == pytest.approx(pairs, rel=1e-9, abs=1e-6)
+
+
+def _many(rng, count, draws):
+    """Stores with their energies, many of them level, empty, full, or apart by
+    about the tolerance; a surplus or a deficit per draw."""
+    e_nom = rng.choice([1.0, 40.0, 1e6], count) * rng.uniform(0.5, 1.0, count)
+    some = rng.uniform(0.0, 1.0, (4, draws))[rng.integers(0, 4, (count, draws)),
+                                             np.arange(draws)]  # fmt: skip
+    soc = np.where(rng.random((count, draws)) < 0.3, some * 0.4,
+                   some * e_nom[:, None])  # fmt: skip
+    soc = np.where(rng.random((count, draws)) < 0.1, e_nom[:, None], soc)
+    soc += rng.integers(-3, 4, (count, draws)) * 0.3e-9 * np.maximum(soc, 1.0)
+    soc = np.clip(soc, 0.0, e_nom[:, None])
+    p = rng.uniform(0.0, 10.0, (count, 1)) * (rng.random((count, draws)) < 0.9)
+    eff = rng.uniform(0.8, 1.0, (2, count))
+    need = rng.uniform(-6.0, 6.0, draws) * count
+    return need, soc, p, e_nom, *eff
+
+
+def test_many_stores_share_and_meet_as_every_pair_says(monkeypatch):
+    rng = np.random.default_rng(4)
+    for _ in range(60):
+        need, soc, p, e_nom, *eff = _many(rng, int(rng.integers(9, 40)), 50)
+
+        def run():
+            rest, slope = M._fullest_first(need, soc, p, e_nom, *eff)  # noqa: B023
+            return rest, slope, M._next_change(soc, slope, e_nom)  # noqa: B023
+
+        pairs, neighbours = _both_ways(monkeypatch, run)
+        for a, b in zip(pairs[:2], neighbours[:2], strict=True):
+            np.testing.assert_allclose(b, a, atol=1e-7)
+        # A meeting may be read early or late by the tolerance's width, no more.
+        fast = np.abs(neighbours[1]).max(axis=0)
+        width = 2e-9 * np.maximum(soc.max(axis=0), 1.0)
+        closing = np.maximum(fast, 1e-6)
+        assert (np.abs(pairs[2] - neighbours[2]) * closing <= 10 * width)[
+            np.isfinite(pairs[2])
+        ].all()
+        assert (np.isfinite(pairs[2]) == np.isfinite(neighbours[2])).all()
+
+
+def test_many_huge_stores_level_within_rounding_share():
+    # Twelve stores of a million MWh, 1e-4 MWh apart: one level, 1 MW each.
+    soc = 9e5 + np.arange(12.0)[:, None] * 1e-5
+    rest, slope = M._fullest_first(np.array([12.0]), soc, np.full((12, 1), 10.0),
+                                   np.full(12, 1e6), *np.ones((2, 12)))  # fmt: skip
+    assert rest.tolist() == [0.0]
+    assert slope[:, 0] == pytest.approx([-1.0] * 12)
+
+
+def test_a_store_does_not_pass_a_row_of_near_ones_unseen():
+    # Each is level with the next (4e-8 MWh of 100), the first and the third not.
+    soc = 100.0 + np.arange(12.0)[:, None] * 4e-8
+    slope = np.zeros((12, 1))
+    slope[-1] = -1.0
+    assert 0.0 < M._next_change(soc, slope, np.full(12, 200.0))[0] < 1e-6
+
+
+def test_a_hundred_stores_on_long_steps_run_in_seconds():
+    # Comparing every pair took over 4 minutes for these 80 steps.
+    rng = np.random.default_rng(1)
+    k = 80
+    inp = M.MCInputs(
+        units=tuple(CoptUnit(f"u{i}", 11.0, 0.06, mttr_hours=40.0) for i in range(10)),
+        residual=85 + 25 * np.sin(np.arange(k) * np.pi / 4) + rng.normal(0, 6, k),
+        weights=np.full(k, 3.0),
+        periods=(("ALL", 0, k),),
+        storage=tuple(
+            M.StorageSpec(f"s{i}", p, p * h, 0.95, 0.9)
+            for i, (p, h) in enumerate(zip(rng.uniform(0.6, 2.4, 100),
+                                           rng.uniform(1, 8, 100), strict=True))
+        ),
+        nyears=1.0,
+        step_h=np.full(k, 3.0),
+    )  # fmt: skip
+    start = time.process_time()
+    M.simulate(inp, draws=250, seed=1)
+    assert time.process_time() - start < 60.0
+
+
 def test_the_order_of_the_stores_is_not_kept_from_the_steps_start():
     # 10 MW for 3 h. The 20 MWh store serves first; at 15 MWh, 0.5 h in, it is
     # level with the 4 MW one, which then helps. Kept in order it would be
@@ -267,7 +361,7 @@ def test_the_order_of_the_stores_is_not_kept_from_the_steps_start():
 def test_an_endless_run_of_changes_stops_with_an_error():
     calls = []
 
-    def flows():  # full, then empty, then full again: never the end of the step
+    def flows(_busy):  # full, then empty, then full again: never the end of the step
         calls.append(1)
         assert len(calls) <= 10 * M.MAX_CHANGES, "no guard"
         slope = 1e9 if soc[0, 0] <= 0.0 else -1e9

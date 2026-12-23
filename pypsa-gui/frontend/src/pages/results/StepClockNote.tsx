@@ -10,12 +10,20 @@ export interface StepClock {
 /** Whether a part of a step can count, so that one whole step without supply is
  *  not the smallest shortfall a run can show. */
 export const countsPartSteps = (clock: StepClock | null | undefined): boolean =>
-  (clock?.step_hours ?? []).some((h) => h !== 1)
+  list(clock?.step_hours).some((h) => h !== 1)
+
+// A stored record may hold anything here.
+const list = <T,>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : [])
+
+/** The notes as texts. */
+export const clockNotes = (clock: StepClock | null | undefined): string[] =>
+  list(clock?.notes).filter((x) => typeof x === 'string')
 
 export function StepClockNote({ clock, testId }: {
   clock: StepClock | null | undefined
   testId: string
 }) {
-  if (!clock?.notes?.length) return null
-  return <p className="text-[10px] text-muted" data-testid={testId}>{clock.notes.join(' ')}</p>
+  const notes = clockNotes(clock)
+  if (!notes.length) return null
+  return <p className="text-[10px] text-muted" data-testid={testId}>{notes.join(' ')}</p>
 }
