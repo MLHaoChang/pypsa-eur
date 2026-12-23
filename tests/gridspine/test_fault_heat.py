@@ -209,7 +209,9 @@ def test_a_fault_at_the_terminals_of_a_unit_with_its_own_transformer_keeps_its_c
     from gridspine.ingest.campus import build_campus
     from tests.gridspine.test_island_sc import a_genset_island
 
-    camp = build_campus(a_genset_island(with_unit_trafo=True))
+    spec = a_genset_island(with_unit_trafo=True)
+    spec["campus"]["units"]["H"] = {**diesel(), "bus": "PCC"}  # its share comes through the transformer
+    camp = build_campus(spec)
     levels = ISC.island_fault_levels(camp)
     assert "GLV" in SEQ._unit_buses(camp, ISC._sources(camp, None))
     assert levels["ikss_min_end_ka"].tolist() == pytest.approx(
