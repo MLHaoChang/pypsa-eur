@@ -50,15 +50,13 @@ def _own_units(n, inputs, buses: set[str], hours: int) -> list[tuple]:
     ``buses`` that can carry an outage of any length."""
     from services.adequacy.copt import _availability_mw
 
-    together = {
-        str(m) for ev in inputs.common_cause for m in getattr(ev, "members", ()) or ()
-    }
+    together = {int(m) for ev in inputs.common_cause for m in ev.members}
     out_for = dict(getattr(inputs, "planned_out", ()) or ())
     gens = n.generators
     found = []
     for i, u in enumerate(inputs.units):
         name = str(u.name)
-        if _unit_bus(n, name) not in buses or name in together:
+        if _unit_bus(n, name) not in buses or i in together:
             continue
         if name in gens.index and "e_sum_max" in gens.columns:
             if math.isfinite(float(gens.at[name, "e_sum_max"])):

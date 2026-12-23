@@ -41,9 +41,13 @@ def _unit(name, mw, q=0.0):
     return CoptUnit(name=name, capacity_mw=mw, q=q, mttr_hours=10.0)
 
 
-def _store(name, mw, mwh):
+def _store(name, mw, mwh, *, eff_store=1.0, eff_dispatch=1.0):
     return StorageSpec(
-        name, p_nom_mw=mw, e_nom_mwh=mwh, eff_store=1.0, eff_dispatch=1.0
+        name,
+        p_nom_mw=mw,
+        e_nom_mwh=mwh,
+        eff_store=eff_store,
+        eff_dispatch=eff_dispatch,
     )
 
 
@@ -168,66 +172,116 @@ def test_two_batteries_share_the_way_back(out_hours, step):
     assert got == pytest.approx((H, H * 5.0))
 
 
-def _reference(h, own, up_f, up_o, load, into, back, residual, hub, bat, soc):
-    """One hour by hand: ``(pocket short, hub short, battery MWh after)``."""
+def _reference(up_f, up_o, own, load, into, back, residual, hub, bat, soc):
+    """One hour by hand: ``(pocket short, hub short, battery MWh after)``.
+    ``bat``: MW, MWh, efficiency in and out."""
     carried = into if up_f else 0.0
     out = back[0] * up_f + back[1] * up_o
+    # Half of what leaves by the outlet is lost.
+    arrives = (back[0] * up_f + back[1] * up_o * 0.5) / out if out else 1.0
     gap = load - own
-    power, energy = bat
+    power, energy, eff_in, eff_out = bat
+
+    def charge(mw):
+        nonlocal soc, power
+        take = min(mw, power, (energy - soc) / eff_in)
+        soc, power = soc + take * eff_in, power - take
+
+    def give(mw):
+        nonlocal soc, power
+        got = min(mw, power, soc * eff_out)
+        soc, power = soc - got / eff_out, power - got
+        return got
+
+    pocket = 0.0
     if gap > carried:  # the battery serves the pocket, then takes the hub's part
-        give = min(gap - carried, power, soc)
-        soc, power = soc - give, power - give
-        pocket, brought, sent = gap - carried - give, carried, 0.0
+        pocket, brought, sent = gap - carried, carried, 0.0
+        pocket -= give(pocket)
     else:
-        pocket, brought = 0.0, max(gap, 0.0)
+        brought = max(gap, 0.0)
         sent = min(max(-gap, 0.0), out)
-        take = min(max(-gap, 0.0) - sent, power, energy - soc)
-        soc, power = soc + take, power - take
-    need = residual - load + brought - sent - hub
+        charge(max(-gap, 0.0) - sent)
+    need = residual - load + brought - sent * arrives - hub
     if need > 0:
-        give = min(need, power, soc, brought + out - sent)
-        return pocket, need - give, soc - give
-    take = min(-need, power, energy - soc, carried - brought + sent)
-    return pocket, 0.0, soc + take
+        need -= give(min(need, brought))
+        need -= arrives * give(min(need / arrives, out - sent))
+        return pocket, need, soc
+    charge(min(-need, carried - brought + sent))
+    return pocket, 0.0, soc
 
 
+@pytest.mark.parametrize("step", [None, 1.0])
 @pytest.mark.parametrize("case", range(60))
-def test_against_an_hourly_dispatch_written_for_this_test(out_hours, case):
+def test_against_an_hourly_dispatch_written_for_this_test(out_hours, case, step):
     rng = np.random.default_rng(case)
     gone = {x: np.flatnonzero(rng.random(H) < 0.3) for x in ("f", "away", "own", "hub")}
     out_hours(**gone)
     load, into, b0, b1 = (rng.integers(0, 15, H).astype(float) for _ in range(4))
     rest = rng.integers(0, 12, H).astype(float)
     own, hub = float(rng.integers(0, 20)), float(rng.integers(5, 25))
-    bat = (float(rng.integers(1, 12)), float(rng.integers(5, 60)))
+    bat = (float(rng.integers(1, 12)), float(rng.integers(5, 60)), 0.9, 0.8)
     spec = _pocket(
-        load, into, [b0, b1], outlets=("away",), units=("own",), stores=("bat",)
+        load,
+        into,
+        [b0, b1],
+        outlets=("away",),
+        back_eff=(np.ones(H), np.full(H, 0.5)),
+        units=("own",),
+        stores=("bat",),
     )
     got = _run_hours(
         spec,
         load + rest,
         [_unit("own", own, 0.1), _unit("hub", hub, 0.1)],
-        [_store("bat", *bat)],
+        [_store("bat", *bat[:2], eff_store=bat[2], eff_dispatch=bat[3])],
         soc=0.5,
+        step=step,
     )
+    # The continuous step against 400 short ones, which it is the limit of.
+    parts = 1 if step is None else 400
     soc, hours, mwh = bat[1] / 2, 0.0, 0.0
-    for h in range(H):
+    for h in np.repeat(np.arange(H), parts):
         a, b, soc = _reference(
-            h,
-            own * (h not in gone["own"]),
             h not in gone["f"],
             h not in gone["away"],
-            load[h],
-            into[h],
-            (b0[h], b1[h]),
-            load[h] + rest[h],
-            hub * (h not in gone["hub"]),
-            bat,
+            own * (h not in gone["own"]) / parts,
+            load[h] / parts,
+            into[h] / parts,
+            (b0[h] / parts, b1[h] / parts),
+            (load[h] + rest[h]) / parts,
+            hub * (h not in gone["hub"]) / parts,
+            (bat[0] / parts, *bat[1:]),
             soc,
         )
-        hours += a > 1e-9 or b > 1e-9
+        hours += (a > 1e-9 or b > 1e-9) / parts
         mwh += a + b
-    assert got == pytest.approx((hours, mwh), abs=1e-6)
+    close = 1e-6 if step is None else 0.02
+    assert got == pytest.approx((hours, mwh), abs=close)
+
+
+@pytest.mark.parametrize("step", [None, 1.0])
+def test_a_loss_on_the_way_back_comes_out_of_the_pocket(out_hours, step):
+    # The hub lacks 8 MW for good. The pocket covers its own 10 MW and has 6
+    # to spare for ever, or a battery of 60 MWh; half of it is lost on the way.
+    out_hours()
+    half = dict(back_eff=(np.full(H, 0.5),))
+    spec = _pocket(10.0, 20.0, [100.0], units=("own",), **half)
+    got = _run_hours(spec, 18.0, [_unit("own", 16.0)], step=step)
+    assert got == pytest.approx((H, H * 5.0))
+    spec = _pocket(0.0, 20.0, [100.0], stores=("bat",), **half)
+    got = _run_hours(spec, 8.0, [], [_store("bat", 50.0, 60.0)], step=step)
+    assert got[1] == pytest.approx(H * 8.0 - 30.0)
+
+
+@pytest.mark.parametrize("step", [None, 1.0])
+def test_a_battery_that_only_replaces_what_it_takes_loses_nothing(out_hours, step):
+    # The pocket's battery carries its own 10 MW, which the hub then has free.
+    out_hours()
+    spec = _pocket(10.0, 20.0, [100.0], stores=("bat",), back_eff=(np.full(H, 0.5),))
+    got = _run_hours(
+        spec, 10.0 + 8.0, [_unit("hub", 8.0)], [_store("bat", 50.0, 500.0)], step=step
+    )
+    assert got == pytest.approx((0.0, 0.0))
 
 
 def test_a_way_back_that_is_wide_enough_changes_no_draw():
@@ -261,7 +315,16 @@ def test_a_way_back_that_is_wide_enough_changes_no_draw():
 
 
 @pytest.mark.parametrize(
-    "bad", [dict(back_mw=()), dict(back_mw=(np.zeros(H),)), dict(feeder_mw=())]
+    "bad",
+    [
+        dict(back_mw=()),
+        dict(back_mw=(np.zeros(H),)),
+        dict(feeder_mw=()),
+        dict(back_eff=(np.ones(H),)),
+        dict(back_eff=(np.ones(H), np.zeros(H))),
+        dict(back_eff=(np.ones(H), np.full(H, 1.1))),
+        dict(back_eff=(np.ones(H), np.ones(H - 1))),
+    ],
 )
 def test_sizes_back_that_do_not_fit_are_refused(bad):
     good = _pocket(1.0, 2.0, [0.0, 1.0], outlets=("away",))
@@ -272,7 +335,7 @@ def test_sizes_back_that_do_not_fit_are_refused(bad):
 def test_the_stored_result_depends_on_the_way_back():
     from services.adequacy.elcc import baseline_key
 
-    def key(back):
+    def key(back, eff=1.0):
         inputs = MCInputs(
             units=(_unit("hub", 50.0),),
             residual=np.full(H, 5.0),
@@ -280,13 +343,14 @@ def test_the_stored_result_depends_on_the_way_back():
             periods=(("ALL", 0, H),),
             storage=(),
             nyears=1.0,
-            pockets=(_pocket(5.0, 6.0, [back]),),
+            pockets=(_pocket(5.0, 6.0, [back], back_eff=(np.full(H, eff),)),),
         )
         return baseline_key(
             inputs, draws=2, seed=0, cov_target=0.1, max_draws=2, batch=2
         )
 
     assert key(1.0) == key(1.0) != key(2.0)
+    assert key(1.0) != key(1.0, 0.5)
 
 
 # ── from the network ────────────────────────────────────────────────────
@@ -296,7 +360,10 @@ def _backs(n):
     back = cf.critical_feeders(
         n, hub_buses=["island", "crit"], import_links=["import_poc"]
     )[2]
-    return {x: float(mw.max()) for x, (_, _, mw) in back[("crit",)].items()}
+    return {
+        x: (float(mw.max()), float(eff.min()))
+        for x, (_, _, mw, eff) in back[("crit",)].items()
+    }
 
 
 def test_every_link_out_of_the_pocket_counts_with_its_loss():
@@ -304,24 +371,36 @@ def test_every_link_out_of_the_pocket_counts_with_its_loss():
     assert _backs(n) == {}  # one way
     n.links.at["crit_feeder", "p_min_pu"] = -0.5
     n.links.at["crit_feeder", "efficiency"] = 0.9
-    # Run in reverse 10 MW reach the hub's end and 9 the pocket's: the smaller.
+    # At most its size leaves, and an efficiency above 1 adds nothing.
     _second(n, "away", bus0="crit", bus1="island", p_nom=8.0, efficiency=0.5)
     _second(n, "gain", bus0="crit", bus1="island", p_nom=2.0, efficiency=3.0)
-    assert _backs(n) == pytest.approx({"crit_feeder": 9.0, "away": 4.0, "gain": 2.0})
+    _second(n, "never", bus0="crit", bus1="island", p_nom=2.0, efficiency=0.0)
+    assert _backs(n) == {
+        "crit_feeder": (10.0, 0.9),
+        "away": (8.0, 0.5),
+        "gain": (2.0, 1.0),
+    }
 
 
 @pytest.mark.parametrize(
-    "p_min, away, mwh",
-    [(0.0, None, 8760 * 5.0), (-0.05, None, 8760 * 4.0), (0.0, 3.0, 8760 * 2.0)],
+    "p_min, away, eff, mwh",
+    [
+        (0.0, None, 1.0, 8760 * 5.0),
+        (-0.05, None, 1.0, 8760 * 4.0),
+        (0.0, 3.0, 1.0, 8760 * 2.0),
+        (0.0, 3.0, 0.5, 8760 * 3.5),
+    ],
 )
-def test_a_study_holds_the_limit(p_min, away, mwh):
+def test_a_study_holds_the_limit(p_min, away, eff, mwh):
     # The hub's own plants give 45 MW for a load of 50; the must-stay-on bus
     # needs 10 of its 30 MW and could cover the rest.
     n = _own_unit(_hub_with_one_critical_feeder(feeder_rate=1e-9), mw=30.0)
     n.generators.loc[["gen_a", "gen_b"], "p_nom"] = 22.5
     n.links.at["crit_feeder", "p_min_pu"] = p_min
     if away:
-        _second(n, "away", bus0="crit", bus1="island", p_nom=away, rate=1e-9)
+        _second(
+            n, "away", bus0="crit", bus1="island", p_nom=away, efficiency=eff, rate=1e-9
+        )
     inputs = _certified_inputs(n)
     lole, eue = simulate(inputs, draws=2, seed=0)
     assert eue.mean() == pytest.approx(mwh, rel=1e-3)

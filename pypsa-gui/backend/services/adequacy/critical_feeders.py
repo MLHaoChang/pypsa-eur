@@ -121,8 +121,8 @@ class Pocket:
     q: dict[str, float] = field(default_factory=dict)
     feeder_mw: dict[str, np.ndarray] = field(default_factory=dict)
     # E4-28: per Link that can carry power from the pocket to the hub (a feeder
-    # or not) its outage rate and repair time (None: not known) and the MW per
-    # snapshot the hub gets through it at most.
+    # or not) its outage rate and repair time (None: not known), the MW per
+    # snapshot that leave the pocket at most and the share of it that arrives.
     back: dict[str, tuple] = field(default_factory=dict)
     # E4-29, a bus on the way (``upstream_buses``): per snapshot the probability
     # that it is short and the MW it is expected to lack, in place of its
@@ -220,10 +220,10 @@ def _delivers(n, lk: str, side_bus: str, size: np.ndarray, blocks) -> np.ndarray
     return out
 
 
-def _reaches_hub(n, lk: str, end: str, size: np.ndarray, blocks) -> np.ndarray:
-    """MW the hub gets at most through Link ``lk`` from a pocket at its
-    ``end``, per snapshot: never more than what leaves the pocket, so an
-    efficiency only lowers it, whichever way the Link runs (E4-28)."""
+def _leaves(n, lk: str, end: str, size: np.ndarray, blocks) -> tuple:
+    """``(MW that leave a pocket at Link ``lk``'s ``end`` for the hub at most,
+    share of it that arrives)`` per snapshot, whichever way the Link runs; an
+    efficiency above 1 adds nothing (E4-28)."""
     from services.adequacy.eh_stages import LINK_EFFICIENCY_DEFAULT, link_attr_series
 
     if end == "bus0":
@@ -231,12 +231,12 @@ def _reaches_hub(n, lk: str, end: str, size: np.ndarray, blocks) -> np.ndarray:
     else:
         pu = -link_attr_series(n, lk, "p_min_pu", 0.0)[0]
     eff = link_attr_series(n, lk, "efficiency", LINK_EFFICIENCY_DEFAULT)[0]
-    pu = pu * np.minimum(eff, 1.0)
+    pu = np.where(eff > 0, pu, 0.0)
     out = np.zeros(len(n.snapshots))
     for (_, start, stop), mw in zip(blocks, size):
         on = pu[start:stop] > 0
         out[start:stop][on] = mw * pu[start:stop][on]
-    return out
+    return out, np.where(eff > 0, np.minimum(eff, 1.0), 1.0)
 
 
 def _on_supply_paths(
@@ -509,9 +509,9 @@ def critical_feeders(
             feeder_mw[tuple(sorted(g)), lk] = mw
         # Every Link to the hub, also one that only leads out of the pocket.
         back[tuple(sorted(g))] = {
-            lk: (*usable.get(lk, (None, None)), mw)
+            lk: (*usable.get(lk, (None, None)), *out)
             for lk, (end, _) in ends.items()
-            if (mw := _reaches_hub(n, lk, end, sizes[lk], blocks)).any()
+            if (out := _leaves(n, lk, end, sizes[lk], blocks))[0].any()
         }
         bounded = model == UNSAMPLED and not chained and not too_many
         for lk in unbuilt:
@@ -756,7 +756,7 @@ def _can_send_more(n, p: Pocket) -> bool:
                 else (sizes[str(x)])
             )
     take = np.clip(np.asarray(p.load, dtype=float), 0.0, None)
-    for _, _, mw in p.back.values():
+    for _, _, mw, _ in p.back.values():
         take = take + mw
     return any(
         (mw - take[start:stop] > SHORTFALL_TOL).any()
@@ -807,6 +807,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
             continue
         # Its Links that only lead out; one without outage data counts as out.
         outlets = [x for x in p.back if x not in p.feeders and p.back[x][0] is not None]
+        nothing = (None, None, np.zeros(len(p.load)), np.ones(len(p.load)))
         if not units and not stores:
             # GK A E3: its own supply is only a battery the MC credits no
             # hourly discharge (a load-side UPS), so it has nothing of its
@@ -822,6 +823,10 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
         # E4-06: only feeders that carry something are drawn. With none, one
         # stand-in of 0 MW keeps the bus on its own in every hour.
         live = [r for r in feeder_rows if r["model"] != NO_CAPACITY]
+        ways = [
+            p.back.get(x, nothing)
+            for x in [str(r["name"]) for r in live or feeder_rows[:1]] + outlets
+        ]
         specs.append(
             PocketSpec(
                 name=mc_pocket_name(p),
@@ -839,12 +844,8 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 if p.feeder_mw
                 else (),
                 outlets=tuple((x, *map(float, p.back[x][:2])) for x in outlets),
-                back_mw=tuple(
-                    p.back[x][2] if x in p.back else np.zeros(len(p.load))
-                    for x in [str(r["name"]) for r in live or feeder_rows[:1]] + outlets
-                )
-                if p.feeder_mw
-                else (),
+                back_mw=tuple(w[2] for w in ways) if p.feeder_mw else (),
+                back_eff=tuple(w[3] for w in ways) if p.feeder_mw else (),
             )
         )
         p.sampled, p.bound = True, False

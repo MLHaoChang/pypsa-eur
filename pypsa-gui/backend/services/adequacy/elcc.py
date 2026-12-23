@@ -330,7 +330,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
             h.update(np.ascontiguousarray(mw, dtype=np.float64).tobytes())
         if p.back_mw:  # E4-28
             h.update(f"\x1bback\x1f{tuple(p.outlets)!r}".encode())  # repr-ok: key
-            for mw in p.back_mw:
+            for mw in (*p.back_mw, *p.back_eff):
                 h.update(np.ascontiguousarray(mw, dtype=np.float64).tobytes())
     # DC chain 72 PR 2a (GK A (55) M2): the planned outages, only when there
     # are any, so a key without windows is the key it always was.

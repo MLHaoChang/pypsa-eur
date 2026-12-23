@@ -11,6 +11,9 @@ import pytest
 
 from services.adequacy import critical_feeders as cf
 from services.adequacy import upstream_buses as ub
+from services.adequacy.common_cause import SharedEvent
+from services.adequacy.copt import CoptUnit
+from services.adequacy.mc import MCInputs
 from tests.test_adequacy_feeder_sizes import _second
 from tests.test_energy_hub_critical_feeder import (
     _hub_with_one_critical_feeder,
@@ -199,3 +202,52 @@ def test_hours_and_energy_of_a_bus_on_the_way():
     )
     assert cf.pocket_terms([p], np.array([1.0, 2.0, 4.0])) == pytest.approx((5.0, 28.0))
     assert cf.pocket_terms([p], np.ones(3), slice(1, 2)) == pytest.approx((0.5, 2.0))
+
+
+def _found(n, units, **kw):
+    inputs = MCInputs(
+        units=tuple(
+            CoptUnit(name=x, capacity_mw=mw, q=0.01, mttr_hours=8.0) for x, mw in units
+        ),
+        residual=np.zeros(168),
+        weights=np.ones(168),
+        periods=(("ALL", 0, 168),),
+        **kw,
+    )
+    return {x: (q, mw.tolist()) for x, q, mw in ub._own_units(n, inputs, {"mid"}, 168)}
+
+
+def test_the_supply_of_a_bus_on_the_way_is_its_generators_and_imports():
+    n = _on_the_way(10.0)
+    if "e_sum_max" in n.generators.columns:  # an older file has no such column
+        n.generators = n.generators.drop(columns="e_sum_max")
+    n.add("Link", "poc", bus0="grid", bus1="mid", p_nom=7.0)
+    n.add("StorageUnit", "bat", bus="mid", p_nom=5.0)
+    units = [("gen_a", 500.0), ("local", 10.0), ("link:poc", 7.0), ("bat", 5.0)]
+    units.append(("link:import_poc", 50.0))
+    assert _found(n, units) == {
+        "local": (0.01, [10.0] * 168),
+        "link:poc": (0.01, [7.0] * 168),
+    }
+
+
+def test_a_unit_in_maintenance_or_in_a_shared_outage_is_no_certain_supply():
+    n = _on_the_way(10.0)
+    away = np.arange(168) < 100
+    units = [("gen_a", 500.0), ("local", 10.0)]
+    got = _found(n, units, planned_out=((1, away),))
+    assert got["local"][1] == [0.0] * 100 + [10.0] * 68
+    event = SharedEvent(name="cc", q=0.01, mttr_hours=8.0, members=(0, 1))
+    assert _found(n, units, common_cause=(event,)) == {}
+
+
+def test_a_battery_behind_the_link_is_held_back_with_it():
+    # 60 MW of load, 58 MW of units on the main bus; the 5 MW battery stands
+    # behind a Link of 3 MW that is out 5 % of the time. The simulation gives
+    # the hub the battery's 5 MW, the Link only 3.
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-4)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [55.0, 1.0]
+    n.add("Bus", "yard", carrier="AC")
+    n.add("StorageUnit", "bat", bus="yard", p_nom=5.0, max_hours=10.0)
+    _second(n, "yard_link", bus0="yard", bus1="island", p_nom=3.0, rate=0.05)
+    assert _held(n)[0][("island",)] == pytest.approx(8760.0, rel=1e-5)
