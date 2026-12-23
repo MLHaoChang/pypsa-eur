@@ -3,7 +3,7 @@
 
 # E2-24 A relay on a transformer has no side, and its verdict can be wrong both ways
 
-Status: ready-for-agent
+Status: fix in #3276 (open)
 Rank: A
 Size: M
 

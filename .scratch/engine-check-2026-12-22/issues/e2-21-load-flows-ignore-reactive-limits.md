@@ -3,7 +3,7 @@
 
 # E2-21 Load flows hold a voltage that the machines cannot hold, and do not say so
 
-Status: needs-triage (rank asked of GK GridSpine)
+Status: fix for the outage screens, the connection check and the capacity in #3306 (open); the AC power flow of the app still to do
 Rank: A (a voltage limit reads as met that is not: 118-bus grid, 0.929 pu shown, 0.886 pu with the limits)
 Size: M
 
