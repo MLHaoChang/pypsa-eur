@@ -96,7 +96,7 @@ def test_a_rating_alone_charges_no_board_but_does_not_say_that_it_stands(tmp_pat
     assert (r["status"], bool(r["existing"])) == ("not_costed", False)
     assert no_cost(r)
     assert "states a rating of 31.5 kA, which is enough" in r["reason"]
-    assert r["reason"].endswith("does not say whether the board exists")
+    assert "does not say whether the board exists" in r["reason"]
 
 
 @pytest.mark.parametrize("marked", [True, None])
@@ -194,6 +194,78 @@ def test_the_joint_optimisation_counts_the_added_bays_too(tmp_path):
     pd.testing.assert_frame_equal(a, b)
     c = joint["comparison"].set_index("need").loc[f"switchgear {_bus(spec)}"]
     assert c["milp_annualised_eur_per_a"] == pytest.approx(c["c8_annualised_eur_per_a"])
+
+
+def with_ups(spec):
+    """60 MVA of UPS at the 20 kV board: 1.73 kA rated, so 2.08 kA if it fed a fault at 1.2 times that."""
+    spec["campus"]["units"]["UPS1"] = {
+        "bus": _bus(spec),
+        "kind": "ups",
+        "p_mw": t(57.0),
+        "s_mva": t(60.0),
+        "e_mwh": t(20.0),
+        "p_existing_mw": t(57.0),
+        "island": {
+            "it_load": ["DC_LOAD"],
+            "walk_in_s": t(15.0),
+            "f_window_hz": t(2.0),
+        },
+    }
+    return spec
+
+
+UPS_IDLE = (2030, 7, {**LIGHT[2], "UPS1": 0.0}, {})
+
+
+@pytest.mark.parametrize(
+    "types, then",
+    [
+        ((20.0, 25.0), "and needs the 25 kA type"),
+        ((20.0,), "and no type in the library is enough"),
+        ((25.0,), None),  # enough either way: the UPS decides nothing
+    ],
+)
+def test_a_board_says_when_the_ups_decides_its_type(tmp_path, types, then):
+    """The board sees 19.5 kA without the UPS and 19.53 + 2.08 = 21.6 kA with it."""
+    spec = with_ups(site())
+    boards = [sg(f"SG{k:g}", 20.0, k, 1e3 * k) for k in types]
+    out = run(tmp_path, spec, hours=(UPS_IDLE,), kinds={"switchgear": boards})
+    r = rows(out, spec).iloc[0]
+    assert (
+        r["library_id"] == f"SG{types[0]:g}"
+    )  # the bought type is the one without the UPS
+    said = "Assumes that the UPS feeds no fault current (19.5 kA, peak 49.7 kA). If yours can, the board sees 21.6 kA"
+    assert (said in r["reason"]) == (then is not None)
+    if then:
+        assert then in r["reason"]
+
+
+def test_a_stated_rating_says_when_the_ups_would_be_too_much_for_it(tmp_path):
+    spec = with_ups(site(rated=20.0, marked=True))
+    r = rows(run(tmp_path, spec, hours=(UPS_IDLE,)), spec).iloc[0]
+    assert r["status"] == "kept"
+    assert "more than its rating of 20 kA allows" in r["reason"]
+
+
+@pytest.mark.parametrize("mva", [3000.0, 1250.0])
+def test_a_board_names_the_grid_fault_level_it_rests_on(tmp_path, mva):
+    spec = site()
+    spec["campus"]["pcc"]["sk_max_mva"] = t(mva)
+    spec["campus"]["pcc"]["sk_min_mva"] = t(1000.0)
+    r = rows(run(tmp_path, spec), spec).iloc[0]
+    assert (
+        f"Rests on a grid fault level of at most {mva:,.0f} MVA; ask the grid operator for the highest value"
+        in r["reason"]
+    )
+
+
+def test_a_board_that_the_grid_does_not_reach_does_not_name_it(tmp_path, monkeypatch):
+    from gridspine.static import campus_board_notes
+
+    spec = site()
+    monkeypatch.setattr(campus_board_notes, "DEPENDS", 10.0)
+    r = rows(run(tmp_path, spec), spec).iloc[0]
+    assert "Rests on a grid fault level" not in r["reason"]
 
 
 @pytest.mark.parametrize(

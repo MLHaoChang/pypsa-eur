@@ -71,11 +71,17 @@ def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
     return True, f"Ik'' {ik_ka:.2f} kA and peak {ip_ka:.2f} kA within {rated_ka:g} kA / {peak_rated:.2f} kA"
 
 
-def campus_fault_levels(campus, installed, *, island=False) -> pd.DataFrame:
+def campus_fault_levels(campus, installed, *, island=False, ups_k=None, grid_factor=1.0) -> pd.DataFrame:
     """One row per bus: ``bus``, ``vn_kv``, ``ikss_max_ka``, ``ip_max_ka``,
     ``ikss_min_ka``, ``rated_ka``, ``rating_source``, ``adequate``,
-    ``detail``. ``island`` takes the grid out (GC-08b)."""
+    ``detail``. ``island`` takes the grid out (GC-08b). ``ups_k`` lets each UPS feed that many times its rated
+    current, and ``grid_factor`` multiplies the grid's highest fault level (``campus_board_notes``)."""
     net = machine_net(campus, installed, island=island)
+    if ups_k is not None:
+        ups = campus.units.index[campus.units["kind"] == "ups"].astype(str)
+        net.sgen.loc[net.sgen["name"].astype(str).isin(ups), "k"] = ups_k
+    if grid_factor != 1.0:
+        net.ext_grid["s_sc_max_mva"] *= grid_factor
     sc.calc_sc(net, case="max", ip=True)
     ik_max = net.res_bus_sc["ikss_ka"].copy()
     ip_max = net.res_bus_sc["ip_ka"].copy()

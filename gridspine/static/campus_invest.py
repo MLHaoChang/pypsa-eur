@@ -205,6 +205,7 @@ from gridspine.static.campus_compliance import (
     withdraw_unsolved,
 )
 from gridspine.static.campus_bays import BayRule, feeders, worst_currents
+from gridspine.static.campus_board_notes import BoardNotes
 from gridspine.static.campus_flow import (
     SizingCriteria,
     held_transformers,
@@ -336,6 +337,8 @@ class _Study:
     taps: pd.DataFrame = dataclasses.field(default_factory=lambda: tap_table([]))
     tapper: object = None
     hunted: tuple = ()
+    #: The units in service per period, ``{period: names}`` (``_installed``).
+    installed: dict = dataclasses.field(default_factory=dict)
 
     @functools.cached_property
     def currents(self) -> dict:
@@ -461,7 +464,8 @@ def study_from(campus, reactive, flows, installed, req, criteria, recheck=True, 
     return _Study(campus, reactive, flows, pd.DataFrame(bus, columns=cols["bus"]),
                   pd.DataFrame(trafo, columns=cols["trafo"]), pd.DataFrame(line, columns=cols["line"]),
                   pd.DataFrame(q), size_transformers(flows, campus, criteria), size_compensation(reactive, criteria),
-                  sc, converged, tap_table([]) if taps is None else taps, tapper, tuple(hunted))
+                  sc, converged, tap_table([]) if taps is None else taps, tapper, tuple(hunted),
+                  installed)
 
 
 def _compliance(study, req, profile) -> pd.DataFrame:
@@ -1295,21 +1299,23 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
     return out
 
 
-def _board_row(need, campus, study, library, hz):
+def _board_row(need, study, library, hz, notes):
     """The row of a board that stays: ``kept`` when the file marks it as existing, else ``not_costed``."""
     t = need.target
     row = {"need": need.key, "library_id": None, "kind": "none", "units": 0, "length_km": math.nan,
            "invest_period": hz.periods[0], **dict.fromkeys(COST_COLUMNS, math.nan), "existing": False,
            "status": NOT_COSTED, "action": "", "lifetime_a": math.inf}
     rows = study.short_circuit[study.short_circuit["bus"].astype(str) == t["bus"]]
+    rests = notes.of(t["bus"], t["rated"], own=True) if t["rated"] is not None else []
     if not t["marked"]:
-        return {**row, "reason": f"{_bus_reason(rows, library)}. The file does not say whether the board exists"}
+        why = f"{_bus_reason(rows, library)}. The file does not say whether the board exists"
+        return {**row, "reason": ". ".join([why, *rests])}
     why = "replacement unpriced: the campus file does not name the board's library entry"
     if t["rated"] is None:
         why = ("its strength is not checked: the campus file states no short-circuit rating (Ik'' here is up to "
                f"{float(rows['ikss_max_ka'].max()):.2f} kA); {why}")
     return {**row, "kind": "keep", "units": 1, "existing": True, "status": "kept", "action": "keep", "purchase": 0,
-            "lineage": f"{need.key}|board", "reason": why}
+            "lineage": f"{need.key}|board", "reason": ". ".join([why, *rests])}
 
 
 def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, spans=None, span_source=None):
@@ -1328,7 +1334,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
         for name, d in r.dispatch.items():
             if abs(d["q_mvar"]) > 1e-9:
                 dispatched.setdefault(name, period)
-    rows = []
+    rows, notes = [], BoardNotes(study, library)
     trafos = c.get("transformers") or {}
     for need in needs:
         status = "unresolved" if need.unresolved else "chosen"
@@ -1336,7 +1342,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
                 "length_km": math.nan, "action": ""}
         cand = need.choice
         if cand is not None and cand.standing:
-            row = _board_row(need, c, study, library, hz)
+            row = _board_row(need, study, library, hz, notes)
             row["reason"] = "; ".join(x for x in (need.unresolved, row["reason"]) if x)
             rows.append(row)
             e = lib_by_id[cand.items[0][1]] if cand.items else {}
@@ -1386,6 +1392,9 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
                     note = bays.note(c, t["bus"], e, study.currents, study.unsolved)
                     gone = f"replaces the board that stands: {t['failed']}" if board_out else None
                     base["reason"] = "; ".join(x for x in (need.unresolved, gone, note) if x)
+                if not cand.standing or t["rated"] is None:      # else said with the board that stays
+                    base["reason"] = ". ".join(
+                        x for x in (base["reason"], *notes.of(t["bus"], value(e["ik_rated_ka"]))) if x)
             period = need.first_period
             if need.kind == "reactive":
                 mine = [next(names) for _ in range(n)]
