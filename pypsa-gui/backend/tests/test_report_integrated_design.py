@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from PIL import Image
 
 from services.integrated_design import words as W
@@ -309,6 +310,14 @@ def test_the_chosen_design_is_named_in_the_table_of_designs():
     assert "As first dimensioned" in names and "Gas engine" in names
 
 
+def test_figures_stand_on_the_right_in_the_word_file():
+    doc, pngs = built(ALL["curve"])
+    file = Document(io.BytesIO(docx_writer.render_document_docx(doc, figure_bytes=pngs)))  # fmt: skip
+    adds = next(t for t in file.tables if t.cell(0, 0).text == "Unit")
+    sides = {c.text: adds.cell(1, n).paragraphs[0].alignment for n, c in enumerate(adds.rows[0].cells)}  # fmt: skip
+    assert sides["Cost"] == WD_ALIGN_PARAGRAPH.RIGHT != sides["Unit"]
+
+
 @pytest.mark.parametrize(("long", "right"), [(40, True), (41, False)])
 def test_a_column_with_a_sentence_stands_on_the_left(long, right):
     view = copy.deepcopy(ALL["curve"])
@@ -419,7 +428,7 @@ def test_a_design_without_a_figure_or_a_cost_is_not_drawn():
 
 @pytest.mark.parametrize(
     ("amount", "axis", "drawn"),
-    [(2.4e9, "(€ bn)", 2.4), (2.4e6, "(€ m)", 2.4), (2400, "(€ k)", 2.4), (24, "(€)", 24)],
+    [(2.4e9, "(€ bn)", 2.4), (2.4e6, "(€ m)", 2.4), (1e6, "(€ m)", 1), (2400, "(€ k)", 2.4), (24, "(€)", 24)],
 )  # fmt: skip
 def test_the_axis_of_the_cost_has_short_figures(amount, axis, drawn):
     view = copy.deepcopy(ALL["curve"])
