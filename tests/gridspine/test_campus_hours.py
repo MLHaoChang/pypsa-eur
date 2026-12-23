@@ -228,6 +228,7 @@ def test_the_verdicts_hold_for_every_hour(tmp_path, monkeypatch, cable, comp, co
     )
     assert picked["requirement"]["hours_total"] == len(hours)
     assert picked["requirement"]["hours_checked"] == n
+    assert picked["requirement"]["hours_rule"] == cs.WORST_HOURS_RULE
     for out in (
         picked,
         full,
