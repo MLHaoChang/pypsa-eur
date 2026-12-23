@@ -9,6 +9,8 @@ and a 70 MW export link on the one cable to the grid.
 
 import copy
 import json
+import re
+import time
 
 import numpy as np
 import pandas as pd
@@ -519,6 +521,62 @@ def test_a_malformed_list_of_links_is_refused(bad):
     spec["campus"]["cables"]["GRID_CONNECT"]["pypsa_names"] = bad
     with pytest.raises(ContractError, match="pypsa_names must list"):
         build_campus(spec)
+
+
+@pytest.mark.parametrize("bad", [["x"], {"a": 1}, 7])
+@pytest.mark.parametrize("where", ["pcc", "buses", "transformers", "cables"])
+def test_a_project_name_that_is_no_text_is_refused_by_its_field(where, bad):
+    spec = draft_campus(plant(site_kv=20.0 if where == "transformers" else 110.0)).spec
+    element, name = spec["campus"][where], where
+    if where != "pcc":
+        eid, element = next(iter(element.items()))
+        name = f"{where}.{eid}"
+    element.pop("pypsa_names", None)
+    element["pypsa_name"] = bad
+    with pytest.raises(
+        ContractError, match=f"{re.escape(name)}.pypsa_name must be text"
+    ):
+        build_campus(spec)
+
+
+def test_a_thousand_cables_without_a_name_are_searched_in_seconds():
+    n = plant((None, None))
+    n.add(
+        "Link", [f"out {i}" for i in range(1000)], bus0="site", bus1="grid", p_nom=1.0
+    )
+    n.add("Link", [f"in {i}" for i in range(1000)], bus0="grid", bus1="site", p_nom=1.0)
+    c = {"pcc": {"bus": "PCC", "pypsa_name": "grid"}, "buses": {"HUB": {"pypsa_name": "site"}},
+         "cables": {f"C{i}": {"from_bus": "PCC", "to_bus": "HUB"} for i in range(1000)}}  # fmt: skip
+    began = time.perf_counter()
+    check_connections(n, {"campus": c})
+    found = unstated_connections(n, {"campus": c})
+    assert time.perf_counter() - began < 10.0  # comparing all with all takes hours
+    assert len(found) == 1000
+
+
+def test_a_refusal_shortens_long_names_and_counts_many():
+    long = "x" * 100_000
+    n = plant((long, long))
+    for i in range(20):
+        n.add("Link", f"{i} {long}", bus0="site", bus1="grid", p_nom=1.0)
+    n.links["physical_connection"] = long
+    n.add("Bus", "elsewhere", v_nom=110.0)
+    n.add(
+        "Link",
+        "far",
+        bus0="grid",
+        bus1="elsewhere",
+        p_nom=1.0,
+        physical_connection=long,
+    )
+    with pytest.raises(ContractError, match="and 18 more have the same") as exc:
+        draft_campus(n)
+    assert len(str(exc.value)) < 1000
+    spec = draft_campus(plant()).spec
+    spec["campus"]["cables"]["GRID_CONNECT"]["pypsa_names"] = [10**5000, long]
+    with pytest.raises(ContractError, match="pypsa_names must list") as exc:
+        build_campus(spec)
+    assert len(str(exc.value)) < 1000
 
 
 @pytest.mark.parametrize(("kv", "section"), [(110.0, "cables"), (20.0, "transformers")])
