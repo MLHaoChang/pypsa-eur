@@ -21,10 +21,10 @@ describe('IntegratedDesignCurve', () => {
     useUIStore.setState({ uiMode: 'expert' })
     const { container } = show(c)
     expect(rows()).toHaveLength(c.sets.length)
-    for (const x of [c.count, ...c.notes, c.goals.rows[0].more]) expect(container.textContent).toContain(x)
+    for (const x of [c.count, ...c.notes, c.goals.rows[0].better, c.goals.rows[0].left_out]) expect(container.textContent).toContain(x)
     c.sets.forEach((s, i) => {
       const p = c.goals.rows[0].points[i]
-      for (const x of [s.name, s.tag, s.cost, s.breaks, p.value, p.range, p.word]) expect(rows()[i].textContent).toContain(x)
+      for (const x of [s.name, s.tag, s.cost, s.rules, p.value, p.range, p.word]) expect(rows()[i].textContent).toContain(x)
     })
     expect(container.textContent).not.toMatch(/undefined|null|NaN|\[object/)
   })
@@ -33,7 +33,7 @@ describe('IntegratedDesignCurve', () => {
     show(curve('curve'))
     expect(screen.queryByTestId('design-curve-table')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
-    expect(cells(rows()[3])).toEqual(['Gas engine', '€ 6.2 m', '2.2', '1.9 to 2.6', 'reached', '“Island limits”'])
+    expect(cells(rows()[3])).toEqual(['Gas engine', '€ 6.2 m', '2.2', '1.9 to 2.6', 'reached', 'breaks “Island limits”'])
     fireEvent.click(screen.getByRole('button', { name: 'Hide table' }))
     expect(screen.queryByTestId('design-curve-table')).toBeNull()
     cleanup()
@@ -45,7 +45,7 @@ describe('IntegratedDesignCurve', () => {
   it('explains only the marks that are on the chart', () => {
     show(curve('curve'))
     expect(screen.getByTestId('design-curve-key').textContent).toBe(
-      'This designother designshollow: another design costs no more and is at least as reliablebreaks a rule of the projectwhiskers: the range of the figure')
+      'This designother designshollow: another design is cheaper or more reliable, and no worse in the otherbreaks a rule of the projectwhiskers: the range of the figure')
     cleanup()
     show(curve('no_price'))
     const key = screen.getByTestId('design-curve-key').textContent
@@ -61,6 +61,21 @@ describe('IntegratedDesignCurve', () => {
     show(c)
     expect(screen.queryByTestId('design-curve-chart')).toBeNull()
     expect(screen.getByText(/Too few designs have a figure/)).toBeTruthy()
+  })
+
+  it('leaves out what has no cost, and marks a figure that can be worse', () => {
+    const c = structuredClone(curve('curve'))
+    c.sets[1].amount = null
+    c.goals.rows[0].points[2].open = true
+    expect(dotsOf(c.sets, c.goals.rows[0]).map(d => d.set.name)).not.toContain(c.sets[1].name)
+    show(c)
+    expect(screen.getByTestId('design-curve-key').textContent).toContain('can be less reliable than drawn')
+  })
+
+  it('has the key colour only in a result that fits the project', () => {
+    const html = (current: boolean) => { cleanup(); show(curve('curve'), current); return screen.getByTestId('design-curve-key').innerHTML }
+    expect(html(true)).toContain('--color-chart-key')
+    expect(html(false)).not.toContain('--color-chart-key')
   })
 
   it('shows one goal at a time', () => {
@@ -90,6 +105,7 @@ describe('IntegratedDesignCurve', () => {
     expect(domain[0]).toBeLessThan(0)
     expect(domain[1]).toBeGreaterThan(10.2)
     expect(Math.max(...axisOf([98.2, 99.99], 100).ticks)).toBeLessThanOrEqual(100)
+    expect(axisOf([100, 100], 100).ticks).toEqual([100])
     expect(axisOf([5, 5]).domain[0]).toBeLessThan(5)
   })
 })

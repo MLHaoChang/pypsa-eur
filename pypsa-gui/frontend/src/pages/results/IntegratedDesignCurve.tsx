@@ -8,8 +8,8 @@ import { CHART_HEIGHT } from '../../components/charts/chartTheme'
 import { PageSection } from '../../components/PageKit'
 import { useUIStore } from '../../store/uiStore'
 import { SYMBOL } from '../../utils/money'
-import { More } from './IntegratedDesignTables'
-import { CHART_AXIS, CHART_GRID, yAxisLabel } from './shared'
+import { More, amount } from './IntegratedDesignTables'
+import { CHART_AXIS, CHART_GRID, refLine, yAxisLabel } from './shared'
 import { niceTicks, tickText } from './TornadoChart'
 
 export const CURVE_TITLE = 'Cost against reliability'
@@ -19,11 +19,11 @@ const muted = { fontSize: 10.5, fill: 'var(--color-muted)' }
 
 interface Dot { x: number; y: number; err: [number, number]; set: CurveSet; point: CurvePoint }
 
-/** The designs with a figure for this goal, in the order of their cost. */
+/** The designs with a cost and a figure for this goal, in the order of their cost. */
 export function dotsOf(sets: readonly CurveSet[], goal: CurveGoal): Dot[] {
   return sets.flatMap((set, i) => {
     const point = goal.points[i]
-    if (point.at == null || point.low == null || point.high == null) return []
+    if (set.amount == null || point.at == null || point.low == null || point.high == null) return []
     return [{ x: point.at, y: set.amount, err: [point.at - point.low, point.high - point.at] as [number, number], set, point }]
   })
 }
@@ -31,32 +31,40 @@ export function dotsOf(sets: readonly CurveSet[], goal: CurveGoal): Dot[] {
 /** An axis that holds `values` with a little room, on round ticks; `above` is the room at its upper end. */
 export function axisOf(values: readonly number[], most = Infinity, above = 0.06): { domain: [number, number]; ticks: number[]; step: number } {
   const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || Math.abs(hi) || 1, top = hi + span * above
-  const { ticks, step } = niceTicks(lo, Math.min(most, top), 7)
-  return { domain: [lo - span * 0.06, top], ticks, step }
+  const { ticks, step } = niceTicks(lo, top, 7)
+  return { domain: [lo - span * 0.06, top], ticks: ticks.filter(t => t <= most), step }
 }
 
-const colourOf = (chosen: boolean) => (chosen ? 'var(--color-chart-key)' : 'var(--color-chart-2)')
+interface Look { filled: boolean; colour: string; breaks: boolean; partial: boolean; open: 'left' | 'right' | null }
+const PLAIN: Look = { filled: true, colour: 'var(--color-chart-2)', breaks: false, partial: false, open: null }
 
-function Mark({ x, y, filled, chosen, breaks, partial }: { x: number; y: number; filled: boolean; chosen: boolean; breaks: boolean; partial: boolean }) {
-  const colour = colourOf(chosen), style = { fill: filled ? colour : 'var(--color-bg)', stroke: colour }
+/** The chosen design has the one key colour, but only in a result that fits the project as it is now. */
+const lookOf = (d: Dot, goal: CurveGoal, current: boolean): Look => ({
+  filled: d.set.chosen || d.point.line != null, breaks: d.set.breaks, partial: d.set.partial,
+  colour: !d.set.chosen ? PLAIN.colour : current ? 'var(--color-chart-key)' : 'var(--color-text)',
+  open: !d.point.open ? null : goal.lower ? 'right' : 'left',
+})
+
+/** An arrow shows where the real cost (up) or the real figure (to the worse side) can lie. */
+function Mark({ x, y, filled, colour, breaks, partial, open }: Look & { x: number; y: number }) {
+  const side = open === 'left' ? -1 : 1, style = { fill: filled ? colour : 'var(--color-bg)', stroke: colour }
   return (
     <>
       {partial && <path d={`M${x} ${y - 5} v-10 m-3 3.5 l3 -3.5 l3 3.5`} fill="none" style={{ stroke: colour }} strokeWidth={1.5} />}
+      {open && <path d={`M${x + 5 * side} ${y} h${10 * side} m${-3.5 * side} -3 l${3.5 * side} 3 l${-3.5 * side} 3`} fill="none" style={{ stroke: colour }} strokeWidth={1.5} />}
       {breaks ? <path d={`M${x - 5.5} ${y - 4.5} h11 l-5.5 10 z`} style={style} strokeWidth={1.5} />
         : <circle cx={x} cy={y} r={4.5} style={style} strokeWidth={1.5} />}
     </>
   )
 }
 
-const filled = (d: Dot) => d.set.chosen || d.point.line != null
-
-function Point({ cx, cy, payload: d }: { cx?: number; cy?: number; payload?: Dot }) {
+function Point({ cx, cy, payload: d, look }: { cx?: number; cy?: number; payload?: Dot; look: (d: Dot) => Look }) {
   if (cx == null || cy == null || !d) return <g />
   return (
-    <g data-point={d.set.breaks ? 'breaks' : 'keeps'} data-hollow={!filled(d) || undefined}>
-      <Mark x={cx} y={cy} filled={filled(d)} chosen={d.set.chosen} breaks={!!d.set.breaks} partial={d.set.partial} />
+    <g>
+      <Mark x={cx} y={cy} {...look(d)} />
       <circle cx={cx} cy={cy} r={11} fill="transparent" />
-      <title>{`${d.set.name}: ${d.set.cost}, ${d.point.value}${d.point.range && ` (${d.point.range})`}${d.set.breaks && `, breaks ${d.set.breaks}`}`}</title>
+      <title>{`${d.set.name}: ${d.set.cost}, ${d.point.value}${d.point.range && ` (${d.point.range})`}${d.set.rules && `, ${d.set.rules}`}`}</title>
     </g>
   )
 }
@@ -70,15 +78,16 @@ function Tag({ cx, cy, payload: d, middle }: { cx?: number; cy?: number; payload
   )
 }
 
-function Chart({ of, goal }: { of: DesignCurve; goal: CurveGoal }) {
-  const dots = dotsOf(of.sets, goal)
+function Chart({ of, goal, dots, current }: { of: DesignCurve; goal: CurveGoal; dots: Dot[]; current: boolean }) {
   if (dots.length < 2) return <p className="text-[12px] text-muted">Too few designs have a figure for a chart. The table lists them all.</p>
   const x = axisOf([...dots.flatMap(d => [d.x - d.err[0], d.x + d.err[1]]), goal.at, ...(goal.lower ? [0] : [])], goal.unit === '%' ? 100 : undefined)
   // Room for the name above the uppermost point.
   const y = axisOf([0, ...dots.map(d => d.y)], undefined, 0.2)
   // The chosen design last, so that one on the same place does not cover it.
   const drawn = [...dots.filter(d => !d.set.chosen), ...dots.filter(d => d.set.chosen)]
+  const middle = (x.domain[0] + x.domain[1]) / 2, line = refLine('target', 'Goal', goal.at, goal.unit, 'x')
   const lines = [...new Set(dots.flatMap(d => d.point.line ?? []))]
+  const axis = `${goal.axis}${goal.points.some(p => p.period != null) ? ', each in its worst period' : ''}`
   const cost = `${of.cost} (${SYMBOL[of.currency] ?? of.currency})`
   return (
     <div style={{ height: CHART_HEIGHT.lg }} role="img" data-testid="design-curve-chart"
@@ -88,49 +97,51 @@ function Chart({ of, goal }: { of: DesignCurve; goal: CurveGoal }) {
           <CartesianGrid {...CHART_GRID} />
           {/* allowDataOverflow: the library otherwise widens the cost axis by the whiskers of the other one. */}
           <XAxis {...CHART_AXIS} type="number" dataKey="x" allowDataOverflow domain={x.domain} ticks={x.ticks} tickFormatter={(v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 6 })}
-            label={{ value: `${goal.axis}, ${goal.lower ? 'lower' : 'higher'} is more reliable`, position: 'insideBottom', offset: -14, style: muted }} />
+            label={{ value: `${axis}: ${goal.lower ? 'lower' : 'higher'} is more reliable`, position: 'insideBottom', offset: -14, style: muted }} />
           <YAxis {...CHART_AXIS} type="number" dataKey="y" allowDataOverflow domain={y.domain} ticks={y.ticks} width={56}
             tickFormatter={(v: number) => tickText(v, y.step, y.domain[1] - y.domain[0])} label={yAxisLabel(cost)} />
-          <ReferenceLine x={goal.at} stroke="var(--color-text)" strokeDasharray="4 3"
-            label={{ value: `Goal: ${goal.limit}`, position: goal.at > (x.domain[0] + x.domain[1]) / 2 ? 'insideTopRight' : 'insideTopLeft', style: { fontSize: 10.5, fill: 'var(--color-text)' } }} />
+          <ReferenceLine {...line} stroke={current ? line.stroke : 'var(--color-axis)'}
+            label={{ ...line.label, value: `Goal: ${goal.limit}`, position: goal.at > middle ? 'insideTopRight' : 'insideTopLeft', fill: current ? line.stroke : 'var(--color-axis)' }} />
           {lines.map(l => (
             <Scatter key={l} data={dots.filter(d => d.point.line === l)} shape={() => <g />} isAnimationActive={false}
               line={{ stroke: 'var(--color-chart-4)', strokeWidth: 1.25 }} />
           ))}
-          <Scatter data={drawn} shape={<Point />} isAnimationActive={false}>
+          <Scatter data={drawn} shape={<Point look={d => lookOf(d, goal, current)} />} isAnimationActive={false}>
             <ErrorBar dataKey="err" direction="x" width={4} stroke="var(--color-muted)" strokeWidth={1} />
           </Scatter>
           {/* The names last, so that no point covers them. */}
-          <Scatter data={dots} shape={<Tag middle={(x.domain[0] + x.domain[1]) / 2} />} isAnimationActive={false} />
+          <Scatter data={dots} shape={<Tag middle={middle} />} isAnimationActive={false} />
         </ScatterChart>
       </ResponsiveContainer>
     </div>
   )
 }
 
-function Key({ dots }: { dots: Dot[] }) {
-  const item = (words: string, look: Partial<Parameters<typeof Mark>[0]>) => (
+function Key({ dots, goal, current }: { dots: Dot[]; goal: CurveGoal; current: boolean }) {
+  const looks = dots.map(d => lookOf(d, goal, current)), open = looks.find(l => l.open)?.open
+  const item = (words: string, look: Partial<Look>) => (
     <span key={words} className="inline-flex items-center gap-1">
-      <svg width="13" height={look.partial ? 21 : 13} aria-hidden>
-        <Mark x={6.5} y={look.partial ? 15.5 : 6.5} filled chosen={false} breaks={false} partial={false} {...look} />
+      <svg width={look.open ? 22 : 13} height={look.partial ? 21 : 13} aria-hidden>
+        <Mark x={look.open === 'left' ? 15.5 : 6.5} y={look.partial ? 15.5 : 6.5} {...PLAIN} {...look} />
       </svg>{words}
     </span>
   )
   const chosen = dots.find(d => d.set.chosen)
   return (
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted" data-testid="design-curve-key">
-      {chosen && item(chosen.set.tag, { chosen: true })}
+      {chosen && item(chosen.set.tag, { colour: lookOf(chosen, goal, current).colour })}
       {dots.some(d => !d.set.chosen) && item('other designs', {})}
-      {dots.some(d => !filled(d)) && item('hollow: another design costs no more and is at least as reliable', { filled: false })}
-      {dots.some(d => d.set.breaks) && item('breaks a rule of the project', { breaks: true })}
-      {dots.some(d => d.set.partial) && item('costs more than drawn: a price is missing', { partial: true })}
+      {looks.some(l => !l.filled) && item('hollow: another design is cheaper or more reliable, and no worse in the other', { filled: false })}
+      {looks.some(l => l.breaks) && item('breaks a rule of the project', { breaks: true })}
+      {looks.some(l => l.partial) && item('costs more than drawn: a price is missing', { partial: true })}
+      {open && item('can be less reliable than drawn: not every failure is counted', { open })}
       {dots.some(d => d.err[0] || d.err[1]) && <span>whiskers: the range of the figure</span>}
     </p>
   )
 }
 
 function Table({ of, goal, current }: { of: DesignCurve; goal: CurveGoal; current: boolean }) {
-  const staged = goal.points.some(p => p.period != null), rules = of.sets.some(s => s.breaks)
+  const staged = goal.points.some(p => p.period != null), rules = of.sets.some(s => s.rules)
   const cell = 'py-1.5 pl-4', left = `${cell} text-left font-medium`, right = `${cell} text-right font-medium`
   const figure = 'whitespace-nowrap text-right font-mono tabular-nums'
   return (
@@ -145,7 +156,7 @@ function Table({ of, goal, current }: { of: DesignCurve; goal: CurveGoal; curren
             <th scope="col" className={right}>Range</th>
             {staged && <th scope="col" className={left}>Worst period</th>}
             <th scope="col" className={left}>This goal</th>
-            {rules && <th scope="col" className={left}>Breaks</th>}
+            {rules && <th scope="col" className={left}>Rules of the project</th>}
           </tr>
         </thead>
         <tbody>
@@ -156,12 +167,12 @@ function Table({ of, goal, current }: { of: DesignCurve; goal: CurveGoal; curren
                 <th scope="row" className={`py-1.5 text-left ${s.chosen ? '' : 'font-normal'}`}>
                   {s.name}{s.tag && s.tag !== s.name && <span className="ml-2 font-normal text-muted">{s.tag}</span>}
                 </th>
-                <td className={`${cell} ${figure}`}>{s.cost}</td>
-                <td className={p.at == null ? `${cell} text-right` : `${cell} ${figure}`}>{p.value}</td>
+                <td className={`${cell} whitespace-nowrap text-right ${amount(s.cost)}`}>{s.cost}</td>
+                <td className={p.at == null ? cell : `${cell} ${figure}`}>{p.value}</td>
                 <td className={`${cell} ${figure} text-muted`}>{p.range}</td>
                 {staged && <td className={cell}>{p.period}</td>}
                 <td className={cell}>{p.word}</td>
-                {rules && <td className={`${cell} font-normal`}>{s.breaks}</td>}
+                {rules && <td className={`${cell} font-normal`}>{s.rules}</td>}
               </tr>
             )
           })}
@@ -176,7 +187,7 @@ export function IntegratedDesignCurve({ curve, current }: { curve: DesignCurve; 
   const [open, setOpen] = useState<boolean | null>(null)
   const [picked, setPicked] = useState(0)
   const { rows } = curve.goals
-  const goal = rows[picked] ?? rows[0], table = open ?? expert
+  const goal = rows[picked] ?? rows[0], table = open ?? expert, dots = dotsOf(curve.sets, goal)
   return (
     <PageSection title={CURVE_TITLE} hint={curve.count}
       right={<button type="button" aria-expanded={table} className={button} onClick={() => setOpen(!table)}>{table ? 'Hide table' : 'Show as table'}</button>}>
@@ -191,10 +202,10 @@ export function IntegratedDesignCurve({ curve, current }: { curve: DesignCurve; 
           </div>
         )}
         <More of={curve.goals} what="goals" />
-        <Chart of={curve} goal={goal} />
-        <Key dots={dotsOf(curve.sets, goal)} />
-        {goal.more && <p className={`mt-2 text-[12px] ${current ? 'text-text' : 'text-muted'}`}>{goal.more}</p>}
-        {curve.notes.map(x => <p key={x} className="mt-1 text-[12px] leading-snug text-muted">{x}</p>)}
+        <Chart of={curve} goal={goal} dots={dots} current={current} />
+        <Key dots={dots} goal={goal} current={current} />
+        {goal.better && <p className={`mt-2 text-[12px] ${current ? 'text-text' : 'text-muted'}`}>{goal.better}</p>}
+        {[goal.left_out, ...curve.notes].filter(Boolean).map(x => <p key={x} className="mt-1 text-[12px] leading-snug text-muted">{x}</p>)}
         {table && <Table of={curve} goal={goal} current={current} />}
       </div>
     </PageSection>

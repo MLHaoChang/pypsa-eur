@@ -38,7 +38,7 @@ function Figure({ of, unit, strong = false }: { of: FigureCell; unit: string; st
 }
 
 /** An amount in the font of figures, "not known" in that of the text. */
-const amount = (x: string) => /\d/.test(x) ? 'font-mono tabular-nums' : ''
+export const amount = (x: string) => /\d/.test(x) ? 'font-mono tabular-nums' : ''
 
 export const figuresTitle = (t: DesignTables) => (t.before ? 'Before and after' : 'Figures and cost')
 

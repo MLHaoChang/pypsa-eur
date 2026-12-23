@@ -79,11 +79,14 @@ export interface CurveSet {
   /** Written on the point: the site without upgrades and the chosen design. */
   tag: string
   chosen: boolean
-  amount: number
+  /** Null when the cost is not known. */
+  amount: number | null
   cost: string
   /** A price is missing: it costs more than `amount`. */
   partial: boolean
-  breaks: string
+  breaks: boolean
+  /** The project's rules it breaks, and those that were not judged. */
+  rules: string
 }
 /** Its figure for one goal in its worst period. Without one the numbers are null and `value` says why. */
 export interface CurvePoint {
@@ -95,7 +98,9 @@ export interface CurvePoint {
   period: string | null
   state: GoalState
   word: string
-  /** The line it stands on; null when another design costs no more and is at least as reliable. */
+  /** It shows the good case only: something it depends on is not counted. */
+  open: boolean
+  /** The line it stands on; null when another design is better in one of the two and no worse in the other. */
   line: number | null
 }
 export interface CurveGoal {
@@ -108,7 +113,10 @@ export interface CurveGoal {
   lower: boolean
   /** One for each of `DesignCurve.sets`. */
   points: CurvePoint[]
-  more: string
+  /** The next clearly better design and what it costs more; empty without one. */
+  better: string
+  /** How many designs stand only in the table; empty when all are drawn. */
+  left_out: string
 }
 export interface DesignCurve {
   cost: string

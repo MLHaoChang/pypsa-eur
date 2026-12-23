@@ -403,10 +403,15 @@ class _Told:
         return f" in {_clean(period)}" if self.staged else ""
 
     def units(self, row: C.Evaluated) -> str:
-        counts = row.units.counts.items()
-        return " + ".join(
-            f"{k} × {self.label(c)}" if k > 1 else self.label(c) for c, k in counts
-        )
+        """The units of a set, with the period of the purchase where two of one name differ only in that."""
+        names = [self.label(c) for c in row.units.counts]
+        out = []
+        for name, (c, k) in zip(names, row.units.counts.items()):
+            stage = self.offered[c].stage
+            if stage and names.count(name) > 1:
+                name = f"{name} ({_clean(stage)})"
+            out.append(f"{k} × {name}" if k > 1 else name)
+        return " + ".join(out)
 
     def upgrades(self, row: C.Evaluated) -> str:
         """What a set of units is worth, in words: "€ 10 m of upgrades"."""

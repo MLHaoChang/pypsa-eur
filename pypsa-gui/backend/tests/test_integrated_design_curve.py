@@ -5,6 +5,7 @@
 
 import dataclasses
 import json
+from types import SimpleNamespace
 
 import pytest
 from services.integrated_design import contracts as C
@@ -77,6 +78,7 @@ def test_a_set_without_a_figure_is_listed_and_not_drawn():
     c = curve(P._not_judged())
     first = c["goals"]["rows"][0]["points"][0]
     assert (first["at"], first["low"], first["high"], first["line"]) == (None,) * 4
+    assert c["goals"]["rows"][0]["left_out"].startswith("1 design has no figure")
     assert (first["value"], first["range"], first["word"]) == ("not judged", "", "not decided")  # fmt: skip
 
 
@@ -124,9 +126,9 @@ def test_the_next_clearly_better_design_has_its_price(monkeypatch):
     r = P._curve(monkeypatch)
     c = curve(r)
     # Not the dearer ones whose range reaches into the figure of this design, nor the one that breaks a rule.
-    assert c["goals"]["rows"][0]["more"] == "For € 6.2 m more, Generator + 2 × Generator would give 0.6 h a year instead of 1.4 h a year."  # fmt: skip
+    assert c["goals"]["rows"][0]["better"] == "For € 6.2 m more, Generator + 2 × Generator would give 0.6 h a year instead of 1.4 h a year."  # fmt: skip
     assert [bool(s["breaks"]) for s in c["sets"]] == [k == 3 for k in range(9)]
-    assert c["sets"][3]["breaks"] == "“Island limits”"
+    assert c["sets"][3]["rules"] == "breaks “Island limits”"
 
 
 def test_a_design_that_missed_on_fresh_draws_is_neither_closest_nor_improved():
@@ -134,16 +136,16 @@ def test_a_design_that_missed_on_fresh_draws_is_neither_closest_nor_improved():
     fresh = M.row(M.G, M.index(3.5, 3.1, 4.0, draws=M.FRESH))
     sets_ = M.rows(X.MISS, X.MISS, X.HIT, X.HIT, X.HIT, better)
     kept = curve(M.result(up=M.upgrade(sets_, C.PROVEN, 2)))
-    assert kept["goals"]["rows"][0]["more"].startswith("For € 14 more, ")
+    assert kept["goals"]["rows"][0]["better"].startswith("For € 14 more, ")
     c = curve(M.result(up=M.upgrade(sets_, C.UNDECIDED, 2, confirmed=fresh)))
-    assert c["goals"]["rows"][0]["more"] == ""
+    assert c["goals"]["rows"][0]["better"] == ""
     assert sets(c, "tag")[2] == "This design"
 
 
 def test_no_better_design_is_named_without_one_or_without_an_answer():
-    assert curve(M.result())["goals"]["rows"][0]["more"] == ""
+    assert curve(M.result())["goals"]["rows"][0]["better"] == ""
     missed = X.made(*[X.MISS] * 6, outcome=C.UNREACHABLE, chosen=0)
-    assert curve(missed)["goals"]["rows"][0]["more"] == ""
+    assert curve(missed)["goals"]["rows"][0]["better"] == ""
 
 
 def test_the_closest_design_is_called_so():
@@ -157,6 +159,101 @@ def test_the_cost_is_what_the_search_makes_small():
     c = curve(M.lifetime(rows, C.PROVEN, 2))
     assert c["cost"] == "Lifetime cost"
     assert sets(c, "amount") == [10.0, 20.0, 30.0, 40.0, 50.0, 60.0]
+    assert sets(c, "cost")[0] == "€ 10, range € 8 to € 12"
+    # Two costs with ranges: a difference would be said too surely.
+    assert c["goals"]["rows"][0]["better"] == ""
+
+
+def test_an_income_over_the_life_is_below_zero():
+    costs = tuple((v - 60.0, lo - 60.0, hi - 60.0) for v, lo, hi in M.APART)
+    c = curve(M.lifetime(M.living(costs, (X.MISS, X.MISS, *[X.HIT] * 4)), C.PROVEN, 2))
+    assert sets(c, "amount")[0] == -50.0
+    assert sets(c, "cost")[0] == "−€ 50, range −€ 52 to −€ 48"
+
+
+def test_a_lifetime_cost_that_is_not_known_is_not_drawn():
+    t = X.W._Told(M.lifetime(M.living(M.APART, (X.MISS, X.MISS, *[X.HIT] * 4)), C.PROVEN, 2))  # fmt: skip
+    row = R(t.up.simulated[4], unpriced=("g",), lifetime_cost_eur=None, lifetime_cost_low=None, lifetime_cost_high=None)  # fmt: skip
+    said = V._set(t, row, False)
+    assert (said["amount"], said["cost"], said["partial"]) == (None, "not known", True)
+    up = SimpleNamespace(simulated=(*t.up.simulated[:4], row), row=t.up.row)
+    g = V._goal(t, up, 0)
+    assert g["points"][4]["line"] is None
+    assert g["left_out"] == "1 design has no figure or no cost and stands only in the table."  # fmt: skip
+    assert V._set(t, R(row, lifetime_cost_eur=50.0), False)["cost"] == "at least € 50"
+
+
+def two(first, second):
+    """Which of two designs of the same cost stand on the line, and the one with a unit more."""
+    ranges = {"b": first, "g": second}
+    price = {"b": 10.0, "g": 10.0}
+    sets_ = [M.row(M.NOTHING, M.index(*X.MISS))]
+    sets_ += [M.row(C.UnitSet({k: 1}), M.index(*ranges[k]), capex=10.0) for k in "bg"]
+    sets_ += [M.row(M.GB, M.index(*X.HIT), capex=20.0)]
+    offer = tuple(M.candidate(k, capex_eur=v, max_units=1) for k, v in price.items())
+    r = M.result(up=M.upgrade(sets_, C.PROVEN, 3, of=4), candidates=offer)
+    return points(curve(r), "line")
+
+
+def test_of_designs_of_one_cost_the_best_stand_on_the_line_and_all_of_them():
+    four, six = (4.0, 3.5, 4.5), (6.0, 5.5, 6.5)
+    assert two(six, four) == [0, None, 0, 0]
+    assert two(four, six) == [0, 0, None, 0]
+    assert two(six, six) == [0, 0, 0, 0]
+
+
+def test_more_units_without_a_price_are_not_free():
+    # Two gas engines and a diesel cost more than the diesel's price beside one gas engine.
+    better = (0.2, 0.1, 0.3)
+    rows = tuple(
+        M.row(u, M.index(*r), capex=4.0 * u.counts.get("b", 0), unpriced=("g",) if "g" in u.counts else ())
+        for u, r in zip((M.NOTHING, M.B, M.G, M.GB, M.GG, M.GGB), (X.MISS, X.MISS, X.HIT, X.HIT, X.HIT, better))
+    )  # fmt: skip
+    r = M.result(up=M.upgrade(rows, C.PROVEN, 2), candidates=M.FREE)
+    assert r.upgrade.answer.fits() is True
+    assert curve(r)["goals"]["rows"][0]["better"] == ""
+
+
+def test_the_point_and_the_line_speak_of_one_period(monkeypatch):
+    t = X.W._Told(X.example("eh_concentrator_staged", monkeypatch))
+    g, row = t.goals[0], t.up.row
+    a, b, *_ = [i for i in row.indices if i.answers(g.target)]
+    limit = g.target.limit
+    wide = R(a, value=0.5 * limit, low=0.1 * limit, high=2 * limit)
+    near = R(b, value=0.9 * limit, low=0.88 * limit, high=0.95 * limit)
+    t.found = lambda _row, _g: [wide, near]
+    p = V._point(t, g, row)
+    assert (p["at"], p["period"]) == (near.value * g.scale, b.period)
+    # What decides the goal is the other period.
+    assert p["word"] == f"not decided in {a.period}"
+
+
+def test_units_that_differ_only_in_their_purchase_have_its_period():
+    t = X.W._Told(M.result())
+    both = M.row(M.GB, M.index(*X.HIT))
+    t.offered = {c: R(x, stage={"g": "2027", "b": "2030"}[c]) for c, x in t.offered.items()}  # fmt: skip
+    assert sorted(t.units(both).split(" + ")) == ["Generator (2027)", "Generator (2030)"]  # fmt: skip
+    assert t.units(M.row(M.GG, M.index(*X.HIT))) == "2 × Generator"
+
+
+def test_a_rule_that_was_not_judged_is_not_taken_as_kept():
+    states = (C.HELD, C.HELD, C.NOT_JUDGED, C.HELD, C.HELD, C.HELD)
+    a = X.under_a_rule((X.MISS, X.MISS, *[X.HIT] * 4), states, C.UNDECIDED, 3)
+    assert [x["rules"] for x in a["curve"]["sets"]][1:4] == ["", "“Island limits” not judged", ""]  # fmt: skip
+    assert not a["curve"]["sets"][2]["breaks"]
+
+
+def test_a_figure_of_the_good_case_only_is_marked():
+    t = X.W._Told(M.result())
+    row = M.row(M.G, X.W.C.Index(**{**vars(M.index(*X.HIT)), "held_back": (M.NO_DATA,)}))  # fmt: skip
+    assert V._point(t, t.goals[0], row)["open"] is True
+    assert V._point(t, t.goals[0], t.up.row)["open"] is False
+
+
+def test_what_was_not_calculated_is_not_called_not_judged():
+    t = X.W._Told(M.result())
+    row = M.row(M.G, M.not_judged(state=C.NOT_RUN))
+    assert V._point(t, t.goals[0], row)["value"] == "not calculated"
 
 
 def test_there_is_no_curve_without_a_goal_or_with_one_set():
@@ -171,7 +268,7 @@ def test_there_is_no_curve_without_a_goal_or_with_one_set():
 def test_what_is_not_shown_or_not_simulated_is_counted(monkeypatch):
     monkeypatch.setattr(V, "MOST_SETS", 4)
     c = curve(M.result())
-    assert c["count"] == "6 designs simulated, 4 shown"
+    assert c["count"] == "6 designs simulated · 4 shown"
     assert len(c["sets"]) == len(points(c, "at")) == 4
     assert sum(sets(c, "chosen")) == 1
     few = M.rows(X.MISS, X.MISS, X.HIT, sets=M.SETS[:3])

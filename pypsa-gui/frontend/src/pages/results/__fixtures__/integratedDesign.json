@@ -334,7 +334,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -343,7 +344,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -352,7 +354,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -361,7 +364,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -370,7 +374,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -379,7 +384,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -401,6 +407,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -412,6 +419,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -423,6 +431,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -434,6 +443,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -445,6 +455,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -456,10 +467,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -763,7 +776,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -772,7 +786,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -781,7 +796,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -790,7 +806,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -799,7 +816,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -808,7 +826,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -830,6 +849,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -841,6 +861,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -852,6 +873,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -863,6 +885,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -874,6 +897,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -885,10 +909,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -1190,7 +1216,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -1199,7 +1226,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -1208,7 +1236,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -1217,7 +1246,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -1226,7 +1256,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -1235,7 +1266,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -1257,6 +1289,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -1268,6 +1301,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -1279,6 +1313,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -1290,6 +1325,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -1301,6 +1337,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -1312,10 +1349,12 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -1634,7 +1673,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -1643,7 +1683,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -1652,7 +1693,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -1661,7 +1703,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -1670,7 +1713,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -1679,7 +1723,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -1701,6 +1746,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -1712,6 +1758,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -1723,6 +1770,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -1734,6 +1782,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -1745,6 +1794,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -1756,10 +1806,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -2170,7 +2222,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -2179,7 +2232,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -2188,7 +2242,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -2197,7 +2252,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -2206,7 +2262,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -2215,7 +2272,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -2237,6 +2295,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -2248,6 +2307,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -2259,6 +2319,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -2270,6 +2331,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -2281,6 +2343,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -2292,10 +2355,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -2646,7 +2711,8 @@
       "amount": 0.0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -2655,7 +2721,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -2664,7 +2731,8 @@
       "amount": 0.0,
       "cost": "not known",
       "partial": true,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -2673,7 +2741,8 @@
       "amount": 4.0,
       "cost": "at least € 4",
       "partial": true,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -2682,7 +2751,8 @@
       "amount": 0.0,
       "cost": "not known",
       "partial": true,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -2691,7 +2761,8 @@
       "amount": 4.0,
       "cost": "at least € 4",
       "partial": true,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -2713,6 +2784,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -2724,6 +2796,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -2735,6 +2808,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 1
         },
         {
@@ -2746,6 +2820,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 1
         },
         {
@@ -2757,6 +2832,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 2
         },
         {
@@ -2768,10 +2844,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -3151,7 +3229,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -3160,7 +3239,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -3169,7 +3249,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -3178,7 +3259,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -3187,7 +3269,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -3196,7 +3279,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -3218,6 +3302,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         },
         {
@@ -3229,6 +3314,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -3240,6 +3326,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -3251,6 +3338,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -3262,6 +3350,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -3273,10 +3362,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": "1 design has no figure or no cost and stands only in the table."
       }
      ],
      "more": 0
@@ -4898,7 +4989,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -4907,7 +4999,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -4916,7 +5009,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -4925,7 +5019,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -4934,7 +5029,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -4943,7 +5039,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -4965,6 +5062,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -4976,6 +5074,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": 0
         },
         {
@@ -4987,6 +5086,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         },
         {
@@ -4998,6 +5098,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         },
         {
@@ -5009,6 +5110,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         },
         {
@@ -5020,10 +5122,12 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -5397,7 +5501,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -5406,7 +5511,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -5415,7 +5521,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -5424,7 +5531,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -5433,7 +5541,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -5442,7 +5551,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -5464,6 +5574,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -5475,6 +5586,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -5486,6 +5598,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -5497,6 +5610,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -5508,6 +5622,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -5519,10 +5634,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       },
       {
        "name": "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and… delivered",
@@ -5541,6 +5658,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": 0
         },
         {
@@ -5552,6 +5670,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         },
         {
@@ -5563,6 +5682,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         },
         {
@@ -5574,6 +5694,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         },
         {
@@ -5585,6 +5706,7 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         },
         {
@@ -5596,10 +5718,12 @@
          "period": null,
          "state": "not_decided",
          "word": "not decided",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -6138,7 +6262,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -6147,7 +6272,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -6156,7 +6282,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -6165,7 +6292,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -6174,7 +6302,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -6183,7 +6312,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -6205,6 +6335,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -6216,6 +6347,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -6227,6 +6359,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -6238,6 +6371,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -6249,6 +6383,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -6260,10 +6395,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -6582,7 +6719,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -6591,7 +6729,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -6600,7 +6739,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -6609,7 +6749,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -6618,7 +6759,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -6627,7 +6769,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -6649,6 +6792,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -6660,6 +6804,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -6671,6 +6816,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -6682,6 +6828,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -6693,6 +6840,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -6704,10 +6852,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -7022,7 +7172,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -7031,7 +7182,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -7040,7 +7192,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -7049,7 +7202,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -7058,7 +7212,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -7067,7 +7222,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -7089,6 +7245,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -7100,6 +7257,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -7111,6 +7269,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -7122,6 +7281,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -7133,6 +7293,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -7144,10 +7305,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -7460,7 +7623,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -7469,7 +7633,8 @@
       "amount": 4.0,
       "cost": "€ 4",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -7478,7 +7643,8 @@
       "amount": 10.0,
       "cost": "€ 10",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -7487,7 +7653,8 @@
       "amount": 14.0,
       "cost": "€ 14",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -7496,7 +7663,8 @@
       "amount": 20.0,
       "cost": "€ 20",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -7505,7 +7673,8 @@
       "amount": 24.0,
       "cost": "€ 24",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -7527,6 +7696,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -7538,6 +7708,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": null
         },
         {
@@ -7549,6 +7720,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -7560,6 +7732,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -7571,6 +7744,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -7582,10 +7756,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         }
        ],
-       "more": ""
+       "better": "",
+       "left_out": ""
       }
      ],
      "more": 0
@@ -7931,7 +8107,8 @@
       "amount": 0,
       "cost": "none",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator",
@@ -7940,7 +8117,8 @@
       "amount": 2400000.0,
       "cost": "€ 2.4 m",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Diesel generator",
@@ -7949,7 +8127,8 @@
       "amount": 4800000.0,
       "cost": "€ 4.8 m",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Gas engine",
@@ -7958,7 +8137,8 @@
       "amount": 6200000.0,
       "cost": "€ 6.2 m",
       "partial": false,
-      "breaks": "“Island limits”"
+      "breaks": true,
+      "rules": "breaks “Island limits”"
      },
      {
       "name": "Diesel generator + Gas engine",
@@ -7967,7 +8147,8 @@
       "amount": 8600000.0,
       "cost": "€ 8.6 m",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Diesel generator + Gas engine",
@@ -7976,7 +8157,8 @@
       "amount": 11000000.0,
       "cost": "€ 11 m",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Gas engine",
@@ -7985,7 +8167,8 @@
       "amount": 12400000.0,
       "cost": "€ 12 m",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "Diesel generator + 2 × Gas engine",
@@ -7994,7 +8177,8 @@
       "amount": 14800000.0,
       "cost": "€ 15 m",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      },
      {
       "name": "2 × Diesel generator + 2 × Gas engine",
@@ -8003,7 +8187,8 @@
       "amount": 17200000.0,
       "cost": "€ 17 m",
       "partial": false,
-      "breaks": ""
+      "breaks": false,
+      "rules": ""
      }
     ],
     "goals": {
@@ -8025,6 +8210,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -8036,6 +8222,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -8047,6 +8234,7 @@
          "period": null,
          "state": "not_reached",
          "word": "not reached",
+         "open": false,
          "line": 0
         },
         {
@@ -8058,6 +8246,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -8069,6 +8258,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -8080,6 +8270,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -8091,6 +8282,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": null
         },
         {
@@ -8102,6 +8294,7 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         },
         {
@@ -8113,10 +8306,12 @@
          "period": null,
          "state": "reached",
          "word": "reached",
+         "open": false,
          "line": 0
         }
        ],
-       "more": "For € 6.2 m more, Diesel generator + 2 × Gas engine would give 0.6 h a year instead of 1.4 h a year."
+       "better": "For € 6.2 m more, Diesel generator + 2 × Gas engine would give 0.6 h a year instead of 1.4 h a year.",
+       "left_out": ""
       }
      ],
      "more": 0
