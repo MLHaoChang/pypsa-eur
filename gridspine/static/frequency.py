@@ -609,7 +609,7 @@ def ups_findings(trace):
         if overloaded(rec.it_mw, rec.rating_mw):
             fails.append(f"UPS {name}: rated {rec.rating_mw:.4g} MW, below its IT load of {rec.it_mw:.4g} MW")
         if rec.energy_mwh > rec.e_mwh + 1e-12:
-            fails.append(f"UPS {name}: its battery runs out ({rec.energy_mwh:.3g} MWh needed, {rec.e_mwh:.3g} MWh stored)")
+            fails.append(f"UPS {name}: its battery runs out ({rec.energy_mwh:.3g} MWh needed, it can give {rec.e_mwh:.3g} MWh)")
         elif rec.e_mwh != rec.e_mwh:
             open_.append(f"UPS {name}: its stored energy is not known")
         elif rec.t_online_s is None:
@@ -813,11 +813,12 @@ def _battery_energy(campus, uid, urow):
 
 
 def energy_assumed(campus, island_unit_hourly) -> list:
-    """The batteries whose efficiency and floor the island table does not
-    give, so ``_battery_energy`` assumes them."""
-    bess = {str(u) for u in campus.units.index[campus.units["kind"] == "bess"]}
+    """The batteries whose efficiency and floor, and the UPSs whose
+    efficiency, the island table does not give, so they are assumed
+    (``_battery_energy``, ``units_from_campus``)."""
+    stores = {str(u) for u in campus.units.index[campus.units["kind"].isin(["bess", "ups"])]}
     lacks = island_unit_hourly[island_unit_hourly["energy_out_mwh"].isna()]
-    return sorted(bess & set(lacks["unit_id"].astype(str)))
+    return sorted(stores & set(lacks["unit_id"].astype(str)))
 
 
 def _with_energy(campus, units, urows):
@@ -834,8 +835,9 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
     """The island's ``Unit`` list at one hour, from I4's unit plan (its P0
     and its references), so ΔP and K are shared with ``island_flow``.
     ``cold`` gensets join at ``start_s`` + ``sync_s`` from P = 0. A UPS
-    carries the hour's draw of its ``it_load``; its stored energy is
-    ``soc[uid]`` (e(t−1), I3a) when given, else the campus ``e_mwh``."""
+    carries the hour's draw of its ``it_load``; the energy it can give is
+    ``soc[uid]`` (e(t−1), I3a) when given, else the campus ``e_mwh``, less
+    its discharge loss (``BATTERY_ETA``)."""
     from gridspine.static.island_flow import IslandSettings, _build
 
     _, plan, _ = _build(campus, rows, online, IslandSettings())
@@ -851,7 +853,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
             e = soc.get(uid, campus.units.at[uid, "e_mwh"])
             out.append(Unit(uid, "ups", 0.0, p_n, s_n,
                             ups={"it_mw": it, "walk_in_s": v["walk_in_s"], "f_window_hz": v["f_window_hz"],
-                                 "transfers": r["block"]["transfers_on_islanding"], "e_mwh": float(e)}))
+                                 "transfers": r["block"]["transfers_on_islanding"], "e_mwh": float(e) * BATTERY_ETA}))
             continue
         if r["kind"] == "genset":
             join = (v["start_s"] + v["sync_s"]) if uid in cold else 0.0
@@ -1259,7 +1261,8 @@ LEDGER += (
     f"frequency: an event runs until every UPS has its load back, every genset has joined and the frequency is steady, at "
     f"most {EVENT_T_MAX:g} s; one that has not settled by then is not checked, unless it broke a limit",
     "frequency: a UPS carries its rating at most. An event fails when a UPS on its battery is rated below its IT load "
-    "or runs out of energy",
+    "or runs out of energy. What it can give is its energy at the start of the hour less the discharge loss the solve "
+    f"counts; {BATTERY_ETA:g} is assumed where the solve does not record it",
     f"frequency: a battery gives and takes what it has stored at the start or the end of the hour, whichever is less (within {ENERGY_TOL:.1%} of its "
     f"capacity it counts as empty or full). An empty one gives no power, a full one takes none, in the events and in the "
     f"island dispatch they start from; its scheduled power counts as well. Where the solve does not record its "
@@ -1677,15 +1680,17 @@ def _hour_units(campus, hourly, iu, period, hour):
 
 def _units_at(campus, rows, urows, cold):
     """``(units, soc)`` of ``_hour_units`` with the ``cold`` gensets given."""
-    soc, it = {}, {}
+    soc, ups = {}, {}
     if urows is not None:
         for _, r in urows.iterrows():
             if r["soc_start_mwh"] == r["soc_start_mwh"]:
                 soc[r["unit_id"]] = r["soc_start_mwh"]
             if r["p_ups_it_mw"] == r["p_ups_it_mw"]:
-                it[r["unit_id"]] = r["p_ups_it_mw"]
+                ups[r["unit_id"]] = {"it_mw": r["p_ups_it_mw"]}
+                if r["energy_out_mwh"] == r["energy_out_mwh"]:
+                    ups[r["unit_id"]]["e_mwh"] = r["energy_out_mwh"]
     units = units_from_campus(campus, rows, online=built(rows), cold=cold, soc=soc)
-    units = [dataclasses.replace(u, ups={**u.ups, "it_mw": it[u.name]}) if u.name in it else u for u in units]
+    units = [dataclasses.replace(u, ups={**u.ups, **ups[u.name]}) if u.name in ups else u for u in units]
     return _with_energy(campus, units, urows), soc
 
 

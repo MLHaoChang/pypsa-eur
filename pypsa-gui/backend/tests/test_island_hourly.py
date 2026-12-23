@@ -249,9 +249,13 @@ def test_genset_headroom_is_scaled_by_its_availability():
 
 
 def test_a_ups_row_carries_its_it_load_and_no_headroom():
-    unit, _ = island_hourly(_solved(), _sidecar())
+    n = _solved()
+    n.storage_units.at["ups", "efficiency_dispatch"] = 0.9
+    unit, _ = island_hourly(n, _sidecar())
     ups = _row(unit, "ups", 0)
     assert ups["p_ups_it_mw"] == 6.0
+    # what its load can draw from the 3 MWh it holds, after the discharge loss
+    assert ups["energy_out_mwh"] == pytest.approx(2.7) and math.isnan(ups["energy_in_mwh"])
     assert math.isnan(ups["headroom_up_mw"]) and math.isnan(ups["online"])
 
 
@@ -351,7 +355,7 @@ def test_a_batterys_energy_above_its_floor_and_until_full():
     r = _row(unit, "bess", 1)
     assert r["soc_start_mwh"] == pytest.approx(30.0)
     assert (r["energy_out_mwh"], r["energy_in_mwh"]) == (pytest.approx(23.4), pytest.approx(10.0))
-    assert unit[unit["unit_id"] != "bess"][["energy_out_mwh", "energy_in_mwh"]].isna().all().all()
+    assert unit[~unit["unit_id"].isin(["bess", "ups"])][["energy_out_mwh", "energy_in_mwh"]].isna().all().all()
 
 
 def test_a_battery_that_empties_during_the_hour_counts_as_empty_from_its_start():

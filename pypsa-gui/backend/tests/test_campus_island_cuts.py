@@ -625,7 +625,7 @@ def _ups_event(why, hour=5, **kw):
 @pytest.mark.parametrize("why, ups, named", [
     ("UPS UPS1: rated 8 MW, below its IT load of 20 MW", {"it_mw": 20.0, "rating_mw": 8.0},
      "UPS “UPS1” is rated 8 MW, below its IT load of 20 MW, during grid opens (E1) at hour 5 of 2030"),
-    ("UPS UPS1: its battery runs out (1.2 MWh needed, 1 MWh stored)", {"energy": 1.2},
+    ("UPS UPS1: its battery runs out (1.2 MWh needed, it can give 1 MWh)", {"energy": 1.2},
      "UPS “UPS1” runs empty during grid opens (E1) at hour 5 of 2030")])
 def test_the_loop_never_ends_all_pass_on_a_ups_failure_without_a_cut(saved, why, ups, named):
     """The hour's cut is applied and solves nothing: the UPS fails the same hour after it."""
