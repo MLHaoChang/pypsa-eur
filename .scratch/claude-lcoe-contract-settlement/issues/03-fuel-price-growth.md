@@ -3,7 +3,7 @@
 
 # 03 · E5-03: the fuel price growth reaches a generator's fuel
 
-Status: built (owner decision FUEL-RATE-1, 23 December). As built it differs from the plan below in three places: the fuel line's key is `asset:fuel:Generator:<name>`; a share typed for a generator that cannot use it is named in the case instead of refused; the stored-case mark covers every case with a site connection or value flows, because only the build of a case tells which generators burn fuel.
+Status: built (owner decision FUEL-RATE-1, 23 December). As built it differs from the plan below in four places: what the plan says beside each line is said in the notes of the case and beside the rates in the finance inputs, not on the line; the fuel line's key is `asset:fuel:Generator:<name>`; a share typed for a generator that cannot use it is named in the case instead of refused; the stored-case mark covers every case with a site connection or value flows, because only the build of a case tells which generators burn fuel.
 
 Finding: `.scratch/engine-check-2026-12-22/issues/e5-03-fuel-escalation-ignored.md` on `claude/engine-check-e5-economics`.
 

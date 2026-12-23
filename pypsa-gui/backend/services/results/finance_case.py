@@ -228,7 +228,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
-from services.results.fuel_growth import fuel_fractions
+from services.results.fuel_growth import fuel_fractions, unused_shares
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -1849,6 +1849,7 @@ class _Side:
     accs: dict
     actual: dict
     electricity: dict = dataclasses.field(default_factory=dict)     # `_electricity` per period key
+    fuel_flags: list[str] = dataclasses.field(default_factory=list)  # `fuel_growth`'s, for the case's own
 
 
 def _island_critical_load(n) -> list[str]:
@@ -1927,6 +1928,7 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
 
     side = _build_finance_case(baseline.network, cfg, fin, result_df=_live_result_df,
                                lost_load=baseline.lost_load, owner=owner, side_only=True)
+    fuel_flags = side.fuel_flags       # what E5-03 assumes about the site's own plants
     # The reference supplies only steer the baseline's dispatch (#312, option
     # 1): their LP cost is not cash. The purchase is priced below, per
     # operating year, from what they dispatch; never also as an asset line.
@@ -1937,7 +1939,7 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
                              and SUPPLY_PREFIX not in str(ln.source_id)]
                          for k, v in side.actual.items()},
                  electricity=side.electricity)
-    flags += ["counterfactual_basis:site_today", *baseline.plan.flags]
+    flags += ["counterfactual_basis:site_today", *baseline.plan.flags, *fuel_flags]
     if "baseline_island_rows_relaxed" in baseline.plan.flags:
         # The critical load the island capability carries (owner decision
         # 2026-10-15): with the user's outage hours, the break-even per MWh.
@@ -2918,7 +2920,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                     gen=gens[k], site_gens=site_gens, gen_links=gen_links,
                                     other_output=other_output, products=products, flags=flags)
     if side_only:
-        return _Side(inputs=inputs, accs=accs, actual=actual, electricity=electricity)
+        return _Side(inputs=inputs, accs=accs, actual=actual, electricity=electricity,
+                     fuel_flags=[f for f in flags if f.startswith("fuel_")])
+    flags += unused_shares(n, inputs.assets, fin)
 
     # C13: the counterfactual, when the owner is the site party that pays the bill.
     cf_lines: dict[str, list[TemplateLine]] = {}

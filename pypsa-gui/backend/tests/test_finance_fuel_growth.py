@@ -14,7 +14,7 @@ import pypsa
 import pytest
 from models.finance import FinanceInputs
 from services.finance.investment_case_runner import case_rules
-from services.results.fuel_growth import burns_fuel, fuel_fractions
+from services.results.fuel_growth import burns_fuel, fuel_fractions, unused_shares
 from tests.test_finance_case_adapter import (
     COD,
     F6_VF,
@@ -38,7 +38,7 @@ RATES = {c: 0.02 for c in ("opex", "fuel", "tariff", "ppa", "export", "capex")}
     "carrier",
     "gas CCGT OCGT biogas oil diesel HVO coal lignite biomass nuclear uranium hydrogen H2 "
     "ammonia methanol chp gas_chp".split()
-    + ["gas chp", "solid biomass", "natural gas"],
+    + ["gas chp", "solid biomass", "natural gas", "H2 fuel cell"],
 )
 def test_a_carrier_that_burns_fuel(carrier):
     assert burns_fuel(carrier) is True
@@ -89,7 +89,7 @@ def test_a_typed_share_takes_that_part_only():
     parts, flags = _parts(_net_of(), 1_250.0, g=0.6)
     assert parts == {"g": pytest.approx(0.6)}
     assert flags == ["fuel_growth_keeps_dispatch"]
-    assert _parts(_net_of(), 1_250.0, g=0.0)[0] == {"g": 0.0}
+    assert _parts(_net_of(), 1_250.0, g=0.0) == ({"g": 0.0}, [])
 
 
 def test_the_period_mask_and_an_hourly_cost_are_followed():
@@ -106,13 +106,31 @@ def test_a_quadratic_cost_is_part_of_the_cost_per_mwh():
 
 def test_a_carrier_that_burns_nothing_or_is_unknown_keeps_the_operating_rate():
     assert _parts(_net_of(carrier="solar"), 1_250.0) == ({}, [])
-    assert _parts(_net_of(carrier="solar"), 1_250.0, g=0.5) == (
-        {},
-        ["fuel_share_not_used:g"],
-    )
     parts, flags = _parts(_net_of(carrier="my plant"), 1_250.0)
     assert parts == {}
     assert flags == ["fuel_carrier_unknown:g:my plant"]
+
+
+def test_a_fuel_curve_tells_the_fuel_whatever_the_carrier_and_the_typed_share():
+    n = _net_of(carrier="my plant", fuel_curve_slope=2.0, fuel_price=20.0)
+    # 25 MWh x 2.0 x 20 = 1,000 of the 1,250.
+    parts, flags = _parts(n, 1_250.0, g=0.1)
+    assert parts == {"g": pytest.approx(0.8)}
+    assert flags == ["fuel_growth_keeps_dispatch"]
+
+
+def test_a_typed_share_nothing_can_use_is_named():
+    def unused(asset_flags=(), name="g", **gen):
+        assets = [SimpleNamespace(name="g", flags=list(asset_flags))]
+        fin = SimpleNamespace(fuel_share_by_asset={name: 0.5})
+        return unused_shares(_net_of(**gen), assets, fin)
+
+    assert unused() == []
+    want = ["fuel_share_not_used:g"]
+    assert unused(carrier="solar") == unused(carrier="my plant") == want
+    assert unused(fuel_curve_slope=2.0, fuel_price=20.0) == want
+    assert unused(["fuel_supply_generator"]) == want
+    assert unused(name="typo") == ["fuel_share_not_used:typo"]
 
 
 # ── the case ─────────────────────────────────────────────────────────────────
@@ -263,8 +281,9 @@ def test_the_fuel_of_a_plant_outside_the_investment_is_in_the_comparison(reset_b
 @pytest.mark.live_solve
 def test_the_co2_price_of_the_solve_is_no_fuel(reset_backend):
     n, cfg = _site(co2_price=100.0)
-    line = _lines(_case(n, cfg, _finance()).templates[0])[FUEL]
-    assert line.amount == pytest.approx(-0.5 * 40.0 * 8760)
+    lines = _lines(_case(n, cfg, _finance()).templates[0])
+    assert lines[FUEL].amount == pytest.approx(-0.5 * 40.0 * 8760)
+    assert OPEX not in lines  # all of it is fuel, so there is no rest
 
 
 # ── inputs and rules ─────────────────────────────────────────────────────────
@@ -274,6 +293,23 @@ def test_the_co2_price_of_the_solve_is_no_fuel(reset_backend):
 def test_a_share_outside_0_to_100_percent_is_refused(share):
     with pytest.raises(ValueError, match="fuel share"):
         FinanceInputs(financial_close="2029-01-01", fuel_share_by_asset={"g": share})
+
+
+def test_the_stored_inputs_hold_a_share_only_when_one_is_typed():
+    without = FinanceInputs(financial_close="2029-01-01").model_dump(mode="json")
+    assert "fuel_share_by_asset" not in without
+    typed = FinanceInputs.model_validate({**without, "fuel_share_by_asset": {"g": 0.6}})
+    assert typed.model_dump(mode="json")["fuel_share_by_asset"] == {"g": 0.6}
+
+
+def test_an_undo_brings_back_the_share_of_a_removed_unit():
+    from services.dc_candidates import _put_back
+
+    then = {"finance": {"fuel_share_by_asset": {"ccgt_new": 0.7}}}
+    assert _put_back({"finance": {}}, then, ["ccgt_candidate"]) == then
+    assert _put_back({"finance": {}}, {"finance": {}}, ["ccgt_candidate"]) == {
+        "finance": {}
+    }
 
 
 def test_stored_cases_read_out_of_date():

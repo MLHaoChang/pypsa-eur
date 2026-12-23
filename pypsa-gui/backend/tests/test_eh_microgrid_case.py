@@ -94,7 +94,7 @@ def test_the_existing_island_is_sunk_and_in_service():
 
 @pytest.mark.live_solve
 @pytest.mark.slow
-def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_backend):
+def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_backend, monkeypatch):
     import routers.results as R
     import routers.simulation as sim_router
     from models.finance import FinanceInputs
@@ -122,6 +122,17 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
     case = build_finance_case(n, cfg, FinanceInputs.model_validate(cfg.finance),
                               result_df=R._result_df, lost_load=state.get("last_lost_load"),
                               baseline=base)
+    # What is assumed about a plant that burns fuel only on the comparison site is said (E5-03).
+    with monkeypatch.context() as m:
+        def only_today(net, assets, fin, key, mask, flags):
+            flags += ["fuel_share_assumed:old"] if net is base.network else []
+            return {}
+
+        m.setattr("services.results.finance_case.fuel_fractions", only_today)
+        idled = build_finance_case(n, cfg, FinanceInputs.model_validate(cfg.finance),
+                                   result_df=R._result_df, lost_load=state.get("last_lost_load"),
+                                   baseline=base)
+    assert "fuel_share_assumed:old" in idled.flags
     Bl.clear_cache()
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith("counterfactual_not_established") for f in case.flags)

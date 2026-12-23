@@ -470,7 +470,7 @@ function Form({ d, set, errors, report, assets }: {
         <legend className="font-semibold">Escalation (nominal, % a year)</legend>
         <p className="text-muted">A class with cashflows and no rate is not established; type 0 for none.</p>
         <p className="text-muted">The fuel rate applies to fuel you buy and to the fuel in the running cost of a generator that
-          burns fuel or uses hydrogen. The opex rate applies to the rest.</p>
+          burns fuel or uses hydrogen. The opex rate applies to the rest. The dispatch stays as solved at today's fuel cost.</p>
         {ESCALATION.map(c => (
           <PctField key={c} label={`Escalation ${c}`} value={esc[c]} errors={e(`escalation.${c}`)}
                     onChange={v => set('escalation', withKey(esc, c, v === null ? undefined : v))} />
@@ -481,7 +481,7 @@ function Form({ d, set, errors, report, assets }: {
       <AssetMap title="Degradation" noun="a degradation rate" path="degradation_by_asset" unit="%" map={d.degradation_by_asset}
                 kind="rateOrList" errors={errors} report={report} assets={assets}
                 onChange={m => set('degradation_by_asset', m)} />
-      <AssetMap title="Fuel share of running cost" noun="a fuel share" path="fuel_share_by_asset" unit="%" map={d.fuel_share_by_asset}
+      <AssetMap title="Fuel share of cost per MWh" noun="a fuel share" path="fuel_share_by_asset" unit="%" map={d.fuel_share_by_asset}
                 hint="For a generator that burns fuel and has no fuel curve. Not stated: all of its cost per MWh is taken as fuel."
                 kind="share" errors={errors} report={report} assets={assets}
                 onChange={m => set('fuel_share_by_asset', m)} />

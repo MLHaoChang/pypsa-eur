@@ -18,11 +18,21 @@ from services import fuel_curve
 
 BURNS_FUEL = frozenset(
     {
-        *("gas", "natural gas", "ccgt", "ocgt", "biogas", "biomethane", "lng", "lpg"),
-        *("chp", "gas chp", "biomass chp", "oil", "diesel", "hvo", "fuel oil"),
+        *(
+            "gas",
+            "natural gas",
+            "ccgt",
+            "ocgt",
+            "gas turbine",
+            "gas engine",
+            "gas boiler",
+        ),
+        *("biogas", "biomethane", "syngas", "lng", "lpg", "propane"),
+        *("chp", "gas chp", "biomass chp"),
+        *("oil", "diesel", "biodiesel", "hvo", "hfo", "fuel oil", "heavy fuel oil"),
         *("coal", "hard coal", "lignite", "peat", "waste"),
         *("biomass", "solid biomass", "wood", "nuclear", "uranium"),
-        *("hydrogen", "h2", "fuel cell", "ammonia", "nh3", "methanol"),
+        *("hydrogen", "h2", "fuel cell", "h2 fuel cell", "ammonia", "nh3", "methanol"),
     }
 )
 NO_FUEL = frozenset(
@@ -76,28 +86,41 @@ def fuel_fractions(
     n, assets, fin, key: str, mask, flags: list[str]
 ) -> dict[str, float]:
     """{generator: the fuel part of its running cost in period ``key``}, for each of the ledger's
-    ``assets`` whose running cost is an operating cost there. Flags what is assumed, unknown or
-    typed for a generator that cannot use it."""
+    ``assets`` whose running cost is an operating cost there. Flags what is assumed or unknown."""
     out: dict[str, float] = {}
     for a in assets:
         opex = a.opex.get(key)
         if a.component != "Generator" or not opex or a.name not in n.generators_t.p:
             continue
-        typed = fin.fuel_share_by_asset.get(a.name)
         carrier = n.generators.at[a.name, "carrier"]
         burns = burns_fuel(carrier)
-        curve = fuel_curve.curve_of(n.generators.loc[a.name]) is not None
-        if burns is None and not curve:
-            flags.append(f"fuel_carrier_unknown:{a.name}:{carrier}")
-        if typed is not None and (curve or not burns):
-            flags.append(f"fuel_share_not_used:{a.name}")
-        if not (burns or curve):
+        if fuel_curve.curve_of(n.generators.loc[a.name]) is not None:
+            share = 1.0  # not read: the curve tells the fuel
+        elif burns:
+            share = fin.fuel_share_by_asset.get(a.name)
+            if share is None:
+                share = 1.0
+                flags.append(f"fuel_share_assumed:{a.name}")
+        else:
+            if burns is None:
+                flags.append(f"fuel_carrier_unknown:{a.name}:{carrier}")
             continue
-        if typed is None and not curve:
-            flags.append(f"fuel_share_assumed:{a.name}")
-        out[a.name] = fuel_fraction(
-            n, a.name, mask, opex, 1.0 if typed is None else typed
-        )
-    if out:
+        out[a.name] = fuel_fraction(n, a.name, mask, opex, share)
+    if any(out.values()):
         flags.append("fuel_growth_keeps_dispatch")
     return out
+
+
+def unused_shares(n, assets, fin) -> list[str]:
+    """A flag for each fuel share typed for something that has no use for it: no generator of
+    this network, one with a fuel curve, one that supplies fuel (all its cost is fuel), or one
+    that burns no fuel the app knows."""
+    supplies = {a.name for a in assets if "fuel_supply_generator" in a.flags}
+    return [
+        f"fuel_share_not_used:{name}"
+        for name in fin.fuel_share_by_asset
+        if name not in n.generators.index
+        or name in supplies
+        or fuel_curve.curve_of(n.generators.loc[name]) is not None
+        or not burns_fuel(n.generators.at[name, "carrier"])
+    ]

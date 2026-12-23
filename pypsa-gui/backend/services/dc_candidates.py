@@ -430,9 +430,12 @@ def _put_back(fields: dict, then: dict, keys: list[str]) -> dict:
     fin, was = out.get("finance"), then.get("finance") or {}
     if isinstance(fin, dict):
         for f in ASSET_FIELDS:
-            if not isinstance(fin.get(f), dict):
-                continue
-            kept = {a: v for a, v in fin[f].items() if not _is_unit(a, keys)}
+            now = fin.get(f)
+            if not isinstance(now, dict):
+                if not was.get(f):
+                    continue
+                now = {}  # an empty fuel share map is not stored
+            kept = {a: v for a, v in now.items() if not _is_unit(a, keys)}
             kept.update(
                 {a: v for a, v in (was.get(f) or {}).items() if _is_unit(a, keys)}
             )
