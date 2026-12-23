@@ -241,6 +241,7 @@ def test_the_investment_judges_the_worst_hour_of_a_check_that_weighs_q_against_p
     assert 7 not in prepared(run, campus(units), mw)
     sized = cs.size_campus(run, profile="weighs", profile_dirs=[codes])
     assert row(sized, check)[["status_as_is", "worst_hour"]].tolist() == ["fail", 7]
+    assert (2030, 7) in sized["compliance"].attrs["worst"][check]
     study = cs.study_hours(run).set_index("hour")
     assert any(r.startswith("worst ") for r in study.at[7, "reasons"])
     table = cs.invest_campus(run, profile="weighs", profile_dirs=[codes])["compliance"]
@@ -274,6 +275,22 @@ def test_every_worst_hour_a_verdict_or_a_size_names_is_studied_further(tmp_path)
     worst = campus_hours.worst_hours([], [], [], [], empty, empty, named)
     assert {(2030, 4), (2030, 5), (2030, 7)} <= set(worst)
     assert worst[(2030, 4)] == ["worst pcc power factor"]
+
+
+def test_the_sizing_hands_every_table_that_names_an_hour_on(tmp_path, monkeypatch):
+    seen, real = [], campus_hours.named_hours
+    monkeypatch.setattr(
+        campus_hours, "named_hours", lambda *a: seen.append(a) or real(*a)
+    )
+    out = motors(tmp_path / "run")
+    ((compliance, sizing, compensation),) = seen
+    assert set(compliance["check"]) == set(out["compliance"]["check"])
+    assert sizing["worst_hour"].tolist() == out["transformers"]["worst_hour"].tolist()
+    assert (
+        compensation["worst_hour"].tolist()
+        == out["compensation"]["worst_hour"].tolist()
+    )
+    assert len(sizing) and len(compensation)
 
 
 def test_the_worst_hour_is_taken_per_period_and_direction():
