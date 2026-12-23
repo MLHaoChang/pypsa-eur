@@ -105,6 +105,15 @@ def test_a_run_of_20_s_alone_still_missed_4_mw_of_the_load():
     assert short.df[-1] > -0.6 and not F._settled(short, [])
 
 
+def test_an_event_with_a_steady_frequency_still_waits_for_the_ups_load():
+    """A load that comes back too slowly to move the frequency: the run is not at its end."""
+    units = [genset(), battery(), ups(it=1.0)]
+    tr = F.simulate(units, F.step(0.0), t_end=5.0, dt=1e-3, f0=F.F0)
+    assert F._steady_tail(tr, tol=F.EVENT_STEADY_HZ_PER_S) and F._settled(tr, units)
+    tr.ups["U"].t_online_s = None
+    assert not F._settled(tr, units)
+
+
 def test_an_event_that_settles_at_once_keeps_its_first_run():
     seen = []
     units = [genset(), battery()]

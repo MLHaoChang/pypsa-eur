@@ -1372,7 +1372,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
             from gridspine.static.frequency import reserve_fix
 
             emit(f"the grid-forming batteries hold energy for {held['seconds']:g} s; the frequency check needs "
-                 f"{held['needed_s']:g} s ({held['for']}), so it will not pass on this plan: "
+                 f"{held['needed_s']:g} s, until {held['for']}, so it will not pass on this plan: "
                  f"{reserve_fix('battery_reserve_s', held['needed_s'])}, or leave that field empty")
     emit(f"N+{k} ride-through over {vals['sustained_h']:g} h from every hour; "
          f"storage {rt or 'none'}; fuel {facts['fuel']['status']}; islanding "

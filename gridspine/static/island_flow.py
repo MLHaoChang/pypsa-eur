@@ -310,8 +310,8 @@ def _solve(campus, rows, online, settings, damped, p_limits=None):
             p = r["p0_mw"]
             if r["block"]["control"] == "gfl_fw":
                 p = r["p0_mw"] + _fw_delta(values, df)
-                if r["p_limit"] is not None:
-                    p = min(max(p, r["p_limit"][0]), r["p_limit"][1])
+            if r["p_limit"] is not None:
+                p = min(max(p, r["p_limit"][0]), r["p_limit"][1])
             vt = float(net.res_bus.at[int(net.sgen.at[i, "bus"]), "vm_pu"])
             q = _q_law(r, p, vt)
             if abs(p - net.sgen.at[i, "p_mw"]) > settings.tol_mw or abs(q - net.sgen.at[i, "q_mvar"]) > settings.tol_mw:
