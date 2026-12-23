@@ -1317,6 +1317,8 @@ export interface EhLeverTable {
 
 export interface EhDtcContingency {
   contingency: string
+  /** 'grid_loss': every grid connection lost at once; 'connection': one of several alone. Absent on older studies. */
+  kind?: string
   status: string
   condition?: string | null
   /** `per_load` only (P16): unserved MWh per critical Load. */

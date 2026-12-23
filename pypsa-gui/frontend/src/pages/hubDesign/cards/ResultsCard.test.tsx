@@ -421,11 +421,11 @@ describe('ResultsCard: edited since the study (P33b)', () => {
   })
 
   // E4-02, E4-03: an app update corrected the study's calculation. One banner; an edit since is named in it.
-  const CORRECTED = 'An app update corrected the reliability calculation after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh.'
+  const CORRECTED = 'An app update corrected the reliability calculation after this study ran, so its verdict, expected shortfall and off-grid results may be wrong. Run the study again to refresh.'
   it.each([
     [false, CORRECTED],
     [null, `${CORRECTED} The app can't tell whether the network changed since.`],
-    [true, 'An app update corrected the reliability calculation after this study ran, and the network has been edited since. Its verdict, expected shortfall, design cost and risks may be wrong. Run the study again to refresh.'],
+    [true, 'An app update corrected the reliability calculation after this study ran, and the network has been edited since. Its verdict, expected shortfall, off-grid results, design cost and risks may be wrong. Run the study again to refresh.'],
   ])('corrected (edited: %s) → one banner with every cause', async (edited, text) => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
       { ...study(), edited_since_study: edited, corrected_since_study: true })

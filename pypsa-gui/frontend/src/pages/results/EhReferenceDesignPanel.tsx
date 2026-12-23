@@ -2441,6 +2441,11 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              {dtcTable.contingencies.some(c => c.kind === 'connection') && (
+                <p className="text-[10px] text-muted" data-testid="eh-dtc-stress-counts">
+                  Only the loss of the whole grid connection counts. The rows for one connection alone are for information.
+                </p>
+              )}
             </div>
           )}
 

@@ -1458,8 +1458,8 @@ def _eh_microgrid(staged: bool) -> dict:
                 _rule("mg.critical.tagged", "mg.critical.tagged", "eq", "tagged",
                       basis="The island settings and the network name the same critical loads."),
                 {**_rule("mg.island.critical_served", "mg.island.critical_served", "le", 0.0,
-                         basis="No critical load is shed with every grid connection lost at once (MWh, from the "
-                               "off-grid stress of the run's own EH study)."), "unit": "MWh"},
+                         basis="No critical load is shed with the whole grid connection lost (every connection at "
+                               "once; MWh, from the off-grid stress of the run's own EH study)."), "unit": "MWh"},
                 {**_rule("mg.island.frequency", "mg.island.frequency", "le", 0, severity="warn",
                          basis="No island hour fails the frequency judge (h, a count of hours of the run's own "
                                "campus run). 12c runs no campus study, so it reads not run and never counts "

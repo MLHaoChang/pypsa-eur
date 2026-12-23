@@ -96,10 +96,10 @@ def _connection_text(links, link_id) -> str:
 
 
 def islanding_cases(n, link_ids) -> list[IslandingCase]:
-    """The contingencies for the import Links ``link_ids``: the whole grid lost, then each connection alone when there
-    is more than one. Links that state the same ``physical_connection`` are one connection, and a listed Link takes
-    its partners with it (its export half). A grid loss also takes every other Link between the same two buses and
-    every Link tagged ``grid_export``. Fewer than all import Links of ``n`` are no grid loss."""
+    """The contingencies for the import Links ``link_ids``: the whole grid lost, then each connection alone, and named
+    so, when there is more than one. Links that state the same ``physical_connection`` are one connection, and a
+    listed Link takes its partners with it (its export half). A grid loss also takes every other Link between the
+    same two buses and every Link tagged ``grid_export``. Fewer than all import Links of ``n`` are no grid loss."""
     from services.adequacy.site_peak import import_links
 
     connections: dict[str, tuple[str, ...]] = {}
@@ -111,7 +111,7 @@ def islanding_cases(n, link_ids) -> list[IslandingCase]:
             text or f"link {link_id}",
             tuple(str(x) for x in n.links.index if text and _connection_text(n.links, x) == text) or (link_id,))
     every = tuple(x for links in connections.values() for x in links)
-    single = [IslandingCase("connection", next(x for x in links if x in set(map(str, link_ids))), links)
+    single = [IslandingCase("connection", next(x for x in links if x in set(map(str, link_ids))) + " alone", links)
               for links in connections.values()]
     if not every or not set(import_links(n)) <= set(every):
         return single

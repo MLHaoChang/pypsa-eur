@@ -17,10 +17,10 @@ export const CORRECTED_EXPORT_TEXT =
 export const CORRECTED_TEXT = `Out of date: ${CORRECTED_REASON.replace(/^A/, 'a')}`
 /** On the Results card, which names the figures it covers. */
 export const CORRECTED_BANNER_TEXT =
-  'An app update corrected the reliability calculation after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh.'
+  'An app update corrected the reliability calculation after this study ran, so its verdict, expected shortfall and off-grid results may be wrong. Run the study again to refresh.'
 /** The same with an edit since, which puts the cost and the risks out of date too. */
 export const CORRECTED_AND_EDITED_BANNER_TEXT =
-  'An app update corrected the reliability calculation after this study ran, and the network has been edited since. Its verdict, expected shortfall, design cost and risks may be wrong. Run the study again to refresh.'
+  'An app update corrected the reliability calculation after this study ran, and the network has been edited since. Its verdict, expected shortfall, off-grid results, design cost and risks may be wrong. Run the study again to refresh.'
 /** The card's one banner for a corrected study; null or missing means the server could not compare. */
 export const correctedBannerText = (edited: boolean | null | undefined): string =>
   edited === true ? CORRECTED_AND_EDITED_BANNER_TEXT

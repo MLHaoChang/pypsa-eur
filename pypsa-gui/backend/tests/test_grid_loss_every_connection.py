@@ -40,8 +40,8 @@ def _cases(n, links=LINKS):
 def test_two_connections_are_lost_together_and_then_one_at_a_time():
     assert _cases(_split()) == [
         ("grid_loss", D.GRID_LOSS, ("import_poc", "import_2")),
-        ("connection", "import_poc", ("import_poc",)),
-        ("connection", "import_2", ("import_2",)),
+        ("connection", "import_poc alone", ("import_poc",)),
+        ("connection", "import_2 alone", ("import_2",)),
     ]
 
 
@@ -60,13 +60,15 @@ def test_the_links_of_one_physical_connection_are_one_case():
     )
     assert _cases(n) == [
         ("grid_loss", D.GRID_LOSS, ("import_poc", "import_2", "export")),
-        ("connection", "import_poc", ("import_poc",)),
-        ("connection", "import_2", ("import_2", "export")),
+        ("connection", "import_poc alone", ("import_poc",)),
+        ("connection", "import_2 alone", ("import_2", "export")),
     ]
 
 
 def test_a_study_of_fewer_than_all_import_links_is_no_grid_loss():
-    assert _cases(_split(), ["import_2"]) == [("connection", "import_2", ("import_2",))]
+    assert _cases(_split(), ["import_2"]) == [
+        ("connection", "import_2 alone", ("import_2",))
+    ]
 
 
 def test_a_link_that_is_not_on_the_network_is_refused_by_name():
@@ -340,9 +342,10 @@ def test_readiness_counts_the_solves_the_study_makes():
     ready = eh_readiness(
         n, default_weak_flexible_pack(), budget_solves=30, stages=stages, voll=500.0
     )
-    assert ready["dtc"]["stress_cases"] == [D.GRID_LOSS, *LINKS] and ready["dtc"][
-        "planning_cases"
-    ] == [D.GRID_LOSS]
+    assert ready["dtc"]["stress_cases"] == [
+        D.GRID_LOSS,
+        *(f"{x} alone" for x in LINKS),
+    ] and ready["dtc"]["planning_cases"] == [D.GRID_LOSS]
     said = {r["stage"]: r["solves"] for r in ready["stages"]}
     assert (said["dtc_stress"], said["dtc_planning"]) == (3, 1)
     n.remove("Link", list(n.links.index))

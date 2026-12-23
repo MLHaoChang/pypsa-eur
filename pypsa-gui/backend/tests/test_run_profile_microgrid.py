@@ -380,7 +380,11 @@ def test_k_is_whatever_the_project_has_and_the_budget_is_never_capped_down(tmp_p
     assert (
         frozen["contingencies"]["count"] == 3 and frozen["args"]["budget_solves"] == 5
     )
-    assert frozen["contingencies"]["cases"] == [GRID_LOSS, "subsea_tie", "second_tie"]
+    assert frozen["contingencies"]["cases"] == [
+        GRID_LOSS,
+        "subsea_tie alone",
+        "second_tie alone",
+    ]
     assert frozen["contingencies"]["links"] == ["subsea_tie", "second_tie"]
     # Never only the first K: too few solves left refuses the freeze outright.
     with pytest.raises(run_eh.FreezeError, match="needs 3 solves"):
@@ -1606,7 +1610,7 @@ def test_the_card_names_the_contingency_links_and_the_budget_k_sets(tmp_path):
     assert envelope["contingencies"] == held
     detail = run_envelope.describe(envelope)["detail"]
     assert (
-        f"K = 3 islanding contingencies on this project ({GRID_LOSS}, subsea_tie, second_tie)"
+        f"K = 3 islanding contingencies on this project ({GRID_LOSS}, subsea_tie alone, second_tie alone)"
         in detail
     )
     assert "- Up to 20 solves" in detail
@@ -1773,7 +1777,10 @@ def test_a_changed_k_refusal_names_the_links_the_project_has_now(tmp_path):
     kind, message = run_eh.admit(path, task, step, step["args"], ctx)
     assert kind == run_eh.CONTINGENCY_KIND
     assert "showed 1 islanding contingencies (subsea_tie)" in message
-    assert f"the project now has 3 ({GRID_LOSS}, subsea_tie, second_tie)" in message
+    assert (
+        f"the project now has 3 ({GRID_LOSS}, subsea_tie alone, second_tie alone)"
+        in message
+    )
 
 
 @pytest.mark.parametrize(
