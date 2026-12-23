@@ -30,7 +30,8 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-YEAR_H = 8760.0
+from services.adequacy.metrics import HOURS_PER_YEAR
+
 #: The run-up in longest repair times: 0.7 % of outages last longer.
 REPAIRS = 5.0
 #: Of a store's size: two levels that count as the same.
@@ -65,7 +66,7 @@ def repeated(inputs) -> tuple[bool, ...]:
     """Per period, whether its hours stand for more than themselves in a year."""
     w = np.asarray(inputs.weights, dtype=float)
     return tuple(
-        (h := _hours(inputs, a, b)) < YEAR_H - 1e-6
+        (h := _hours(inputs, a, b)) < HOURS_PER_YEAR - 1e-6
         and float(w[a:b].sum()) > h * (1 + 1e-6)
         for _, a, b in inputs.periods
     )
@@ -124,7 +125,7 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
         _hours(inputs, a, b) for (_, a, b), x in zip(inputs.periods, which) if x
     )
     # A store that has not found its level after a year of them is given up.
-    most = math.ceil(YEAR_H / shortest)
+    most = math.ceil(HOURS_PER_YEAR / shortest)
     quiet, calm = _quiet(inputs), _quiet_areas(areas)
     full: dict = {}
     end: dict = {}

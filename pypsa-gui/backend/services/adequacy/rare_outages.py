@@ -26,7 +26,8 @@ import sys
 
 import numpy as np
 
-from services.adequacy.run_up import YEAR_H, plan_of, repeated
+from services.adequacy.metrics import HOURS_PER_YEAR
+from services.adequacy.run_up import plan_of, repeated
 
 __all__ = [
     "MIN_DRAWN",
@@ -157,7 +158,7 @@ def _draws(n: int, rare, inputs, plan) -> int:
         (end - start) * (plan.repeats + 1 if twice else 1)
         for (_, start, end), twice in zip(inputs.periods, repeated(inputs))
     )
-    return math.ceil(n * min(spread, max(1.0, YEAR_H / steps)))
+    return math.ceil(n * min(spread, max(1.0, HOURS_PER_YEAR / steps)))
 
 
 def _with_certain(inputs, areas, place: tuple) -> tuple:
