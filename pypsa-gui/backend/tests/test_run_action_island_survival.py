@@ -1208,6 +1208,7 @@ def _summary(**over):
         "hours_rule": HOURS_RULE,
         "hours_judged": 24,
         "hours_total": 24,
+        "reserve_short": [],
         **over,
     }
 
@@ -1618,6 +1619,33 @@ def test_frequency_with_hours_left_out_is_no_pass_and_a_failure_stays_one(
     assert "4 of 24 hours were not judged. The campus report names them" in json.dumps(
         g
     )
+
+
+SHORT = {"what": "battery_reserve_s", "text": "a battery must last 40 s, the plan held 20 s"}
+
+
+def test_frequency_of_a_plan_that_held_too_little_is_no_pass(hub, monkeypatch):
+    """E3-10: the hours pass, but on losses or a time the plan never held."""
+    task = _campus_step(hub, monkeypatch, _summary(reserve_short=[SHORT]))
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "not_judged"
+    said = "The plan reserves too little: a battery must last 40 s, the plan held 20 s"
+    assert said in json.dumps(g)
+    task = _campus_step(
+        hub,
+        monkeypatch,
+        _summary(reserve_short=[SHORT], hours_judged=20, failing_hours=[[2030, 5]]),
+    )
+    out = run_actions.mg_frequency(hub, task, 7)
+    assert out["hours"] == [(2030, 5)]
+    assert out["not_judged"].startswith("4 of 24 hours were not judged.")
+    assert out["not_judged"].endswith(said)
+
+
+@pytest.mark.parametrize("odd", [None, [5], [{"what": "x"}], {"a": 1}])
+def test_frequency_with_an_odd_reserve_is_no_pass(hub, monkeypatch, odd):
+    task = _campus_step(hub, monkeypatch, _summary(reserve_short=odd))
+    assert run_actions.mg_frequency(hub, task, 7)["state"] == "unreadable"
 
 
 def test_a_failing_hour_with_an_odd_count_says_that_it_cannot_be_read(hub, monkeypatch):

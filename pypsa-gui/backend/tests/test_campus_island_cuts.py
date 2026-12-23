@@ -52,12 +52,13 @@ def _event(event="E1", hour=0, period=2030, scenario="seamless", ok=False, i_max
 
 
 def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_open=(), ups=(),  # noqa: F811
-             blocks=(5.0,), fill=True, left_out=0):
+             blocks=(5.0,), fill=True, left_out=0, reserve_short=()):
     """A campus run's cuts with the frequency tables they come from, as the
     driver writes them: each cut has its failing event, an event that passes
     is always there, and (``fill``) every hour has a result in every
     scenario studied. ``blocks``: the pickup blocks of the campus file the
-    run used; ``left_out``: how many hours the summary says it could not judge."""
+    run used; ``left_out``: how many hours the summary says it could not judge;
+    ``reserve_short``: what the plan held too little of (E3-10)."""
     run = ce.campus_dir(project) / "run"
     run.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows, columns=list(cic.CUT_COLUMNS)).to_csv(run / cic.FREQ_CUTS_CSV, index=False)
@@ -93,7 +94,7 @@ def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_o
     (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({
         "scenarios": sorted(scenarios), "island_hours": hours[:1], "running_rule": F.RUNNING_RULE, "event_rule": F.EVENT_RULE,
         "hours_rule": F.every_hour.HOURS_RULE,
-        "hours_judged": len(hours) - left_out, "hours_total": len(hours)}))
+        "hours_judged": len(hours) - left_out, "hours_total": len(hours), "reserve_short": list(reserve_short)}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))
 
@@ -672,6 +673,17 @@ def test_an_event_that_is_not_judged_is_named_and_no_failure(saved):
                               bridge=[{"hour": 0, "ok": None}])
     left = "Grid opens (E1) not judged at hour 0 of 2030. Stored energy of “UPS1” not judged at hour 0 of 2030"
     assert verdict == f"everything judged passes. {left}" and stopped == f"everything judged passes. {left}"
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_plan_that_held_too_little_is_no_pass(saved, ok):
+    """E3-10: what was judged may pass, but on losses the plan never held."""
+    text = "the island's losses reach 0.03 MW, the plan held 0.02 MW: enter 0.03 MW and solve again"
+    verdict, stopped = _after(saved, events=[_event("E2", ok=ok), _event("E3", ok=True)],
+                              reserve_short=[{"what": "island_loss_mw", "text": text}])
+    for said in (verdict, stopped) if ok else (verdict,):  # a failure stops the loop on its own words
+        assert f"he plan reserves too little: {text}" in said
+        assert "all pass" not in said and "everything judged passes" not in said
 
 
 def test_an_ok_that_is_neither_true_nor_false_is_not_judged(saved):
