@@ -2,14 +2,14 @@
 
 Status: ready-for-agent
 
-Since only running gensets count off the grid (#3124, OFFGRID-DIESEL-1), results of the shipped templates fail. They passed before because standing diesels were counted. The check judged only the critical hours then (4 failing results); since E3-09 it judges every hour:
+Since only running gensets count off the grid (#3124, OFFGRID-DIESEL-1), results of the shipped templates fail. They passed before because standing diesels were counted. The check judged only the critical hours then (4 failing results). Since E3-09 it judges every hour, and since E3-02 a battery counts only with its stored energy:
 
-| Template | Fails | What the check says would help |
+| Template | Fails | Empty or full battery |
 |---|---|---|
-| `eh_microgrid` | 16 of 168 hours: the loss of a battery (E3) in 14, the load step (E2) in 4 | `DIESEL_1` at 0.9 MW in 6 hours; in 10 no single genset |
-| `eh_microgrid_staged` | 37 of 504 hours: the PV loss (E5) in all of them | `DIESEL_1` at 0.9 MW in 32 hours; in 5 no single genset |
+| `eh_microgrid` | 56 of 168 hours: the loss of a battery (E3) in 46, the load step (E2) in 24, the PV loss (E5) in 18 | in 34 hours |
+| `eh_microgrid_staged` | 33 of 504 hours: the PV loss (E5) in 28, the load step (E2) in 5, the loss of a battery (E3) in 1 | in 9 hours |
 
-The figures are for the sizes since 2026-12-23, when the sizing took over the real rate (#3116). At the critical hours alone `eh_microgrid_staged` has no failing result.
+The figures are for the sizes since 2026-12-23, when the sizing took over the real rate (#3116). With E3-10 the staged solve also holds the site's losses and each battery's energy, which `eh_microgrid` does not: its island rows are off.
 
 Causes, read and measured:
 

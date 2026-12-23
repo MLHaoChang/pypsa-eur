@@ -20,8 +20,9 @@ none failing, and the summary says they were not evaluated.
 
 OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts.
 The passes above rested on such diesels. Since E3-09 the check judges every
-island hour, not the critical ones only: 18 results in 16 of 168 hours fail in
-``eh_microgrid`` and 48 in 48 of 504 in ``eh_microgrid_staged``, exactly those
+island hour, not the critical ones only, and since E3-02 a battery counts only
+with the energy it has stored: 88 results in 56 of 168 hours fail in
+``eh_microgrid`` and 34 in 33 of 504 in ``eh_microgrid_staged``, exactly those
 in ``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
 templates pass again, is
 ``.scratch/offgrid-running-diesels/issues/04-microgrid-templates-fail-their-own-frequency-check.md``.
@@ -43,43 +44,24 @@ from tests.test_microgrid_gfm_demo import _frequency_check
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
 #: ``{(event, period): hours}`` of every result that fails today; empty once issue 04 is done.
+# fmt: off
 FAILS = {
     "eh_microgrid": {
-        ("E2", 2030): [44, 68, 141, 165],
-        ("E3", 2030): [11, 12, 13, 14, 15, 37, 44, 68, 107, 108, 109, 110, 111, 132],
+        ("E2", 2030): [6, 7, 14, 17, 40, 44, 68, 71, 73, 74, 75, 76, 77, 78, 79, 80, 81, 102, 103, 104, 113, 136, 141, 165],
+        ("E3", 2030): [0, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16, 17, 36, 37, 38, 39, 40, 44, 68, 71, 73, 74, 75, 76, 77, 78, 79, 80, 97, 98, 99, 101, 102, 107, 108, 109, 110, 111, 112, 113, 132, 134, 135, 136, 165],
+        ("E5", 2030): [6, 7, 14, 17, 40, 79, 80, 81, 82, 83, 84, 85, 102, 103, 104, 106, 113, 136],
     },
     "eh_microgrid_staged": {
-        ("E5", 2027): [15, 39, 159],
-        ("E5", 2030): [15, 38, 39, 110, 112, 133, 136, 157, 158],
-        ("E5", 2035): [
-            15,
-            16,
-            36,
-            37,
-            38,
-            39,
-            40,
-            60,
-            61,
-            62,
-            85,
-            87,
-            88,
-            110,
-            111,
-            112,
-            132,
-            133,
-            134,
-            135,
-            136,
-            156,
-            157,
-            158,
-            159,
-        ],
+        ("E2", 2027): [94, 145],
+        ("E2", 2030): [143],
+        ("E2", 2035): [22, 70],
+        ("E3", 2030): [136],
+        ("E5", 2027): [15, 112, 135, 159],
+        ("E5", 2030): [39, 134, 136, 157, 158],
+        ("E5", 2035): [16, 35, 38, 39, 40, 60, 61, 62, 86, 87, 88, 111, 112, 132, 135, 136, 157, 158, 159],
     },
 }
+# fmt: on
 
 
 @pytest.mark.parametrize("tid", MICROGRIDS)

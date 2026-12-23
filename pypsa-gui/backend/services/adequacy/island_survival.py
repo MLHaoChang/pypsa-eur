@@ -206,7 +206,7 @@ def survival(n, island, *, solve=None) -> dict:
         return {
             **out,
             "state": FAILS,
-            "reason": f"{exc.row}: the plan as built is short by {short:.4g}",
+            "reason": f"{exc.row}: the plan as built is short by {short:.4g}{exc.missing}",
         }
     except Exception as exc:  # noqa: BLE001 — a solver that broke is no verdict, in words
         return {

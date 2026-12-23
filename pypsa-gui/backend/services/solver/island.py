@@ -1005,19 +1005,27 @@ def _total(terms):
     return exprs[0] if len(exprs) == 1 else merge(exprs, dim="_term")
 
 
-def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None) -> bool:
+def _losses_missing(short, margin, loss_mw) -> str:
+    """What an MVA row that falls ``short`` (MVA) would hold without: the
+    site's losses, or "" when more than those is missing."""
+    missing = short / margin
+    return f", which are the site's losses of {missing:.3g} MW" if missing <= loss_mw + 1e-9 else ""
+
+
+def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None, says=None) -> bool:
     """Add lhs ≥ rhs. A row with no variable on either side is a fixed
     check: when it holds it is dropped, and when it fails nothing this solve
     can size changes it, so it is an ``IslandRefusal`` (``refuse`` names the
-    row) rather than an infeasible LP."""
+    row) rather than an infeasible LP. ``says(short)`` adds what is missing."""
     terms = lhs.terms + [t * -1 for t in rhs.terms]
     const = rhs.const - lhs.const                     # Σ terms ≥ const
     if not terms:
         short = float(np.max(np.asarray(const, dtype=float))) if np.size(const) else 0.0
         if short > 1e-6:
-            exc = IslandRefusal(f"{refuse or name}: short by {short:.4g} with nothing this "
+            missing = says(short) if says else ""
+            exc = IslandRefusal(f"{refuse or name}: short by {short:.4g}{missing} with nothing this "
                                 "solve can size")
-            exc.row, exc.short = refuse or name, short   # a fixed check that failed, not a bad input
+            exc.row, exc.short, exc.missing = refuse or name, short, missing   # a fixed check that failed, not a bad input
             raise exc
         return False
     expr = _total(terms)
@@ -1514,7 +1522,8 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
     loss_mw = _loss_mw(n, sns_p, req)
     _row(m, mva_steady, _Lin(sns_p).plus(margin * (l_c + loss_mw)), f"Island-mva-steady{tag}", coord,
          refuse="grid-forming MVA in the steady island (GFM storage and gensets) below "
-                "(1 + gfm_margin) × the critical load", facts=facts)
+                "(1 + gfm_margin) × the critical load and the site's losses", facts=facts,
+         says=lambda short: _losses_missing(short, margin, loss_mw))
 
     # ΣK: the droop gains once the gensets have joined, less the k largest
     # genset units' (K = P_n/(R·f0), R on P_n).
@@ -1734,8 +1743,8 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
         on_out(mva, g, 1.0 / spec(g)["cos_phi_r"])
     _row(m, mva, _Lin(sns_p).plus(margin * (l_c + loss_mw)), f"Island-mva-instant{tag}", coord,
          refuse="seamless islanding needs grid-forming MVA online at the instant (GFM "
-                "storage and spinning gensets) of (1 + gfm_margin) × the critical load",
-         facts=facts)
+                "storage and spinning gensets) of (1 + gfm_margin) × the critical load and the "
+                "site's losses", facts=facts, says=lambda short: _losses_missing(short, margin, loss_mw))
 
     # (d) RoCoF at 0⁺, both steps: 2M ≥ f0·ΔP/RoCoF_max, with
     # M = Σ_spin H·s_nom + Σ_VSM H_v·s_nom + Σ_droop GFM τ_f·p_nom/(2R).

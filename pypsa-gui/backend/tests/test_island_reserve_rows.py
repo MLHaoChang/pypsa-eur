@@ -246,3 +246,32 @@ def test_a_genset_without_a_start_time_is_refused_by_name():
     island["units"]["g"]["values"]["start_s"] = None
     with pytest.raises(I.IslandRefusal, match="genset g has no start"):
         I._reserve_time(island["units"], ["g"], island["requirements"]["values"])
+
+
+def _no_former(critical):
+    """A plan as built with a load of 8 MW and a genset of 0 MW as its one grid former."""
+    n = _net(load=8.0)
+    n.generators.loc["g", ["p_nom", "p_nom_extendable"]] = 0.0, False
+    island = _sidecar()
+    del island["units"]["b"]
+    if not critical:
+        del island["units"]["crit"]
+    return n, island
+
+
+def _judged(n, island):
+    n.optimize(solver_name="highs", extra_functionality=I.island_extra_functionality(island, delta_p_plus=0.0, check=True))
+
+
+def test_a_site_refused_for_its_losses_alone_is_told_so():
+    """No critical load, so all that no source carries is 1 % of the 8 MW: 0.08 MW."""
+    n, island = _no_former(critical=False)
+    with pytest.raises(I.IslandRefusal, match=r"short by [\d.]+, which are the site's losses of 0\.08 MW with nothing"):
+        _judged(n, island)
+
+
+def test_a_site_short_of_more_than_its_losses_is_not_told_it_is_them():
+    n, island = _no_former(critical=True)
+    with pytest.raises(I.IslandRefusal) as said:
+        _judged(n, island)
+    assert "which are the site's losses" not in str(said.value)

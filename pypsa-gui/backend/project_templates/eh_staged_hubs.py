@@ -809,11 +809,10 @@ def _mg_meta(T, planning=None) -> dict:
             "The island rows hold the steady island: grid-forming battery and diesel droop. They "
             "also keep the headroom the frequency check asks for: the largest load step, any one "
             "unit's trip and the PV lost.",
-            "As shipped, this example currently fails its island frequency check in 26 of 33 island "
-            "hours: the largest load step, the loss of a unit or the loss of the PV. A battery counts "
-            "only with the energy it has stored, and in most of these hours the batteries are empty or "
-            "full. The plan keeps enough power for each event, but not enough stored energy, and no "
-            "single diesel kept running is enough.",
+            "As shipped, this example currently fails its island frequency check in 33 of its 504 "
+            "hours: the loss of the PV in 28 of them, the largest load step in 5 and the loss of a unit in 1 "
+            "(one hour fails two). In most of them the frequency settles more than 1 Hz off, which the plan "
+            "does not limit for these events; in 9 a battery is empty or full.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "
