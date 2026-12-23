@@ -26,13 +26,15 @@ the difference itself:
    a. **STATCOMs**, continuously within +-their rating, shared in
       proportion to it;
    b. **then capacitor banks** (a capacitive need) **or shunt reactors** (an
-      inductive need), discretely. With the inverters and STATCOMs at their
-      limit, the steps are switched on one at a time, banks in file order,
-      and the **fewest steps that bring the PCC into the band** are kept.
-      If none does, the count that leaves the PCC closest to the band is
-      kept (the fewest on a tie). The continuous sources then back off,
-      never past zero, to put the PCC back on the band edge if the steps
-      overshoot it. Banks of the other direction stay off.
+      inductive need), discretely, one step at a time, banks in file order.
+      Each number of steps is judged by what the inverters and STATCOMs can
+      reach with it, from their limit back to zero. The **fewest steps with
+      which the PCC can be in the band** are kept. If there are none, the
+      number that comes closest to the band is kept (the fewest on a tie).
+      A number of steps without a load flow solution is passed over. The
+      continuous sources then back off to the band edge, never past zero:
+      a setting that needs them on the other side is not tried. Banks of
+      the other direction stay off.
 3. **Then the residual.** What is still missing is a virtual shunt at the
    main MV busbar (``compensation_bus``: the low-voltage side of the
    transformers at the PCC), ``q_comp_mvar``: the compensation still
@@ -465,21 +467,33 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         if not ladder:
             q_now = settle(q0 - edge, residual)
         else:
-            q_now = settle(q0 - edge, False)
-            if abs(q_now - edge) > tol:
-                full = allocate(sign * cap, False)                     # continuous at their limit
-                outside = lambda q: max(abs(q) - lim - tol, 0.0)            # 0 in the band
-                best_k, best_d = 0, outside(_pcc_q(net))
-                for k in range(1, len(ladder) + 1):
+            try:
+                q_now = settle(q0 - edge, False)
+            except pp.LoadflowNotConverged:
+                q_now = math.nan                    # with no step switched on; another count may solve
+            if not abs(q_now - edge) <= tol:
+                best = None                         # (Mvar outside the band, steps, PCC Q at the sources' limit)
+                for k in range(len(ladder) + 1):
                     switch(k)
-                    d = outside(_pcc_q(net))
-                    if d < best_d:
-                        best_k, best_d = k, d
-                    if d == 0.0 or d > best_d:
+                    try:
+                        full = allocate(sign * cap, False)
+                        q_full = _pcc_q(net)
+                        q_near = q_full             # the closest to the band between the limit and zero
+                        if q_full * sign < -lim - tol:
+                            allocate(0.0, False)
+                            q_near = min(_pcc_q(net) * sign, 0.0)      # 0: the range crosses the band
+                    except pp.LoadflowNotConverged:
+                        continue
+                    out = max(abs(q_near) - lim - tol, 0.0)
+                    if best is None or out < best[0]:
+                        best = (out, k, q_full)
+                    if out == 0.0 or out > best[0]:
                         break                       # the fewest steps in the band, or past the best
-                switch(best_k)
+                if best is None:
+                    raise pp.LoadflowNotConverged("no number of steps has a load flow solution")
+                switch(best[1])
                 allocate(full, False)
-                q_now = settle(full + _pcc_q(net) - edge, residual, one_way=True)
+                q_now = settle(full + best[2] - edge, residual, one_way=True)
     except pp.LoadflowNotConverged:
         return ReactiveResult(False, q0, math.nan, state["q_inv"], state["q_comp"], state["unit_q"], False)
     q_comp = state["q_comp"]

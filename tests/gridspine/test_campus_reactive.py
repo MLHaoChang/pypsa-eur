@@ -18,6 +18,7 @@ re-applies the reported Q dispatch to the same network written directly
 in pandapower and reads the PCC Q.
 """
 import math
+import random
 
 import pandas as pd
 import pandapower as pp
@@ -329,6 +330,106 @@ def test_after_the_steps_the_inverters_back_off_onto_the_band_edge_but_never_pas
     else:
         assert res.unit_q["BESS1"] == pytest.approx(0.0, abs=1e-9)
         assert -10.0 <= res.q_final_mvar < 10.0 - 0.5
+
+
+def _battery_and_bank(load, pf, s_bess, step, n, lim):
+    """The engine's hour for a load, an idle battery and one bank of ``n``
+    steps, next to every step count on the hand-built network:
+    ``[(steps, PCC Q with the battery at full output, and at zero)]``."""
+    spec = campus_spec()
+    units = spec["campus"]["units"]
+    units["DC_LOAD"]["pf"]["value"] = pf
+    units["BESS1"]["p_mw"]["value"], units["BESS1"]["s_mva"]["value"] = 1.0, s_bess
+    spec["campus"]["cables"]["CB1"]["max_i_ka"]["value"] = 3.0
+    spec["campus"]["compensation"] = [{"name": "CAP1", "bus": "MV1", "kind": "capacitor_bank",
+                                       "q_mvar": {"value": n * step, "source": "assumed"}, "steps": n}]
+    hour = dict(DARK_HOUR, DC_LOAD=-load)
+    res = reactive_need(build_campus(spec), rows(hour=hour, status={"PV1": 0, "GEN1": 0}),
+                        ReactiveRequirement(lim, "c", "code"), residual=False)
+    net = dark_net(pf)
+    net.load["p_mw"], net.load["q_mvar"] = load, load * math.tan(math.acos(pf))
+    battery = net.sgen.index[net.sgen["name"] == "BESS1"][0]
+    net.sgen.at[battery, "in_service"], net.sgen.at[battery, "p_mw"] = True, 0.0
+    sh = pp.create_shunt(net, net.bus.index[net.bus["name"] == "MV1"][0], q_mvar=-step, step=0, max_step=n)
+    table = []
+    for k in range(n + 1):
+        net.shunt.at[sh, "step"] = k
+        row = [k]
+        for q in (s_bess, 0.0):
+            net.sgen.at[battery, "q_mvar"] = q
+            pp.runpp(net)
+            row.append(float(net.res_ext_grid["q_mvar"].iloc[0]))
+        table.append(tuple(row))
+    return res, table
+
+
+def test_a_coarse_step_is_judged_with_the_inverters_backed_off():
+    """E8-21: 25.2 MW at 0.905, 10 Mvar free, one 10 Mvar step, +-2 Mvar. The
+    bank overshoots with the battery at full output, and lands in the band
+    with it backed off."""
+    res, table = _battery_and_bank(25.2, 0.905, 10.0, 10.0, 1, 2.0)
+    (_, full0, _), (_, full1, zero1) = table
+    assert full0 > 2.0 and full1 < -2.0 < zero1                    # neither count is in the band at full output
+    assert abs(full1) > full0                                     # and the bank is the farther one there
+    assert res.dispatch["CAP1"]["steps"] == 1
+    assert res.q_final_mvar == pytest.approx(2.0, abs=0.01)
+    assert 0.0 < res.unit_q["BESS1"] < 10.0
+
+
+def test_a_coarse_reactor_step_is_judged_with_the_inverters_backed_off():
+    """The mirror: the PCC exports 8.4 Mvar against +-1. The battery can absorb
+    5, which leaves 2.4 Mvar outside; the 8 Mvar reactor with it is 3.6 outside."""
+    spec = campus_spec()
+    spec["campus"]["cables"]["CB1"]["c_nf_per_km"]["value"] = 4000.0
+    spec["campus"]["cables"]["CB1"]["length_km"]["value"] = 20.0
+    units = spec["campus"]["units"]
+    for uid in ("BESS1", "PV1", "GEN1"):
+        units[uid]["s_mva"]["value"] = units[uid]["p_mw"]["value"]
+    units["BESS1"]["s_mva"]["value"] = math.hypot(20.0, 5.0)
+    spec["campus"]["compensation"] = [
+        {"name": "SR1", "bus": "MV1", "kind": "shunt_reactor", "q_mvar": {"value": 8.0, "source": "assumed"}}]
+    hour = dict(HOUR, DC_LOAD=-2.0, BESS1=20.0, PV1=15.0, GEN1=10.0)
+    res = reactive_need(build_campus(spec), rows(hour=hour), ReactiveRequirement(1.0, "c", "code"), residual=False)
+    assert res.q0_mvar < -6.0
+    assert res.dispatch["SR1"]["steps"] == 1
+    assert abs(res.q_final_mvar) <= 1.0 + 0.01 and -5.0 < res.unit_q["BESS1"] <= 0.0
+
+
+def test_no_setting_in_the_band_is_missed_over_random_hours():
+    """Against every step count on the hand-built network: the fewest steps
+    whose range (battery full to zero) touches the band, for 40 hours."""
+    rng, overshot, none = random.Random(7), 0, 0
+    for _ in range(40):
+        lim = round(rng.uniform(1, 4), 1)
+        res, table = _battery_and_bank(round(rng.uniform(20, 50), 1), round(rng.uniform(0.85, 0.95), 3),
+                                       round(rng.uniform(4, 12), 1), round(rng.uniform(4, 12), 1), rng.randint(1, 4), lim)
+        touch = [(k, full) for k, full, zero in table if full <= lim + 0.01 and zero >= -lim - 0.01]
+        if not touch:
+            none += 1
+            assert abs(res.q_final_mvar) > lim
+            continue
+        assert abs(res.q_final_mvar) <= lim + 0.02
+        assert (0 if res.compliant_without else res.dispatch["CAP1"]["steps"]) == touch[0][0]
+        overshot += touch[0][0] > 0 and touch[0][1] < -lim
+    assert overshot >= 2 and none >= 2                            # both kinds of hour are among them
+
+
+def test_a_step_count_without_a_load_flow_solution_is_skipped(monkeypatch):
+    """No step is outside the band, one has no solution, two hold."""
+    solve = pp.runpp
+
+    def runpp(net, *args, **kwargs):
+        if len(net.shunt) and int(net.shunt["step"].iloc[0]) == 1:
+            raise pp.LoadflowNotConverged("made up")
+        return solve(net, *args, **kwargs)
+
+    camp = comp_campus({"name": "CAP1", "bus": "MV1", "kind": "capacitor_bank",
+                        "q_mvar": {"value": 24.0, "source": "assumed"}, "steps": 2})
+    monkeypatch.setattr(pp, "runpp", runpp)
+    res = reactive_need(camp, rows(hour=DARK_HOUR, status=DARK), ReactiveRequirement(10.0, "c", "code"),
+                        residual=False)
+    assert res.converged and res.dispatch["CAP1"]["steps"] == 2
+    assert abs(res.q_final_mvar) <= 10.0 + 0.01
 
 
 def test_a_statcom_too_small_runs_at_its_rating_and_the_rest_stays_a_gap():
