@@ -1014,6 +1014,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
+  degressive_afa_elected: v => decliningBalanceWords(v ? [v] : []),
   // A write-off closed for a purchase (backend tax_layers.write_off_words says the same).
   depreciation_class_closed: v => {
     const segs = v.split(':')      // an asset name may contain ':'
@@ -1042,6 +1043,21 @@ function taxLayerLabel(layer: string): string {
 }
 
 const LIFETIME_UNKNOWN = 'asset_lifetime_unknown:'
+const DECLINING_BALANCE = 'degressive_afa_elected:'
+
+/** “a”, “b” and “c”; after five names, "and N more". */
+function namedAssets(names: string[]): string {
+  const said = names.slice(0, 5).map(n => `“${assetLabel(n)}”`)
+  return listWords(names.length > 5 ? [...said, `${names.length - 5} more`] : said)
+}
+
+/** The German declining balance taken as a default, in one sentence for all its assets (none named in an older report). */
+function decliningBalanceWords(names: string[]): string {
+  const many = names.length > 1
+  return `${names.length ? namedAssets(names) : 'An asset'} ${many ? 'have no depreciation class of their own, so they are' : 'has no depreciation class of its own, so it is'} `
+    + `written off on the German declining balance, because ${many ? 'their' : 'its'} acquisition date falls in a period that allows it. `
+    + `To use straight-line instead, set ${many ? 'their depreciation classes' : 'its depreciation class'} in the finance inputs.`
+}
 
 /** Every flag key the list words, folds or leaves to another block; `projectFlagKeys.json`
  *  lists the same set for the template smoke (IBA-02). */
@@ -1093,7 +1109,8 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
   const lifeEnds = flags.filter(f => f.startsWith(LIFE_ENDS))
     .map(f => f.slice(LIFE_ENDS.length).split(':').slice(0, -2).join(':'))
   const noLifetime = flags.filter(f => f.startsWith(LIFETIME_UNKNOWN)).map(f => assetLabel(f.slice(LIFETIME_UNKNOWN.length)))
-  let lifetimeSaid = false
+  const declining = [...new Set(flags.filter(f => f.startsWith(DECLINING_BALANCE)).map(f => f.slice(DECLINING_BALANCE.length)))]
+  let lifetimeSaid = false, decliningSaid = false
   const line = (text: string, code: string) =>
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
   return flags.flatMap(f => {
@@ -1105,6 +1122,11 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
       const many = noLifetime.length > 1
       return [line(`No lifetime is stated for ${listWords(noLifetime)}: the case does not check whether ${many ? 'they need' : 'it needs'} `
         + 'replacing inside its horizon.', f)]
+    }
+    if (f.startsWith(DECLINING_BALANCE)) {
+      if (decliningSaid) return []
+      decliningSaid = true
+      return [line(decliningBalanceWords(declining), f)]
     }
     if (f.startsWith(NOT_REPLACED)) {
       const segs = f.slice(NOT_REPLACED.length).split(':')      // an asset name may contain ':'
