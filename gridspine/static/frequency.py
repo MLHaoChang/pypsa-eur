@@ -1038,7 +1038,7 @@ class Bridge:
     e_mwh: float
     autonomy_s: float
     needed_s: float
-    ok: bool
+    ok: bool | None              # None: its stored energy is not known
     rating_mw: float = math.inf
 
 
