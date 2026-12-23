@@ -131,8 +131,9 @@ def test_the_purchase_has_no_bay_for_a_unit_that_no_period_builds(tmp_path, buil
     (bays,) = table.loc[
         (table["need"] == "switchgear MV") & (table["purchase"] == 1), "units"
     ]
-    # the transformer, DC load, PV plant, battery and office; the three others when built
-    assert bays == (8 if built else 5)
+    # the transformer, DC load, PV plant, battery and office; the three others when built. The transformer and the
+    # DC load carry more than the 1250 A of one bay, so they have two each
+    assert bays == (10 if built else 7)
 
 
 def purchases(run, n, spec):
@@ -155,6 +156,10 @@ def test_units_named_by_numbers_keep_their_bays(tmp_path):
     numbered["campus"]["units"] = {i: u for i, u in enumerate(units.values(), 1)}
     first = purchases(tmp_path / "a", hub(5.0), spec)
     second = purchases(tmp_path / "b", hub(5.0), numbered)
+    names = {
+        f"{i} has": f"{k} has" for i, k in enumerate(units, 1)
+    }  # the reason names the unit
+    second["reason"] = second["reason"].replace(names, regex=True)
     pd.testing.assert_frame_equal(first, second)
 
 
@@ -171,7 +176,7 @@ def test_a_unit_of_the_first_period_only_keeps_its_bay(tmp_path):
     status = hourly[hourly["unit_id"] == uid].groupby("period")["status"].max()
     assert status.to_dict() == {2030: 1, 2040: 0}
     bays = table.loc[table["need"] == "switchgear MV", "units"]
-    assert bays.max() == 8
+    assert bays.max() == 10  # eight feeders, two of them with two bays
 
 
 @pytest.mark.parametrize("mw, counted", [(DUST, True), (5.0, False)])

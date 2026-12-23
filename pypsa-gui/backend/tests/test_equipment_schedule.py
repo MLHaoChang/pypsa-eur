@@ -306,7 +306,7 @@ def test_switchgear_capex_is_bays_times_the_library_price(tmp_path):
     mv1 = next(
         r for r in es.build(_run(tmp_path))["rows"] if r["asset"] == "MV1 switchgear"
     )
-    assert mv1["capex_eur"] == pytest.approx(4 * value(lib["SG_20_31p5"]["capex_eur"]))
+    assert mv1["capex_eur"] == pytest.approx(5 * value(lib["SG_20_31p5"]["capex_eur"]))
 
 
 def _pcc(run):
@@ -725,7 +725,8 @@ def test_a_switchgear_beyond_the_ladder_reads(tmp_path):
     )
     assert mv1["governing"] == (
         "Above the largest standard rating: thermal short-circuit current 108.96 kA with the 20 % margin, "
-        "largest rating 40 kA at 20 kV"
+        "largest rating 40 kA at 20 kV. Bay current not checked: no switchgear rating is chosen."
+        " 1 of the bays is for the compensation in this schedule."
     )
 
 
@@ -741,7 +742,10 @@ def test_a_bus_with_no_fault_level_reads_not_evaluated(tmp_path):
         mv1["rating"] is None and mv1["capex_eur"] is None and mv1["library_id"] is None
     )
     assert mv1["flag"] == "not_evaluated"
-    assert mv1["governing"] == "no fault level was computed at this bus"
+    assert mv1["governing"] == (
+        "no fault level was computed at this bus. Bay current not checked: no switchgear rating is chosen."
+        " 1 of the bays is for the compensation in this schedule."
+    )
     (cb,) = _by(out["rows"], "cable")  # MV1 is the cable's from bus
     assert cb["flag"] == "withstand_not_evaluated"
     assert "nan" not in _dumps(out).lower()
@@ -930,6 +934,7 @@ def test_a_partly_evaluated_bus_names_its_skipped_period_and_keeps_both_flags(tm
     assert es.flags_of(mv1["flag"]) == ["declared_below_chosen", "partly_evaluated"]
     assert mv1["governing"].endswith(
         "period 2040. Period 2050 had no fault level. Fault duration 1 s · rated duration 1 s."
+        " 1 of the bays is for the compensation in this schedule, bay current not checked."
     )
     assert mv1["rating"] == 31.5
 

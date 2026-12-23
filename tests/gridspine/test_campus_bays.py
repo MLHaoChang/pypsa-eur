@@ -158,6 +158,7 @@ def test_a_unit_counts_with_its_rating_when_no_studied_hour_loads_it():
     """The study solves the ranked hours only; the genset may stand still in all of them."""
     campus = campus_spec()["campus"]
     campus["units"]["GEN1"]["s_mva"]["value"] = 45.0
+    campus["buses"]["MV1"]["vn_kv"] = 33.0  # another bus's voltage doesn't count
     campus["compensation"] = [
         {"name": "CAP", "bus": "MV2", "q_mvar": {"value": 40.0, "source": "assumed"}}
     ]

@@ -17,6 +17,13 @@ temporary network file of each run.
 Issue 24 gave the switchgear row a sentence in place of a Python list. The
 hash is taken with that one sentence put back, so everything else in the
 compliance files is still held to master's pins.
+
+E6-10 (one rule for switchgear bays) adds ``campus_feeder_currents.csv`` and
+changes the purchase table: in the hub the transformer (1617 A with the
+margin) and the load (1444 A) need two bays of 1250 A each, 4 -> 6 bays at
+45,800 EUR, and the cost table follows. With the cable the counts and costs
+stay, as its three runs share two bays; only the reason is new. The pins of
+those three files are from that change, everything else is master's.
 """
 
 from __future__ import annotations
@@ -30,8 +37,8 @@ import pandas as pd
 import pytest
 import yaml
 
-#: Files a run gains with the ratings work; everything else is pinned.
-NEW_FILES = {"campus_lf_line.csv"}
+#: Files a run gains with the ratings work and with the bay rule; everything else is pinned.
+NEW_FILES = {"campus_lf_line.csv", "campus_feeder_currents.csv"}
 _VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256")}
 
 
@@ -116,14 +123,14 @@ MASTER = {
         "campus.yaml": "84e15adf89828cd6",
         "campus_compliance.csv": "2006136913f6a342",
         "campus_compliance_invested.csv": "742272a89a67bfa2",
-        "campus_cost.csv": "5f7df15c0995d3bc",
+        "campus_cost.csv": "28c22894909ddd5b",
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "5ea1fb1f86adf380",
         "campus_invest_history.csv": "c6078fd66c944338",
         "campus_invest_scope.json": "0d25e60122b9e513",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "6f5a2243bebf5f3b",
-        "campus_investment.csv": "9b693e1f4e16191a",
+        "campus_investment.csv": "8a825bf8fc706d87",
         "campus_lf_bus.csv": "7c0eb2516fdb088c",
         "campus_lf_pcc.csv": "345ce9e0e0fbd3ed",
         "campus_lf_trafo.csv": "a585efe1f5e212c9",
@@ -149,7 +156,7 @@ MASTER = {
         "campus_invest_scope.json": "0d25e60122b9e513",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
-        "campus_investment.csv": "4ac4c5344a1f1a95",
+        "campus_investment.csv": "5fcb70051865124f",
         "campus_lf_bus.csv": "ce1207c3a95d8e65",
         "campus_lf_pcc.csv": "da15b90d95dc3eef",
         "campus_lf_trafo.csv": "1a73b808b72eb918",

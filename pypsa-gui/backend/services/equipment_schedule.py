@@ -540,6 +540,7 @@ def _switchgear(run: Path, spec: dict, filters=(), reactive=()) -> list:
     rows = []
     for r in sg.itertuples(index=False):
         n, grid_side = _num(r.bays), _num(r.grid_side_bays) or 0
+        rated = _num(r.chosen_ka)
         said = [_text(r.bays_note)]
         if n is None:  # rated before the one bay rule
             said = [NO_BAYS]
@@ -554,11 +555,10 @@ def _switchgear(run: Path, spec: dict, filters=(), reactive=()) -> list:
             if n is not None and more:
                 n += more
                 said.append(
-                    f"{more} of the bays {'is' if more == 1 else 'are'} for the {what} in this schedule, "
-                    "bay current not checked"
+                    f"{more} of the bays {'is' if more == 1 else 'are'} for the {what} in this schedule"
+                    + (", bay current not checked" if rated is not None else "")
                 )
         n = None if n is None else int(n)
-        rated = _num(r.chosen_ka)
         capex = _num(r.capex_eur) if rated is not None else None
         skipped = _text(r.skipped_periods) and _text(r.flag) != "not_evaluated"
         kv = _num(r.vn_kv)
@@ -578,7 +578,7 @@ def _switchgear(run: Path, spec: dict, filters=(), reactive=()) -> list:
                         f"{_plain(r.governing)}."
                         if rated is not None
                         else _switchgear_text(r.governing, _text(r.flag))
-                        + ("." if skipped else "")
+                        + ("." if skipped or any(said) else "")
                     ),
                     _no_fault_level(_text(r.skipped_periods)) if skipped else "",
                     (
