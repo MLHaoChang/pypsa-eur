@@ -372,8 +372,8 @@ def _period_basis(value: Any) -> str:
 
 
 def _shed_unit(payload: dict) -> str:
-    """The solve counts shed hours over every period it holds, so only a one-period study's count is per year."""
-    return "h, modelled periods" if payload.get("period_basis") == "npv_multi_period" else "h/yr"
+    """The solve weighs shed hours by each period's years, so only a one-period study's count is per year."""
+    return "h, sum over all years of the horizon" if payload.get("period_basis") == "npv_multi_period" else "h/yr"
 
 
 # ── disclosures and the negative space ───────────────────────────────────
@@ -526,7 +526,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
         ("Target LOLE", F.fmt_number(payload.get("target_lole_h"), unit="h/yr", digits=2)),
         (FW.name("expected_shortfall"),
          F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
-        ("LOLE interval", F.fmt_ci(ci, unit="h/yr" if per_year else "h")),
+        ("LOLE interval", F.fmt_ci(ci, unit="h/yr" if per_year else "h over the whole horizon")),
         (f"EUE{whole}", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
         (f"EUE interval{whole}", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
         ("Draws (sampled / requested)",

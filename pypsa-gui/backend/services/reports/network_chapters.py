@@ -69,6 +69,11 @@ NO_READ = {
     EMISSIONS: "no emissions results were read from the current solve",
     LOAD_FLOW: "no load flow summary: the network has no lines or transformers, or none was ranked",
 }
+#: The report's words for a digest that a multi-period run does not keep.
+NO_PERIOD_DIGEST = {
+    "results_dispatch": "the app does not keep a dispatch summary for a run with several periods yet",
+    "results_prices": "the app does not keep a price summary for a run with several periods yet",
+}
 READ_FAILED = " (its read failed: {why}; open the Results tab to check it, then generate the report again)"
 LOADFLOW_PROXY = (
     "Load flow: the branch loadings come from the linear (LOPF) active-power "
@@ -99,7 +104,7 @@ def read_sources(project_root: Any = None) -> dict | None:
 
 def _read_sources(ctx, n, project_root: Any) -> dict | None:
     from services import project_summary, retained_results
-    from services.not_kept import why as why_not_kept
+    from services.not_kept import MULTI_PERIOD_NOT_DIGESTED, why
     from services.workflow_tools import solve_freshness
 
     meta = getattr(n, "meta", None) or {}
@@ -139,7 +144,13 @@ def _read_sources(ctx, n, project_root: Any) -> dict | None:
                 failed[a.section] = _why(exc)
                 out = None
             if isinstance(out, dict) and out.get("status") == "not_kept":
-                not_kept[a.section] = why_not_kept(out.get("reason"))
+                reason = out.get("reason")
+                not_kept[a.section] = (
+                    NO_PERIOD_DIGEST[a.section]
+                    if reason == MULTI_PERIOD_NOT_DIGESTED
+                    and a.section in NO_PERIOD_DIGEST
+                    else why(reason)
+                )
             reads[a.section] = (
                 out
                 if isinstance(out, dict) and out.get("status") != "not_kept"
@@ -278,8 +289,8 @@ def _headline(results: dict | None, emissions: dict | None) -> dict | None:
     }
 
 
-def _by_stage(row: dict, metric: str) -> dict[str, float]:
-    """A staged run's figures of one metric by stage: the statistics table names them `"<metric> | <year>"`."""
+def _by_period(row: dict, metric: str) -> dict[str, float]:
+    """A multi-period run's figures of one metric by period: the statistics table names them `"<metric> | <year>"`."""
     head = f"{metric} | "
     return {
         str(k)[len(head) :]: _num(v)
@@ -288,24 +299,27 @@ def _by_stage(row: dict, metric: str) -> dict[str, float]:
     }
 
 
-def _staged_rows(
+def _period_rows(
     results: dict | None, metric: str, key: str, components=None
 ) -> list[dict]:
-    """The statistics rows with a figure other than 0 in some stage, largest first."""
+    """The statistics rows with a figure other than 0 in some period, largest first."""
     rows = [
-        {"component": r.get("level_0"), "carrier": r.get("level_1"), key: stages}
+        {"component": r.get("level_0"), "carrier": r.get("level_1"), key: periods}
         for r in (results or {}).get("statistics") or []
         if isinstance(r, dict)
         and r.get("level_0") not in ("Load", "Bus", None)
         and (components is None or r.get("level_0") in components)
-        and any((stages := _by_stage(r, metric)).values())
+        and any((periods := _by_period(r, metric)).values())
     ]
     return sorted(rows, key=lambda r: -max(r[key].values()))
 
 
 def _capacity(results: dict | None) -> dict | None:
-    if staged := _staged_rows(results, "Optimal Capacity", "optimal_mw_by_stage"):
-        return {"rows": staged, "unit": "MW (MWh for stores), standing in each stage"}
+    if by_period := _period_rows(results, "Optimal Capacity", "optimal_mw_by_period"):
+        return {
+            "rows": by_period,
+            "unit": "MW (MWh for stores), standing in each period",
+        }
     rows = []
     for r in (results or {}).get("statistics") or []:
         if not isinstance(r, dict) or r.get("level_0") in ("Load", "Bus", None):
@@ -327,17 +341,17 @@ def _capacity(results: dict | None) -> dict | None:
 
 def _dispatch(digest: dict | None, results: dict | None = None) -> dict | None:
     if not isinstance(digest, dict) or digest.get("status") != "ok":
-        # A staged run has no dispatch digest; its statistics table holds the energy of each stage.
-        staged = {
-            name: _staged_rows(results, "Supply", "energy_mwh_by_stage", components)
+        # A multi-period run has no dispatch digest; its statistics table holds the energy of each period.
+        by_period = {
+            name: _period_rows(results, "Supply", "energy_mwh_by_period", components)
             for name, components in (
                 ("generation_by_carrier", ("Generator",)),
                 ("storage_by_carrier", ("StorageUnit", "Store")),
             )
         }
-        if not any(staged.values()):
+        if not any(by_period.values()):
             return None
-        return {**staged, "weighting": "one modelled year of each stage"}
+        return {**by_period, "weighting": "one modelled year of each period"}
     gens = [
         {
             "carrier": r.get("name") or "(none)",
@@ -449,7 +463,8 @@ def payloads(sources: dict) -> dict[str, tuple[dict | None, str | None]]:
     def no_read(sid: str, keys) -> str:
         why = "; ".join(failed[k] for k in keys if k in failed)
         if not why and (kept := [not_kept[k] for k in keys if k in not_kept]):
-            return f"{NO_READ[sid]}: {'; '.join(kept)}"
+            head = "no prices in this report" if sid == PRICES else NO_READ[sid]
+            return f"{head}: {'; '.join(kept)}"
         return NO_READ[sid] + (READ_FAILED.format(why=why) if why else "")
 
     summary = sources.get("summary")

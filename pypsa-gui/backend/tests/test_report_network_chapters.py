@@ -586,8 +586,8 @@ def test_the_load_flow_chapter_reads_the_flow_of_the_current_inputs(
     )
 
 
-def _staged_network(scale: float):
-    """Two stages of 3 and 10 years; wind of 10 MW x scale stands in both, a second plant from 2030."""
+def _two_period_network(scale: float):
+    """Two periods of 3 and 10 years; wind of 10 MW x scale stands in both, a second plant from 2030."""
     import pandas as pd
     import pypsa
 
@@ -618,43 +618,43 @@ def _staged_network(scale: float):
 
 
 @pytest.mark.parametrize("scale", [1.0, 0.01])  # 10 MW and 100 kW plants
-def test_a_staged_run_reports_capacity_and_energy_of_each_stage(scale):
-    from services.not_kept import MULTI_PERIOD_NOT_DIGESTED, why
+def test_a_multi_period_run_reports_capacity_and_energy_of_each_period(scale):
     from services.results.statistics import compute_statistics
 
     sources = _sources()
-    kept = why(MULTI_PERIOD_NOT_DIGESTED)
-    sources["not_kept"] = {"results_dispatch": kept, "results_prices": kept}
+    sources["not_kept"] = NC.NO_PERIOD_DIGEST
+    kept = "the app does not keep a price summary for a run with several periods yet"
     reads = sources["reads"]
     reads["results_summary"]["statistics"] = compute_statistics(
-        _staged_network(scale), None
+        _two_period_network(scale), None
     )
     built = NC.payloads(sources)
     rows = {r["carrier"]: r for r in built[NC.CAPACITY][0]["rows"]}
     near = pytest.approx
-    assert rows["wind"]["optimal_mw_by_stage"] == near(
+    assert rows["wind"]["optimal_mw_by_period"] == near(
         {"2027": 10.0 * scale, "2030": 15.0 * scale}
     )
     energy = {
-        r["carrier"]: r["energy_mwh_by_stage"]
+        r["carrier"]: r["energy_mwh_by_period"]
         for r in built[NC.DISPATCH][0]["generation_by_carrier"]
     }
-    # One modelled year each, two snapshots of an hour: never multiplied by the stage's years.
+    # One modelled year each, two snapshots of an hour: never multiplied by the period's years.
     assert energy["wind"] == near({"2027": 20.0 * scale, "2030": 30.0 * scale})
     assert energy["gas"] == near({"2027": 20.0 * scale, "2030": 10.0 * scale})
-    # No prices are kept for a staged run: the true reason, not "none were read".
-    assert built[NC.PRICES] == (None, f"{NC.NO_READ[NC.PRICES]}: {kept}")
+    # No prices are kept for a multi-period run: the true reason, not "none were read".
+    assert built[NC.PRICES] == (None, f"no prices in this report: {kept}")
     reads["results_summary"]["cost_breakdown"]["by_component"] = [
         {"component": "Generator", "total": 5.0}
     ]
     assert NC.payloads(sources)[NC.PRICES][0]["not_read"] == f"prices: {kept}"
 
 
+@pytest.mark.parametrize("reason", ["multi_period_not_digested", "over_section_cap"])
 def test_a_read_keeps_the_reason_a_run_gives_for_leaving_it_out(
-    client, session_ctx, monkeypatch
+    client, session_ctx, monkeypatch, reason
 ):
     from services import project_summary, retained_results, workflow_tools
-    from services.not_kept import MULTI_PERIOD_NOT_DIGESTED, why
+    from services.not_kept import MULTI_PERIOD_NOT_DIGESTED, OVER_SECTION_CAP, why
     from services.run_evidence import not_kept_stub
 
     ctx = session_ctx(client)
@@ -663,7 +663,7 @@ def test_a_read_keeps_the_reason_a_run_gives_for_leaving_it_out(
         workflow_tools, "solve_freshness", lambda: {"results_current": True}
     )
     monkeypatch.setattr(project_summary, "summarise", lambda *a, **k: None)
-    stub = not_kept_stub(MULTI_PERIOD_NOT_DIGESTED)
+    stub = not_kept_stub(reason)
     monkeypatch.setattr(
         retained_results,
         "ADAPTERS",
@@ -675,4 +675,8 @@ def test_a_read_keeps_the_reason_a_run_gives_for_leaving_it_out(
     )
     read = NC._read_sources(ctx, ctx.network, None)
     assert read["reads"] == {"results_dispatch": None}
-    assert read["not_kept"] == {"results_dispatch": why(MULTI_PERIOD_NOT_DIGESTED)}
+    said = {
+        MULTI_PERIOD_NOT_DIGESTED: NC.NO_PERIOD_DIGEST["results_dispatch"],
+        OVER_SECTION_CAP: why(OVER_SECTION_CAP),
+    }
+    assert read["not_kept"] == {"results_dispatch": said[reason]}

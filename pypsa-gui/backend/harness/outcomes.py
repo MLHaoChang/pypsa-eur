@@ -1965,8 +1965,6 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
     coordinates, line length...)."""
     import math
 
-    from services.matpower_case import operating_point
-
     def same(a, b) -> bool:
         return math.isclose(float(a), float(b), rel_tol=CSV_RTOL, abs_tol=1e-12)
 
@@ -1988,12 +1986,11 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         ]
         if _matpower_bus_types(text) != types:
             return False
-        # Demand sits on the bus: one load per bus with any, its sums in the case's hour.
-        _, p_load, q_load, size = operating_point(live)
+        # Demand sits on the bus: one load per bus with any, its static sums.
         want = {}
         for i, bus in enumerate(buses):
-            rows = live.loads.index[live.loads.bus == bus]
-            pd_, qd = float(p_load[rows].sum()), float(q_load[rows].sum())
+            rows = live.loads[live.loads.bus == bus]
+            pd_, qd = float(rows.p_set.sum()), float(rows.q_set.sum())
             if round(pd_, 4) or round(qd, 4):
                 want[f"load_{i + 1}"] = (name[bus], pd_, qd)
         got = {
@@ -2014,10 +2011,8 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
             a, b = live.generators.loc[gen], parsed.generators.loc[f"gen_{i + 1}"]
             if (
                 b.bus != name.get(a.bus)
-                or not rounded(b.p_nom, size[gen])
-                or not rounded(
-                    b.p_min_pu * b.p_nom, float(a.p_min_pu) * float(size[gen])
-                )
+                or not rounded(b.p_nom, a.p_nom)
+                or not rounded(b.p_min_pu * b.p_nom, float(a.p_min_pu) * float(a.p_nom))
                 or not rounded(b.marginal_cost, a.marginal_cost)
             ):
                 return False
