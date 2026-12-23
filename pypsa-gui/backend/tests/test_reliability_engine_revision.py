@@ -426,6 +426,31 @@ def test_only_a_study_that_used_a_changed_end_is_out_of_date(monkeypatch):
     assert not R.outdated({**used, "report": {"mc_lole_h": None}})  # nothing to correct
 
 
+def test_a_study_of_the_first_kinds_of_machine_keeps_its_figures_and_is_not_marked():
+    """Recorded from bc0f3e6c, before parks and the template values came in: the same draws, so the same figures to the
+    last digit, and no reason to mark such a study."""
+    from services.adequacy import assumed_ranges as A
+
+    from tests.test_adequacy_range_certificate import _certificate, _hub
+
+    n = _hub(local0="battery", local1="grinding_mill")
+    cert = _certificate(n, target=5000.0)
+    said = cert["assumed_ranges"]
+    assert (cert["verdict"], cert["n_samples"]) == ("pass", 2000)
+    assert (cert["lole_h_per_year"], cert["eue_mwh"]) == (78.55321428571428, 150.65)
+    assert said["good_case"]["lole_h_per_year"] == 0.0
+    assert said["bad_case"]["lole_h_per_year"] == 78.55321428571428
+    ends = {"battery": [2.0, 5.0, 8.0, 126.0], "grinding_mill": [14.0, 2.4, 28.5, 22.6]}
+    assert A.ends_used(n) == ends
+    record = {
+        "study": "eh_study",
+        "report": {"mc_lole_h": cert["lole_h_per_year"]},
+        R.ENGINE_KEY: R.ENGINE_REVISION,
+        A.RECORD_KEY: ends,
+    }
+    assert not R.outdated(record, n)
+
+
 def test_an_unreadable_note_of_the_ends_marks_the_study():
     from services.adequacy import assumed_ranges as A
 
