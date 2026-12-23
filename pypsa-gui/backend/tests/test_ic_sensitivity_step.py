@@ -207,6 +207,21 @@ def test_the_base_keeps_the_note_of_its_irr_after_tax(guards):
     assert guards.R._ics_base()[1]["irr_note"] == "why"
 
 
+def test_a_run_from_before_shows_the_note_of_its_own_case(guards):
+    stored = guards.R._ics_stored_report()
+    payload = {"irr_notes": {"project_post_tax": "why"}}
+    stored["sections"] = {"project": {"payload": payload}}
+    guards.mp.setattr(guards.R, "_ics_stored_report", lambda: stored)
+    kept = {"base": {"npv": 1.0, "irr": 0.1, "report_hash": "r0"}, "steps": {}}
+    guards.mp.setattr(ics, "settle", lambda _dir: kept)
+    read = guards.R.get_investment_case_sensitivities()
+    assert read["out_of_date"] is False and read["base"]["irr_note"] == "why"
+    # A later case's note is not this run's.
+    kept["base"]["report_hash"] = "older"
+    read = guards.R.get_investment_case_sensitivities()
+    assert read["out_of_date"] is True and "irr_note" not in read["base"]
+
+
 def test_a_running_solve_refuses_as_busy(guards):
     guards.mp.setattr(guards.R, "_solver_in_flight", lambda: True)
     refused("ic_sensitivity_network_busy", ics.card, ARGS)

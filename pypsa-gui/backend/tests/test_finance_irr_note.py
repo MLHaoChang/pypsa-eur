@@ -327,6 +327,7 @@ def test_a_stored_case_takes_what_each_owner_pays():
 
 
 def test_a_stored_business_case_takes_its_notes_from_its_own_rows():
+    from routers.projects import _unwrap_results_state
     from services.finance.business_case import add_irr_notes
 
     cash, _, own = _year_one({0: 2, 4: 60}, 8)
@@ -351,9 +352,9 @@ def test_a_stored_business_case_takes_its_notes_from_its_own_rows():
             "project_npv": {"value": 1.0, "status": "ok"},
             "equity_npv": {"value": None, "status": "not_established"},
         }
-        stored = {"pnl": {"rows": rows}, "kpis": kpis}
-        add_irr_notes(stored)
-        return stored["kpis"]
+        # As the project's stored results are read.
+        stored = {"business_case_report": {"pnl": {"rows": rows}, "kpis": kpis}}
+        return _unwrap_results_state(stored)["business_case_report"]["kpis"]
 
     said = read()
     assert said["project_irr"]["reason"].startswith("The first payment is 3.2 % of all")
