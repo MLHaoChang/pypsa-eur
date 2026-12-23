@@ -68,6 +68,10 @@ def test_an_answer_covers_every_event_as_a_case_or_in_the_last_check(run, monkey
     assert len(seen) > 1 and all(last)
     assert len(last) + len(seen[-1]) == out["events"]
     assert out["events_checked"] == len(checks)
+    assert (out["achievable"], out["status"]) == (True, "recommended")
+    assert len(seen) == len(
+        {search for search, _ok in checks}
+    )  # no search after the one that holds
 
 
 @pytest.mark.parametrize("cap", ["max_checks", "max_sims"])

@@ -303,6 +303,5 @@
     }
   },
   "inflation_rate": 0.02,
-  "island_constraints": true,
   "voll": 5000.0
 }

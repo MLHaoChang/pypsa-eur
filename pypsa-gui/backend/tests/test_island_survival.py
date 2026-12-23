@@ -259,7 +259,7 @@ def test_a_seeded_undersized_battery_fails_survival_with_the_row_named():
     # The 0.2 MW battery cannot form the island at the instant the tie is lost: a fixed check, named.
     assert out["reason"].startswith(
         "seamless islanding needs grid-forming MVA online at the instant (GFM storage and spinning gensets) "
-        "of (1 + gfm_margin) × the critical load: the plan as built is short by "
+        "of (1 + gfm_margin) × the critical load and the site's losses: the plan as built is short by "
     )
     assert float(out["reason"].rsplit(" ", 1)[1]) > 0 and out["binding"] == []
 

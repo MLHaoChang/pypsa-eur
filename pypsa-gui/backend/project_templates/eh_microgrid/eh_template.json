@@ -53,9 +53,9 @@
     },
     {
       "item": "island unit data",
-      "note": "demo values as the staged microgrid's, except the batteries' droop (there 1.5 %) and tau_f (0.316 s); not from a datasheet or a grid code",
+      "note": "demo values copied from the staged microgrid, not from a datasheet or a grid code",
       "source": "assumed",
-      "value": "diesel droop 4 %, H 1.5 s; batteries droop 2 %, tau_f 0.3 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), pf 0.95; sustained 24 h, bridge 600 s; losses 0.025 MW, batteries last 60 s"
+      "value": "the staged microgrid's: diesel droop 4 %, H 1.5 s; batteries droop 2 %, tau_f 0.3 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), pf 0.95; sustained 24 h, bridge 600 s"
     },
     {
       "item": "transition RoCoF limit",
@@ -65,15 +65,15 @@
     },
     {
       "item": "island rows",
-      "note": "the site has no grid to fall back on, so the plan is sized for them (owner decision)",
+      "note": "the plan is not sized for the island requirements; the island checks report what islanding would need. Turn them on to plan for it (owner: island data on, rows off, the user opts in)",
       "source": "assumed",
-      "value": "on, seamless: the island's own events (the largest load step, any one unit's trip, the PV lost), its losses and the energy in each battery"
+      "value": "off (island_constraints false)"
     },
     {
       "item": "island-capability break-even",
-      "note": "the island as it stands today is then solved without them, and the investment case states what holding them would have to be worth",
+      "note": "the island rows are off, so the comparison is not relaxed for them and the case does not price an island capability",
       "source": "assumed",
-      "value": "shown where today's island cannot meet the island rows"
+      "value": "not applicable"
     },
     {
       "item": "diesel running cost",
@@ -149,7 +149,7 @@
     "The off_grid pack islands the subsea tie; the island must be adequate on its own resources.",
     "The subsea tie is normally open (p_max_pu = 0), so the FMEA worksheet sweeps the same islanded system; set it to 1 to study tie-connected operation.",
     "Class-C stress scenarios (dunkelflaute, heatwave) are preloaded for the FMEA sweep.",
-    "The island rows hold the largest load step, any one unit's trip and the PV lost in every hour, with 0.025 MW for the island's losses. Each battery can last 60 s at its rating; the check asks for 20 s. The example passes its island frequency check in all 168 hours.",
+    "As shipped, this example currently fails its island frequency check in 56 of its 168 hours: the loss of a battery in 46 of them, the largest load step in 24 and the loss of the PV in 18 (23 hours fail more than one). The island rows are off, so the plan is not sized for these events. A battery counts only with the energy it has stored, and in 34 of these hours a battery is empty or full.",
     "After a solve the investment case compares the plan with the island as it stands today (the existing diesels, PV, wind and battery, no grid), re-solved without the candidates. The representative week stands for each of the 15 operating years (2030-2044)."
   ]
 }

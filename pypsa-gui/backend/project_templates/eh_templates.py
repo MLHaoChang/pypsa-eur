@@ -2107,9 +2107,11 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "study tie-connected operation.",
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
-            "The island rows hold the largest load step, any one unit's trip and the PV lost in every "
-            "hour, with 0.025 MW for the island's losses. Each battery can last 60 s at its rating; the "
-            "check asks for 20 s. The example passes its island frequency check in all 168 hours.",
+            "As shipped, this example currently fails its island frequency check in 56 of its 168 "
+            "hours: the loss of a battery in 46 of them, the largest load step in 24 and the loss of the PV in 18 "
+            "(23 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
+            "A battery counts only with the energy it has stored, and in 34 of these hours a battery is empty or "
+            "full.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "
@@ -2176,28 +2178,27 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
              "note": "eh_staged_hubs._mg_island_single_year (UX review N2, decision F); the "
                      "island checks and the report's islanding chapter read it"},
             {"item": "island unit data",
-             "value": "diesel droop 4 %, H 1.5 s; batteries droop 2 %, "
+             "value": "the staged microgrid's: diesel droop 4 %, H 1.5 s; batteries droop 2 %, "
                       "tau_f 0.3 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), "
-                      "pf 0.95; sustained 24 h, bridge 600 s; losses 0.025 MW, batteries last 60 s",
+                      "pf 0.95; sustained 24 h, bridge 600 s",
              "source": "assumed",
-             "note": "demo values as the staged microgrid's, except the batteries' droop (there 1.5 %) and "
-                     "tau_f (0.316 s); not from a datasheet or a grid code"},
+             "note": "demo values copied from the staged microgrid, not from a datasheet or a "
+                     "grid code"},
             {"item": "transition RoCoF limit",
              "value": "2 Hz/s over 500 ms (the steady island keeps 1 Hz/s)",
              "source": "assumed",
              "note": "the staged microgrid's demo value (eh_staged_hubs.MG_TRANSITION_ROCOF), "
                      "relaxed from the data center's 1 Hz/s so a tuned grid-forming battery can "
                      "meet it; not taken from a grid code"},
-            {"item": "island rows",
-             "value": "on, seamless: the island's own events (the largest load step, any one unit's "
-                      "trip, the PV lost), its losses and the energy in each battery",
+            {"item": "island rows", "value": "off (island_constraints false)",
              "source": "assumed",
-             "note": "the site has no grid to fall back on, so the plan is sized for them (owner decision)"},
-            {"item": _island_breakeven_item(),
-             "value": "shown where today's island cannot meet the island rows",
+             "note": "the plan is not sized for the island requirements; the island checks "
+                     "report what islanding would need. Turn them on to plan for it (owner: "
+                     "island data on, rows off, the user opts in)"},
+            {"item": _island_breakeven_item(), "value": "not applicable",
              "source": "assumed",
-             "note": "the island as it stands today is then solved without them, and the investment case "
-                     "states what holding them would have to be worth"},
+             "note": "the island rows are off, so the comparison is not relaxed for them and the "
+                     "case does not price an island capability"},
             {"item": "diesel running cost", "value": "260 EUR/MWh (fuel and variable O&M)",
              "source": "synthetic",
              "note": f"the template's marginal cost, in {first} money, escalating "
@@ -2349,8 +2350,6 @@ SOLVER_CONFIG: dict = {"voll": 5000.0}
 # (owner Q5).
 SOLVER_CONFIG_EXTRA: dict[str, dict] = {
     "eh_datacenter": {"island_constraints": True},
-    # The island has no grid to fall back on: its plan holds its own events (owner, MG-REPAIR-1).
-    "eh_microgrid": {"island_constraints": True},
     # The staged campus is multi-period; the solve discounts the periods
     # (auto_discount_periods) at the config's discount rate.
     "eh_datacenter_staged": {"island_constraints": True, "multi_investment_periods": True,
