@@ -1,1 +1,2 @@
 * Fix(pypsa-gui): A change of a data centre's IT load, PUE, critical share, workload, ambient or cooling plant, or of its confirmed site, now survives a save. Before, the next save put the old IT and cooling load back, while the set-up kept the new values. While the time range is shorter than the stored load, such a change is refused with that reason, because the hours outside the range would have no load.
+* Fix(pypsa-gui): The list of default loads no longer offers a guessed series for a load that came with its own, also right after an import.

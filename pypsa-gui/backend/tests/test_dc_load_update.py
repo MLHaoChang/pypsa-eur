@@ -10,6 +10,7 @@ from __future__ import annotations
 
 
 import numpy as np
+import pandas as pd
 import pypsa
 import pytest
 
@@ -999,6 +1000,7 @@ def test_a_refused_edit_and_an_undo_step_leave_the_store_as_it_was(
     assert client.post("/api/network/buses", json=bus).status_code in (200, 201)
     assert client.get("/api/network/undo/info").json()["depth"] == 1
     assert dict(session_ctx(client).user_ts) == {}
+    assert dict(session_ctx(client).user_ts_meta) == {}
 
 
 _SERIES = "/api/network/timeseries"
@@ -1193,6 +1195,7 @@ def test_a_plant_switched_on_replaces_what_the_store_kept_of_an_earlier_one(
     assert ("links", "efficiency", "chw_charge") in left
     url = f"/api/campus-electrical/{name}/dc-load"
     assert client.put(url, json={"cooling": None}).status_code == 200
+    assert not set(left) & set(session_ctx(client).user_ts)
     session_ctx(client).user_ts.update(left)
     wet = {"cooling": {"type": "evaporative", "storage_mwh_th": 50.0}}
     assert client.put(url, json=wet).status_code == 200
@@ -1216,3 +1219,28 @@ def test_the_list_leaves_out_prices_the_solver_wrote(
     ctx.user_ts[key] = n.generators_t.marginal_cost[own].copy()
     listed = client.get(f"{_SERIES}/generators/marginal_cost").json()
     assert listed["columns"] == [own]
+
+
+def test_a_flat_upload_past_a_staged_projects_range_refuses_the_edit(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx
+):
+    """A series stored once for all periods is applied by its hours."""
+    from services.pypsa_service import PyPSAService
+    from services.user_timeseries import stored_beyond_the_snapshots
+
+    _make(client, tmp_path, monkeypatch, "eh_datacenter_staged", "dc_flat")
+    ctx = session_ctx(client)
+    hours = pd.date_range("2030-07-01", periods=240, freq="h")
+    ctx.user_ts[("loads", "p_set", "it_load")] = pd.Series(30.0, index=hours)
+    token = PyPSAService.bind_request_context(ctx)
+    try:
+        assert stored_beyond_the_snapshots(ctx.network, {"it_load"}).equals(hours)
+        assert stored_beyond_the_snapshots(ctx.network, {"offices"}) is None
+        # The store describes the open network only.
+        assert stored_beyond_the_snapshots(None, {"it_load"}) is None
+        other = pypsa.Network(snapshots=hours[:24])
+        assert stored_beyond_the_snapshots(other, {"it_load"}) is None
+        ctx.user_ts[("loads", "p_set", "it_load")] = pd.Series(30.0, index=hours[:168])
+        assert stored_beyond_the_snapshots(ctx.network, {"it_load"}) is None
+    finally:
+        PyPSAService._request_ctx.reset(token)

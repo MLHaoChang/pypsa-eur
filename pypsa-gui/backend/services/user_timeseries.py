@@ -732,6 +732,21 @@ def _stored_series_of(n) -> dict:
     return out
 
 
+def carried_series(ctx, key: tuple[str, str, str]) -> tuple[pd.Series | None, dict | None]:
+    """The series a component carries and its record: the store's, or else the
+    network's own column, which the store takes in only at a save. (None, None)
+    for a component without one; prices a solve may have written do not count."""
+    stored = ctx.user_ts.get(key)
+    if stored is not None:
+        return stored, ctx.user_ts_meta.get(key)
+    comp, attr, col = key
+    frame = None if attr in SOLVER_WRITTEN_INPUTS else getattr(
+        ctx.network, f"{comp}_t", {}).get(attr)
+    if frame is None or col not in frame.columns or frame[col].isna().all():
+        return None, None
+    return frame[col], dict(NETWORK_NATIVE_META)
+
+
 def _on_the_axis(index, snapshots):
     """Which rows of a stored series ``_reapply_user_ts_to_network`` puts on
     ``snapshots``, as a boolean array."""
