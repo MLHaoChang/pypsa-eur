@@ -126,7 +126,7 @@ export function incompleteWords(pack: PackIncomplete | null | undefined, many = 
     governor.length > 0 && `${have} no governor for ${quoted(governor)}, so ${governor.length === 1 ? 'that engine’s power stays' : 'the power of those engines stays'} constant.`,
     dynamics.length > 0 && `${have} no dynamic model for ${quoted(dynamics)}, because the campus file gives no island data for ${dynamics.length === 1 ? 'it' : 'them'}.`,
     `Don’t use a frequency from ${runs} island runs, even if it looks plausible.`,
-    governor.length > 0 && `Ask the supplier for the governor’s data and add it to ${many ? 'each' : 'the'} case’s .dyr file.`,
+    governor.length > 0 && `Ask the supplier for the governor’s data and add it to the .dyr file for your PSS/E version${many ? ', in each case' : ''}.`,
     dynamics.length > 0 && 'Add the island data in the campus file, then run the study again.',
   ].filter(Boolean).join(' ')
 }
