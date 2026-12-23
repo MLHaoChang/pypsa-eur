@@ -11,7 +11,6 @@ import math
 
 import pandapower as pp
 import pytest
-from tests.gridspine.test_campus import campus_spec, direct_net
 
 from gridspine.ingest.campus import build_campus
 from gridspine.static.campus_bays import (
@@ -22,6 +21,7 @@ from gridspine.static.campus_bays import (
     feeders,
     worst_currents,
 )
+from tests.gridspine.test_campus import campus_spec, direct_net
 
 UNITS = frozenset({"DC_LOAD", "BESS1", "PV1", "GEN1"})
 
@@ -89,6 +89,7 @@ def test_the_worst_hour_and_case_decide():
     out = net.trafo.index[net.trafo["name"] == "TR1"]
     net.trafo.loc[out, "in_service"] = False
     alone = solved(net)
+    assert worst_currents({}) == {}  # no hour was solved
     worst = worst_currents(flows)
     assert worst["MV1", "TR2"] == pytest.approx(alone["MV1", "TR2"], rel=1e-6)
     assert (
