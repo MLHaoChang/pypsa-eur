@@ -81,7 +81,7 @@ export interface StageStatus {
   error: StageError | null
   selected_hours: number[]
   converged_hours: number[]
-  /** Hours of the year without a load-flow solution; absent from an older backend. */
+  /** Hours of the study without a load-flow solution; absent from an older backend. */
   hours_without_solution?: number[]
   bundles: Record<string, string>
   // `elapsed_s`: seconds since the running stage began, on the running stage

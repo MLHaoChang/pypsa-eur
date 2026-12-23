@@ -741,7 +741,7 @@ def screen_n1(net, contingencies, dispatch, loads, hour, registry) -> pd.DataFra
     work = copy.deepcopy(net)
     solved = QL.solve(work)
     if solved is None:
-        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge with every machine within its "
+        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge with every generator within its "
                                    "reactive power limits; nothing to screen")
     rows = _as_rows(limited_outcomes(work, solved, cset), hour)
     ordered = [rows[cid] for cid in cset["contingency_id"]]
@@ -854,7 +854,7 @@ def _n2_prepare(net, candidates, dispatch, loads, hour, registry):
     work = copy.deepcopy(net)
     solved = QL.solve(work)
     if solved is None:
-        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge with every machine within its "
+        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge with every generator within its "
                                    "reactive power limits; nothing to screen")
     state = dc_base(work)
     pos = _branch_positions(state)

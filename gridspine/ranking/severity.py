@@ -48,7 +48,7 @@ SEVERITY_LEDGER = (
     "measured against task 4's AC severity over 15 synthetic hours on case39_res "
     "(load factor 0.6-1.0 x RES capacity factor 0.1-0.6, slack balancing): "
     "Spearman rho = 0.53, worst rank gap 11 over the 12 hours that have a solution "
-    "with every machine within its reactive power limits (2026-12-23; without the "
+    "with every generator within its reactive power limits (2026-12-23; without the "
     "limits 1.00 and 0 of 15) — at low load the AC severity is high voltage, which DC "
     "does not see; the sample is monotone scalings of one hour, so re-measure on "
     "the UC-dispatched year's selected hours (task 13). This is the "

@@ -46,7 +46,7 @@ V_TOL_PU = 1e-6
 MAX_ROUNDS = 30
 
 #: The caller's words for a case ``solve`` returns None for.
-NO_SOLUTION = "found no solution with every machine within its reactive power limits"
+NO_SOLUTION = "found no solution with every generator within its reactive power limits"
 
 LEDGER = (
     "generator reactive limits: every load flow of the N-1 and N-2 screens, the connection check, the "

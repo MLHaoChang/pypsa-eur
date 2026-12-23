@@ -779,14 +779,14 @@ function Stages({ status, live }: { status: StageStatus; live: boolean }) {
   )
 }
 
-/** Hours of the year that were not judged: they have no severity, so the ranking cannot pick them by it. */
+/** Hours of the study that were not judged: they have no severity, so the ranking cannot pick them by it. */
 export function UnsolvedHours({ hours }: { hours?: number[] }) {
   if (!hours?.length) return null
   const shown = hours.slice(0, 12).join(', ') + (hours.length > 12 ? ` and ${hours.length - 12} more` : '')
   return (
     <p className="mb-2 text-[12px]" data-testid="unsolved-hours">
       <Tag tone="err">not judged</Tag>{' '}
-      {hours.length === 1 ? '1 hour of the year has' : `${hours.length} hours of the year have`} no load-flow
+      {hours.length === 1 ? '1 hour of this study has' : `${hours.length} hours of this study have`} no load-flow
       solution with every generator within its reactive power limits: {shown}.
     </p>
   )

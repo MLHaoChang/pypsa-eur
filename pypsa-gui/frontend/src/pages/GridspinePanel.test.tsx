@@ -174,7 +174,7 @@ describe('GridspinePanel', () => {
   })
 
   it('says why an hour has no load-flow solution, and what an hour that has one leaves open', async () => {
-    const note = 'The load flow found no solution with every machine within its reactive power limits'
+    const note = 'The load flow found no solution with every generator within its reactive power limits'
     const row = { reasons: ['max_load_mw'], load_mw: 1, import_mw: 0, inertia_mws: 1, inertia_excl_equiv_mws: 1,
       ibr_share: 0, n1_severity_dc: 0, n1_severity_ac: 0 }
     const table = render(<SnapshotTable name="Study A" bundles={{}} rows={[
@@ -189,10 +189,12 @@ describe('GridspinePanel', () => {
 
   it('counts the hours of the year without a solution apart, and says nothing when there are none', () => {
     const { container, rerender } = render(<UnsolvedHours hours={[3, 27]} />)
-    expect(container.textContent).toContain('not judged 2 hours of the year have no load-flow solution')
+    expect(container.textContent).toContain('not judged 2 hours of this study have no load-flow solution')
     expect(container.textContent).toContain('reactive power limits: 3, 27.')
     rerender(<UnsolvedHours hours={Array.from({ length: 15 }, (_, i) => i)} />)
     expect(container.textContent).toContain('11 and 3 more.')
+    rerender(<UnsolvedHours hours={[7]} />)
+    expect(container.textContent).toContain('1 hour of this study has')
     rerender(<UnsolvedHours hours={[]} />)
     expect(container.textContent).toBe('')
   })
