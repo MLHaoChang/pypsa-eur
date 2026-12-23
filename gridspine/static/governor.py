@@ -24,6 +24,8 @@ import math
 
 import numpy as np
 
+from gridspine.schema.switches import refuse_built
+
 #: DEGOV1 values fitted to measurements on one set: a CAT C15 of 320 kW / 400 kVA, inertia 0.7359 s
 #: (C. Shah et al., arXiv 2204.13894, Table I on page 7, "Tabulated", block DEGOV). The paper states neither the
 #: base of K, so ``fits`` looks at both of the set's ratings, nor the engine's delay.
@@ -220,6 +222,7 @@ def is_reciprocating(block) -> bool:
 
 def screen(campus) -> list:
     """A ``Screen`` for every reciprocating genset of ``campus`` with island data."""
+    refuse_built(campus)
     from gridspine.static import frequency as F
 
     f0, out = float(campus.net.f_hz), []
@@ -264,6 +267,7 @@ def frequency_notes(campus, f_min_hz) -> list:
     is not stable enough, and one that goes below ``f_min_hz`` with it while the check stays above
     (None: the project states two values for it, so nothing is held to it).
     """
+    refuse_built(campus)
     f0, out = float(campus.net.f_hz), []
     for s in screen(campus):
         if not s.fits:
