@@ -302,6 +302,8 @@ export interface McGoalVerdict {
 export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' }
 
 export interface McResult {
+  /** The saved maintenance windows and how the run took them; absent without windows. */
+  maintenance?: { summary: string }
   engine: string
   fidelity: string
   metrics: McMetrics
@@ -2382,4 +2384,8 @@ export interface MaintenancePayload {
   horizon_h: number
   hours_of: string
   saved: boolean
+  /** What the reliability simulation does with the windows, where it cannot simply place them on dates (E4-10). */
+  simulation_note?: string
+  /** Set when the simulation cannot run with these windows; the note says why. */
+  simulation_refused?: boolean
 }
