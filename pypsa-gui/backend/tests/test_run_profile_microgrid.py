@@ -1510,6 +1510,38 @@ def test_a_study_without_the_grid_loss_is_no_evidence(hub, monkeypatch):
         assert run_gates.passed([result]) is False
 
 
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"status": "error"},
+        {"status": "infeasible"},
+        {"critical_unserved_mwh": None},
+        {"critical_unserved_mwh": float("nan")},
+        {"critical_unserved_mwh": "0"},
+        {"critical_unserved_mwh": False},
+    ],
+)
+def test_a_grid_loss_that_was_not_solved_is_no_evidence(hub, monkeypatch, row):
+    rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
+    rows = _stress_rows(GRID_LOSS, "subsea_tie", "tie_2")
+    rows[0].update(row)
+    MG._eh(monkeypatch, {"status": "ok", "note": None, "payload": {"contingencies": rows}})
+    [result] = run_gates.evaluate([rule], MG._env(hub, _stress_task([GRID_LOSS, "subsea_tie", "tie_2"])))
+    assert result["verdict"] == "not_evaluated", result
+    assert result["facts"][0]["value"] == "not_solved"
+    assert run_gates.passed([result]) is False
+
+
+def test_the_card_of_an_older_step_shows_its_links():
+    """A step approved before the cases were named holds only its links."""
+    from harness import run_eh
+
+    held = {"count": 2, "links": ["subsea_tie", "tie_2"]}
+    assert run_eh.card({"contingencies": held})["cases"] == ["subsea_tie", "tie_2"]
+    held["cases"] = [GRID_LOSS, "subsea_tie", "tie_2"]
+    assert run_eh.card({"contingencies": held})["cases"] == held["cases"]
+
+
 def test_a_superseded_eh_step_holds_no_k_for_the_stress(hub, monkeypatch):
     """G1: the K is the latest current EH step's; a superseded one, with
     another K, is history and never makes the stress partial."""

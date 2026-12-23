@@ -267,8 +267,13 @@ def test_a_study_from_before_that_left_a_connection_in_service_is_out_of_date():
         assert R.outdated(_record(_table("import_poc"), **made_with), _split(export=True))
         assert R.outdated(_record(_table("import_poc"), **made_with), None)
         assert not R.outdated(_record(_table("import_poc"), _table("import_poc"), **made_with), one)
+        assert R.outdated(_record(_table("a_link_that_is_gone"), **made_with), one)
         assert not R.outdated({**_record(_table()), **made_with}, two)
     assert not R.outdated(_record(_table(*LINKS), **{R.ENGINE_KEY: R.ENGINE_REVISION}), two)
+    figures = _record(_table("import_poc"))  # its Monte Carlo figures were corrected before revision 2
+    figures["report"]["mc_lole_h"] = 1.0
+    assert not R.outdated({**figures, R.ENGINE_KEY: 2}, one)
+    assert R.outdated({**figures, R.ENGINE_KEY: 1}, None)
     skipped = {"study": "eh_study", "report": {"sections": {"dtc": {"status": "skipped", "payload": None}}}}
     assert not R.outdated(skipped, two)
 
