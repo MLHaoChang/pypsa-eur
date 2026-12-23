@@ -1456,6 +1456,7 @@ def _run_eh_study(
     mc_cov_target: float | None = None,
     on_private_copy=None,
     on_solves=None,
+    on_drawing=None,
     on_copy_locked=None,
     source_ctx=None,
     on_sidecars=None,
@@ -1476,6 +1477,8 @@ def _run_eh_study(
     records the run's assumed inputs from it, template-e2e 08); it must not
     change it.
 
+    ``on_drawing(dict)``, when given, hears where the certification's drawing
+    is, its likely end and its limit (``enough_draws.PlanDraws.drew``).
     ``on_solves(n)``, when given, receives the solves charged so far: 0 when
     the study starts, then the new total each time a stage charges solves
     (template-e2e 69: the runner's live "N of M calculation steps"). It runs
@@ -1631,7 +1634,7 @@ def _run_eh_study(
         achieved_ens_permyriad=None, achieved_shed_hours=None,
         cost_at_target=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
-        fixed_plan=None, on_solves=on_solves,
+        fixed_plan=None, on_solves=on_solves, on_drawing=on_drawing,
     )
     sections = st.sections
     gates_obj = None
