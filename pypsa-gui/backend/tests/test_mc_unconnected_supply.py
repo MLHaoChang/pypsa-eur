@@ -425,6 +425,8 @@ def test_a_grid_area_offers_only_what_reaches_its_import_link():
         np.max(offered) == 70.0
     )  # the wind alone: the diesel is at the hub, the plant is in the town
     assert np.max(got.residual) < 500.0
+    # 70 MW of wind for a Link of 40 MW: the rest could only help the town, which isn't in the sum.
+    assert got.hidden is None
 
 
 def test_the_copt_recalculation_refuses_a_farm_that_is_cut_off_for_some_hours():
@@ -550,6 +552,20 @@ def test_an_import_whose_landing_bus_reaches_no_load_does_not_count():
     assert _lole(n) < 24.0 and not reach_matters(n)
 
 
+def test_wind_that_reaches_only_one_of_two_import_links_matters():
+    from services.adequacy.link_supply import reach_matters
+
+    n = hand_case(1.0, role=True)
+    n.add("Bus", "east", carrier="AC")
+    n.add("Link", "tie", bus0="east", bus1="grid", p_nom=50.0, carrier="AC")
+    second = n.links.loc["import"].to_dict() | {"bus0": "east"}
+    n.add("Link", "second import", **second)
+    n.links["eh_role"] = n.links["eh_role"].fillna("")
+    assert reach_matters(n)
+    n.links.at["tie", "p_min_pu"] = -1.0
+    assert not reach_matters(n)
+
+
 def test_a_backup_link_behind_a_shut_cable_does_not_count():
     """A fuel cell of 70 MW in place of the wind farm."""
     n = hand_case(_share(range(6)))
@@ -608,7 +624,7 @@ def _two_loads(pv=20.0, back=False):
 
 
 def test_what_a_one_way_feeder_keeps_from_a_load_is_named_and_not_a_pass():
-    """b's 10 MW to spare can't get back to a, which is short in all 48 h; added up, nothing is."""
+    """There are 10 MW to spare at b that can't get back to a, which is short in all 48 h; added up, nothing is."""
     from services.adequacy import rare_outages as ro
     from services.adequacy.link_supply import reach_matters
 
@@ -635,6 +651,57 @@ def test_a_one_way_feeder_with_nothing_to_spare_behind_it_says_nothing():
     )  # 48 h by the sum itself
     assert not reach_matters(n)
     assert sampled_fleet(_two_loads(back=True)).hidden is None
+
+
+def test_supply_beside_a_load_that_needs_nothing_hides_nothing():
+    """In the first 24 h b needs no power, so its PV, which reaches nobody else, does not count at all."""
+    n = _two_loads()
+    n.loads_t.p_set["load b"] = np.where(np.arange(48) < 24, 0.0, 10.0)
+    fleet = sampled_fleet(n)
+    assert np.all(fleet.residual[:24] == 10.0)
+    assert _hours(fleet.hidden.hours) == list(range(24, 48))
+
+
+def test_supplies_that_share_a_load_are_taken_together():
+    """s1 serves a and b, s2 serves b and c, 10 MW each. Neither has 20 MW, but together they have 2 MW more than the
+    three loads need, and d can't use them."""
+    from services.adequacy.surplus import Supply, hidden_hours
+
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", ["s1", "s2", "a", "b", "c", "d"])
+    on = np.ones(2, dtype=bool)
+    ways = [
+        {(x, y): on} for x, y in (("s1", "a"), ("s1", "b"), ("s2", "b"), ("s2", "c"))
+    ]
+    wants = [(f"load {b}", b, np.full(2, 10.0)) for b in "abcd"]
+    supplies = [Supply(s, s, np.array([16.0, 14.0])) for s in ("s1", "s2")]
+    hidden = hidden_hours(n, ways, wants, supplies, {})
+    assert _hours(hidden.hours) == [0] and hidden.mw.tolist() == [10.0, 0.0]
+    assert hidden.phrase == "joins “load a”, “load b” and “load c” with “load d”"
+
+
+def test_a_battery_filled_by_another_battery_can_be_charged():
+    from services.adequacy.surplus import Supply, charge_hours
+
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", ["pv", "first", "second", "third"])
+    day, night = np.array([True, False]), np.array([False, True])
+    ways = [
+        {("pv", "first"): day},
+        {("first", "second"): night},
+        {("third", "pv"): day},
+    ]
+    full = np.full(2, 5.0)
+    supplies = [Supply("pv", "pv", np.array([5.0, 0.0]))]
+    supplies += [Supply(b, b, full, True) for b in ("second", "first", "third")]
+    got = charge_hours(n, ways, supplies)
+    assert {k: v.tolist() for k, v in got.items()} == {
+        "first": [True, False],
+        "second": [False, True],
+        "third": [False, False],
+    }
 
 
 @pytest.mark.parametrize("must_stay_on", [False, True])
@@ -701,11 +768,18 @@ def test_power_that_only_a_battery_out_of_reach_could_take_is_open_too():
 
 
 @pytest.mark.parametrize("step", [None, "mixed"])
-@pytest.mark.parametrize("where", ["one area", "hub", "grid"])
+@pytest.mark.parametrize(
+    "where", ["one area", "beside a pocket", "in a pocket", "hub", "grid"]
+)
 def test_a_battery_that_no_supply_reaches_gives_once_and_never_charges(where, step):
     """2 h of 60 MW in a battery whose only branch leads away from it, demand in the last two hours of each half."""
     from services.adequacy.copt import CoptUnit
-    from services.adequacy.mc import MCInputs, StorageSpec, _simulate_blocks
+    from services.adequacy.mc import (
+        MCInputs,
+        PocketSpec,
+        StorageSpec,
+        _simulate_blocks,
+    )
     from services.adequacy.mc_zonal import GridArea, ZonalInputs, simulate_zonal_blocks
 
     need = np.tile([0.0] * 10 + [60.0] * 2, 2)
@@ -728,6 +802,20 @@ def test_a_battery_that_no_supply_reaches_gives_once_and_never_charges(where, st
                               chargeable=chargeable)  # fmt: skip
         if where == "one area":
             got = _simulate_blocks(side((unit,), need, (battery,)), draws=2, seed=1)
+        elif "pocket" in where:
+            # Beside it: never cut off, and it needs nothing. In it: always cut off, with the plant.
+            inside = where == "in a pocket"
+            pocket = PocketSpec(
+                name="hall",
+                feeders=(("feeder", 1.0 - 1e-6 if inside else 0.0, 1e9),),
+                load=need if inside else np.zeros(24),
+                units=("plant",) if inside else (),
+                stores=("battery",) if inside else (),
+            )
+            site = dataclasses.replace(
+                side((unit,), need, (battery,)), pockets=(pocket,)
+            )
+            got = _simulate_blocks(site, draws=2, seed=1)
         else:
             hub, grid = ((), (battery,)) if where == "grid" else ((battery,), ())
             area = GridArea(grid=side((unit,), np.zeros(24), grid), import_idx=(0,), firm_import_mw=np.zeros(24),
@@ -744,6 +832,7 @@ def test_a_battery_that_no_supply_reaches_gives_once_and_never_charges(where, st
 def test_a_battery_with_no_way_in_is_found_and_part_of_the_keys():
     from services.adequacy.coupling import snapshot_hash
     from services.adequacy.elcc import baseline_key
+    from services.adequacy.link_supply import reach_matters
 
     n = _with_battery((), where="site")
     assert sampled_fleet(n).storage[0].chargeable is None
@@ -752,6 +841,15 @@ def test_a_battery_with_no_way_in_is_found_and_part_of_the_keys():
     n.storage_units["bus"] = "shed"
     inputs = sampled_fleet(n)
     assert not inputs.storage[0].chargeable.any()
+    assert (
+        inputs.hidden is None
+    )  # nothing seems to charge it, so nothing is hidden there
+    assert reach_matters(n)
+    n.add("Bus", "yard", carrier="AC")
+    n.add("Link", "next", bus0="site", bus1="yard", p_nom=60.0)
+    n.add("Link", "to shed", bus0="yard", bus1="shed", p_nom=60.0)
+    assert sampled_fleet(n).storage[0].chargeable is None
+    assert not reach_matters(n)
     other = dataclasses.replace(
         inputs, storage=(dataclasses.replace(inputs.storage[0], chargeable=None),)
     )
@@ -848,3 +946,24 @@ def test_a_shipped_plant_whose_supplies_all_reach_keeps_its_stored_studies(templ
     from tests.test_energy_hub_templates_e2e import T, build_for_solve
 
     assert not reach_matters(build_for_solve(T, template))
+
+
+def test_the_screening_says_which_load_a_supply_does_not_reach():
+    import contextlib
+
+    from services.adequacy.copt_endpoint import build_copt_payload
+    from services.solver_service import SolverConfig
+
+    n = _two_loads()
+    n.add(
+        "Generator",
+        "diesel",
+        bus="a",
+        p_nom=5.0,
+        carrier="gas",
+        outage_rate_value=0.02,
+        outage_rate_basis="FOR",
+        mttr_hours=24.0,
+    )
+    out = build_copt_payload(n, SolverConfig(), get_lock=contextlib.nullcontext)
+    assert "leads from “pv” to “load a”" in str(out["assumptions"])
