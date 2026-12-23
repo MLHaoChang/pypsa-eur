@@ -447,7 +447,9 @@ def test_the_model_it_switches_to_needs_a_price_too(models):
     assert run_model.price_known(_profile("chat", fallback_model="other-model"))
     assert not run_model.price_known(_profile("chat", fallback_model="unpriced"))
     # The typed price is the model's own, not the other one's.
-    typed = _profile("chat", fallback_model="unpriced", input_price_eur=1, output_price_eur=1)
+    typed = _profile(
+        "chat", fallback_model="unpriced", input_price_eur=1, output_price_eur=1
+    )
     assert not run_model.price_known(typed)
     models.save(_profile("chat", fallback_model="unpriced"))
     with pytest.raises(run_model.ModelUnusableError) as stop:
