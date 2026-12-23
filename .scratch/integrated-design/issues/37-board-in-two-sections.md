@@ -46,7 +46,7 @@ Upper end, read from the network:
 | Microgrid, two feeds for the homes | 0.7 | about 2.1 | about 2.3 | 2, EUR 80,600 |
 
 - **Data centre:** 12 connections count: 7 on the grid's section, the coupler, 4 on the IT board. It can't lose the section with the grid connection: the other has 30 MW of generators, and the site always needs 43 to 52 MW.
-- **Microgrid:** 2 diesels per section, solar on one, wind on the other. After losing a section the site is short in about 26 % of the hours of the one modelled week, battery not counted. If every such hour counted, GK A2 gives the highs as 3.26 and 3.06 (which row and which rate each belongs to is asked), so the microgrid would miss the goal: a simulation has to confirm these rows.
+- **Microgrid:** 2 diesels per section, solar on one, wind on the other. After losing a section the site is short in about 26 % of the hours of the one modelled week, battery not counted. If every such hour counted, the highs would be 3.26 (one feed) and 3.06 (two feeds) at 890 years, and 3.85 and 3.64 at 650, so the microgrid would miss the goal: a simulation has to confirm these rows.
 - Not priced: cables, the board's own division, breakers at the load.
 - All of it rests on prototype runs of one repeated week, without load flow, with units that always start.
 
@@ -68,7 +68,7 @@ Upper end, read from the network:
 - **Load breakers:** 0.24 instead of 0.30 each is enough on the data centre, 0.27 on the microgrid.
 - **Cooling** (judgement): at 0.03 the data centre reaches the goal, by itself. **Protection** (judgement): at 0.04 the microgrid does; on the data centre it is too small to settle it.
 
-**Cost of the board in two sections:** library bays cost EUR 69,000 (33 kV) and 40,300 (11 kV) each. The number of bays for coupler and second feeders is open, so there is no total yet.
+**Cost of the board in two sections:** library bays cost EUR 69,000 (33 kV) and 40,300 (11 kV) each. Bays at the source end are in the table; cables, the board's own division and breakers at the load are open, so there is no total yet.
 
 ## Until it is there (P0)
 
