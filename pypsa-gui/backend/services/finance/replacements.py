@@ -29,8 +29,8 @@ Two rules (`FinanceInputs.replacement_rule`):
   assets (every part infinite: the rule never replaces them) still apply.
 
 `remaining_life_terms` (S6, decision D10) values the purchase of each part
-still alive at the horizon on an annuity at the stated discount rate (the LP takes
-the inflation off that rate, this does not: REAL-RATE-1, issue 02) — the
+still alive at the horizon on an annuity at the LP's real rate, in the money of the
+last operating year (END-VALUE-1) — the
 `remaining_life_annuity` terminal value; it reads the same purchases.
 
 A campus lineage (campus-IC 04: an extra asset stating `service_to`) is the
@@ -64,6 +64,8 @@ from typing import TYPE_CHECKING
 from services.finance.case import (
     AssetFinance, AssetPart, FinanceCase, FinanceRefused, cod_year_of, effective_parts,
 )
+from services.finance.money_year import in_money_of
+from services.solver.periodized_costs import Rates
 
 if TYPE_CHECKING:
     from services.finance.case import ExtraOwnerAsset
@@ -330,8 +332,9 @@ def annuity_pv_factor(r: float, years: float) -> float:
 class TerminalTerm:
     """One part's remaining-life value (S6): the part's last purchase serves
     from `start_year` (unrounded: `cod_year + k·L`) for `lifetime_years`;
-    `remaining_years` of it lie past the horizon; it cost `base` (the part's
-    cost for the initial purchase, the escalated amount for a replacement);
+    `remaining_years` of it lie past the horizon; `base` is what it costs in
+    the money of the last operating year, `asset_rate` and `rate` are real
+    (END-VALUE-1, as the sizing's annuities);
     `value` = base × annuity(`asset_rate`, L) × annuity_pv_factor(`rate`,
     remaining) — 0 when nothing remains."""
 
@@ -353,25 +356,37 @@ def remaining_life_terms(case: FinanceCase, tl: Timeline
     """The `remaining_life_annuity` terms and the reasons it is not
     established (S6): `terminal_needs_lp_rate` (no `lp_basis` or no rate),
     `terminal_part_unknown:<asset>:<part>` (no cost, or a missing, infinite or
-    below-a-year lifetime — GS's `salvage_not_computed`), `terminal_needs_part_lifetimes:<asset>`
+    below-a-year lifetime — GS's `salvage_not_computed`), `terminal_needs_inflation` (a
+    nominal case that states none, never read as 0), `terminal_rate_unusable` (the
+    inflation leaves no real rate), `terminal_needs_part_lifetimes:<asset>`
     (under `fixed`, `replacement_capex` entries for an asset with more than one
     part: an entry names an asset, not a part), `escalation_missing:capex` (a
-    replacement's base cannot be stated). `r_a` is the asset's own discount
+    cost cannot be stated in the last year's money). `r_a` is the asset's own discount
     rate, else the LP's; `r` the LP's (GS's; the LP basis, not the WACC). A part
     typed at an overnight cost of 0 with no `fixed` entry (a sunk, existing
     asset) has no term and no reason, whatever its lifetime (slice D4).
 
     A campus lineage (campus-IC 04), under both rules: the IC's own last purchase
     when its rule resumed (`part_lifetimes`), else the part's last renewal on the
-    axis (start = its build year, its first service year; base = its amount
-    escalated to its cash year), else the first purchase as for any asset. A part
+    axis (start = its build year, its first service year; base = its amount), else the first purchase as for any asset. A part
     without a renewal in a lineage that renews another part is
     `terminal_part_unknown:<asset>:<part>`."""
     lp = case.lp_basis
     if lp is None or lp.discount_rate is None:
         return (), ["terminal_needs_lp_rate"]
-    r = float(lp.discount_rate)
     fin = case.inputs
+    inflation = fin.inflation
+    if inflation is None and fin.price_basis == "real":
+        # Real money that states no inflation: the sizing's, if any, is in its rate (`engine._as_stated`).
+        inflation = lp.inflation_rate or 0.0
+    if inflation is None:
+        return (), ["terminal_needs_inflation"]
+    rates = Rates(float(lp.discount_rate), float(inflation))
+    try:
+        r = rates.real()
+        own_rates = {a: rates.real(float(v)) for a, v in lp.asset_discount_rates.items() if v is not None}
+    except ValueError:
+        return (), ["terminal_rate_unusable"]
     r_capex = fin.escalation.get("capex")
     horizon = tl.cod_year + tl.analysis_years
     entries: dict[str, list[tuple[int, float]]] = {}
@@ -385,8 +400,7 @@ def remaining_life_terms(case: FinanceCase, tl: Timeline
         if fin.replacement_rule == FIXED and len(parts) > 1 and a.name in entries:
             reasons.append(f"terminal_needs_part_lifetimes:{a.name}")
             continue
-        own = lp.asset_discount_rates.get(a.name)
-        r_a = r if own is None else float(own)
+        r_a = own_rates.get(a.name, r)
         e = campus.get(a.name)
         # A terminal-only life (walk 03 case B: a business-case capex line; one part,
         # `AssetFinance` refuses it on more), outside a campus lineage; its refresh
@@ -406,12 +420,6 @@ def remaining_life_terms(case: FinanceCase, tl: Timeline
             cod, years = _clock(case, tl, a.name)
             start: float = cod
             base = p.overnight_cost
-            bought = None                                   # (year, unescalated amount)
-            if cod > tl.cod_year:
-                # A later stage's first purchase is paid in its stage-capex
-                # year, escalated like the stage capex (P5; no contingency, as
-                # a replacement's base).
-                bought = (cod - fin.stage_capex_lead_years, p.overnight_cost)
             if e is not None:
                 mine = [r for r in e.renewals if r.part == p.name]
                 if e.renewals and not mine:
@@ -422,27 +430,25 @@ def remaining_life_terms(case: FinanceCase, tl: Timeline
                 alive = [r for r in mine if r.build_year < horizon]
                 if resumed:
                     start = resumed[-1]
-                    bought = (_paid(case, start), p.overnight_cost)
                 elif alive:
                     start = alive[-1].build_year
-                    bought = (_paid(case, start), alive[-1].amount)
+                    base = alive[-1].amount
             elif fin.replacement_rule == PART_LIFETIMES and own_life is None:
                 ks = _repurchases(life, years)
                 if ks:
                     k = ks[-1]
                     start = cod + k * life                  # unrounded (GS's last_buy)
-                    bought = (replacement_year(cod, k, life), p.overnight_cost)
             else:
                 mine = [(y, x) for y, x in entries.get(a.name, ()) if on_axis(tl, y)]
                 if mine:
                     last = max(y for y, _x in mine)
                     start = last + 1
-                    bought = (last, sum(x for y, x in mine if y == last))
-            if bought is not None:
-                if r_capex is None:
-                    reasons.append("escalation_missing:capex")
-                    continue
-                base = bought[1] * (1.0 + r_capex) ** (bought[0] - tl.base_year)
+                    base = sum(x for y, x in mine if y == last)
+            # Every cost is stated in the case's money and moved once (END-VALUE-1; no contingency).
+            base = in_money_of(base, tl.base_year, horizon - 1, r_capex)
+            if base is None:
+                reasons.append("escalation_missing:capex")
+                continue
             remaining = start + life - horizon
             ann, pvf = annuity(r_a, life), annuity_pv_factor(r, remaining)
             terms.append(TerminalTerm(a.name, p.name, float(life), start, float(remaining),

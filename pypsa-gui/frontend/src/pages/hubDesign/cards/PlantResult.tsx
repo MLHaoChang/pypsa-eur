@@ -23,7 +23,7 @@ import { fmtHeadline, HEADLINES, headlines } from '../../results/investment/fina
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { useChapterTiles } from '../ChaptersSection'
-import { equityNpvBeside, NO_TAX_PACK_BASIS, npvFigure, type ChapterInputs } from '../chapters'
+import { equityNpvBeside, npvWithoutEndValue, NO_TAX_PACK_BASIS, npvFigure, type ChapterInputs } from '../chapters'
 import { plainReason } from '../plainWords'
 
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
@@ -80,6 +80,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
   const icOutOfDate = (outOfDate || tile?.state === 'stale') && !!icReport
   const npv = icReport ? npvFigure(icReport) : null
   // FIN-10 (owner): the equity NPV beside the project NPV when the cost of equity differs from the WACC.
+  const bareNpv = icReport && npv?.value != null ? npvWithoutEndValue(icReport) : null
   const equityNpv = icReport && npv?.id === 'project_npv' && npv.value != null ? equityNpvBeside(icReport) : null
   // Why the NPV is not established, in the case's own words (UX 35 #4).
   const npvNote = icReport ? headlines(icReport).find(h => h.id === 'npv_at_wacc')?.note ?? null : null
@@ -117,6 +118,10 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
         value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
         reason={irr.value != null ? undefined
           : `Not established${irr.note ? `: ${plainReason(irr.note)}` : ''}.`} />
+      {bareNpv && (
+        <Kpi testId="hub-plant-npv-no-end-value" label={figureName(bareNpv.id)}
+          value={signedMoney(bareNpv.value, 'EUR')} state="ready" basis={figureBasis(bareNpv.id)} link={OPEN_CASE} />
+      )}
       {equityNpv != null && (
         <Kpi testId="hub-plant-equity-npv" label={figureName('equity_npv')}
           value={signedMoney(equityNpv, 'EUR')} state="ready" basis={figureBasis('equity_npv')} link={OPEN_CASE} />

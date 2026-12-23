@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import brentq
 
+from models.finance import TerminalValueRule
 from services.finance.case import (
     CONTRACT_CLASS, DEGRADATION_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
@@ -159,7 +160,7 @@ def _net(op: Operating) -> np.ndarray | None:
 
 def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
              layers: tuple[TaxLayer, ...] | None = None, _solve: bool = True) -> FinanceResult:
-    fin = case.inputs
+    fin, layers_in = case.inputs, layers
     tl = build_timeline(case)
     reasons: dict[str, list[str]] = {}
     flags: list[str] = list(case.flags)
@@ -348,6 +349,12 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     rate_irr("project_pre_tax", "project_pre_tax", fin.wacc_nominal, "wacc_nominal")
     rate_irr("equity_post_tax", "equity_post_tax", fin.cost_of_equity, "cost_of_equity")
     rate_irr("equity_pre_tax", "equity_pre_tax", fin.cost_of_equity, "cost_of_equity")
+    if _solve and fin.terminal_value.method != "none":
+        # The value without any end value always stands beside the NPV (END-VALUE-1).
+        bare = dataclasses.replace(case, inputs=fin.model_copy(update={"terminal_value": TerminalValueRule()}))
+        without = run_case(bare, pack, layers=layers_in, _solve=False).metrics
+        for key in ("project_pre_tax_npv", "project_post_tax_npv"):
+            m[f"{key}_without_end_value"] = without[key]
     m["lifecycle_npv"] = (npv(fin.cost_of_equity, cash["lifecycle_post_tax"])
                           if cash["lifecycle_post_tax"] is not None else None)
     m["payback_years"] = payback(cash["equity_post_tax"])

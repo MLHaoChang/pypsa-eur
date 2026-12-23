@@ -3076,6 +3076,8 @@ def _ic_headlines(report: dict) -> dict:
         "project_post_tax_irr": pick("project_post_tax_irr", "project_irr_post_tax"),
         "project_pre_tax_irr": pick("project_pre_tax_irr", "project_irr_pre_tax"),
         "project_post_tax_npv_at_wacc": pick("project_post_tax_npv", "npv_at_wacc", nd=2),
+        **({"project_post_tax_npv_without_end_value": pick("project_post_tax_npv_without_end_value", nd=2)}
+           if "project_post_tax_npv_without_end_value" in p else {}),
         "lifecycle_npv": pick("lifecycle_npv", nd=2),
         "payback_years": pick("payback_years", nd=2),
         "lcoe_nominal_per_mwh": pick("lcoe_nominal_per_mwh",

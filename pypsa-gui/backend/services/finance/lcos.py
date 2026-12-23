@@ -184,7 +184,8 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
                 {f"terminal_part_unknown:{a}:{p.name}" for p in effective_parts(af)}
                 if af is not None else set())
             mine = [x for x in tv_reasons
-                    if x in ("terminal_needs_lp_rate", "escalation_missing:capex") or x in own]
+                    if x in ("terminal_needs_lp_rate", "terminal_needs_inflation", "terminal_rate_unusable",
+                             "escalation_missing:capex") or x in own]
             rs += mine
             tv = np.zeros(n)
             tv[n - 1] = sum(t.value for t in tv_terms if t.asset == a)

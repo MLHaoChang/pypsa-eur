@@ -227,8 +227,12 @@ export const HEADLINES: HeadlineSpec[] = [
     top: 'project_irr_post_tax', section: 'project', keys: ['project_post_tax_irr'] },
   { id: 'project_npv_pre_tax', label: figureName('project_npv_pre_tax'), kind: 'money', optional: true,
     section: 'project', keys: ['project_pre_tax_npv'], asks: SIZED_BEFORE_TAX },
+  { id: 'project_npv_pre_tax_no_end_value', label: figureName('project_npv_pre_tax_no_end_value'), kind: 'money', optional: true,
+    section: 'project', keys: ['project_pre_tax_npv_without_end_value'] },
   { id: 'npv_at_wacc', label: figureName('project_npv'), kind: 'money',
     top: 'npv_at_wacc', section: 'project', keys: ['project_post_tax_npv'] },
+  { id: 'project_npv_no_end_value', label: figureName('project_npv_no_end_value'), kind: 'money', optional: true,
+    section: 'project', keys: ['project_post_tax_npv_without_end_value'] },
   { id: 'equity_irr_pre_tax', label: figureName('equity_irr_pre_tax'), kind: 'pct',
     section: 'project', keys: ['equity_pre_tax_irr', 'equity_irr_pre_tax'] },
   { id: 'equity_irr_post_tax', label: figureName('equity_irr'), kind: 'pct',
@@ -348,6 +352,8 @@ const LCOS_REASON_WORDS: Record<string, (tail: string) => string> = {
     return `the lifetime of ${assetLabel(v.slice(0, split))}, ${v.slice(split + 1).replace(/_/g, ' ')}, is not known`
   },
   terminal_needs_lp_rate: () => "the value at the end of the case needs the optimisation's discount rate",
+  terminal_needs_inflation: () => 'the value at the end of the case needs an inflation rate',
+  terminal_rate_unusable: () => 'the inflation is above the discount rate, so the value at the end of the case has no usable rate',
   no_discharge: v => `${assetLabel(v)} does not discharge in the solved dispatch`,
   real_not_established: v => v === 'inflation_missing' ? 'the real figure needs an inflation rate' : UNDESCRIBED_REASON,
 }

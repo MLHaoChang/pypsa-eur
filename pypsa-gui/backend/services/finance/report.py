@@ -332,6 +332,9 @@ def _project_payload(result, case) -> dict[str, Any]:
         "project_post_tax_irr": _num(m.get("project_post_tax_irr")),
         "project_pre_tax_npv": _num(m.get("project_pre_tax_npv")),
         "project_post_tax_npv": _num(m.get("project_post_tax_npv")),
+        # The same two without any end value (END-VALUE-1); absent when the case counts none.
+        **({k: _num(m[k]) for k in ("project_pre_tax_npv_without_end_value",
+                                    "project_post_tax_npv_without_end_value") if k in m}),
         # Equity returns at the cost of equity; SAM's "project" return is this one.
         "equity_pre_tax_irr": _num(m.get("equity_pre_tax_irr")),
         "equity_post_tax_irr": _num(m.get("equity_post_tax_irr")),
@@ -398,11 +401,11 @@ def _project_payload(result, case) -> dict[str, Any]:
 
 
 TERMINAL_RATE_BASIS = ("each part's remaining life is valued on an annuity at the asset's own discount "
-                       "rate (else the LP's), discounted at the LP's discount rate, both as stated, with "
-                       "no inflation taken off: the LP's rates, not the WACC")
-TERMINAL_BASE_BASIS = ("a part's base is what its last purchase cost: the part's overnight cost "
-                       "for the initial purchase (no contingency), a replacement's escalated "
-                       "(nominal) cost, annuitised at the asset's own discount rate, else the "
+                       "rate (else the LP's), discounted at the LP's discount rate, both with the inflation "
+                       "taken off, as the sizing does: the LP's rates, not the WACC")
+TERMINAL_BASE_BASIS = ("a part's base is what it costs in the money of the last operating year: the "
+                       "part's overnight cost, or a replacement's, raised once at the capex "
+                       "escalation (no contingency), annuitised at the asset's own discount rate, else the "
                        "LP's. Under replacement_rule fixed, a single-part asset's last "
                        "replacement_capex entry is valued as a full re-purchase, so a partial "
                        "overhaul replaces the initial purchase's remaining value")

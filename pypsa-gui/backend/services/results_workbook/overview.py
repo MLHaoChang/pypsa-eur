@@ -231,12 +231,23 @@ def _payload(report, section: str) -> dict:
     return (st.payload or {}) if st is not None else {}
 
 
+def _without_end_value(report, key: str):
+    """The NPV without any end value (END-VALUE-1): the NPV itself when the case counts none."""
+    p = _payload(report, "project")
+    none = (p.get("terminal_value") or {}).get("method") == "none"
+    return p.get(f"{key}_without_end_value", p.get(key) if none else None)
+
+
 #: (key, label, unit, reader(report) -> value)
 CASE_ROWS: tuple[tuple[str, str, str, Any], ...] = (
     ("npv_project_post_tax", "NPV, project post-tax at the WACC", "EUR",
      lambda r: r.npv_at_wacc),
     ("npv_project_pre_tax", "NPV, project pre-tax at the WACC", "EUR",
      lambda r: _payload(r, "project").get("project_pre_tax_npv")),
+    ("npv_project_post_tax_no_end_value", "NPV, project post-tax, without end value", "EUR",
+     lambda r: _without_end_value(r, "project_post_tax_npv")),
+    ("npv_project_pre_tax_no_end_value", "NPV, project pre-tax, without end value", "EUR",
+     lambda r: _without_end_value(r, "project_pre_tax_npv")),
     ("irr_project_pre_tax", "IRR, project pre-tax", "per unit", lambda r: r.project_irr_pre_tax),
     ("irr_project_post_tax", "IRR, project post-tax", "per unit", lambda r: r.project_irr_post_tax),
     ("irr_equity_pre_tax", "IRR, equity pre-tax", "per unit",

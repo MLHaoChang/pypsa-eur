@@ -15,6 +15,7 @@ annuities, so the case NPV is the LP objective saving × the annuity factor.
 """
 from __future__ import annotations
 
+import dataclasses
 import io
 import math
 from datetime import date
@@ -117,14 +118,87 @@ def test_the_asset_rate_annuitises_and_the_lp_rate_discounts():
     assert power.value == pytest.approx(400_000.0 * crf(0.05, 10) * apf(0.07, 5), rel=1e-12)
 
 
-def test_a_replacement_base_is_its_escalated_cost():
+def test_a_replacement_base_is_its_cost_in_the_last_years_money():
     esc = {c: 0.0 for c in ("opex", "tariff", "export")} | {"capex": 0.02}
     r = run_case(_case(_fin(escalation=esc)), layers=NO_TAX)
     terms = {t.part: t for t in r.op.terminal_terms}
-    assert terms["power"].base == pytest.approx(400_000.0 * 1.02 ** (2049 - 2030), rel=1e-12)
-    assert terms["energy"].base == pytest.approx(1_200_000.0 * 1.02 ** (2044 - 2030), rel=1e-12)
+    assert terms["power"].base == pytest.approx(400_000.0 * 1.02 ** (2054 - 2030), rel=1e-12)
+    assert terms["energy"].base == pytest.approx(1_200_000.0 * 1.02 ** (2054 - 2030), rel=1e-12)
     # energy: k = 1, start 2045, 15 y → 2059; 5 years past the horizon 2055.
     assert terms["energy"].remaining_years == 5.0
+
+
+# ── END-VALUE-1: the real rate, in the last year's money ─────────────────────
+
+ESC_2 = {c: 0.02 for c in ("opex", "tariff", "export", "capex")}
+
+
+def _one(cost=1.0, life=25.0):
+    return (AssetFinance("plant", "Generator", cost, life, "solar", (AssetPart("investment", cost, life, None),)),)
+
+
+def _priced(horizon=20, rate=0.07, asset_rates=None, assets=None, **over):
+    kw = dict(analysis_years=horizon, inflation=0.02, escalation=ESC_2) | over
+    return _case(_fin(**kw), assets or _one(), rate=rate, asset_rates=asset_rates)
+
+
+def test_the_reference_case_of_the_issue():
+    """Cost 1, life 25, study 20, 7 % and 2 %: 0.444 in the last operating year's money (0.352 at the nominal rate)."""
+    (t,) = run_case(_priced(), layers=NO_TAX).op.terminal_terms
+    real = 1.07 / 1.02 - 1
+    assert (t.rate, t.asset_rate) == pytest.approx((real, real))
+    assert t.base == pytest.approx(1.02**19)
+    assert t.value == pytest.approx(1.02**19 * crf(real, 25) * apf(real, 5))
+    assert t.value == pytest.approx(0.444, abs=5e-4)
+
+
+def test_an_assets_own_rate_is_made_real_too():
+    (t,) = run_case(_priced(asset_rates={"plant": 0.05}), layers=NO_TAX).op.terminal_terms
+    assert (t.asset_rate, t.rate) == pytest.approx((1.05 / 1.02 - 1, 1.07 / 1.02 - 1))
+
+
+def test_first_purchase_and_replacement_of_the_same_part_cost_the_same_in_the_last_year():
+    """Constant real prices: what counts is the years left, not when the part was bought."""
+    (first,) = run_case(_priced(horizon=5, assets=_one(life=10.0)), layers=NO_TAX).op.terminal_terms
+    (again,) = run_case(_priced(horizon=15, assets=_one(life=10.0)), layers=NO_TAX).op.terminal_terms
+    assert first.remaining_years == again.remaining_years == 5.0
+    assert again.value / first.value == pytest.approx(1.02**10)
+
+
+def test_an_unstated_inflation_is_named_never_read_as_zero():
+    r = run_case(_priced(inflation=None), layers=NO_TAX)
+    assert r.op.terminal is None and "terminal_needs_inflation" in r.op.reasons["terminal"]
+    assert r.metrics["project_post_tax_npv"] is None
+    assert r.metrics["project_post_tax_npv_without_end_value"] is not None
+
+
+def test_an_inflation_that_leaves_no_real_rate_is_named():
+    r = run_case(_priced(inflation=0.08), layers=NO_TAX)
+    assert "terminal_rate_unusable" in r.op.reasons["terminal"]
+
+
+def test_a_case_in_real_money_gets_no_uplift_and_reads_the_sizings_inflation():
+    flat = {c: 0.0 for c in ESC_2}
+    case = _priced(inflation=None, escalation=flat, price_basis="real", currency_year=2030)
+    (t,) = run_case(case, layers=NO_TAX).op.terminal_terms
+    assert (t.base, t.rate) == (1.0, 0.07)                       # the sizing states no inflation: its rate is real
+    sized = dataclasses.replace(case, lp_basis=LpBasis(discount_rate=0.07, inflation_rate=0.02))
+    (t,) = run_case(sized, layers=NO_TAX).op.terminal_terms
+    assert (t.base, t.rate) == pytest.approx((1.0, 1.07 / 1.02 - 1))
+
+
+def test_the_value_without_any_end_value_stands_beside_the_npv():
+    taxed = (TaxLayer(name="corp", rate=0.3, depreciation=(DepreciationClass("all", 1.0, sl_half_year(10)),)),)
+    case = _priced(assets=_one(1_000_000.0))
+    r = run_case(case, layers=taxed)
+    none = run_case(dataclasses.replace(case, inputs=_priced(terminal_value={"method": "none"}).inputs), layers=taxed)
+    for k in ("project_pre_tax_npv", "project_post_tax_npv"):
+        assert r.metrics[f"{k}_without_end_value"] == pytest.approx(none.metrics[k])
+        assert r.metrics[k] > none.metrics[k]
+        assert f"{k}_without_end_value" not in none.metrics      # nothing to set apart
+    years = r.tl.n - 1
+    assert r.metrics["project_pre_tax_npv"] - none.metrics["project_pre_tax_npv"] == pytest.approx(
+        _tv(r) / 1.07**years)
 
 
 # ── the identity (GS's BY_CONSTRUCTION) ──────────────────────────────────────
@@ -280,7 +354,7 @@ def test_the_report_lists_the_terms_and_the_workbook_carries_the_method():
     assert {(t["asset"], t["part"]) for t in block["terms"]} == {("bess", "power"), ("bess", "energy")}
     power = next(t for t in block["terms"] if t["part"] == "power")
     assert power["value"] == pytest.approx(400_000.0 * crf(0.07, 10) * apf(0.07, 5), rel=1e-12)
-    assert "LP" in block["rate_basis"] and "escalated" in block["base_basis"]
+    assert "LP" in block["rate_basis"] and "escalation" in block["base_basis"]
     # Review r1 notes 3, 4: the base basis names the rates as the code uses them, and says that
     # under `fixed` the last entry is a full re-purchase.
     assert "annuitised at the LP rate" not in block["base_basis"]

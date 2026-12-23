@@ -1200,6 +1200,9 @@ def summary_figures_table(sections: dict[str, EvidenceSection]) -> EvidenceTable
         stale = " · Out of date" if inv.get("stale") else ""
         if _finite_number(inv.get("npv_at_wacc_eur")):
             rows.append([FW.name("project_npv"), F.fmt_number(inv["npv_at_wacc_eur"], unit=cur) + stale])
+            if _finite_number(inv.get("npv_without_end_value_eur")):
+                rows.append([FW.name("project_npv_no_end_value"),
+                             F.fmt_number(inv["npv_without_end_value_eur"], unit=cur) + stale])
         # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
         for key, label in (("project_irr_post_tax_pct", "Project IRR after tax"),
                            ("project_irr_pre_tax_pct", "Project IRR before tax")):

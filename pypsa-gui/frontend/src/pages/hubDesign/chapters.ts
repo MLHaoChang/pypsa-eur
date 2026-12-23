@@ -124,6 +124,15 @@ export function equityNpvBeside(report: NonNullable<ChapterInputs['investment'][
   return num(headlines(report).find(h => h.id === 'equity_npv_post_tax')?.value)
 }
 
+/** END-VALUE-1 (owner): the NPV without any end value, shown beside `npvFigure`'s, before or after tax as it is.
+ *  Null when the case counts no end value or was run before this figure existed. */
+export function npvWithoutEndValue(report: NonNullable<ChapterInputs['investment']['report']>):
+    { value: number; id: 'project_npv_no_end_value' | 'project_npv_pre_tax_no_end_value' } | null {
+  const after = npvFigure(report).id === 'project_npv'
+  const value = num(payloadOf(report, 'project')[after ? 'project_post_tax_npv_without_end_value' : 'project_pre_tax_npv_without_end_value'])
+  return value == null ? null : { value, id: after ? 'project_npv_no_end_value' : 'project_npv_pre_tax_no_end_value' }
+}
+
 /** "Equity NPV, after tax (at cost of equity): −11 m", the line beside the project NPV (FIN-10). */
 export const equityNpvLine = (value: number): string => `${figureName('equity_npv')}: ${signedMoney(value, 'EUR')}`
 
@@ -154,13 +163,15 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   }
   const stale = studyStale(study).stale
   const equity = id === 'project_npv' ? equityNpvBeside(report) : null
+  const bare = npvWithoutEndValue(report)
   const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS
   return {
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
     lead, label: figureName(id),
     value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
-    basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity)}` : npvBasis,
+    basis: [npvBasis, bare && `${figureName(bare.id)}: ${signedMoney(bare.value, 'EUR')}`, equity != null && equityNpvLine(equity)]
+      .filter(Boolean).join(' · '),
     reason: stale ? 'The inputs changed since the case ran.' : undefined,
   }
 }
