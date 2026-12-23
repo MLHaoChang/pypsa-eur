@@ -2878,6 +2878,11 @@ def _canon(o):
                 del out["service_to"]
             if o.existing_renewal is False:
                 del out["existing_renewal"]
+            # CAMPUS-DEPR-1: an extra without a voltage, or with a load behind it, keeps its hash.
+            if o.voltage_kv is None:
+                del out["voltage_kv"]
+            if not o.only_plant:
+                del out["only_plant"]
         # P5 (staged builds) likewise: a case without stages, at the default
         # lead, keeps its pre-P5 hash.
         if isinstance(o, FinanceCase):

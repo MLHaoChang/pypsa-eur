@@ -1027,7 +1027,7 @@ def purchase_rows():
 import hashlib
 
 CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash",
-                   "voltage_kv"]
+                   "voltage_kv", "only_plant"]
 META_FIELDS = {"need", "library_id", "units", "length_km", "currency", "price_year", "provenance", "illustrative",
                "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source"}
 
@@ -1047,7 +1047,7 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
         "name": "campus:TR_132_33_63#1", "kind": "transformer", "basis": "lump", "quantity": 2.0,
         "parts": [{"name": "investment", "upfront_per_unit": 1_652_200.0, "lifetime": 40.0, "fom_share": 0.015}],
         "build_year": 2030, "source": "campus_study", "source_hash": digest,
-        "voltage_kv": None,
+        "voltage_kv": None, "only_plant": False,
         "meta": {"need": "transformer GRID_IMPORT", "library_id": "TR_132_33_63", "units": 2, "length_km": None,
                  "currency": "EUR", "price_year": 2025, "provenance": "literature", "illustrative": False,
                  "study_method": "least_cost",

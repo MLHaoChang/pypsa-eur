@@ -423,7 +423,7 @@ it('says which write-off a later purchase takes when its own is closed (E5-07)',
 it('says every assumed write-off of campus equipment in one sentence', () => {
   const said = (names: string[]) => projectFlagWords(names.map(n => `depreciation_class_assumed:${n}:20`))
   expect(said(['T1'])).toEqual(['The tax write-off of “T1” (20 years) is assumed from the German table for public energy supply, '
-    + 'by analogy: set its depreciation class to replace it.'])
+    + 'by analogy: set its depreciation class to replace it. Equipment that serves only one plant follows that plant\'s life instead.'])
   const [many, ...rest] = said(['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'])
   expect(rest).toEqual([])
   expect(many).toContain('“T5” (20 years) and 2 more is assumed')

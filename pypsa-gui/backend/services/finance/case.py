@@ -472,6 +472,7 @@ class ExtraOwnerAsset:
     service_to: float | None = None
     existing_renewal: bool = False
     voltage_kv: float | None = None         # a cable's rated voltage (its German useful life), else None
+    only_plant: bool = False                # it serves only a plant, so it takes no default useful life
 
     def __post_init__(self):
         def bad(field_: str, detail: str):

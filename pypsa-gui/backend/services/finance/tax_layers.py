@@ -59,6 +59,7 @@ class OwnerAsset:
     basis: float            # depreciable basis (installed cost incl. contingency, + IDC)
     campus_kind: str | None = None          # a campus study's equipment (`ExtraOwnerAsset.kind`) ...
     voltage_kv: float | None = None         # ... and a cable's rated voltage: its useful life depends on it
+    only_plant: bool = False                # ... that serves only a plant: it follows the plant's life
 
 
 @dataclass
@@ -183,7 +184,8 @@ def write_off_notes(flags) -> list[str]:
     said = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
     which = "its depreciation class" if len(assumed) == 1 else "their depreciation classes"
     return [f"The tax write-off of {said} is assumed from the German table for public energy supply, "
-            f"by analogy: set {which} to replace it.", *notes]
+            f"by analogy: set {which} to replace it. "
+            "Equipment that serves only one plant follows that plant's life instead.", *notes]
 
 
 def write_off_words(flag: str) -> str | None:
@@ -227,15 +229,19 @@ def _degressive_window(pack: JurisdictionPack, acquired: date) -> Rule | RuleLoo
 
 
 def _campus_life(pack: JurisdictionPack, asset: OwnerAsset, res: ResolvedTax) -> int | None:
-    """The useful life of campus equipment by kind, a cable's by its voltage; None (no default)
-    for a kind the pack cites no line for, or a cable of unknown voltage."""
+    """The useful life of campus equipment by kind, a cable's by its voltage; None for any other asset.
+    Refused, with the reason, where the table gives no default."""
     lives, kind = pack.rule("afa_campus_useful_life_years"), asset.campus_kind
+    if asset.only_plant:
+        raise ClassRefused("it serves only a plant, so it follows that plant's life and not the table")
     if kind == "cable":
         if asset.voltage_kv is None:
-            return None
+            raise ClassRefused("its voltage is not known: enter it in the asset library, or set the class")
         kind = "cable_above_1kv" if asset.voltage_kv > 1.0 else "cable_low_voltage"
-    if lives.status != "ok" or kind not in lives.value:
+    if lives.status != "ok" or kind is None:
         return None
+    if kind not in lives.value:
+        raise ClassRefused("the German table has no line for it")
     res.sources["afa_campus_useful_life_years"] = lives.source
     return int(lives.value[kind])
 

@@ -1019,7 +1019,8 @@ function assumedWriteOffWords(tails: string[]): string {
     return `“${assetLabel(t.slice(0, at))}” (${t.slice(at + 1)} years)`
   })
   return `The tax write-off of ${listWords(tails.length > 5 ? [...names, `${tails.length - 5} more`] : names)} is assumed from the German `
-    + `table for public energy supply, by analogy: set ${tails.length > 1 ? 'their depreciation classes' : 'its depreciation class'} to replace it.`
+    + `table for public energy supply, by analogy: set ${tails.length > 1 ? 'their depreciation classes' : 'its depreciation class'} to replace it. `
+    + 'Equipment that serves only one plant follows that plant\'s life instead.'
 }
 
 const DECLINING_BALANCE = 'degressive_afa_elected:'

@@ -27,7 +27,7 @@ and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
 `series_semantics` keyword of `bind_commercial`; and LG-03 PR2 of 2026-12-18: the
 `currency` keyword of `put_flat_export_series`, `series_semantics.resolve`,
 `monetary_refusal` and `SemanticsRefused`; and CAMPUS-DEPR-1 of 2026-12-22:
-`ExtraOwnerAsset.voltage_kv`).
+`ExtraOwnerAsset.voltage_kv` and `only_plant`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -83,7 +83,7 @@ SIGNATURES: dict[str, str] = {
         "parts: 'tuple[ExtraAssetPart, ...]', build_year: 'int', source: 'str', "
         "source_hash: 'str', renewals: 'tuple[CampusRenewal, ...]' = (), "
         "service_to: 'float | None' = None, existing_renewal: 'bool' = False, "
-        "voltage_kv: 'float | None' = None) -> None",
+        "voltage_kv: 'float | None' = None, only_plant: 'bool' = False) -> None",
     # Gate r1 note 2: the finance-side part the extra asset normalises its parts to.
     "services.finance.case.ExtraAssetPart":
         "(name: 'str', upfront_per_unit: 'float', lifetime: 'float', fom_share: 'float', "
@@ -291,7 +291,7 @@ DATACLASS_FIELDS: dict[str, tuple[str, ...]] = {
     # IC G2 (plan G-4, G-5): the extra asset and the case field that carries it.
     "services.finance.case.ExtraOwnerAsset": (
         "name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash",
-        "renewals", "service_to", "existing_renewal", "voltage_kv"),
+        "renewals", "service_to", "existing_renewal", "voltage_kv", "only_plant"),
     "services.finance.case.ExtraAssetPart": (
         "name", "upfront_per_unit", "lifetime", "fom_share", "derived_from_capital_cost"),
     "services.library.series_store.SeriesPin": ("project_dir", "via"),

@@ -2662,12 +2662,13 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
     folded = _ic_fold_lineages(assets)
     if isinstance(folded, str):
         return CampusSource.refused("campus_assets_invalid", folded)
-    apart = {"renewals", "service_to", "existing_renewal", "voltage_kv"}
+    apart = {"renewals", "service_to", "existing_renewal", "voltage_kv", "only_plant"}
     names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.name not in apart]
     extras = []
     for i, a, renewals in folded:         # one at a time: the refused asset is known
         try:
-            kw = {k: a[k] for k in names} | {"voltage_kv": a.get("voltage_kv")}
+            kw = {k: a[k] for k in names} | {"voltage_kv": a.get("voltage_kv"),
+                                       "only_plant": a.get("only_plant") is True}
             meta = a.get("meta") if isinstance(a.get("meta"), dict) else {}
             if meta.get("lineage") is not None:
                 kw.update(_ic_lineage_fields(meta, renewals))

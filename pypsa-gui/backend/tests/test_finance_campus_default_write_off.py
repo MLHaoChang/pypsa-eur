@@ -23,7 +23,14 @@ DE = load_pack("eu_de", as_of=date(2026, 6, 1))
 
 
 def _resolve(
-    kind, voltage=None, *, acquired=date(2028, 1, 1), typed=None, pack=DE, **kw
+    kind,
+    voltage=None,
+    *,
+    only_plant=False,
+    acquired=date(2028, 1, 1),
+    typed=None,
+    pack=DE,
+    **kw,
 ):
     name = "campus:X_1#1"
     fin = FinanceInputs(
@@ -33,7 +40,9 @@ def _resolve(
         depreciation_class_by_asset={name: typed} if typed else {},
         **kw,
     )
-    asset = OwnerAsset(name, "", 1000.0, campus_kind=kind, voltage_kv=voltage)
+    asset = OwnerAsset(
+        name, "", 1000.0, campus_kind=kind, voltage_kv=voltage, only_plant=only_plant
+    )
     return resolve_tax_layers(pack, fin, [asset], COD)
 
 
@@ -61,10 +70,35 @@ def test_each_kind_takes_its_line_of_the_table(kind, voltage, years):
     assert "BStBl. I 1995 S. 144" in res.sources["afa_campus_useful_life_years"]
 
 
-@pytest.mark.parametrize("kind, voltage", [("shunt_reactor", None), ("cable", None)])
-def test_a_kind_without_a_line_stays_unset_and_is_named(kind, voltage):
-    res = _resolve(kind, voltage, hebesatz_pct=400.0)
-    assert res.layers == () and "depreciation_class:campus:X_1#1" in res.missing
+@pytest.mark.parametrize(
+    "kind, voltage, only_plant, why",
+    [
+        ("shunt_reactor", None, False, "the German table has no line for it"),
+        (
+            "cable",
+            None,
+            False,
+            "its voltage is not known: enter it in the asset library, or set the class",
+        ),
+        (
+            "cable",
+            33.0,
+            True,
+            "it serves only a plant, so it follows that plant's life and not the table",
+        ),
+        (
+            "transformer",
+            None,
+            True,
+            "it serves only a plant, so it follows that plant's life and not the table",
+        ),
+    ],
+)
+def test_equipment_without_a_default_is_named_with_the_reason(
+    kind, voltage, only_plant, why
+):
+    res = _resolve(kind, voltage, only_plant=only_plant, hebesatz_pct=400.0)
+    assert res.layers == () and f"depreciation_class:campus:X_1#1:{why}" in res.missing
 
 
 def test_a_typed_class_wins_and_is_not_called_assumed():
@@ -124,7 +158,8 @@ def test_a_case_with_campus_equipment_establishes_its_tax():
     words = write_off_notes(r.flags)
     assert words == [
         "The tax write-off of “campus:CB#1” (35 years) is assumed from the German table for public energy supply, "
-        "by analogy: set its depreciation class to replace it."
+        "by analogy: set its depreciation class to replace it. Equipment that serves only one plant "
+        "follows that plant's life instead."
     ]
 
 
@@ -148,7 +183,8 @@ def test_one_sentence_says_every_assumed_write_off():
     flags = [f"depreciation_class_assumed:campus:tr#{i}:20" for i in range(1, 8)]
     assert write_off_notes(flags[:1]) == [
         "The tax write-off of “campus:tr#1” (20 years) is assumed from the German table for public "
-        "energy supply, by analogy: set its depreciation class to replace it."
+        "energy supply, by analogy: set its depreciation class to replace it. Equipment that serves "
+        "only one plant follows that plant's life instead."
     ]
     (said,) = write_off_notes(flags)
     assert (
