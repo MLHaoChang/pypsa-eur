@@ -193,6 +193,33 @@ def test_storage_beside_a_short_window_is_said_to_err_high():
     assert "can read too high" in block["summary"]
 
 
+def test_a_window_on_an_element_the_study_does_not_sample():
+    # On the week: named, and no run of its own.
+    windows = _windows(("a", 0, 20), ("bess", 0, 900))
+    got, block = R.apply_windows_to_fleet(_inputs(), windows, _snaps(), {"bess"})
+    assert block["runs"] == 2 and block["not_in_fleet"] == ["bess"]
+    assert block["summary"].startswith("1 of 2 maintenance windows modelled. The")
+    assert block["summary"].endswith(R.NOT_IN_FLEET_WINDOWS)
+    # Alone it changes nothing, and nothing is said of shares.
+    windows = _windows(("bess", 0, 900))
+    got, block = R.apply_windows_to_fleet(_inputs(), windows, _snaps(), {"bess"})
+    assert got.planned_states == () and "share" not in block["summary"]
+
+
+def test_no_step_is_said_to_be_out_where_no_window_falls():
+    _, block = _apply(
+        _inputs(56, 3.0), _windows(("a", 4000, 4100)), _snaps(56, freq="3h")
+    )
+    assert block["summary"].startswith("0 of 1") and "in full" not in block["summary"]
+
+
+def test_a_last_step_that_stands_for_more_than_a_step_is_not_dated():
+    inputs = _inputs(168, 1.0)
+    inputs.weights[-1] = 8760.0 - 167.0
+    got, _ = _apply(inputs, _windows(("a", 0, 20)))
+    assert got.planned_states
+
+
 def test_a_study_of_other_hours_than_the_networks_is_refused():
     err = _refused(_inputs(168), _windows(("a", 0, 5)), _snaps(100))
     assert "do not match" in str(err)
@@ -333,6 +360,12 @@ def test_the_editor_says_how_often_the_simulation_runs_and_the_run_does(
         ((("a", 0, 8760),), WEEK_W, "h", "up to 1 time,"),
         ((("a", 0, 5),), 3.0, "3h", None),
         (tuple(("a", i * 10, i * 10 + 5) for i in range(3)), WEEK_W, "h", "up to 2"),
+        (
+            tuple((f"u{i}", i * 10, i * 10 + 10) for i in range(11)),
+            WEEK_W,
+            "h",
+            "up to 12 times,",
+        ),
         (
             tuple((f"u{i}", i * 10, i * 10 + 10) for i in range(12)),
             WEEK_W,
