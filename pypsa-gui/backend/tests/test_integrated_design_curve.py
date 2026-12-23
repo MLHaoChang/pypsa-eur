@@ -286,6 +286,21 @@ def test_one_that_cannot_be_compared_does_not_beat_a_design():
     assert not row["beaten_by_broken"]
 
 
+def test_one_as_good_at_the_same_cost_does_not_beat_a_design():
+    offer = (M.candidate("b", capex_eur=10.0, max_units=1), M.candidate("g", capex_eur=10.0, max_units=1))  # fmt: skip
+    ok, broken = C.LimitCheck("island", C.HELD, ""), C.LimitCheck("island", C.BROKEN, "too few")  # fmt: skip
+    rows = [
+        M.row(M.NOTHING, M.index(*X.MISS), capex=0.0, limits=(ok,)),
+        M.row(M.B, M.index(*X.HIT), capex=10.0, limits=(ok,)),
+        M.row(M.G, M.index(*X.HIT), capex=10.0, limits=(broken,)),
+        M.row(M.GB, M.index(*BETTER), capex=20.0, limits=(ok,)),
+    ]
+    up = M.upgrade(rows, C.PROVEN, 1, of=4, without_limits=1)
+    goal = curve(M.result(up=up, candidates=offer, limits=(X.ISLAND,)))["goals"]["rows"][0]  # fmt: skip
+    assert goal["points"][1]["line"] == goal["points"][2]["line"] is not None
+    assert not goal["beaten_by_broken"]
+
+
 def test_a_design_beaten_by_one_that_is_left_out_is_said_to_be(monkeypatch):
     ranges = (X.MISS, (8.0, 7.9, 8.1), (8.5, 8.4, 8.6), (8.8, 8.7, 8.9), (8.8, 8.7, 8.9), X.HIT)  # fmt: skip
 

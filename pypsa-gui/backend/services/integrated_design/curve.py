@@ -176,7 +176,7 @@ def _beaten_by_broken(t: W._Told, up: C.Upgrade, n: int, lines: list) -> bool:
 
     def judged(rows: Iterable[C.Evaluated]) -> list[tuple]:
         return [
-            (row, _amount(t, row), _worse(g, i))
+            (row, _amount(t, row), _worse(g, i), C.alike(row, g.target))
             for row in rows
             if (i := _judged(t, g, row)) and _amount(t, row) is not None
         ]
@@ -184,10 +184,10 @@ def _beaten_by_broken(t: W._Told, up: C.Upgrade, n: int, lines: list) -> bool:
     broken = judged(row for row in t.up.simulated if row.breaks)
     beaten = {id(row) for row, x in zip(up.simulated, lines) if x is None}
     return any(
-        a <= cost and v <= worse and C.alike(by, g.target) == C.alike(row, g.target)
-        for row, cost, worse in judged(up.simulated)
+        a <= cost and v <= worse and by == alike
+        for row, cost, worse, alike in judged(up.simulated)
         if id(row) in beaten and not row.breaks
-        for by, a, v in broken
+        for _, a, v, by in broken
     )
 
 
