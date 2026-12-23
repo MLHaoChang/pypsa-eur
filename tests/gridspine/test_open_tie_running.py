@@ -527,9 +527,8 @@ def test_the_gfm_search_names_the_hours_no_setting_can_help(tmp_path):
     run = driver_run(tmp_path / "run", s, rows_())
     D.island_frequency_campus(run)
     out = D.gfm_settings_campus(run, max_sims=5)
-    assert any(
-        "2030 h0" in x and "cannot form the island" in x for x in out["excluded"]
-    )
+    (said,) = [x for x in out["excluded"] if "cannot form the island" in x]
+    assert "2030 h0" in said and "more: the running" not in said
 
 
 # ── what would help ─────────────────────────────────────────────────────────
