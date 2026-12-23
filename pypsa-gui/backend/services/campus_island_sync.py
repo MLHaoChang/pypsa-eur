@@ -30,6 +30,13 @@ from fastapi import HTTPException
 
 from services.adequacy.island_config import ContractError
 
+# Guarded like island_config: a build without gridspine refuses the settings before anything here draws.
+try:
+    from gridspine.producers.campus import draft_campus, draft_requirements
+    from gridspine.schema.island import ffr_sizing
+except ImportError:  # pragma: no cover - build-shape branch
+    draft_campus = draft_requirements = ffr_sizing = None
+
 #: The fields an FFR preset sizes from the unit's rating (``ffr_sizing``).
 _FFR_SIZED = ("fw_k_mw_per_hz", "fw_ramp_mw_per_s", "fw_p_limit_mw")
 #: Fields that hold campus unit ids.
@@ -124,8 +131,6 @@ def _equal(a, b) -> bool:
 def _sized_together(leaves: dict[Path, object]) -> bool:
     """Whether the block's FFR numbers are what the preset sizes for ONE rating, whichever: the campus
     file's rating follows a later solve without them, and nobody edited anything then."""
-    from gridspine.schema.island import ffr_sizing
-
     held = {f: leaves.get((f,)) for f in _FFR_SIZED}
     if any(not isinstance(plain(v), (int, float)) for v in held.values()):
         return False
@@ -326,7 +331,6 @@ def _refusal(n, name: str, exc: ContractError) -> str:
 def draw(n, island: dict | None, layout: dict | None) -> tuple[dict, dict[str, str]]:
     """The campus the settings ``island`` (validated) draw on ``n``, and why a unit was left out, by its
     PyPSA name. A unit the draft refuses keeps out only itself."""
-    from gridspine.producers.campus import draft_campus
 
     def attempt(cfg):
         return draft_campus(n, island=cfg, layout=layout).spec["campus"]
@@ -436,8 +440,6 @@ def compare_at_run(
 def _requirements_differing(island: dict, campus: dict) -> list[dict]:
     """The requirements the two hold differently, read without drawing a unit. The ride-through storage,
     unit names on one side and campus ids on the other, is no limit of a check and is left out."""
-    from gridspine.producers.campus import draft_requirements
-
     found = differing(draft_requirements(island["requirements"]), campus.get("island"))
     return [
         note(REQUIREMENTS, ".".join(path), plain(a), plain(b))
