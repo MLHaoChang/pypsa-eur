@@ -187,7 +187,7 @@ def test_the_battery_runs_on_the_steps_of_each_copy():
 
 
 def test_a_rare_outage_during_the_window_is_on_the_upper_end():
-    """"a" never fails but is out 336 h; "b" fails 1e-4 of the time, so 0.0336 h
+    """Unit "a" never fails but is out 336 h; "b" fails 1e-4 of the time, so 0.0336 h
     a year. 200 draws see none of it."""
     units = [_unit("a", q=1e-12), _unit("b", q=1e-4, mttr=100.0)]
     got, _ = _apply(_inputs(units=units), _windows(("a", 4000, 4336)))
