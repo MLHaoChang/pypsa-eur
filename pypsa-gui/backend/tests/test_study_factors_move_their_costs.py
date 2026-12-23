@@ -250,6 +250,27 @@ def test_the_fuel_price_is_found_behind_a_pipe_and_a_tank(tank):
     assert "boiler" in M.notes(n, (FUEL,), M.SA.classify(n))[0]
 
 
+def test_the_fuel_price_is_found_over_a_two_way_pipe_drawn_from_the_gensets():
+    n = _remote_fuel()
+    n.links.loc["pipe", ["bus0", "bus1", "p_min_pu"]] = ["fuel", "market", -1.0]
+    assert M.apply_variable(n, FUEL, 1.2).scaled == 1
+    assert n.generators.at["gas_market", "marginal_cost"] == pytest.approx(48.0)
+    # A pipe that only leads out supplies nothing.
+    n = _remote_fuel()
+    n.links.loc["pipe", ["bus0", "bus1"]] = ["fuel", "market"]
+    with pytest.raises(M.FactorRefused, match="no price at its supply"):
+        M.apply_variable(n, FUEL, 1.2)
+
+
+def test_a_supply_priced_by_the_hour_only_is_a_priced_supply():
+    n = _link_genset(supply_cost=0.0)
+    n.generators_t.marginal_cost["supply"] = 30.0
+    assert M.apply_variable(n, FUEL, 1.2).scaled == 1
+    assert n.generators_t.marginal_cost["supply"].tolist() == pytest.approx(
+        [36.0] * len(n.snapshots)
+    )
+
+
 @pytest.mark.parametrize(
     "build, words",
     [

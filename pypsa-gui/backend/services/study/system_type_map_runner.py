@@ -333,11 +333,14 @@ def _save(base_dir, study_id, record, table, status, error, left) -> None:
         "variants": record.get("variants"),
         "forks_left": left,
         "budget_exhausted": bool(record.get("budget_exhausted")),
-        "axes": record.get("axes"),
+        "notes": record.get("notes"),
         "cells": None,
     }
     if table is not None:
         data.update(table)
+    data["axes"] = record.get(
+        "axes"
+    )  # the axes' names in this project, not the plain labels
     with store.WRITE_LOCK:
         store.save_aux(base_dir, study_id, AUX, data)
 

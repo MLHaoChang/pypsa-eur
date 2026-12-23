@@ -101,6 +101,26 @@ def test_a_three_by_three_map_names_each_winner_and_its_gap(
     assert _var_rows(session_local, "tm-all") == [] and rec["forks_left"] == []
 
 
+def test_the_finished_map_keeps_its_notes_and_its_axis_names(
+    client, studies_on, install_network, arch_solver, monkeypatch
+):
+    """The file written at the end is what every later reader gets, not the live record."""
+    from services.study import system_type_map as M
+
+    said = ["The genset fuel price also changes the fuel cost of the boiler."]
+    monkeypatch.setattr(M, "notes", lambda *a, **k: said)
+    monkeypatch.setattr(M, "axis_label", lambda v, _com: f"{v.label}, in this project")
+    sid = _project(client, install_network, "tm-notes")
+    assert client.post(_url("tm-notes", sid), json=_body()).status_code == 202
+    rec = _wait(client, "tm-notes", sid)
+    assert rec["status"] == "done", rec
+    assert rec["notes"] == said
+    assert [a["label"] for a in rec["axes"]] == [
+        "Genset fuel price, in this project",
+        f"{M.VARIABLES['load'].label}, in this project",
+    ]
+
+
 def test_each_cell_reaches_its_fork_with_both_multipliers(
     client, studies_on, install_network, monkeypatch
 ):
