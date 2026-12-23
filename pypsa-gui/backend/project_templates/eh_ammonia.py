@@ -168,6 +168,7 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
           # would force it to run 23 h at its minimum load, above the 2027 delivery.
           up_time_before=0, down_time_before=HB_MIN_DOWN_H)
     n.links.at["haber_bosch", "eh_process"] = True
+    T._assume(n, "links", "haber_bosch", "ammonia_synthesis")
     n.links.at["haber_bosch", "criticality_tier"] = "process_critical"
     n.links.at["haber_bosch", "throughput_unit"] = "t/d"
     n.links.at["haber_bosch", "specific_energy_kwh_per_t"] = EL_MWH_PER_T * 1000.0
@@ -183,6 +184,7 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
         n.add("Store", name, bus=bus, carrier=carrier, e_nom=0.0, e_nom_extendable=True,
               e_nom_max=TANK_E_NOM_MAX[name], build_year=years[0], e_cyclic=True)
         price_from_pack(n, "stores", name, tech, version=pv, inflation=T.INFLATION)
+    T._assume(n, "stores", "h2_storage", "hydrogen_store")
     n.stores["e_cyclic_per_period"] = True
 
     # Delivery and its two slacks, scaled per period like the other staged loads.
@@ -205,6 +207,7 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
     n.links["eh_process"] = n.links["eh_process"].astype(bool)
     n.buses[["eh_poc", "eh_critical"]] = n.buses[["eh_poc", "eh_critical"]].astype(bool)
     n.links["eh_role"] = n.links["eh_role"].fillna("")
+    n.generators["outage_range"] = n.generators["outage_range"].fillna("")
     for frame, cols in ((n.buses, ("mwh_per_t", "product_value")),
                         (n.links, ("specific_energy_kwh_per_t",))):
         for c in cols:

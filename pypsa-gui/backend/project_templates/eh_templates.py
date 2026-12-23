@@ -110,6 +110,15 @@ def _outage(n, component: str, name: str, rate: float, mttr_h: float) -> None:
     df.at[name, "mttr_hours"] = mttr_h
 
 
+def _assume(n, component: str, names, machine_class: str) -> None:
+    """The good and bad case of a kind of machine on assets without failure data (``assumed_ranges.CLASSES``)."""
+    df = getattr(n, component)
+    if "outage_range" not in df.columns:
+        df["outage_range"] = ""
+    df["outage_range"] = df["outage_range"].fillna("")
+    df.loc[[names] if isinstance(names, str) else list(names), "outage_range"] = machine_class
+
+
 # ── The upstream grid's outage data, assumed (DC 01, DC01-OUTAGE-1) ─────────
 #
 # Generic public data for the transmission grid behind the data-centre PoC, so
@@ -414,7 +423,7 @@ def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
         gens.at[name, col] = val
     fuel_curve.apply(n, [name], stamp=False)
     _price(n, "generators", name, CCGT_TECH)
-    _outage(n, "generators", name, 0.03, 24.0)
+    _assume(n, "generators", name, "combined_cycle")
 
 
 def _ccgt_offered(load_spec) -> bool:
@@ -545,7 +554,7 @@ def _add_scgt(n, name: str, *, build_year: int | None = None) -> None:
         gens.at[name, col] = val
     fuel_curve.apply(n, [name], stamp=False)
     _price(n, "generators", name, SCGT_TECH)
-    _outage(n, "generators", name, 0.03, 24.0)
+    _assume(n, "generators", name, "gas_turbine")
 
 
 def _scgt_offered(load_spec) -> bool:
@@ -616,10 +625,6 @@ FUEL_CELL_MAX_MW = 20.0
 #: Delivered hydrogen, EUR per MWh of H2 (lower heating value). Assumed: about 5 EUR/kg at 33.3 kWh/kg; the
 #: template has no hydrogen supply of its own.
 DC_H2_PRICE_EUR_PER_MWH = 150.0
-#: Forced-outage rate (FOR basis) and mean time to repair, h. Assumed: the gensets' generic 3 % and one day; the
-#: cited sheets give none for the SOFC (the PEM sheet's 0.1 % is a single stack module's, not a site plant's).
-FUEL_CELL_FOR = 0.03
-FUEL_CELL_MTTR_H = 24.0
 
 
 def _fuel_cell_kind(load_spec) -> str | None:
@@ -665,7 +670,7 @@ def _add_fuel_cell(n, name: str, kind: str, *, build_year: int | None = None) ->
           p_nom_max=FUEL_CELL_MAX_MW, efficiency=eta, marginal_cost=fuel_cell_fuel_price(kind) / eta,
           p_min_pu=_fc_row(kind, "min_load") if kind == "sofc" else 0.0, **kw)
     _price(n, "generators", name, FUEL_CELLS[kind]["technology"])
-    _outage(n, "generators", name, FUEL_CELL_FOR, FUEL_CELL_MTTR_H)
+    _assume(n, "generators", name, "fuel_cell")
 
 
 def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
@@ -694,10 +699,8 @@ def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
             f"illustrative in the {pack} (about 40,000 operating hours at a data centre's capacity factor); the LP "
             "charges the stack's annuity over this life and the finance case re-buys the stack on it, the "
             f"balance of plant on the plant's {_fc_row(kind, 'lifetime', 'bop'):g} years"),
-        row("forced_outage", "forced-outage rate", FUEL_CELL_FOR, "p.u. (FOR)", "outage_rate_value",
-            "generic, as the gensets: the cited sheets give none for a site plant. The adequacy, reliability and "
-            "reserve-margin engines read it, so the unit is never credited as never failing"),
-        row("mttr", "mean time to repair", FUEL_CELL_MTTR_H, "h", "mttr_hours", "generic, as the gensets: one day"),
+        row("failure_data", "failure data", "good and bad case of a fuel cell", "", "outage_range",
+            "the cited sheets give no failure data for a site plant; the asset card shows both cases with their sources"),
     ]
     if kind == "sofc":
         loss = _fc_row(kind, "efficiency_degradation")
@@ -776,11 +779,12 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
         g = f"genset_{i}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=10.0,
               marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, efficiency=_genset_efficiency(load_spec))
-        _outage(n, "generators", g, 0.03, 24.0)
+        _assume(n, "generators", g, "gas_engine")
     n.add("Generator", "rooftop_pv", bus="dc_mv", carrier="solar", p_nom=4.0,
           marginal_cost=0.0)
     n.generators_t.p_max_pu = pd.DataFrame(
         {"rooftop_pv": _solar()}, index=snaps)
+    _assume(n, "generators", "rooftop_pv", "solar_park")
     # The UPS carries the IT load it protects (about 36 MW) for a realistic
     # 15 minutes: 40 MW / 10 MWh, enough for the island plan's 600 s bridge
     # (owner decision, plan 2026-10-07 campus island, S0).
@@ -793,7 +797,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
           p_nom_extendable=True, p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH,
           efficiency=_genset_efficiency(load_spec))
     _price(n, "generators", "genset_new", "gas-genset")
-    _outage(n, "generators", "genset_new", 0.03, 24.0)
+    _assume(n, "generators", "genset_new", "gas_engine")
     if _ccgt_offered(load_spec):
         _add_ccgt(n, "ccgt_new")
     if _scgt_offered(load_spec):
@@ -814,6 +818,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
           efficiency_store=0.95, efficiency_dispatch=0.95,
           cyclic_state_of_charge=True)
     _price(n, "storage_units", "bess_smoothing_new", "battery")
+    _assume(n, "storage_units", ["ups_battery", "bess_new", "bess_smoothing_new"], "battery")
 
     _tag_columns(n)
     # Battery roles (DC chain 04): the UPS rides through outages and the
@@ -1216,7 +1221,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
               p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, build_year=y,
               efficiency=_genset_efficiency(load_spec))
         _price(n, "generators", g, "gas-genset")
-        _outage(n, "generators", g, 0.03, 24.0)
+        _assume(n, "generators", g, "gas_engine")
         if _ccgt_offered(load_spec):
             _add_ccgt(n, f"ccgt_new_{y}", build_year=y)
         if _scgt_offered(load_spec):
@@ -1227,6 +1232,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
               p_nom_max=30.0, max_hours=4.0, efficiency_store=0.95, efficiency_dispatch=0.95,
               cyclic_state_of_charge=True, build_year=y)
         _price(n, "storage_units", b, "battery")
+        _assume(n, "storage_units", b, "battery")
         n.storage_units.at[b, "eh_bess_role"] = "generation_side"
     # Storage cycles within each period: each period's week stands for 3-10
     # years, so no state of charge is carried into the next period
@@ -1751,8 +1757,12 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     n.links.at["fuel_cell", "eh_role"] = "fuel_cell"
     # Link outage data → Class-B contingencies for fmea_top.
     _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
-    _outage(n, "links", "electrolyser", 0.04, 48.0)
-    _outage(n, "links", "fuel_cell", 0.05, 36.0)
+    _assume(n, "links", "electrolyser", "electrolyser")
+    _assume(n, "links", "fuel_cell", "fuel_cell")
+    _assume(n, "stores", "h2_storage", "hydrogen_store")
+    _assume(n, "generators", ["wind_farm", "wind_new"], "wind_farm")
+    _assume(n, "generators", ["solar_park", "solar_new"], "solar_park")
+    _assume(n, "storage_units", ["site_battery", "bess_new"], "battery")
     # The hub as it stands is in service and sunk, as the island's below:
     # the investment case's site today. None is extendable, so the LP is
     # unchanged; the fuel cell is a candidate (its 10 MW floor included).
@@ -1847,19 +1857,22 @@ def build_eh_microgrid(load_spec=None, planning=None) -> pypsa.Network:
         g = f"diesel_{i}"
         n.add("Generator", g, bus="island", carrier="diesel", p_nom=3.0,
               marginal_cost=260.0)
-        _outage(n, "generators", g, 0.05, 48.0)
+        _assume(n, "generators", g, "diesel_engine")
     n.add("StorageUnit", "island_battery", bus="island", carrier="battery",
           p_nom=6.0, max_hours=4.0, efficiency_store=0.94,
           efficiency_dispatch=0.94, cyclic_state_of_charge=True)
     n.add("Generator", "diesel_new", bus="island", carrier="diesel", p_nom=0.0,
           p_nom_extendable=True, p_nom_max=12.0, marginal_cost=260.0)
     _price(n, "generators", "diesel_new", "diesel-genset")
-    _outage(n, "generators", "diesel_new", 0.05, 48.0)
+    _assume(n, "generators", "diesel_new", "diesel_engine")
     n.add("StorageUnit", "bess_new", bus="island", carrier="battery",
           p_nom=0.0, p_nom_extendable=True, p_nom_max=15.0, max_hours=4.0,
           efficiency_store=0.94, efficiency_dispatch=0.94,
           cyclic_state_of_charge=True)
     _price(n, "storage_units", "bess_new", "battery")
+    _assume(n, "generators", "pv_plant", "solar_park")
+    _assume(n, "generators", "wind_turbines", "wind_farm")
+    _assume(n, "storage_units", ["island_battery", "bess_new"], "battery")
 
     n.add("Load", "residential", bus="island", carrier="AC")
     n.add("Load", "hospital_load", bus="hospital", carrier="AC")

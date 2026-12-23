@@ -203,6 +203,10 @@ def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # no
           efficiency_store=BESS_EFF, efficiency_dispatch=BESS_EFF,
           cyclic_state_of_charge=True, marginal_cost=BESS_THROUGHPUT_EUR_PER_MWH)
     _price(n, "storage_units", "bess", "battery")
+    for frame, name, machine_class in (("generators", "wind_farm", "wind_farm"), ("generators", "pv_plant", "solar_park"),
+                                       ("storage_units", "bess", "battery")):
+        getattr(n, frame).loc[name, "outage_range"] = machine_class
+        getattr(n, frame)["outage_range"] = getattr(n, frame)["outage_range"].fillna("")
     _tag(n)
     return n
 

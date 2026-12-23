@@ -312,6 +312,10 @@ def build_eh_concentrator_staged(T, *, years=YEARS, time_base: str = "window") -
     n.add("Store", "coarse_ore_stockpile", bus="ore_fine", carrier="ore",
           e_nom=STOCKPILE_H * FEED_TPH[years[0]])
     n.add("Store", "concentrate_shed", bus="concentrate", carrier="concentrate", e_nom=SHED_T)
+    T._assume(n, "links", "crusher", "primary_crusher")
+    T._assume(n, "links", list(MILLS), "grinding_mill")
+    T._assume(n, "links", list(FLOTATION), "flotation_line")
+    T._assume(n, "stores", "coarse_ore_stockpile", "stockpile_with_feeders_and_belts")
     n.stores.at["concentrate_shed", "delivery_interval_h"] = float(SHIP_CYCLE_H)
 
     # The shipments at their last-period size (each period scales them), and the shortfall slack.
@@ -331,15 +335,18 @@ def build_eh_concentrator_staged(T, *, years=YEARS, time_base: str = "window") -
         net.add("Generator", v, bus="site", carrier="solar", p_nom=0.0, p_nom_extendable=True,
                 p_nom_max=PV_MAX_MW, marginal_cost=0.0, build_year=y)
         T._price(net, "generators", v, "solar-utility")
+        T._assume(net, "generators", v, "solar_park")
         net.generators_t.p_max_pu[v] = np.tile(prof["pv"], len(years))
         b = f"bess_new_{y}"
         net.add("StorageUnit", b, bus="site", carrier="battery", p_nom=0.0, p_nom_extendable=True,
                 p_nom_max=BESS_MAX_MW, max_hours=BESS_HOURS, efficiency_store=0.95,
                 efficiency_dispatch=0.95, build_year=y)
         T._price(net, "storage_units", b, "battery")
+        T._assume(net, "storage_units", b, "battery")
         s = f"coarse_ore_stockpile_new_{y}"
         net.add("Store", s, bus="ore_fine", carrier="ore", e_nom=0.0, e_nom_extendable=True,
                 e_nom_max=STOCKPILE_MAX_T, build_year=y, lifetime=STOCKPILE_LIFETIME)
+        T._assume(net, "stores", s, "stockpile_with_feeders_and_belts")
         # Overnight, annuitised by PyPSA at the discount rate (as the pack's PV rows).
         net.stores.loc[s, ["overnight_cost", "discount_rate"]] = [STOCKPILE_EUR_PER_T, DISCOUNT_RATE]
 
