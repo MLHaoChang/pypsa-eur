@@ -258,6 +258,8 @@ def test_each_level_takes_its_own_row_and_an_edge_takes_both():
     )  # the edge itself belongs to the row below too
     generation = at(2100, 4000, True)
     assert generation.verdict == "fail" and generation.reading
+    assert at(3000, 3000, True).reading  # also at a single level
+    assert not at(2100, 4000).reading  # nothing to say on a pass
 
 
 def test_the_sites_own_capacitor_bank_is_in_the_voltage():
@@ -330,6 +332,14 @@ def test_a_resonance_that_crosses_an_order_only_inside_the_range_is_flagged():
             "flag",
         ),  # passes the other's start: halved
         (lambda z: {"a": [], "b": [9.0 + 2 * z]}, "flag"),
+        (lambda z: {"a": [20.0] if z == 0 else [15.0]}, "unknown"),  # falls: no path
+        (
+            # the first is damped out at 9.3 and a third comes in at 16: neither passed the 11th
+            lambda z: {
+                "a": [8.6 + 2 * z] * (z < 0.4) + [12.0 + z] + [15.5 + z] * (z > 0.7)
+            },
+            "clear",
+        ),
     ],
 )
 def test_the_paths_of_the_resonances(scan, verdict):
@@ -519,3 +529,27 @@ def test_a_maximum_nobody_stated_fails_nothing():
     site = _site(400, 572, 47, 20, {5: 0.1}, bank=20.0, stated=False)
     row = hf.design(site).rows.iloc[0]
     assert row["verdict"] == hf.NOT_EVALUATED and hf.NO_SK_MAX in row["note"]
+
+
+def test_the_current_of_a_branch_by_hand():
+    z_set, z_branch, z_tr = 1.0 - 4.0j, 2.0 - 8.0j, 0.1 + 0.5j
+    terms = rg.fr.Terms(np.array([z_set]), z_tr, [5.0], VN)
+    factor = np.array([abs(z_set / z_branch)])
+    parts = rg.branch_current_parts(terms, factor, [5], {5: 2.0}, {5: 3.0}, VN)
+    for sk in (300.0, 900.0):
+        z_s = z_tr + 5j * VN**2 / sk
+        plant = 2.0 / (math.sqrt(3) * VN) * abs(z_s / (z_set + z_s))  # kA from 2 MVA
+        behind = 0.03 * VN / math.sqrt(3) / abs(z_set + z_s)  # kV over ohm
+        got = [float((k * getattr(t, name)(1 / sk)[0])[0]) for t, name, k in parts]
+        assert got == pytest.approx([plant * factor[0], behind * factor[0]])
+
+
+def test_the_reason_names_what_uses_most_of_its_limit():
+    def said(limits, total, v):
+        at = lambda sk: np.array(v)  # noqa: E731
+        return rg._describe([5, 7], limits, total, at, ("current", "TDD"))(100.0)
+
+    assert said([4.0, 4.0], 5.0, [3.9, 1.0])["order"] == 5
+    assert "TDD" in said([4.0, 4.0], 5.0, [3.4, 3.4])["text"]
+    assert "TDD" in said([None, None], 5.0, [1.0, 1.0])["text"]
+    assert said([None, None], None, [1.0, 1.0]) == {}
