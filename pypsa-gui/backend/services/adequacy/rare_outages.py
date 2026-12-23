@@ -504,7 +504,7 @@ def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
     for line in rare_outages(inputs, n_samples, areas=areas):
         if line.place and line.place[0] == "pockets":
             _, k, (names, _q, _mttr) = line.place
-            has = tuple(x > 0.0 for x in line.chance)
+            has = tuple(x > 0.0 for x in line.counted)
             out.setdefault(inputs.pockets[k].name, []).append((frozenset(names), has))
     return out
 

@@ -1082,16 +1082,18 @@ RARELY_DRAWN_METHOD = "sampled; closed-form bound where few outages were drawn"
 
 
 def _without_lines(pockets: list[Pocket], lines: dict, period: int) -> list[Pocket]:
-    """``pockets`` without the combinations of feeders out that a line of the rare
-    outages holds in ``period`` (``bound_undrawn``)."""
+    """``pockets`` without the combinations of feeders out that have a line of
+    their own among the rare outages in ``period`` (``bound_undrawn``). The line
+    of a part of a combination is not enough: with that part out alone the bus
+    may be short less, or not at all."""
     out = []
     for p in pockets:
-        held = [names for names, has in lines.get(mc_pocket_name(p), ()) if has[period]]
+        held = {names for names, has in lines.get(mc_pocket_name(p), ()) if has[period]}
         if p.only_out is None and p.feeder_mw:
             out.append(p)  # which combinations it holds is not listed
             continue
         states = [tuple(p.feeders)] if p.only_out is None else p.only_out
-        left = [x for x in states if not any(names <= set(x) for names in held)]
+        left = [x for x in states if frozenset(x) not in held]
         if len(left) == len(states):
             out.append(p)
         elif left:
@@ -1130,8 +1132,8 @@ def bound_undrawn(
     changes.
 
     ``lines`` (``rare_outages.lines_of_pockets``): outages whose own line holds
-    the pocket's hours too (E4-37). In a period with such a line a combination
-    that contains it is not added to the range again; the row keeps its bound."""
+    the pocket's hours too (E4-37). In a period with such a line that same
+    combination is not added to the range again; the row keeps its bound."""
     drawn = res.get("pocket_cut_cells_drawn")
     sampled = [p for p in pockets if p.sampled and not p.bound]
     if drawn is None or not sampled:
