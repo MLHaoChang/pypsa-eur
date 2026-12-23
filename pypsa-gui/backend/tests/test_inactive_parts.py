@@ -28,7 +28,7 @@ from services.solver.assumptions import resolve_branch_outages
 from services.solver.diagnostics import _log_sclopf_post_solve
 from services.solver.pf_seed import run_pf
 from services.solver_service import SolverConfig, run_simulation
-from services.workflow_tools import matching_input_fingerprint
+from services.workflow_tools import matching_input_fingerprint, one_input_walk
 from tests.test_energization_per_period import _fp_ctx, _fps
 from tests.test_link_port_frames import _SOLVE_CALLS, _app_sources
 
@@ -94,8 +94,16 @@ def _dead_bridge(n) -> None:
     )
 
 
+def _dead_line_in_a_mixed_ring(n) -> None:
+    """The dead line and a live transformer lie in the same two rings."""
+    n.remove("Line", "ab")
+    n.add("Transformer", "ab t", bus0="a", bus1="b", x=0.1, r=0.001, s_nom=100.0)
+    _dead_diagonal(n)
+
+
 DEAD_PARTS = [
     _dead_diagonal,
+    _dead_line_in_a_mixed_ring,
     _dead_parallel,
     _dead_transformer,
     _dead_parallel_transformer,
@@ -178,6 +186,52 @@ def test_a_dead_branch_and_a_rolling_horizon():
             horizon=2, solver_name="highs", log_to_console=False
         )
     _same_solution(kept, removed)
+
+
+def _run(n) -> None:
+    _optimal(
+        run_simulation(
+            SolverConfig(),
+            n,
+            threading.Lock(),
+            threading.Event(),
+            queue.SimpleQueue(),
+            state_update=lambda **_: None,
+        )
+    )
+
+
+def test_a_branch_switched_off_in_a_saved_plan_with_its_sizes_fixed(tmp_path):
+    """The plan is built and saved with the line on; then it goes off and the built sizes are solved again."""
+    n = _ring()
+    n.add("Line", "dead", bus0="b", bus1="d", x=1.0, r=0.01, s_nom=100.0)
+    n.lines["s_nom_extendable"] = n.lines.index == "bc"
+    n.lines["s_nom_max"] = 300.0
+    n.lines["capital_cost"] = 0.01
+    _run(n)
+    n.export_to_netcdf(tmp_path / "plan.nc")
+    kept = pypsa.Network(tmp_path / "plan.nc")
+    kept.lines["s_nom"] = kept.lines.s_nom_opt
+    kept.lines["s_nom_extendable"] = False
+    kept.lines.loc["dead", "active"] = False
+    removed = _without_dead(kept)
+    _run(kept)
+    _run(removed)
+    _same_solution(kept, removed)
+
+
+@pytest.mark.parametrize("unit", ["cheap", "third"])
+def test_a_dead_branch_and_a_unit_that_is_out(unit):
+    """The unit is out in the second hour, so power comes over the ring from elsewhere."""
+    kept = _ring(snapshots=3)
+    kept.add("Generator", "third", bus="b", p_nom=60.0, marginal_cost=20.0)
+    kept.generators_t.p_max_pu[unit] = [1.0, 0.0, 1.0]
+    _dead_diagonal(kept)
+    removed = _without_dead(kept)
+    _run(kept)
+    _run(removed)
+    _same_solution(kept, removed)
+    assert kept.generators_t.p[unit].iloc[1] == pytest.approx(0.0)
 
 
 def test_a_dead_branch_and_scenarios():
@@ -1076,6 +1130,18 @@ def test_a_dead_unit_listed_first_keeps_an_earlier_run_current(control, exact):
     assert _fps(n)[exact] == current(stamped) == stamped
     n.loads_t.p_set["load"] += 1.0
     assert current(recorded) != recorded and current(stamped) != stamped
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_digest_of_one_form_never_vouches_for_the_other(exact):
+    """With a dead unit two walks run, for both forms at once where a caller reads both."""
+    n = _control_case(None)
+    mine = {_fps(n)[exact], MASTER_FP_DEAD_FIRST[exact]}
+    for recorded in (*_fps(n), *MASTER_FP_DEAD_FIRST):
+        ctx = _fp_ctx(n)
+        with one_input_walk():
+            known = matching_input_fingerprint(ctx, recorded, exact=exact)
+        assert (known == recorded) == (recorded in mine)
 
 
 # ── the app's own calls ───────────────────────────────────────────
