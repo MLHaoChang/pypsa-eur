@@ -167,6 +167,23 @@ def test_the_case_says_when_the_lcoe_leaves_out_a_running_cost():
     )
 
 
+def test_an_entered_overnight_cost_takes_the_note_away():
+    """What the note advises: only an asset that grows at an overnight cost of 0 carries its mark."""
+    import pypsa
+
+    from services.results.baseline import plan_baseline
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Generator", "set_1", bus="b", p_nom=5.0, p_nom_extendable=True)
+    n.generators["p_nom_opt"] = 9.0
+    marks = {}
+    for cost in (0.0, 800.0):
+        n.generators.loc["set_1", "overnight_cost"] = cost
+        marks[cost] = plan_baseline(n, [("Generator", "set_1")]).flags
+    assert marks == {0.0: ("baseline_free_capacity:set_1",), 800.0: ()}
+
+
 @pytest.mark.live_solve
 def test_a_case_without_a_comparison_site_does_not_move(reset_backend):
     r = _result(10_000.0, battery=False)

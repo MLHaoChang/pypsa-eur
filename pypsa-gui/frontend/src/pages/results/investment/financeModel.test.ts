@@ -493,7 +493,8 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
 
   it('says when the LCOE leaves out the running cost of an asset that grows at a price of 0 (E5-28)', () => {
     expect(projectFlagWords(['lcoe_leaves_out_running_cost:old_genset'])).toEqual(
-      ['The LCOE leaves out the added running cost of old genset, which grows at a price of 0.'])
+      ['The LCOE leaves out the added running cost of old genset, so it is too low. This asset can grow at an '
+        + 'overnight cost of 0. If it has a cost, enter its overnight cost: its running cost then counts too.'])
   })
 
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
