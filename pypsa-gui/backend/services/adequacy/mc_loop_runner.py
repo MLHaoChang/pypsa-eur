@@ -228,7 +228,8 @@ def start_mc(
         # (the frozen basis): each on a fleet unit is that unit's planned
         # outage; their bytes join the basis only when the file is there.
         inputs, maintenance_block, ram_inputs_basis = _maintenance(
-            n, inputs, project_dir, ram_inputs_basis)
+            n, inputs, project_dir, ram_inputs_basis,
+            capacity_credit=bool(assets) or want_portfolio)
         # Units on an assumed range: the same two steps on the fleet at other
         # ends, with the files of this hold.
         from services.adequacy import range_certificate
@@ -526,13 +527,14 @@ def _ram_steps(n, project_dir):
     return steps
 
 
-def _maintenance(n, inputs, project_dir, basis) -> tuple:
+def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tuple:
     """``(inputs, block, basis)``: the fleet with the project's maintenance
     windows as planned outages (``ram_inputs.apply_windows_to_fleet``), the
     result's block, and ``basis`` with the windows file's digest when there
     is one (else ``basis`` as given, byte-identical; GK A (55) M4). A file
     that cannot be read, or a window the network refuses, is its kind's
-    409/422: never a run without the windows."""
+    409/422: never a run without the windows. So is ``capacity_credit``
+    on hours that stand for the whole year (E4-10)."""
     from services.adequacy.maintenance import MaintenanceError
     from services.adequacy.ram_inputs import (
         MW_FILE, RamInputError, apply_windows_to_fleet, load_windows)
@@ -543,6 +545,13 @@ def _maintenance(n, inputs, project_dir, basis) -> tuple:
         stored = load_windows(project_dir)
         inputs, block = apply_windows_to_fleet(
             inputs, stored.windows, n.snapshots, _diagram_names(n))
+        if capacity_credit and inputs.planned_states:
+            raise MaintenanceError(
+                "mw_capacity_credit_needs_full_year",
+                "Capacity credit (ELCC) with maintenance windows needs a full "
+                "modelled year. The modelled hours stand for the whole year, so a "
+                "window has no dates in them. Model a full year, or run the study "
+                "without capacity credit.")
     except RamInputError as exc:
         raise HTTPException(exc.status, exc.detail()) from exc
     except MaintenanceError as exc:

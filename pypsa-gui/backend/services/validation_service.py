@@ -2395,6 +2395,26 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     return out
 
 
+def _check_capex_budget(n, solver_config) -> list[Issue]:
+    """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
+    from services.solver import capex_budget
+
+    issues: list[Issue] = []
+    if capex_budget.not_applied(solver_config):
+        issues.append(_warn("capex_budget_not_applied", "", "",
+                            f"{capex_budget.NOT_APPLIED} Nothing is built in this run. The budget applies again "
+                            "when the run sizes the assets."))
+    if names := capex_budget.unclear(n, solver_config):
+        issues.append(_err("capex_budget_unclear", "", "", capex_budget.unclear_message(names, solver_config)))
+    if names := capex_budget.outside_the_periods(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.outside_the_periods_message(names)))
+    if names := capex_budget.without_an_upfront_cost(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.without_an_upfront_cost_message(names)))
+    return issues
+
+
 def _check_reserve_margin(n, solver_config) -> list[Issue]:
     """
     Firm-capacity (reserve-margin) coherence — Phase 8 spec §3.
@@ -2500,6 +2520,12 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "than the one you built. Enter an outage rate and basis, or an "
             "availability profile, or unset the margin.",
         ))
+
+    not_counted = dict(facts.get("not_counted") or {})
+    if not_counted:
+        from services.solver.adequacy import not_counted_message
+        issues.append(_warn("reserve_margin_supply_not_counted", "", "",
+                            not_counted_message(not_counted)))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced
@@ -2924,6 +2950,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         # margin left in the config cannot make an AC power flow wrong, and
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
+        issues += _check_capex_budget(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,

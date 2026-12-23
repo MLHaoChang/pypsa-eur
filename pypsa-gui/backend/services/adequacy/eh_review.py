@@ -319,11 +319,17 @@ def review_report(report: dict, record: dict | None = None,
                "Not a failure: this upper bound leaves out the bus's own "
                "units, which the certification does not simulate behind its "
                "feeder. A")
-        add("certification_inconclusive", "medium", title,
-            {**ev, "feeder_bound": fb},
-            why + " second feeder, a lower outage rate on the feeder or "
-            "simulating the bus as its own area (the two-area treatment, "
-            "issue 09) settles it; more simulation draws do not.")
+        if fb.get("unbounded") and not pk:  # E4-06: nothing of the above applies
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                "Not a failure: " + ". ".join(map(str, fb["unbounded"])) + ".")
+        else:
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                why + " second feeder, a lower outage rate on the feeder or "
+                "simulating the bus as its own area (the two-area treatment, "
+                "issue 09) settles it; more simulation draws do not."
+                + "".join(f" {x}." for x in fb.get("unbounded") or []))
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
         # the cap, settle it; doubling them blindly does not.

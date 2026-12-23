@@ -64,3 +64,10 @@ describe('CurtailmentByCauseTable', () => {
     } finally { useUIStore.setState({ requestResultsTab: real }) }
   })
 })
+
+it('shows a dash, never 0 %, for a plant of unlimited size', () => {
+  render(<CurtailmentByCauseTable payload={{ status: 'not_established', reason: 'export_link_missing',
+    plants: { big: { total_mwh: null, available_mwh: null } } }} />)
+  const row = screen.getByTestId('curtailment-cause-big').textContent!
+  expect(row).toBe('big——')
+})
