@@ -2,3 +2,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
 The Exports tab after a MATPOWER download of the 14-bus template, in the running app, in Expert and Guided. The line under the row names what the file does not hold.
+
+`import-note`: a case that states 0 kV at its buses, after its import: the message says how to go on and stays until it is dismissed.
