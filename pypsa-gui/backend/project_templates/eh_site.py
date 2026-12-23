@@ -156,7 +156,8 @@ PRESETS: dict[str, dict] = {
 #: industry and offices, synthetic bells for the rest.
 LOAD_PROFILES = ("industrial", "commercial", "hospital", "campus", "flat")
 _PACK_PROFILE = {"industrial": "industrial_two_shift", "commercial": "commercial_office"}
-_FUEL = {"gas": ("gas", 0.20, 165.0, "gas-genset"),
+#: Carrier, t CO2 per MWh, EUR/MWh_el (None: `eh_templates.genset_marginal_cost`), pack technology.
+_FUEL = {"gas": ("gas", 0.20, None, "gas-genset"),
          "diesel": ("diesel", 0.27, 260.0, "diesel-genset")}
 HORIZON_END = 2045
 #: Bounds that keep a site inside what the template is built for.
@@ -591,6 +592,8 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     years = [s["year"] for s in p["stages"]]
     last_peak = p["stages"][-1]["peak_mw"]
     fuel_carrier, fuel_co2, fuel_mc, fuel_tech = _FUEL[ex["gensets"]["fuel"]]
+    if fuel_mc is None:
+        fuel_mc = _T.genset_marginal_cost()
 
     n = _T._base(f"{_LABEL[p['site_type']]} Energy Hub")
     for c, co2 in (("AC", 0.0), (fuel_carrier, fuel_co2), ("solar", 0.0), ("battery", 0.0),

@@ -188,7 +188,7 @@ def _tag_columns(n) -> None:
 # Owner 2026-10-13: every candidate is priced from the pack through the asset
 # schema (overnight parts; PyPSA or `derive.apply_parts` annuitises them at
 # the pack's discount rate), never from an annualised literal.
-TEMPLATE_PACK_VERSION = "2026-12-07"
+TEMPLATE_PACK_VERSION = "2026-12-25"
 
 
 def _price(n, component: str, name: str, technology: str) -> None:
@@ -246,9 +246,18 @@ CCGT_TECH = "ccgt"
 #: One CCGT module, MW. Assumed: a small combined cycle for a campus of this size; the candidate is
 #: built as 0 or 1 module (``p_nom_mod`` = ``p_nom_max``), so the size is a template input.
 CCGT_UNIT_MW = 20.0
-#: The gensets' marginal cost, EUR/MWh_el. The CCGT's fuel price is this at the pack's OCGT efficiency
-#: (`ccgt_fuel_price`), so both burn gas at one price.
-GENSET_MARGINAL_EUR_PER_MWH = 165.0
+#: The gas price, EUR per MWh of fuel (lower heating value), of every gas unit. Assumed: the 165 EUR/MWh_el the
+#: gensets were typed with, at the gas turbine's 0.41 they were priced as until pack 2026-12-25 (E5-31).
+GAS_PRICE_EUR_PER_MWH = 67.65
+
+
+def genset_marginal_cost() -> float:
+    """The gas gensets' marginal cost, EUR/MWh_el: the gas price over the pack's gas-genset efficiency."""
+    from services.adequacy.dc_backup import EFFICIENCY_KEY
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    efficiency = float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(EFFICIENCY_KEY).value)
+    return round(GAS_PRICE_EUR_PER_MWH / efficiency, 4)
 
 
 def _ccgt_row(param: str) -> float:
@@ -258,11 +267,8 @@ def _ccgt_row(param: str) -> float:
 
 
 def ccgt_fuel_price() -> float:
-    """EUR per MWh of gas: the gensets' 165 EUR/MWh_el times the pack's OCGT efficiency (assumed)."""
-    from services.adequacy.dc_backup import EFFICIENCY_KEY
-    from services.library.defaults_pack.loader import load_defaults_pack
-
-    return GENSET_MARGINAL_EUR_PER_MWH * float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(EFFICIENCY_KEY).value)
+    """EUR per MWh of gas: every gas unit's (``GAS_PRICE_EUR_PER_MWH``, assumed)."""
+    return GAS_PRICE_EUR_PER_MWH
 
 
 def ccgt_heat_rate() -> tuple[float, float]:
@@ -331,8 +337,8 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
         row("ccgt_unit_mw", "CCGT module size", CCGT_UNIT_MW, "MW", "p_nom_mod",
             "a small combined cycle for a campus of this size; the candidate is built as 0 or 1 module"),
         row("ccgt_fuel_price", "CCGT gas price", round(ccgt_fuel_price(), 4), "EUR/MWh fuel", "fuel_price",
-            f"the gensets' {GENSET_MARGINAL_EUR_PER_MWH:g} EUR/MWh_el at the {pack} OCGT efficiency, so both "
-            "burn gas at one price"),
+            f"the gensets' gas price, so both burn gas at one price; the gensets run at "
+            f"{genset_marginal_cost():.4g} EUR/MWh_el with the {pack} gas engine efficiency"),
         row("ccgt_heat_rate", "CCGT two-segment heat rate", f"{no_load:.4f} + {slope:.4f}",
             "MWh fuel per MW on + per MWh", "fuel_curve_slope",
             f"no-load fuel per MW while on plus a slope, through the {pack} full-load efficiency and the "
@@ -668,7 +674,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     for i in range(1, 5):
         g = f"genset_{i}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=10.0,
-              marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, efficiency=_genset_efficiency(load_spec))
+              marginal_cost=genset_marginal_cost(), efficiency=_genset_efficiency(load_spec))
         _outage(n, "generators", g, 0.03, 24.0)
     n.add("Generator", "rooftop_pv", bus="dc_mv", carrier="solar", p_nom=4.0,
           marginal_cost=0.0)
@@ -683,7 +689,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
 
     # Candidates the ENS-capped expansion may build, priced from the pack.
     n.add("Generator", "genset_new", bus="dc_mv", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH,
+          p_nom_extendable=True, p_nom_max=40.0, marginal_cost=genset_marginal_cost(),
           efficiency=_genset_efficiency(load_spec))
     _price(n, "generators", "genset_new", "gas-genset")
     _outage(n, "generators", "genset_new", 0.03, 24.0)
@@ -1106,7 +1112,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
     for y in years:
         g, b = f"genset_new_{y}", f"bess_new_{y}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=0.0, p_nom_extendable=True,
-              p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, build_year=y,
+              p_nom_max=40.0, marginal_cost=genset_marginal_cost(), build_year=y,
               efficiency=_genset_efficiency(load_spec))
         _price(n, "generators", g, "gas-genset")
         _outage(n, "generators", g, 0.03, 24.0)

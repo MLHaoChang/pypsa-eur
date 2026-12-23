@@ -85,6 +85,10 @@ two faces" §3 rule 4). The pack holds:
   voltage class (52/12-24 kV, R-NR-T-2-4 to -7; tagged assumed; integrated design 06): Ei's own 24-36/12 kV rows ask
   more for the same unit at 16, 20 and 25 MVA, and end there. Every other 2026-12-22 row is unchanged. The build script is
   `.scratch/integrated-design/transformer-prices-33-11/make_pack_2026-12-24.py`;
+- from version 2026-12-25, `gas-genset` is a gas engine (E5-31): cost, fixed O&M, lifetime and efficiency from the Danish
+  catalogue's sheet '51 Natural Gas Engine Plant' (version 0017, 2030 column, 2015 EUR by technology-data's factor).
+  Before, it carried the open-cycle gas turbine's values (sheet 52), which `scgt` keeps. Every other 2026-12-24 row is
+  unchanged. The build script is `.scratch/engine-prices/make_pack_2026-12-25.py`;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;
@@ -232,8 +236,8 @@ per kW, not the inverter and the storage block), the diesel genset (a diesel eng
 DESNZ give turbines or gas engines), electrolysis, fuel cell, ammonia and tanks, rooftop PV, the campus
 electrical equipment. Asking a regional pack for any of their money rows raises `MissingRegionalRow`.
 The gas genset's efficiency is not transcribed either (heat rates are higher-heating-value or
-unstated), so it comes from the EU row, flagged `eu_fallback`. Mapping caveat: the gas genset key is
-the EU's small OCGT; the regional rows are the sources' simple-cycle turbines (CER simple cycle, DESNZ
+unstated), so it comes from the EU row, flagged `eu_fallback`. Mapping caveat: the EU's gas genset is a
+gas engine from version 2026-12-25 on, and the regional rows still are the sources' simple-cycle turbines (CER simple cycle, DESNZ
 OCGT 300 MW at 30 % load factor, EIA 419 MW H-class), which are larger plants.
 
 ## Units

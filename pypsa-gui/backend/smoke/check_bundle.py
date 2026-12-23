@@ -242,6 +242,8 @@ ROOTED = (
     "services/library/defaults_pack/versions/2026-12-22/manifest.json",
     # integrated design 06 (33/11 kV transformer prices)
     "services/library/defaults_pack/versions/2026-12-24/manifest.json",
+    # E5-31 (the gas genset is a gas engine)
+    "services/library/defaults_pack/versions/2026-12-25/manifest.json",
     # The shipped common Library items (GS-EU P2d): `common.COMMON_DIR` = the module's
     # sibling `common_items/`; one probe per shipped kind.
     "services/library/common_items/tariff/nl-tennet-2026-hs.json",

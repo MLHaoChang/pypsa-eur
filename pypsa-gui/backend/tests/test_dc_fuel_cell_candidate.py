@@ -150,7 +150,7 @@ def test_pack_rows_carry_the_dea_sheet_values(tech, meur, life, fom, eta):
 
 
 def test_the_template_reads_the_new_pack():
-    assert T.TEMPLATE_PACK_VERSION == "2026-12-07"
+    assert T.TEMPLATE_PACK_VERSION == "2026-12-25"
 
 
 @pytest.mark.parametrize("tid", DC)

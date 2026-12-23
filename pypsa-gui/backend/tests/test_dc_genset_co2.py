@@ -3,11 +3,11 @@
 """DC template review issue 03: genset CO2 is per MWh of electricity.
 
 Hand check: gas carries 0.20 t per MWh of fuel. With no genset in the load spec
-the template reads the defaults pack's ``gas-genset.investment.efficiency``, 0.41
-(the row the backup costing reads too), so a genset emits 0.20 / 0.41 =
-0.487805 t per MWh el: 10 MW for one hour is 4.87805 t. With the default
-efficiency of 1 it was 2.0 t. A CO2 price of 50 EUR/t adds 50 * 0.20 / 0.41 =
-24.39 EUR per MWh el to the 165 EUR/MWh el marginal cost, once.
+the template reads the defaults pack's ``gas-genset.investment.efficiency``, 0.48
+(the row the backup costing reads too), so a genset emits 0.20 / 0.48 =
+0.416667 t per MWh el: 10 MW for one hour is 4.16667 t. With the default
+efficiency of 1 it was 2.0 t. A CO2 price of 50 EUR/t adds 50 * 0.20 / 0.48 =
+20.83 EUR per MWh el to the 140.94 EUR/MWh el marginal cost, once.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from models.flex_archetypes import GensetSpec  # noqa: E402
 from services.compare.emissions import _compute_emissions_summary  # noqa: E402
 from services.compare.support import _build_snapshot_weights  # noqa: E402
 
-PACK_EFFICIENCY = 0.41  # defaults pack 2026-10-26, gas-genset.investment.efficiency
+PACK_EFFICIENCY = 0.48  # defaults pack 2026-12-25, gas-genset.investment.efficiency (a gas engine, E5-31)
 GAS_T_PER_MWH_FUEL = 0.20
 
 
@@ -104,7 +104,7 @@ def test_a_co2_price_adds_its_euro_per_mwh_el_once():
         assert n.generators.at["genset_1", "marginal_cost"] == pytest.approx(
             before + 50.0 * GAS_T_PER_MWH_FUEL / PACK_EFFICIENCY
         )
-        assert before == 165.0
+        assert before == pytest.approx(67.65 / PACK_EFFICIENCY)  # the gas price over the efficiency
     finally:
         restore()
     assert n.generators.at["genset_1", "marginal_cost"] == before
