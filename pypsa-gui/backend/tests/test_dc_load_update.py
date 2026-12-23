@@ -10,6 +10,7 @@ from __future__ import annotations
 
 
 import numpy as np
+import pypsa
 import pytest
 
 from tests.test_dc_backup import _stage_dc
@@ -909,7 +910,8 @@ def test_an_edit_survives_the_save_and_the_reload(
     client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx, edit, saved_before
 ):
     """The store of time series was written back over the edit."""
-    body = {"cooling": {"type": "dry"}} if edit == "plant off" else None
+    plant = {"type": "dry", "storage_mwh_th": 50.0}
+    body = {"cooling": plant} if edit == "plant off" else None
     name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_saved", body)
     if saved_before:
         _save(client, name, "true")
@@ -1057,3 +1059,34 @@ def test_an_upload_for_one_period_keeps_the_other_periods(
     other = made[key].index.get_level_values(0) != first
     assert other.any() and np.allclose(now[other], made[key][other])
     assert np.allclose(now[~other], own)
+
+
+@pytest.mark.parametrize("other", [None, pypsa.Network()], ids=["none", "another"])
+def test_an_edit_of_another_network_leaves_the_open_projects_store(
+    client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx, other
+):
+    from services.pypsa_service import PyPSAService
+    from services.user_timeseries import _refresh_rewritten, _stored_series_of
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_store_other")
+    _save(client, name, "true")
+    ctx = session_ctx(client)
+    kept = dict(ctx.user_ts)
+    if other is not None and "it_load" not in other.loads.index:
+        other.set_snapshots(ctx.network.snapshots)
+        other.add("Bus", "b")
+        other.add(
+            "Load", "it_load", bus="b", p_set=1.0 + ctx.network.loads_t.p_set["it_load"]
+        )
+    token = PyPSAService.bind_request_context(ctx)
+    try:
+        assert _stored_series_of(ctx.network)  # the project's own is compared
+        before = _stored_series_of(other)
+        if other is not None:
+            other.loads_t.p_set["it_load"] += 1.0
+        _refresh_rewritten(other, before)
+    finally:
+        PyPSAService._request_ctx.reset(token)
+    assert before == {}
+    assert dict(ctx.user_ts).keys() == kept.keys()
+    assert all(ctx.user_ts[k] is kept[k] for k in kept)
