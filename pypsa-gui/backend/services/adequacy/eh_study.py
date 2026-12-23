@@ -705,6 +705,7 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy.lole_verdict import deciding_outages
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
+        expected_state_outages,
         rare_text,
         with_rare_outages,
     )
@@ -712,6 +713,9 @@ def _stage_mc_certify(st: _Study) -> None:
     sampled_hub = (dataclasses.replace(inputs, pockets=mc_pockets)
                    if mc_pockets else inputs)
     pocket_draws = expected_pocket_outages(sampled_hub, res.get("n_samples") or 0)
+    # E4-06: the same per combination of feeders out, where their MW are known.
+    state_draws = expected_state_outages(
+        sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
     try:
         res = cf.compose(res, list(frozen.critical_pockets or []),
                          weights=inputs.weights, periods=inputs.periods)
@@ -719,7 +723,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # closed-form figure on the interval's upper end, not a bare [0, 0].
         res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
                                weights=inputs.weights, periods=inputs.periods,
-                               years=horizon_years, expected=pocket_draws)
+                               years=horizon_years, expected=pocket_draws,
+                               expected_states=state_draws)
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
 
@@ -739,7 +744,8 @@ def _stage_mc_certify(st: _Study) -> None:
                 draws=draws, max_draws=draws, seed=st.mc_seed, stop_event=st.stop_event)
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
-                                years=horizon_years, expected=pocket_draws)
+                                years=horizon_years, expected=pocket_draws,
+                                expected_states=state_draws)
 
     def _passes(r):
         return certification_verdict(

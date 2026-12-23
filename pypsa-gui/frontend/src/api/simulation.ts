@@ -857,8 +857,8 @@ export interface EhCriticalFeeder {
    *  its rate is not known and is taken as 1 (GK R2), so its pocket is
    *  bounded (`upper_bound`) unless chained; sampled: its outages are drawn in
    *  the certification's MC, the bus on its own units and storage while cut
-   *  off (DC COH 28). */
-  model: 'composed' | 'unsampled' | 'no_outage_data' | 'sampled'
+   *  off (DC COH 28); no_capacity: 0 MW, it feeds nothing (E4-06). */
+  model: 'composed' | 'unsampled' | 'no_outage_data' | 'sampled' | 'no_capacity'
   buses: string[]
   pocket_buses?: string[]
   feeders?: string[]
@@ -889,6 +889,8 @@ export interface EhFeederBound {
     /** Feeders whose outage rate is not known, taken as always out (GK R2). */
     no_data?: string[]; own_units?: boolean }[]
   chained: string[]
+  /** Why the feeders in `chained` have no bound, when it is not a chain (E4-06). */
+  unbounded?: string[]
   target_h_per_year?: number
 }
 
