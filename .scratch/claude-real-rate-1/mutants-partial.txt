@@ -1,0 +1,36 @@
+== services/solver/periodized_costs.py -> pypsa-gui/backend/tests/test_real_rate.py
+38 mutants on 106 changed lines of pypsa-gui/backend/services/solver/periodized_costs.py
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:94  if inflation == 0: → if not inflation == 0:  [pypsa-gui/backend/tests/test_real_rate.py::test_real_rate_is_fisher_and_exact_without_inflation]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:94  if inflation == 0: → if False:  [pypsa-gui/backend/tests/test_real_rate.py::test_real_rate_is_fisher_and_exact_without_inflation]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:356  if outermost: → if not outermost:  [pypsa-gui/backend/tests/test_real_rate.py::test_every_priced_asset_is_charged_at_the_real_rate]
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:431  if rates.inflation: → if not rates.inflation:
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:94  inflation == 0 → inflation != 0  [pypsa-gui/backend/tests/test_real_rate.py::test_real_rate_is_fisher_and_exact_without_inflation]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:112  if self.inflation == 0: → if not self.inflation == 0:  [pypsa-gui/backend/tests/test_real_rate.py::test_an_unusable_real_rate_is_refused_naming_both_inputs[0.02-0.03]]
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:112  if self.inflation == 0: → if False:
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:116  if problem: → if not problem:  [pypsa-gui/backend/tests/test_real_rate.py::test_an_unusable_real_rate_is_refused_naming_both_inputs[0.02-0.03]]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:116  if problem: → if False:  [pypsa-gui/backend/tests/test_real_rate.py::test_an_unusable_real_rate_is_refused_naming_both_inputs[0.02-0.03]]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:130  _cfg_value(cfg, 'annuity_rate_basis', None) or stored_basis(cfg) → _cfg_value(cfg, 'annuity_rate_basis', None) and stored_basis(cfg)  [pypsa-gui/backend/tests/test_real_rate.py::test_every_priced_asset_is_charged_at_the_real_rate]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:130  _cfg_value(cfg, 'annuity_rate_basis', None) or stored_basis(cfg) → stored_basis(cfg)  [pypsa-gui/backend/tests/test_real_rate.py::test_every_priced_asset_is_charged_at_the_real_rate]
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:130  _cfg_value(cfg, 'annuity_rate_basis', None) or stored_basis(cfg) → _cfg_value(cfg, 'annuity_rate_basis', None)
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:412  if outermost and rates.inflation: → if not (outermost and rates.inflation):  [pypsa-gui/backend/tests/test_real_rate.py::test_every_priced_asset_is_charged_at_the_real_rate]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:440  if df is None or df.empty or 'discount_rate' not in df.columns: → if not (df is None or df.empty or 'discount_rate' not in df.columns):  [pypsa-gui/backend/tests/test_real_rate.py::test_every_priced_asset_is_charged_at_the_real_rate]
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:440  if df is None or df.empty or 'discount_rate' not in df.columns: → if False:
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:443  if len(idx) == 0: → if not len(idx) == 0:  [pypsa-gui/backend/tests/test_real_rate.py::test_every_priced_asset_is_charged_at_the_real_rate]
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:443  if len(idx) == 0: → if False:
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:112  self.inflation == 0 → self.inflation != 0  [pypsa-gui/backend/tests/test_real_rate.py::test_an_unusable_real_rate_is_refused_naming_both_inputs[0.02-0.03]]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:117  raise ValueError(f'a discount rate of {nominal:g} with an inflation of {self.inflation:g} gives no usable real rate ({problem})') → pass  [pypsa-gui/backend/tests/test_real_rate.py::test_an_unusable_real_rate_is_refused_naming_both_inputs[0.02-0.03]]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:129  _cfg_value(cfg, 'inflation_rate', 0.0) or 0.0 → _cfg_value(cfg, 'inflation_rate', 0.0) and 0.0  [pypsa-gui/backend/tests/test_real_rate.py::test_every_priced_asset_is_charged_at_the_real_rate]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:129  _cfg_value(cfg, 'inflation_rate', 0.0) or 0.0 → 0.0  [pypsa-gui/backend/tests/test_real_rate.py::test_every_priced_asset_is_charged_at_the_real_rate]
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:129  _cfg_value(cfg, 'inflation_rate', 0.0) or 0.0 → _cfg_value(cfg, 'inflation_rate', 0.0)
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:412  outermost and rates.inflation → outermost or rates.inflation  [pypsa-gui/backend/tests/test_real_rate.py::test_a_nested_fill_converts_once[False]]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:412  outermost and rates.inflation → rates.inflation  [pypsa-gui/backend/tests/test_real_rate.py::test_a_nested_fill_converts_once[False]]
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:412  outermost and rates.inflation → outermost
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:440  df is None or df.empty or 'discount_rate' not in df.columns → df is None and df.empty and ('discount_rate' not in df.columns)
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:440  df is None or df.empty or 'discount_rate' not in df.columns → df.empty or 'discount_rate' not in df.columns
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:440  df is None or df.empty or 'discount_rate' not in df.columns → df is None or 'discount_rate' not in df.columns
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:440  df is None or df.empty or 'discount_rate' not in df.columns → df is None or df.empty
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:443  len(idx) == 0 → len(idx) != 0  [pypsa-gui/backend/tests/test_real_rate.py::test_every_priced_asset_is_charged_at_the_real_rate]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:111  own is None → own is not None  [pypsa-gui/backend/tests/test_real_rate.py::test_an_unusable_real_rate_is_refused_naming_both_inputs[0.02-0.03]]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:114  self.inflation > -1 → self.inflation >= -1  [pypsa-gui/backend/tests/test_real_rate.py::test_an_unusable_real_rate_is_refused_naming_both_inputs[0.07--1.0]]
+KILLED    pypsa-gui/backend/services/solver/periodized_costs.py:114  self.inflation > -1 → self.inflation <= -1  [pypsa-gui/backend/tests/test_real_rate.py::test_an_unusable_real_rate_is_refused_naming_both_inputs[0.07--1.0]]
+SURVIVED  pypsa-gui/backend/services/solver/periodized_costs.py:115  rate < 0 → rate <= 0
