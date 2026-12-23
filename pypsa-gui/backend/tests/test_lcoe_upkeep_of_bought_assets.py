@@ -209,25 +209,28 @@ def test_the_case_says_when_the_lcoe_leaves_out_a_running_cost():
     )
 
 
-SHARED = "lcoe_leaves_out_shared_running_cost"
+def _shared(flags):
+    """The amounts the note about shared running cost names."""
+    said = [f.split(":") for f in flags]
+    return [float(f[1]) for f in said if f[0] == "lcoe_leaves_out_shared_running_cost"]
 
 
 @pytest.mark.parametrize(
     "sets, bought, said",
     [
-        ({"set_1": (30.0, 10.0)}, [], True),
-        ({"set_1": (30.0, 10.0), "set_2": (10.0, 30.0)}, [], False),  # swap hours
-        ({"set_1": (30.0, 10.0), "set_2": (20.0, 30.0)}, [], True),
-        ({"set_1": (30.0, 10.0)}, ["set_1"], False),  # it counts
-        ({"set_1": (10.0, 30.0)}, [], False),
+        ({"set_1": (30.0, 10.0)}, [], [20.0]),
+        ({"set_1": (30.0, 10.0), "set_2": (10.0, 30.0)}, [], []),  # swap hours
+        ({"set_1": (30.0, 10.0), "set_2": (20.0, 30.0)}, [], [10.0]),
+        ({"set_1": (30.0, 10.0)}, ["set_1"], []),  # it counts
+        ({"set_1": (10.0, 30.0)}, [], []),
     ],
 )
 def test_the_case_says_when_what_it_did_not_buy_costs_more_to_run(sets, bought, said):
-    assert (SHARED in _hand(sets, bought=bought).flags) is said
-    assert SHARED not in _hand(sets, bought=bought, stream="fom").flags
+    assert _shared(_hand(sets, bought=bought).flags) == pytest.approx(said, abs=0.5)
+    assert not _shared(_hand(sets, bought=bought, stream="fom").flags)
     # An asset that grows at a price of 0 has a note of its own.
     grows = [f"baseline_free_capacity:{s}" for s in sets]
-    assert SHARED not in _hand(sets, bought=bought, flags=grows).flags
+    assert not _shared(_hand(sets, bought=bought, flags=grows).flags)
 
 
 @pytest.mark.live_solve
@@ -264,7 +267,9 @@ def test_a_bought_gas_set_that_shares_its_fuel_with_an_old_one_says_what_is_left
     # 0.5 MW of gas before and 2.5 MW now, 8,760 hours, 10 per MWh. The grid supply falls by more: it is the bill.
     assert r.op_counterfactual.lines[fuel][1] == pytest.approx(-43_800.0, rel=1e-6)
     assert r.op.lines[fuel][1] == pytest.approx(-219_000.0, rel=1e-6)
-    assert SHARED in r.flags
+    # 175,200 more a year, rising 2 % a year over 15 years
+    mean = 175_200.0 * sum(1.02**k for k in range(15)) / 15
+    assert _shared(r.flags) == [pytest.approx(mean, abs=1.0)]
 
 
 def test_an_entered_overnight_cost_takes_the_note_away():

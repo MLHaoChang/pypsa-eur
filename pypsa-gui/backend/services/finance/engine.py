@@ -405,8 +405,8 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         if case.counterfactual:
             flags_m.append("lcoe_on_incremental_value")
             flags_m += [f"lcoe_leaves_out_running_cost:{a}" for a in _running_cost_left_out(op, case, cf_op)]
-            if _shared_running_cost_grows(op, case, cf_op):
-                flags_m.append("lcoe_leaves_out_shared_running_cost")
+            if (more := _shared_running_cost(op, case, cf_op)) > 0.5:
+                flags_m.append(f"lcoe_leaves_out_shared_running_cost:{more:.0f}:{fin.currency}")
     m["lcoe_nominal_per_mwh"], m["lcoe_real_per_mwh"] = lcoe, lcoe_r
     # Storage LCOS (owner decision 6): None with its reasons when not
     # established; a case without storage adds no flag.
@@ -497,22 +497,22 @@ def _running_cost_left_out(op: Operating, case: FinanceCase, cf_op: Operating | 
         for key, arr in op.lines.items() if (meta := op.line_meta.get(key)) is not None))
 
 
-def _shared_running_cost_grows(op: Operating, case: FinanceCase, cf_op: Operating | None) -> bool:
-    """Whether the running cost of all that the project did not buy (existing sets, fuel supplies) is higher in
-    some year than on the comparison site, added up: sets that only swap hours cancel out. `_asset_costs` leaves
-    it out, so the case says so. The grid supply is part of the bill, and `_running_cost_left_out` names the
-    assets that grow at a price of 0."""
+def _shared_running_cost(op: Operating, case: FinanceCase, cf_op: Operating | None) -> float:
+    """What all that the project did not buy (existing sets, fuel supplies) costs more to run than on the
+    comparison site, a year on average over the operating years: sets that only swap hours cancel out.
+    `_asset_costs` leaves it out, so the case says so. The grid supply is part of the bill, and
+    `_running_cost_left_out` names the assets that grow at a price of 0."""
     if cf_op is None:
-        return False
+        return 0.0
     named = {a.name for a in case.assets if a.overnight_cost != 0.0 or f"baseline_free_capacity:{a.name}" in case.flags}
-    more = np.zeros(op.tl.n)
+    more = 0.0
     for key, arr in op.lines.items():
         meta = op.line_meta.get(key)
         if (arr is not None and cf_op.lines.get(key) is not None and meta is not None and meta.source == "asset"
                 and meta.stream not in ("fom", "energy_import")
                 and (meta.source_id or "").split(":", 2)[-1] not in named):
-            more += cf_op.lines[key] - arr
-    return bool(more.max() > 0.5)
+            more += float(np.sum(cf_op.lines[key] - arr))
+    return more / op.tl.analysis_years
 
 
 def _stage_vintages(case: FinanceCase, tl: Timeline, op: Operating) -> tuple:

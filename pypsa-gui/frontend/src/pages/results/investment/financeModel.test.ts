@@ -495,9 +495,9 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(projectFlagWords(['lcoe_leaves_out_running_cost:old_genset'])).toEqual(
       ['The LCOE leaves out the added running cost of old genset, so it is too low. This asset can grow at an '
         + 'overnight cost of 0. If it has a cost, enter its overnight cost: its running cost then counts too.'])
-    expect(projectFlagWords(['lcoe_leaves_out_shared_running_cost'])).toEqual(
+    expect(projectFlagWords(['lcoe_leaves_out_shared_running_cost:350400:EUR'])).toEqual(
       ['The LCOE leaves out the added running cost of equipment the project does not buy, such as a fuel supply or an '
-        + 'existing generator, so it is too low.'])
+        + 'existing generator (€\u00a0350\u00a0k a year on average). The real figure is higher.'])
   })
 
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {

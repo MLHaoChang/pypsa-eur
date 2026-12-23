@@ -997,8 +997,11 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
   lcoe_leaves_out_running_cost: v => `The LCOE leaves out the added running cost of ${assetLabel(v)}, so it is too low. `
     + 'This asset can grow at an overnight cost of 0. If it has a cost, enter its overnight cost: its running cost then counts too.',
-  lcoe_leaves_out_shared_running_cost: () => 'The LCOE leaves out the added running cost of equipment the project does not buy, '
-    + 'such as a fuel supply or an existing generator, so it is too low.',
+  lcoe_leaves_out_shared_running_cost: v => {
+    const [amount, currency] = v.split(':')
+    return 'The LCOE leaves out the added running cost of equipment the project does not buy, such as a fuel supply or an existing '
+      + `generator (${signedMoney(Number(amount), currency)} a year on average). The real figure is higher.`
+  },
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
   remaining_basis_written_off: v => `${taxLayerLabel(v)}: the tax value not yet depreciated is deducted in the last year of the case.`,
