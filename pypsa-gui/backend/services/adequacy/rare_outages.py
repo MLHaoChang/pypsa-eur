@@ -26,6 +26,8 @@ import sys
 
 import numpy as np
 
+from services.adequacy.run_up import plan_of, repeated
+
 __all__ = [
     "MIN_DRAWN",
     "RareOutage",
@@ -169,26 +171,40 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
     weights = np.asarray(inputs.weights, dtype=float)
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
     store = bool(_stores(inputs, areas))
+    # E4-35: with stores an outage before the counted hours can cost some of
+    # them, so a line is weighed by the chance of one in the run-up or in them.
+    # Whether it is drawn often enough goes by the counted hours alone.
+    plan = plan_of(inputs, areas) if store else None
+    again = repeated(inputs)
     out = []
     for name, kind, chain, place, members in _chains(inputs, areas):
         q = float(chain.q)
         if q <= 0.0:
             continue
-        chance, hours, mwh = [], [], []
-        for _label, start, end in inputs.periods:
+        chance, hours, mwh, counted = [], [], [], []
+        for (_label, start, end), twice in zip(inputs.periods, again):
             if members and not any(_serves(u, start, end) for u in members):
                 p = 0.0
             else:
                 step_h = None if inputs.step_h is None else inputs.step_h[start:end]
                 p = touch_probability(q, chain.mttr_hours, end - start, step_h)
             rare = 0.0 < n * p < MIN_DRAWN
+            counted.append(p if rare else 0.0)
+            if rare and plan is not None and twice:
+                times = plan.repeats + 1
+                p = touch_probability(
+                    q,
+                    chain.mttr_hours,
+                    (end - start) * times,
+                    None if step_h is None else np.tile(step_h, times),
+                )
             per_hour = (p if store else q) if rare else 0.0
             w = weights[start:end]
             chance.append(p if rare else 0.0)
             hours.append(per_hour * float(w.sum()))
             mwh.append(per_hour * float((w * load[start:end]).sum()))
         if any(chance):
-            needed = math.ceil(MIN_DRAWN / min(p for p in chance if p > 0.0))
+            needed = math.ceil(MIN_DRAWN / min(p for p in counted if p > 0.0))
             out.append(
                 RareOutage(
                     str(name),

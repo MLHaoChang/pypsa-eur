@@ -394,3 +394,20 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert front._mc_record({**res, "clock": CLOCK}, 0.1)["clock"] == CLOCK
     assert "Steps of 3 h." not in str(evidence._t_certification({}))
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (4, True), (5, False)])
+def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, old):
+    # Revision 5 (E4-35): storage no longer starts such a week full.
+    def net(weight, store=True):
+        n = _net()
+        n.snapshot_weightings.loc[:] = weight
+        if store:
+            n.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0)
+        return n
+
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, net(1095.0)) is old
+    assert R.outdated(rec, net(1095.0, store=False)) is False
+    assert R.outdated(rec, net(1.0)) is False
+    assert R.outdated(rec, None) is old

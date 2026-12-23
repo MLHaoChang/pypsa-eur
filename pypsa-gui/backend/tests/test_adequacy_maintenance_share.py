@@ -156,13 +156,28 @@ def test_a_window_costs_what_it_costs_on_the_full_year(
     ) == pytest.approx((hours, hours * max(load)))
 
 
-@pytest.mark.parametrize("axis, hours", [((168, WEEK_W), 12.0), ((8760, 1.0), 20.0)])
-def test_a_window_into_the_next_repeat_finds_the_storage_full_again(axis, hours):
-    # Why the summary says so: 8 h in one copy and 32 h in the next, 20 h of
-    # storage each, against 40 h in a row on the year.
+@pytest.mark.parametrize("axis, hours", [((168, WEEK_W), 20.0), ((8760, 1.0), 20.0)])
+def test_a_window_into_the_next_repeat_costs_what_it_costs_on_the_year(axis, hours):
+    # E4-35: 8 h in one copy and 32 h in the next, on one filling of storage.
     got = _exact(
         [5.0], [("a", 160, 200)], storage=(BESS,), hours=axis[0], weight=axis[1]
     )
+    assert got[0] == pytest.approx(hours)
+
+
+@pytest.mark.parametrize("axis", [(168, WEEK_W), (8760, 1.0)])
+@pytest.mark.parametrize(
+    "windows, hours",
+    [
+        # 90 MWh used, 70 back by the next one in the next copy: 80 MWh
+        # carry 8 of its 10 hours.
+        ((("a", 100, 110), ("a", 180, 190)), 2.0),
+        # Over three copies: 11 of the 344 hours on 100 MWh.
+        ((("a", 1000, 1344),), 333.0),
+    ],
+)
+def test_storage_enters_a_copy_as_the_windows_before_left_it(axis, windows, hours):
+    got = _exact([9.0], windows, storage=(BESS,), hours=axis[0], weight=axis[1])
     assert got[0] == pytest.approx(hours)
 
 
@@ -487,7 +502,7 @@ def test_the_editor_says_how_often_the_simulation_runs_and_the_run_does(
     project(("genset_1", 144, 312), ("genset_2", 1010, 1020))
     note = client.get("/api/results/fmeca/maintenance").json()["simulation_note"]
     assert "up to 3 times" in note
-    assert "starts with full storage" in note  # the project has a battery
+    assert "Storage can add runs" in note  # it has a battery
     got = client.post("/api/results/mc", json={"draws": 20})
     assert got.status_code in (200, 202), got.text
     deadline = time.time() + 120.0
@@ -534,7 +549,7 @@ def test_the_note_before_the_run(windows, weight, freq, said):
 
 
 @pytest.mark.parametrize("stores", [False, True])
-def test_storage_filled_again_with_each_repeat_is_said_before_and_after(stores):
+def test_the_editor_says_that_storage_adds_runs(stores):
     from dataclasses import replace
 
     windows = _windows(("a", 160, 200))
@@ -544,8 +559,8 @@ def test_storage_filled_again_with_each_repeat_is_said_before_and_after(stores):
     fleet = replace(_inputs(), storage=(BESS,) if stores else ())
     after = _apply(fleet, windows)[1]["summary"]
     for said in (before["simulation_note"], after):
-        assert ("Each repeat starts with full storage" in said) is stores
         assert "no season" in said
+    assert ("Storage can add runs" in before["simulation_note"]) is stores
 
 
 def test_the_note_gives_the_refusal_of_several_weeks():

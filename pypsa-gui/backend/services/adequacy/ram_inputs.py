@@ -808,11 +808,6 @@ REPEATED = (
     ". The modelled hours are repeated over the year, and each window falls on its "
     "dates there. The modelled hours have no season, so a window has none either"
 )
-#: ... and the fleet has storage: a run holds one repeat, not two in a row.
-STORES_REFILLED = (
-    ". Each repeat starts with full storage, so a window that runs from one into the "
-    "next can give too few hours without supply"
-)
 #: Steps longer than an hour:
 WHOLE_STEPS = ". A step that a window touches counts as out in full"
 #: A window on an element the MC does not sample:
@@ -923,6 +918,11 @@ def _repeated(snapshots, hoy, step, weighted) -> tuple:
 
 
 def window_runs(by_comp: dict, first: int, n: int, step: float) -> list:
+    """``window_copies`` without the order."""
+    return window_copies(by_comp, first, n, step)[0]
+
+
+def window_copies(by_comp: dict, first: int, n: int, step: float) -> tuple:
     """``[(share of the year, {component: mask over the n steps}), ...]`` (E4-10).
 
     The year is the modelled hours repeated: they start in hour ``first`` of
@@ -932,7 +932,10 @@ def window_runs(by_comp: dict, first: int, n: int, step: float) -> list:
     copy cut off by the year's end only the hours within the year can be out;
     it counts in full like the others, so the shares of the touched copies can
     add up to a little over 1 and the run without windows then takes that off
-    again: hour by hour, what a window changes counts once."""
+    again: hour by hour, what a window changes counts once.
+
+    With them each copy's place in that list, in the order of the year: what
+    was out in the weeks before is what the stores start from (E4-35)."""
     import numpy as np
 
     length = n * step
@@ -949,7 +952,9 @@ def window_runs(by_comp: dict, first: int, n: int, step: float) -> list:
         for a, b in by_comp[comp]:
             year[a:b] = True
         masks.append((year[hours % YEAR_H] & inside).any(axis=2))
-    kinds, count = np.unique(np.concatenate(masks, axis=1), axis=0, return_counts=True)
+    kinds, order, count = np.unique(
+        np.concatenate(masks, axis=1), axis=0, return_inverse=True, return_counts=True
+    )
     share = count * length / YEAR_H
     hit = kinds.any(axis=1)
     rest = 1.0 - float(share[hit].sum())
@@ -957,9 +962,11 @@ def window_runs(by_comp: dict, first: int, n: int, step: float) -> list:
         (float(x), dict(zip(comps, np.split(row, len(comps)))))
         for x, row in zip(share[hit], kinds[hit])
     ]
-    if abs(rest) > 1e-9 or not runs:
+    place = np.cumsum(hit) - 1
+    if abs(rest) > 1e-9 or not runs or not hit.all():
         runs.insert(0, (rest, {c: np.zeros(n, dtype=bool) for c in comps}))
-    return runs
+        place = np.where(hit, place + 1, 0)
+    return runs, tuple(int(place[k]) for k in np.ravel(order))
 
 
 def _too_many(n: int) -> str:
@@ -992,11 +999,18 @@ def simulation_note(windows, snapshots, weights, may_sample, *, stores=False) ->
         return {"simulation_note": str(exc), "simulation_refused": True}
     if n > MAX_RUNS:
         return {"simulation_note": _too_many(n), "simulation_refused": True}
-    said = REPEATED.removeprefix(". ") + (STORES_REFILLED if stores else "")
+    said = REPEATED.removeprefix(". ")
+    # E4-35: the stores start a copy from what the copies before left them.
+    again = (
+        ". Storage can add runs: a copy starts with what the copies before it left in "
+        "store"
+        if stores
+        else ""
+    )
     return {
         "simulation_note": f"{said}. The reliability simulation "
         f"runs up to {n} {'time' if n == 1 else 'times'}, once for each different copy "
-        "the windows make. Capacity credit (ELCC) with these windows needs a full "
+        f"the windows make{again}. Capacity credit (ELCC) with these windows needs a full "
         "modelled year."
     }
 
@@ -1015,7 +1029,7 @@ def _over_the_year(
 
     index = {u.name: i for i, u in enumerate(inputs.units)}
     mine = {c: spans for c, spans in by_comp.items() if c in index}
-    runs = window_runs(mine, *_repeated(snapshots, *axis))
+    runs, order = window_copies(mine, *_repeated(snapshots, *axis))
     if len(runs) > MAX_RUNS:
         raise MaintenanceError("mw_too_many_states", _too_many(len(runs)))
     weighted = axis[2]
@@ -1041,13 +1055,11 @@ def _over_the_year(
     )
     n = sum(len(spans) for spans in mine.values())
     summary = f"{n} of {len(windows)} maintenance windows modelled{REPEATED}"
-    if inputs.storage:
-        summary += STORES_REFILLED
     if axis[1][weighted].max() > 1.0:
         summary += WHOLE_STEPS
     if not_in_fleet:
         summary += NOT_IN_FLEET_WINDOWS
-    return replace(inputs, planned_states=planned), {
+    return replace(inputs, planned_states=planned, planned_year=order), {
         "applied": sorted(mine),
         "not_in_fleet": not_in_fleet,
         "summary": summary,
