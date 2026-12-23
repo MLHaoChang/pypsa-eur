@@ -227,7 +227,7 @@ def test_rows_reconcile_before_and_after_a_save_and_load(case, client, install_n
         assert unestablished == [], before
         assert "demand_months_scaled" in before["flags"]
         assert len(before["demand_months_scaled"]) == 10
-        assert "multiplied by 6 to cover a full year" in before["demand_charge_note"]
+        assert "January counts 6 times, July counts 6 times" in before["demand_charge_note"]
     else:
         assert unestablished == [], before
 

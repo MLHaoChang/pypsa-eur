@@ -5,7 +5,7 @@
 
 One week weighted to 8 760 h counted its energy for the year and its demand
 charge for one month: 10 MW at 12 EUR/kW-month cost 120 000 EUR a year instead
-of 1 440 000. A monthly charge is now multiplied by 12 / modelled local months.
+of 1 440 000. The modelled local months now share twelve, by how much of each is covered.
 """
 
 from __future__ import annotations
@@ -115,15 +115,59 @@ def test_rising_demand_tiers_are_scaled_too():
     assert abs(compute_objective_decomposition(n, cb)["gap_pct"]) < 1e-6
 
 
-def test_the_factor_counts_local_billing_months():
-    two = pd.date_range("2030-01-28", periods=168, freq="h")
-    assert set(_factors(_flat(two), _item()).values()) == {6.0}
-    # 23:00 UTC on 31 January is February in Berlin.
+def _by_month(n, *items, **extra):
+    return {k["month"]: k["months_factor"] for k in _spec(n, *items, **extra)["keys"]}
+
+
+def test_the_twelve_months_are_shared_by_how_much_of_each_is_covered():
+    # 23:00 UTC on 31 January is February in Berlin: 167 h of 744 against 1 h of 672.
     edge = pd.date_range("2030-01-25", periods=168, freq="h")
-    assert set(_factors(_flat(edge), _item()).values()) == {12.0}
-    assert set(_factors(_flat(edge), _item(), timezone="Europe/Berlin").values()) == {
-        6.0
+    assert _by_month(_flat(edge), _item()) == {"2030-01": 12.0}
+    jan, feb = 167 / 744, 1 / 672
+    shared = _by_month(_flat(edge), _item(), timezone="Europe/Berlin")
+    assert shared == {
+        "2030-01": pytest.approx(12 * jan / (jan + feb)),
+        "2030-02": pytest.approx(12 * feb / (jan + feb)),
     }
+    assert shared["2030-01"] == pytest.approx(11.921, abs=5e-4)
+    assert sum(shared.values()) == pytest.approx(12.0)
+
+
+def test_a_week_that_stands_for_more_of_the_year_takes_more_of_the_months():
+    winter = pd.date_range("2030-01-07", periods=168, freq="h")
+    summer = pd.date_range("2030-07-08", periods=168, freq="h")
+    weeks = np.repeat([[39.0], [13.0]], 168, axis=0) * 8760 / 8736
+    # January and July have the same hours, so only the weights count: 3 to 1.
+    assert _by_month(_flat(winter.append(summer), weeks), _item()) == {
+        "2030-01": pytest.approx(9.0),
+        "2030-07": pytest.approx(3.0),
+    }
+    february = pd.date_range("2030-02-04", periods=168, freq="h")
+    assert _by_month(_flat(winter.append(february)), _item()) == {
+        "2030-01": pytest.approx(12 * 672 / (672 + 744)),
+        "2030-02": pytest.approx(12 * 744 / (672 + 744)),
+    }
+
+
+def test_a_full_year_on_another_clock_pays_twelve_months_not_thirteen():
+    year = pd.date_range("2030-01-01", periods=8760, freq="h")
+    winter = _item("winter", periods=[{"name": "w", "rate": 12.0, "months": [1, 2]}])
+    n = _flat(year)
+    assert set(_by_month(n, _item()).values()) == {1.0}
+    # Berlin reads the last hour as January 2031.
+    spec = _spec(n, _item(), winter, timezone="Europe/Berlin")
+    by = {(k["item"], k["month"]): k["months_factor"] for k in spec["keys"]}
+    of = {m: f for (item, m), f in by.items() if item == "demand"}
+    assert len(of) == 13 and sum(of.values()) == pytest.approx(12.0)
+    assert of["2030-06"] == pytest.approx(1.0, abs=0.002)
+    assert of["2031-01"] == pytest.approx(1 / 744, rel=0.01)
+    # Every month is modelled: the winter item is established, its extra January is not a whole one.
+    assert spec["info"]["seasonal_items"] == [] and spec["info"]["scaled_months"] == []
+    assert by["winter", "2031-01"] == of["2031-01"]
+    note = L.demand_year_note(spec["info"])
+    assert note.startswith("The year touches 13 billing months")
+    assert "assumes" not in note
+    assert "bills all 13 months" in L.demand_bill_note(spec["info"])
 
 
 def test_a_period_that_is_not_a_year_is_not_scaled():
@@ -139,14 +183,12 @@ def test_twelve_modelled_months_are_not_scaled():
     assert len(spec["keys"]) == 12 and {k["months_factor"] for k in spec["keys"]} == {
         1.0
     }
-    # A thirteenth label (the year read on another clock) never scales down.
-    assert (
-        L.demand_month_factors(
-            _flat(year),
-            L._parse({**_commercial(_tariff(_item())), "timezone": "America/Bogota"}),
-        )
-        == {}
-    )
+    # Twelve typical weeks model every month: each peak is its own month's.
+    weeks = [
+        pd.date_range(f"2030-{m:02d}-08", periods=168, freq="h") for m in range(1, 13)
+    ]
+    typical = _spec(_flat(weeks[0].append(weeks[1:])), _item())
+    assert {k["months_factor"] for k in typical["keys"]} == {1.0}
 
 
 def test_an_item_for_some_months_only_is_not_established():
@@ -207,11 +249,16 @@ def test_each_investment_period_has_its_own_factor():
     n.investment_periods = [2030, 2040]
     n.snapshot_weightings.loc[:, :] = 8760.0 / 168
     spec = _spec(n, _item())
-    assert {(k["inv_period"], k["months_factor"]) for k in spec["keys"]} == {
+    assert [(k["inv_period"], k["months_factor"]) for k in spec["keys"]] == [
         (2030, 12.0),
-        (2040, 6.0),
-    }
-    assert "12 in 2030, 6 in 2040" in L.demand_year_note(spec["info"])
+        (2040, pytest.approx(12 * (4 / 31) / (4 / 31 + 3 / 28))),
+        (2040, pytest.approx(12 * (3 / 28) / (4 / 31 + 3 / 28))),
+    ]
+    note = L.demand_year_note(spec["info"])
+    assert (
+        "2030: The monthly demand charge" in note and "January counts 12 times." in note
+    )
+    assert "January counts 6.56 times, February counts 5.44 times" in note
 
 
 def _old_record(n, items):
@@ -281,7 +328,7 @@ def test_the_workbook_says_how_the_charge_was_scaled(monkeypatch):
     from services.results import cost_breakdown, economics_by_carrier
     from services.results_workbook import views_network as V
 
-    note = "The monthly demand charge is multiplied by 12 to cover a full year."
+    note = "The monthly demand charge for the full year is estimated from the months covered: January counts 12 times."
     cb = {
         "total": 1.0,
         "capex": 0.0,
@@ -369,7 +416,7 @@ def test_nothing_is_scaled_without_an_item_for_every_month():
     assert not L.demand_scaled_by_config(n, _commercial(_tariff(winter)))
     info = _spec(n, winter)["info"]
     note = L.demand_year_note(info)
-    assert "multiplied" not in note and "winter is not established" in note
+    assert "estimated" not in note and "winter is not established" in note
     assert info["scaled_months"] == [] and len(info["not_established"]) == 11
     # With an item for every month beside it, the other months are scaled and still missing for the first.
     info = _spec(n, _item(), winter)["info"]
@@ -384,7 +431,7 @@ def test_the_run_log_says_how_the_charge_was_scaled():
         L.materialise_poc_prices(
             _flat(weight=weight), _commercial(_tariff(_item())), log=lines.append
         )
-        assert any("multiplied by 12 to cover a full year" in x for x in lines) is said
+        assert any("January counts 12 times" in x for x in lines) is said
 
 
 def test_a_charge_of_0_marks_no_old_plan():
@@ -413,7 +460,9 @@ def test_the_bill_and_the_report_say_that_the_plan_counts_more():
 
     info = _spec(_flat(), _item())["info"]
     note = L.demand_bill_note(info)
-    assert "covers only the modelled months" in note and "multiplies it by 12 " in note
+    assert (
+        "covers only the modelled months" in note and "January counts 12 times." in note
+    )
     assert L.demand_bill_note(None) is None
     assert L.demand_bill_note(_spec(_flat(weight=1.0), _item())["info"]) is None
     cost = {"by_component": [{"component": "Commercial", "total": 1.0}]}
@@ -436,10 +485,26 @@ def test_the_gap_scales_only_what_the_solve_scaled():
         assert d["lp"] == pytest.approx(d["billed"])
         return d["lp"], [c for c in d["causes"] if c["cause"] == "months_scaled"]
 
+    def demand_of_a_week_in_two_months():
+        n = _flat(pd.date_range("2030-01-25", periods=168, freq="h"))
+        n.loads_t.p_set = pd.DataFrame(
+            {"load": [10.0] * 167 + [2.0]}, index=n.snapshots
+        )
+        _, cfg = _solve(
+            n, {**_commercial(_tariff(_item())), "timezone": "Europe/Berlin"}
+        )
+        gap = G.billing_vs_lp_gap(n, cfg.commercial, B.bill_site(n, cfg.commercial))
+        assert gap["gates"] == []
+        return next(iter(gap["periods"].values()))["demand"]
+
+    d = demand_of_a_week_in_two_months()
+    # GK finance's own figure: 11.921 x 120 000 + 0.079 x 24 000.
+    assert d["lp"] == pytest.approx(d["billed"]) == pytest.approx(1_432_400, abs=100)
+
     amount, (cause,) = demand(None, _item(), winter)
     assert amount == pytest.approx((12 + 1) * ONE_MONTH)
     assert (
-        cause["factor"] == 12.0
+        cause["factors"] == {"2030-01": 12.0}
         and cause["amount"] == 0.0
         and len(cause["months"]) == 11
     )

@@ -36,7 +36,7 @@ Every difference the model explains is a cause with a COMPUTED amount:
   * `settlement_only` — a contract with no LP term: its settled amount;
   * `months_not_established` / `partial_months` — disclosures: both sides
     compare the same sampled months (WP2.1b), so their amount is 0;
-  * `months_scaled` — a disclosure too: both sides × 12 / the modelled months;
+  * `months_scaled` — a disclosure too: both sides count each month as the solve did;
   * `ratchet_seed` — a ratchet whose lookback is partly unknown: amount None
     plus `ratchet_seed_missing` (both sides bill the lower bound);
   * `config_changed_since_solve` — the bill rates an edited config on the old
@@ -512,13 +512,15 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
             # The bill rates the modelled months; the LP charged them for the
             # year (E1-07): both sides take the solve's own factor.
             seasonal = demand_info.get("seasonal_items") or []
-            months_factor = float((demand_info.get("month_factors") or {}).get(
-                "_" if period is None else str(period), 1.0))
+            factors = (demand_info.get("month_factors") or {}).get(
+                "_" if period is None else str(period)) or {}
             for item in by_kind["demand"]:
                 b = billed_of(item.id)
                 reason = _lp._lp_reason(item)
-                if b is not None and reason is None and item.id not in seasonal:
-                    b *= months_factor
+                if b is not None and reason is None and factors and item.id not in seasonal:
+                    # A month without a row of the item (NaN in the join) billed nothing.
+                    b = float(sum(v * factors.get(m, 1.0)
+                                  for m, v in res.monthly[item.id].dropna().items()))
                 lp_i = 0.0 if reason is not None or demand is None and not wanted_demand else (
                     None if demand is None else (demand.get(item.id) or {}).get(period, 0.0))
                 rows[item.id] = {"lp": lp_i, "billed": b}
@@ -532,8 +534,8 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
             if gone:
                 causes.append({"cause": "months_not_established", "amount": 0.0,
                                "months": gone})
-            if months_factor != 1.0 and set(demand_info.get("items") or []) - set(seasonal):
-                causes.append({"cause": "months_scaled", "amount": 0.0, "factor": months_factor,
+            if factors and set(demand_info.get("items") or []) - set(seasonal):
+                causes.append({"cause": "months_scaled", "amount": 0.0, "factors": dict(factors),
                                "months": _of_period(demand_info.get("scaled_months") or [],
                                                     period, ax.multi)})
             partial = _of_period(demand_info.get("partial_months") or [], period, ax.multi)

@@ -522,7 +522,7 @@ describe('AggregatedOverview bound view (A5.2 S3b-2)', () => {
 // E1-07: a sampled year's monthly demand charge is scaled to twelve months.
 // The assumption stands under the cost figures it is part of.
 describe('the demand-charge note', () => {
-  const NOTE = 'The monthly demand charge is multiplied by 12 to cover a full year.'
+  const NOTE = 'The monthly demand charge for the full year is estimated from the months covered: January counts 12 times.'
   const withCommercial = (commercial: { demand_charge_note?: string } | null) =>
     vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
       capex: 0, capex_lifetime: 0, capex_expansion: 0, capex_expansion_lifetime: 0,

@@ -113,7 +113,7 @@ def test_every_lp_fixture_is_fully_attributed(case):
         causes = {c["cause"]: c for c in per["demand"]["causes"]}
         # E1-07: both sides stand for twelve months, by the solve's factor.
         assert "months_not_established" not in causes
-        assert causes["months_scaled"]["factor"] == 6.0
+        assert causes["months_scaled"]["factors"] == {"2030-01": 6.0, "2030-07": 6.0}
         assert len(causes["months_scaled"]["months"]) == 10
         assert causes["months_scaled"]["amount"] == 0.0
         sampled = bill.per_period[None].per_item_sampled["demand"]
