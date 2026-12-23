@@ -83,7 +83,8 @@ def test_the_connection_and_the_capacity_say_how_far_the_grid_holds():
     share, vm, _ = grid_holds(net, _outage(net, "A-B-1"))
     says = (
         "The grid itself does not hold this hour's full load and generation there: "
-        f"up to {share} % with A-B-1 out ({vm:.2f} pu at B), up to {share} % with A-B-2 out ({vm:.2f} pu at B). "
+        f"up to {share} % with A-B-1 out (lowest voltage then {vm:.2f} pu, at B), "
+        f"up to {share} % with A-B-2 out (lowest voltage then {vm:.2f} pu, at B). "
         "Check the grid's data for these outages, or choose another hour"
     )
     row = _connection(net, 5.0)
@@ -103,6 +104,33 @@ def test_a_calculation_without_a_solution_at_any_load_says_that_instead(monkeypa
         "(A-B-1, A-B-2). No solution was found at a lower load either: A-B-1, A-B-2. "
         "Check the grid's data for these outages, or choose another hour"
     )
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_an_outage_that_solves_at_full_load_from_another_start_is_not_said_to_fail_there(
+    monkeypatch, both
+):
+    net = _weak()
+    monkeypatch.setattr(
+        capacity,
+        "grid_holds",
+        lambda net, o: (100 if both or o.contingency_id == "A-B-1" else 94, 0.81, "B"),
+    )
+    text = _left_out(net, _branch_set(net), _evaluate(net, _branch_set(net)), "now")[0]
+    start = "At full load and generation a solution was found only from another starting point: with A-B-1 out "
+    if both:
+        assert "does not hold" not in text
+        assert (
+            f"{start}(lowest voltage 0.81 pu at B), with A-B-2 out (lowest voltage 0.81 pu at B). "
+            "Treat these outages as close to the grid's limit. Check" in text
+        )
+    else:
+        assert (
+            "there: up to 94 % with A-B-2 out (lowest voltage then 0.81 pu, at B). "
+            + start
+            in text
+        )
+        assert "(lowest voltage 0.81 pu at B). Treat this outage as close" in text
 
 
 def test_only_the_named_outages_are_looked_at(monkeypatch):

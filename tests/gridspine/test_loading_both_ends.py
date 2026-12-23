@@ -244,7 +244,7 @@ PROFILE = load_grid_code("generic_assumed")
 #: How far ``_weak`` holds each of its two outages (test_grid_holds.py checks the figures).
 HOLDS = (
     "The grid itself does not hold this hour's full load and generation there: up to 91 % with A-B-1 out "
-    "(0.69 pu at B), up to 91 % with A-B-2 out (0.69 pu at B). Check the grid's data for these outages, or choose "
+    "(lowest voltage then 0.69 pu, at B), up to 91 % with A-B-2 out (lowest voltage then 0.69 pu, at B). Check the grid's data for these outages, or choose "
     "another hour"
 )
 

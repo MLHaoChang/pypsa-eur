@@ -291,11 +291,15 @@ def _left_out(net, cset, base: _State, before: str) -> tuple:
     if none:
         rows = {r.contingency_id: r for r in cset.itertuples(index=False)}
         holds = {cid: grid_holds(net, rows[cid]) for cid in none[:NAMED]}
-        far = [f"up to {h[0]} % with {cid} out ({h[1]:.2f} pu at {h[2]})" for cid, h in holds.items() if h]
+        far = [f"up to {h[0]} % with {cid} out (lowest voltage then {h[1]:.2f} pu, at {h[2]})"
+               for cid, h in holds.items() if h and h[0] < 100]
+        near = [f"with {cid} out (lowest voltage {h[1]:.2f} pu at {h[2]})" for cid, h in holds.items() if h and h[0] == 100]
         never = [cid for cid, h in holds.items() if not h]
         unsolved = ". ".join(x for x in (
             f"the load flow {NO_SOLUTION} in {len(none)} of {len(base.n1)} outages, even {before} ({_named(none)})",
             far and f"The grid itself does not hold this hour's full load and generation there: {', '.join(far)}",
+            near and f"At full load and generation a solution was found only from another starting point: {', '.join(near)}. "
+                     f"Treat {'this outage' if len(near) == 1 else 'these outages'} as close to the grid's limit",
             never and f"No solution was found at a lower load either: {', '.join(never)}",
             f"Check the grid's data for {'this outage' if len(none) == 1 else 'these outages'}, or choose another hour",
         ) if x)
