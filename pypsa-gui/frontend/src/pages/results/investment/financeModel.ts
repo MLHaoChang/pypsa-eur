@@ -992,16 +992,12 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',
   island_critical_load_mw: v => `The island capability carries a mean critical load of ${v} MW.`,
-  contract_starts: v => {
-    const at = v.lastIndexOf(':')
-    return `Contract “${v.slice(0, at)}” counts its years from ${v.slice(at + 1)}, not from the start of the case.`
-  },
   contract_paid: v => {
     const [last, first, ...id] = v.split(':').reverse()
     const name = `Contract “${id.reverse().join(':')}”`
     return first === last ? `${name} is paid in ${first} only.` : `${name} is paid from ${first} to ${last}.`
   },
-  contract_never_paid: v => `Contract “${v}” is never paid in this case: its years are over before its plant starts, or begin after the last year. Check its length and start year.`,
+  contract_never_paid: v => `Contract “${v}” is never paid in this case: its years are over before its plant starts, or begin after the last year. Check its tenor and first year.`,
   contract_cut_by_horizon: v => {
     const at = v.lastIndexOf(':')
     return `Contract “${v.slice(0, at)}” runs on after ${v.slice(at + 1)}, the last year of the case: the later years are not counted.`
@@ -1077,6 +1073,10 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
   const lifeEnds = flags.filter(f => f.startsWith(LIFE_ENDS))
     .map(f => f.slice(LIFE_ENDS.length).split(':').slice(0, -2).join(':'))
   const noLifetime = flags.filter(f => f.startsWith(LIFETIME_UNKNOWN)).map(f => assetLabel(f.slice(LIFETIME_UNKNOWN.length)))
+  // A paid contract has one line on its years (E5-20); how it ends comes from its other flag.
+  const endOf = (code: string) => new Set(flags.filter(f => f.startsWith(`${code}:`)).map(f => f.slice(code.length + 1, f.lastIndexOf(':'))))
+  const [endsEarly, cut] = [endOf('contract_ends'), endOf('contract_cut_by_horizon')]
+  const paid = new Set(flags.filter(f => f.startsWith('contract_paid:')).map(f => f.split(':').slice(1, -2).join(':')))
   let lifetimeSaid = false
   const line = (text: string, code: string) =>
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
@@ -1102,6 +1102,15 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     const key = colon < 0 ? f : f.slice(0, colon)
     // Headline caveats and Counterfactual are both rendered in this report.
     if (BASELINE_CAVEATS.some(([code]) => code === key)) return []
+    if (key === 'contract_ends' || key === 'contract_cut_by_horizon') {
+      if (paid.has(f.slice(colon + 1, f.lastIndexOf(':')))) return []
+    }
+    if (key === 'contract_paid') {
+      const id = f.split(':').slice(1, -2).join(':')
+      const text = PROJECT_FLAG_WORDS.contract_paid(f.slice(colon + 1))
+      return [line(cut.has(id) ? `${text.slice(0, -1)}, the last year of the case. Its later years are not counted.`
+        : endsEarly.has(id) ? `${text} The case runs on after that without it.` : text, f)]
+    }
     const words = PROJECT_FLAG_WORDS[key]
     return [line(words ? words(colon < 0 ? '' : f.slice(colon + 1)) : UNDESCRIBED_FLAG, f)]
   })

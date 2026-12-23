@@ -267,13 +267,11 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         lines[key] = arr if ok else None
         meta[key] = first
     horizon = tl.cod_year + tl.analysis_years - 1
-    for cid, (first_y, last_y) in sorted(contracts.items()):
+    for cid, (_first_y, last_y) in sorted(contracts.items()):
         if cid not in paying:
             flags.append(f"contract_never_paid:{cid}")
             continue
         flags.append(f"contract_paid:{cid}:{paying[cid]}:{min(last_y, horizon)}")
-        if first_y > tl.cod_year:
-            flags.append(f"contract_starts:{cid}:{first_y}")
         if last_y < horizon:
             flags.append(f"contract_ends:{cid}:{last_y}")
         elif last_y > horizon:

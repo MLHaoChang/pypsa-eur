@@ -611,8 +611,8 @@ def _indexed_from_first_year(parsed, first_years: dict[str, int]):
         if c.id in first_years and getattr(c, "indexation_pct_per_year", 0.0) and c.base_year is None:
             if getattr(c, "changes_dispatch", False):
                 raise FinanceRefused(f"contract_base_year_missing:{c.id}",
-                                     f"Contract {c.id} is indexed and sets the dispatch, and its first "
-                                     "year is not the only year modelled: give it a base year")
+                                     f"Contract “{c.id}” is indexed and sets the dispatch, and its first "
+                                     "year is not the only year modelled. Enter its base year (indexation).")
             c = c.model_copy(update={"base_year": first_years[c.id]})
         out.append(c)
     return parsed.model_copy(update={"contracts": out})
