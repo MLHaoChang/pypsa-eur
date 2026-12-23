@@ -5,10 +5,10 @@ Work in progress on PR 1a, 1b and the range of PR 2, on top of #3111, #3136 and 
 
 diff --git a/pypsa-gui/backend/services/adequacy/product_dispatch.py b/pypsa-gui/backend/services/adequacy/product_dispatch.py
 new file mode 100644
-index 0000000000..5338666e09
+index 0000000000..9cdcf0c974
 --- /dev/null
 +++ b/pypsa-gui/backend/services/adequacy/product_dispatch.py
-@@ -0,0 +1,1001 @@
+@@ -0,0 +1,1006 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""
@@ -66,6 +66,10 @@ index 0000000000..5338666e09
 +_LOSS, _MAKE_UP, _DRAW, _KEEP = 100.0, 1.0, 3.0, 0.2
 +#: How much more the first hour of the window counts than the one after its last.
 +_EARLY, _EARLY_MAKE_UP = 0.1, 0.5
++#: How much more a make-up of the first product earns than one of the last. Without it, which product the spare
++#: production makes up would be left to the solver. With both extras it still earns less than ``_DRAW`` and less than
++#: an amount at its deadline.
++_FIRST_MAKE_UP = 0.5
 +#: A higher rank outweighs whatever its supply could give the ranks below, by this factor.
 +_RANK = 3.0
 +#: How much an hour outweighs the later ones when it is served first (``_hour_by_hour``).
@@ -828,8 +832,9 @@ index 0000000000..5338666e09
 +            cost[:, c] = (
 +                _LOSS * self.loss[b] / self.value[b] * (1.0 + self.early * sooner)
 +            )
-+        for p in self.products:
-+            cost[:, p.late] = -_MAKE_UP * (1.0 + _EARLY_MAKE_UP * sooner)
++        for k, p in enumerate(self.products):  # in the order in which they are served
++            order = 1.0 + _FIRST_MAKE_UP * (1.0 - k / len(self.products))
++            cost[:, p.late] = -_MAKE_UP * order * (1.0 + _EARLY_MAKE_UP * sooner)
 +            cost[:, p.gone] = 2.0 * _MAKE_UP
 +        for s in self.stores:
 +            cost[:, s.level] = -_KEEP / hours
@@ -1605,10 +1610,10 @@ index 0000000000..d92581956a
 +    }
 diff --git a/pypsa-gui/backend/tests/test_product_dispatch.py b/pypsa-gui/backend/tests/test_product_dispatch.py
 new file mode 100644
-index 0000000000..0407fd641d
+index 0000000000..a8a8d64eb3
 --- /dev/null
 +++ b/pypsa-gui/backend/tests/test_product_dispatch.py
-@@ -0,0 +1,933 @@
+@@ -0,0 +1,959 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""How a site delivers its products while machines are out (``product_dispatch``), against ``mc.py``, against
@@ -2069,6 +2074,32 @@ index 0000000000..0407fd641d
 +    assert account.short[first].sum() == pytest.approx(0.0, abs=1e-3)
 +    half = site.demand[site.products[second][0]][0] / 2
 +    np.testing.assert_allclose(account.short[second], half, atol=1e-3)
++
++
++@pytest.mark.parametrize("first, second", ["ab", "ba"])
++def test_the_product_served_first_is_made_up_first(first, second):
++    """Both are missed for 10 hours; afterwards 10 of the 50 MW are to spare for both together."""
++    n = _two_products(1.0, 1.0)
++    n.generators.loc["supply", "p_nom"] = 50.0
++    site = P.read_site(n, priority=[first, second])
++    account = P.Dispatch(site).run({"supply": _out(240, (24, 34))}, np.arange(240) % 24)
++    # 10 MW make 5 an hour, so 100 of the first take 20 hours, and then 100 of the second.
++    late = {x: np.flatnonzero(account.late[x] > 1e-3) for x in "ab"}
++    assert (late[first].min(), late[first].max()) == (34, 53)
++    assert (late[second].min(), late[second].max()) == (54, 73)
++
++
++def test_the_order_of_make_up_is_not_left_to_the_solver():
++    """A tie would be broken by whatever else is in the plan. An amount at its deadline still goes first, and a store
++    is never drawn on for either."""
++    d = P.Dispatch(P.read_site(_two_products(1.0, 1.0), priority=["b", "a"]))
++    first, last = d.products
++    assert (first.name, last.name) == ("b", "a")
++    earns = -d.cost(P.WINDOW)[:, [first.late, last.late]]
++    lost = d.cost(P.WINDOW)[:, last.gone]
++    assert np.all(earns[:, 0] > 1.2 * earns[:, 1])
++    assert np.all(earns[:, 1] + lost > earns[:, 0])
++    assert earns.max() < P._DRAW
 +
 +
 +def test_one_product_alone_has_no_assumed_order():

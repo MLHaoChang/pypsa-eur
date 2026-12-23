@@ -290,3 +290,11 @@ Limits:
 - **"Never helps", the one violation:** 1,658.5 MWh lost for good from the random state, 1,633.2 from the worst one, of 11,038 MWh. The worst state in the range also owes 15,769 MWh. W for what is lost for good is the largest over its own states. This state is a test.
 - **Both engine faults** have a test that fails on the old code.
 - **Repairs:** the app offers only exponential ones, so there is nothing to refuse; the docstring says what any other would need.
+
+**Builder, 23 December 2026: condition 2, `failing_helps` by brute force.** `repro/failing_helps.py`: 120 random sites, 504 h, extra outages for one machine at a time with all else the same; 3,044 comparisons. The rule (`product_range.effects`): a failure hurts a product when the machine gives to a place that leads to it, and helps when the machine serves another load and what it takes could reach the product without it.
+
+- **A fault found:** two products were made up in no fixed order, because both earned the plan the same. One store outage moved 7 % of a contract from one to the other. Now an amount at its deadline goes first, then the products in the order in which they are served. Sites with one product don't change.
+- **After that, 10 of 3,044 comparisons go against the rule,** by up to 0.6 % of the contract, on sites with two loads or more. In the case followed hour by hour it isn't a fault: what the plan puts aside for a later product also covers an outage nobody foresaw. The rule is therefore very good but not strict.
+- **Proposal, not yet approved:** at a site with more than one load, every machine on an assumed range gets its turn alone (`turn_all`). At a site with one load the rule decides.
+
+For part 2 (planning lead): when a goal is "not decided" only for want of the delivery connection's capacity, the result names that as the one thing to enter.
