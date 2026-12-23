@@ -165,10 +165,9 @@ def series_is_informative(values) -> bool:
     return bool((np.abs(fin - 1.0) > 1e-9).any())
 
 
-#: Round-off: a load this little above a grid point is on it, in MW, and so is a size within this share of a step.
-SNAP_MW = 1e-12
+#: Round-off: a size within this share of a step is on it.
 SIZE_SNAP = 1e-9
-#: A load this little above a state of an exact table is met, in MW: the Monte Carlo's own limit (``mc.SHORTFALL_TOL``).
+#: A load this little above a state is met, in MW: the Monte Carlo's own limit (``mc.SHORTFALL_TOL``).
 TIE_MW = 1e-6
 #: The most states a table may have, unless steps of 1 MW already need more.
 MAX_CELLS = 50_000
@@ -266,7 +265,7 @@ class CapacityDistribution:
         return float((self.probs[:k] * (load_mw - self._levels()[:k])).sum())
 
     # ── vectorised twins (Phase 12c-pre, plan v2.1 C4) ─────────────────
-    # The same grid rule as the scalar methods — ``ceil((x − SNAP_MW)/Δ)``,
+    # The same grid rule as the scalar methods — ``ceil((x − TIE_MW)/Δ)``,
     # ``x ≤ 0 → S = 1 / ES = 0``, beyond the table → ``S = 0`` — over an
     # ``(H,)`` array. Pinned equal to the scalar pair to 1e-12 on grid
     # points, negatives and beyond-table loads (test A12).
@@ -274,7 +273,7 @@ class CapacityDistribution:
     def _grid_index(self, x: np.ndarray) -> np.ndarray:
         if self.levels_mw is not None:
             return np.searchsorted(self.levels_mw, x - TIE_MW, side="left")
-        k = np.ceil((x - SNAP_MW) / self.delta_mw)
+        k = np.ceil((x - TIE_MW) / self.delta_mw)
         return np.clip(k, 0, len(self.probs)).astype(np.int64)
 
     def survival_vec(self, x_mw) -> np.ndarray:
@@ -1078,7 +1077,7 @@ def _eue_cells(residual, mixed, weights, delta_mw, *, fixed_up=frozenset(), exac
 
     ``expected_shortfall_vec`` is a pure grid lookup,
     ``ES_d(x) = x·F_d[j] − G_d[j]`` with
-    ``j = clip(ceil((x − SNAP_MW)/Δ), 0, n_d)`` — and the ``x`` values depend only
+    ``j = clip(ceil((x − TIE_MW)/Δ), 0, n_d)`` — and the ``x`` values depend only
     on the residual and the mixed units, NOT on the distribution. So the cells
     can be binned ONCE and every counterfactual becomes a dot product over the
     grid (``_eue_binned``), instead of ``2^k`` passes over ``H`` per unit.
@@ -1142,7 +1141,7 @@ def _eue_cells(residual, mixed, weights, delta_mw, *, fixed_up=frozenset(), exac
         xv = x[pos]
         wv = w[pos] * prob
         j = (exact._grid_index(xv) if exact is not None
-             else np.clip(np.ceil((xv - SNAP_MW) / delta_mw), 0, n_max).astype(np.int64))
+             else np.clip(np.ceil((xv - TIE_MW) / delta_mw), 0, n_max).astype(np.int64))
         np.add.at(A, j, wv * xv)
         np.add.at(B, j, wv)
     return A, B

@@ -204,6 +204,32 @@ def test_a_fleet_too_large_for_an_exact_table_says_how_far_off_it_can_be(monkeyp
     assert f"{rough['lole_hours'][1]:.4g} h" in out["fidelity_note"]
 
 
+@pytest.mark.parametrize("size", [1.0, 0.01, 0.0123456])
+def test_a_load_that_a_state_meets_up_to_rounding_is_met(size):
+    """On a table with steps and on one that keeps every state, as in the Monte Carlo."""
+    units = _units(size)
+    met = 3 * size
+    exact = _screen(units, np.full(24, met))["metrics"]["lole_hours"]
+    for above, same in ((1e-9, True), (1e-5, False)):
+        got = _screen(units, np.full(24, met + above))["metrics"]["lole_hours"]
+        assert (got == pytest.approx(exact, rel=1e-9)) is same
+
+
+def test_the_screening_panel_gets_the_range_as_a_note_of_its_own(monkeypatch):
+    from routers import results
+    from services.pypsa_service import PyPSAService
+    from tests.test_adequacy_occurrence import _two_farm_network
+
+    n = _two_farm_network()
+    n.generators.loc["gas1", "p_nom"] = 80.123456
+    PyPSAService.set_network(n)
+    assert results.get_copt()["rough_table_note"] is None
+    monkeypatch.setattr(C, "MAX_CELLS", 1)
+    out = results.get_copt()
+    assert "too many different unit sizes" in out["rough_table_note"]
+    assert out["fidelity_note"].endswith(out["rough_table_note"])
+
+
 def test_the_bounds_of_two_periods_add_up():
     exact = {"lole_hours": 2.0, "eue_mwh": 5.0}
     rough = {

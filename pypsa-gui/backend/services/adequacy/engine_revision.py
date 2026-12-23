@@ -18,7 +18,7 @@ Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
 
-Revision 4 (E4-44): the analytic outage table splits no size between two steps
+Revision 12 (E4-44; the numbers between belong to other corrections): the analytic outage table splits no size between two steps
 of 1 MW any more, and the import metric's step follows the import. A study that
 holds the table is marked unless its network proves that every size is a fixed
 whole number of MW and that it has no Link.
@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 4
+ENGINE_REVISION = 12
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -58,7 +58,7 @@ def outdated(record, n=None) -> bool:
         return False
     made_with = made_with if isinstance(made_with, int) else 1
     report = record.get("report")
-    if _holds(report, *_OUTAGE_TABLE) and not _proven(n, _whole_mw):
+    if made_with < 12 and _holds(report, *_OUTAGE_TABLE) and not _proven(n, _whole_mw):
         return True
     if made_with >= 3 or not _has_mc_figures(report):
         return False

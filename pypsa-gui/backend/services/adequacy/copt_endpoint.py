@@ -62,6 +62,7 @@ def build_copt_payload(
         is_flag_deterministic as _is_flag_deterministic,
         must_take_generators,
         rate_is_zero as _rate_is_zero,
+        rough_table_note,
         screening_analysis,
     )
 
@@ -180,6 +181,8 @@ def build_copt_payload(
             ],
         },
         "fidelity_note": analysis["fidelity_note"],
+        # Its part for a table that is not exact, which the panel shows as a line.
+        "rough_table_note": rough_table_note(analysis["metrics"]),
         # Phase 12d: which units the engines masked in which period, by
         # build year / lifetime (and which are below nameplate, a later
         # vintage not yet built), with the sentence that says so.
