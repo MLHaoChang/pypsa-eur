@@ -1206,7 +1206,7 @@ def load_pf_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile
     req, _, _ = _requirement(code, campus, pcc, pf)
     now = {u: k.contradicts[1] for u, k in kinds_of_loads(campus, load_kinds).items() if k.contradicts}
     invested = run_dir / INVESTED_YAML
-    spec = load_yaml((invested if invested.is_file() else _require(run_dir, CAMPUS_YAML)).read_bytes())
+    spec = load_yaml(invested.read_bytes()) if invested.is_file() else _run_campus_spec(run_dir)
     links = _unchanged_project(run_dir).links
     fronts = links.index[links["harmonic_source"] == "active-front-end"] if "harmonic_source" in links else ()
     out = load_pf_cases(spec, hourly, pd.read_csv(_require(run_dir, METRICS_CSV)), selected_hours(run_dir), req, code,
