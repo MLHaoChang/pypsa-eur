@@ -74,13 +74,21 @@ export function AssumedRangeNote({ fs }: { fs: FS }) {
   }
   const picked = data?.find(c => c.key === choice)
   if (!picked) return null
+  const noHours = picked.asks_replacement_hours && !((typed(fs, 'replacement_hours') ?? 0) > 0)
   return (
     <>
-      <CaseLine name="Good" end={picked.good} />
-      {picked.bad ? <CaseLine name="Bad" end={picked.bad} />
-        : <div className={`${LINE} text-muted`} data-testid="assumed-range-bad">
-            No bad case: no failures in operation are published. A goal that depends on this machine stays undecided.
-          </div>}
+      {noHours && (
+        <div className={`${LINE} text-warn`} role="note" data-testid="assumed-range-hours-missing">
+          Enter the hours until the transformer is replaced. The reliability studies cannot run without them.
+        </div>
+      )}
+      {picked.good && <CaseLine name="Good" end={picked.good} />}
+      {picked.bad && <CaseLine name="Bad" end={picked.bad} />}
+      {picked.good && !picked.bad && (
+        <div className={`${LINE} text-muted`} data-testid="assumed-range-bad">
+          No bad case: no failures in operation are published. A goal that depends on this machine stays undecided.
+        </div>
+      )}
       {picked.note && <div className={`${LINE} text-muted`} data-testid="assumed-range-note">{picked.note}</div>}
     </>
   )

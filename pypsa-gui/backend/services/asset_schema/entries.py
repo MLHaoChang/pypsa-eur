@@ -103,6 +103,7 @@ _RELIABILITY = frozenset(
         "repair_hours_good",
         "failures_per_year_bad",
         "repair_hours_bad",
+        "replacement_hours",
         "p_max_pu_includes_outages",
         "criticality_tier",
         "restart_time_h",

@@ -186,10 +186,10 @@ def grid_supply_outage_ledger() -> list[dict]:
 
 # ── The failure data of the site's own links (OUTAGE-DATA-1 to -3) ──────────
 #
-#: The grid connection's failure rate and repair time (h), in every template that has one. No source
-#: was found: the ledger says so until published data replaces them (OUTAGE-DATA-3).
-GRID_CONNECTION_FOR = 0.002
-GRID_CONNECTION_MTTR_H = 12.0
+#: What stands for a grid connection without a record of its own (``assumed_ranges.CLASSES``): one transformer without a
+#: spare and its breaker, or the breaker alone where the plant is connected at its own voltage (OUTAGE-DATA-4).
+GRID_CONNECTION = "grid_connection"
+GRID_CONNECTION_WITHOUT_TRANSFORMER = "grid_connection_without_transformer"
 #: The hospital feeder's length (km). Assumed: the template has no drawing to read it from.
 HOSPITAL_FEEDER_KM = 1.0
 
@@ -224,12 +224,18 @@ def _link_outage_rows(link: str, name: str, mark: str, outage: tuple[float, floa
 
 
 def grid_connection_ledger(link: str = "grid_import", name: str = "Grid connection",
-                           section: str = "connection") -> list[dict]:
-    """The rows that say the grid connection's failure data have no source."""
-    return _link_outage_rows(
-        link, name, "assumed, no source", (GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H), section,
-        f"Assumed, no source. The connection is out {GRID_CONNECTION_FOR * 100:g} % of the time, which is "
-        f"{GRID_CONNECTION_FOR * 8760:.1f} h/yr. Ask the network operator for the connection's outage record.")
+                           section: str = "connection", machine_class: str = GRID_CONNECTION) -> list[dict]:
+    """The row that says what the grid connection's good and bad case assume."""
+    from services.adequacy.assumed_ranges import CLASSES
+
+    c = CLASSES[machine_class]
+    good, bad = (f"{e.failures_per_year * e.hours_to_repair:.1f}" for e in (c.range.good, c.range.bad))
+    return [{
+        "item": f"{link}_failure_data", "label": f"{name} failure data (assumed)", "value": c.label, "unit": "",
+        "source": "assumed", "section": section, "panel": None, "component": "Link", "entity": link,
+        "field": "outage_range",
+        "note": f"Out {good} h/yr in the good case and {bad} h/yr in the bad case. Good case: {c.good_source}. Bad case: "
+                f"{c.bad_source}. {c.note} Ask the network operator for the connection's outage record."}]
 
 
 #: What the simulation's weekly restart does to the staged campus's figure (GK A O2): measured on 4,000 and
@@ -267,12 +273,13 @@ def _hospital_feeder_ledger() -> list[dict]:
         "IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.")
 
 
-#: The templates' links to the grid with failure data: template → (link, its name, its section).
+#: The templates' links to the grid with failure data: template → (link, its name, its section[, its class]).
 _GRID_CONNECTION_LINKS = {
     **{tid: (("grid_import", "Grid connection", "connection"),) for tid in (
         "eh_datacenter", "eh_datacenter_staged", "eh_h2_hub", "eh_h2_hub_staged", "eh_ammonia_staged",
         "eh_concentrator_staged")},
-    "eh_ipp_hybrid": (("grid_import", "Grid import", "connection"), ("grid_export", "Grid export", "assets")),
+    "eh_ipp_hybrid": (("grid_import", "Grid import", "connection", GRID_CONNECTION_WITHOUT_TRANSFORMER),
+                      ("grid_export", "Grid export", "assets", GRID_CONNECTION_WITHOUT_TRANSFORMER)),
 }
 
 
@@ -839,7 +846,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.buses.at["it_bus", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The import is firm only with its own outage data (decision 6 / Q7).
-    _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
+    _assume(n, "links", "grid_import", GRID_CONNECTION)
     # Site transformer failure islands the IT bus onto its UPS: a Class-B
     # mode fmea_top should rank.
     _outage(n, "links", "site_transformer", *site_transformer_outage())
@@ -1756,7 +1763,7 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     n.links.at["electrolyser", "eh_role"] = "electrolyser"
     n.links.at["fuel_cell", "eh_role"] = "fuel_cell"
     # Link outage data → Class-B contingencies for fmea_top.
-    _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
+    _assume(n, "links", "grid_import", GRID_CONNECTION)
     _assume(n, "links", "electrolyser", "electrolyser")
     _assume(n, "links", "fuel_cell", "fuel_cell")
     _assume(n, "stores", "h2_storage", "hydrogen_store")

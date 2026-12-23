@@ -1376,6 +1376,13 @@
        "hydrogen_store",
        "wind_farm",
        "solar_park",
+       "diesel_engine",
+       "gas_engine",
+       "gas_turbine",
+       "combined_cycle",
+       "grid_connection",
+       "grid_connection_with_spare_transformer",
+       "grid_connection_without_transformer",
        "own"
       ],
       "required": false,
@@ -1465,6 +1472,28 @@
       "part": null,
       "blank": "clear",
       "technical_name": "repair_hours_bad"
+     },
+     {
+      "key": "replacement_hours",
+      "group": "performance",
+      "label": "Hours until the transformer is replaced",
+      "help": "From the failure until the spare runs, or until a new transformer is delivered and installed.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": [
+        "grid_connection_with_spare_transformer"
+       ]
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "replacement_hours"
      },
      {
       "key": "p_max_pu_includes_outages",
@@ -3213,6 +3242,13 @@
        "hydrogen_store",
        "wind_farm",
        "solar_park",
+       "diesel_engine",
+       "gas_engine",
+       "gas_turbine",
+       "combined_cycle",
+       "grid_connection",
+       "grid_connection_with_spare_transformer",
+       "grid_connection_without_transformer",
        "own"
       ],
       "required": false,
@@ -3302,6 +3338,28 @@
       "part": null,
       "blank": "clear",
       "technical_name": "repair_hours_bad"
+     },
+     {
+      "key": "replacement_hours",
+      "group": "performance",
+      "label": "Hours until the transformer is replaced",
+      "help": "From the failure until the spare runs, or until a new transformer is delivered and installed.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": [
+        "grid_connection_with_spare_transformer"
+       ]
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "replacement_hours"
      }
     ]
    }
@@ -4179,6 +4237,13 @@
        "hydrogen_store",
        "wind_farm",
        "solar_park",
+       "diesel_engine",
+       "gas_engine",
+       "gas_turbine",
+       "combined_cycle",
+       "grid_connection",
+       "grid_connection_with_spare_transformer",
+       "grid_connection_without_transformer",
        "own"
       ],
       "required": false,
@@ -4268,6 +4333,28 @@
       "part": null,
       "blank": "clear",
       "technical_name": "repair_hours_bad"
+     },
+     {
+      "key": "replacement_hours",
+      "group": "performance",
+      "label": "Hours until the transformer is replaced",
+      "help": "From the failure until the spare runs, or until a new transformer is delivered and installed.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": [
+        "grid_connection_with_spare_transformer"
+       ]
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "replacement_hours"
      }
     ]
    }
@@ -4736,6 +4823,13 @@
        "hydrogen_store",
        "wind_farm",
        "solar_park",
+       "diesel_engine",
+       "gas_engine",
+       "gas_turbine",
+       "combined_cycle",
+       "grid_connection",
+       "grid_connection_with_spare_transformer",
+       "grid_connection_without_transformer",
        "own"
       ],
       "required": false,
@@ -4825,6 +4919,28 @@
       "part": null,
       "blank": "clear",
       "technical_name": "repair_hours_bad"
+     },
+     {
+      "key": "replacement_hours",
+      "group": "performance",
+      "label": "Hours until the transformer is replaced",
+      "help": "From the failure until the spare runs, or until a new transformer is delivered and installed.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": [
+        "grid_connection_with_spare_transformer"
+       ]
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "replacement_hours"
      }
     ]
    }

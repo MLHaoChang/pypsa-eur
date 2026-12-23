@@ -312,6 +312,11 @@ HOURS_OUT = {
     "gas_engine": (50.245, 1080.28),
     "gas_turbine": (47.402, 1339.6725),
     "combined_cycle": (72.93, 792.765),
+    # 1/65 x 1,178.5 + 1/48 x 15, and 0.0283 x 3,311 + 1/24 x 95.
+    "grid_connection": (1178.5 / 65 + 15 / 48, 93.7013 + 95 / 24),
+    # The example its note names, 192 h.
+    "grid_connection_with_spare_transformer": (192 / 65 + 15 / 48, 5.4336 + 95 / 24),
+    "grid_connection_without_transformer": (15 / 48, 95 / 24),
 }
 
 
@@ -349,6 +354,38 @@ def test_an_engine_says_where_typical_fleets_lie_and_which_records_to_enter(
     assert typical in said and "failures a year and the mean repair time" in said
     r = A.CLASSES[key].range
     assert r.good.out < float(typical.split()[0]) / 100 < r.bad.out
+
+
+SPARE = "grid_connection_with_spare_transformer"
+
+
+@pytest.mark.parametrize(
+    ("hours", "good", "bad"),
+    [
+        (24.0, 24 / 65 + 15 / 48, 0.0283 * 24 + 95 / 24),
+        # Twelve months until delivery: the good case keeps the survey's repair of 1,178.5 h.
+        (8760.0, 1178.5 / 65 + 15 / 48, 0.0283 * 8760 + 95 / 24),
+    ],
+)
+def test_the_users_replacement_time_sets_both_cases(hours, good, bad):
+    r = A.range_of({A.CLASS_COL: SPARE, A.REPLACEMENT_COL: hours})
+    assert r.good.out * 8760 == pytest.approx(good)
+    assert r.bad.out * 8760 == pytest.approx(bad)
+
+
+@pytest.mark.parametrize("hours", [None, "", float("nan"), 0.0, -5.0])
+def test_a_connection_with_a_spare_needs_the_users_hours(hours):
+    with pytest.raises(A.AssumedRangeError, match="hours until the transformer"):
+        A.range_of({A.CLASS_COL: SPARE, A.REPLACEMENT_COL: hours})
+
+
+def test_a_connection_without_a_stated_spare_says_what_a_new_one_takes():
+    rows = {r["key"]: r for r in A.class_rows()}
+    said = rows["grid_connection"]["note"]
+    assert "12 to 24 months" in said and "line or cable" in said and A.CLASSES[SPARE].label in said
+    # No hours of the app's own: the example is words, not a case.
+    assert rows[SPARE]["good"] is None and rows[SPARE]["bad"] is None
+    assert rows[SPARE]["asks_replacement_hours"] and "192 h" in rows[SPARE]["note"]
 
 
 def test_long_repairs_do_not_make_a_bad_end_look_better():

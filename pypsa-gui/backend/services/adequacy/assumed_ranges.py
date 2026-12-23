@@ -35,6 +35,8 @@ SOURCE = "assumed_range"
 CLASS_COL, OWN = "outage_range", "own"
 GOOD_COLS = ("failures_per_year_good", "repair_hours_good")
 BAD_COLS = ("failures_per_year_bad", "repair_hours_bad")
+#: The user's hours until a failed part is replaced, for a class that asks for them (``MachineClass.replaced``).
+REPLACEMENT_COL = "replacement_hours"
 
 PASS, FAIL, INCONCLUSIVE = "pass", "fail", "inconclusive"
 
@@ -100,6 +102,30 @@ class Range:
             )
 
 
+def together(*ends: End) -> End:
+    """Parts in a row as one unit: it fails as often as all of them together and is out for as many hours a year."""
+    rate = math.fsum(e.failures_per_year for e in ends)
+    hours = math.fsum(e.failures_per_year * e.hours_to_repair for e in ends)
+    return End(rate, hours / rate)
+
+
+@dataclass(frozen=True)
+class Replaced:
+    """A part that is replaced after hours only the user knows: how often it fails in the good and the bad case, the
+    repair that takes its place in the good case where it is quicker, and the rest of the unit in both cases."""
+
+    good: End
+    failures_per_year_bad: float
+    rest: tuple[End, End]
+
+    def range_at(self, hours: float) -> Range:
+        good = End(
+            self.good.failures_per_year, min(hours, self.good.hours_to_repair)
+        )
+        bad = End(self.failures_per_year_bad, hours)
+        return Range(together(good, self.rest[0]), together(bad, self.rest[1]))
+
+
 @dataclass(frozen=True)
 class MachineClass:
     """A kind of machine without failure data of its own. ``good_source`` / ``bad_source``: what the end rests on,
@@ -114,6 +140,8 @@ class MachineClass:
     note: str = ""
     #: The size of one machine, for a class whose assets are parks of many; None: the asset is one machine.
     machine_mw: float | None = None
+    #: The user states how long the replacement takes; ``range`` is then the example its ``note`` names.
+    replaced: Replaced | None = None
 
 
 #: From this many machines on, a park counts at its average share out in every hour: machines that fail one by one hardly
@@ -146,6 +174,19 @@ _ENGINE_NOTE = (
     "Typical fleets of piston engines were out 6.5 % of the time when needed (NERC, 2021 to 2025). "
     + _OWN_RECORDS
 )
+
+#: The connection to the grid (``.scratch/assumed-ranges/grid-connection.md``): the switch and the transformer, each at
+#: its good and its bad end. No count gives the hours of a transformer without a spare: 3,311 h are those that make
+#: the share of hours out from the highest counted rate.
+_SWITCH = End(1 / 48, 15.0), End(1 / 24, 95.0)
+_TRANSFORMER = End(1 / 65, 1178.5), End(0.0283, 3311.0)
+_CONNECTION = Replaced(_TRANSFORMER[0], _TRANSFORMER[1].failures_per_year, _SWITCH)
+_SWITCH_GOOD = "Breaker of 110 kV: one failure in 48 years, 15 h (IEEE survey, in EUT report 93-E-276, table 3, p. 7)"
+_SWITCH_BAD = (
+    "Breaker of 100 to 200 kV: one failure in 24 years, the rate of minor failures, with the 95 h of major ones (CIGRE 1974 "
+    "to 1977, in EUT report 93-E-276, tables 15 and 16, pp. 24 and 25)"
+)
+_CONNECTION_NOTE = "The line or cable to the grid is not counted. "
 
 #: The ends GK A2 chose from ``.scratch/assumed-ranges/candidates.md``, fixed before any template ran with them.
 CLASSES: dict[str, MachineClass] = {
@@ -264,6 +305,32 @@ CLASSES: dict[str, MachineClass] = {
         note="Typical combined cycle plants, most of them far larger, were out 5.0 % of the time when needed (NERC, 2021 to "
         "2025). " + _OWN_RECORDS,
     ),
+    "grid_connection": MachineClass(
+        "Grid connection",
+        Range(together(_TRANSFORMER[0], _SWITCH[0]), together(_TRANSFORMER[1], _SWITCH[1])),
+        "One transformer without a spare: one failure in 65 years, 1,178.5 h (IEEE survey, the same table). " + _SWITCH_GOOD,
+        "One transformer without a spare: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, "
+        "pp. 36 to 39), out 1.07 % of the hours (North America, 200 kV and above, 2012, planned work left out; NERC, State of "
+        "Reliability 2016, figure 4.23, p. 48). " + _SWITCH_BAD,
+        note=_CONNECTION_NOTE + "A new transformer takes 12 to 24 months to arrive. If you have a spare or an agreed "
+        "delivery time, choose “Grid connection with spare transformer” and enter the hours.",
+    ),
+    "grid_connection_with_spare_transformer": MachineClass(
+        "Grid connection with spare transformer",
+        _CONNECTION.range_at(192.0),
+        "One transformer: one failure in 65 years (IEEE survey, the same table). " + _SWITCH_GOOD,
+        "One transformer: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, pp. 36 to 39). " + _SWITCH_BAD,
+        note=_CONNECTION_NOTE + "Enter the hours until the spare runs or the new transformer is delivered and installed. "
+        "One survey estimates 192 h for a spare on site; that is an estimate, not a measured time.",
+        replaced=_CONNECTION,
+    ),
+    "grid_connection_without_transformer": MachineClass(
+        "Grid connection without transformer",
+        Range(*_SWITCH),
+        _SWITCH_GOOD,
+        _SWITCH_BAD,
+        note=_CONNECTION_NOTE + _OWN_RECORDS,
+    ),
 }
 
 
@@ -314,9 +381,11 @@ def class_rows() -> list[dict]:
         {
             "key": key,
             "label": c.label,
-            "good": end_row(c.range.good, c.good_source),
-            "bad": end_row(c.range.bad, c.bad_source),
+            # Without the user's hours there is no case to show, only what it would rest on.
+            "good": None if c.replaced else end_row(c.range.good, c.good_source),
+            "bad": None if c.replaced else end_row(c.range.bad, c.bad_source),
             "note": c.note or None,
+            "asks_replacement_hours": c.replaced is not None,
         }
         for key, c in CLASSES.items()
     ]
@@ -341,7 +410,15 @@ def range_of(row) -> Range | None:
     if key != OWN:
         if key not in CLASSES:
             raise AssumedRangeError(f"“{key}” is not a machine class the app knows")
-        return CLASSES[key].range
+        c = CLASSES[key]
+        if c.replaced is None:
+            return c.range
+        hours = number(REPLACEMENT_COL)
+        if hours is None or not hours > 0.0:
+            raise AssumedRangeError(
+                "it needs the hours until the transformer is replaced, above 0"
+            )
+        return c.replaced.range_at(hours)
     good, bad = ([number(c) for c in cols] for cols in (GOOD_COLS, BAD_COLS))
     if None in good:
         raise AssumedRangeError(

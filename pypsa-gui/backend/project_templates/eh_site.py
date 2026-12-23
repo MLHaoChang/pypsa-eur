@@ -658,7 +658,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.buses.at["site_mv", "eh_ibr_mva"] = ibr
     n.buses.at["critical", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
-    _T._outage(n, "links", "grid_import", _T.GRID_CONNECTION_FOR, _T.GRID_CONNECTION_MTTR_H)
+    _T._assume(n, "links", "grid_import", _T.GRID_CONNECTION)
     for feeder in CRITICAL_FEEDERS:
         _T._outage(n, "links", feeder, 0.005, 72.0)
 

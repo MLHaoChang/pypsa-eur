@@ -78,6 +78,7 @@ class _AssumedRange(BaseModel):
     repair_hours_good: MttrHours | None = None
     failures_per_year_bad: _PerYear | None = None
     repair_hours_bad: MttrHours | None = None
+    replacement_hours: MttrHours | None = None
 
     @model_validator(mode="after")
     def _bad_at_least_as_bad(self):

@@ -162,6 +162,9 @@ def _assumed_range() -> tuple[FieldSpec, ...]:
         *case(_ranges.GOOD_COLS, "Good", ""),
         *case(_ranges.BAD_COLS, "Bad", " It has to be at least as bad as the good case. Empty: no bad case is known, "
               "and the goal stays undecided."),
+        FieldSpec(_ranges.REPLACEMENT_COL, "performance", "Hours until the transformer is replaced", "From the "
+                  "failure until the spare runs, or until a new transformer is delivered and installed.", "h", "h",
+                  reveal_when={_ranges.CLASS_COL: tuple(k for k, c in _ranges.CLASSES.items() if c.replaced)}),
     )
 
 
@@ -761,7 +764,8 @@ _ZERO = {"marginal_cost", "fom_cost", "curtailment_cost", "start_up_cost", "shut
 _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime", "overnight_cost", "discount_rate", "ramp_limit_up",
           "ramp_limit_down", "e_sum_min", "e_sum_max",
           "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages",
-          _ranges.CLASS_COL, *_ranges.GOOD_COLS, *_ranges.BAD_COLS}
+          _ranges.CLASS_COL, *_ranges.GOOD_COLS, *_ranges.BAD_COLS,
+          _ranges.REPLACEMENT_COL}
 
 
 # M5: per class. `empty` sends "" (a text column the write model types `str = ""`: an emptied country or display

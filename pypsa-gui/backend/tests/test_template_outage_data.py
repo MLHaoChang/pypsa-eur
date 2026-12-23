@@ -1,17 +1,18 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""OUTAGE-DATA-1 to -3: where the templates' failure data come from.
+"""OUTAGE-DATA-1 to -4: where the templates' failure data come from.
 
 The data centre's transformer and the microgrid's hospital feeder carry
 published values, computed by ``services.adequacy.bop`` (no copied number).
-The grid connection's 0.2 % has no source yet and says so in every template
-that has it, on the shipped years and on entered ones.
+The grid connection takes a good and a bad case, and its row says what they
+rest on, on the shipped years and on entered ones.
 """
 
 from __future__ import annotations
 
 import re
 
+import pandas as pd
 import pytest
 
 from project_templates import eh_site as site
@@ -158,35 +159,32 @@ def test_the_feeder_row_s_figures_follow_from_the_library():
     [(t, False) for t in GRID_IMPORT]
     + [(t, True) for t in GRID_IMPORT if t in ENTERED],
 )
-def test_the_grid_connection_says_it_has_no_source(tid, entered):
-    # OUTAGE-DATA-3 until published data replaces it.
+def test_the_grid_connection_says_what_its_cases_assume(tid, entered):
+    """OUTAGE-DATA-4 and ASSUMED-RANGE-1: a transformer without a spare and its breaker; the hybrid plant is connected
+    at the grid's own voltage, so its breaker alone."""
     rows = _rows(tid, ENTERED[tid] if entered else None)
     n = T.BUILDERS[tid]()
-    links = ["grid_import"] + (["grid_export"] if tid == "eh_ipp_hybrid" else [])
-    for link in links:
-        rate, mttr = rows[f"{link}_outage_rate"], rows[f"{link}_mttr"]
-        assert (rate["value"], mttr["value"]) == (0.002, 12.0)
-        assert n.links.at[link, "outage_rate_value"] == rate["value"]
-        assert n.links.at[link, "mttr_hours"] == mttr["value"]
-        for r in (rate, mttr):
-            assert r["source"] == "assumed" and r["entity"] == link
-            assert "assumed, no source" in r["label"]
-            assert r["note"] == (
-                "Assumed, no source. The connection is out 0.2 % of the time, which is "
-                "17.5 h/yr. Ask the network operator for the connection's outage record."
-            )
+    hybrid = tid == "eh_ipp_hybrid"
+    key = "grid_connection_without_transformer" if hybrid else "grid_connection"
+    for link in ["grid_import"] + (["grid_export"] if hybrid else []):
+        r = rows[f"{link}_failure_data"]
+        assert n.links.at[link, "outage_range"] == key
+        assert "outage_rate_value" not in n.links or pd.isna(n.links.at[link, "outage_rate_value"])
+        assert r["source"] == "assumed" and r["entity"] == link and r["field"] == "outage_range"
+        assert r["value"] == ("Grid connection without transformer" if hybrid else "Grid connection")
+        # 1/65 x 1,178.5 h + 1/48 x 15 h and 0.0283 x 3,311 h + 1/24 x 95 h; the breaker is the second part.
+        hours = ("0.3", "4.0") if hybrid else ("18.4", "97.7")
+        assert r["note"].startswith("Out {} h/yr in the good case and {} h/yr in the bad case.".format(*hours))
+        assert "line or cable to the grid is not counted" in r["note"] and "93-E-276" in r["note"]
+        assert ("12 to 24 months" in r["note"]) != hybrid
 
 
 def test_the_site_form_marks_its_grid_connection_too():
     p = site.site_params({"site_type": "hospital"})
     rows = {r["item"]: r for r in site.template_meta(p)["ledger"]}
     n = site.build_eh_site(p)
-    for item, field in (
-        ("grid_import_outage_rate", "outage_rate_value"),
-        ("grid_import_mttr", "mttr_hours"),
-    ):
-        assert rows[item]["value"] == n.links.at["grid_import", field]
-        assert "assumed, no source" in rows[item]["label"]
+    assert n.links.at["grid_import", "outage_range"] == "grid_connection"
+    assert rows["grid_import_failure_data"]["value"] == "Grid connection"
 
 
 def test_no_template_marks_a_link_it_does_not_have():
@@ -203,7 +201,6 @@ def test_no_template_marks_a_link_it_does_not_have():
         ("eh_datacenter", "site_transformer_outage_rate", "0.207 %"),
         ("eh_microgrid", "hospital_feeder_outage_rate", "0.0222 %"),
         ("eh_datacenter", "grid_supply_outage_rate", "0.000751 %"),
-        ("eh_datacenter", "grid_import_outage_rate", "0.2 %"),
     ],
 )
 def test_an_outage_rate_shows_in_percent_to_three_figures_and_binds_them_all(
@@ -228,13 +225,13 @@ def test_an_outage_rate_that_is_no_number_shows_as_it_is():
     from services import flow_service
 
     row = {
-        **_rows("eh_datacenter")["grid_import_outage_rate"],
+        **_rows("eh_datacenter")["site_transformer_outage_rate"],
         "value": "to be measured",
     }
     [flow] = [
         i
         for i in flow_service._assumed_items({"ledger": [row]})
-        if i["code"] == "assumed_grid_import_outage_rate"
+        if i["code"] == "assumed_site_transformer_outage_rate"
     ]
     assert "to be measured p.u. (FOR)" in flow["message"]
 
@@ -245,6 +242,7 @@ def test_other_rows_keep_their_digits():
     row = _rows("eh_datacenter")["site_transformer_mttr"]
     [table] = data_gaps._ledger_rows([row], frozenset())
     assert table["shown"] == "1,178 h"  # the table's own four figures
+    assert data_gaps.outage_rate_text(0.002) == "0.2 %"
     assert data_gaps.outage_rate_text(None) is None
     assert data_gaps.outage_rate_text(True) is None
     assert data_gaps.outage_rate_text(float("nan")) is None
@@ -255,7 +253,6 @@ def test_other_rows_keep_their_digits():
     [
         ("eh_datacenter", "site_transformer_mttr", "1,178.5 h"),
         ("eh_microgrid", "hospital_feeder_mttr", "93.4506 h"),
-        ("eh_datacenter", "grid_import_mttr", "12 h"),
     ],
 )
 def test_a_repair_time_groups_its_thousands_in_the_to_check_list(tid, item, text):
@@ -269,6 +266,14 @@ def test_a_repair_time_groups_its_thousands_in_the_to_check_list(tid, item, text
     ]
     assert f"{row['label']}: {text} (assumed)" in flow["message"]
     assert flow["_value"] == str(row["value"])
+
+
+def test_a_whole_repair_time_shows_without_decimals():
+    from services import flow_service
+
+    row = {**_rows("eh_datacenter")["site_transformer_mttr"], "value": 12.0}
+    [flow] = flow_service._assumed_items({"ledger": [row]})
+    assert ": 12 h (assumed)" in flow["message"]
 
 
 #: Component → its frame, read route, write route and the class the asset form sends.

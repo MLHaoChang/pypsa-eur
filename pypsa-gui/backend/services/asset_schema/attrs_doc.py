@@ -19,7 +19,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from services.adequacy.assumed_ranges import BAD_COLS, CLASS_COL, GOOD_COLS, OWN
+from services.adequacy.assumed_ranges import BAD_COLS, CLASS_COL, GOOD_COLS, OWN, REPLACEMENT_COL
 from services.asset_schema.fields import FieldSpec, fields_for, known_components
 from services.asset_schema.schema import composite_parts
 
@@ -30,7 +30,7 @@ _RULES = (
 
 
 #: What stands in for a missing outage rate, the same on every class that has it.
-_SHARED = frozenset({CLASS_COL, *GOOD_COLS, *BAD_COLS})
+_SHARED = frozenset({CLASS_COL, *GOOD_COLS, *BAD_COLS, REPLACEMENT_COL})
 
 
 def _entry(f: FieldSpec) -> str:
@@ -171,7 +171,7 @@ ATTRS_DOC = (
     "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost.\n"
     "Generator, Link, StorageUnit, Store also: outage_range=own|a key from get_asset_reference view "
     "assumed_ranges,failures_per_year_good (per year),repair_hours_good (h),failures_per_year_bad (per "
-    "year),repair_hours_bad (h)."
+    "year),repair_hours_bad (h),replacement_hours (h)."
 )
 # END GENERATED
 

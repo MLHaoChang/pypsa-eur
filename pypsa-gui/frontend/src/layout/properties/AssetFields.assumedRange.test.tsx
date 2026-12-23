@@ -26,6 +26,8 @@ beforeEach(() => {
     { key: 'grinding_mill', label: 'Grinding mill', good: { failures_per_year: 14, repair_hours: 2.4, source: 'Table 7' },
       bad: { failures_per_year: 28.5, repair_hours: 22.6, source: 'Table 8' } },
     { key: 'battery', label: 'Battery', good: { failures_per_year: 2, repair_hours: 5, source: 'Report' }, bad: null, note: 'Typical ones are better.' },
+    { key: 'grid_connection_with_spare_transformer', label: 'Grid connection with spare transformer', good: null, bad: null,
+      note: 'Enter the hours.', asks_replacement_hours: true },
   ])
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -50,6 +52,18 @@ describe('the choice "Without failure data, assume"', () => {
   it('says when a class has no bad case', async () => {
     card({ outage_range: 'battery' })
     expect((await screen.findByTestId('assumed-range-bad')).textContent).toMatch(/^No bad case: .*stays undecided\.$/)
+  })
+
+  it('asks for the hours until the transformer is replaced, and shows no case of its own', async () => {
+    card({ outage_range: 'grid_connection_with_spare_transformer' })
+    expect((await screen.findByTestId('assumed-range-hours-missing')).textContent).toMatch(/^Enter the hours until/)
+    expect(screen.getByText(/^Hours until the transformer is replaced/)).toBeTruthy()
+    expect(screen.queryByTestId('assumed-range-good')).toBeNull()
+    expect(screen.queryByTestId('assumed-range-bad')).toBeNull()
+    cleanup()
+    card({ outage_range: 'grid_connection_with_spare_transformer', replacement_hours: '48' })
+    await screen.findByTestId('assumed-range-note')
+    expect(screen.queryByTestId('assumed-range-hours-missing')).toBeNull()
   })
 
   it('is not used while a rate is set, and keeps the choice', () => {

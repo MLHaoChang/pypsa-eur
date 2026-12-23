@@ -223,13 +223,9 @@ def _tag(n) -> None:
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The export meter carries no role: `export_link` names it (7a), and `grid_export` is no
     # Energy Hub role, so the Link form would refuse every edit of a Link tagged with it.
-    # Outage data on the meter (a POI outage costs the export): the FMEA ranks it.
-    for link in ("grid_import", "grid_export"):
-        for col, default in (("outage_rate_value", float("nan")), ("mttr_hours", float("nan"))):
-            if col not in n.links.columns:
-                n.links[col] = default
-        n.links.at[link, "outage_rate_value"] = 0.002
-        n.links.at[link, "mttr_hours"] = 12.0
+    # Outage data on the meter (a POI outage costs the export): the FMEA ranks it. The plant is connected at the grid's
+    # own voltage, so no transformer is counted.
+    n.links["outage_range"] = "grid_connection_without_transformer"
 
 
 # ── Commercial and finance (spec §6, §8.3a; every value lives in section 7) ─
