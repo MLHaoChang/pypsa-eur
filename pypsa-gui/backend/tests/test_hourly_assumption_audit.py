@@ -224,6 +224,6 @@ def test_the_inventory_is_pinned():
     # DC 72 2a: adequacy/ram_inputs.py (2), the window year and the hourly-horizon refusal.
     # DC chain 26: solver/contingency_dispatch.py (4), π = f·D/8760 and the time-base disclosure.
     # DC chain 26 PR2: +1 there, the common-cause frequency f = λ_cc·8760 (docstring).
-    assert sum(c for c, _ in ALLOWED.values()) == 122
+    assert sum(c for c, _ in ALLOWED.values()) == 123
     assert len(ALLOWED) == 64
     assert all(reason for _, reason in ALLOWED.values())
