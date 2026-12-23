@@ -115,3 +115,44 @@ def test_a_per_unit_limit_without_the_connection_capacity_gives_no_distance():
         band_distance(pcc, req, BAND) == [] and hours_outside_curve(pcc, req, BAND) == 0
     )
     assert _by(band_distance(pcc, req, {}))["import"] == (3.0, 0, 10.0)
+
+
+def test_a_power_factor_counts_from_a_tenth_of_the_connection_capacity():
+    """At 5 of 50 MW a lagging power factor of 0.8 allows 3.75 Mvar; just below, only the constant limit holds."""
+    pf = {"pf_min_lagging": {"value": 0.8}}
+    assert _by(band_distance(_pcc((0, "intact", 5.0, 3.0, True)), REQ, pf))[
+        "import"
+    ] == (0.75, 0, 3.75)
+    assert _by(band_distance(_pcc((0, "intact", 4.9, 3.0, True)), REQ, pf))[
+        "import"
+    ] == (7.0, 0, 10.0)
+
+
+def test_the_export_side_has_its_own_limit():
+    """The curve allows 5 Mvar of export and 8 of import at 50 MW."""
+    band = {"q_capability_pq": {"points": [[0.0, -0.1, 0.16], [1.0, -0.1, 0.16]]}}
+    out = band_distance(_pcc((0, "intact", 50, -4.0, True)), REQ, band)
+    assert _by(out) == {"import": (12.0, 0, 8.0), "export": (1.0, 0, 5.0)}
+
+
+def test_an_hour_without_a_figure_is_left_out_even_if_it_reads_as_solved():
+    nan = float("nan")
+    pcc = _pcc(
+        (0, "intact", 40, nan, True),
+        (1, "intact", nan, 9.0, True),
+        (2, "intact", 40, 6.0, True),
+    )
+    assert _by(band_distance(pcc, REQ, {})) == {
+        "import": (4.0, 2, 10.0),
+        "export": (16.0, 2, 10.0),
+    }
+
+
+def test_a_power_factor_without_the_connection_capacity_gives_no_distance():
+    pcc, req = _pcc((0, "intact", 40, 7.0, True)), {**REQ, "p_ref_mw": None}
+    assert band_distance(pcc, req, {"pf_min_lagging": {"value": 0.8}}) == []
+
+
+def test_of_two_hours_equally_close_the_first_is_named():
+    pcc = _pcc((4, "intact", 40, 7.0, True), (9, "intact", 40, 7.0, True))
+    assert _by(band_distance(pcc, REQ, {}))["import"] == (3.0, 4, 10.0)

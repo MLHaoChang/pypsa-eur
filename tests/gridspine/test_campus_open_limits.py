@@ -15,10 +15,10 @@ import dataclasses
 import pandas as pd
 import pytest
 
-from gridspine.static import campus_milp
+from gridspine.static import campus_joint, campus_milp
 from gridspine.static.campus_compliance import open_reactive_limits
 from gridspine.static.campus_invest import SelectionState, select_assets
-from gridspine.static.campus_joint import select_joint
+from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_reactive import ReactiveRequirement
 from tests.gridspine.test_campus_invest import (
@@ -102,16 +102,36 @@ def test_a_purchase_that_repairs_the_exchange_leaves_nothing_open():
     assert set(_limits(both, (0, 40, 14.0, 14.0))) == {"curve", "power_factor"}
 
 
+def test_the_power_factor_counts_from_a_tenth_of_the_connection_capacity():
+    """At 5 of 50 MW a power factor of 0.95 allows 1.643 Mvar; below that power the limit is not judged."""
+    pf = {"pf_min_lagging": LAGGING}
+    assert set(_limits(pf, (0, 5.0, 3.0, 3.0))) == {"power_factor"}
+    assert _limits(pf, (0, 4.9, 3.0, 3.0)) == {}
+
+
+def test_an_unsolved_hour_does_not_hide_the_hour_that_breaks_a_limit():
+    both = {"q_capability_pq": CURVE, "pf_min_lagging": LAGGING}
+    out = _limits(both, (0, 40, 14.0, float("nan")), (1, 40, 14.0, 14.0))
+    assert set(out) == {"curve", "power_factor"}
+    assert all("in 2030, hour 1, " in reason for reason in out.values())
+
+
+def test_a_study_wholly_outside_the_curves_range_says_only_that():
+    out = _limits({"q_capability_pq": CURVE}, (4, 10, 1.0, 1.0))
+    assert set(out) == {"curve_range"} and "(1 hour outside)" in out["curve_range"]
+
+
 def test_an_hour_outside_the_curves_range_has_its_own_reason():
+    curve = {**CURVE, "points": [[0.4, -0.1, 0.1], [1.2, -0.2, 0.2]]}
     out = _limits(
-        {"q_capability_pq": CURVE},
+        {"q_capability_pq": curve},
         (0, 50, 1.0, 1.0),
         (4, 10, 1.0, 1.0),
         (5, 12, 1.0, 1.0),
     )
     assert out == {
         "curve_range": "the operator's curve gives no limit at this power: 10.00 MW in 2030, hour 4; it covers "
-        "20.00 to 50.00 MW (2 hours outside)"
+        "20.00 to 60.00 MW (2 hours outside)"
     }
 
 
@@ -224,6 +244,45 @@ def test_the_loops_own_result_names_the_open_limit(tmp_path):
     assert out["scope"]["band_distance"][0]["band_mvar"] == pytest.approx(0.05)
 
 
+def _joint_of(tmp_path, profile, **kwargs):
+    from tests.gridspine.test_campus_milp import joint_case
+
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    hours = list(sel.itertuples(index=False, name=None))
+    req = dataclasses.replace(req, p_ref_mw=50.0)
+    return select_joint(spec, table, hours, hours, lib, req, profile, **kwargs)
+
+
+def test_a_joint_purchase_that_wins_still_names_its_open_limit(tmp_path):
+    tight = {**CURVE, "points": [[0.0, -0.001, 0.001], [2.0, -0.001, 0.001]]}
+    out = _joint_of(tmp_path, {**PROFILE, "q_capability_pq": tight})
+    assert out["fallback"] is None and not out["summary"]["finished"]
+    assert [u["need"] for u in out["unresolved"]] == ["reactive"]
+    assert out["investment"].iloc[-1]["status"] == "unresolved"
+
+
+def test_a_cheaper_joint_purchase_that_opens_a_limit_does_not_replace_the_least_cost_one(
+    tmp_path, monkeypatch
+):
+    """Only the check of the joint purchase finds the limit open: the round's, then the final one."""
+    broken = {"curve": "open"}
+    monkeypatch.setattr(campus_joint, "study_open_limits", lambda *a: broken)
+    out = _joint_of(tmp_path, PROFILE)
+    assert out["fallback"] == campus_milp.KEEPS_MORE_LIMITS
+    assert out["unresolved"] == []
+    monkeypatch.setattr(campus_milp, "study_open_limits", lambda *a: broken)
+    from tests.gridspine.test_campus_milp import joint_case
+
+    loop = select_assets_milp(*joint_case(tmp_path), PROFILE)
+    assert loop["fallback"] == campus_milp.KEEPS_MORE_LIMITS
+
+
+def test_a_search_at_its_time_limit_is_not_finished(tmp_path):
+    out = _joint_of(tmp_path, PROFILE, limit=JointLimit(seconds=0.0))
+    assert out["summary"]["stop"] == "limit" and out["unresolved"] == []
+    assert not out["summary"]["finished"]
+
+
 def _state(open_limits, sound=True):
     names = [f.name for f in dataclasses.fields(SelectionState)]
     return SelectionState(
@@ -240,6 +299,8 @@ def _state(open_limits, sound=True):
     [
         ((), (), 90, False),  # the same limits: the cheaper one
         ((), (), 100, True),
+        ((), (), 99, True),  # one currency unit a year is no difference
+        ((), (), 98.9, False),
         (("curve",), ("curve",), 90, False),
         (("curve",), ("curve",), 110, True),
         (("curve",), (), 110, False),  # the dearer joint choice keeps the curve
