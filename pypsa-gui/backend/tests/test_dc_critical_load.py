@@ -883,6 +883,13 @@ def test_an_imported_set_up_that_cannot_be_read_is_never_corrected(tmp_path, odd
     assert due_on_opening(tmp_path, T) is False
 
 
+@pytest.mark.parametrize("block", [{}, {"dc_load": None}, {"dc_load": {"spec": None}}])
+def test_a_marker_without_a_set_up_holds_no_share_of_a_person(block):
+    from services.dc_assumed import CORRECTED_KEY, share_kept_by_a_person
+
+    assert share_kept_by_a_person({**block, CORRECTED_KEY: True}) is False
+
+
 def test_no_assistant_tool_takes_the_correction_on_opening():
     from services import chat_tools
 
