@@ -599,11 +599,14 @@ def open_as_project(ctx, session_local, identity) -> None:
     a project row, and the pointer of the identity's sessions to it. A request
     reaches a saved project only through that pointer.
     """
+    import uuid
+    from datetime import UTC, datetime
+
     from db.models import Project, Session
     from services.pypsa_service import PyPSAService
 
-    now = datetime.now(tz=timezone.utc)
-    project_id = _uuid.UUID(ctx.project_uuid)
+    now = datetime.now(UTC)
+    project_id = uuid.UUID(ctx.project_uuid)
     with session_local() as db:
         db.add(Project(
             id=project_id, org_id=identity["org_id"], name=ctx.loaded_project or "Base",
