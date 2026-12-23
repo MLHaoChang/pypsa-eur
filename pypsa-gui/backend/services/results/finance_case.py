@@ -1207,18 +1207,18 @@ def _month_shares(n, parsed, fin) -> dict:
     return out
 
 
-def demand_months_shared(n, commercial, finance) -> bool:
+def _demand_months_recounted(n, commercial, finance) -> bool:
     """Whether the case's demand charge differs from what it was before it
     shared the twelve months as the solve does (12 / the modelled months each,
     and thirteen for a year that touches a thirteenth): for its staleness key."""
     from models.finance import FinanceInputs
 
-    try:
-        parsed = _lp._parse(commercial)
-        monthly = _monthly_items(parsed.import_tariff)
-        shares = _month_shares(n, parsed, FinanceInputs.model_validate(finance)) if monthly else {}
-    except Exception:  # noqa: BLE001 - an unreadable config builds no case
+    if not commercial or finance is None:
         return False
+    parsed = _lp._parse(commercial)
+    if not (monthly := _monthly_items(parsed.import_tariff)):
+        return False
+    shares = _month_shares(n, parsed, FinanceInputs.model_validate(finance))
     for by_month in shares.values():
         full = _lp.all_months(by_month)
         before = 1.0 if full else 12.0 / len(by_month)
@@ -2577,8 +2577,12 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     whose figures it can move. Raise the version when the rule changes.
 
     `demand_months` 1 (E1-07): a monthly demand charge shares the year's twelve months as the solve does. A
-    case whose months were counted otherwise. The caller holds the network lock."""
-    return {"demand_months": 1} if demand_months_shared(n, commercial, finance) else {}
+    case whose months were counted otherwise. Never raises (settings it cannot read are version 0); the caller
+    holds the network lock."""
+    try:
+        return {"demand_months": 1} if _demand_months_recounted(n, commercial, finance) else {}
+    except Exception:                               # noqa: BLE001 — a key part never raises
+        return {"demand_months": 0}
 
 
 def short_lived_cells(n, cfg) -> list[dict]:

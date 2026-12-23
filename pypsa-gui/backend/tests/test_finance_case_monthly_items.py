@@ -262,6 +262,7 @@ def test_the_key_names_the_rule_only_for_such_a_case():
     new, marked = assumptions_digest(**base, network_rules={"demand_months": 1})
     assert new != key and marked["case_rules"] == {**parts["case_rules"], "demand_months": 1}
     assert network_rules(None) == {}
+    assert network_rules(None, {"import_tariff": 3}, {}) == {"demand_months": 0}  # unreadable: never as it was
 
 
 def test_a_bill_counts_its_months_and_only_those_of_the_named_items():
