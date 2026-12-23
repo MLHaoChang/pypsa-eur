@@ -578,10 +578,12 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, invest_list, *, result_df,
     """{(contract, period): {year: market revenue}} of the physical PPAs whose seller also receives
     the export revenue of the same MWh (E5-09; `billing.exported_under_contract`), grown with the
     export price. Refused when they sell a buyer outside the site energy that did not leave it in
-    the same interval (into a battery, or used on site): the case cannot say what it earned. A year is None without
+    the same interval (into a battery, or used on site): the case cannot say what it earned. With
+    plant of several owners, the export of an interval is each one's by the ledger's own split. A year is None without
     a growth rate, a price per interval or a known flow, never a silent double payment. Left out: a baseload PPA
     (settled against the market), `as_consumed_btm` (paid only for what is not exported)."""
     from services.results.billing import exported_under_contract
+    from services.results.value_flows import export_share
 
     items = parsed.import_tariff.items if parsed.import_tariff is not None else []
     if parsed.export_link not in n.links.index or not (
@@ -601,10 +603,15 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, invest_list, *, result_df,
     start = min(_asset_cods(n, fin, invest_list)[0].values(), default=date(base_year, 1, 1)).year
     price = _committed_price(n, parsed.export_link, n.meta.get(_lp.META_LINKS) or {})
     away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
+    parties = {c.id: c.seller.strip().casefold() for c in twice}
+    share = {who: np.ones(len(n.snapshots)) if vf.export_revenue_to != "asset_owner" else
+             export_share(n, parsed, {a for a in site if same_party(receiver[a], who)},
+                          rest=same_party(who, parsed.site_party)) for who in set(parties.values())}
     amounts, unmatched = exported_under_contract(
         n, cfg, contracts=twice, result_df=result_df, years=years,
         price=np.zeros(len(n.snapshots)) if price is None else -price,
-        in_force=lambda c, y: y - start < c.tenor_years, outside=away)
+        in_force=lambda c, y: y - start < c.tenor_years, outside=away,
+        sellers={i: (who, share[who]) for i, who in parties.items()})
     gaps = {(i, p): v * factors["_" if p is None else str(p)] for (i, p), v in unmatched.items()
             if i in away}
     for p in {p for _i, p in gaps}:

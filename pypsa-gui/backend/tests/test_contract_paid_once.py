@@ -25,7 +25,12 @@ SOLD = {**PPA, "seller": "developer", "changes_dispatch": False, "tenor_years": 
 
 
 def _site(
-    *contracts, load=True, items=(TOU, DEMAND, FIXED), vf=SOLD_BY_DEV, price=None
+    *contracts,
+    load=True,
+    items=(TOU, DEMAND, FIXED),
+    vf=SOLD_BY_DEV,
+    price=None,
+    wind=False,
 ):
     """(network, config, export MWh, PV MWh, export price) of the solved week, per year of the case."""
     n = _edge7()
@@ -36,6 +41,12 @@ def _site(
             **vf,
             "asset_owners": [o for o in vf["asset_owners"] if o["asset_id"] != "bess"],
         }
+    if wind:  # the site's own, beside the developer's panels
+        n.add(
+            "Generator", "wind", bus="site", carrier="solar", p_nom=20.0, p_max_pu=0.5
+        )
+        wind = {"asset_id": "wind", "component": "Generator", "owner": "site"}
+        vf = {**vf, "asset_owners": [*vf["asset_owners"], wind]}
     if price is not None:
         n.links_t["ic_export_price"]["export"] = price
     com = _commercial(vf, contracts=[dict(c) for c in contracts])
@@ -66,6 +77,9 @@ def _lines(n, cfg, owner="developer", **fin):
     }
     if "bess" not in n.storage_units.index:
         fin["cod_by_asset"] = {"pv": COD}
+    if "wind" in n.generators.index:
+        fin["cod_by_asset"] = {**fin["cod_by_asset"], "wind": COD}
+        fin["degradation_by_asset"] = {"pv": 0.0, "wind": 0.0}
     case = _case(n, cfg, _fin(**fin), owner=owner)
     op = build_operating(case, build_timeline(case))
     return case, op, lambda key, year: op.lines[key][op.tl.index(year)]
@@ -216,6 +230,121 @@ def test_the_site_that_buys_the_energy_earns_what_the_seller_gives_up(reset_back
     assert not any(f.startswith("bought_energy_not_aged") for f in sellers.flags)
     assert "market_sales_less_contract:ppa1" in sellers.flags
     assert not any(f.startswith("market_sales_less_contract") for f in case.flags)
+
+
+def _developers_part(n, export, pv) -> np.ndarray:
+    """The developer's export per interval: by output, as the ledger shares the revenue."""
+    wind = n.generators_t.p["wind"].to_numpy(float)
+    wind = wind * n.snapshot_weightings.objective.to_numpy(float) * YEAR
+    out = pv + wind
+    return export * np.divide(pv, out, out=np.zeros_like(pv), where=out > 0)
+
+
+@pytest.mark.live_solve
+def test_with_two_owners_the_seller_gives_up_no_more_than_it_received(reset_backend):
+    n, cfg, export, pv, price = _site(SOLD, wind=True)
+    mine = _developers_part(n, export, pv)
+    both = np.minimum(pv, mine)
+    whole = float((np.minimum(pv, export) * price).sum())
+    assert float((both * price).sum()) < 0.9 * whole  # the export has the wind's too
+    _, _, seller = _lines(n, cfg)
+    received = seller("export_price:export_price:pv", 2030)
+    assert received == pytest.approx(float((mine * price).sum()))
+    # It sells all its output, so nothing of the export revenue is left, and nothing is owed.
+    assert seller(MARKET, 2030) == pytest.approx(-received)
+    _, _, site = _lines(n, cfg, owner="site")
+    assert site(MARKET, 2030) == pytest.approx(received)
+
+
+@pytest.mark.live_solve
+def test_with_two_owners_a_buyer_outside_gets_only_the_sellers_part_of_the_export(
+    reset_backend,
+):
+    """The ledger gives the rest to the site's wind, so the case cannot also count it as the
+    contract's: the hour is matched against the developer's part."""
+    sold = {**SOLD, "buyer": "Offtaker"}
+    n, cfg, export, pv, _ = _site(sold, wind=True)
+    n.links_t.p0["export"] = np.maximum(n.links_t.p0["export"], n.generators_t.p["pv"])
+    export = np.maximum(export, pv)  # as much leaves as the contract sells
+    gap = float((pv - np.minimum(pv, _developers_part(n, export, pv))).sum())
+    assert gap > 1.0
+    with pytest.raises(FinanceRefused, match=f"“ppa1” sells {gap:,.0f} MWh a year"):
+        _lines(n, cfg)
+    # Without a load all output leaves: each owner's contract covers its own, in full.
+    winds = {**sold, "id": "ppa2", "seller": "site", "asset_ids": ["wind"]}
+    n, cfg, export, pv, price = _site(sold, winds, wind=True, load=False)
+    _, _, got = _lines(n, cfg)
+    assert got(MARKET, 2030) == pytest.approx(-float((pv * price).sum()))
+    _, _, got = _lines(n, cfg, owner="site")
+    assert got("contract:ppa2:ppa_energy:market", 2030) == pytest.approx(
+        -float(((export - pv) * price).sum())
+    )
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("each, refused", [(0.6, True), (0.4, False)])
+def test_what_did_not_leave_counts_over_all_contracts_up_to_1_mwh(
+    reset_backend, each, refused
+):
+    sold = {**SOLD, "share": 0.5, "buyer": "Offtaker"}
+    n, cfg, *_ = _site(sold, {**sold, "id": "ppa2"}, load=False)
+    noon = int(np.argmax(n.generators_t.p["pv"].to_numpy(float)))
+    w = float(n.snapshot_weightings.objective.iloc[noon]) * YEAR
+    n.links_t.p0["export"] = n.generators_t.p["pv"]
+    n.links_t.p0.iloc[noon, n.links_t.p0.columns.get_loc("export")] -= 2 * each / w
+    if refused:
+        with pytest.raises(FinanceRefused, match="ppa_not_matched:ppa1,ppa2"):
+            _lines(n, cfg)
+    else:
+        assert _lines(n, cfg)[2](MARKET, 2030) < 0
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "kind, counted",
+    [
+        (
+            {
+                "kind": "sleeved",
+                "sleeving_party": "retailer",
+                "sleeving_fee_eur_per_mwh": 2.0,
+            },
+            True,
+        ),
+        ({"kind": "baseload", "baseload_mw": 5.0, "reference_price": REF}, False),
+        ({"kind": "as_consumed_btm"}, False),
+    ],
+)
+def test_which_contracts_give_up_the_market_revenue(reset_backend, kind, counted):
+    """A baseload contract is settled against the market, and one paid by consumption is not paid
+    for what is exported: both keep the market revenue of their energy."""
+    n, cfg, export, pv, price = _site({**SOLD, **kind})
+    case, op, got = _lines(n, cfg)
+    assert any(k.startswith("contract:ppa1") for k in op.lines)
+    assert (MARKET in op.lines) == counted
+    if counted:
+        assert got(MARKET, 2030) == pytest.approx(
+            -float((np.minimum(pv, export) * price).sum())
+        )
+
+
+@pytest.mark.live_solve
+def test_only_the_site_as_buyer_is_credited(reset_backend):
+    """Another buyer sells the energy outside this case."""
+    fund = {"id": "fund", "name": "Fund", "role": "investor"}
+    battery = {**SOLD_BY_DEV["asset_owners"][1], "owner": "fund"}
+    vf = {
+        **SOLD_BY_DEV,
+        "participants": [*SOLD_BY_DEV["participants"], fund],
+        "asset_owners": [SOLD_BY_DEV["asset_owners"][0], battery],
+    }
+    n, cfg, *_ = _site({**SOLD, "share": 0.2, "buyer": "fund"}, vf=vf)
+    n.links_t.p0["export"] = np.maximum(
+        n.links_t.p0["export"], 0.2 * n.generators_t.p["pv"]
+    )
+    assert _lines(n, cfg)[2](MARKET, 2030) < 0
+    lines = _lines(n, cfg, owner="fund", cod_by_asset={"bess": COD})[1].lines
+    assert "contract:ppa1:ppa_energy" in lines and MARKET not in lines
 
 
 @pytest.mark.live_solve
