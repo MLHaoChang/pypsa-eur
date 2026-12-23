@@ -23,6 +23,7 @@ no cut (``LIMIT``).
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 
@@ -181,15 +182,21 @@ def _split_words(split: dict) -> str:
     return ", ".join(f"{u} ({s:g})" for u, s in sorted(split.items()))
 
 
+def _under_the_campus_file_lock(work):
+    """`work(project)` under the campus file's lock, so an edit saved meanwhile is not written over."""
+
+    @functools.wraps(work)
+    def locked(project):
+        from services import campus_electrical_service as ce
+
+        with ce.campus_file_lock(project):
+            return work(project)
+
+    return locked
+
+
+@_under_the_campus_file_lock
 def refresh_ratings(project) -> list[dict]:
-    """``_refresh_ratings`` under the campus file's lock, so an edit saved meanwhile is not written over."""
-    from services import campus_electrical_service as ce
-
-    with ce.campus_file_lock(project):
-        return _refresh_ratings(project)
-
-
-def _refresh_ratings(project) -> list[dict]:
     """Bring the campus file's unit sizes up to the re-solved hub: re-draft
     in memory (with the project's DC 14 layout, as ``planned_draft`` does),
     copy each unit's ``RATING_FIELDS`` by ``pypsa_name``, and add the units
