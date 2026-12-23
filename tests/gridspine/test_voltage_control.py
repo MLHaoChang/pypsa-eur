@@ -854,11 +854,10 @@ def test_the_step_writes_the_chart_the_droop_on_both_grids_and_the_scorecard(tmp
     assert card.at["q_v_droop", "status_as_is"] in ("pass", "fail")
     assert card.at["voltage_control_modes", "status_as_is"] == "reported"
     assert "S_k''max" in card.at["q_v_droop", "detail"]
-    # the droop alone is judged in the load flow of the chosen hours, and says so (E9-01)
-    n = len(lf[["period", "hour"]].drop_duplicates())
-    words = f"Judged at the chosen hours only, {n} of {len(pd.read_csv(run / 'campus_pcc.csv'))}."
-    assert card.at["q_v_droop", "detail"].endswith(words)
-    assert not card.drop("q_v_droop")["detail"].str.contains("chosen hours").any()
+    # every hour of the run is judged (E9-01)
+    hours = len(pd.read_csv(run / "campus_pcc.csv"))
+    assert (card.at["q_v_droop", "hours_judged"], card.at["q_v_droop", "hours_unsolved"]) == (hours, 0)
+    assert not card["detail"].str.contains("chosen hours").any()
     assert (
         "c_max on S_k''min / c_min on S_k''max (conservative bracket, not the IEC 60909 pairing)"
         in card.at["q_v_droop", "detail"]
@@ -970,3 +969,103 @@ def test_the_controlled_losses_are_the_campus_losses_of_the_same_dispatch_at_the
     assert f.losses_mw == pytest.approx(same.losses_mw, abs=1e-6)
     assert f.losses_mw > 0.01  # real losses, not a cancelled sign
     assert f.pcc_p_mw == pytest.approx(same.pcc_p_mw, abs=1e-6)
+
+
+@pytest.fixture
+def droop_day(tmp_path, monkeypatch):
+    """
+    The engine check's hand case ``droop_hours``: one PV plant of 15 MVA as the only converter, at a weak
+    grid. The site draws most reactive power at hour 7, an hour no ranked MW picks.
+    """
+    import yaml
+
+    from gridspine.drivers import campus_study as cs
+    from tests.gridspine.test_island_schema import t
+
+    motors = [10, 10.1, 10.2, 5, 5, 5, 5, 28, 5, 5, 5, 5]
+    ely = [20, 20, 20, 5, 5, 5, 5, 0, 5, 5, 5, 5]
+    trafo = {"hv_bus": "PCC", "lv_bus": "MV", "sn_mva": t(40.0), "vn_hv_kv": t(110.0)}
+    trafo |= {"vn_lv_kv": t(20.0), "vk_percent": t(10.0), "vkr_percent": t(0.5)}
+    pcc = {"bus": "PCC", "vn_kv": 110.0, "vm_pu": t(1.0), "p_connection_mw": t(32.0)}
+    pcc |= {"sk_max_mva": t(350.0), "sk_min_mva": t(350.0), "rx_max": t(0.1), "rx_min": t(0.1)}
+    pv = {"kind": "pv", "bus": "MV", "p_mw": t(14.0), "s_mva": t(15.0), "k_sc": t(1.1), "rx_sc": t(0.1)}
+    spec = {
+        "name": "H4",
+        "f_hz": 50,
+        "pcc": pcc,
+        "buses": {"MV": {"vn_kv": 20.0}},
+        "transformers": {"TR1": {**trafo, "pfe_kw": t(20.0), "i0_percent": t(0.1)}},
+        "units": {
+            "MOTORS": {"kind": "load", "bus": "MV", "p_mw": t(30.0), "pf": t(0.85)},
+            "ELY": {"kind": "load", "bus": "MV", "p_mw": t(20.0), "pf": t(1.0)},
+            "PV": pv,
+        },
+    }
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump({"campus": spec}, sort_keys=False))
+    (run / cs.CAMPUS_MANIFEST).write_text('{"period_weightings": {"2030": 10}}')
+    rows = [
+        {"unit_id": u, "period": 2030, "hour": h, "p_mw": float(p), "status": 1}
+        for h in range(12)
+        for u, p in (("MOTORS", -motors[h]), ("ELY", -ely[h]), ("PV", 2.0))
+    ]
+    pd.DataFrame(rows).to_csv(run / cs.HOURLY_CSV, index=False)
+    imports = [m + e - 2.0 for m, e in zip(motors, ely)]
+    pd.DataFrame({"period": 2030, "hour": range(12), "weight": 1.0, "import_mw": imports}).to_csv(
+        run / cs.PCC_CSV, index=False
+    )
+    cs.rank_campus(run, k=3)
+    # the driver reads the grid strength's source from the project; the hand case states its own
+    monkeypatch.setattr(cs, "_unchanged_project", lambda run: None)
+    monkeypatch.setattr(cs, "_sk_source", lambda spec, n: (cs.SK_CAMPUS, False))
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    db = {"value": 1.0, "clause": "test deadband", "source": "assumed"}
+    ibr = {"value": 0.33, "clause": "test ibr", "source": "assumed"}
+    (profiles / "vc_test.yaml").write_text(
+        yaml.safe_dump(_profile(q_v_slope_pct=SLOPE, voltage_deadband_pct=db, q_range_ibr=ibr))
+    )
+    return run, [profiles]
+
+
+def test_the_droop_fails_at_the_hour_no_ranked_quantity_picks(droop_day):
+    from gridspine.drivers import campus_study as cs
+
+    run, dirs = droop_day
+    assert 7 not in cs.selected_hours(run)["hour"].tolist()
+    outcomes, row = _droop_row(run, dirs)
+    assert row["status_as_is"] == "fail" and row["worst_hour"] == 7 and row["value"] > 0
+    assert (row["hours_judged"], row["hours_unsolved"]) == (12, 0) and 1 <= row["hours_failing"] < 12
+    assert "chosen hours" not in row["detail"]
+    # the table keeps the selected hours and the worst one
+    assert set(outcomes["hour"]) == {7, *cs.selected_hours(run)["hour"]}
+
+
+def test_an_hour_without_a_result_is_counted_and_named(droop_day):
+    from gridspine.drivers import campus_study as cs
+
+    run, dirs = droop_day
+    hourly = pd.read_csv(run / cs.HOURLY_CSV)
+    hourly[hourly["hour"] != 4].to_csv(run / cs.HOURLY_CSV, index=False)
+    _, row = _droop_row(run, dirs)
+    assert (row["hours_judged"], row["hours_unsolved"]) == (11, 1)
+    assert "1 hour(s) of the study have no result" in row["detail"]
+
+
+def test_a_droop_that_holds_at_the_hours_it_ran_is_no_pass_with_one_missing():
+    ok = {"period": 2030, "hour": 1, "grid": "min", "case": "intact", "mode": "q_of_v", "converged": True}
+    ok |= {"v_poc_pu": 1.02, "q_poc_mvar": -2.5, "at_limit": "", "shortfall": 0.0}
+    chart = poc_pq_chart(one_unit(), BAND, 20.0, v_points=(1.0,), p_points=(1.0,))
+    p = _profile(q_v_slope_pct=SLOPE, voltage_control_modes=MODES)
+
+    def row(outcomes, **kw):
+        return scorecard_rows(p, chart, pd.DataFrame(outcomes), "", **kw).set_index("check").loc["q_v_droop"]
+
+    assert row([ok])["status_as_is"] == "pass"
+    assert row([ok], not_run=1)["status_as_is"] == "unknown"
+    both = [ok, {**ok, "hour": 2, "converged": False}, {**ok, "hour": 3, "at_limit": "lower", "shortfall": 1.5}]
+    lost = row(both, not_run=1)
+    assert lost["status_as_is"] == "fail" and math.isnan(lost["value"])  # no figure, and not 0 Mvar
+    assert "1.50 Mvar short in hour 3 of 2030" in lost["detail"]
+    assert (lost["hours_judged"], lost["hours_failing"], lost["hours_unsolved"]) == (3, 2, 1)

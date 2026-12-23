@@ -47,7 +47,8 @@ island, campus)`` reads the I3a tables (``schema/island.py``) and adds, per
 ``island_dp_up_mw``, ``island_dp_down_mw``
     The import and export steps at islanding, the worst over scenarios.
 ``island_inertia_short_mws``
-    (max − M) within the period, M the lowest inertia over scenarios.
+    (max − M) within the period, M the lowest inertia over scenarios, of the
+    genset units that run at the hour (the driver counts them, E9-01).
 ``island_gfm_headroom_short_mw``
     (max − x) of the upward headroom summed over the grid-forming bess.
 ``island_load_mw``

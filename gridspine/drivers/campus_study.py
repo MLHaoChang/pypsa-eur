@@ -467,7 +467,9 @@ def rank_campus(run_dir, k: int = DEFAULT_K) -> pd.DataFrame:
     island = _island_tables(run_dir)
     if island is not None:
         # Plan I3b: the island criteria join the base ones in one top-k union.
-        metrics = metrics.join(island_metrics(hourly, *island, spec), how="left").fillna(0.0)
+        unit, by_scenario = island
+        counted = _running_inertia(load_run_campus(run_dir), hourly, unit, by_scenario)
+        metrics = metrics.join(island_metrics(hourly, unit, counted, spec), how="left").fillna(0.0)
     selection = select_campus_hours(metrics, k=k)
     _write_text_atomic(run_dir / METRICS_CSV, metrics.reset_index().to_csv(index=False))
     _write_text_atomic(run_dir / SELECTED_CSV,
@@ -490,6 +492,32 @@ def study_hours(run_dir) -> pd.DataFrame:
         return selected_hours(run_dir)
     df = pd.read_csv(path)
     return df.assign(reasons=df["reasons"].str.split(";"))
+
+
+def _running_inertia(campus, hourly, unit, island) -> pd.DataFrame:
+    """The I3a table with the inertia the island has as the grid opens: of the
+    genset units that run at the hour, as every check counts them
+    (``frequency.RUNNING_RULE``), and not of those that the plan marks as
+    always running. For the ranking only: the cuts read the plan's own value."""
+    from gridspine.static import frequency as F
+
+    gensets = {u: b["values"] for u, b in campus.island["units"].items() if b["kind"] == "genset"}
+    if not gensets:
+        return island
+    units = {key: rows for key, rows in unit.groupby(["period", "hour"])}
+    more = {}
+    for key, rows in hourly.groupby(["period", "hour"]):
+        there = units.get(key)
+        marked = {} if there is None else dict(zip(there["unit_id"], there["online"].fillna(0.0)))
+        running = F._running_shares(campus, rows, F.cold_gensets(campus, rows, there))
+        more[key] = sum((running.get(u, 0.0) - marked.get(u, 0.0)) * v["H_s"] / v["cos_phi_r"]
+                        * float(campus.units.at[u, "p_mw"]) for u, v in gensets.items())
+    out = island.copy()
+    instant = out["scenario"] != "ups_bridged"
+    out.loc[~instant, "inertia_mws"] = float("nan")     # every genset started: the same at every hour, so it ranks none
+    keys = zip(out.loc[instant, "period"], out.loc[instant, "hour"])
+    out.loc[instant, "inertia_mws"] += [more.get(key, 0.0) for key in keys]
+    return out
 
 
 def island_hours(run_dir) -> list:
@@ -2246,12 +2274,28 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
             "c": c, "vn_kv": vn}
 
 
-def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> dict:
+def _droop_context(campus, control, hourly):
+    """What a worker keeps for all its hours of the droop."""
+    return campus, control, {key: rows for key, rows in hourly.groupby(["period", "hour"])}
+
+
+def _droop_hour(context, hour) -> list:
+    """The droop's outcome at one hour, a row per case and grid equivalent."""
+    from gridspine.static.voltage_control import outcome_rows
+
+    campus, control, rows = context
+    return [r for grid in ("min", "max") for r in outcome_rows(
+        {}, grid, solve_cases(campus, rows[hour], control=dataclasses.replace(control, grid=grid)))]
+
+
+def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), workers=1, should_stop=None,
+                           progress=None) -> dict:
     """The plant's voltage-control strategy on a prepared run (plan GC-02,
     ``static/voltage_control.py``): the PoC P-Q chart across voltage
     (``campus_poc_pq.csv``), the profile's Q(V) droop in the load flow at
-    every selected hour, intact and N-1, on the S_k''min and S_k''max grid
-    equivalents (``campus_voltage_control_lf.csv``), and the scorecard rows
+    every hour (E9-01), intact and N-1, on the S_k''min and S_k''max grid
+    equivalents (``campus_voltage_control_lf.csv``, the selected hours and
+    the worst one), and the scorecard rows
     (``campus_voltage_control.csv``). A setting the profile does not state
     makes its row "unknown"; a normally open tie or a PCC without S_k''
     leaves the droop unrun, with the reason in its row."""
@@ -2261,7 +2305,6 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
         OUTCOME_COLUMNS,
         droop_from,
         grid_equivalent,
-        outcome_rows,
         poc_pq_chart,
         scorecard_rows,
     )
@@ -2284,15 +2327,15 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
                 grid_equivalent(copy.deepcopy(campus.net), grid)
         except ContractError as e:
             control, why = None, str(e)
-    lf_rows = []
+    plan = {(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])}
+    lf_rows, not_run = [], {}
     if control is not None:
-        selection = selected_hours(run_dir)
-        for period, hour in selection[["period", "hour"]].itertuples(index=False):
-            period, hour = int(period), int(hour)
-            rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
-            for grid in ("min", "max"):
-                flows = solve_cases(campus, rows, control=dataclasses.replace(control, grid=grid))
-                lf_rows += outcome_rows({"period": period, "hour": hour}, grid, flows)
+        hours, not_run = _hours_to_judge(plan, hourly, hourly)
+        read = hourly[["period", "hour", "unit_id", "p_mw", "status"]].reset_index(drop=True)
+        ran = every_hour.judge_hours(hours, _droop_hour, _droop_context, (campus, control, read),
+                                     alike=every_hour.alike_hours(hours, [read]), n_workers=workers,
+                                     should_stop=should_stop, progress=progress)
+        lf_rows = [{**r, "period": p, "hour": h} for (p, h), found in ran.items() for r in found]
     outcomes = pd.DataFrame(lf_rows, columns=list(OUTCOME_COLUMNS))
     eg = campus.net.ext_grid.iloc[0]
     grid_note = (f"S_k''min {float(eg['s_sc_min_mva']):g} MVA (R/X {float(eg['rx_min']):g}), "
@@ -2300,11 +2343,12 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
                  f"{C_BRACKET_NOTE}")
     if float(eg["s_sc_max_mva"]) == float(eg["s_sc_min_mva"]):
         grid_note += ": no separate S_k''max entered, so the strong grid differs from the weak one only by c"
-    card = scorecard_rows(code, chart, outcomes, why, grid_note=grid_note)
-    words = _chosen_hours_only(run_dir, outcomes[["period", "hour"]]) if len(outcomes) else ""
-    if words:
-        droop = card["check"] == "q_v_droop"
-        card.loc[droop, "detail"] = card.loc[droop, "detail"] + f". {words}"
+    card = scorecard_rows(code, chart, outcomes, why, grid_note=grid_note, not_run=len(not_run))
+    if len(outcomes):       # every hour is judged; the table keeps those the study shows, and the worst one
+        droop = card.loc[card["check"] == "q_v_droop"].iloc[0]
+        shown = set(selected_hours(run_dir)[["period", "hour"]].itertuples(index=False, name=None)) | {
+            (droop["worst_period"], droop["worst_hour"])}
+        outcomes = outcomes[[h in shown for h in zip(outcomes["period"], outcomes["hour"])]].reset_index(drop=True)
     _write_text_atomic(run_dir / POC_PQ_CSV, with_basis(chart, campus.net).to_csv(index=False))  # LG-05 (GK A R3)
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_LF_CSV, with_basis(outcomes, campus.net).to_csv(index=False))
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_CSV, card.to_csv(index=False))

@@ -672,12 +672,14 @@ def scorecard_rows(
     outcomes: pd.DataFrame | None,
     droop_why: str,
     grid_note: str = "",
+    not_run: int = 0,
 ) -> pd.DataFrame:
     """
     The voltage-control rows of the scorecard, in ``campus_compliance``'s
     row shape: the modes the code asks for (reported), the Q(V) droop in the
     load flow, and the PoC P-Q chart against the band. A row whose input the
-    profile does not state is ``unknown``, never ``pass``.
+    profile does not state is ``unknown``, never ``pass``, and so is a droop
+    that holds with ``not_run`` hours of the study without a result.
     """
     from gridspine.static.campus_compliance import COLUMNS, _row, _unknown
 
@@ -721,12 +723,19 @@ def scorecard_rows(
             )
         )
     else:
+        hour = list(zip(outcomes["period"].astype(int), outcomes["hour"].astype(int)))
         bad = outcomes[~outcomes["converged"].astype(bool)]
         lim = outcomes[outcomes["at_limit"].fillna("").astype(str) != ""]
         if len(bad):
             r = bad.iloc[0]
             status, value, where = "fail", math.nan, r
             detail = f"{len(bad)} case(s) did not converge under the droop; first {r['case']} on the S_k''{r['grid']} grid"
+            if len(lim):
+                worst = lim.loc[lim["shortfall"].astype(float).idxmax()]
+                detail += (
+                    f"; in {len(lim)} other case(s) the plant cannot follow its droop, worst "
+                    f"{worst['shortfall']:.2f} Mvar short in hour {int(worst['hour'])} of {int(worst['period'])}"
+                )
         elif len(lim):
             r = lim.loc[lim["shortfall"].astype(float).idxmax()]
             status, value, where = "fail", float(r["shortfall"]), r
@@ -742,8 +751,12 @@ def scorecard_rows(
                 f"the droop holds in every case on both grid equivalents; widest V {r['v_poc_pu']:.4f} pu "
                 f"({r['case']}, S_k''{r['grid']}) with Q {r['q_poc_mvar']:.2f} Mvar"
             )
+        if not_run:
+            status = "unknown" if status == "pass" else status
+            detail += f"; {not_run} hour(s) of the study have no result"
         if grid_note:
             detail += f"; {grid_note}"
+        failing = {hour[i] for i in range(len(hour)) if outcomes.index[i] in bad.index.union(lim.index)}
         rows.append(
             _row(
                 "q_v_droop",
@@ -757,8 +770,10 @@ def scorecard_rows(
                 slope.get("source", "assumed"),
                 detail,
                 case=where["case"],
+                hours=(set(hour), failing),
             )
         )
+        rows[-1]["hours_unsolved"] = not_run
     lim = profile.get("q_capability_pq") or {}
     judged = chart[chart["status"].isin(["pass", "fail", "not converged"])]
     if judged.empty:

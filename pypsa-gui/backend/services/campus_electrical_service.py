@@ -421,13 +421,14 @@ def _voltage_stability(run: Path, profile: str, profile_dirs) -> None:
     (run / VOLTAGE_STABILITY_META).write_text(json.dumps(summary))
 
 
-def _voltage_control(run: Path, profile: str, profile_dirs) -> None:
+def _voltage_control(run: Path, profile: str, profile_dirs, should_stop=None, progress=None) -> None:
     """The plant's voltage-control strategy on the sized run in ``run`` (plan
     GC-02, ``campus_study.voltage_control_campus``): the PoC P-Q chart, the
     Q(V) droop in the load flow and their scorecard rows. Run inside the
     voltage-stability stage, so ``RUN_STAGES`` is unchanged. As that screen,
     its failure never fails the run: the reason goes to
-    ``VOLTAGE_CONTROL_ERROR`` and none of its files stays."""
+    ``VOLTAGE_CONTROL_ERROR`` and none of its files stays. ``should_stop``
+    is asked between its hours."""
     files = (cs.POC_PQ_CSV, cs.VOLTAGE_CONTROL_LF_CSV, cs.VOLTAGE_CONTROL_CSV, VOLTAGE_CONTROL_ERROR)
 
     def clear():
@@ -436,7 +437,10 @@ def _voltage_control(run: Path, profile: str, profile_dirs) -> None:
 
     clear()
     try:
-        cs.voltage_control_campus(run, profile, profile_dirs)
+        cs.voltage_control_campus(run, profile, profile_dirs, workers=parallel.workers(), should_stop=should_stop,
+                                  progress=progress)
+    except Stopped:
+        raise
     except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
         if not isinstance(exc, ContractError):
             logger.exception("campus run: the voltage-control step failed in %s", run)
@@ -2914,7 +2918,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 _harmonic_emission(project, work, s["profile"], profile_dirs)  # grid-compliance 29, this stage
                 stage("voltage_stability")
                 _voltage_stability(work, s["profile"], profile_dirs)
-                _voltage_control(work, s["profile"], profile_dirs)      # plan GC-02, inside this stage
+                with _aborted_on_stop("voltage_stability"):             # plan GC-02, inside this stage
+                    _voltage_control(work, s["profile"], profile_dirs, should_stop, hour_progress)
                 stage("dips_restart")
                 _dips_restart(work, s["profile"], profile_dirs, nc)
                 stage("ssti_screens")

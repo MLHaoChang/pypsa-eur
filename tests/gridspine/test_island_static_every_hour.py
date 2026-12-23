@@ -137,10 +137,12 @@ def run(tmp_path):
     return run
 
 
-def test_no_ranked_quantity_picks_the_failing_hours(run):
-    """What the whole file rests on: the old choice of hours leaves these out."""
-    chosen = {h for _, h in cs.island_hours(run)}
-    assert not chosen & {9, 18, 19}
+def test_no_ranked_quantity_picks_the_worst_hours(run):
+    """
+    What the whole file rests on: a choice of hours leaves out hour 9, and hour 15 with its empty UPS. Hours 18
+    and 19 were left out too while the inertia counted a flag and not the genset units that run.
+    """
+    assert not {h for _, h in cs.island_hours(run)} & {9, 15}
 
 
 def test_the_island_that_cannot_form_and_the_blind_relay_are_found(run):
@@ -155,6 +157,13 @@ def test_the_island_that_cannot_form_and_the_blind_relay_are_found(run):
     assert (relays["hours_failed"], relays["worst_hour"], relays["where"]) == (2, [2030, 18], ["islanding", "R1"])
     assert relays["worst_value"] == pytest.approx(low["18-19"] / (1.5 * 0.55), rel=1e-3)
     assert checks["island_forms"]["failing_hours"] == [[2030, "9"]]
+
+
+def test_the_empty_ups_and_the_planned_islanding_are_found_by_the_frequency_check(run):
+    """Both are judged at every hour since the frequency check is: hour 15 and hour 9."""
+    said = cs.island_frequency_campus(run)
+    assert [2030, 15] in said["bridge_failing_hours"]
+    assert [2030, 9] in said["planned_infeasible_hours"]
 
 
 def test_the_summary_says_how_many_hours_were_due_and_judged(run):
@@ -287,3 +296,31 @@ def test_a_blind_relay_is_not_hidden_by_another_relays_lower_figure_or_missing_v
 @pytest.mark.parametrize("hours", [[3], [0, 1, 2], [0, 2, 3, 9, 10]])
 def test_the_ranges_read_back_as_their_hours(hours):
     assert IH.hours_of(IH.hour_ranges(hours)) == hours
+
+
+def test_the_inertia_ranking_counts_the_genset_units_that_run(run):
+    """The genset of 10 MW stands at hours 18 and 19; the plan marks it as never always running."""
+    metrics = pd.read_csv(run / cs.METRICS_CSV).set_index("hour")["island_inertia_short_mws"]
+    v = _spec()["campus"]["units"]["GEN"]["island"]
+    stands = v["H_s"]["value"] / v["cos_phi_r"]["value"] * 10.0
+    assert metrics[metrics > 0].to_dict() == {18: pytest.approx(stands), 19: pytest.approx(stands)}
+    chosen = cs.selected_hours(run).set_index("hour")["reasons"]
+    assert {h for h, why in chosen.items() if "min_island_inertia" in why} >= {18, 19}
+    # the plan's own value, which the cuts read, is as the solve wrote it
+    assert pd.read_csv(run / ISLAND_HOURLY_CSV)["inertia_mws"].eq(25.0).all()
+
+
+def test_the_inertia_ranking_counts_as_many_units_as_the_check(run):
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    spec["campus"]["units"]["GEN"]["island"]["unit_mw"] = t(2.5)
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    hourly = pd.read_csv(run / cs.HOURLY_CSV)
+    hourly.loc[(hourly["unit_id"] == "GEN") & (hourly["hour"] == 0), "p_mw"] = 10.0
+    hourly.to_csv(run / cs.HOURLY_CSV, index=False)
+    cs.rank_campus(run, k=3)
+    metrics = pd.read_csv(run / cs.METRICS_CSV).set_index("hour")["island_inertia_short_mws"]
+    v = spec["campus"]["units"]["GEN"]["island"]
+    unit = v["H_s"]["value"] / v["cos_phi_r"]["value"] * 2.5
+    assert metrics[0] == 0.0  # all 4 units carry 10 MW
+    assert metrics[1] == pytest.approx(2 * unit)  # 2 units carry 5 MW
+    assert metrics[18] == pytest.approx(4 * unit)
