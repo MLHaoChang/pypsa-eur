@@ -63,19 +63,17 @@ Upper end, read from the network:
 
 **So the main board in two sections alone does not bring the data centre under 3.** In the 3.33, the IT load's own breaker is 0.80 and its board's four connections 0.56. The next remedy is the same as on the microgrid: the IT board in two sections as well, fed from both, for about EUR 120,900 more (assumed, one bay's price per division). Condition 1 covers it: any board, also one behind another.
 
-**Microgrid**, 1 added diesel, battery, two hospital feeders, homes fed from both sections. Simulated by P0 over whole years with the shared fuel store (`repro/board_year.py`, `board_section.py` on `claude/board-two-sections`); **checked and corrected by GK A2, 23 December** (as reported by P0). One board fault in 650 years; the diesel's total outage rate is held at the typed 5 %, failed starts included:
+**Microgrid**, 1 added diesel, battery, two hospital feeders, homes fed from both sections. Figures of GK A2, 23 December, 14:07Z; they replace all earlier ones. One board fault in 650 years:
 
-The bad-end row holds shared failures while running too (GK A2's third figure, 23 December, from the corrected rate of joint failures; it replaces 3.1. Main board alone, 4.1 before the correction, is higher still); **the three mean rows are without shared failures while running**.
-
-| Start fails | Several fail together | Main board in two | Hospital's board in two as well |
+| Diesels out of service | Joint failures and failed starts | Main board in two | Hospital's board in two as well |
 |---|---|---|---|
-| 0.13 % (low end) | mean | 2.65 | 1.57 |
-| 0.66 % | mean | 2.78 | 1.70 |
-| 1.88 % | mean | 3.23 | 2.15 |
-| **1.88 % (bad end, decides)** | **95 % end** | not recalculated | **4.2** |
+| 5 % typed, 48 h | normal shares | 3.2 | 2.1 |
+| 5 % typed, 48 h | joint running failures at the bad end | 5.3 | 4.2 |
+| 5 % typed, 48 h | failed starts at the bad end too | 6.4 | 5.3 |
+| **12.31 %, 478 h: the bad end, decides** | failed starts already inside, not added | 13 to 20 for the two designs | (issue 38: 16.8 here, 19.9 GK A2) |
 
-- One board: 5.93 at the bad end, without shared failures while running. **Main board alone: not decided.**
-- **Hospital's board as well: 4.2, "not decided".** The typed 5 % now has a published range, 0.17 to 12.3 %, so no row reads "reached" with assumed values. Ways out: the site's own engine records, or a second kind of engine (issue 38).
+- **No row at a bad end reaches 3 h/yr.** The 5 % rows only show what the typed value would give; it has no source. Ways out: the site's own engine records, or a second kind of engine (issue 38).
+- One board: 5.93 before joint running failures were counted; not recalculated.
 - The count ends at the hospital's terminals; the board inside the building is not counted.
 - **No "reached" from this offer at a site whose generators start often, until the engine counts failed starts.**
 - Sources: start failures, Marqusee and Jenket 2020, table 3, OSTI 1659849; several together, NRC, CCF Parameter Estimations 2010 Update, p. 329 (start) and p. 331 (running).
