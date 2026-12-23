@@ -699,19 +699,27 @@ def _site(gensets, k=0, control="gfl_fw"):
     "gensets, k, says",
     [
         ({"G": (6.02, None)}, 0, []),  # 6 MW and 0.02 MW of losses
-        ({"G": (6.0, None)}, 0, ["1 hour, because the gensets do not carry"]),
+        (
+            {"G": (6.0, None)},
+            0,
+            ["1 hour (hour 2 of 2030), because the gensets do not carry"],
+        ),
         ({"G": (8.04, 2.01)}, 1, []),
         (
             {"G": (6.02, 3.01)},
             1,
-            ["3 hours, because the gensets without the largest unit"],
+            [
+                "3 hours (hours 0, 1, 2 of 2030), because the gensets without the largest unit"
+            ],
         ),
         (
             {"G": (9.0, None)},
             1,
-            ["3 hours, because the gensets without the largest unit"],
+            [
+                "3 hours (hours 0, 1, 2 of 2030), because the gensets without the largest unit"
+            ],
         ),
-        ({}, 0, ["3 hours, because the site has no genset"]),
+        ({}, 0, ["3 hours (hours 0, 1, 2 of 2030), because the site has no genset"]),
     ],
 )
 def test_the_hours_where_nothing_takes_over_from_the_battery_are_said(
