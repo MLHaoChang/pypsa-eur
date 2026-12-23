@@ -568,6 +568,21 @@ def test_the_reason_names_what_uses_most_of_its_limit():
     assert said([0.0, 4.0], None, [0.0, 1.0])["order"] == 7
 
 
+def _spy(monkeypatch, name):
+    """``[(arguments, result)]`` of every call of ``filter_range``'s function ``name`` from here on."""
+    calls, real = [], getattr(rg, name)
+    while hasattr(real, "real"):  # not a spy on a spy
+        real = real.real
+
+    def spy(*args):
+        calls.append((args, real(*args)))
+        return calls[-1][1]
+
+    spy.real = real
+    monkeypatch.setattr(rg, name, spy)
+    return calls
+
+
 def _with_a_set(monkeypatch, *found):
     """The path of the resonances with a set in; without one there is none."""
     monkeypatch.setattr(
@@ -626,15 +641,18 @@ def test_a_duty_the_range_cannot_settle_is_not_judged(monkeypatch):
     assert settled(1.01, 1.02) == ({"over": ["here"]}, True)
 
 
-def test_generation_named_either_way_holds_the_strictest_row():
-    def blocking(column=False, **over):
-        site = _site(1000, 1500, 40, 20, **over)
-        if column:
-            site.units["generation"] = True
-        return list(hf.design(site).rows["blocking"])
+def test_generation_named_either_way_holds_the_strictest_row(monkeypatch):
+    def strictest(column=None, **over):
+        site = _site(500, 700, 47, 20, **over)
+        if column is not None:
+            site.units["generation"] = column
+        seen = _spy(monkeypatch, "current")
+        hf.design(site)
+        return {args[-1] for args, _ in seen}
 
-    named = blocking(generation=({"component": "Generator", "unit": "genset"},))
-    assert named == blocking(column=True) != blocking()
+    genset = ({"component": "Generator", "unit": "genset"},)
+    assert strictest() == strictest(column=False) == {False}
+    assert strictest(generation=genset) == strictest(column=True) == {True}
 
 
 @pytest.mark.parametrize(
@@ -686,7 +704,7 @@ def test_a_small_bank_of_the_site_is_seen_and_none_is_an_open_end():
         ((_, terms, _),) = rg.SiteImpedance(site.net, site.poc_bus).terms([5])[-1:]
         return abs(terms.z_f[0])
 
-    assert ohm(bank=0.5) == pytest.approx(VN**2 / (5 * 0.5), rel=1e-6)
+    assert ohm(bank=0.01) == pytest.approx(VN**2 / (5 * 0.01), rel=1e-6)
     assert ohm() > 1e6
 
 
@@ -700,3 +718,70 @@ def test_the_orders_move_with_the_systems_frequency():
         "flag",
         "clear",
     ]
+
+
+def test_the_duty_alone_rejects_a_set_with_a_source_missing(monkeypatch):
+    monkeypatch.setattr(hf, "DUTY_LIMITS", dict.fromkeys(hf.DUTY_LIMITS, 1e-6))
+    site = _site(500, 700, 47, 20)
+    other = site.units.assign(unit="other", harmonic_spectrum=[{}], rated_mva=5.0)
+    site.units = pd.concat([site.units, other], ignore_index=True)
+    rows = hf.design(site).rows
+    assert set(rows["duty_verdict"]) == {"fail"}
+    assert set(rows["verdict"]) == {"reject"}
+
+
+def test_each_step_between_the_fault_levels_scans_its_own_grid(monkeypatch):
+    site = _site(400, 720, 47, 20, {5: 0.1}, bank=20.0)
+    base = hs.impedance_scan(site.net, site.poc_bus, site.cases, spectrum_orders=[5])
+    scans = []
+    monkeypatch.setattr(rg, "swept_resonances", lambda scan, *a: scans.append(scan))
+    hf._sweep(site, [5], 0.5, 1.0, known=base)
+    hf._sweep(site, [5], 0.5, 1.0)
+    ohm_weak, ohm_strong = 1.0 / 400, 1.1 / 720  # c / S, per kV squared
+    for z in (0.0, 0.25, 0.5, 1.0):
+        # the bank and the grid cancel where h^2 = 1 / (Q c / S)
+        h = math.sqrt(1 / (20 * (ohm_weak + z * (ohm_strong - ohm_weak))))
+        for scan in scans:
+            ((peak,),) = scan(z).values() if len(scan(z)) == 1 else [scan(z)["C1=1/1"]]
+            assert peak == pytest.approx(h, abs=0.03)
+
+
+def test_the_set_behind_a_transformer_is_judged_through_it(monkeypatch):
+    site, r, x = _mv_site()
+    seen = _spy(monkeypatch, "current")
+    hf.design(site)
+    through = [args[0] for args, _ in seen if abs(args[0].z_tr).any()]
+    assert through
+    for terms in through:
+        z = r * np.sqrt(terms.hs) + 1j * terms.hs * x
+        assert terms.z_tr == pytest.approx(z)
+
+
+def test_the_voltage_shown_is_the_nominal_sets(monkeypatch):
+    seen = _spy(monkeypatch, "voltage")
+    rows = hf.design(_site(500, 700, 47, 20)).rows
+    # two calls before any set; then each set's corners, the nominal one first
+    corners = len(hf.branch_corners(int(rows.iloc[0]["branches"])))
+    shown = [found.value for _, (found, _) in seen[2 : 2 + corners]]
+    assert rows.iloc[0]["u_h_pct"] == shown[0] != shown[-1]
+
+
+def test_a_voltage_too_close_to_its_limit_is_no_all_clear(monkeypatch):
+    def note(**found):
+        monkeypatch.setattr(
+            hf, "_voltage_before", lambda *a: {**hf.NO_VOLTAGE, **found}
+        )
+        site = _site(5000, 9000, 40, 1, {5: 0.5}, limits=EU)
+        return hf.design(site).rows.iloc[0]
+
+    close = hf.TOO_CLOSE.format(limit="harmonic voltage limit")
+    row = note(text="harmonic voltage close to it")
+    assert row["verdict"] == hf.NOT_EVALUATED and close in str(row["note"])
+    assert close not in str(note()["note"])
+
+
+def test_a_resonance_the_scan_already_flags_is_named_once():
+    # a 20 Mvar bank resonates at sqrt(500/20) = 5.0
+    site = _site(500, 510, 47, 20, {5: 0.1}, bank=20.0)
+    trigger = hf.design(site).rows.iloc[0]["trigger"]
+    assert "resonance" in trigger and "over the fault levels" not in trigger
