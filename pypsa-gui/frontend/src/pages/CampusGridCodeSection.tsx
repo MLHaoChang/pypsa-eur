@@ -239,7 +239,7 @@ export default function CampusGridCodeSection({ name, onProfilesChanged }: {
         )}
 
         {data?.extraction_available && data.documents.length > 0 && (
-          <p className="text-[11.5px] text-muted mb-1">When you extract limits, the document is sent to Anthropic.</p>
+          <p className="text-[11.5px] text-muted mb-1">“Extract limits” sends the document to Anthropic.</p>
         )}
 
         {data && data.documents.length > 0 && (
