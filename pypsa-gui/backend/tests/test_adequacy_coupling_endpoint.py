@@ -702,6 +702,7 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
         1.0,
         f"the energy strictness ε = {format_lever_value(nearest['eps_permyriad'])}‱",
         base_restored=True,
+        years=body["horizon_years"],
     )
     assert "ran on a copy" in body["verdict"]
 

@@ -201,15 +201,17 @@ def settle_text(goal: dict) -> str:
 
 
 def not_confident_copy(
-    mc: dict, target_h: float, lever: str, base_restored: bool = True
-) -> str:
+    mc: dict, target_h: float, lever: str, base_restored: bool = True,
+    years: float = 1.0,
+) -> str:  # fmt: skip
     """A loop's verdict for status ``not_confident``: the nearest iterate's
     ``mc`` block (with its ``goal``) against the goal. ``lever`` names the
     iterate's setting, e.g. ``"ε = 0.035‱"``. The loop leaves the user's
     own config on this status (adequacy loops 04, D4): it ran on a private
     copy (template-e2e 59), so ``base_restored`` is True and the last
     sentence says the network is unchanged; False still says the network may
-    not be the user's plan rather than claiming it is (GK A (26))."""
+    not be the user's plan rather than claiming it is (GK A (26)). ``target_h``
+    and the estimate count the whole horizon of ``years``."""
     goal = mc["goal"]
     hi = mc["lole_ci"][1]
     event = goal.get("event_h")
@@ -227,10 +229,10 @@ def not_confident_copy(
         event_clause = f"the draws hold too few outages of {names} to rule them out"
     settle = settle_text(goal)
     if goal.get("limit_draws"):
-        said = _undecided_text(mc, goal, target_h, lever)
+        said = _undecided_text(mc, goal, target_h, lever, years)
     else:
         said = (
-            f"Not confident: no plan was confirmed to meet {target_h:g} h. The "
+            f"Not decided: no plan was confirmed to meet {target_h:g} h. The "
             f"nearest, at {lever}, estimates {float(mc['lole_hours']):.3g} h, at "
             f"or below the goal, but the top of its 95% range is "
             f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "
@@ -246,15 +248,20 @@ def not_confident_copy(
     )
 
 
-def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str) -> str:
+def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: float) -> str:  # fmt: skip
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
     from services.adequacy.rare_outages import quoted
 
     lo, hi = (float(x) for x in mc["lole_ci"])
+    span = ""
+    if round(years, 2) > 1.0:
+        span = f" over the {years:.3g} years"
+    elif round(years, 2) < 1.0:
+        span = f" over the {years * 8760.0:,.0f} hours modelled"
     head = (
         f"Not decided: after {int(mc['n_samples']):,} draws, the most the loop "
         f"makes for one plan, it can't be said whether the plan at {lever} meets "
-        f"{target_h:g} h. Its estimate is {float(mc['lole_hours']):.3g} h, with a "
+        f"the goal of at most {target_h:g} h of shortfall{span}. Its estimate is {float(mc['lole_hours']):.3g} h, with a "
         f"95% range of {lo:.3g} to {hi:.3g} h. "
     )
     if goal.get("settle_draws") is not None:

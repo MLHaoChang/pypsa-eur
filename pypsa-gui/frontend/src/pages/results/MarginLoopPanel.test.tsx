@@ -869,14 +869,14 @@ describe('adequacy loops 04: a not-confident finish', () => {
   const NOT_CONFIDENT: MarginLoopPayload = {
     ...UNREACHABLE,
     status: 'not_confident',
-    verdict: 'Not confident: no plan was confirmed to meet 2 h.',
+    verdict: 'Not decided: no plan was confirmed to meet 2 h.',
   }
 
-  it('says "Not confident" in words with a key, never met, and shows no final plan', async () => {
+  it('says "Not decided" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(NOT_CONFIDENT)
     await openPanel()
     const chip = await screen.findByTestId('margin-loop-status')
-    expect(chip.textContent).toBe('Not confident')
+    expect(chip.textContent).toBe('Not decided')
     expect(chip.className).toMatch(/text-warn/)
     expect((await screen.findByTestId('margin-loop-not-confident-key')).textContent)
       .toMatch(/at or below the LOLE goal, but not by enough to call it a pass\./)

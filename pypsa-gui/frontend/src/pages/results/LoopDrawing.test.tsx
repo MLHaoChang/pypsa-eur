@@ -22,6 +22,11 @@ it('promises no decision that no number of draws would bring', () => {
     'Drawing outages for this plan: 500 draws so far. The most is 256,000, in about 60 s.')
 })
 
+it('says so while outages too rare to draw are simulated on their own', () => {
+  render(<LoopDrawing testId="d" drawing={{ rare_runs: true }} />)
+  expect(screen.getByTestId('d').textContent).toBe('Now simulating the outages that are too rare to draw.')
+})
+
 it('shows nothing while no plan is being drawn', () => {
   render(<><LoopDrawing testId="a" drawing={null} /><LoopDrawing testId="b" /></>)
   expect(screen.queryByTestId('a')).toBeNull()

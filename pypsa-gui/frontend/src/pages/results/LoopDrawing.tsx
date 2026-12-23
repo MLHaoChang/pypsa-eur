@@ -18,6 +18,13 @@ export function timeWords(seconds: number): string {
 
 export function LoopDrawing({ drawing, testId }: { drawing?: LoopDrawingState | null; testId: string }) {
   if (!drawing) return null
+  if ('rare_runs' in drawing) {
+    return (
+      <span className="text-[10px] text-muted" data-testid={testId}>
+        Now simulating the outages that are too rare to draw.
+      </span>
+    )
+  }
   const n = (x: number) => x.toLocaleString('en-US')
   return (
     <span className="text-[10px] text-muted" data-testid={testId}>

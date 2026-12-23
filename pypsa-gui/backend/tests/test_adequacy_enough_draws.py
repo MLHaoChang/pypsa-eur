@@ -119,6 +119,11 @@ def test_the_limit_ends_undecided_and_says_what_it_would_take(monkeypatch):
     assert res["n_samples"] == goal["limit_draws"] == 2000
     assert goal["settle_draws"] > 2000 and goal["settle_reason"] is None
     text = lv.not_confident_copy({**res, "goal": goal}, 1.0, "a margin of 5%")
+    assert "meets the goal of at most 1 h of shortfall. Its" in text
+    long = lv.not_confident_copy({**res, "goal": goal}, 36.0, "x", years=18.0000001)
+    assert "at most 36 h of shortfall over the 18 years. Its" in long
+    week = lv.not_confident_copy({**res, "goal": goal}, 1.0, "x", years=168 / 8760)
+    assert "at most 1 h of shortfall over the 168 hours modelled. Its" in week
     assert "after 2,000 draws" in text and f"{goal['settle_draws']:,} draws" in text
 
 
@@ -278,7 +283,7 @@ def test_a_crude_line_is_sharpened_before_it_holds_a_plan_back():
 @pytest.mark.parametrize("goal, runs", [(1e-9, 0), (100.0, 0), (None, 1)])
 def test_an_extra_run_is_made_only_when_the_crude_lines_decide(goal, runs):
     """None for a plan already missed or reached; never the same run twice."""
-    inputs, asked = _with_store(), []
+    inputs, asked, told = _with_store(), [], []
 
     def run(hub, _areas, draws):
         asked.append(draws)
@@ -288,12 +293,13 @@ def test_an_extra_run_is_made_only_when_the_crude_lines_decide(goal, runs):
         return {**res, "by_period": ends}
 
     crude = E.PlanDraws(inputs, 1.0).line_h
-    plan = E.PlanDraws(inputs, goal or 0.9 * crude, run=run)
+    plan = E.PlanDraws(inputs, goal or 0.9 * crude, run=run, progress=told.append)
     zeros = np.zeros(E.MAX_LOOP_DRAWS)
     lole = zeros + 5.0 if goal == 1e-9 else zeros
     for _ in range(2):
         plan(lole)
     assert asked == [E.RARE_RUN_DRAWS] * runs
+    assert told == [{"rare_runs": True}] * runs
 
 
 def test_no_extra_run_while_the_draws_alone_leave_the_plan_open():

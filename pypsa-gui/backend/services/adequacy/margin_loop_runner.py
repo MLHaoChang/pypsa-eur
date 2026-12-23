@@ -884,7 +884,7 @@ def start_margin_loop(
             return not_confident_copy(
                 nearest["mc"], target,
                 f"a reserve margin of {nearest['lever_value']:.1%}",
-                base_restored=base_restored)
+                base_restored=base_restored, years=nyears)
         if status == "met" and m_star is not None:
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (

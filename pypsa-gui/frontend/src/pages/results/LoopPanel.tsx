@@ -517,7 +517,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {undecided ? 'Not decided' : loopStatusWord(payload.status)}
+                  {loopStatusWord(payload.status)}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field

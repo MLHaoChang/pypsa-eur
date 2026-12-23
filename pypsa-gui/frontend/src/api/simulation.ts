@@ -494,8 +494,10 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
-/** E4-27: where the plan being priced stands. */
-export interface LoopDrawingState {
+/** E4-27: where the plan being priced stands; `rare_runs` while outages too rare to draw are simulated on their own. */
+export type LoopDrawingState = LoopDraws | { rare_runs: true }
+
+export interface LoopDraws {
   draws: number
   /** The count at which it will probably be decided; null when no count would, as far as can be seen. */
   expected_draws: number | null

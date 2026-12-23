@@ -971,7 +971,7 @@ def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
     assert body["verdict"] == not_confident_copy(
         nearest["mc"], 1.0,
         f"a reserve margin of {nearest['lever_value']:.1%}",
-        base_restored=True)
+        base_restored=True, years=body["horizon_years"])
     assert "ran on a copy" in body["verdict"]
 
 

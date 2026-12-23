@@ -213,7 +213,7 @@ def test_the_not_confident_copy_names_the_settle_and_the_network_left():
     from services.adequacy.lole_verdict import not_confident_copy
 
     text = not_confident_copy(_nc_mc(), 2.0, "ε = 0.035‱")
-    assert text.startswith("Not confident")
+    assert text.startswith("Not decided")
     assert (
         "one more sampled draw as heavy as the heaviest seen would put it above" in text
     )

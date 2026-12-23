@@ -128,6 +128,8 @@ class PlanDraws:
         if self._sharp or not self.rare or self._run is None:
             return
         self._sharp = True
+        if self._progress is not None:
+            self._progress({"rare_runs": True})
         feeders = sum(sum(p.hours) for p in self.rare_pockets)
 
         def passes(res):

@@ -628,6 +628,7 @@ def start_coupling_loop(
                 "the energy strictness ε = "
                 f"{format_lever_value(nearest['eps_permyriad'])}‱",
                 base_restored=base_restored,
+                years=nyears,
             )
         if status == "unreachable":
             # WHICH unreachable? The three-mechanism copy assumes the cap was
