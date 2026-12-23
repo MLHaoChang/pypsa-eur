@@ -196,7 +196,7 @@ from gridspine.static.campus_flow import (
 )
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
-from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
+from gridspine.static.campus_invest import ParallelRules, drawn_as, period_spans, select_assets  # noqa: F401  (the GUI reads drawn_as through here)
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_ratings import (
     CableAssumptions,

@@ -499,6 +499,16 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
   })
 })
 
+describe('a study asset drawn from a network element that has a cost too (E6-13)', () => {
+  it('names both, also when a name holds a colon or a hash', () => {
+    const line = (v: string) => projectFlagLines([`extra_asset_same_as_network_asset:${v}`])[0]?.text
+    expect(line('campus:TR_132_33_63#1:GRID_IMPORT')).toBe(
+      'TR 132 33 63 #1 from the grid study and “GRID_IMPORT” in the network may be the same equipment. Both costs are counted.')
+    expect(line('campus:TR#12:T: 1#2')).toBe(
+      'TR #12 from the grid study and “T: 1#2” in the network may be the same equipment. Both costs are counted.')
+  })
+})
+
 describe('a code with no words stays out of the text, in the title (UX rule c, GK G2)', () => {
   it('keeps an undescribed flag as a line whose title carries its code', () => {
     expect(projectFlagLines(['new_flag:keep:this', 'template_annualised:52', 'lcos_not_established:brand_new:bess'])).toEqual([

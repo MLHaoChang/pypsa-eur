@@ -1793,7 +1793,8 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
          "source_hash": str,  # campus_study_hash(project): the same for every entry
          "meta": {"need", "library_id", "units", "length_km", "currency", "price_year",
                   "provenance", "illustrative", "study_method", "action",
-                  "purchase", "lineage", "replaces", "service_to", "commissioned_source"}}
+                  "purchase", "lineage", "replaces", "service_to", "commissioned_source",
+                  "stands_for"}}
 
     ``quantity x upfront_per_unit`` is the item's total overnight cost in the
     library's currency, in the library's price year (no escalation).
@@ -1816,7 +1817,8 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     study horizon's end) and ``commissioned_source`` (for an existing asset's
     replacement, how its commissioning year is known: a source tag, or
     ``assumed: mid-life at the first period``); a table from before C14 gives
-    ``purchase`` 1 and None for the others. An engine kind that ``IC_KIND``
+    ``purchase`` 1 and None for the others. ``stands_for`` lists the project's
+    elements a transformer or cable was drawn from (E6-13). An engine kind that ``IC_KIND``
     does not list is refused with 422 naming it.
 
     Read from that run directory: ``campus_investment.csv`` (the items, their
@@ -1846,6 +1848,7 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     rows = [r for r, again in zip(bought, renewal) if not again]          # the first purchases keep their names
     rows += [r for r, again in zip(bought, renewal) if again and replacements]
     names: dict = {}
+    drawn = cs.drawn_as(cs._run_campus_spec(run_dir)) if rows and (run_dir / cs.CAMPUS_YAML).is_file() else {}
     for r in rows:
         if r["library_id"] not in priced:
             raise HTTPException(status_code=422, detail=f"{r['need']}: {r['library_id']} is not in the library the run used")
@@ -1893,7 +1896,8 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
                      "action": _str_or_none(r.get("action")),
                      "purchase": purchase, "lineage": lineage,
                      "replaces": _str_or_none(r.get("replaces")), "service_to": service_to,
-                     "commissioned_source": _str_or_none(r.get("commissioned_source"))},
+                     "commissioned_source": _str_or_none(r.get("commissioned_source")),
+                     "stands_for": drawn.get(r["need"], [])},
         })
     for a in out:                     # the row it replaces, as that row's entry name (None when it is no entry)
         a["meta"]["replaces"] = names.get(a["meta"]["replaces"])

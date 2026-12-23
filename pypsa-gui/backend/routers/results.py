@@ -2477,13 +2477,16 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
 
 def _ic_lineage_meta(assets: list) -> list:
     """(name, purchase, lineage, replaces, service_to) of each asset whose meta
-    states a lineage (campus plan C14), for the digest (campus-IC 04, e)."""
+    states a lineage (campus plan C14), for the digest (campus-IC 04, e), and
+    (name, network elements) of each drawn from one (E6-13)."""
     out = []
     for a in assets:
         meta = a.get("meta")
         if isinstance(meta, dict) and meta.get("lineage") is not None:
             out.append((a.get("name"), meta.get("purchase"), meta.get("lineage"),
                         meta.get("replaces"), meta.get("service_to")))
+        if isinstance(meta, dict) and meta.get("stands_for"):
+            out.append((a.get("name"), list(meta["stands_for"])))
     return out
 
 
@@ -2679,7 +2682,7 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
     folded = _ic_fold_lineages(assets)
     if isinstance(folded, str):
         return CampusSource.refused("campus_assets_invalid", folded)
-    lineage_fields = {"renewals", "service_to", "existing_renewal"}
+    lineage_fields = {"renewals", "service_to", "existing_renewal", "stands_for"}
     names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.name not in lineage_fields]
     extras = []
     for i, a, renewals in folded:         # one at a time: the refused asset is known
@@ -2688,6 +2691,7 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
             meta = a.get("meta") if isinstance(a.get("meta"), dict) else {}
             if meta.get("lineage") is not None:
                 kw.update(_ic_lineage_fields(meta, renewals))
+            kw["stands_for"] = tuple(meta.get("stands_for") or ())
             extras.append(ExtraOwnerAsset(**kw))
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             logger.warning("investment_case: campus asset %s refused: %s",

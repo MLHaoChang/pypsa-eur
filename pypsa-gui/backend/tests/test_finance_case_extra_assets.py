@@ -476,6 +476,74 @@ def test_a_transformer_or_cable_beside_an_owned_network_line_may_double_count(re
     assert not any(f.startswith("extra_asset_may_double_count") for f in plain.flags)
 
 
+def _drawn(components, extras, cost=100_000.0):
+    """The site's 10 MW transformer in the network, once per component, at ``cost`` EUR/MW."""
+    from tests.test_finance_case_storage_and_meters import _commercial, _single_owner, _site
+    from tests.test_value_flow_reconciliation import _solve
+
+    n = _site()
+    n.add("Bus", "it", carrier="AC", v_nom=11.0)
+    n.buses.loc["site", "v_nom"] = 33.0
+    for c in components:
+        money = dict(overnight_cost=cost if c == components[0] else 0.0, lifetime=40.0, discount_rate=0.07)
+        if c == "Link":
+            n.add("Link", "T: 1", bus0="site", bus1="it", p_nom=10.0, carrier="AC", **money)
+        else:
+            n.add("Transformer", "T: 1", bus0="site", bus1="it", s_nom=10.0, x=0.1, r=0.01, **money)
+    vf = copy.deepcopy(_single_owner(n))
+    vf["asset_owners"] = [o for o in vf["asset_owners"] if o["asset_id"] != "T: 1"]
+    vf["asset_owners"] += [{"asset_id": "T: 1", "component": c, "owner": "site"} for c in components]
+    n, cfg = _solve(n, _commercial(vf))
+    return _build(n, cfg, _fin(cod_by_asset={"pv": COD, "bess": COD, "T: 1": COD}), extras=extras)
+
+
+def _twice(case):
+    return [f for f in case.flags if f.startswith(("extra_asset_may_double_count", "extra_asset_same_as"))]
+
+
+@pytest.mark.live_solve
+def test_a_study_transformer_names_the_costed_element_it_was_drawn_from(reset_backend):
+    """E6-13: the study draws its transformers from Links, which no warning looked at."""
+    drawn = dataclasses.replace(_ext(name="campus:TR#1"), stands_for=("T: 1",))
+    said = ["extra_asset_same_as_network_asset:campus:TR#1:T: 1"]
+    assert _twice(_drawn(["Link"], (drawn,))) == said
+    assert _twice(_drawn(["Transformer"], (drawn,))) == said
+    # both costs stay in the case until the user says which one counts
+    case = _drawn(["Link"], (drawn,))
+    assert {a.name: a.overnight_cost for a in case.assets if a.name in ("T: 1", "campus:TR#1")} == \
+        {"T: 1": 1_000_000.0, "campus:TR#1": 1_800_000.0}
+    # nothing to warn of: no cost on it, or a study asset drawn from something else
+    assert _twice(_drawn(["Link"], (drawn,), cost=0.0)) == []
+    assert _twice(_drawn(["Link"], (dataclasses.replace(drawn, stands_for=("other",)),))) == []
+
+
+def test_the_element_is_matched_by_its_component_too():
+    """A Link and a Transformer may share a name: the study's comes from the Link."""
+    import pypsa
+    from services.finance.case import AssetFinance
+    from services.results.finance_case import _drawn_twice
+
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b"])
+    n.add("Link", ["T1", "T2"], bus0="a", bus1="b")
+    n.add("Transformer", "T1", bus0="a", bus1="b", x=0.1, s_nom=1.0)
+    n.add("Line", "L1", bus0="a", bus1="b", x=0.1)
+    trf = dataclasses.replace(_ext(), stands_for=("T1", "T2"))
+    line = dataclasses.replace(_ext(name="cab", kind="cable"), stands_for=("L1",))
+    paid = lambda *of: [AssetFinance(name=x, component=c, overnight_cost=5.0) for c, x in of]  # noqa: E731
+    assert _drawn_twice(n, (trf,), paid(("Transformer", "T1"))) == {}
+    assert _drawn_twice(n, (trf, line), paid(("Link", "T1"), ("Link", "T2"), ("Line", "L1"))) == \
+        {"trf": ["T1", "T2"], "cab": ["L1"]}
+    n.add("Link", "L1", bus0="a", bus1="b")                      # a cable is drawn from a Line or from a Link
+    assert _drawn_twice(n, (line,), paid(("Link", "L1"))) == {"cab": ["L1"]}
+
+
+def test_an_asset_that_names_no_element_keeps_its_hash_and_a_bad_name_is_refused():
+    assert _ext().stands_for == ()
+    with pytest.raises(ValueError, match="stands_for"):
+        dataclasses.replace(_ext(), stands_for=["T1"])
+
+
 # ── G-10: report, workbook and hash ──────────────────────────────────────────
 
 

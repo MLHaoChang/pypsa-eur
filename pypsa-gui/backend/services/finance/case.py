@@ -460,6 +460,8 @@ class ExtraOwnerAsset:
     renewals: tuple[CampusRenewal, ...] = ()
     service_to: float | None = None
     existing_renewal: bool = False
+    #: The network's elements it was drawn from (E6-13): one with a cost of its own is the same equipment twice.
+    stands_for: tuple[str, ...] = ()
 
     def __post_init__(self):
         def bad(field_: str, detail: str):
@@ -511,6 +513,8 @@ class ExtraOwnerAsset:
                 bad("fom_share", f"part {p.name!r}: {p.fom_share!r} is not a share in [0, 1]")
         if not isinstance(self.existing_renewal, bool):
             bad("existing_renewal", f"{self.existing_renewal!r} is not a bool")
+        if not isinstance(self.stands_for, tuple) or not all(isinstance(x, str) and x for x in self.stands_for):
+            bad("stands_for", f"{self.stands_for!r} is not a tuple of names")
         if self.service_to is not None:
             to = _real(self.service_to)
             if to is None or to <= self.build_year:

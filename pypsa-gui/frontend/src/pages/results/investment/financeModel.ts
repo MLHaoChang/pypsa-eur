@@ -941,6 +941,12 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     const split = v.lastIndexOf(':')
     return `${assetLabel(v.slice(0, split))} charges from ${energyWords(v.slice(split + 1))} of surplus generation, valued at the export price.`
   },
+  // `<study asset>#<k>:<network element>`; the element's name may hold a colon itself.
+  extra_asset_same_as_network_asset: v => {
+    const split = v.search(/#\d+:/)
+    const cut = split < 0 ? v.lastIndexOf(':') : v.indexOf(':', split)
+    return `${assetLabel(v.slice(0, cut))} from the grid study and “${v.slice(cut + 1)}” in the network may be the same equipment. Both costs are counted.`
+  },
   extra_asset_may_double_count: v => `${assetLabel(v)} may duplicate a transformer or cable already costed in the network.`,
   not_built: v => `${assetLabel(v)} was sized to zero in a later period and is not bought.`,
   template_annualised: v => `The sampled operating cash is scaled to a full year by a factor of ${v}.`,
