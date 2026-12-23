@@ -30,11 +30,13 @@ from tests.gridspine.test_harmonics_campus import _run as _run_as_drafted
 PLAIN_Q0 = 15.273229190991174
 
 
-def _run(tmp_path, n):
+def _run(tmp_path, n, edit=None):
     """A run whose campus file states its highest fault level (the same as the lowest)."""
 
     def stated(spec):
         spec["campus"]["pcc"]["sk_max_mva"]["source"] = "datasheet"
+        if edit:
+            edit(spec)
 
     return _run_as_drafted(tmp_path, n, stated)
 
