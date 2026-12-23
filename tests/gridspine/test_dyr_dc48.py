@@ -1105,7 +1105,7 @@ def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
     for table, present in ((b.assignment, True), (no_load, False)):
         out = tmp_path / f"README_{present}.md"
         CB._readme(
-            out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table
+            out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table, {}
         )
         assert (line in out.read_text()) is present
 

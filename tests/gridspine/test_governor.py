@@ -298,6 +298,8 @@ def test_the_frequency_check_says_what_its_one_response_time_hides():
         f"{50 + s.nadir_hz:.2f} Hz with the governor model for PSS/E, below the limit"
         in note
     )
+    # A limit the project states two values for: nothing is held to it.
+    assert G.frequency_notes(camp, None) == []
     # Below both or above both, the check and the model agree: nothing to say.
     assert (
         G.frequency_notes(camp, 50.0 + s.nadir_hz - 0.01)

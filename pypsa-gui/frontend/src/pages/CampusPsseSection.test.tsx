@@ -60,6 +60,33 @@ describe('the PSS/E case section of the grid-code results', () => {
     expect(screen.getByText(/From the run of 2026-11-24 08:00 UTC/)).toBeTruthy()
   })
 
+  it.each(['guided', 'expert'] as const)('says beside the download that the hour is before reactive correction (%s)', async mode => {
+    store.uiMode = mode
+    const show = (shunts: 'written' | 'none' | 'unknown') => {
+      api.psse.mockResolvedValue(listing({ bundles: [{ ...listing().bundles[0], shunts }] }))
+      renderSection()
+      return screen.findByTestId('psse-bundle-case_p2030_h12')
+    }
+    const rest = 'the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study\'s results with the correction.'
+    await show('written')
+    expect(screen.getByTestId('psse-uncorrected').textContent).toBe(`Each case holds its hour before reactive correction: the capacitor banks and shunt reactors are switched off, and ${rest}`)
+    expect(screen.queryByTestId('psse-shunts-unknown')).toBeNull()
+    cleanup()
+    await show('none')
+    expect(screen.getByTestId('psse-uncorrected').textContent).toBe(`Each case holds its hour before reactive correction: ${rest}`)
+    expect(screen.queryByTestId('psse-shunts-unknown')).toBeNull()
+    cleanup()
+    await show('unknown')
+    expect(screen.getByTestId('psse-shunts-unknown').textContent).toBe('A file of this run cannot be read, so a case may leave out capacitor banks and shunt reactors. Run the study again in the Grid study panel.')
+    expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+    expect(screen.queryByTestId('psse-old-loads')).toBeNull()
+    cleanup()
+    api.psse.mockResolvedValue(listing({ bundles: [] }))
+    renderSection()
+    await screen.findByTestId('psse-skipped')
+    expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+  })
+
   it('says a bundle from a run older than the last edit is stale', async () => {
     api.psse.mockResolvedValue(listing({ stale: true }))
     renderSection()
@@ -275,6 +302,22 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     api.psse.mockResolvedValue(withRows([it48]))
     renderSection()
     expect((await screen.findByTestId('model-assignment-row-HALL')).textContent).toMatch(/^HALL.*Its DC load parameters are in dc_load_models\.csv\. .* The electronic share of 0\.90 is assumed for a whole data centre, fans included\. If cooling is a load of its own here, part of it is counted twice\.$/)
+  })
+
+  it('says that an older case leaves out the banks, alone or beside its load parameters, and not that they are switched off', async () => {
+    const bundle = (name: string, kinds: boolean | null) => ({ ...(withRows(ROWS).bundles[0]), name, load_kinds_known: kinds, shunts: 'left_out' as const })
+    const again = 'Run the study again in the Grid study panel to correct '
+    for (const [bundles, text] of [
+      [[bundle('a', true)], `This case was written before an app update. It leaves out the campus’s capacitor banks and shunt reactors. ${again}it.`],
+      [[bundle('a', false)], `This case was written before an app update. It gives every load data-centre load parameters, also a load that is not IT. It also leaves out the campus’s capacitor banks and shunt reactors. ${again}it.`],
+      [[bundle('a', false), bundle('b', false)], `These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. They also leave out the campus’s capacitor banks and shunt reactors. ${again}them.`],
+    ] as const) {
+      api.psse.mockResolvedValue(listing({ bundles: [...bundles] }))
+      renderSection()
+      expect((await screen.findByTestId('psse-old-loads')).textContent).toBe(text)
+      expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+      cleanup()
+    }
   })
 
   it('says once that older cases give every load data-centre parameters', async () => {

@@ -890,7 +890,7 @@ def create_chart(component: str, attribute: str, names: list[str], source: str =
         freshness = chat_tools.dispatch_status()
         solved = ctx.network.meta.get("assistant_solve_input_fingerprint")
         fingerprint = workflow.matching_input_fingerprint(ctx, solved)
-        matching_inputs = solved == fingerprint
+        matching_inputs = bool(workflow.solve_is_current(ctx))
         if source == "result" and (ctx.solver_state.get("status") == "running" or freshness["state"] != "fresh" or not matching_inputs):
             workflow._refuse("chart_results_unavailable", "Results do not have a matching input fingerprint. Solve the current inputs before charting results.", 409)
         dynamic = comp.dynamic.get(attribute)

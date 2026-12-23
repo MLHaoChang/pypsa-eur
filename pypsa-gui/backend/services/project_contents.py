@@ -146,6 +146,8 @@ TABLE: tuple[Entry, ...] = (
         _f(f"campus_electrical/{p}", {BUNDLE}, "campus electrical study", group=CAMPUS)
         for p in (
             "campus_input.yaml",
+            # What an edit of the island settings left in the campus file, and the settings it last followed.
+            "island_sync.json",
             # DC 14 S3: the layout the campus file was drafted from, and the
             # one the run took (the layout pin; ``dc_layout``).
             "dc_layout_drafted.json",
@@ -244,6 +246,7 @@ NOT_CARRIED: dict[str, str] = {
     "tracker.lock": "inside grid_compliance/; a lock file",
     # Campus electrical files the bundle does not carry (plan C9).
     "campus_cost_basis.json": "campus: derived on every run",
+    "island_differences.json": "campus: derived on every run (island settings against the campus file)",
     "campus_milp_basis.json": "campus: derived on every run",
     "campus_milp_summary.json": "campus: derived on every run",
     "campus_profile_used.json": "campus: derived on every run",
