@@ -165,7 +165,11 @@ def get_compare_state(
                 loads_t_p = temp_n.loads_t.p_set
         except Exception:
             loads_t_p = temp_n.loads_t.p_set
+        # A load on a bus that counts tonnes is not energy (as in Compare's dispatch).
+        from services.process_products import tonne_buses
+        in_tonnes = temp_n.loads.index[temp_n.loads["bus"].astype(str).isin(tonne_buses(temp_n))]
         if not loads_t_p.empty:
+            loads_t_p = loads_t_p.drop(columns=in_tonnes, errors="ignore")
             per_snap_total = loads_t_p.abs().sum(axis=1)
             if not per_snap_total.empty:
                 peak_demand_mw = float(per_snap_total.max())
@@ -181,7 +185,7 @@ def get_compare_state(
         elif "p_set" in temp_n.loads.columns:
             # Fallback: static-only loads. Treat the static p_set as a flat
             # per-snapshot demand; not great, but better than reporting 0.
-            static_total = float(temp_n.loads["p_set"].abs().sum())
+            static_total = float(temp_n.loads["p_set"].drop(in_tonnes).abs().sum())
             peak_demand_mw = static_total
             total_energy_mwh = static_total * max(len(temp_n.snapshots), 1)
 

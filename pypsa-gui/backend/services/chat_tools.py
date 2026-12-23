@@ -3092,6 +3092,8 @@ def _ic_headlines(report: dict) -> dict:
 
 
 def _ic_summary(status: dict | None, report: dict | None) -> dict:
+    from services.finance.investment_case_runner import changed_words
+
     st = status or {}
     rep_state = st.get("report") or {}
     out: dict[str, Any] = {
@@ -3108,7 +3110,7 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         return out
     stale = rep_state.get("stale")
     out["report"] = {"present": True, "stale": _NE if stale is None else stale,
-                     "changed": list(rep_state.get("changed") or [])[:8],
+                     "changed": [changed_words(c) for c in list(rep_state.get("changed") or [])[:8]],
                      "reason": _cut(rep_state.get("reason"), 120)}
     p = _section(report, "project").get("payload") or {}
     out.update(case_id=_cut(report.get("case_id")), owner=_cut(p.get("owner")),
