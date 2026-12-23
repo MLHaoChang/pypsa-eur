@@ -2187,6 +2187,14 @@ def _due_hours(n) -> dict:
     return {int(p): list(range(len(sns))) for p, sns in _periods(n)}
 
 
+def joint_choice(run_dir, library=None, **kw) -> dict:
+    """``invest_campus`` with ``method="milp"``: the files are the result, so
+    only its ``summary`` and ``fallback`` are returned (they cross a process,
+    ``parallel.run_apart``)."""
+    out = invest_campus(run_dir, library, method="milp", **kw)
+    return {"summary": out["summary"], "fallback": out["fallback"]}
+
+
 def due_hours(run_dir) -> dict:
     """``{period: [hours]}`` of the project the run was prepared from, refused when it changed since."""
     return _due_hours(_unchanged_project(Path(run_dir)))

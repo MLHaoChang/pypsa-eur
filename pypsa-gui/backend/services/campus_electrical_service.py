@@ -3109,9 +3109,12 @@ def _milp_key(project) -> str:
     return f"{project_registry.registry_key(project)}|{project_registry.project_dir(project) / SUBDIR}"
 
 
-def _milp_engine(run_dir, library, **kw):
-    """The engine call the job makes (a seam for the tests)."""
-    return cs.invest_campus(run_dir, library, method="milp", **kw)
+def _milp_engine(run_dir, library, *, progress, on_hours, should_stop, **kw):
+    """The engine call the job makes (a seam for the tests), in a process of
+    its own: it computes for minutes to hours, and in a thread it would slow
+    every other request."""
+    return parallel.run_apart(cs.joint_choice, run_dir, library, should_stop=should_stop,
+                              tells={"progress": progress, "on_hours": on_hours}, **kw)
 
 
 def _milp_inputs() -> tuple:

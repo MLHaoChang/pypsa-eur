@@ -19,9 +19,12 @@ script that calls this without an ``if __name__ == "__main__"`` guard fails;
 gridspine's own callers therefore default to one worker, and the campus
 service asks for ``workers()`` explicitly.
 """
+import atexit
+import functools
 import logging
 import multiprocessing
 import os
+import pickle
 import sys
 from concurrent.futures import FIRST_EXCEPTION, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
@@ -137,3 +140,78 @@ def ordered_map(fn, items, init, initargs=(), *, n_workers=1, should_stop=None, 
             for p in list((getattr(pool, "_processes", None) or {}).values()):
                 p.terminate()
         pool.shutdown(wait=True, cancel_futures=True)
+
+
+#: How long a stopped or abandoned process may take to end by itself, s.
+END_S = 10.0
+
+
+def _tell(conn, name, *args):
+    conn.send((name, args))
+
+
+def _apart(conn, stop, fn, args, kw, tells):
+    """The body of ``run_apart``'s process."""
+    parent = multiprocessing.parent_process()
+    kw.update({name: functools.partial(_tell, conn, name) for name in tells})
+    kw["should_stop"] = lambda: stop.is_set() or not parent.is_alive()
+    try:
+        word, what = "done", fn(*args, **kw)
+    except Exception as exc:                                    # noqa: BLE001 - raised again in the caller
+        word, what = "error", exc
+    try:
+        pickle.loads(pickle.dumps(what))
+    except Exception:                                           # noqa: BLE001 - an exception that does not travel
+        word, what = "error", RuntimeError(f"{type(what).__name__}: {what}")
+    conn.send((word, what))
+
+
+def run_apart(fn, *args, should_stop, tells=None, **kw):
+    """``fn(*args, **kw)`` in a process of its own, so that a long
+    calculation leaves the caller's Python free for its other threads. ``fn``
+    is a module-level function that takes ``should_stop`` and the callbacks
+    named in ``tells`` (``{name: callback}``); these are called here, and
+    ``should_stop`` is asked here every ``POLL_S``. Its exception is raised
+    here; one that dies without a word raises ``BrokenProcessPool``. It may
+    start workers itself (``ordered_map``) and ends when the caller's process
+    does. In a frozen app it runs in the caller, as ``workers`` does."""
+    tells = tells or {}
+    if getattr(sys, "frozen", False):
+        return fn(*args, should_stop=should_stop, **tells, **kw)
+    ctx = multiprocessing.get_context("spawn")
+    here, there = ctx.Pipe(duplex=False)
+    stop = ctx.Event()
+    # never a daemon: a daemonic process may not start workers
+    process = ctx.Process(target=_apart, args=(there, stop, fn, args, kw, tuple(tells)), daemon=False)
+
+    def end():
+        stop.set()
+        process.join(END_S)
+        if process.is_alive():
+            process.kill()
+            process.join()
+
+    process.start()
+    there.close()
+    atexit.register(end)             # before multiprocessing waits for it, however long it runs
+    try:
+        while True:
+            if not stop.is_set() and should_stop():
+                stop.set()
+            if not here.poll(POLL_S):
+                continue
+            try:
+                word, what = here.recv()
+            except EOFError:
+                process.join()
+                raise BrokenProcessPool("its process ended without a result, for want of memory perhaps "
+                                        f"(exit code {process.exitcode})") from None
+            if word == "done":
+                return what
+            if word == "error":
+                raise what
+            tells[word](*what)
+    finally:
+        end()
+        atexit.unregister(end)
+        here.close()
