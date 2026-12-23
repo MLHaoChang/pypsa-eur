@@ -593,6 +593,34 @@ def test_the_hours_of_a_left_out_feeder(case, known):
 
 
 @pytest.mark.parametrize(
+    "pocket, years, known, hours",
+    [
+        ({}, 2.0, "exact", 1.0),
+        ({"sampled": True}, 2.0, "at_most", 1.0),
+        ({"bound": True}, 2.0, "at_most", 1.0),
+        ({"bound": True, "u": 0.0}, 2.0, "at_most", 0.0),
+        ({"no_data": ["x"], "u": 0.0}, 2.0, "no", None),
+        ({"no_data": ["x"], "load": [0.0, 0.0]}, 2.0, None, None),
+        ({}, 0.0, "no", None),
+        ({}, None, "no", None),
+    ],
+)
+def test_what_is_known_of_a_left_out_feeder(pocket, years, known, hours):
+    """20 h with load in two years, the feeder out for a tenth of them."""
+    from types import SimpleNamespace
+
+    from services.adequacy import critical_feeders as cf
+
+    data = {"u": 0.1, "load": [3.0, 0.0], **pocket}
+    p = cf.Pocket(["it"], ["f"], **{**data, "load": np.array(data["load"])})
+    inputs = SimpleNamespace(nyears=years, weights=[20.0, 20.0])
+    entries = cf.left_out_feeders([], [p], inputs)
+    assert [(e["known"], e["h_per_year"]) for e in entries] == (
+        [] if known is None else [(known, hours if hours is None else pytest.approx(hours))]
+    )
+
+
+@pytest.mark.parametrize(
     "case, change",
     [
         ("alone", lambda n: n.links.__setitem__("outage_rate_value", 0.0)),
