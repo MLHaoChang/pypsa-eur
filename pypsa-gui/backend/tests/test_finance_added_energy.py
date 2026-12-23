@@ -22,8 +22,10 @@ from services.finance.added_energy import (
 from services.finance.case import Template, TemplateLine
 from services.finance.engine import run_case
 from services.finance.report import _project_payload
+from services.reports.chapters import investment_payload
 from services.results.finance_case import (
     _electricity,
+    _leaves,
     _makes_electricity,
     _new_capacity_share,
     _other_output,
@@ -278,6 +280,36 @@ def test_an_investment_that_lowers_the_cost_of_its_electricity_has_no_lcoe():
     )
 
 
+def test_a_cost_below_zero_needs_a_comparison_site_to_be_refused(monkeypatch):
+    """Without one the figure stands, as SAM's does; and a reason found earlier is kept."""
+    import services.finance.added_energy as A
+
+    paid = _line("asset:opex:Generator:pv", "fuel", 1e6)
+    case = _run((BILL, paid), (SITE_BILL,), mwh={"pv": 5.0}, site_mwh={}).case
+    alone = run_case(dataclasses.replace(case, counterfactual=()), layers=LAYER)
+    assert _lcoe(alone) < 0.0
+    assert not any(f.startswith("lcoe_not_established") for f in alone.flags)
+    monkeypatch.setattr(A, "PRODUCT_RULE", True)
+    both = dataclasses.replace(case, product_equipment=("electrolyser",))
+    (why,) = (
+        f
+        for f in run_case(both, layers=LAYER).flags
+        if f.startswith("lcoe_not_established")
+    )
+    assert "investment_makes_another_product" in why
+
+
+def test_a_report_without_a_reason_has_no_such_key():
+    """A report stored before the reason existed keeps its evidence hash."""
+
+    def payload(**p):
+        return investment_payload({"sections": {"project": {"payload": p}}})
+
+    assert "lcoe_not_established" not in payload()
+    assert "lcoe_not_established" not in payload(lcoe_not_established=None)
+    assert payload(lcoe_not_established="why")["lcoe_not_established"] == "why"
+
+
 def _costs(lines, site):
     r = _run(lines, site, mwh={"pv": 5.0}, site_mwh={})
     return float(added_costs(r.op, r.op_counterfactual)[1])
@@ -381,6 +413,7 @@ def test_the_checked_inputs_hold_the_added_electricity_and_the_lifecycle_cost_ha
         ("gas", "", False),
         ("Diesel", "", False),
         ("ore", "t", False),
+        ("N2", "", False),
         ("AC", "kg", False),
         ("process", "t/h", False),
         ("AC", "widgets", None),
@@ -568,6 +601,21 @@ def test_equipment_that_only_stores_electricity_makes_no_other_product(
     assert _other_output(plant, PARSED, chain) == chain
     plant.stores.loc["tank", "e_initial"] = 4.0
     assert _other_output(plant, PARSED, chain) == set()
+
+
+@pytest.mark.parametrize("periods", [True, False])
+def test_a_store_that_is_cyclic_per_period_keeps_no_product(periods):
+    """The per-period setting counts only in a network with planning years."""
+    n = pypsa.Network(snapshots=range(2))
+    if periods:
+        n.snapshots = pd.MultiIndex.from_product([[2030, 2035], range(2)])
+        n.investment_periods = [2030, 2035]
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Store", "tank", bus="h2", e_nom=10.0, e_cyclic_per_period=True)
+    n.stores_t["e"] = pd.DataFrame(
+        {"tank": np.linspace(1.0, 4.0, len(n.snapshots))}, index=n.snapshots
+    )
+    assert _leaves(n, "h2") is not periods
 
 
 def test_a_two_way_link_returns_the_product_as_electricity(plant, monkeypatch):
