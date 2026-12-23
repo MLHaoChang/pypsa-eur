@@ -658,14 +658,18 @@ def solved_sofc():
     return n
 
 
+#: The bad case of a solid oxide fuel cell: 1,417 hours between failures, 1,687 hours out each time.
+FC_OUT = 1687 / (1417 + 1687)
+
+
 def _is_fc_unit(u):
     return (u.name, u.capacity_mw, u.q, u.basis, u.mttr_hours, u.source) == (
         "fuel_cell_new",
         pytest.approx(20.0),
-        pytest.approx(0.03),
+        pytest.approx(FC_OUT),
         "FOR",
-        pytest.approx(24.0),
-        "asset",
+        pytest.approx(1687.0),
+        "assumed_range",
     )
 
 
@@ -703,7 +707,7 @@ def test_the_rbd_block_carries_its_outage_data_not_the_fail_closed_default(solve
     walk(rbd.template_rbd(solved_sofc, balance_of_plant=True).root)
     assert [
         (d["q"], d["mttr_hours"], d["capacity_mw"], d["source"]) for d in found
-    ] == [(pytest.approx(0.03), pytest.approx(24.0), pytest.approx(20.0), "asset")]
+    ] == [(pytest.approx(FC_OUT), pytest.approx(1687.0), pytest.approx(20.0), "assumed_range")]
 
 
 def test_elcc_offers_it_as_a_generator_at_its_nameplate(solved_sofc):
@@ -738,7 +742,7 @@ def test_the_reserve_margin_derates_it_by_its_forced_outage_rate():
         if m["name"] == "fuel_cell_new"
     ]
     assert [(m["q"], m["source"], d) for m, d in terms] == [
-        (pytest.approx(0.03), "asset", pytest.approx(0.97))
+        (pytest.approx(FC_OUT), "assumed_range", pytest.approx(1 - FC_OUT))
     ]
     assert "fuel_cell_new" not in facts["unpriceable"] + facts["carrier_default"]
 
@@ -820,8 +824,9 @@ from tests.test_dc_fuel_cell_candidate import T, _h, _heads
 from services import excel_workbook as X
 from services.asset_schema.fields import schema_payload
 from tests.test_energy_hub_template_staged import _without_technology
-# DC 21 M1: without the `eh_technology` label, master's export.
-n = _without_technology(T.BUILDERS["eh_datacenter"]())
+from tests._outage_data_before import with_former_outage_data
+# DC 21 M1: without the `eh_technology` label and with the failure data of that time, master's export.
+n = with_former_outage_data(_without_technology(T.BUILDERS["eh_datacenter"]()))
 print(json.dumps([_h(_heads(X.template_bytes())),
                   _h(_heads(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
@@ -834,7 +839,8 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
     template builders ran before in the process (pre-existing), so an in-process pin would read test order.
 
     Taken again on 23 December 2026 for ASSUMED-RANGE-1: without the five columns of the assumed failure data
-    (``outage_range`` and its two cases) all three digests are master's."""
+    (``outage_range`` and its two cases) all three digests are master's. And again for OUTAGE-DATA-4: the
+    template gains the one column ``replacement_hours``, the schema that field and the new machine classes."""
     import subprocess
     import sys
 
@@ -847,9 +853,9 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         check=True,
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
-        "1943b585c67d9f64",
+        "7f0d1bcc374a0730",
         "edfb8916691892c9",
-        "75156e8292596c79",
+        "cb59330bc7669e4a",
     ]
 
 
