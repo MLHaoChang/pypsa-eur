@@ -923,6 +923,9 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
+  /** A repair longer than the hours modelled at a time is cut off; `repair_low` when the shortfall can come out too low. */
+  repair_note?: string
+  repair_low?: boolean
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */
