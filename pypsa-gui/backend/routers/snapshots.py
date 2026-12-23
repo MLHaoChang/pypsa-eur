@@ -783,6 +783,8 @@ def restore_snapshot(
     # Read before anything changes: an unknown manifest version refuses here.
     absent = _absent_at_capture(snap_dir)
     absent_files, absent_dirs = absent if absent is not None else (set(), set())
+    from routers.projects import _refuse_unusable_stored_rate
+    _refuse_unusable_stored_rate(snap_dir / "solver_config.json", f"Snapshot '{snapshot_id}'")
 
     # The early `report_busy` refusal (study harness 07e), before the save and
     # the safety snapshot below write anything. The restore takes the locks

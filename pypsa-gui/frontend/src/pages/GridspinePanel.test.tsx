@@ -691,6 +691,44 @@ const assessed = (): ConnectionRow[] => [
   connRow({ hour: 19, check: 'load_trip', status: 'pass', value: 1.2, detail: 'voltage step +1.20 % at BUS_16' }),
 ]
 
+describe('an outage without a load flow solution', () => {
+  const why = 'the load flow found no solution in 2 of 4 outages, even before anything connects (A-B-1, A-B-2)'
+
+  it('gives no capacity figure and says why', async () => {
+    api.capacity.mockResolvedValue(capacityTable([capRow({
+      method: 'ac', capacity_mw: null, binding_kind: 'not_judged', binding_element: null,
+      binding_contingency: null, not_evaluated: why,
+    })]))
+    renderPanel()
+    const row = await screen.findByTestId('capacity-row-BUS_16')
+    expect(row.textContent).toContain('Not judged')
+    expect(row.textContent).toContain(why)
+    expect(row.textContent).not.toContain('455')
+    expect(within(row).getByText('AC').className).not.toMatch(/ok|success/)
+  })
+
+  it('names the outages that cut the grid beside a figure', async () => {
+    api.capacity.mockResolvedValue(capacityTable([capRow({
+      method: 'ac', capacity_mw: 80, not_evaluated: 'Not compared, since it cuts the grid in two: A-B-1',
+    })]))
+    renderPanel()
+    const row = await screen.findByTestId('capacity-row-BUS_16')
+    expect(row.textContent).toContain('80.0 MW')
+    expect(within(row).getByText('AC').className).toMatch(/ok|success/)
+    expect(row.textContent).toContain('cuts the grid in two: A-B-1')
+  })
+
+  it('shows the connection check as not judged', async () => {
+    api.connection.mockResolvedValue({ rows: [connRow({
+      check: 'connection', status: 'not_judged', value: null, unit: 'violations', limit: null, detail: why,
+    })] })
+    renderPanel()
+    const row = await screen.findByTestId('connection-check-connection')
+    expect(row.textContent).toContain('not judged')
+    expect(row.textContent).toContain(why)
+  })
+})
+
 describe('connection-point assessment', () => {
   it('assesses a facility entered from a capacity row and shows each check with its clause', async () => {
     api.assessConnection.mockResolvedValue({ assessment_id: 'a1', rows: assessed() })
