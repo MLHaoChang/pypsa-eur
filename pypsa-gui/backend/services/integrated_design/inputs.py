@@ -68,6 +68,7 @@ RULE_MODULES = (
             "lole_verdict",
             "occurrence",
             "rare_outages",
+            "hub_parts",
             "common_cause",
             "maintenance",
             "eh_stages",
