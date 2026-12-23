@@ -1,6 +1,6 @@
 # Process units planned with real starts and stops (E1-30, part 2)
 
-Status: GO from GK A on 764433ba (23 December), with the rulings at the end. GK finance: open
+Status: GO from GK A on 764433ba (23 December), with the rulings at the end. OK from GK finance on b09e6428 (23 December), with the points at the end
 
 The issue and GK A's measurements are in `.scratch/engine-check-2026-12-22/issues/e1-30-*.md` on the coordinator's branch. E1-32 (ramp rows) lands first; without it a unit with a ramp limit starts at too high a load.
 
@@ -124,3 +124,14 @@ Expected plan costs of `eh_ammonia_staged` on master 4b07bcfc: 124,581,903 today
 Stored 1 % without the marker reads as automatic: yes, with the precision used shown beside the cost.
 
 Callers of `run_simulation`: `routers/simulation.py`, `services/solve_queue.py`, `services/results/baseline.py`, `services/ic_sensitivity.py`, `services/study_chain/bundle_chain.py` (`_run_planning`), and in `services/adequacy/`: `eh_study`, `sweep`, `frontier`, `levers`, `redundancy`, `dtc`, `coupling_loop_runner`, `margin_loop_runner`. `full_solve_uc`: `solver_service` and `sizing_loop_runner.inner_uc`. The sensitivities use the method of the case they vary. Still to add: the number of solves and the time on both examples.
+
+## Rulings of GK finance, 23 December
+
+1. **Precision.** The plan and the comparison site of an investment case are solved to 0.01 %. If the time limit comes first, use what is there and show its gap. The possible error is called "about", never "at most": the NPV also counts price growth, its own rate and tax. If it reaches past zero, the case says that it does not decide whether the project pays.
+2. **Comparison site.** It stays the site as it stands today.
+   - `eh_ammonia_staged` gets an ammonia tank that is already there, about one day of delivery in 2027 (about 50 t, 258 MWh) at the start, marked assumed. Check that the comparison site then runs in 2027; otherwise the smallest size that is enough goes to finance. In with or before the real starts, nine examples before and after.
+   - Every project: if the comparison site can't run a plant it has in some period, the case names the plant, the period and why, and says that the savings include this.
+   - IRR: not withheld for being high. If the first payment is below 10 % of all investment, a note stands beside it: "The first payment is only 3 % of the investment; savings pay for much of the rest. The IRR says little here; use the NPV." Finance asks the owner whether to hide the number instead.
+   - The case is withheld when only the comparison site has no real plan.
+3. **Prices without the cost of starting** are acceptable, if said. No cash line of the case is priced at them without saying so on the line. The cost of ammonia and of hydrogen holds the plant's own starting and stand-by cost as a cost line.
+4. **In the PR:** NPV, IRR and both solver costs of all nine examples before and after; the yearly cash of the ammonia case before and after, with the reason for each year that moves; seven examples unchanged to the cent.
