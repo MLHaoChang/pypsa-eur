@@ -227,7 +227,8 @@ class ReserveMarginPeriod(BaseModel):
 
     ``met`` and ``binding`` are separate questions. ``met`` is "the plan
     reaches the standard"; ``binding`` is "the standard SHAPED the plan" —
-    firm capacity sitting on its lower bound. A margin the existing fleet
+    firm capacity sitting on its lower bound in the solve. As built, a new
+    size in a ring can miss the margin, so a row can be binding and not met. A margin the existing fleet
     already satisfies is met and not binding, and calling it binding would
     credit the margin for capacity that was always there."""
     period: str

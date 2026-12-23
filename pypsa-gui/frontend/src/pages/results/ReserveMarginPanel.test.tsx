@@ -336,8 +336,14 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(decidingHourText({ ...flat, deciding: { ...ring, resized: ['ab'] } })).toContain(
       'On the way, “ab” is at its limit, where it holds back the connections beside it. In a ring, power splits by '
       + "impedance and can't choose its way. There is too little in 1 of the 24 peak hours. “ab” was built at another "
-      + 'size than it has today. That changes how power splits, and the solve did not count this. '
-      + 'A higher margin or more supply near the load closes the gap.')
+      + 'size than it has today. That changes how power splits, and the solve did not count this, '
+      + 'so the margin is missed although the solve met it. A higher margin or more supply near the load can close '
+      + 'the gap; run again to see.')
+    const next = { hour: '2030-01-08 18:00', firm_mw: 20, shut: [], at_limit: ['cd'], split_by: ['cd'] }
+    const twice = decidingHourText({ ...flat, deciding: { ...ring, next } })!
+    expect(twice.split("can't choose its way")).toHaveLength(2)
+    expect(twice).toMatch(/“cd” is at its limit, where it holds back the connections beside it\.$/)
+    expect(decidingHourText({ ...flat, deciding: { ...ring, split_by: [], next } })).toMatch(/can't choose its way\.$/)
     expect(decidingHourText({ ...flat, deciding: { ...ring, at_limit: ['ab', 'cd', 'poc'], split_by: ['ab', 'cd'], resized: ['ab', 'cd'] } }))
       .toMatch(/are at their limits, where “ab” and “cd” hold back the connections beside them\. .* were built at another size than they have today/)
     expect(marginPriceText({ price_eur_per_mw: null })).toBeNull()

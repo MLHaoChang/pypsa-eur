@@ -160,19 +160,18 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
 
 
 def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
-    """The lines and transformers of rings that can carry nothing in one of ``hours``, though they are there: shut,
-    or without a size. For the margin that is an open switch. PyPSA's solve keeps such a line in its ring, and then
-    less power goes around it (E1-41)."""
+    """The lines and transformers of rings that can carry nothing in one of ``hours``, though the solve has them:
+    shut, switched off or without a size. For the margin that is an open switch. PyPSA's solve keeps such a line in
+    its ring, and then less power goes around it (E1-41). With investment periods it leaves out a line that is
+    switched off or not there in the period, but without them it keeps one that is switched off."""
     from services.adequacy.supply_reach import _number, _per_hour
     from services.solver.adequacy import active_mask
 
     every, dead = [], set()
     for comp in ("lines", "transformers"):
         df = getattr(n, comp)
-        there = active_mask(n, comp, period)
-        for name in df.index[
-            there.reindex(df.index, fill_value=False).to_numpy(dtype=bool)
-        ]:
+        there = active_mask(n, comp, period).reindex(df.index, fill_value=False)
+        for name in df.index if period == "ALL" else df.index[there.to_numpy(bool)]:
             r = df.loc[name]
             size = _number(
                 r, "s_nom"
@@ -182,7 +181,7 @@ def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
             mw = _per_hour(n, comp, name, "s_max_pu", 1.0) * (
                 1.0 if r.s_nom_extendable else size
             )
-            if (mw[hours] <= 0).any():
+            if not there[name] or (mw[hours] <= 0).any():
                 dead.add((comp, str(name)))
             one = np.ones(len(mw))
             every.append(
@@ -610,19 +609,20 @@ def ring_text(dead: list[str], loose: list[str]) -> str | None:
     ``dead_in_a_ring``. ``loose``: the lines and transformers that have no impedance before they have a size."""
     out = []
     if dead:
+        one, names = len(dead) == 1, quoted(dead)
         out.append(
-            f"{quoted(dead)} can carry nothing in at least one peak hour. The margin takes "
-            f"{'it' if len(dead) == 1 else 'them'} as an open switch then, but the dispatch doesn't yet: it still "
-            "holds back the other connections of that ring. So in such an hour the margin can be higher than what "
-            "the dispatch delivers."
+            f"{names} can carry nothing in at least one peak hour. The margin treats {'it' if one else 'them'} as "
+            f"{'an open switch' if one else 'open switches'} then. The dispatch still counts "
+            f"{'it in its ring, where it holds' if one else 'them in their rings, where they hold'} back the other "
+            "connections, so it can deliver less than the margin shows. If "
+            f"{names} {'is' if one else 'are'} never used, delete {'it' if one else 'them'}, and both agree."
         )
     if loose:
         one = len(loose) == 1
         out.append(
-            f"{quoted(loose)} {'has' if one else 'have'} no size today, and so no impedance. The solve lets power "
-            f"choose its way there, though in a ring it splits by impedance. So it can build "
-            f"{'a size' if one else 'sizes'} with which less arrives. The results count the margin again with the "
-            "impedance of the size that is built. With a size to start from, the solve counts the split too."
+            f"{quoted(loose)} {'has' if one else 'have'} no size today, so the solve can't count how power splits in "
+            f"{'its ring' if one else 'their rings'}, and less may arrive than the margin needs. Enter a size to start "
+            "from. The results count the margin again with the size that is built."
         )
     return " ".join(out) or None
 

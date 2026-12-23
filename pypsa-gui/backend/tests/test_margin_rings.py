@@ -351,13 +351,48 @@ def test_a_line_that_is_shut_in_a_peak_hour_is_named():
     )
     payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
     assert payload["warning"] == text
-    n.lines.at["cb", "active"] = False  # it is out of the ring now
-    assert _said(n) == []
     n = _ring()
     n.lines.at["ab", "s_nom"] = 0.0  # PyPSA keeps a line without a size in its ring too
     assert _said(n)[0].startswith("“ab” can carry nothing")
-    n.lines.at["ab", "active"] = False
+    n.lines.at["ab", "s_nom"] = 10.0
+    n.lines.at["ab", "active"] = False  # and one that is switched off
+    assert _said(n)[0].startswith("“ab” can carry nothing")
+    n.lines.at["cb", "active"] = False
+    assert (
+        _said(n)[0].startswith("“ab” and “cb” can carry nothing")
+        and "delete them" in _said(n)[0]
+    )
+    n.remove("Line", "ab")
     assert _said(n) == []
+
+
+def _arrives(n) -> float:
+    """What the dispatch brings from “unit” to a load that is too large for it."""
+    n.loads["p_set"] = 300.0
+    n.add("Generator", "last", bus="b", p_nom=1e3, marginal_cost=1e3)
+    assert n.optimize(solver_name="highs", log_to_console=False)[1] == "optimal"
+    return float(n.generators_t.p["unit"].min())
+
+
+@pytest.mark.parametrize("off", [{"s_max_pu": 0.0}, {"active": False}])
+def test_what_the_warning_about_a_shut_line_says_holds(off):
+    """With the line in its ring the dispatch delivers less than the margin shows. With it deleted, both agree."""
+    n = _ring()
+    for k, v in off.items():
+        n.lines[k] = n.lines[k].astype(type(v))
+        n.lines.at["ab", k] = v
+    assert _said(n) and _firm(n) == pytest.approx(100.0)
+    assert _arrives(n.copy()) == pytest.approx(0.0, abs=1e-6)
+    n.remove("Line", "ab")
+    assert _said(n) == [] and _firm(n) == pytest.approx(100.0)
+    assert _arrives(n) == pytest.approx(100.0)
+
+
+def test_a_transformer_that_is_switched_off_is_named_too():
+    n = _pair()
+    n.transformers.at["t2", "active"] = False
+    assert _said(n)[0].startswith("“t2” can carry nothing")
+    assert _arrives(n) == pytest.approx(0.0, abs=1e-6)
 
 
 def _to_size(n, comp, name, **more):
@@ -387,18 +422,29 @@ def test_the_results_use_the_impedance_of_the_built_size():
     mw = n.lines.s_nom_opt["ab"]
     share = 0.2 / (0.2 + 0.1 * 10.0 / mw)
     assert row["firm_mw"] == pytest.approx(mw / share, rel=1e-6)
-    assert not row["met"]
+    assert (
+        not row["met"] and row["binding"]
+    )  # it shaped the plan, whatever the built sizes give
     assert row["deciding"]["resized"] == ["ab"]
     assert row["deciding"]["split_by"] == ["ab"]
     n.lines["s_nom_opt"] = [0.0, 100.0, 100.0]  # not built: the way around stands alone
     (row,) = reserve_margin_payload(n, stash)["by_period"]
     assert row["firm_mw"] == pytest.approx(100.0)
+    n.lines["s_nom_opt"] = [
+        30.0,
+        100.0,
+        100.0,
+    ]  # with it the solve would have missed the margin too
+    (row,) = reserve_margin_payload(n, stash)["by_period"]
+    assert not row["met"] and not row["binding"] and row["deciding"]["resized"] == []
 
 
 def test_a_transformer_to_be_sized_without_a_size_today_is_left_out_and_named():
     n = _to_size(_pair(s2=0.0), "transformers", "t2", s_nom_max=100.0)
     (text,) = _said(n)
-    assert text.startswith("“t2” has no size today, and so no impedance.")
+    assert text.startswith(
+        "“t2” has no size today, so the solve can't count how power splits in its ring"
+    )
     stash = reserve_margin_facts(n, _cfg())["stash"]
     assert stash["periods"]["ALL"]["max_achievable_mw"] == pytest.approx(130.0)
     assert _solved(n) == "optimal"
@@ -471,6 +517,8 @@ def test_a_line_counts_as_shut_only_in_the_periods_in_which_it_is_there():
     hours = np.arange(len(n.snapshots))
     assert dead_in_a_ring(n, 2030, hours) == []
     assert dead_in_a_ring(n, 2040, hours) == ["ab"]
+    n.lines.at["ab", "active"] = False  # with periods PyPSA leaves it out
+    assert dead_in_a_ring(n, 2040, hours) == []
 
 
 def test_a_new_size_is_named_only_where_the_margin_is_missed():
@@ -481,4 +529,4 @@ def test_a_new_size_is_named_only_where_the_margin_is_missed():
     assert row["firm_mw"] == pytest.approx(
         25.0
     )  # half the impedance now, so four fifths go over it
-    assert row["met"] and row["deciding"]["resized"] == []
+    assert row["met"] and not row["binding"] and row["deciding"]["resized"] == []

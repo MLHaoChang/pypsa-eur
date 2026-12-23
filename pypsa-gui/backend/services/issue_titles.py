@@ -138,7 +138,7 @@ ISSUE_TITLES: dict[str, str] = {
     "reserve_margin_unreachable": "Reserve margin cannot be reached",
     "reserve_margin_left_to_the_solve": "Reserve margin is worked out in the solve, not in this check",
     "reserve_margin_longer_solve": "Reserve margin makes the solve longer",
-    "reserve_margin_ring": "Reserve margin and dispatch can differ in a ring of lines",
+    "reserve_margin_ring": "Reserve margin is uncertain in a ring of lines",
     "reserve_margin_import_without_outage_data": "Reserve margin takes a grid import as always available",
     "reserve_margin_carrier_default_derating": "Reserve margin uses default derating for some assets",
 

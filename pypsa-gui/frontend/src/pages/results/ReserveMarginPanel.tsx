@@ -71,7 +71,7 @@ export function metText(row: Pick<ReserveMarginPeriod, 'met'>): string {
 
 /**
  * ★ `binding` — the standard SHAPED the plan, i.e. firm capacity is sitting on
- * the constraint's bound. Kept strictly separate from `met` (amendment
+ * the constraint's bound in the solve. Kept strictly separate from `met` (amendment
  * v1.2(5)): a margin the existing fixed fleet already satisfies is met and NOT
  * binding, and rendering one from the other would credit the margin for
  * capacity that was always there — the plan would look like the standard's
@@ -160,13 +160,15 @@ function quoted(names: string[]): string {
   return [shown.slice(0, -1).join(', '), shown[shown.length - 1]].filter(Boolean).join(' and ')
 }
 
-function causeText(c: { shut: string[]; at_limit: string[]; split_by?: string[] }): string {
+/** `rule`: whether to say how a ring works. Once per paragraph is enough. */
+function causeText(c: { shut: string[]; at_limit: string[]; split_by?: string[] }, rule = true): string {
   const is = (names: string[], one: string, many: string) =>
     names.length === 0 ? [] : [`${quoted(names)} ${names.length === 1 ? one : many}`]
   const by = c.split_by ?? []
   const it = by.length < c.at_limit.length ? quoted(by) : by.length === 1 ? 'it' : 'they'
   const split = by.length === 0 ? '' : `, where ${it} ${by.length === 1 ? 'holds' : 'hold'} back the connections `
-    + `beside ${by.length === 1 ? 'it' : 'them'}. In a ring, power splits by impedance and can't choose its way`
+    + `beside ${by.length === 1 ? 'it' : 'them'}`
+    + (rule ? ". In a ring, power splits by impedance and can't choose its way" : '')
   return [...is(c.shut, 'is shut', 'are shut'), ...is(c.at_limit, 'is at its limit', 'are at their limits')].join(' and ')
     + split
 }
@@ -203,8 +205,8 @@ export function decidingHourText(
   if (resized.length > 0) {
     const one = resized.length === 1
     out.push(`${quoted(resized)} ${one ? 'was' : 'were'} built at another size than ${one ? 'it has' : 'they have'} `
-      + 'today. That changes how power splits, and the solve did not count this. '
-      + 'A higher margin or more supply near the load closes the gap.')
+      + 'today. That changes how power splits, and the solve did not count this, so the margin is missed although '
+      + 'the solve met it. A higher margin or more supply near the load can close the gap; run again to see.')
   }
   // Where the load of that hour is the peak, what arrives is the firm capacity already.
   if (d.arrives_mw != null && row.peak_mw != null && d.load_mw > 0 && Math.abs(d.load_mw - row.peak_mw) > 0.05) {
@@ -213,7 +215,7 @@ export function decidingHourText(
       + `Times the peak of ${mw(row.peak_mw)}, that is the firm capacity of ${mw(row.firm_mw)}.`)
   }
   if (d.next) {
-    const why = causeText(d.next)
+    const why = causeText(d.next, !d.split_by?.length)
     out.push(`The lowest hour with another cause is ${hourText(d.next.hour)}, with a firm capacity of `
       + `${mw(d.next.firm_mw)}${why ? `: ${why}` : ', where no connection holds it down'}.`)
   }
@@ -355,7 +357,7 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
               <td
                 className="py-1 pr-3"
                 data-testid={`rm-binding-${r.period}`}
-                title="Whether the standard SHAPED the plan: firm capacity sitting on the constraint's bound. A margin the existing fleet already satisfies is met and NOT binding."
+                title="Whether the standard SHAPED the plan: firm capacity sitting on the constraint's bound in the solve. A margin the existing fleet already satisfies is met and NOT binding."
               >
                 {bindingText(r)}
               </td>
@@ -627,7 +629,8 @@ export function ReserveMarginPanel() {
             {/* ★ Why two columns and not one green tick. */}
             <p className="text-[10px] text-muted" data-testid="reserve-margin-binding-note">
               "Standard" is whether the plan REACHES the margin; "shaped the
-              plan" is whether firm capacity sits on the constraint's bound.
+              plan" is whether firm capacity sat on the constraint's bound in
+              the solve.
               They are different questions: a margin the existing fleet already
               satisfies is met and not binding, and reading it as binding would
               credit the margin for capacity that was always there.
