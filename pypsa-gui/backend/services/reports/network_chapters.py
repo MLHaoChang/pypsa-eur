@@ -99,6 +99,7 @@ def read_sources(project_root: Any = None) -> dict | None:
 
 def _read_sources(ctx, n, project_root: Any) -> dict | None:
     from services import project_summary, retained_results
+    from services.not_kept import why as why_not_kept
     from services.workflow_tools import solve_freshness
 
     meta = getattr(n, "meta", None) or {}
@@ -124,6 +125,7 @@ def _read_sources(ctx, n, project_root: Any) -> dict | None:
         logger.info("reports: model summary not read: %s", exc)
         failed[MODEL_SUMMARY] = _why(exc)
     reads: dict[str, dict | None] = {}
+    not_kept: dict[str, str] = {}
     if current:
         flow = _flow_token(ctx)
         for a in retained_results.ADAPTERS:
@@ -136,12 +138,20 @@ def _read_sources(ctx, n, project_root: Any) -> dict | None:
                 logger.info("reports: %s not read: %s", a.section, exc)
                 failed[a.section] = _why(exc)
                 out = None
+            if isinstance(out, dict) and out.get("status") == "not_kept":
+                not_kept[a.section] = why_not_kept(out.get("reason"))
             reads[a.section] = (
                 out
                 if isinstance(out, dict) and out.get("status") != "not_kept"
                 else None
             )
-    return {"current": current, "summary": summary, "reads": reads, "failed": failed}
+    return {
+        "current": current,
+        "summary": summary,
+        "reads": reads,
+        "failed": failed,
+        "not_kept": not_kept,
+    }
 
 
 def _flow_token(ctx) -> dict:
@@ -268,7 +278,34 @@ def _headline(results: dict | None, emissions: dict | None) -> dict | None:
     }
 
 
+def _by_stage(row: dict, metric: str) -> dict[str, float]:
+    """A staged run's figures of one metric by stage: the statistics table names them `"<metric> | <year>"`."""
+    head = f"{metric} | "
+    return {
+        str(k)[len(head) :]: _num(v)
+        for k, v in row.items()
+        if str(k).startswith(head) and _num(v) is not None
+    }
+
+
+def _staged_rows(
+    results: dict | None, metric: str, key: str, components=None
+) -> list[dict]:
+    """The statistics rows with a figure other than 0 in some stage, largest first."""
+    rows = [
+        {"component": r.get("level_0"), "carrier": r.get("level_1"), key: stages}
+        for r in (results or {}).get("statistics") or []
+        if isinstance(r, dict)
+        and r.get("level_0") not in ("Load", "Bus", None)
+        and (components is None or r.get("level_0") in components)
+        and any((stages := _by_stage(r, metric)).values())
+    ]
+    return sorted(rows, key=lambda r: -max(r[key].values()))
+
+
 def _capacity(results: dict | None) -> dict | None:
+    if staged := _staged_rows(results, "Optimal Capacity", "optimal_mw_by_stage"):
+        return {"rows": staged, "unit": "MW (MWh for stores), standing in each stage"}
     rows = []
     for r in (results or {}).get("statistics") or []:
         if not isinstance(r, dict) or r.get("level_0") in ("Load", "Bus", None):
@@ -288,9 +325,19 @@ def _capacity(results: dict | None) -> dict | None:
     return {"rows": rows, "unit": "MW (MWh for stores)"} if rows else None
 
 
-def _dispatch(digest: dict | None) -> dict | None:
+def _dispatch(digest: dict | None, results: dict | None = None) -> dict | None:
     if not isinstance(digest, dict) or digest.get("status") != "ok":
-        return None
+        # A staged run has no dispatch digest; its statistics table holds the energy of each stage.
+        staged = {
+            name: _staged_rows(results, "Supply", "energy_mwh_by_stage", components)
+            for name, components in (
+                ("generation_by_carrier", ("Generator",)),
+                ("storage_by_carrier", ("StorageUnit", "Store")),
+            )
+        }
+        if not any(staged.values()):
+            return None
+        return {**staged, "weighting": "one modelled year of each stage"}
     gens = [
         {
             "carrier": r.get("name") or "(none)",
@@ -386,7 +433,9 @@ def payloads(sources: dict) -> dict[str, tuple[dict | None, str | None]]:
             reads.get("results_summary"), reads.get("results_emissions")
         ),
         CAPACITY: lambda: _capacity(reads.get("results_summary")),
-        DISPATCH: lambda: _dispatch(reads.get("results_dispatch")),
+        DISPATCH: lambda: _dispatch(
+            reads.get("results_dispatch"), reads.get("results_summary")
+        ),
         PRICES: lambda: _prices(
             reads.get("results_prices"), reads.get("results_summary")
         ),
@@ -395,9 +444,12 @@ def payloads(sources: dict) -> dict[str, tuple[dict | None, str | None]]:
     }
     out: dict[str, tuple[dict | None, str | None]] = {}
     failed = sources.get("failed") or {}
+    not_kept = sources.get("not_kept") or {}
 
     def no_read(sid: str, keys) -> str:
         why = "; ".join(failed[k] for k in keys if k in failed)
+        if not why and (kept := [not_kept[k] for k in keys if k in not_kept]):
+            return f"{NO_READ[sid]}: {'; '.join(kept)}"
         return NO_READ[sid] + (READ_FAILED.format(why=why) if why else "")
 
     summary = sources.get("summary")
@@ -421,6 +473,8 @@ def payloads(sources: dict) -> dict[str, tuple[dict | None, str | None]]:
                 "not_read": "part of this chapter"
                 + READ_FAILED.format(why=why).rstrip(")").replace(" (its", ": its", 1),
             }
+        elif sid == PRICES and "results_prices" in not_kept:
+            payload = {**payload, "not_read": f"prices: {not_kept['results_prices']}"}
         out[sid] = (limit_facts(payload), None)
     return out
 

@@ -8,6 +8,7 @@ quotes at most `MAX_FACTS` numbers (AI-558).
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import tempfile
 
@@ -583,3 +584,95 @@ def test_the_load_flow_chapter_reads_the_flow_of_the_current_inputs(
     assert (payload["source"], proxy) == (
         ("ac_pf", False) if tokens == [{"solver_kind": "ac_pf"}] else ("lopf", True)
     )
+
+
+def _staged_network(scale: float):
+    """Two stages of 3 and 10 years; wind of 10 MW x scale stands in both, a second plant from 2030."""
+    import pandas as pd
+    import pypsa
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product([[2027, 2030], range(2)]))
+    n.set_investment_periods([2027, 2030])
+    n.investment_period_weightings["years"] = pd.Series({2027: 3.0, 2030: 10.0})
+    n.add("Carrier", ["wind", "gas"])
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=20.0 * scale)
+    for name, carrier, mw, year, cost in (
+        ("w1", "wind", 10.0, 2027, 1.0),
+        ("w2", "wind", 5.0, 2030, 1.0),
+        ("g", "gas", 30.0, 2027, 50.0),
+    ):
+        n.add(
+            "Generator",
+            name,
+            bus="b",
+            carrier=carrier,
+            p_nom=mw * scale,
+            build_year=year,
+            lifetime=40,
+            marginal_cost=cost,
+        )
+    assert n.optimize(multi_investment_periods=True)[0] == "ok"
+    return n
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.01])  # 10 MW and 100 kW plants
+def test_a_staged_run_reports_capacity_and_energy_of_each_stage(scale):
+    from services.not_kept import MULTI_PERIOD_NOT_DIGESTED, why
+    from services.results.statistics import compute_statistics
+
+    sources = _sources()
+    kept = why(MULTI_PERIOD_NOT_DIGESTED)
+    sources["not_kept"] = {"results_dispatch": kept, "results_prices": kept}
+    reads = sources["reads"]
+    reads["results_summary"]["statistics"] = compute_statistics(
+        _staged_network(scale), None
+    )
+    built = NC.payloads(sources)
+    rows = {r["carrier"]: r for r in built[NC.CAPACITY][0]["rows"]}
+    near = pytest.approx
+    assert rows["wind"]["optimal_mw_by_stage"] == near(
+        {"2027": 10.0 * scale, "2030": 15.0 * scale}
+    )
+    energy = {
+        r["carrier"]: r["energy_mwh_by_stage"]
+        for r in built[NC.DISPATCH][0]["generation_by_carrier"]
+    }
+    # One modelled year each, two snapshots of an hour: never multiplied by the stage's years.
+    assert energy["wind"] == near({"2027": 20.0 * scale, "2030": 30.0 * scale})
+    assert energy["gas"] == near({"2027": 20.0 * scale, "2030": 10.0 * scale})
+    # No prices are kept for a staged run: the true reason, not "none were read".
+    assert built[NC.PRICES] == (None, f"{NC.NO_READ[NC.PRICES]}: {kept}")
+    reads["results_summary"]["cost_breakdown"]["by_component"] = [
+        {"component": "Generator", "total": 5.0}
+    ]
+    assert NC.payloads(sources)[NC.PRICES][0]["not_read"] == f"prices: {kept}"
+
+
+def test_a_read_keeps_the_reason_a_run_gives_for_leaving_it_out(
+    client, session_ctx, monkeypatch
+):
+    from services import project_summary, retained_results, workflow_tools
+    from services.not_kept import MULTI_PERIOD_NOT_DIGESTED, why
+    from services.run_evidence import not_kept_stub
+
+    ctx = session_ctx(client)
+    ctx.network.meta["assistant_solve_input_fingerprint"] = "x"
+    monkeypatch.setattr(
+        workflow_tools, "solve_freshness", lambda: {"results_current": True}
+    )
+    monkeypatch.setattr(project_summary, "summarise", lambda *a, **k: None)
+    stub = not_kept_stub(MULTI_PERIOD_NOT_DIGESTED)
+    monkeypatch.setattr(
+        retained_results,
+        "ADAPTERS",
+        tuple(
+            dataclasses.replace(a, capture=lambda token: stub)
+            for a in retained_results.ADAPTERS
+            if a.section == "results_dispatch"
+        ),
+    )
+    read = NC._read_sources(ctx, ctx.network, None)
+    assert read["reads"] == {"results_dispatch": None}
+    assert read["not_kept"] == {"results_dispatch": why(MULTI_PERIOD_NOT_DIGESTED)}
