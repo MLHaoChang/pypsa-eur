@@ -34,6 +34,17 @@ Measured or read by the builder of E4-38, with that fix in:
 
 Measured with the simulation: 60 MW load, 50 MW diesel at the site, 70 MW behind a 1 MW cable that is always open, then a 40 MW import, outage rates 1 %, 24 hours, 4,000 draws. It gives 0.2355 h of lost load. At most 51 MW can reach the load, so all 24 h are short. The analytic table and the co-optimisation are not measured on this case.
 
+GK A's four cases in the simulation (24 h, 4,000 draws) and the analytic table, lost load per day:
+
+| Case | Simulation | Table | Right |
+|---|---|---|---|
+| 10 MW cable, behind the import | 0.225 h | 0.24 h | 0.48 h |
+| 10 MW cable straight to the site | 0.235 h | 0.24 h | 0.48 h |
+| cable that may be built, not solved yet | 0.235 h | 0.24 h | depends on what is built |
+| cable shut, 1 MW load beside the 70 MW | 0.235 h, reads "not decided" | 0.24 h | 24 h |
+
+By hand for the first two: 50 + 10 MW cover the load exactly, so it is short when either unit is out, (1 − 0.99²) × 24 h.
+
 ## The nine templates
 
 Four have an ordinary branch between their supply and a critical bus. None of these branches is smaller than the peak load behind it, as shipped.
