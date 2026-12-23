@@ -166,7 +166,8 @@ def test_an_indicative_best_builds_nothing_and_names_the_missing_source(tmp_path
     assert (r["quantity"], r["rating"], r["capex_eur"]) == (0, None, None)
     assert (
         r["source"] == "not sized"
-        and r["governing"] == f"not sized: {hf.NONE_KNOWN}drive"
+        and r["governing"]
+        == f"not sized: {hf.NONE_KNOWN}drive; {hf.NOT_JUDGED}{hf.NO_SK_MAX}"
     )
     assert not [a for a in assumptions if a["applies_to"] == "filter"]
 
@@ -208,7 +209,7 @@ def test_a_filter_for_the_known_sources_only_is_one_row_without_a_price(tmp_path
         (
             NONE_NEEDED,
             "computed",
-            "none needed: IEEE 519 passes and no resonance flags",
+            "none needed: IEEE 519, the harmonic voltage limits and the resonance scan",
         ),
         (NO_PASS, "not sized", "not sized: no candidate passes at every corner"),
         (
@@ -252,3 +253,11 @@ def test_a_run_from_before_the_design_says_to_run_again(tmp_path):
         "not sized",
         0,
     )
+
+
+def test_a_set_with_no_stated_maximum_is_no_purchase_and_says_what_to_enter(tmp_path):
+    """E6-02: the same site buys a filter only once someone states the highest fault level."""
+    (r,), assumptions = _filters(tmp_path, hf.design(_site(**CHOSEN, sk_max_mva=None)))
+    assert (r["source"], r["quantity"], r["capex_eur"]) == ("not sized", 0, None)
+    assert r["governing"] == f"not sized: {hf.NOT_JUDGED}{hf.NO_SK_MAX}"
+    assert not [a for a in assumptions if a["applies_to"] == "filter"]

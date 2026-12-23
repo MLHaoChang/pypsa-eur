@@ -5,7 +5,7 @@ import { useUIStore } from '../store/uiStore'
 import CampusHarmonicFilterBlock, { FILTER_NOT_COMPUTED } from './CampusHarmonicFilterBlock'
 import CampusHarmonicScanSection, { OVERLAY_WORDS } from './CampusHarmonicScanSection'
 import {
-  FILTER_FAILED, FILTER_GENERIC_NOT_EVALUATED, FILTER_GENERIC_UNKNOWN, freshnessLine, kindWords, notEvaluatedWords, unknownWords,
+  FILTER_FAILED, FILTER_GENERIC_NOT_EVALUATED, FILTER_GENERIC_UNKNOWN, freshnessLine, kindWords, notEvaluatedWords, notJudgedReasons, unknownWords,
 } from './harmonicFilterWords'
 
 afterEach(() => cleanup())
@@ -75,6 +75,26 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(screen.queryByTestId('filter-branches')).toBeNull()
   })
 
+  it('asks by name for a missing highest fault level where the filter is chosen, in every state', () => {
+    const note = 'not judged: the highest fault level is not known: Enter the highest fault level your grid operator states'
+    for (const [state, verdict] of [['indicative', 'unknown'], ['no passing set', 'reject'], ['not evaluated', 'not evaluated']] as const) {
+      render(<CampusHarmonicFilterBlock filter={filter({ state, branches: [], scan: [], envelope: [], rows: [row({ verdict, note })] })} />)
+      expect(screen.getByTestId('filter-not-judged').textContent).toContain('Enter the highest fault level your grid operator states')
+      expect(screen.getByTestId('filter-not-judged').textContent).toContain('Maximum short-circuit power (MVA)')
+      cleanup()
+    }
+  })
+
+  it('a rejected candidate reads as a fail, and the voltage and the range are shown', () => {
+    render(<CampusHarmonicFilterBlock filter={filter({ rows: [row({ voltage_verdict: 'pass', sk_min_mva: 500, sk_max_mva: 900 }), row({ candidate: 2, verdict: 'reject', voltage_verdict: 'fail' })] })} />)
+    const [chosen, rejected] = screen.getAllByTestId('filter-row')
+    expect(rejected.textContent).toMatch(/Fail/)
+    expect(rejected.textContent).not.toMatch(/Unknown/)
+    expect(chosen.textContent).toContain('Passes')
+    expect(screen.getByTestId('filter-line').textContent).toContain('the worst from 500 to 900')
+    expect(screen.queryByTestId('filter-not-judged')).toBeNull()
+  })
+
   it('says out of date or not checked in words, never "stale" or a raw reason', () => {
     render(<CampusHarmonicFilterBlock filter={filter({ freshness: 'stale', changed: ['inputs', 'sk_mva'] })} />)
     expect(screen.getByTestId('filter-freshness-line').textContent).toMatch(/^Out of date:/)
@@ -97,6 +117,9 @@ describe('harmonic filter words', () => {
     expect(unknownWords('could not be checked: the project network is gone')).toBe('the project network is gone')
     expect(unknownWords('weird_key')).toBe(FILTER_GENERIC_UNKNOWN)
     expect(freshnessLine('fresh')).toBeNull()
+    expect(notEvaluatedWords('not evaluated: IEEE 519 passes and no resonance flags as far as known; not judged: x')).toMatch(/not every limit/)
+    expect(notJudgedReasons([row({ note: 'some_engine_key=3', not_judged: null })])).toEqual([])
+    expect(notJudgedReasons([row({ note: null, not_judged: 'nominal: the harmonic voltage cannot be decided' }), row({ not_judged: 'C -5%: the harmonic voltage cannot be decided' })])).toHaveLength(1)
     expect(kindWords('single-tuned + single-tuned + c-type')).toBe('Single-tuned ×2 + C-type')
   })
 })

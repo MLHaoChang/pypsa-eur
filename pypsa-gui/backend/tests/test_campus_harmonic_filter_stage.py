@@ -658,8 +658,12 @@ def test_a_run_with_no_chosen_set_says_so_in_every_bundle(
     run = _chosen_run(tmp_path, monkeypatch, d)
     _written(run, branches=())
     assert ce.filter_state(d.rows) == why
-    # with sources that have no inputs, the note names them instead of the state alone (E6-03)
-    said = f"{hf.NONE_KNOWN}drive" if why == "indicative" else why
+    # with sources that have no inputs, or a limit not judged, the note names them, not the state alone
+    said = (
+        f"{hf.NONE_KNOWN}drive; {hf.NOT_JUDGED}{hf.NO_SK_MAX}"
+        if why == "indicative"
+        else why
+    )
     note = f"no harmonic filter exported: the design chose no set ({said})"
     for listing, zipped in (
         (ce.psse_bundles, ce.psse_bundle_zip),
