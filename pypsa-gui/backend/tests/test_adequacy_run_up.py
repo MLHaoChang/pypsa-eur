@@ -319,11 +319,12 @@ def test_a_rare_outage_before_the_counted_week_is_in_its_line():
     # How many draws it takes goes by the week alone.
     in_week = rare_outages.touch_probability(rare.q, 1440.0, 168)
     assert line.draws_needed == int(np.ceil(rare_outages.MIN_DRAWN / in_week))
-    true, _ = simulate(week, draws=60000, seed=11)
+    # In parts: 60,000 draws of 45 weeks at once are 7 GB.
+    true = np.concatenate([simulate(week, draws=2000, seed=k)[0] for k in range(30)])
     assert line.hours[0] > true.mean()
     # Sharpened: the chance times what the draws with one of them cost.
     marked = replace(week, units=(mc.with_certain_outage(rare),))
-    sharp, _ = simulate(marked, draws=4000, seed=12)
+    sharp = np.concatenate([simulate(marked, draws=2000, seed=s)[0] for s in (31, 32)])
     noise = np.hypot(whole * sharp.std() / 4000**0.5, true.std() / 60000**0.5)
     assert abs(whole * sharp.mean() - true.mean()) < 3.5 * noise
 
