@@ -251,8 +251,7 @@ def firm_capacity(groups: list[Group], until: float | None = None) -> tuple[list
     """Every hour with its sizes known, and how many flows the solve would need for all of them. Per hour:
     ``factor``, ``by_supply`` (what arrives of each supply, together the factor times the loads), ``limiting`` (the
     loads that hold it down), ``dark`` (the loads that nothing reaches), ``at_limit`` (the branches that do) and
-    ``carries`` (the branches that power takes; None when nothing limits the figure) and ``split`` (whether the
-    figure is lower because power splits by impedance)."""
+    ``carries`` (the branches that power takes; None when nothing limits the figure)."""
     each = [_of_one_group(group, until) for group in groups]
     return each, sum(one.pop("flows") for one in each)
 
@@ -273,7 +272,6 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
         "dark": [],
         "at_limit": [],
         "carries": set(),
-        "split": False,
         "flows": len(p.columns),
     }
     out["dark"] = sorted(b for b, row in zip(buses, p.loads) if len(row) == 1)
@@ -322,7 +320,16 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
     factor = float(res.x[f])
     # What one MW more at a load costs. In a ring it can be negative: a load that draws power another way helps.
     price = res.eqlin.marginals[: len(buses)]
-    around = res.eqlin.marginals[len(p.loads) + len(p.balance) :]
+    # Supplies with different outage rates may pass each other on a branch. That fills its limit, but not the branch.
+    ways: dict[object, set] = {}
+    for c, col in enumerate(p.columns):
+        if col[1] == "flow" and res.x[c] > 1e-6:
+            ways.setdefault(col[2], set()).add(col[3:5])
+    full = {
+        b: len(ways.get(b, ())) > 1
+        for b, y in zip(p.limited, res.ineqlin.marginals)
+        if isinstance(b, tuple) and -y > 1e-3
+    }
     x = res.x
     if len(group.supplies) > 1 and factor > 0 and len(cost) <= _LARGE:
         # Several splits between the supplies can give this figure. The one that takes them in their order
@@ -340,19 +347,12 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
         "factor": factor,
         "by_supply": _shared_out([whole], _by_supply([group], p, x)),
         "limiting": [b for b, y in zip(buses, price) if y > 1e-3],
-        "split": bool((np.abs(around) > 1e-3).any()),
         "carries": {
             col[2]
             for c, col in enumerate(p.columns)
             if col[1] == "flow" and x[c] > 1e-6
         },
-        "at_limit": sorted(
-            {
-                b
-                for b, y in zip(p.limited, res.ineqlin.marginals)
-                if isinstance(b, tuple) and -y > 1e-3
-            }
-        ),
+        "at_limit": sorted(b for b, passing in full.items() if not passing or all(full.values())),
     }
 
 

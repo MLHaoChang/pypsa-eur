@@ -1089,10 +1089,10 @@ def unreachable_text(n, margin: float, where: str, per: dict) -> str:
             if full:
                 causes.append(f"{quoted(full)} {'is at its limit' if len(full) == 1 else 'are at their limits'}")
             if by := deciding["split_by"]:
-                one = len(by) == 1
-                it = ("it" if one else "they") if by == full else quoted(by)
-                causes[-1] += (f", where {it} {'holds' if one else 'hold'} back the connections beside "
-                               f"{'it' if one else 'them'}. In a ring, power splits by impedance and can't choose "
+                single = len(by) == 1
+                it = ("it" if single else "they") if by == full else quoted(by)
+                causes[-1] += (f", where {it} {'holds' if single else 'hold'} back the connections beside "
+                               f"{'it' if single else 'them'}. In a ring, power splits by impedance and can't choose "
                                "its way")
             out.append(
                 f"The peak hour {when} decides: {deciding['reaches_mw']:,.1f} MW can reach {load}, and with the "

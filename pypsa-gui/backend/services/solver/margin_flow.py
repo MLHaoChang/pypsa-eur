@@ -255,13 +255,15 @@ class PeriodFlow:
     def firm(self, sizes: dict, until: float | None = None) -> dict:
         """``firm_mw`` and ``by_supply`` of the hour that decides (``at``, its group) and every group's own result,
         with the open sizes filled in from ``sizes``; one that is missing counts 0."""
-        each, flows = firm_capacity([sized(g, sizes) for g in self.groups], until)
+        groups = [sized(g, sizes) for g in self.groups]
+        each, flows = firm_capacity(groups, until)
         at = min(range(len(each)), key=lambda g: (round(each[g]["factor"], 9), -self.totals[g][0]))
         return {
             "firm_mw": each[at]["factor"] * self.peak,
             "by_supply": each[at]["by_supply"],
             "at": at,
             "groups": each,
+            "sized": groups,
             "flows": flows,
         }
 
@@ -296,8 +298,13 @@ def deciding_hour(flow: PeriodFlow, got: dict, factor: float) -> dict:
         return each[g]["factor"] * flow.peak
 
     def splits(g: int, full: list) -> list[str]:
-        ringed = {b[1] for b, *_r in flow.groups[g].ringed} if each[g]["split"] else set()
-        return sorted(ringed & set(full))
+        """Those of ``full`` in rings, where the hour would be covered better if power could choose its way."""
+        group = got["sized"][g]
+        ringed = {b[1] for b, *_r in group.ringed} & set(full)
+        if not ringed:
+            return []
+        (free,), _flows = firm_capacity([replace(group, ringed=())])
+        return sorted(ringed) if free["factor"] > each[g]["factor"] * (1 + 1e-6) else []
 
     at = got["at"]
     group, one = flow.groups[at], each[at]

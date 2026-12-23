@@ -219,8 +219,27 @@ def test_the_reason_says_that_power_cant_choose_its_way():
     n.lines["s_nom"] = [100.0, 5.0, 5.0]  # now the longer way is the weak one
     deciding = reserve_margin_facts(n, _cfg())["deciding"]["ALL"]
     assert deciding["split_by"] and set(deciding["split_by"]) <= {"ac", "cb"}
+    # Two alike are full together: here the law holds nothing back.
+    deciding = reserve_margin_facts(_pair(0.1), _cfg(1.0))["deciding"]["ALL"]
+    assert deciding["at_limit"] and deciding["split_by"] == []
     n.lines.loc[["ac", "cb"], "active"] = False  # no ring
     assert reserve_margin_facts(n, _cfg())["deciding"]["ALL"]["split_by"] == []
+
+
+def test_a_line_on_which_supplies_pass_each_other_is_not_called_full():
+    """By hand: “b” has a load of 12 MW, the ring has 0.05 on a–b and 0.1 on the two others, so of what “b” takes 0.8
+    come over a–b, less 0.4 of what “c” sends. The 4 MW of a–b let 12.5 MW through, and c–b and a–c are far from full."""
+    n = _ring(direct=4.0, load=12.0, x=0.05)
+    n.lines.loc[["ac", "cb"], "s_nom"] = 20.0
+    n.add("Load", "base", bus="a", p_set=50.0)
+    n.add("Generator", "far", bus="c", carrier="gas", p_nom=15.0)
+    _outage(n, "generators", "far", 0.05)
+    facts = reserve_margin_facts(n, _cfg())
+    deciding = facts["deciding"]["ALL"]
+    assert (deciding["buses"], deciding["at_limit"], deciding["split_by"]) == (["b"], ["ab"], ["ab"])
+    assert 0.95 * 12.5 <= deciding["reaches_mw"] <= 12.5
+    (text,) = [i.message for i in _check_reserve_margin(n, _cfg()) if i.severity == "error"]
+    assert "can reach the load at “b”, and with the margin it needs 13.2 MW, because “ab” is at its limit" in text
 
 
 def test_a_line_that_is_shut_in_a_peak_hour_is_named():
