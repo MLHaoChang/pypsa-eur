@@ -19,7 +19,16 @@ from tests.test_island_rows import _BESS, _a, _genset, _island
 OUT_20S, IN_20S = 10.0 * 20.0 / 3600.0 / 0.9, 10.0 * 20.0 / 3600.0 * 0.9
 
 
-def _net(*, holding=1.0, sizable=False, cyclic=True, initial=0.0, floor=None, load=0.0, hours=4):
+def _net(
+    *,
+    holding=1.0,
+    sizable=False,
+    cyclic=True,
+    initial=0.0,
+    floor=None,
+    load=0.0,
+    hours=4,
+):
     """A battery of 10 MW and 20 MWh; each MWh·h it holds costs ``holding``."""
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
@@ -49,7 +58,11 @@ def _net(*, holding=1.0, sizable=False, cyclic=True, initial=0.0, floor=None, lo
         marginal_cost_storage=holding,
     )
     if sizable:  # 10 MW all the same; a row without a variable is checked, not added
-        n.storage_units.loc["b", ["p_nom_extendable", "p_nom_min", "p_nom_max"]] = True, 10.0, 10.0
+        n.storage_units.loc["b", ["p_nom_extendable", "p_nom_min", "p_nom_max"]] = (
+            True,
+            10.0,
+            10.0,
+        )
     if floor is not None:
         n.storage_units.loc["b", "e_min_pu"] = floor
     return n
@@ -122,11 +135,19 @@ def test_the_user_can_set_a_longer_time_and_the_facts_say_whose_it_is():
 
 
 @pytest.mark.parametrize("held, warned", [(5.0, True), (20.0, False), (60.0, False)])
-def test_the_solve_says_so_when_the_users_time_is_shorter_than_the_check_needs(held, warned):
+def test_the_solve_says_so_when_the_users_time_is_shorter_than_the_check_needs(
+    held, warned
+):
     said = []
     n = _net()
     n.optimize.create_model()
-    I.add_island_rows(n, n.snapshots, _sidecar(battery_reserve_s=held), delta_p_plus=0.0, emit=said.append)
+    I.add_island_rows(
+        n,
+        n.snapshots,
+        _sidecar(battery_reserve_s=held),
+        delta_p_plus=0.0,
+        emit=said.append,
+    )
     short = [line for line in said if "hold energy for 5 s" in line]
     assert len(short) == warned, said
     assert not warned or "needs 20 s" in short[0]
@@ -234,7 +255,11 @@ def test_the_plans_reserve_is_saved_with_the_network_and_goes_with_the_rows():
     n = _net(load=8.0)
     _solve(n, _sidecar())
     held = n.meta[I.RESERVE_META]
-    assert (held["seconds"], held["loss_mw"], held["loss_assumed"]) == (20.0, {"None": 0.08}, True)
+    assert (held["seconds"], held["loss_mw"], held["loss_assumed"]) == (
+        20.0,
+        {"None": 0.08},
+        True,
+    )
     planned = _sidecar()
     planned["requirements"]["scenarios"] = ["planned"]
     _solve(n, planned)
@@ -260,13 +285,21 @@ def _no_former(critical):
 
 
 def _judged(n, island):
-    n.optimize(solver_name="highs", extra_functionality=I.island_extra_functionality(island, delta_p_plus=0.0, check=True))
+    n.optimize(
+        solver_name="highs",
+        extra_functionality=I.island_extra_functionality(
+            island, delta_p_plus=0.0, check=True
+        ),
+    )
 
 
 def test_a_site_refused_for_its_losses_alone_is_told_so():
     """No critical load, so all that no source carries is 1 % of the 8 MW: 0.08 MW."""
     n, island = _no_former(critical=False)
-    with pytest.raises(I.IslandRefusal, match=r"short by [\d.]+, which are the site's losses of 0\.08 MW with nothing"):
+    with pytest.raises(
+        I.IslandRefusal,
+        match=r"short by [\d.]+, which are the site's losses of 0\.08 MW with nothing",
+    ):
         _judged(n, island)
 
 

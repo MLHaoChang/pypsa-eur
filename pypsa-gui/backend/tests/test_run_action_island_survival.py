@@ -1621,7 +1621,10 @@ def test_frequency_with_hours_left_out_is_no_pass_and_a_failure_stays_one(
     )
 
 
-SHORT = {"what": "battery_reserve_s", "text": "a battery must last 40 s, the plan held 20 s"}
+SHORT = {
+    "what": "battery_reserve_s",
+    "text": "a battery must last 40 s, the plan held 20 s",
+}
 
 
 def test_frequency_of_a_plan_that_held_too_little_is_no_pass(hub, monkeypatch):
