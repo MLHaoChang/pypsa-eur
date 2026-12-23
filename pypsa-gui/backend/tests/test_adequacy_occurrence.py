@@ -549,3 +549,10 @@ def test_the_reliability_diagram_says_whose_repair_time_it_shows():
     assert (own.source, own.mttr_hours) == ("carrier_default", 500.0)
     assert own.note == "the repair time is the asset's own"
     assert leaf(mttr_hours=500.0, outage_rate_value=0.05).note == ""
+
+
+@pytest.mark.parametrize("value, ok", [
+    (1.0, True), ("12", True), (0.0, False), (float("inf"), False), ("abc", False), (None, False),
+])
+def test_a_repair_time_is_a_positive_finite_number_of_hours(value, ok):
+    assert occurrence.is_repair_time(value) is ok
