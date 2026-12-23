@@ -309,6 +309,7 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     ({"cable_derating": 0}, "cable_derating"),
     ({"cable_derating": 80}, "cable_derating"),
     ({"cable_derating": True}, "cable_derating"),
+    ({"cable_derating": "0.8"}, "cable_derating"),
 ])
 def test_bad_settings_are_refused(hub, settings, match):
     ce.draft(hub)
@@ -577,7 +578,14 @@ def test_a_study_that_bought_a_cable_at_its_full_current_is_out_of_date(hub):
     bought.loc[0, "status"] = "chosen"
     bought.to_csv(path, index=False)
     assert ce._stale(hub, d)
-    saved.write_text(json.dumps({**old, "cable_derating": 1.0}))    # chosen by the user: up to date
+    chosen = ce._settings({"k": 1, "cable_derating": 1.0}, ce.profiles(hub), hub)
+    assert chosen["cable_derating"] == 1.0
+    saved.write_text(json.dumps(chosen))                            # chosen by the user: up to date
+    assert not ce._stale(hub, d)
+    saved.write_text(json.dumps(old))
+    path.unlink()                                                   # sized without an investment
+    assert not ce._stale(hub, d)
+    saved.unlink()
     assert not ce._stale(hub, d)
 
 
