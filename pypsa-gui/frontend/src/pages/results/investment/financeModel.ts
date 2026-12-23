@@ -1016,10 +1016,16 @@ const ASSUMED_WRITE_OFF = 'depreciation_class_assumed:'
 function assumedWriteOffWords(tails: string[]): string {
   const names = tails.slice(0, 5).map(t => {
     const at = t.lastIndexOf(':')      // an asset name may contain ':'
-    return `“${assetLabel(t.slice(0, at))}” (${t.slice(at + 1)} years)`
+    return `“${assetLabel(t.slice(0, at))}” (${t.slice(at + 1).replace('macrs_', '')} years)`
   })
-  return `The tax write-off of ${listWords(tails.length > 5 ? [...names, `${tails.length - 5} more`] : names)} is assumed from the German `
-    + `table for public energy supply, by analogy: set ${tails.length > 1 ? 'their depreciation classes' : 'its depreciation class'} to replace it. `
+  const said = listWords(tails.length > 5 ? [...names, `${tails.length - 5} more`] : names)
+  const which = tails.length > 1 ? 'their depreciation classes' : 'its depreciation class'
+  if (tails[0]?.includes(':macrs_')) {
+    return `The tax write-off of ${said} is assumed from IRS asset class 00.4, a plant's own power distribution above 500 kW, by analogy: `
+      + `set ${which} to replace it, for example for a smaller system. Equipment that serves only one plant follows that plant's class instead.`
+  }
+  return `The tax write-off of ${said} is assumed from the German `
+    + `table for public energy supply, by analogy: set ${which} to replace it. `
     + 'Equipment that serves only one plant follows that plant\'s life instead.'
 }
 

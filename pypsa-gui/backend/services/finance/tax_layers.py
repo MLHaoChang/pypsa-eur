@@ -178,11 +178,15 @@ def write_off_notes(flags) -> list[str]:
     notes = [w for w in map(write_off_words, flags) if w]
     if not assumed:
         return notes
-    names = [f"“{name}” ({years} years)" for name, _, years in assumed[:5]]
+    names = [f"“{name}” ({years.removeprefix('macrs_')} years)" for name, _, years in assumed[:5]]
     if len(assumed) > 5:
         names.append(f"{len(assumed) - 5} more")
     said = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
     which = "its depreciation class" if len(assumed) == 1 else "their depreciation classes"
+    if assumed[0][2].startswith("macrs_"):
+        return [f"The tax write-off of {said} is assumed from IRS asset class 00.4, a plant's own power "
+                f"distribution above 500 kW, by analogy: set {which} to replace it, for example for a smaller "
+                "system. Equipment that serves only one plant follows that plant's class instead.", *notes]
     return [f"The tax write-off of {said} is assumed from the German table for public energy supply, "
             f"by analogy: set {which} to replace it. "
             "Equipment that serves only one plant follows that plant's life instead.", *notes]
@@ -249,7 +253,14 @@ def _campus_life(pack: JurisdictionPack, asset: OwnerAsset, res: ResolvedTax) ->
 def _default_class(pack: JurisdictionPack, acq: date | None, asset: OwnerAsset,
                    res: ResolvedTax) -> str | None:
     if pack.jurisdiction != "eu_de":
-        return None                 # US: the 2025 act changed energy classes — the case states it
+        # US: the 2025 act changed energy classes — the case states it. Only campus equipment has a default.
+        campus = pack.rule("macrs_campus_class")
+        if campus.status != "ok" or asset.campus_kind is None:
+            return None
+        if asset.only_plant:
+            raise ClassRefused("it serves only a plant, so it follows that plant's class")
+        res.sources["macrs_campus_class"] = campus.source
+        return str(campus.value)
     lives = pack.rule("afa_useful_life_years")
     if lives.status == "ok" and asset.carrier in lives.value:
         res.sources["afa_useful_life_years"] = lives.source
@@ -318,7 +329,8 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
         res.missing.append(_refused_for(a.name, e))
         return None
     if typed is None and a.campus_kind and first is None:      # CAMPUS-DEPR-1: said, with its years, never silent
-        assumed = f"depreciation_class_assumed:{a.name}:{wanted.rsplit('_', 1)[1]}"
+        years = wanted if wanted.startswith("macrs_") else wanted.rsplit("_", 1)[1]
+        assumed = f"depreciation_class_assumed:{a.name}:{years}"
         res.flags.extend([assumed] if assumed not in res.flags else [])
     if cls != wanted and wanted.startswith(("db_", "cca_")):
         when = str(in_service.year) if later else acquired.isoformat()

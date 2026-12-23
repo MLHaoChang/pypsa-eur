@@ -1,8 +1,9 @@
-"""Campus electrical equipment takes a default German write-off by kind (CAMPUS-DEPR-1).
+"""Campus electrical equipment takes a default write-off (CAMPUS-DEPR-1 Germany, CAMPUS-DEPR-2 USA).
 
 Lives from the AfA table for energy and water supply, by analogy: 20 years for transformers,
 switchgear, capacitor banks and STATCOMs, 35 for a cable above 1 kV, 25 below. A shunt reactor has
-no line and stays unset, as does everything in the other countries' packs.
+no line and stays unset. Under the US pack everything takes IRS class 00.4, 15 years. Canada and the
+Netherlands have no default.
 """
 
 from __future__ import annotations
@@ -115,7 +116,6 @@ def test_the_default_follows_the_german_window():
 @pytest.mark.parametrize(
     "pack, kw",
     [
-        ("us_federal", {"state_rate": 0.0}),
         ("ca_federal", {"state_rate": 0.0}),
         ("eu_nl", {}),
     ],
@@ -123,6 +123,39 @@ def test_the_default_follows_the_german_window():
 def test_the_other_countries_have_no_default(pack, kw):
     res = _resolve("transformer", pack=load_pack(pack, as_of=date(2026, 6, 1)), **kw)
     assert "depreciation_class:campus:X_1#1" in res.missing
+
+
+US = load_pack("us_federal", as_of=date(2026, 6, 1))
+
+
+@pytest.mark.parametrize(
+    "kind, voltage", [("transformer", None), ("shunt_reactor", None), ("cable", None)]
+)
+def test_the_us_default_is_one_assumed_class_for_every_kind(kind, voltage):
+    res = _resolve(kind, voltage, pack=US, state_rate=0.0)
+    assert res.missing == []
+    assert res.layers[0].depreciation[0].name == "campus:X_1#1:macrs_15"
+    assert res.flags.count("depreciation_class_assumed:campus:X_1#1:macrs_15") == 1
+    assert "asset class 00.4" in res.sources["macrs_campus_class"]
+    (said,) = write_off_notes(res.flags)
+    assert said.startswith("The tax write-off of “campus:X_1#1” (15 years) is assumed")
+    assert "above 500 kW" in said and "German" not in said
+
+
+def test_the_us_default_leaves_a_typed_class_and_equipment_of_one_plant_alone():
+    typed = _resolve("transformer", pack=US, typed="macrs_7", state_rate=0.0)
+    assert typed.layers[0].depreciation[0].name == "campus:X_1#1:macrs_7"
+    assert not [f for f in typed.flags if "assumed" in f]
+    plant = _resolve("cable", only_plant=True, pack=US, state_rate=0.0)
+    assert plant.missing == [
+        "depreciation_class:campus:X_1#1:it serves only a plant, so it follows that plant's class"
+    ]
+
+
+def test_a_us_asset_that_is_no_campus_equipment_still_needs_a_class():
+    fin = FinanceInputs(financial_close=COD, acquisition_date=COD, state_rate=0.0)
+    res = resolve_tax_layers(US, fin, [OwnerAsset("pv", "solar", 1000.0)], COD)
+    assert "depreciation_class:pv" in res.missing
 
 
 def test_a_case_with_campus_equipment_establishes_its_tax():
