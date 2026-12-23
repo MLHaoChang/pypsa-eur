@@ -1471,7 +1471,8 @@ def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
 @pytest.mark.parametrize(
     ("basis", "total", "capital", "operation"),
     [
-        ("real", 75_100_030.561143, 63_656_933.63, 11_443_096.93),
+        # Cell wear in the sizing leaves the battery out: 75 100 030.56 before it.
+        ("real", 72_065_616.13726167, 60_738_152.31, 11_327_463.83),
         # REAL-RATE-1 moved it by the rate alone: on the old basis the old figures stand.
         ("nominal", 68_799_859.43450959, 57_083_216.96, 11_716_642.48),
     ],

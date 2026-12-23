@@ -567,7 +567,7 @@
    "post": 531.3210032014518,
    "abs": 80.83018999272775,
    "rel": 0.17942694417450203,
-   "cause": "cell_wear_in_the_optimisations_lcos: REAL-RATE issue 05: the sizing charges the battery's cells for the life their use leaves them, and the optimisation's own cost per MWh carries that charge as a term of its own. No payment moves: the NPV, the bill and the engine's LCOS are unchanged, and NPV = LP saving without the wear x AF(r, H) still holds to 1e-6"
+   "cause": "cell_wear_in_the_optimisations_lcos: REAL-RATE issue 05: the sizing charges the battery's cells for the life their use leaves them, and the optimisation's own cost per MWh carries that charge as a term of its own (+84.64); its charging energy, at the model's hourly price, is 3.81 cheaper because that price moves too. No payment moves: the NPV, the bill and the engine's LCOS are unchanged, and NPV = LP saving without the wear x AF(r, H) still holds to 1e-6"
   },
   {
    "test": "test_u2_pre_numbers_recorded.py::test_the_golden_s5_table_reproduces",
