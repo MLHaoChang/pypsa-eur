@@ -18,6 +18,8 @@ from __future__ import annotations
 import hashlib
 import json
 
+from pydantic import ValidationError
+
 from models.dc_hires_spec import HiresLoadSettings
 from models.load_smoothing import SmoothingSettings
 
@@ -31,7 +33,12 @@ class SettingsChanged(Exception):
 
 
 class StoredSettingsInvalid(Exception):
-    """The stored block does not validate against the current models; it is kept for the user to fix."""
+    """The stored block does not validate against the current models; it is kept for the user to fix. ``field``
+    names the first setting refused (``smoothing.torsional_shaping``); the text says it with its stored value."""
+
+    def __init__(self, field: str, why: str):
+        super().__init__(f"{field} {why}")
+        self.field = field
 
 
 class SettingsUnreadable(Exception):
@@ -66,6 +73,21 @@ def parse(block: dict) -> tuple[HiresLoadSettings, SmoothingSettings] | None:
         return None
 
 
+def _refusal(block: dict) -> StoredSettingsInvalid:
+    """What `parse` refused in ``block``: the first setting that does not validate, with its stored value."""
+    for group, model in (("load", HiresLoadSettings), ("smoothing", SmoothingSettings)):
+        try:
+            model.model_validate(block.get(group))
+        except ValidationError as err:
+            first = err.errors()[0]
+            loc = ".".join((group, *map(str, first["loc"])))
+            stored = (
+                "" if first["type"] == "missing" else f"is {first['input']!r:.80}: "
+            )
+            return StoredSettingsInvalid(loc, stored + first["msg"])
+    raise AssertionError("the block validates")  # `parse` runs the same two models
+
+
 def defaults() -> tuple[HiresLoadSettings, SmoothingSettings]:
     return HiresLoadSettings(seed=ASSUMED_SEED), SmoothingSettings()
 
@@ -90,9 +112,10 @@ def project_settings(project_dir) -> tuple[HiresLoadSettings, SmoothingSettings]
 def for_run(project_dir) -> tuple[HiresLoadSettings, SmoothingSettings, bool]:
     """The effective settings a Generate runs with; read only. A stored block that no longer validates is
     `StoredSettingsInvalid`: it is kept for the user to fix, never replaced by the defaults."""
-    out = effective(stored_block(project_dir))
+    block = stored_block(project_dir)
+    out = effective(block)
     if out is None:
-        raise StoredSettingsInvalid(KEY)
+        raise _refusal(block)
     return out
 
 

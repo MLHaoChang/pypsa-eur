@@ -28,6 +28,7 @@ from services.results_workbook import scenarios as S
 from services.results_workbook.views import HORIZON
 from services.results_workbook.views_grid import NO_PERIODS
 from services.solver_service import SolverConfig
+from tests.conftest import open_as_project
 
 PROJECT = "44444444-4444-4444-4444-444444444444"
 SCEN = "55555555-5555-5555-5555-555555555555"
@@ -127,12 +128,13 @@ def _about(wb) -> dict:
 # ── condition 1: the lifted load-flow read changes nothing ───────────────
 
 def test_loadflow_route_json_is_unchanged_and_a_context_read_of_the_active_run_equals_it(
-        client, active_lf, monkeypatch):
+        client, active_lf, _auth_db, seeded_identity, monkeypatch):
     plain = get_loadflow_view()
     assert plain["status"] == "ok"
     # Passing the active context explicitly reads exactly what the default reads.
     active = PyPSAService.get_active_context()
     monkeypatch.setattr(active, "project_uuid", PROJECT, raising=False)
+    open_as_project(active, _auth_db[1], seeded_identity)
     dump = lambda x: json.dumps(x, sort_keys=True)  # noqa: E731
     assert dump(get_loadflow_view(context=active)) == dump(plain)
     windows = {(a, b): get_loadflow_view("lopf", a, b) for a, b in ((0, 1), (2, 3))}
@@ -370,6 +372,24 @@ def test_grid_code_of_a_planning_study_reads_capacity_and_connection(net, projec
     assert _key(ws, "Lowest AC connection capacity — load", HORIZON) == 80.0
     assert _key(ws, "Connection checks — fail", HORIZON) == 1
     assert {f for f, _ in projects.read} == {"get_capacity", "get_connection"}
+
+
+def test_a_row_that_is_not_judged_leaves_no_lowest_capacity(net, projects, monkeypatch):
+    from services import gridspine_service as gs
+    row = {"bus": "b2", "hour": 3, "kind": "load", "capacity_mw": 80.0, "dc_estimate_mw": 95.0,
+           "binding_kind": "v_low_n1", "binding_element": "b2", "binding_contingency": "l1",
+           "binding_preexisting": False, "method": "ac", "not_evaluated": None}
+    monkeypatch.setattr(gs, "get_capacity", lambda p: {"hours": [3, 4], "buses": ["b2"], "rows": [
+        row, {**row, "hour": 4, "capacity_mw": None, "binding_kind": "not_judged", "not_evaluated": "why"}]})
+    monkeypatch.setattr(gs, "get_connection", lambda p: {"rows": [
+        {"assessment_id": "a1", "hour": 3, "bus": "b2", "check": "connection", "status": "not_judged",
+         "value": None, "unit": "violations", "limit": None, "detail": "why", "clause": "", "source": "code"}]})
+    ws = _wb(_build(net, ["grid_code"], project_id="study",
+                    project_for=projects.project_for))[TITLES["grid_code"]]
+    assert _key(ws, "Lowest AC connection capacity — load", HORIZON) == "not_established"
+    assert _key(ws, "Connection checks — not judged", HORIZON) == 1
+    assert "No lowest AC connection capacity for load" in " ".join(
+        str(c.value) for r in ws.iter_rows() for c in r if c.value)
 
 
 def test_electrical_design_costs_per_period_with_the_second_period(net, projects):

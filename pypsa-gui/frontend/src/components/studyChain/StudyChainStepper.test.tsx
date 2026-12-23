@@ -25,13 +25,13 @@ function chain(status: Partial<Record<string, StageStatus>>, because: Record<str
   }))
   return { started: true, readable: true, stages }
 }
-function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true, controlHeld = holdsResult, gfmHeld = controlHeld, assumptions: AssumptionRow[] = []) {
+function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true, controlHeld = holdsResult, gfmHeld = controlHeld, assumptions: AssumptionRow[] = [], control: object = { state: 'not_run' }) {
   useUIStore.setState({ currentProject: 'p', uiMode: mode } as never)
   // What the tabs read: the project's solve and its reliability study.
   vi.spyOn(simulationApi, 'getStatus').mockResolvedValue({ running: false, condition: holdsResult ? 'ok' : null } as never)
   vi.spyOn(campusApi, 'islandReport').mockResolvedValue((controlHeld ? { caveat: '', missing: [], tables: [
     { id: 'costs', group: 'study', columns: ['scenario', 'cost of island capability'], rows: [['base', 0], ['n-1', 5]] }] } : { caveat: '', missing: [], tables: [] }) as never)
-  vi.spyOn(campusApi, 'controlStrategy').mockResolvedValue({ state: 'not_run' } as never)
+  vi.spyOn(campusApi, 'controlStrategy').mockResolvedValue(control as never)
   vi.spyOn(campusApi, 'gfmSettings').mockResolvedValue((gfmHeld ? { state: 'ready', recommendation: { status: 'recommended' } } : { state: 'ready', recommendation: null }) as never)
   vi.spyOn(resultsApi, 'getEhStudy').mockResolvedValue((holdsResult ? { status: 'done' } : { status: 'none' }) as never)
   vi.spyOn(studyStagesApi, 'get').mockResolvedValue(data)
@@ -104,6 +104,11 @@ describe('StudyChainStepper', () => {
     })
     expect(STAGE_VIEW.expert.dynamics.tab).toBe('grid_forming')
     expect(Object.keys(STAGE_VIEW.expert)).toEqual(Object.keys(STAGE_VIEW.guided))
+  })
+
+  it.each(['not_evaluated', 'new_state'])('a control proposal in the state %s opens the chapter that says why', async state => {
+    mount(chain({ dynamics: 'done' }), 'guided', true, false, false, [], { state })
+    expect(await screen.findByTestId('stage-dynamics-link')).toBeTruthy()
   })
 
   it('Guided dynamics requests the Control chapter and opens no Results tab', async () => {
