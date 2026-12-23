@@ -315,7 +315,11 @@ def test_machines_joined_by_a_closed_coupler_share_their_limits():
     c = pp.create_bus(net, 110, name="C")
     pp.create_switch(net, 1, c, et="b", closed=True)
     pp.create_gen(net, c, p_mw=0, vm_pu=1.0, name="G2", max_q_mvar=need * 0.8 + 0.1, min_q_mvar=0.0)
-    assert QL.solve(net).fixed == {}
+    solved = QL.solve(net)
+    assert solved.fixed == {} and [n.gens for n in solved.nodes.values()] == [[0, 1]]
+    net.switch["closed"] = False
+    pp.create_line_from_parameters(net, 1, c, 1, r_ohm_per_km=0.06, x_ohm_per_km=0.4, c_nf_per_km=9, max_i_ka=1)
+    assert len(QL.solve(net).nodes) == 2
 
 
 # --- the outage screens -------------------------------------------------------------------------------------
