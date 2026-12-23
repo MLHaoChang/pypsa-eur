@@ -21,14 +21,21 @@ Measured on three buses with equal impedances and no outages: 200 MW at a, the l
 | Reserve margin | 110 |
 | PyPSA's power flow | 15 |
 
-Before issue 07 the margin counted all 200 MW. Until this is done, the check warns about a ring (`reserve_margin_ring`) and names its branches. No template has a ring of lines between electrical buses: their ordinary branches are single Links and feeders (issue 07).
+Before issue 07 the margin counted all 200 MW. Until this is done, the check (`reserve_margin_ring`), the results, the workbook and the study report warn about a ring in which a line can reach its limit, and name its branches. No template has a ring of lines between electrical buses: their ordinary branches are single Links and feeders (issue 07).
 
 ## Direction
 
 Add the voltage law per cycle to the equations, for the sum of the flows of all weights on each line. With a line to be sized the impedance depends on its size; PyPSA's own solve keeps it fixed per iteration, so take the same.
 
+GK A asks for the plan first, with:
+
+- lines of fixed size first: one equation per ring and hour on the total net flow, not per availability,
+- what happens to an impedance that changes with the size,
+- hand cases: the ring above, and two parallel transformers with unequal impedances,
+- a comparison with PyPSA's linear power flow on random meshed networks.
+
 ## Acceptance
 
 - The ring above gives 15 MW, in the check, the solve and the results.
 - A network without a ring keeps its figure.
-- The warning goes.
+- The warning goes, in all four places.
