@@ -24,6 +24,26 @@ Blocked by: 01 (P0's PR 2), 06
 
 How much of the line does it take away, first with single-fed loads, then with loads fed from both sections, and which published coupler data hold?
 
+## What makes up the upper end (for the owner; GK A2 has yet to confirm the sums)
+
+| Part, h/yr | Data centre, 2nd transformer, 2 generators | Microgrid, 1 diesel, 2nd feeder |
+|---|---|---|
+| Simulated outages, upper end | 0.30 | 0.91 |
+| Faults on the boards, 16 and 14 connections x 0.103 | 1.65 | 1.44 |
+| Breakers that alone feed a load, 3 and 2 x 0.30 | 0.90 | 0.60 |
+| Cooling | 0.20 | - |
+| Protection that trips without a fault | 0.10 | 0.10 |
+| Breaker that fails to open | 0.015 | 0.006 |
+| **Sum, goal 3** | **3.16** | **3.06** |
+
+**Would better data for one effect settle it?** Calculated, one changed at a time:
+
+- **Board faults: yes, either way.** The source gives one failure in 890 years, with a range of 650 to 1,450. At 1,450 the sums are 2.56 and 2.53, reached; at 650 they are 3.74 and 3.56. 0.093 h/yr per connection is enough on the data centre, 0.098 on the microgrid. All of it holds only for repair around the clock.
+- **Load breakers:** 0.24 instead of 0.30 each is enough on the data centre, 0.27 on the microgrid.
+- **Cooling** (judgement): at 0.03 the data centre reaches the goal, by itself. **Protection** (judgement): at 0.04 the microgrid does; on the data centre it is too small to settle it.
+
+**Cost of the board in two sections:** library bays cost EUR 69,000 (33 kV) and 40,300 (11 kV) each. The number of bays for coupler and second feeders is open, so there is no total yet.
+
 ## Until it is there (P0)
 
 The result names the remedy without a figure or a price, and says how much of the goal the effects of known size take alone, so that nobody adds generators in vain.
