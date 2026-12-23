@@ -329,7 +329,7 @@ def notes(n, inputs, grouped=(), *, buses=None) -> list[str]:
     stated = {contract(n, bus) for _c, bus in units.values()}
     if "yes" in stated:
         out.append(
-            "The supplier may cut the gas. The energy, cost and CO₂ shown are those of a year in which the gas flows."
+            "The energy, cost and CO₂ shown are those of a year in which the gas flows."
         )
     line = line_of(inputs)
     on_line = {str(inputs.units[int(i)].name) for i in line.members} if line else set()

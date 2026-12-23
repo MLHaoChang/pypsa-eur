@@ -273,7 +273,7 @@ def test_the_result_of_a_stated_site():
         "There is no figure for the country ES, so the bad case counts 9.3 h a year without gas."
     )
     assert said(site(2, country="DE", gas_supply_can_be_cut="yes"))[0] == (
-        "The supplier may cut the gas. The energy, cost and CO₂ shown are those of a year in which the gas flows."
+        "The energy, cost and CO₂ shown are those of a year in which the gas flows."
     )
     assert said(site(carrier="diesel")) == []
 
