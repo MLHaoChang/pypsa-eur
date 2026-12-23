@@ -1444,9 +1444,9 @@ def _stale(project, d: Path) -> bool:
         nc = solved_network(project) or nc      # the run the campus reads now (DC coherence 04)
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
+    m = json.loads(manifest.read_text())        # first: a run whose manifest cannot be read is not just out of date
     if _judged_chosen_hours_only(d):
         return True
-    m = json.loads(manifest.read_text())
     text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
     return pin_stale(f"campus_study:{d}", [
         Pin("campus", m.get("campus_sha256"), lambda: hashlib.sha256(text.encode()).hexdigest()),
