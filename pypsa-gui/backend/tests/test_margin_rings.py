@@ -370,3 +370,10 @@ def test_a_rating_that_cannot_be_read_takes_no_part():
     n.transformers.at["t", "s_nom"] = "unknown"
     assert _firm(n) == pytest.approx(15.0)
     assert _said(n) == []
+
+
+def test_a_ring_doubles_the_expected_time():
+    from services.solver.margin_flow import longer_solve_text
+
+    assert longer_solve_text([340_000], 1000) is None
+    assert "roughly 2 min" in longer_solve_text([340_000], 1000, rings=True)

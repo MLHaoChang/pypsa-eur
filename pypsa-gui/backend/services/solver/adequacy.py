@@ -2021,7 +2021,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "imports_without_data": stash["imports_without_data"],
         "warning": stash["warning"],
         "longer_solve": margin_flow.longer_solve_text(
-            [flows for flows, _g in solve_flows], sum(g for _f, g in solve_flows)),
+            [flows for flows, _g in solve_flows], sum(g for _f, g in solve_flows),
+            rings=any(g.ringed for per in stash["periods"].values() if per["flow"] is not None
+                      for g in per["flow"].groups)),
         "too_slow": [P for P, per in stash["periods"].items() if per["too_slow"]],
         "unpriceable": unpriceable,
         "refused_basis": refused_basis,

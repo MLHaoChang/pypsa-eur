@@ -20,11 +20,14 @@ VARIABLE = {
 # 60,000 flows 8 s, 150,000 17 s, 450,000 72 s and 1.4 GB, 2,000,000 578 s and 5.8 GB. The limit is set by the memory.
 MOST_IN_SOLVE = 2_000_000
 _SECONDS_AT_450_000 = 72.0
+# 100 meshed buses with 340,000 flows, whole solves: 144 to 167 s, and 78 s without the equations of the rings.
+_RINGS_TAKE = 2.0
 
 
-def longer_solve_text(flows: list[int], groups: int) -> str | None:
+def longer_solve_text(flows: list[int], groups: int, rings: bool = False) -> str | None:
     """How long the margin makes the solve, with ``flows`` per period. None below a minute."""
     minutes = sum(_SECONDS_AT_450_000 * (f / 450_000) ** 1.4 for f in flows) / 60.0
+    minutes *= _RINGS_TAKE if rings else 1.0
     if minutes < 1.0:
         return None
     long = f"{minutes:.0f} min" if minutes < 90 else f"{minutes / 60:.0f} h"
