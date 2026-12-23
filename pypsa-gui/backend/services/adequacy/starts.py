@@ -22,7 +22,7 @@ failures over the year; in truth they come when the load needs the set.
   cause they share. The chance goes by how many sets a cause takes
   (``Group``), and is part of each set's own rate, not on top of it. A cause
   found at a start keeps the sets it takes from starting, called or not; one
-  that comes while running takes them out. One repair ends it for all.
+  that comes while running takes them out. Each set has a repair of its own.
 * The random numbers are the sets' own (``_KEY``): with a chance of 0 every
   draw is what it was, bit for bit.
 """
@@ -48,54 +48,93 @@ MEASURE_TOL = 0.01
 MEASURE_REPEATS = 20
 
 
-#: What a shared cause takes, by group size: ``{sets in the group: {sets it
-#: takes: share of one set's failures}}``, as (most likely, upper 95 % end).
-#: US NRC, CCF Parameter Estimations, 2010 Update, emergency diesel generators
-#: (https://nrcoe.inl.gov/publicdocs/CCF/ccfparamest2010.pdf), fail to start
-#: p. 329 and 330, fail to run p. 333 and 334.
+#: How many sets one failure event takes, by group size: ``{sets in the group:
+#: {sets it takes: share of the events}}``, as (mean, upper 95 % end), the rest
+#: of the events takes one. Idaho National Laboratory, CCF Parameter
+#: Estimations, 2020 Update, INL/EXT-21-62940 rev. 1, emergency diesel
+#: generators (https://nrcoe.inl.gov/publicdocs/CCF/ccfparamest2020rev1.pdf):
+#: fail to start p. 381 and 382, fail to run p. 387 and 388.
 SHARED_STARTS = {
-    2: {2: (1.08e-2, 2.67e-2)},
-    3: {2: (5.06e-3, 1.59e-2), 3: (3.35e-3, 1.05e-2)},
-    4: {2: (3.64e-3, 1.29e-2), 3: (2.65e-3, 8.53e-3), 4: (1.24e-3, 5.38e-3)},
+    2: {2: (0.00828, 0.0216)},
+    3: {2: (0.00466, 0.0125), 3: (0.00268, 0.00876)},
+    4: {2: (0.00377, 0.00978), 3: (0.00225, 0.007), 4: (0.0012, 0.00468)},
     5: {
-        2: (3.38e-3, 1.24e-2),
-        3: (1.81e-3, 7.54e-3),
-        4: (1.50e-3, 5.37e-3),
-        5: (4.96e-4, 2.38e-3),
+        2: (0.00354, 0.00832),
+        3: (0.00246, 0.00651),
+        4: (0.00131, 0.00433),
+        5: (0.000349, 0.00179),
     },
     6: {
-        2: (3.46e-3, 1.13e-2),
-        3: (1.31e-3, 6.37e-3),
-        4: (1.28e-3, 5.05e-3),
-        5: (8.28e-4, 3.35e-3),
-        6: (2.07e-4, 1.46e-3),
+        2: (0.00255, 0.0063),
+        3: (0.00211, 0.00555),
+        4: (0.00141, 0.00426),
+        5: (0.000682, 0.00268),
+        6: (0.00025, 0.00133),
+    },
+    7: {
+        2: (0.00248, 0.00566),
+        3: (0.00195, 0.00479),
+        4: (0.00152, 0.00407),
+        5: (0.000959, 0.00301),
+        6: (0.00038, 0.00166),
+        7: (7.22e-05, 0.000412),
+    },
+    8: {
+        2: (0.00201, 0.00475),
+        3: (0.00147, 0.00384),
+        4: (0.00128, 0.00351),
+        5: (0.001, 0.00299),
+        6: (0.000578, 0.0021),
+        7: (0.0002, 0.00103),
+        8: (0.000109, 0.000629),
     },
 }
 SHARED_RUNNING = {
-    2: {2: (1.03e-2, 3.39e-2)},
-    3: {2: (4.34e-3, 2.10e-2), 3: (3.28e-3, 1.37e-2)},
-    4: {2: (2.67e-3, 1.72e-2), 3: (2.56e-3, 1.12e-2), 4: (1.22e-3, 7.28e-3)},
+    2: {2: (0.0138, 0.0332)},
+    3: {2: (0.011, 0.0243), 3: (0.00348, 0.0113)},
+    4: {2: (0.00706, 0.0162), 3: (0.00455, 0.012), 4: (0.00154, 0.00599)},
     5: {
-        2: (2.18e-3, 1.62e-2),
-        3: (1.71e-3, 1.05e-2),
-        4: (1.47e-3, 6.98e-3),
-        5: (4.85e-4, 2.86e-3),
+        2: (0.00552, 0.0121),
+        3: (0.0042, 0.00999),
+        4: (0.00215, 0.00642),
+        5: (0.00043, 0.00221),
     },
     6: {
-        2: (1.98e-3, 1.41e-2),
-        3: (1.19e-3, 9.11e-3),
-        4: (1.26e-3, 6.87e-3),
-        5: (8.12e-4, 4.31e-3),
-        6: (2.02e-4, 1.88e-3),
+        2: (0.00401, 0.00916),
+        3: (0.00344, 0.00824),
+        4: (0.00243, 0.00653),
+        5: (0.00107, 0.00385),
+        6: (0.000308, 0.00165),
+    },
+    7: {
+        2: (0.00359, 0.00773),
+        3: (0.00284, 0.00657),
+        4: (0.00235, 0.00578),
+        5: (0.00148, 0.00425),
+        6: (0.000539, 0.00222),
+        7: (8.67e-05, 0.000495),
+    },
+    8: {
+        2: (0.003, 0.00663),
+        3: (0.00218, 0.00532),
+        4: (0.00198, 0.00498),
+        5: (0.0016, 0.00433),
+        6: (0.000887, 0.00296),
+        7: (0.000279, 0.00138),
+        8: (0.000132, 0.000761),
     },
 }
 
 
 def shares(table: dict, size: int, *, high: bool) -> tuple:
-    """``Group.starts`` or ``Group.running`` for ``size`` sets. The source ends
-    at six: a larger group gets the shares of six."""
+    """``Group.starts`` or ``Group.running`` for ``size`` sets. An event that
+    takes k sets is a failure of each of the k, so the share of one set's
+    failures is k x the share of the events, over all of them. The source ends
+    at eight: a larger group gets the shares of eight."""
     row = table.get(min(int(size), max(table)), {})
-    return tuple((k, x[int(high)]) for k, x in row.items())
+    events = {k: x[int(high)] for k, x in row.items()}
+    failures = 1.0 + sum((k - 1) * x for k, x in events.items())
+    return tuple((k, k * x / failures) for k, x in events.items())
 
 
 @dataclass(frozen=True)
@@ -406,8 +445,7 @@ class Run:
         self.blocked = rng.random(shape) < self.at_start[:, None]
         # What the first step needs runs already.
         self.running = np.ones(shape, dtype=bool)
-        # What a shared cause keeps from starting, and what it takes out.
-        self.stuck = np.zeros(shape, dtype=bool)
+        # What a shared cause took out while running.
         self.struck = np.zeros(shape, dtype=bool)
         if self.groups:
             rng = self.shared_before if run_up else self.shared
@@ -439,7 +477,7 @@ class Run:
                 lacks = self.pockets.lacks(k, h) + (mw * here)[mine].sum(axis=0)
                 self._cover(mine, lacks, h, here, now, call)
         self._cover(range(self.p.size), need, h, here, now, call)
-        away = self.struck | self.blocked | self.stuck
+        away = self.struck | self.blocked
         lost = mw * (here & away & ~now)
         if self.pockets is not None:
             for k, mine in enumerate(self.of_pocket):
@@ -457,12 +495,12 @@ class Run:
 
     def _shared_repairs(self, h: int) -> None:
         rng = self.shared if h >= self.counted else self.shared_before
-        draw = rng.random((len(self.groups), 3, self.draws))
+        repaired = rng.random(self.struck.shape)
+        self.struck &= repaired >= self.repair[h]
+        draw = rng.random((len(self.groups), self.draws))
         for n, (mine, _g, fails) in enumerate(self.groups):
-            for state, u in ((self.stuck, draw[n, 0]), (self.struck, draw[n, 1])):
-                state[mine] &= u >= self.repair[h][mine]
             if fails[h]:
-                self._strike(mine, fails[h], draw[n, 2])
+                self._strike(mine, fails[h], draw[n])
 
     def _cover(self, which, need, h, here, now, call) -> None:
         """Runs sets of ``which`` until they give ``need``: those that run first,
@@ -480,13 +518,13 @@ class Run:
                     & (need - have > SHORTFALL_TOL)
                 )
                 if starting:
-                    take &= ~(self.blocked[i] | self.stuck[i])
+                    take &= ~self.blocked[i]
                     fails = take & (call[i] < self.p[i])
                     if i in self.of_group and fails.any():
                         fails = self._shared_starts(i, fails, call[i])
                     self.called[i] |= take
                     self.blocked[i] |= fails
-                    take &= ~(fails | self.stuck[i])
+                    take &= ~self.blocked[i]
                 now[i] |= take
                 have += self.mw[i, h] * take
 
@@ -501,7 +539,7 @@ class Run:
             taken = _partners([int(x) for x in mine if x != i], k - 1, v)
             fails[d] = False
             if not self.called[taken, d].any():
-                self.stuck[[i, *taken], d] = True
+                self.blocked[[i, *taken], d] = True
         return fails
 
     def count(self, seen: dict, weight: float) -> None:

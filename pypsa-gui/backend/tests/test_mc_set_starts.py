@@ -250,7 +250,7 @@ def test_a_shared_cause_waits_for_the_set_that_is_called_later():
     assert eue.mean() == pytest.approx(10 * (at_10 + at_11), rel=0.02)
 
 
-def test_sets_that_run_fail_together_and_come_back_together():
+def test_sets_that_run_fail_together_and_are_repaired_one_by_one():
     units = [_set(x, 10.0, 0.05, 20.0) for x in "ab"]
     group = starts.Group((0, 1), running=((2, 0.4),))
     load = np.full(4000, 10.0)
@@ -258,13 +258,21 @@ def test_sets_that_run_fail_together_and_come_back_together():
     lole, _ = simulate(site, draws=3000, seed=2)
     down, _held = _shares(site, draws=3000)
     assert down == pytest.approx([0.05] * 2, rel=0.03)
-    # Out together for a shared cause, or each for its own.
-    fail = 0.4 * mc.transition_probs(0.05, 20.0).p_fail
-    together = 20 * fail / (1 + 20 * fail)
-    own = 1 - 0.95 / (1 - together)
-    assert lole.mean() / 4000 == pytest.approx(
-        together + (1 - together) * own**2, rel=0.05
-    )
+    # By hand, the two sets as four states: which of them is out.
+    fail = mc.transition_probs(0.05, 20.0).p_fail * 0.95 / (1 - 0.05)
+    repair, both = 1 / 20, 0.4 * fail
+    own = fail - both
+    rates = np.zeros((4, 4))  # 1: a out, 2: b out, 3: both
+    for state in range(4):
+        for bit in (1, 2):
+            rates[state, state ^ bit] += repair if state & bit else own
+        if state != 3:
+            rates[state, 3] += both
+    rates -= np.diag(rates.sum(axis=1))
+    chance = np.linalg.lstsq(
+        np.vstack([rates.T, np.ones(4)]), np.array([0, 0, 0, 0, 1.0]), rcond=None
+    )[0]
+    assert lole.mean() / 4000 == pytest.approx(chance[3], rel=0.08)
 
 
 @pytest.mark.parametrize("size", [2, 3, 4, 6, 9])
@@ -281,14 +289,30 @@ def test_a_cause_takes_each_set_in_its_share_of_the_failures(size):
         assert rate[:, k] == pytest.approx([x] * size, rel=0.02)
 
 
-def test_a_larger_group_than_the_source_has_takes_the_shares_of_six():
+def test_a_larger_group_than_the_source_has_takes_the_shares_of_eight():
     for table in (starts.SHARED_STARTS, starts.SHARED_RUNNING):
-        assert starts.shares(table, 9, high=True) == starts.shares(table, 6, high=True)
+        assert starts.shares(table, 9, high=True) == starts.shares(table, 8, high=True)
         assert starts.shares(table, 1, high=True) == ()
         for m, row in table.items():
             assert set(row) == set(range(2, m + 1))
             assert all(low < high for low, high in row.values())
-    assert dict(starts.shares(starts.SHARED_STARTS, 4, high=False))[4] == 1.24e-3
+
+
+@pytest.mark.parametrize("high", [False, True])
+@pytest.mark.parametrize("m", [2, 3, 4, 6])
+def test_the_events_hit_as_many_sets_as_the_sets_fail(m, high):
+    """GK A2: events that take k of m come m x alpha_k / (alpha_1 + sum of k x
+    alpha_k) x the rate of one set, and the sets hit are m x that rate."""
+    alpha = {k: x[high] for k, x in starts.SHARED_RUNNING[m].items()}
+    alpha[1] = 1.0 - sum(alpha.values())
+    whole = sum(k * x for k, x in alpha.items())
+    share = dict(starts.shares(starts.SHARED_RUNNING, m, high=high))
+    events = {k: m / k * x for k, x in share.items()}
+    for k, x in events.items():
+        assert x == pytest.approx(m * alpha[k] / whole)
+    events[1] = m * (1.0 - sum(share.values()))
+    assert events[1] == pytest.approx(m * alpha[1] / whole)
+    assert sum(k * x for k, x in events.items()) == pytest.approx(m)
 
 
 def test_the_total_stays_with_every_kind_of_failure():
@@ -302,8 +326,9 @@ def test_the_total_stays_with_every_kind_of_failure():
     site = _site(units, load, 0.01, weight=YEAR / 168, groups=[many])
     down, _held = _shares(site)
     assert down == pytest.approx([0.05] * 4, rel=0.08)
-    alone, _ = simulate(
-        replace(site, starts=starts.Starts(site.starts.sets)), draws=4000, seed=1
-    )
-    together, _ = simulate(site, draws=4000, seed=1)
-    assert together.mean() > 1.2 * alone.mean()
+    # Where one set is enough, only a cause that takes several matters.
+    light = replace(site, residual=load / 4)
+    alone = replace(light, starts=starts.Starts(site.starts.sets))
+    lone, _ = simulate(alone, draws=4000, seed=1)
+    together, _ = simulate(light, draws=4000, seed=1)
+    assert together.mean() > 5 * lone.mean()
