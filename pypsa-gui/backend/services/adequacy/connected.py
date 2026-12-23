@@ -312,6 +312,8 @@ def store_limits(n, seen: Connected, stores) -> dict[str, tuple]:
         of_bus[bus] = (bus, sum(own) + away[bus])
         taken = [mw * to[at][bus] for _load, at, mw in seen.wants]
         of_reach[bus] = (b"".join(mw.tobytes() for mw in taken), sum(taken))
+    # Nothing is ever short of more than all loads, so no limit above them holds.
+    whole = sum(mw for _load, _at, mw in seen.wants)
     out: dict[str, list] = {name: [] for name, _bus, _mw in stores}
     for kind, limit in (("bus", of_bus), ("reach", of_reach)):
         groups: dict = {}
@@ -319,7 +321,8 @@ def store_limits(n, seen: Connected, stores) -> dict[str, tuple]:
             key, most = limit[bus]
             groups.setdefault(key, (most, []))[1].append((name, mw))
         for i, (most, held) in enumerate(groups.values()):
-            if (sum(mw for _name, mw in held) > most * (1 + 1e-12)).any():
+            could = np.minimum(sum(mw for _name, mw in held), whole)
+            if (could > most * (1 + 1e-12)).any():
                 for name, _mw in held:
                     out[name].append((f"{kind} {i}", most))
     return {name: tuple(limits) for name, limits in out.items() if limits}

@@ -123,6 +123,11 @@ def test_where_no_store_is_too_large_nothing_changes():
     assert all(s.limits == () for s in fleet.storage)
     from services.adequacy.mc import store_gate
 
+    # Larger than all loads together, but it reaches them all: no limit either.
+    n.links["p_min_pu"] = -1.0
+    n.storage_units["p_nom"] = 15.0
+    assert all(s.limits == () for s in sampled_fleet(n).storage)
+
     power = np.array([4.0])
     gate = store_gate(fleet.storage, 0, H, any_series=False)
     assert gate(0, power, np.ones(3), np.ones((1, 3))) is power
@@ -269,6 +274,11 @@ def test_what_is_lost_on_the_way_back_counts_where_the_run_counts_it():
     """The hub needs 5 MW and 80 % arrive: the store gives 1 MW at home and 6.25 MW for the hub."""
     n = _site({"main": 5.0, "hall": 1.0}, hall=(20.0, 20.0))
     n.links["efficiency"] = 0.8
+    n.add("Bus", "apart", carrier="AC")
+    n.add(
+        "Load", "load apart", bus="apart", p_set=3.0
+    )  # or nothing would be out of its reach
+    _unit(n, "own unit", "apart", 3.0)
     _store(n, "ups", "hall", 9.0)
     fleet = sampled_fleet(n)
     hall = dict(load=np.full(H, 1.0), feeder_mw=(np.full(H, 20.0),), back_mw=(np.full(H, 20.0),),
