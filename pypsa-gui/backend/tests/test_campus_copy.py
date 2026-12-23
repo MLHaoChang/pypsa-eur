@@ -660,15 +660,18 @@ def test_a_save_whose_source_is_gone_takes_the_replaced_projects_grid_study_out(
 
 
 def test_the_grid_study_comes_from_the_bound_project_not_from_its_name(
-    studied, api_project, project_row, _auth_db, seeded_identity, tmp_path
+    studied, api_project, project_row, _auth_db, seeded_identity, tmp_path, monkeypatch
 ):
     """As the other side files: the binding decides, also when another project has that name by now."""
     from db.models import User
     from routers import projects
+    from services import campus_island_tuning as cit
 
     api_project("another project")
     row = project_row(studied)
     (tmp_path / "copy").mkdir()
+    read = []  # the record of applied converter settings, which a solve made since then ends
+    monkeypatch.setattr(cit, "applied_record", lambda project: read.append(project.id))
     with _auth_db[1]() as db:
         user = db.get(User, seeded_identity["user_id"])
         why = projects._carry_grid_study(
@@ -680,6 +683,7 @@ def test_the_grid_study_comes_from_the_bound_project_not_from_its_name(
             source_uuid=str(row.id),
         )
     assert why is None and _tree(tmp_path / "copy") == FILES
+    assert read == [row.id]
 
 
 @pytest.mark.parametrize("how", ["replaced", "own", "busy"])
