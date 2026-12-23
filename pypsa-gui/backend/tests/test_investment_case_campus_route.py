@@ -748,7 +748,9 @@ def test_unresolved_needs_flag_the_case_list_the_needs_and_keep_the_assets(
     payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"]["project"]["payload"]
     assert "campus_needs_unresolved" in payload["flags"]
     # Listed once (a repeated need and reason is one line), with the method it came from.
-    assert payload["campus_study"] == {"study_method": "least_cost", "unresolved": [NEED]}
+    assert payload["campus_study"] == {"study_method": "least_cost", "preliminary": True,
+                                       "unresolved": [NEED]}
+    assert "campus_cost_preliminary" in body["flags"] and "campus_cost_preliminary" in payload["flags"]
 
 
 def test_a_study_with_only_an_unresolved_need_builds_without_extras_and_is_flagged(
@@ -799,6 +801,11 @@ def test_a_study_that_states_nothing_new_keeps_the_digest_and_adds_no_flag():
         a = R._ic_campus_from_response(resp, None, unsaved=False)
         assert a.digest == R._ic_campus_from_response(resp, None, unsaved=False).digest
         assert a.digest not in seen
+        seen.add(a.digest)
+    # MILP-FRESH-2: the mark enters too, whichever way it stands; only a preliminary cost is flagged
+    for stated, flags in ((True, ("campus_cost_preliminary",)), (False, ())):
+        a = R._ic_campus_from_response(_with(old, preliminary=stated), None, unsaved=False)
+        assert (a.flags, a.summary.preliminary) == (flags, stated) and a.digest not in seen
         seen.add(a.digest)
     with_need = R._ic_campus_from_response(_with(old, unresolved=[NEED]), None, unsaved=False)
     assert with_need.flags == ("campus_needs_unresolved",)
@@ -981,7 +988,7 @@ def test_the_report_rows_carry_the_cost_tag_and_the_case_hash_ignores_no_summary
     assert (rows[0]["provenance"], rows[0]["illustrative"]) == ("assumed", True)
     assert (_extra_assets_block(case)[0]["provenance"], _extra_assets_block(case)[0]["illustrative"]) \
         == (None, None)
-    assert _campus_study_block(summary) == {"study_method": "least_cost",
+    assert _campus_study_block(summary) == {"study_method": "least_cost", "preliminary": None,
                                             "unresolved": [{"need": "reactive", "reason": "why"}]}
     plain = S.to_finance_case("s2")
     assert finance_case_hash(dataclasses.replace(plain, campus=None)) == finance_case_hash(plain)

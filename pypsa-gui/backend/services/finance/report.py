@@ -469,7 +469,7 @@ def _extra_assets_block(case) -> list[dict[str, Any]]:
 def _campus_study_block(summary) -> dict[str, Any]:
     """The campus study's summary (campus-IC 02/05): its method and its unmet
     needs, as the route passed them (already cut; data, never interpreted)."""
-    return {"study_method": summary.study_method,
+    return {"study_method": summary.study_method, "preliminary": summary.preliminary,
             "unresolved": [{"need": n, "reason": r} for n, r in summary.unresolved]}
 
 

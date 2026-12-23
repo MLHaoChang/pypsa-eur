@@ -840,6 +840,8 @@ export interface CampusEquipment {
   rows: CampusEquipmentRow[]
   /** Which campus result fed the case, in words; null when the report does not say. */
   method: string | null
+  /** No finished joint optimisation confirms the cost; also when the report does not say. */
+  preliminary: boolean
   /** How many rows the campus library tagged `assumed` (Generic defaults). */
   illustrative: number
   /** The report's money line (one for every row). */
@@ -916,6 +918,8 @@ function exportTargetWords(v: string): string {
 }
 
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
+  campus_cost_preliminary: () => 'The cost of the campus equipment is preliminary: no finished joint optimisation confirms it.',
+  campus_needs_unresolved: () => 'The cost of the campus equipment is incomplete: the grid study could not meet every need.',
   project_pre_tax: STREAM_FLAG('project cash flow before tax'),
   project_post_tax: STREAM_FLAG('project cash flow after tax'),
   equity_pre_tax: STREAM_FLAG('equity cash flow before tax'),
@@ -1123,6 +1127,7 @@ export function campusEquipment(report: InvestmentCaseReportPayload | null | und
   const money = extras.map(e => e.money_year).find((m): m is string => typeof m === 'string') ?? null
   return {
     rows, money, unresolved, lifeNotes: campusLifeNotes(reportFlags(report as InvestmentCaseReportPayload, 'project')),
+    preliminary: rows.length > 0 && study.preliminary !== false,
     method: typeof study.study_method === 'string' ? CAMPUS_METHODS[study.study_method] ?? null : null,
     illustrative: rows.filter(r => r.illustrative === true).length,
   }

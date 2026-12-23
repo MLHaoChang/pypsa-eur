@@ -31,11 +31,10 @@ def _pcc(*rows):
 REQ = {"q_limit_mvar": 10.0, "p_ref_mw": 50.0}
 
 
-def _by(out, outages=False):
+def _by(out):
     return {
         e["direction"]: (round(e["mvar"], 6), e["hour"], round(e["band_mvar"], 6))
         for e in out
-        if e["outages"] == outages
     }
 
 
@@ -72,7 +71,7 @@ def test_the_power_factor_counts_where_it_is_the_tighter_limit():
     assert _by(out) == {"import": (1.0, 0, 6.0), "export": (15.0, 0, 10.0)}
 
 
-def test_the_outages_have_their_own_entries_and_an_unsolved_case_has_none():
+def test_an_outage_and_an_unsolved_hour_give_no_distance():
     out = band_distance(
         _pcc(
             (0, "intact", 40, 6.0, True),
@@ -83,9 +82,6 @@ def test_the_outages_have_their_own_entries_and_an_unsolved_case_has_none():
         {},
     )
     assert _by(out)["import"] == (4.0, 0, 10.0)
-    assert _by(out, outages=True)["import"] == (1.0, 0, 10.0)
-    worst = next(e for e in out if e["outages"] and e["direction"] == "import")
-    assert worst["case"] == "N-1:TR1"
 
 
 def test_nothing_solved_gives_no_distance():

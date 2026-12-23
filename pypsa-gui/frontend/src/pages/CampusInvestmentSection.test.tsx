@@ -905,6 +905,40 @@ describe('which result feeds the investment case', () => {
     expect(line.textContent).toMatch(/^Investment case uses: least cost\.$/)
   })
 
+  it.each([
+    ['nothing said', undefined, 0, /^Preliminary cost: [^I]*$/],
+    ['preliminary', true, 0, /^Preliminary cost: [^I]*$/],
+    ['confirmed, needs unmet', false, 2, /^Incomplete cost: /],
+    ['both', true, 1, /^Preliminary cost: .* Incomplete cost: /],
+  ])('marks the cost: %s', async (_, preliminary, unmet, text) => {
+    api.state.mockResolvedValue(stateWith(results(), { owner_assets_count: 2, owner_assets_method: 'least_cost',
+      owner_assets_preliminary: preliminary, owner_assets_unresolved: unmet }))
+    renderPanel()
+    const marks = await screen.findAllByTestId('invest-cost-marks')
+    expect(marks).toHaveLength(2)
+    for (const m of marks) expect(m.textContent).toMatch(text)
+  })
+
+  it('has no mark on a confirmed cost that meets every need', async () => {
+    api.state.mockResolvedValue(stateWith(results(), { owner_assets_count: 2, owner_assets_method: 'least_cost',
+      owner_assets_preliminary: false, owner_assets_unresolved: 0 }))
+    renderPanel()
+    await screen.findByTestId('invest-ic-source')
+    expect(screen.queryByTestId('invest-cost-marks')).toBeNull()
+  })
+
+  it('gives the distance to the reactive limit per direction, and says when it is outside', async () => {
+    const r = results()
+    r.scope = { ...r.scope!, band_distance: [
+      { direction: 'import', mvar: -1.5, period: 2030, hour: 7, band_mvar: 10 },
+      { direction: 'export', mvar: 6.25, period: 2035, hour: 3, band_mvar: 10 }] }
+    api.state.mockResolvedValue(stateWith(r))
+    renderPanel()
+    expect((await screen.findByTestId('invest-band-distance')).textContent).toBe(
+      "Distance to the operator's reactive limit: import outside by 1.50 Mvar (2030, hour 7), export 6.25 Mvar "
+      + '(2035, hour 3). Judged with everything in service; not judged in outages.')
+  })
+
   it('says why the least cost feeds it when a joint optimisation is stale', async () => {
     api.state.mockResolvedValue(stateWith(results(), {
       owner_assets_count: 2, owner_assets_method: 'least_cost', milp: { status: null, stale: true, results: milpOf() } }))

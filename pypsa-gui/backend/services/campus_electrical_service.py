@@ -1629,6 +1629,7 @@ def get_state(project) -> dict:
         "owner_assets_count": len(owner_assets),
         "owner_assets_unresolved": len(_owner_unresolved(source)),
         "owner_assets_method": method if owner_assets else None,
+        "owner_assets_preliminary": _owner_preliminary(project) if owner_assets else None,
         "campus_yaml": campus.read_text() if campus.is_file() else None,
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "profiles": profiles(project),
@@ -1697,6 +1698,8 @@ def get_investment(project) -> dict:
         "hub_cost": state["hub_cost"], "hub_cost_reason": state["hub_cost_reason"],
         "library_is_default": _library_text(campus_dir(project))[1], "cost_basis": res["cost_basis"],
         "stale": state["stale"], "owner_assets_method": state["owner_assets_method"],
+        "owner_assets_preliminary": state["owner_assets_preliminary"],
+        "owner_assets_unresolved": state["owner_assets_unresolved"],
         "notes": list(INVESTMENT_NOTES),
     }
 
@@ -1749,6 +1752,19 @@ def _owner_source(project) -> tuple:
     if _milp_has_own_result(milp_dir) and not _milp_stale(project, d):
         return "milp", milp_dir
     return "least_cost", d / "run"
+
+
+def _owner_preliminary(project) -> bool:
+    """Whether the cost the investment case takes is only preliminary (owner, MILP-FRESH-2): no joint
+    optimisation that still matches the study has ended by itself, so nothing confirms that no cheaper
+    purchase holds. One that ended by itself confirms its own purchase or the least-cost one it left standing;
+    a cancelled run, one at its search limit and a result from before ``finished`` was recorded do not."""
+    d = campus_dir(project)
+    try:
+        finished = json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]["finished"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+    return finished is not True or _milp_stale(project, d)
 
 
 def _owner_unresolved(run_dir: Path) -> list:
@@ -1986,7 +2002,10 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     the case is not compliant without them, so the IC flags it. ``[]`` when
     there are none or the run has no investment. It is read from
     ``campus_investment.csv``, which ``source_hash`` already covers, so the
-    list never changes without the hash changing."""
+    list never changes without the hash changing.
+
+    ``preliminary`` (owner, MILP-FRESH-2, additive): no joint optimisation
+    confirms the cost (``_owner_preliminary``); None when there are no assets."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     method, run_dir = _owner_source(project)
@@ -1994,7 +2013,8 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     stale = False if method == "milp" else bool(_results(d / "run")) and (
         _stale(project, d) or ((d / "run" / cs.INVESTMENT_CSV).is_file() and not invested_every_hour(d / "run")))
     return {"assets": assets, "source_hash": _study_hash(method, run_dir), "stale": stale,
-            "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir)}
+            "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir),
+            "preliminary": _owner_preliminary(project) if assets else None}
 
 
 def project_layout(project) -> dict | None:

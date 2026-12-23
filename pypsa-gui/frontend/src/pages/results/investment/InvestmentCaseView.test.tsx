@@ -548,6 +548,15 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
       expect(line).not.toMatch(/MILP/)
     })
 
+  it.each([[undefined, [], true, false], [true, [], true, false], [false, [], false, false],
+           [false, [{ need: 'reactive', reason: 'none' }], false, true]])(
+    'marks the equipment cost (preliminary %s, unmet %j)', async (preliminary, unresolved, isPreliminary, isIncomplete) => {
+      await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                           campus_study: { study_method: 'least_cost', preliminary, unresolved } })
+      const line = screen.getByTestId('ic-campus-method').textContent ?? ''
+      expect([/cost is preliminary/.test(line), /cost is incomplete/.test(line)]).toEqual([isPreliminary, isIncomplete])
+    })
+
   it('tags assumed costs and says they are generic defaults', async () => {
     await renderCampus({
       extra_assets: [campusAsset('campus:TR_132_33_40#1'),

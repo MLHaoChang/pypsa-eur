@@ -104,7 +104,7 @@ def test_without_assets_there_is_no_method(hub):
     assert ce.get_state(hub)["owner_assets_method"] is None
     ce.run(hub, {**SETTINGS, "invest": False})
     assert ce.owner_assets_response(hub) == {"assets": [], "source_hash": None, "stale": False, "study_method": None,
-                                             "unresolved": []}
+                                             "unresolved": [], "preliminary": None}
     assert ce.get_state(hub)["owner_assets_method"] is None
 
 
@@ -121,7 +121,7 @@ def test_a_fresh_milp_feeds_the_case_with_its_rows_and_says_so(hub, monkeypatch)
     assert tr["quantity"] == 2.0 and tr["parts"][0]["upfront_per_unit"] == 1_652_200.0 and tr["basis"] == "lump"
     assert assets[1]["basis"] == "per_bay" and assets[1]["quantity"] == 3.0
     out = ce.owner_assets_response(hub)
-    assert list(out) == ["assets", "source_hash", "stale", "study_method", "unresolved"]
+    assert list(out) == ["assets", "source_hash", "stale", "study_method", "unresolved", "preliminary"]
     assert out["study_method"] == "milp" and out["stale"] is False and out["assets"] == assets
     assert out["source_hash"] == ce.campus_study_hash(hub) == assets[0]["source_hash"] == assets[1]["source_hash"]
     state = ce.get_state(hub)
@@ -202,6 +202,41 @@ def test_a_milp_checked_at_the_selected_hours_only_gives_way(hub, monkeypatch):
     _without_the_mark(milp_dir(hub) / ce.MILP_SUMMARY_FILE, "summary")
     assert ce.get_milp(hub)["stale"] is True
     assert ce.owner_assets_response(hub)["study_method"] == "least_cost"
+
+
+def _preliminary(project):
+    """The mark, the same wherever it is read."""
+    got = [ce.owner_assets_response(project)["preliminary"], ce.get_state(project)["owner_assets_preliminary"],
+           ce.get_investment(project)["owner_assets_preliminary"]]
+    assert len(set(got)) == 1, got
+    return got[0]
+
+
+@pytest.mark.parametrize("iterations, method", [(2, "milp"), (1, "least_cost")])
+def test_a_joint_optimisation_that_ended_by_itself_confirms_the_cost(hub, monkeypatch, iterations, method):
+    """MILP-FRESH-2: its own purchase, or the least-cost one it left standing; out of date, it confirms nothing."""
+    ce.run(hub, SETTINGS)
+    assert _preliminary(hub) is True                       # no joint optimisation yet
+    run_milp(hub, monkeypatch, iterations=iterations)
+    assert ce.owner_assets_response(hub)["study_method"] == method
+    assert _preliminary(hub) is False
+    ce.save_library(hub, library_with(scaled_capex(2)))
+    assert _preliminary(hub) is True
+
+
+@pytest.mark.parametrize("finished", [False, None, "absent"])
+def test_a_joint_optimisation_that_did_not_end_by_itself_confirms_nothing(hub, monkeypatch, finished):
+    """Cancelled or at its limit, and a result from before the end was recorded."""
+    run_milp(hub, monkeypatch)
+    path = milp_dir(hub) / ce.MILP_SUMMARY_FILE
+    record = json.loads(path.read_text())
+    if finished == "absent":
+        del record["summary"]["finished"]
+    else:
+        record["summary"]["finished"] = finished
+    path.write_text(json.dumps(record))
+    assert ce.owner_assets_response(hub)["study_method"] == "milp"
+    assert _preliminary(hub) is True
 
 
 def test_purchases_checked_at_the_selected_hours_only_are_stale(hub):

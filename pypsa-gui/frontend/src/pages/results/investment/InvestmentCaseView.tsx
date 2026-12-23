@@ -262,11 +262,15 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
   const n = c.unresolved.length
   return (
     <section className="space-y-1" data-testid="ic-campus">
-      <h3 className="text-[11px] font-semibold">Campus electrical equipment</h3>
+      <h3 className="text-[11px] font-semibold flex items-center gap-1">Campus electrical equipment
+        {c.preliminary && <Tag>preliminary</Tag>}
+        {n > 0 && <Tag>incomplete</Tag>}</h3>
       <p data-testid="ic-campus-method">
         {c.method ? `From the grid study's ${c.method} result.`
           : 'The report does not say which grid study result this came from.'}
-        {c.rows.length > 0 && ' Bought as owner capex, beside the network assets.'}</p>
+        {c.rows.length > 0 && ' Bought as owner capex, beside the network assets.'}
+        {c.preliminary && ' Its cost is preliminary: no finished joint optimisation confirms it.'}
+        {n > 0 && ' Its cost is incomplete: it leaves out what the unmet needs would take.'}</p>
       {c.rows.length > 0 && (
         <div className="overflow-x-auto">
           <table className="text-[11px] w-full" data-testid="ic-campus-assets">

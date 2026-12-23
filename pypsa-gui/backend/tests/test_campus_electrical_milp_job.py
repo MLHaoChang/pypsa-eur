@@ -114,7 +114,8 @@ class FakeEngine:
              "c8_annualised_eur_per_a": c8, "milp_annualised_eur_per_a": best}]).to_csv(index=False))
         fallback = None if best < c8 else "no AC-feasible point is cheaper than C8's"
         out.update(fallback=fallback, summary={
-            "method": "milp", "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12, "fallback": fallback is not None, "reason": fallback or "", "stop": stop,
+            "method": "milp", "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12, "finished": stop == "converged",
+            "fallback": fallback is not None, "reason": fallback or "", "stop": stop,
             "c8_cost": c8, "milp_cost": best, "c8_feasible": True, "iterations": len(rows) - 1})
         return out
 

@@ -2468,6 +2468,8 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
         parts["study_method"] = summary.study_method
     tags = [[n, p, i] for n, p, i in (summary.assets if summary is not None else ())
             if (p, i) != (None, None)]
+    if summary is not None and summary.preliminary is not None:
+        parts["preliminary"] = summary.preliminary
     if tags:
         parts["cost_tags"] = tags
     if lineage:
@@ -2582,9 +2584,11 @@ def _ic_campus_summary(resp: dict, tags: list, unresolved: list):
     method = method if method in _IC_STUDY_METHODS else None
     needs = dict.fromkeys((u["need"][:_IC_NEED_CUT], u["reason"][:_IC_REASON_CUT])
                           for u in unresolved)
-    if method is None and not needs and all((p, i) == (None, None) for _n, p, i in tags):
+    preliminary = resp.get("preliminary")
+    preliminary = preliminary if isinstance(preliminary, bool) else None
+    if method is None and not needs and preliminary is None and all((p, i) == (None, None) for _n, p, i in tags):
         return None
-    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs))
+    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs), preliminary=preliminary)
 
 
 def _ic_asset_label(a, i: int) -> str:
@@ -2642,10 +2646,11 @@ _IC_ONE_MONEY = ("no {conv} converts between them, so a case with the campus ass
 
 def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
     """R-1 steps 5 … 7 on the producer's `{"assets", "source_hash", "stale",
-    "study_method", "unresolved"}`. A run without a purchase or a hash (no
+    "study_method", "unresolved", "preliminary"}`. A run without a purchase or a hash (no
     investment run) is no study. Unmet needs (campus-IC 05, owner 2026-10-13)
     flag an applying study `campus_needs_unresolved` and are listed in the
-    report; the case is still built. A stale study is not flagged for them (its
+    report; the case is still built. A cost no joint optimisation confirms is
+    flagged `campus_cost_preliminary` (MILP-FRESH-2). A stale study is not flagged for them (its
     list is not the study the case would use)."""
     from services.finance.case import ExtraOwnerAsset
 
@@ -2669,7 +2674,8 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
         return CampusSource.refused("campus_assets_invalid", tags)
     stale = bool(resp.get("stale"))
     flags = ("campus_study_stale",) if stale else \
-        (("campus_needs_unresolved",) if unresolved else ())
+        ((("campus_needs_unresolved",) if unresolved else ())
+         + (("campus_cost_preliminary",) if resp.get("preliminary") is True else ()))
     bare = [{k: v for k, v in a.items() if k != "meta"} for a in assets]
     summary = _ic_campus_summary(resp, tags, unresolved)
     digest = _ic_campus_digest(source_hash, stale, flags, bare, unresolved, summary,

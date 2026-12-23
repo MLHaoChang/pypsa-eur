@@ -31,7 +31,7 @@
 // its own choice, else the least-cost one), so the switch is never silent.
 import { assetLabel } from './results/investment/financeModel'
 import {
-  type CampusMilp, type CampusState, type CostBasis, type CostRow, type HistoryRow, type HorizonScope, type HubCost,
+  type BandDistance, type CampusMilp, type CampusState, type CostBasis, type CostRow, type HistoryRow, type HorizonScope, type HubCost,
   type InvestmentRow, type InvestStatus, type MilpHistoryRow, type MilpStop, type MilpSummary, type ParallelScope, type PccTapControl,
   type TapRow,
 } from '../api/campusElectrical'
@@ -224,6 +224,34 @@ function IcSourceLine({ state }: { state: CampusState }) {
   )
 }
 
+/** The marks that go with the electrical cost wherever it is shown (MILP-FRESH-2). */
+function CostMarks({ state }: { state: CampusState }) {
+  const preliminary = state.owner_assets_preliminary !== false && (state.owner_assets_count ?? 0) > 0
+  const incomplete = (state.owner_assets_unresolved ?? 0) > 0
+  if (!preliminary && !incomplete) return null
+  return (
+    <p data-testid="invest-cost-marks" className="text-[12px] text-warn mb-2">
+      {preliminary && 'Preliminary cost: no finished joint optimisation confirms it. Run the joint optimisation to its end.'}
+      {preliminary && incomplete && ' '}
+      {incomplete && 'Incomplete cost: it leaves out what the unmet needs would take.'}
+    </p>
+  )
+}
+
+/** How far the grid connection stays from the operator's reactive limits (CAP-RESERVE-1). */
+function BandDistanceLine({ rows }: { rows: BandDistance[] }) {
+  const part = (d: BandDistance) =>
+    `${d.direction} ${d.mvar < 0 ? `outside by ${mvarText(-d.mvar)}` : mvarText(d.mvar)} (${d.period}, hour ${d.hour})`
+  return (
+    <p data-testid="invest-band-distance" className="text-[12px] mb-2">
+      Distance to the operator's reactive limit: {rows.map(part).join(', ')}. Judged with everything in service; not
+      judged in outages.
+    </p>
+  )
+}
+
+const mvarText = (v: number) => `${v.toFixed(2)} Mvar`
+
 /** Owner decision 2026-10-13: the needs the run the case uses could not meet are passed to the
  *  investment case, which flags the case. Said only when there are any. */
 function IcUnresolvedLine({ count }: { count: number }) {
@@ -277,6 +305,8 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         </p>
         <IcSourceLine state={state} />
         <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0} />
+        <CostMarks state={state} />
+        {!!r.scope?.band_distance?.length && <BandDistanceLine rows={r.scope.band_distance} />}
         {r.cost_basis && <CostBasisLine basis={r.cost_basis} />}
         {r.scope && (
           <p data-testid="invest-scope" className="text-[12px] mb-2">{SCOPE_TEXT[r.scope.pcc_switchgear]}</p>
@@ -309,6 +339,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
       )}
 
       <PageSection title="Cost per period" hint="the electrical annualised cost, per year, beside the hub's system cost">
+        <CostMarks state={state} />
         <CostTable cost={cost} hub={hub} />
         <p className="text-[11px] text-muted mt-2">
           Reported alongside the hub's cost; the hub's optimisation is unchanged. Unresolved needs are priced but

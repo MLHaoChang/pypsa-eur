@@ -574,6 +574,9 @@ class CampusSummary:
     study_method: str | None = None
     assets: tuple[tuple[str, str | None, bool | None], ...] = ()
     unresolved: tuple[tuple[str, str], ...] = ()
+    #: No joint optimisation confirms the equipment's cost (MILP-FRESH-2); None when the study does not say,
+    #: which a reader shows as preliminary, never as final.
+    preliminary: bool | None = None
 
 
 @dataclass(frozen=True)

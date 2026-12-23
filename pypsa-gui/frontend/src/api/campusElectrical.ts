@@ -296,11 +296,23 @@ export interface ParallelScope {
   rating_ratio: string
 }
 
+/** One direction's smallest distance to the reactive limit; below 0 the connection is outside it. `import`: the
+ *  grid supplies reactive power. With everything in service; the outages are not judged. */
+export interface BandDistance {
+  direction: 'import' | 'export'
+  mvar: number
+  period: number
+  hour: number
+  band_mvar: number
+}
+
 /** Who buys the PCC switchgear, and (plan C13; absent in older runs) the rules
  *  for adding units in parallel, (plan C15; absent in older runs) who moves
  *  the PCC transformer's taps, and (plan C14; absent in older runs) the study
  *  horizon. */
 export interface InvestScope {
+  /** Smallest distance to the operator's reactive limits (CAP-RESERVE-1), each hour against its own limit. */
+  band_distance?: BandDistance[]
   pcc_switchgear: 'campus' | 'grid_operator'
   parallel?: ParallelScope
   pcc_tap_control?: PccTapControl
@@ -778,6 +790,8 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
+  /** No joint optimisation confirms their cost (MILP-FRESH-2); null when there are none. */
+  owner_assets_preliminary?: boolean | null
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
   /** A study run is going on in the backend now (its own request, another

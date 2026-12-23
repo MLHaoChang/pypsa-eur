@@ -342,6 +342,7 @@ def test_a_failing_hour_joins_the_set_and_the_choice_is_made_again(run, monkeypa
     out = _joint(run)
     s = out["summary"]
     assert s["rounds"] == 2 and s["hours_in_set"] == 4
+    assert s["finished"] is True
     history = out["milp_history"]
     assert history.groupby("round")["hours"].first().to_dict() == {1: 3, 2: 4}
     assert _bought(out) == {"TR_110_20_50": 2, "CAP_20_5M": 1}
@@ -358,9 +359,35 @@ def test_at_the_limit_the_least_cost_choice_stands_and_says_so(
     out = _joint(run, limit=limit)
     s = out["summary"]
     assert (s["stop"], s["rounds"], s["plant_from"]) == ("limit", rounds, "least_cost")
+    assert s["finished"] is False
     words = {1: "1 round or 1 hour", 0: "5 rounds or 0 minutes"}[rounds]
     assert s["fallback"] and f"the search limit ({words})" in out["fallback"]
     assert _bought(out) == _bought(cs.invest_campus(run))
+
+
+@pytest.mark.parametrize(
+    "stop, finished",
+    [
+        ("converged", True),
+        ("delta_floor", True),
+        ("stalled", False),
+        ("max_iter", False),
+        ("fallback", False),
+    ],
+)
+def test_only_a_search_that_found_nothing_better_is_finished(
+    run, monkeypatch, stop, finished
+):
+    """MILP-FRESH-2; limit, not_held and cancelled have their own tests."""
+    real = campus_joint.select_assets_milp
+
+    def ends(*args, **kw):
+        out = real(*args, **kw)
+        return {**out, "summary": {**out["summary"], "stop": stop}}
+
+    monkeypatch.setattr(campus_joint, "select_assets_milp", ends)
+    s = _joint(run)["summary"]
+    assert (s["stop"], s["finished"]) == (stop, finished)
 
 
 def test_a_grid_voltage_no_purchase_can_change_ends_the_search_at_once(
@@ -380,6 +407,7 @@ def test_a_grid_voltage_no_purchase_can_change_ends_the_search_at_once(
     out = _joint(run)
     s = out["summary"]
     assert (s["stop"], s["rounds"], s["plant_from"]) == ("not_held", 0, "least_cost")
+    assert s["finished"] is False
     assert out["fallback"] == (
         "no purchase changes the voltage at the grid connection: 1.2 p.u. at hour 7"
     )

@@ -24,7 +24,8 @@ bought as the extra owner assets of the investment case, with the study's
 ``source_hash``, a ``stale`` flag and the run's ``study_method`` (the joint
 optimisation when it is fresh with a choice of its own, else least cost; owner
 decision 2026-10-12), and the needs that run could not meet (owner decision
-2026-10-13): ``{assets, source_hash, stale, study_method, unresolved}``. Read only.
+2026-10-13): ``{assets, source_hash, stale, study_method, unresolved,
+preliminary}``. Read only.
 
 ``GET /{name}/grid-readiness?profile=`` (DC grid readiness 02) is the
 advisory grid-readiness scorecard (``services/adequacy/grid_readiness.py``).

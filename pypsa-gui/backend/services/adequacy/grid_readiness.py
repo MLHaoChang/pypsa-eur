@@ -2856,7 +2856,8 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
 
     common = dict(limit=None, unit="violations", section="connection", target=_target("connection"),
                   source=inp.profile_error
-                  or f"{_profile_title(inp)}: thermal, voltage and angle limits after each contingency")
+                  or f"{_profile_title(inp)}: thermal, voltage and angle limits after each contingency, on the "
+                         "campus as described, without the purchases")
     try:
         ce, run = _gc03_run(inp)
         from gridspine.drivers.campus_study import CAMPUS_YAML, PLANNING_CSV

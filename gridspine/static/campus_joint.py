@@ -415,8 +415,8 @@ def select_joint(
         "fallback": held is None,
         "reason": why if held is None else "",
         "stop": stop,
-        # whether the search ended by itself; else the cost that stands is not confirmed by it
-        "finished": stop not in ("cancelled", "limit", "not_held"),
+        # only a search that found nothing better confirms the cost; the other stops leave it preliminary
+        "finished": stop in ("converged", "delta_floor"),
         "c8_cost": cost,
         "milp_cost": cost if held is None else mine,
         "c8_feasible": bool(state.feasible),

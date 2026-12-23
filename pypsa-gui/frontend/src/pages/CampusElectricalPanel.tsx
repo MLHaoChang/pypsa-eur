@@ -1044,7 +1044,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         </TableScroll>
       </PageSection>
 
-      <PageSection title="Reactive compensation" hint="after the inverters' own headroom, sized to the worst hour">
+      <PageSection title="Reactive compensation" hint="after the inverters' own headroom, sized to the worst hour; recommended is an estimate with the design margin, the purchase is judged against the limit itself">
         <TableScroll>
           <table className="w-full text-[12px]">
             <tbody>
