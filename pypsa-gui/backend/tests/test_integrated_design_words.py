@@ -232,7 +232,7 @@ def test_first_dimensioning_is_a_sum_of_its_own():
     base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
     a = answer(M.result(sets, baseline=base))
     assert (
-        "First dimensioning costs € 2.0 m on top: it is needed even when nothing fails. Together € 2.0 m."
+        "First dimensioning costs € 2 m on top: it is needed even when nothing fails. Together € 2 m."
         in texts(a["beside"])
     )
 
@@ -339,7 +339,6 @@ def test_everything_that_refuses_the_word_is_listed():
         "sun, so the real figures can be better or worse.",
         "These inputs repeat a shorter run over the year: wind.",
         "Faults of the coupler are left out.",
-        "no load flow of the outage states.",
     ]
 
 
@@ -359,7 +358,7 @@ def test_a_reason_of_the_engine_is_never_dropped_and_not_said_twice():
 def test_every_kind_of_source_has_its_word():
     assert set(W.SOURCES) == set(C.SOURCES)
     said = [W._source(C.Source(k, "Defaults 2026")) for k in ("library", C.ASSUMED)]
-    assert said == ["Library, defaults 2026", "Assumed, defaults 2026"]
+    assert said == ["Library, Defaults 2026", "Assumed, Defaults 2026"]
     assert W._source(C.Source("measured", "measured")) == "Measured"
 
 
@@ -399,11 +398,11 @@ def test_a_name_is_cut_and_loses_what_no_file_can_hold():
 
 def test_a_long_list_is_cut_and_says_by_how_much():
     many = tuple(C.LeftOut(f"x{i}", f"{i} " + "é" * 2000, C.WORSE) for i in range(2000))
-    inputs = tuple(C.InputValue(f"i{i}", "ü" * 999, "ß" * 999, source=LIBRARY) for i in range(2000))  # fmt: skip
+    inputs = tuple(C.InputValue(f"i{i}", "ü" * 999 + str(i), "ß" * 999, source=LIBRARY) for i in range(2000))  # fmt: skip
     out = told(M.result(left_out=(M.NO_LOAD_FLOW, M.UNCOVERED, *many), inputs=inputs))
     a = out["answer"]
     assert len(a["missing"]["rows"]) == W.MOST_ROWS
-    assert a["missing"]["more"] == 2000 + 3 - W.MOST_ROWS
+    assert a["missing"]["more"] == 2000 + 2 - W.MOST_ROWS
     assert a["assumed"]["more"] > 1900
     assert a["assumed"]["kinds"][-1]["count"] > 1900
     assert len(json.dumps(out, ensure_ascii=False).encode()) < 200_000
@@ -472,10 +471,10 @@ def test_every_pin_of_a_run_has_a_word():
         (W._and(list("abcdef")), "a, b, c, d, e and f"),
         (W._and(list("abcdefgh")), "a, b, c, d, e and 3 more"),
         (W._plain(1234.5), "1,234.5"),
-        (W._plain(12345678.4), "12,345,678"),
+        (W._plain(12345678.4), "12,345,678.4"),
         (W._plain(1e6), "1,000,000"),
-        (W._money(999_999.0, "EUR"), "€ 999,999"),
-        (W._money(1e6, "USD"), "USD 1.0 m"),
+        (W._money(999_000.0, "EUR"), "€ 999 k"),
+        (W._money(1.25e6, "CHF"), "CHF 1.3 m"),
         (W._hours(168), "one week"),
         (W._hours(48), "2 days"),
         (W._hours(100), "100 hours"),
@@ -740,3 +739,131 @@ def test_an_automatic_control_is_among_the_assumed_inputs():
     assert rows["Control of battery: response time"] == "0.5 s"
     assert rows["Control of battery: chance that it fails"] == "2 %"
     assert rows["Generator: size"] == "10 MW"
+
+
+def test_an_input_that_two_records_name_stands_once():
+    rows = answer(M.result())["assumed"]
+    seen = [tuple(x.values()) for x in rows["rows"]]
+    assert len(seen) == len(set(seen)) == sum(k["count"] for k in rows["kinds"])
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [(0.00001, "0.00001"), (999999.9, "999,999.9"), (123456.7, "123,456.7"), (0.07 * 100, "7"), (2e6, "2,000,000")],
+)  # fmt: skip
+def test_a_number_stands_as_it_was_typed(value, text):
+    assert W._plain(value) == text
+
+
+@pytest.mark.parametrize(
+    "amount, currency, text",
+    [(10, "EUR", "€ 10"), (350_000, "EUR", "€ 350 k"), (900, "USD", "$ 900"), (0.4, "EUR", "€ 0.4")],
+)  # fmt: skip
+def test_money_stands_in_the_notation_of_the_app(amount, currency, text):
+    assert W._money(amount, currency) == text
+
+
+def test_one_day_and_the_name_in_a_source_stay_right():
+    assert [W._hours(x) for x in (1, 24, 48, 168, 30)] == ["one hour", "one day", "2 days", "one week", "30 hours"]  # fmt: skip
+    assert W._source(C.Source("library", "Vestas data sheet")) == "Library, Vestas data sheet"  # fmt: skip
+
+
+# ── a search whose sets do not agree with each other ─────────────────────────
+
+ISLAND = C.ProjectLimit("island", "Island limits", M.ASSUMED)
+
+
+def under_a_rule(ranges, states, outcome, chosen, confirmed=None, free=2, **kw):
+    """The answer of a search under one rule of the project, with the state of the rule for each set."""
+    why = {C.HELD: "", C.BROKEN: "too few", C.NOT_JUDGED: "not known"}
+    sets = tuple(
+        M.row(u, M.index(*r), limits=(C.LimitCheck("island", s, why[s]),), **kw)
+        for u, r, s in zip(M.SETS, ranges, states)
+    )
+    up = M.upgrade(sets, outcome, chosen, without_limits=free, **(confirmed or {}))
+    return answer(M.result(up=up, limits=(ISLAND,)))
+
+
+def test_an_open_set_within_the_rules_is_not_said_to_miss():
+    states = (C.HELD, C.HELD, *[C.BROKEN] * 4)
+    a = under_a_rule((MISS, UNSURE, *[HIT] * 4), states, C.UNDECIDED, 1)
+    assert a["headline"].startswith("The simulation cannot decide yet whether € 4")
+    assert any(x.startswith("Without the project’s rule “Island limits”, € 10") for x in texts(a["beside"]))  # fmt: skip
+
+
+def test_a_rule_that_was_not_judged_is_not_said_to_be_broken():
+    states = (C.HELD, C.HELD, C.NOT_JUDGED, C.HELD, C.HELD, C.HELD)
+    a = under_a_rule((MISS, MISS, *[HIT] * 4), states, C.UNDECIDED, 3)
+    assert a["headline"] == "€ 14 of upgrades reach the goal"
+    assert "Not settled: Generator for € 10 is cheaper, and it is not decided whether it reaches the goal within the project’s rules." in texts(a["beside"])  # fmt: skip
+    assert not any(x.startswith("Without") for x in texts(a["beside"]))
+    states = (C.HELD, C.HELD, *[C.NOT_JUDGED] * 4)
+    a = under_a_rule((MISS, MISS, *[HIT] * 4), states, C.UNDECIDED, 2)
+    assert a["headline"] == "The figures are within the goal, but it is not known whether the project’s rules hold"  # fmt: skip
+
+
+def test_a_set_that_misses_on_fresh_draws_is_not_said_to_be_the_closest():
+    drawn = [M.row(u, M.index(*r, draws=M.DRAWS)) for u, r in zip(M.SETS, (MISS, MISS, *[HIT] * 4))]  # fmt: skip
+    fresh = M.row(M.G, M.index(*MISS, draws=M.FRESH))
+    a = answer(M.result(up=R(M.upgrade(drawn, C.UNDECIDED, 2), confirmed=fresh)))
+    assert a["headline"] == "€ 10 of upgrades reach the goal in the search, but not when simulated again"  # fmt: skip
+    assert "closest" not in json.dumps(a) and "The goal is at most 3." in a["text"]
+    assert a["marks"][0]["id"] == C.NOT_REACHED
+
+
+@pytest.mark.parametrize("ranges", [[UNSURE] * 6, [MISS] * 6])
+def test_a_load_that_is_not_served_is_said_first(ranges):
+    kw = dict(dispatch=C.NOT_SERVED, dispatch_reason="8 MW are short")
+    sets = M.rows(*ranges, **kw)
+    a = answer(M.result(up=M.upgrade(sets, C.UNREACHABLE, 0)))
+    assert a["headline"] == "The site cannot serve its load, even when nothing fails"
+    assert "The load is not served when nothing fails: 8 MW are short." in texts(a["beside"])  # fmt: skip
+
+
+def test_a_set_with_a_missing_price_is_not_said_to_be_dearer():
+    sets = M.unpriced(UNSURE, UNSURE, *[HIT] * 4)
+    a = answer(M.result(sets, C.UNDECIDED, 2, candidates=M.FREE))
+    (line,) = [x for x in texts(a["beside"]) if x.startswith("Not settled")]
+    assert " may cost less, and" in line and "cheaper" not in line
+
+
+def test_a_lifetime_goal_does_not_compare_by_investment():
+    sets = M.living(M.APART, (MISS, UNSURE, *[HIT] * 4), C.OUTAGES_LEFT_OUT)
+    (line,) = [x for x in texts(answer(M.lifetime(sets, C.UNDECIDED, 2))["beside"]) if x.startswith("Not settled")]  # fmt: skip
+    assert "has a lower lifetime cost, and" in line and "€" not in line
+
+
+def test_switchgear_does_not_decide_alone_while_something_else_is_open():
+    sized = (SWITCHGEAR,)
+    tight = M.index(0.04, 0.01, 3.05, sized=sized)
+    other = R(M.LOLE3, subject=C.ALL_LOAD)
+    goal = C.Goal(C.CAPEX, (M.LOLE3, other))
+
+    def of(second):
+        sets = tuple(M.row(u, tight, second, goal=goal) for u in M.SETS)
+        up = M.upgrade(sets, C.UNDECIDED, 0, goal)
+        return [x["decides"] for x in answer(M.result(up=up, goal=goal))["switchgear"]["rows"]]  # fmt: skip
+
+    whole = M.index(0.05, 0.02, 3.06, subject=C.ALL_LOAD, sized=sized)
+    assert of(whole) == [True, True]
+    assert of(M.index(2.0, 1.0, 6.0, subject=C.ALL_LOAD)) == [False]
+
+
+def test_a_failed_check_is_in_every_headline():
+    where = M.design(M.NOTHING)
+    bad = C.Check("v", "Voltage", C.FAIL, "why", "campus study", M.CALC)
+    sets = M.rows(*[MISS] * 6)
+    r = M.result(up=M.upgrade(sets, C.UNREACHABLE, 0), compliance=M.compliance(where, C.FAIL, checks=(bad,)))  # fmt: skip
+    assert answer(r)["headline"].endswith("at most 3 h a year, and one grid check fails")  # fmt: skip
+
+
+def test_grid_checks_that_are_open_as_a_whole_give_the_reason():
+    r = M.result(compliance=M.compliance(M.design(M.G), C.OPEN, checks=(), reason="no fault level"))  # fmt: skip
+    assert "The grid checks are not decided: no fault level." in texts(answer(r)["missing"])  # fmt: skip
+
+
+def test_a_site_whose_baseline_failed_says_why():
+    sets = tuple(M.row(u, M.not_judged()) for u in M.SETS)
+    base = M.baseline(C.FIRST_DIMENSIONED, "x", None, reason="the solve failed")
+    a = answer(M.result(up=M.upgrade(sets, C.UNDECIDED, 0), baseline=base))
+    assert "There are no figures for the site without upgrades: the solve failed." in texts(a["beside"])  # fmt: skip

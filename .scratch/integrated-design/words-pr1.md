@@ -22,10 +22,11 @@ What changed: the failure data, the solved sizes, the solver settings, the grid 
 - **Goal:** Lowest investment with expected shortfall of the critical load of at most 3 h a year.
 - **Headline:** € 10 of upgrades reach the goal
 - **Text:** Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.
+- **Beside:** This result rests on assumed failure data for Generator. [Assets & sizing]
 - **Missing for “validated”:** No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.
 - **Missing for “validated”:** The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.
 - **Goal row:** Expected shortfall of the critical load | at most 3 h/yr | h a year | 9.0 | 1.0 | 0.5 to 2.0 | reached
-- **Assumed:** Generator: share of the year out of service 3 % (Assumed, template value); Generator: repair time 24 h (Assumed, template value); Generator: share of the year out of service 3 % (Assumed, template value)
+- **Assumed:** Generator: share of the year out of service 3 % (Assumed, template value); Generator: repair time 24 h (Assumed, template value); Generator: price € 10 (Assumed, template value)
 
 ## Validated
 
@@ -72,11 +73,13 @@ What changed: the failure data, the solved sizes, the solver settings, the grid 
 ## Load not served, or not known
 
 - **Headline:** The figures are within the goal without upgrades, but the site cannot serve its load even when nothing fails
+- **Beside:** The load is not served when nothing fails: why.
 - **Missing for “validated”:** The figures are within the goal without upgrades, but the site cannot serve its load even when nothing fails.
 
 Then:
 
 - **Headline:** The figures are within the goal without upgrades, but it is not known whether the site serves its load when nothing fails
+- **Beside:** It is not known whether the load is served when nothing fails: why.
 - **Missing for “validated”:** The figures are within the goal without upgrades, but it is not known whether the site serves its load when nothing fails.
 
 ## Only sets that break a rule
@@ -91,6 +94,7 @@ Then:
 - **Headline:** Units without a price reach the goal
 - **Beside:** Generator has no price yet. [Assets & sizing]
 - **Missing for “validated”:** Generator has no price yet, so it is not shown that this design is the cheapest. [Assets & sizing]
+- **Assumed:** Generator: share of the year out of service 3 % (Assumed, template value); Generator: repair time 24 h (Assumed, template value); Generator: price € 4 (Assumed, template value)
 
 ## A cheaper set is open
 
@@ -99,7 +103,7 @@ Then:
 
 ## First dimensioning
 
-- **Beside:** First dimensioning costs € 2.0 m on top: it is needed even when nothing fails. Together € 2.0 m.
+- **Beside:** First dimensioning costs € 2 m on top: it is needed even when nothing fails. Together € 2 m.
 
 ## Switchgear, then with a unit without failure data
 
@@ -136,10 +140,60 @@ Then:
 - **Missing for “validated”:** These inputs repeat a shorter run over the year: wind.
 - **Missing for “validated”:** Faults of the coupler are left out.
 
+## A rule that was not judged
+
+- **Headline:** € 14 of upgrades reach the goal
+- **Beside:** Not settled: Generator for € 10 is cheaper, and it is not decided whether it reaches the goal within the project’s rules.
+
+Then:
+
+- **Headline:** The figures are within the goal, but it is not known whether the project’s rules hold
+- **Missing for “validated”:** The figures are within the goal, but it is not known whether the project’s rules hold.
+
+## The goal is missed when the chosen set is simulated again
+
+- **Headline:** € 10 of upgrades reach the goal in the search, but not when simulated again
+- **Text:** Expected shortfall of the critical load stays at 9.0 h a year, range 8.0 to 10.0. The goal is at most 3.
+
+## The load is not served even when nothing fails
+
+- **Headline:** The site cannot serve its load, even when nothing fails
+- **Text:** Expected shortfall of the critical load: 3.0 h a year, range 2.0 to 4.0. The goal is at most 3.
+- **Beside:** The load is not served when nothing fails: 8 MW are short.
+- **Goal row:** Expected shortfall of the critical load | at most 3 h/yr | h a year | 3.0 | 3.0 | 2.0 to 4.0 | not decided
+
+## A cheaper set, and the chosen one has no price
+
+- **Text:** Expected shortfall of the critical load falls from 3.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.
+- **Beside:** Not settled: no upgrades for € 0 and Generator for € 4 may cost less, and it is not decided whether they reach the goal.
+- **Goal row:** Expected shortfall of the critical load | at most 3 h/yr | h a year | 3.0 | 1.0 | 0.5 to 2.0 | reached
+
+## Lowest lifetime cost
+
+- **Goal:** Lowest lifetime cost with expected shortfall of the critical load of at most 3 h a year.
+- **Beside:** Not settled: Generator has a lower lifetime cost, and it is not decided whether it reaches the goal.
+
+## A failed grid check beside a missed goal
+
+- **Marks:** Reliability goal not reached · 1 grid check fails · Not validated: no load flow of the outage states
+- **Headline:** No set of the offered units reaches at most 3 h a year, and one grid check fails
+- **Missing for “validated”:** A grid check fails: Voltage.
+
+## Grid checks open as a whole
+
+- **Missing for “validated”:** The grid checks are not decided: no fault level.
+
+## The site without upgrades has no figures
+
+- **Headline:** The simulation cannot decide yet whether the site reaches the goal without upgrades
+- **Text:** Expected shortfall of the critical load was not judged: the model has hourly steps.
+- **Why:** Expected shortfall of the critical load was not judged: the model has hourly steps.
+- **Beside:** There are no figures for the site without upgrades: the solve failed.
+- **Goal row:** Expected shortfall of the critical load | at most 3 h/yr | h a year | not decided | the model has hourly steps.
+
 ## One product, unit without failure data
 
 - **Goal:** Lowest investment with at least 99 % of the contract for hydrogen. A missed delivery still counts when it is made up within 30 days.
-- **Headline:** The simulation cannot decide yet whether the site reaches the goal without upgrades
 - **Text:** Hydrogen delivered: 99.5 % of the contract, range 99.0 to 100.0. The goal is at least 99.
 - **Why:** Roof solar has no failure data. The goal counts as reached only when every unit has them. [Assets & sizing]
 - **Beside:** Simulated: 1 of 2 sets of units, the cheapest first. More would take too long.

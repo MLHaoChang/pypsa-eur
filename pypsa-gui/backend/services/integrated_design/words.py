@@ -24,11 +24,13 @@ import dataclasses
 import math
 import re
 from collections.abc import Iterable, Mapping
+from decimal import Decimal
 from typing import Any
 
 from services.integrated_design import contracts as C
 from services.integrated_design import inputs as I
 from services.integrated_design import store as S
+from services.reports.chapters import fmt_money_short
 
 #: ``view()["state"]``. ``other_version`` is ``store.UNREADABLE`` with its reason.
 OTHER_VERSION = "other_version"
@@ -86,6 +88,7 @@ CHANGED_OTHER = "other inputs"
 MOST_ROWS = 50
 MOST_NAME, MOST_TEXT = 100, 300
 
+NO_LOAD_FLOW = "no load flow of the outage states"
 LOAD_FLOW = "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so {worse}."
 ALL_RAN = "The outage simulation with load flow, the grid checks and the control strategy all ran on this design, and all of them pass."
 WHOLE_RANGE = "The goal counts as reached when the whole likely range is within it."
@@ -199,15 +202,14 @@ def _number(value: float, digits: int) -> str:
 
 
 def _plain(value: float) -> str:
-    """A number as it was typed."""
-    return f"{value:,.6g}" if abs(value) < 1e6 else f"{value:,.0f}"
+    """A number as it was typed, without an exponent."""
+    text = f"{value:.{6 if abs(value) < 1e5 else 12}g}"
+    return f"{Decimal(text):,f}"
 
 
 def _money(amount: float, currency: str) -> str:
-    sign = "€" if currency == "EUR" else _clean(currency, 10)
-    if abs(amount) >= 1e6:
-        return f"{sign} {_number(amount / 1e6, 1)} m"
-    return f"{sign} {_number(amount, 0)}"
+    """The app's one money notation. The space that does not break is an ordinary one here, as in every sentence."""
+    return fmt_money_short(amount, _clean(currency, 10)).replace("\xa0", " ")
 
 
 class _Of:
@@ -268,6 +270,12 @@ class _Of:
     def bad_end(self, i: C.Index) -> float:
         return i.high if self.at_most else i.low
 
+    def within(self, i: C.Index, less: float = 0.0) -> bool:
+        """Whether the bad end of the range is within the limit, once ``less`` of it is taken out."""
+        if self.at_most:
+            return i.high - less <= self.target.limit
+        return i.low + less >= self.target.limit
+
     def worst(self, found: Iterable[C.Index]) -> C.Index | None:
         """The figure furthest from the goal: by its state, then by the end of its range. One that was not judged
         comes last among the undecided."""
@@ -302,8 +310,14 @@ class _Told:
         self.load_flow = C.OUTAGE_LOAD_FLOW in ran
         self.failed = [x for x in r.compliance.checks if x.status == C.FAIL]
         self.limits = {x.id: _clean(x.label) for x in r.limits}
-        #: Only sets that break a rule of the project reach the goal.
-        self.only_rule = self.up.without_limits is not None and self.fits is not True
+        none_fits = all(x.fits() is False for x in self.up.simulated)
+        #: No set within the project's rules is an answer, and the rules are why.
+        self.only_rule = none_fits and (
+            self.up.without_limits is not None
+            or (self.state == C.NOT_DECIDED and bool(self.answer.breaks))
+        )
+        #: The search found an answer, and the same set missed the goal on fresh draws.
+        self.lost = self.missed and self.up.row.fits() is True
         self.no_data = {
             *(c for c in self.answer.units.counts if self.offered[c].repair_h is None),
             *r.baseline.no_outage_data,
@@ -343,9 +357,17 @@ class _Told:
         )
 
     def upgrades(self, row: C.Evaluated) -> str:
-        """The units of a set as a sum of money; one without a price is said, never free."""
+        """What a set of units is worth, in words: "€ 10 m of upgrades"."""
+        return (
+            self.cost(row)
+            if row.unpriced
+            else f"{self.money(row.capex_eur)} of upgrades"
+        )
+
+    def cost(self, row: C.Evaluated) -> str:
+        """The sum alone; a unit without a price is said, never free."""
         if not row.unpriced:
-            return f"{self.money(row.capex_eur)} of upgrades"
+            return self.money(row.capex_eur)
         known = f"{self.money(row.capex_eur)} of upgrades and " if row.capex_eur else ""
         return f"{known}units without a price"
 
@@ -360,36 +382,37 @@ def _marks(t: _Told) -> list[dict]:
         text = f"{n} grid check{'s' if n > 1 else ''} fail{'' if n > 1 else 's'}"
         out.append({"id": CHECK_FAILS, "text": text})
     word = t.r.verdict.state
-    more = (
-        ""
-        if word == C.VALIDATED or t.load_flow
-        else ": no load flow of the outage states"
-    )
+    more = "" if word == C.VALIDATED or t.load_flow else f": {NO_LOAD_FLOW}"
     return [*out, {"id": word, "text": MARKS[word] + more}]
 
 
 def _head(t: _Told) -> str:
-    n = len(t.failed)
-    failed = (
-        f", but {'one grid check fails' if n == 1 else f'{n} grid checks fail'}"
-        if n
-        else ""
+    """The answer in one line. A grid check that fails is said in it, whatever the answer is."""
+    n, text = len(t.failed), _verdict(t)
+    if not n:
+        return text
+    but = "but" if t.fits is True or text.startswith("The simulation") else "and"
+    return (
+        f"{text}, {but} {'one grid check fails' if n == 1 else f'{n} grid checks fail'}"
     )
+
+
+def _verdict(t: _Told) -> str:
     what = "The site" if t.none else _capital(t.upgrades(t.answer))
-    s = "s" if t.none else ""
+    es = "es" if t.none else ""
     alone = " without upgrades" if t.none else ""
+    so_far = " simulated so far" if t.up.count < t.up.of else ""
     if t.state == C.NO_GOAL:
         return "No reliability goal is set, so no upgrade was looked for"
     if t.fits is True:
         goal = (
             "every goal" if t.many else "the reliability goal" if t.none else "the goal"
         )
-        return f"{what} reach{'es' if s else ''} {goal}{alone}{failed}"
+        return f"{what} reach{es} {goal}{alone}"
+    if t.lost:
+        return f"{what} reach{es} the goal in the search{alone}, but not when simulated again"
     if t.only_rule:
-        return "No set of units within the project’s rules reaches the goal"
-    if t.state == C.NOT_DECIDED:
-        who = "the site" if t.none else t.upgrades(t.answer)
-        return f"The simulation cannot decide yet whether {who} reach{'es' if s else ''} the goal{alone}{failed}"
+        return f"No set of units{so_far} within the project’s rules reaches the goal"
     if t.state == C.REACHED:
         # The figures are inside the goal, but the set is no answer.
         if t.answer.dispatch == C.NOT_SERVED:
@@ -401,6 +424,14 @@ def _head(t: _Told) -> str:
         else:
             why = "it is not known whether the project’s rules hold"
         return f"The figures are within the goal{alone}, but {why}"
+    if t.answer.dispatch == C.NOT_SERVED:
+        given = "" if t.none else f" with {t.upgrades(t.answer)}"
+        return f"The site cannot serve its load{given}, even when nothing fails"
+    if t.state == C.NOT_DECIDED:
+        who = "the site" if t.none else t.upgrades(t.answer)
+        return (
+            f"The simulation cannot decide yet whether {who} reach{es} the goal{alone}"
+        )
     if t.up.outcome != C.UNREACHABLE:
         return "No set simulated so far reaches the goal"
     if t.many:
@@ -410,12 +441,10 @@ def _head(t: _Told) -> str:
 
 def _sub(t: _Told) -> str:
     """The one figure of a single goal, in the period furthest from it. Several goals have a row each instead."""
-    units = (
-        f"for {t.upgrades(t.answer).removesuffix(' of upgrades')}: {t.units(t.answer)}"
-    )
-    closest = f"The closest design costs {units.removeprefix('for ')}."
+    cost = f"{t.cost(t.answer)}: {t.units(t.answer)}"
+    units, closest = f"for {cost}", f"The closest design costs {cost}."
     if len(t.goals) != 1:
-        return closest if t.missed and not t.none else ""
+        return closest if t.missed and not t.none and not t.lost else ""
     g, now = t.goals[0], t.worst[0]
     if now is None or now.state != C.JUDGED:
         why = f": {_clean(now.reason, MOST_TEXT)}" if now else ""
@@ -430,7 +459,7 @@ def _sub(t: _Told) -> str:
     ends = f"range {g.range(now)}. The goal is {g.limit}."
     if t.none:
         return f"{g.name}: {g.show(now.value)} {g.long}{furthest}, {ends}"
-    if t.missed:
+    if t.missed and not t.lost:
         then = f" {_capital(start)} it is {g.show(before.value)}." if before else ""
         return f"The closest design brings {_lower(g.name)} to {g.show(now.value)} {g.long}{furthest}, {units}.{then}"
     if before is None:
@@ -497,20 +526,37 @@ def _unjudged(g: _Of, x: C.Unjudged) -> str:
     return f"{_clean(x.reason, 200)}: this {way.format(size)} of the range"
 
 
+def _without_switchgear(g: _Of, i: C.Index) -> bool:
+    """Whether the whole range is within the limit once the switchgear faults are taken out."""
+    adds = math.fsum(x.adds for x in i.sized if x.id == C.SWITCHGEAR)
+    return i.state == C.JUDGED and g.within(i, adds)
+
+
 def _switchgear(t: _Told) -> list[dict]:
     """How much of the bad end of the range comes from switchgear faults, and whether that alone keeps the goal from
     being reached. No line for a goal without such an effect or one that is missed."""
     out = []
+    # They decide only when nothing else is open: no other figure, no effect of unknown size, no rule, no dispatch.
+    figures = [(g, t.at(t.answer, g, p.name)) for g in t.goals for p in t.r.site.periods]  # fmt: skip
+    decides = (
+        t.answer.dispatch == C.SERVED
+        and all(x.state == C.HELD for x in t.answer.limits)
+        and all(
+            i is not None
+            and not i.held_back
+            and (i.covered in (None, 1) or bool(i.unjudged))
+            and _without_switchgear(g, i)
+            for g, i in figures
+        )
+    )
     for g, i in zip(t.goals, t.worst):
         if i is None or i.state != C.JUDGED or t.missed:
             continue
         x = next((s for s in i.sized if s.id == C.SWITCHGEAR), None)
         if x is None or not x.adds:
             continue
-        end, limit = g.bad_end(i), g.target.limit
-        alone = (
-            end > limit >= end - x.adds if g.at_most else end < limit <= end + x.adds
-        )
+        end = g.bad_end(i)
+        alone = not g.within(i) and _without_switchgear(g, i)
         of = f"{g.name}: of" if t.many else "Of"
         if g.at_most:
             text = f"{of} the {g.show(end)} {g.unit} at the upper end, {g.show(x.adds)} come from switchgear faults."
@@ -518,11 +564,11 @@ def _switchgear(t: _Told) -> list[dict]:
             text = f"{of} what is missing at the lower end, {g.show(end)} {g.unit}, {g.show(x.adds)} points come from switchgear faults."
         if x.source.kind == C.ASSUMED:
             text += " Their failure rate is assumed, with repair around the clock."
-        if alone and i.held_back:
+        if alone and not decides:
             text += " Without them the range would be within the goal: more units do not reduce them, a switchboard in two sections would."
         elif alone:
             text += " They alone decide the answer: more units do not reduce them, a switchboard in two sections would."
-        out.append({**_line(text), "decides": alone})
+        out.append({**_line(text), "decides": alone and decides})
     return out
 
 
@@ -553,6 +599,19 @@ def _beside(t: _Told) -> list[dict]:
                 "assets",
             )
         )
+    if r.baseline.result is None:
+        why = _clean(r.baseline.reason, 200)
+        out.append(_line(f"There are no figures for the site without upgrades: {why}"))
+    if row.dispatch != C.SERVED:
+        word = "The load is not served" if row.dispatch == C.NOT_SERVED else "It is not known whether the load is served"  # fmt: skip
+        why = _clean(row.dispatch_reason, 200)
+        out.append(_line(f"{word} when nothing fails: {why}"))
+    if row.breaks:
+        rules = _and(f"“{t.limits[x]}”" for x in row.breaks)
+        many = "s" if len(row.breaks) > 1 else ""
+        out.append(
+            _line(f"This design breaks the project’s rule{many} {rules}", "solver")
+        )
     first = [x.capex_eur for x in r.baseline.dimensioned]
     known = math.fsum(x for x in first if x is not None)
     if known:
@@ -562,8 +621,8 @@ def _beside(t: _Told) -> list[dict]:
         elif not row.unpriced and row.capex_eur:
             text += f" Together {t.money(known + row.capex_eur)}."
         out.append(_line(text))
-    if up.without_limits is not None and up.without_limits != up.chosen:
-        free = up.simulated[up.without_limits]
+    free = None if up.without_limits is None else up.simulated[up.without_limits]
+    if free is not None and free.breaks and up.without_limits != up.chosen:
         broken = _and(f"“{t.limits[x]}”" for x in free.breaks)
         rule = f"the project’s rule{'s' if len(free.breaks) > 1 else ''} {broken}"
         text = (
@@ -572,19 +631,7 @@ def _beside(t: _Told) -> list[dict]:
             else f"Without {rule}, the site would reach the goal without upgrades"
         )
         out.append(_line(text, "solver"))
-    cheaper = [x for x in up.simulated[: up.chosen] if x.fits() is None]
-    if cheaper and not t.missed:
-        some = _and(
-            f"{t.units(x) or 'no upgrades'} for {t.upgrades(x).removesuffix(' of upgrades')}"
-            for x in cheaper[:2]
-        )
-        more = f", and {len(cheaper) - 2} more" if len(cheaper) > 2 else ""
-        are, they = ("is", "it reaches") if len(cheaper) == 1 else ("are", "they reach")
-        out.append(
-            _line(
-                f"Not settled: {some}{more} {are} cheaper, and it is not decided whether {they} the goal"
-            )
-        )
+    out += _cheaper(t)
     if up.count < up.of and t.goals:
         out.append(
             _line(
@@ -592,6 +639,31 @@ def _beside(t: _Told) -> list[dict]:
             )
         )
     return out
+
+
+def _cheaper(t: _Told) -> list[dict]:
+    """The sets before the chosen one of which it is not known whether they are an answer."""
+    found = [x for x in t.up.simulated[: t.up.chosen] if x.fits() is None]
+    if not found or t.missed:
+        return []
+    one = len(found) == 1
+    capex = t.r.goal.minimise == C.CAPEX
+    # With a price missing, nobody knows which one is cheaper; and the order of a lifetime goal is not that of the capex.
+    open_ = bool(t.answer.unpriced) or any(x.unpriced for x in found)
+    some = _and(
+        (t.units(x) or "no upgrades") + (f" for {t.cost(x)}" if capex else "")
+        for x in found[:2]
+    )
+    more = f", and {len(found) - 2} more" if len(found) > 2 else ""
+    if capex:
+        how = "may cost less" if open_ else f"{'is' if one else 'are'} cheaper"
+    else:
+        how = f"{'may have' if open_ else 'has' if one else 'have'} a lower lifetime cost"  # fmt: skip
+    rules = any(y.state == C.NOT_JUDGED for x in found for y in x.limits)
+    within = " within the project’s rules" if rules else ""
+    they = "it reaches" if one else "they reach"
+    text = f"Not settled: {some}{more} {how}, and it is not decided whether {they} the goal{within}"
+    return [_line(text)]
 
 
 def _goal_rows(t: _Told) -> dict:
@@ -633,7 +705,8 @@ def goal_sentence(r: C.Result) -> str:
     days = sorted({t.make_up.days for t in r.goal.targets if t.make_up})
     if days:
         d = " or ".join(_plain(x) for x in days)
-        out += f" A missed delivery still counts when it is made up within {d} days."
+        word = "day" if days == [1] else "days"
+        out += f" A missed delivery still counts when it is made up within {d} {word}."
     if len(r.site.periods) > 1:
         out += f" This holds in each of {_and(_clean(p.name) for p in r.site.periods)}."
     return out
@@ -643,8 +716,8 @@ def goal_sentence(r: C.Result) -> str:
 
 
 def _hours(hours: int) -> str:
-    if hours == 168:
-        return "one week"
+    if hours in (1, 24, 168):
+        return {1: "one hour", 24: "one day", 168: "one week"}[hours]
     return f"{hours // 24:,} days" if hours % 24 == 0 else f"{hours:,} hours"
 
 
@@ -675,7 +748,7 @@ def _missing(t: _Told) -> list[dict]:
     elif t.state == C.NOT_DECIDED:
         out.append(_line("It is not decided whether the goal is reached"))
     elif t.fits is not True:
-        out.append(_line(_head(t)))
+        out.append(_line(_verdict(t)))
     elif t.up.outcome not in (C.PROVEN, C.NOT_NEEDED):
         out.append(
             _line(
@@ -689,7 +762,11 @@ def _missing(t: _Told) -> list[dict]:
                 f"The grid checks {word}: {_clean(r.compliance.reason or 'no reason given', 200)}"
             )
         )
-    for x, when in _checks(t, (C.OPEN, C.NOT_RUN)):
+    open_ = _checks(t, (C.OPEN, C.NOT_RUN))
+    if r.compliance.status == C.OPEN and not open_:
+        why = _clean(r.compliance.reason, 200)
+        out.append(_line(f"The grid checks are not decided: {why}"))
+    for x, when in open_:
         out.append(
             _line(
                 f"A grid check was not made{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 150))}"
@@ -740,6 +817,8 @@ def _missing(t: _Told) -> list[dict]:
     # A reason that the records do not give in the same words is never dropped, even where another line says it too.
     given = {x.text for x in (*r.left_out, *held)}
     given |= {y for x in r.compliance.checks for y in (x.label, x.detail)}
+    if not t.load_flow:
+        given.add(NO_LOAD_FLOW)  # the mark has these words, the first line says more
     out += [_line(x) for x in r.verdict.reasons if x not in given]
     return _once(out)
 
@@ -795,7 +874,7 @@ def _needed(milli: int) -> int:
 
 def _source(s: C.Source) -> str:
     word, text = SOURCES.get(s.kind, "Source not recorded"), _clean(s.text)
-    return word if text.lower() == word.lower() else f"{word}, {_lower(text)}"
+    return word if text.lower() == word.lower() else f"{word}, {text}"
 
 
 def _and_source(text: str, s: C.Source) -> str:
@@ -804,18 +883,17 @@ def _and_source(text: str, s: C.Source) -> str:
 
 def _assumed(t: _Told) -> dict:
     """Every input that is assumed, by kind, with its value and its source. One that the user only confirmed counts."""
-    r, out = t.r, []
+    # A dict, for the list of inputs can name a value again that a unit already has.
+    r, out = t.r, {}
 
     def add(kind: str, name: str, value: str, source: C.Source) -> None:
         if source.kind == C.ASSUMED:
-            out.append(
-                {
-                    "kind": kind,
-                    "name": _clean(name),
-                    "value": _clean(value),
-                    "source": _source(source),
-                }
-            )
+            out[kind, name, value, source.kind, source.text] = {
+                "kind": kind,
+                "name": _clean(name),
+                "value": _clean(value),
+                "source": _source(source),
+            }
 
     for c in r.candidates:
         label = (
@@ -846,7 +924,10 @@ def _assumed(t: _Told) -> dict:
         add("goal", g.name, f"{g.limit} {g.unit}", g.target.source)
         if m is not None:
             add(
-                "goal", f"{g.name}: time to make up", f"{_plain(m.days)} days", m.source
+                "goal",
+                f"{g.name}: time to make up",
+                f"{_plain(m.days)} day{'' if m.days == 1 else 's'}",
+                m.source,
             )
     for p in r.goal.products:
         add(
@@ -880,7 +961,7 @@ def _assumed(t: _Told) -> dict:
                 f"{'none' if value is None else value} {x.unit}",
                 x.source,
             )
-    rows = sorted(out, key=lambda x: list(KINDS).index(x["kind"]))
+    rows = sorted(out.values(), key=lambda x: list(KINDS).index(x["kind"]))
     kinds = [
         {"kind": k, "title": KINDS[k], "count": n}
         for k in KINDS

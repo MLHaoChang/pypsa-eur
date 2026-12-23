@@ -6,7 +6,7 @@
   "reason": "Reading the stored result of an integrated design is not available from chat yet, and its page is still being built. No study step holds it.",
   "page": "Results page",
   "panel": null,
-  "keywords": ["integrated", "upgrades", "validated"],
+  "keywords": ["integrated"],
   "routes": [["GET", "/api/projects/{name}/integrated-design"]]
  }]
 }

@@ -14,6 +14,7 @@ failure without anything from the file.
 from __future__ import annotations
 
 import logging
+import traceback
 
 from fastapi import APIRouter
 
@@ -40,8 +41,11 @@ def stored_design(proj: AuthorizedProject) -> dict:
         now = inputs.now(proj.directory, ctx)
         return words.view(store.read(proj.directory, now))
     except Exception as exc:  # noqa: BLE001 - a stored file must never fail this read
-        # The kind alone: the message of a failed read can hold a piece of the file.
-        logger.error("integrated design: cannot be read (%s)", type(exc).__name__)
+        # The kind and the place, never the message: that of a failed read can hold a piece of the file.
+        where = "".join(traceback.format_tb(exc.__traceback__))
+        logger.error(
+            "integrated design: cannot be read (%s)\n%s", type(exc).__name__, where
+        )
         return words.CANNOT_BE_READ
 
 
