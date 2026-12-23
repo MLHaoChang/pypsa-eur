@@ -2321,6 +2321,11 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              {redTable.selection?.note && (
+                <p className="text-[10px] text-muted" data-testid="eh-redundancy-selection-note">
+                  {redTable.selection.note}
+                </p>
+              )}
               {redundancyNotes(redTable).map(({ id, note }) => (
                 <p key={id} className="text-[10px] text-muted" data-testid={`eh-redundancy-note-${id}`}>
                   {note}

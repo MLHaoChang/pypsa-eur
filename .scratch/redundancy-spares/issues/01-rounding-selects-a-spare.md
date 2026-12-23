@@ -3,7 +3,7 @@
 
 # 01 Rounding in the solve selects a spare the site does not need
 
-Status: needs-triage
+Status: done in the PR of this branch (E4-31)
 Review: GK A2
 
 `services/adequacy/redundancy.select_redundancy_option` takes the lowest cost to the last digit. Where no option builds anything, all costs are equal, and the rounding of the solve decides.

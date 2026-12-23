@@ -118,11 +118,101 @@ def expand_redundancy_domain(
     return tuple(out)
 
 
+#: Costs of two LP solves closer than this share are equal: ten times HiGHS's
+#: default tolerance (1e-7), as ``dc_curtailment.CARRY_IN_FLOOR_MWH`` (assumed).
+COST_TOLERANCE = 1e-6
+#: Below this an option adds nothing: the solve's noise on a size.
+_ADDED_MW_FLOOR = 1e-3
+_OPTION_WORDS = {
+    "base": "Base design",
+    "n1_generation": "Spare generation",
+    "n1_conversion": "Spare conversion",
+    "parallel_storage": "Parallel storage",
+}
+
+
+def option_words(scenario_id: str) -> str:
+    """The option's id in words, as the panel shows it."""
+    kind, _, count = scenario_id.partition("@")
+    words = _OPTION_WORDS.get(kind)
+    if words is None:
+        return scenario_id
+    return f"{words} ({count})" if count else words
+
+
+def _cost_tolerance(cfg, network) -> float:
+    """The relative accuracy of the compared costs: the MIP gap where the
+    solve has whole units, else the LP's."""
+    from services.solver.assumptions import _MIP_KEYS_BY_SOLVER
+    from services.solver.process_uc import committable_counts
+
+    options = dict(getattr(cfg, "solver_options", None) or {})
+    found = [COST_TOLERANCE]
+    for key in ("primal_feasibility_tolerance", "dual_feasibility_tolerance"):
+        found.append(10.0 * _finite(options.get(key)))
+    if any(committable_counts(network)):
+        gap_key = _MIP_KEYS_BY_SOLVER.get(
+            str(getattr(cfg, "solver_name", "highs")).lower(), ("",))[0]
+        found.append(_finite(options.get(gap_key, getattr(cfg, "mip_gap", 0.01))))
+    return max(found)
+
+
+def _finite(value) -> float:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return out if math.isfinite(out) else 0.0
+
+
+def _added_mw(network, applied: list[dict[str, Any]]) -> float:
+    """What the solve built of the option: the size of its spares, or the
+    growth of the unit it may enlarge."""
+    frames = {"Generator": network.generators, "Link": network.links,
+              "StorageUnit": network.storage_units}
+    total = 0.0
+    for a in applied:
+        df = frames.get(a["component"])
+        if df is None or not bool(df.at[a["name"], "p_nom_extendable"]):
+            continue
+        total += max(_finite(df.at[a["name"], "p_nom_opt"])
+                     - _finite(a.get("base_mw")), 0.0)
+    return total
+
+
+def _selection_note(options, selected, equal) -> str | None:
+    """What a bare "selected" hides: costs that are equal, options that were
+    not compared."""
+    said = []
+    others = [o for o in options if o.get("scenario_id") != "base"]
+    solved = [o for o in others if o.get("status") in ("ok", "optimal")
+              and not o.get("not_applicable")]
+    built = [_finite(o.get("added_mw")) for o in solved if "added_mw" in o]
+    if (selected.get("scenario_id") == "base" and solved and len(built) == len(solved)
+            and max(built) < _ADDED_MW_FLOOR):
+        said.append("No option adds any equipment: the site meets the target "
+                    "without it, so no extra equipment is recommended.")
+    elif equal:
+        said.append(f"Equal cost within the accuracy of the solve: "
+                    f"{', '.join(option_words(o['scenario_id']) for o in (selected, *equal))}.")
+        said.append("No extra equipment is recommended."
+                    if selected.get("scenario_id") == "base"
+                    else "The one that adds the least is selected.")
+    left_out = [option_words(o["scenario_id"]) for o in others if o not in solved]
+    if left_out:
+        said.append(f"Not compared: {', '.join(left_out)}.")
+    return " ".join(said) or None
+
+
 def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
     """Least-cost option among those meeting the ENS target (P3b).
 
+    Costs that agree within ``cost_tolerance`` of the cheapest are equal:
+    then no redundancy wins, and after it the option that adds the least.
+
     ``losers`` fail the same ENS metric (``meets_target`` False).
-    ``dominated`` meet the target but cost more than the selected option.
+    ``equal_cost`` meet the target at the cost of the selected option;
+    ``dominated`` meet it and cost more.
     """
     if table.get("aborted"):
         raise RedundancyScenarioError(
@@ -138,7 +228,12 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
     if not feasible:
         raise RedundancyScenarioError(
             "no feasible redundancy option meets the ENS target")
-    selected = min(feasible, key=lambda o: float(o["cost_at_target_eur"]))
+    cheapest = min(float(o["cost_at_target_eur"]) for o in feasible)
+    margin = float(table.get("cost_tolerance") or COST_TOLERANCE) * abs(cheapest)
+    equal = [o for o in feasible
+             if float(o["cost_at_target_eur"]) - cheapest <= margin]
+    selected = min(equal, key=lambda o: (o.get("scenario_id") != "base",
+                                         float(o.get("added_mw") or 0.0)))
     selected_id = selected.get("scenario_id")
     losers = [
         o for o in options
@@ -149,13 +244,16 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
     ]
     dominated = [
         o for o in feasible
-        if o.get("scenario_id") != selected_id
+        if o not in equal
     ]
+    equal = [o for o in equal if o is not selected]
     return {
         "selected_id": selected_id,
         "selected": selected,
         "losers": losers,
         "dominated": dominated,
+        "equal_cost": equal,
+        "note": _selection_note(options, selected, equal),
         "selection_rule": "least_cost_meeting_ens_target",
         "certify_method": table.get("certify_method", "ens"),
         "mc_certify_cadence": MC_CERTIFY_CADENCE,
@@ -438,8 +536,8 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                 # The solve refuses a unit it could enlarge for nothing.
                 return lambda: None, _na_mutation(
                     scenario_id,
-                    f"the model has no investment cost for a larger {link_name}, "
-                    "so the option has no cost to compare")
+                    f"{link_name} has no investment cost, so a larger one cannot be "
+                    "compared: enter its capital cost in the model")
             n.links.at[link_name, "p_nom_max"] = new_max
             n.links.at[link_name, "p_nom_extendable"] = True
             if fixed:
@@ -718,6 +816,7 @@ def compare_redundancy_scenarios(
                 "excludes_shed_cost": True,
                 "cost_basis": mutation["cost_basis"],
                 "applied": mutation["applied"],
+                "added_mw": _added_mw(nn, mutation["applied"]),
                 "cost_note": _cost_note(mutation["applied"]),
                 "not_applicable": False,
                 "effective_voll": effective_voll,
@@ -737,6 +836,7 @@ def compare_redundancy_scenarios(
     out = {
         "certify_method": "ens",
         "ens_cap_permyriad": float(ens_cap),
+        "cost_tolerance": _cost_tolerance(cfg, network),
         "pack_hash": pack_hash,
         "assumptions_hash": assumptions_hash,
         "options": options,
@@ -788,13 +888,14 @@ def redundancy_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
         return "not_established", "no redundancy option solved"
     if len(solved) < 2:
         return "not_established", "fewer than two comparable solved options"
-    return "ok", selected_cost_note(table)
+    notes = ((table.get("selection") or {}).get("note"), selected_cost_note(table))
+    return "ok", " ".join(filter(None, notes)) or None
 
 
 def selected_cost_note(table: dict[str, Any]) -> str | None:
     """The selected option's ``cost_note`` with its subject; None without
-    one. Only the spare conversion has a note."""
+    one."""
     selected = (table.get("selection") or {}).get("selected_id")
     note = next((o.get("cost_note") for o in table.get("options") or []
                  if selected and o.get("scenario_id") == selected), None)
-    return f"Spare conversion: {note}" if note else None
+    return f"{option_words(selected)}: {note}" if note else None

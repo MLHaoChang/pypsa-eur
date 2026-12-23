@@ -1036,7 +1036,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
         { scenario_id: 'n1_conversion', status: 'ok', cost_at_target_eur: 1.2e6,
           meets_target: true, cost_note: 'the cost leaves out the supply behind it.' },
       ],
-      selection: { selected_id: 'n1_conversion' },
+      selection: { selected_id: 'n1_conversion', note: 'Not compared: Parallel storage (1).' },
     } as never)
     await openPanel()
     expect((await screen.findByTestId('eh-redundancy-selected')).textContent)
@@ -1047,6 +1047,8 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     expect(cost('base')).not.toContain('*')
     expect(screen.getByTestId('eh-redundancy-note-n1_conversion').textContent)
       .toBe('* Spare conversion: the cost leaves out the supply behind it.')
+    expect(screen.getByTestId('eh-redundancy-selection-note').textContent)
+      .toBe('Not compared: Parallel storage (1).')
   })
 
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {

@@ -46,7 +46,7 @@ def _reason(n):
     return record["not_applicable_reason"]
 
 
-UNPRICED = "the model has no investment cost for a larger {}, so the option has no cost to compare"
+UNPRICED = "{} has no investment cost, so a larger one cannot be compared: enter its capital cost in the model"
 
 
 def _with_link(n, *, bus0, bus1, name="fc", role="eh_conversion", **kw):

@@ -1,3 +1,5 @@
 * Fix(pypsa-gui): The redundancy option "N-1 conversion" adds a spare unit that can bring power to the site. Its link pointed away from the site, so the option read "infeasible" on every short site without a conversion unit. The spares of all redundancy options now stand on the bus of the site's largest electrical load. An option that cannot help, such as a larger electrolyser or any spare at a plant without a load, says "not applicable" with the reason.
 
 * Fix(pypsa-gui): A redundancy option that enlarges a standing unit keeps that unit. The solve could drop it and its cost, so the option looked cheaper than no redundancy at all. The table, the study review and the report say what an option's cost leaves out.
+
+* Fix(pypsa-gui): Redundancy options that cost the same count as equal, and the study then recommends no extra equipment. The rounding of the solve used to pick a spare that brings nothing, as on both hydrogen hub templates. The study says when no option adds anything and which options it could not compare.
