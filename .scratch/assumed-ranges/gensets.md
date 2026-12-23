@@ -3,11 +3,11 @@
 
 # Diesel and gas engines: sources and a range
 
-Status: proposal of 23 December 2026, GK A2 chooses. No template result with these values has been looked at. No code uses them.
+Status: chosen by GK A2 on 23 December 2026, for the owner. No template result with these values has been looked at. No code uses them.
 
 Today, without a source: 5 % and 48 h for each 3 MW diesel engine (both microgrids), 3 % and 24 h for each 10 MW gas engine (both data centres).
 
-## Proposal
+## The range
 
 | Machine | Good end, a year x hours | Bad end, a year x hours | Out of service, good to bad |
 |---|---|---|---|
@@ -16,16 +16,19 @@ Today, without a source: 5 % and 48 h for each 3 MW diesel engine (both microgri
 
 **The bad end is worse than today's 5 % and 3 %.** It is also worse than the roughly 5.5 % up to which the microgrid with both boards split still holds.
 
-**Bad end: step 1 of the rule in `template-table.md`.** NERC publishes how much of the time an engine was out *when it was needed* (EFORd). That is the figure the reliability run needs. The class covers all piston engines, diesel and gas (unit codes 400 to 499). The highest five-year figure in NERC's own tables is 12.31 % (2010 to 2014, 203 engines).
+**Bad end: step 1 of the rule in `template-table.md`.** NERC publishes how much of the time an engine was out *when it was needed* (EFORd). That is the figure the reliability run needs. "Equivalent" means that hours at reduced output count as lost hours in part, so it reads slightly high; the brochures do not give the figure without them (FORd). The class covers all piston engines, diesel and gas (unit codes 400 to 499). The highest five-year figure in NERC's own tables is 12.31 % (2010 to 2014, 203 engines).
 
 **Its hours: 478 h, the longest repair time in any survey** (IEEE 1980, standby engines). NERC gives no repair time. With 478 h, 12.31 % means 2.3 failures a year. The surveys that count per calendar year saw 0.1 to 4.9. With the 37 h of the US Army data it would take 29 failures a year, which nobody saw.
 
 **Good end: failures and hours from one survey each.** Diesel: the Army survey's packaged engines in continuous use. Gas: the DOE survey's engines of 800 kW to 3 MW.
 
-## To decide
+**A site with its own records should enter its own figure.** NERC's engines ran 7 to 21 % of the time in power plants; a well kept site engine can be much better. That is the way out of "not decided", and the note beside the assumed range says so.
 
-1. **12.31 % or 14.41 %?** ISO New England's copy of the NERC tables shows 14.41 % for 2007 to 2011. NERC no longer offers that edition, and the copy has at least one mistake: for 2011 to 2015 it shows 3.70 %, which is the figure for 2015 alone; NERC's own is 8.97 %. Proposed: 12.31 %, the highest figure that can be read in the original. Both are above 5.5 %.
-2. **One bad end for both fuels?** NERC does not separate them. The one survey of gas engines alone gives less: the worst single engine of 800 kW to 3 MW was out 6.63 %. Proposed: one bad end, because step 1 takes the largest.
+## Decided by GK A2
+
+1. **12.31 %, not 14.41 %.** ISO New England's copy of the NERC tables shows 14.41 % for 2007 to 2011. NERC no longer offers that edition, and the copy has a mistake: for 2011 to 2015 it shows 3.70 %, which is the figure for 2015 alone; NERC's own is 8.97 %. Nobody can check 14.41 % in the original.
+2. **One bad end for both fuels.** Step 1 takes the largest, and NERC's class covers both. The one survey of gas engines alone gives less: the worst single engine of 800 kW to 3 MW was out 6.63 %.
+3. **Rates per running hour of standby engines stay out**, see below.
 
 ## Sources
 
@@ -33,7 +36,7 @@ Today, without a source: 5 % and 48 h for each 3 MW diesel engine (both microgri
 
 | Source | Engines | Counted | Figures | Failed starts |
 |---|---|---|---|---|
-| NERC, Generating Unit Statistical Brochures 3 and 4, five-year editions [1] | piston engines of power plants, all sizes; running 7 to 21 % of the time | 151 to 219 engines, 657 to 908 engine years (where given) | EFORd: 12.31 % (2010-14), 8.97 (2011-15), 5.83 (2012-16), 5.87, 6.23, 7.23, 7.92, 6.58, 6.12, 6.40, 6.32, 6.47 % (2021-25). Single years: 3.70 % (2015) to 11.28 % (2019) | **partly**: the hours out after a failed start are in, the missed start itself is not. Starts that worked: 98.2 to 99.6 % |
+| NERC, Generating Unit Statistical Brochures 3 and 4, five-year editions [1] | piston engines of power plants, all sizes; running 7 to 21 % of the time | 151 to 219 engines, 584 to 908 engine years | EFORd: 12.31 % (2010-14), 8.97 (2011-15), 5.83 (2012-16), 5.87, 6.23, 7.23, 7.92, 6.58, 6.12, 6.40, 6.32, 6.47 % (2021-25). Single years: 3.70 % (2015) to 11.28 % (2019) | **partly**: the hours out after a failed start are in, the missed start itself is not. Starts that worked: 98.2 to 99.6 % |
 | US Army, TM 5-698-5, p. B-6 (PDF p. 26) [2] | diesel, packaged, 250 kW to 1.5 MW, continuous | 155 failures, 266 engine years | 0.583 a year x 25.7 h = 15 h/yr | not stated; no starts recorded |
 | same | same, standby | 83 failures, 672 engine years | 0.124 x 18.3 h = 2.3 h/yr | same |
 | same | diesel, unpackaged, 750 kW to 7 MW, continuous | 328 failures, 181 engine years | 1.816 x 25.1 h = 46 h/yr | same |
@@ -49,20 +52,26 @@ Today, without a source: 5 % and 48 h for each 3 MW diesel engine (both microgri
 
 ## Three things kept apart (issue 30, point 8)
 
-**1. Failures while running, and hours out:** the range above. Standby and continuous duty are separate rows in the table of sources. The proposal uses continuous duty for the good end; NERC's engines ran 7 to 21 % of the time, on demand.
+**1. Failures while running, and hours out:** the range above. Standby and continuous duty are separate rows in the table of sources. The range uses continuous duty for the good end; NERC's engines ran 7 to 21 % of the time, on demand.
 
-**2. Failures to start, per demand (E4-40).** Observed: 0.13 % (239 well kept US engines), 0.66 % (US nuclear plants), 0.94 % (well kept fleet of PowerSecure, [3] p. 19, PDF p. 27), 1.3 % (IEEE 1980), 1.65 % (147 poorly kept Hong Kong engines), 0.4 to 1.8 % (NERC, 86 to 219 engines). Bollen's table 33 (p. 76) also has 1 in 270, 1 in 58, 1 in 55 (twice), 1 in 33 and 1 in 11 starts. The last two come without an interval. If E4-40 adds failed starts to NERC's 12.31 %, the hours out after a failed start are counted twice; the missed start itself is not.
+**2. Failures to start, per demand (E4-40): 0.13 % to 1.88 %.** The good end is the well kept US engines, the bad end the upper limit of the Hong Kong interval (1.44 to 1.88 %, [6] table 3). Observed: 0.13 % (239 well kept US engines), 0.66 % (US nuclear plants), 0.94 % (well kept fleet of PowerSecure, [3] p. 19, PDF p. 27), 1.3 % (IEEE 1980), 1.65 % (147 poorly kept Hong Kong engines), 0.4 to 1.8 % (NERC, 86 to 219 engines). Bollen's table 33 (p. 76) also has 1 in 270, 1 in 58, 1 in 55 (twice), 1 in 33 and 1 in 11 starts. The last two stay out: how many starts stand behind them is not known. If E4-40 adds failed starts to NERC's 12.31 %, the hours out after a failed start are counted twice; the missed start itself is not.
 
-**3. Several failing together.** US nuclear plants, 2006 to 2020: 3 shared events beside about 182 single failures while running, 1 beside about 153 while starting [7]. The share of failure events that takes more than one engine of a group:
+**3. Several failing together.** US nuclear plants, two editions [7], [8]. The share of failure events that takes more than one engine of a group, mean with the 95 % limit in brackets:
 
-| Group | While running: two engines | all three | At start: two engines | all three |
-|---|---|---|---|---|
-| 2 engines | 1.4 % (0.2 to 3.3) | - | 0.8 % (0.1 to 2.2) | - |
-| 3 engines | 1.1 % (0.3 to 2.4) | 0.35 % (0.01 to 1.1) | 0.5 % (0.05 to 1.3) | 0.27 % (0.01 to 0.9) |
+| Group | Edition | Failure | Two engines | Three | Four |
+|---|---|---|---|---|---|
+| 3 engines | 2006 to 2020 | running | 1.10 % (2.43) | 0.35 % (1.13) | - |
+| 3 engines | 2006 to 2020 | at start | 0.47 % (1.25) | 0.27 % (0.88) | - |
+| 4 engines | 2006 to 2020 | running | 0.71 % (1.62) | 0.46 % (1.20) | 0.15 % (0.60) |
+| 4 engines | 2006 to 2020 | at start | 0.38 % (0.98) | 0.23 % (0.70) | 0.12 % (0.47) |
+| 3 engines | 1997 to 2010 | running | 0.81 % (2.10) | 0.42 % (1.37) | - |
+| 3 engines | 1997 to 2010 | at start | 0.71 % (1.59) | 0.38 % (1.05) | - |
+| 4 engines | 1997 to 2010 | running | 0.70 % (**1.72**) | 0.37 % (**1.12**) | 0.19 % (**0.73**) |
+| 4 engines | 1997 to 2010 | at start | 0.60 % (**1.29**) | 0.33 % (**0.85**) | 0.16 % (**0.54**) |
 
-Means, with the 5 and 95 % limits in brackets. Pages 381 and 387 (PDF pp. 401 and 407).
-
-- **These are shares of events, not of one engine's failures.** Counted per engine of a group of three, about 3.2 % of its failures while running are shared: (2 x 1.10 + 3 x 0.35) / (98.56 + 2 x 1.10 + 3 x 0.35).
+- **Bad end (GK A2): the bold figures of the older edition**, because more shared events stand behind it: 4 running and 4 starting, against 3 and 1 in the newer one. Pages: 2006 to 2020, pp. 381 and 387 (PDF pp. 401 and 407); 1997 to 2010, pp. 329 and 333.
+- **Not for the app's common-cause group.** That group takes every engine out at once, while about two thirds of these failures take only two of three. E4-40 builds it by group size.
+- **These are shares of events, not of one engine's failures.** Counted per engine of a group of three, about 3.2 % of its failures while running are shared: (2 x 1.10 + 3 x 0.35) / (98.56 + 2 x 1.10 + 3 x 0.35), from the newer edition.
 - **Few events stand behind it**, and nuclear plants look after their engines closely. A poorly kept site will not do better. No figure for ordinary standby engines was found.
 - **No double counting:** the shared failures are part of the 12.31 %, not on top of it.
 - The templates assume no shared failures between engines today.
@@ -70,7 +79,7 @@ Means, with the 5 and 95 % limits in brackets. Pages 381 and 387 (PDF pp. 401 an
 ## What was left out, and why
 
 - **Rates per running hour of standby engines** (185 h, 61 h). They cannot be turned into a share of the year without knowing how long the engine runs. Applied to an engine that runs all year they would give a machine that is broken most of the time, which no survey of continuous engines saw. Whoever simulates a long outage on standby engines must look at them again: a poorly kept one then fails after 61 h on average.
-- **Planned maintenance** is in none of the figures of the proposal. NERC's engines were out for it another 2 to 6 % of the time.
+- **Planned maintenance** is in none of the figures of the range. NERC's engines were out for it another 2 to 6 % of the time.
 - **Which size the NERC engines have** is not published. Smaller engines report voluntarily.
 - **The gas turbines and the combined cycle of the data centres** also carry 3 % and 24 h without a source. NERC has separate classes for them. Not part of this table.
 
@@ -83,3 +92,4 @@ Means, with the 5 and 95 % limits in brackets. Pages 381 and 387 (PDF pp. 401 an
 5. M.H.J. Bollen, TU Eindhoven report 93-E-276, 1993. The surveys were read through this report, not in the original.
 6. J. Marqusee, D. Jenket, "Reliability of Emergency and Standby Diesel Generators: Impact on Energy Resiliency Solutions", Applied Energy 268, 2020, accepted manuscript, https://www.osti.gov/biblio/1659849
 7. Z. Ma, K. Kvarfordt, "CCF Parameter Estimations, 2020 Update", INL/EXT-21-62940, revision 1, 2022, https://nrcoe.inl.gov/publicdocs/CCF/ccfparamest2020rev1.pdf
+8. US NRC, "CCF Parameter Estimations, 2010 Update", data 1997 to 2010, https://nrcoe.inl.gov/publicdocs/CCF/ccfparamest2010.pdf
