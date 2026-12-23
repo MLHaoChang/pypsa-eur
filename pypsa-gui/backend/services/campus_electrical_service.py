@@ -52,7 +52,8 @@ The functions:
   and the needs that run could not meet, ``unresolved``; owner decision
   2026-10-13). Read only; ``get_state`` carries only the counts and the
   method, ``owner_assets_count``, ``owner_assets_unresolved`` and
-  ``owner_assets_method``.
+  ``owner_assets_method``, or ``owner_assets_error`` where the case refuses
+  the run's table.
 * ``start_milp_job``, ``milp_job_status``, ``cancel_milp_job``: the joint
   optimisation (plan C11's MILP) as a background job, in the report job's
   shape (``services/reports/report_job.py``): one job at a time on a daemon
@@ -1639,7 +1640,12 @@ def get_state(project) -> dict:
     results = _results(d / "run")
     cost, reason = hub_cost(project) if results else (None, "no study has run yet")
     method, source = _owner_source(project)
-    owner_assets = _owner_assets(method, source)
+    owner_assets, owner_assets_error = [], None
+    try:
+        owner_assets = _owner_assets(method, source)
+    except HTTPException as exc:                 # the investment case refuses it; here the study can be run again
+        logger.warning("campus owner assets not read for %s", project.name, exc_info=True)
+        owner_assets_error = str(exc.detail)
     stale = bool(results) and _stale(project, d)
     dips = (results or {}).get("dips_restart")
     if stale and dips and "inputs" in dips:
@@ -1648,9 +1654,10 @@ def get_state(project) -> dict:
     if hfilter and not (d / "run" / HARMONIC_FILTER_ERROR).is_file():  # a design that ran: its record's freshness
         hfilter.update(harmonic_filter_freshness(project, d / "run", hfilter.get("record_sha256")))
     return {
-        "owner_assets_count": len(owner_assets),
+        "owner_assets_count": None if owner_assets_error else len(owner_assets),
         "owner_assets_unresolved": len(_owner_unresolved(source)),
         "owner_assets_method": method if owner_assets else None,
+        "owner_assets_error": owner_assets_error,
         "campus_yaml": campus.read_text() if campus.is_file() else None,
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "profiles": profiles(project),
@@ -1683,7 +1690,7 @@ INVESTMENT_NOTES = (
     "the PCC voltage is the grid's set-point and never a campus measure: it is reported at once, with nothing "
     "bought for it. taps lists every position used.",
     "A steady-state study at the critical hours, with an asset bought from the first period that needs it; "
-    "unresolved needs are priced but not summed.",
+    "no unresolved need is in the totals, and one that nothing in the library meets has empty costs, not 0.",
     "An asset whose life ends inside the study horizon (the project's investment-period weightings, in "
     "scope.horizon; a single-period study spans one year) is bought again like for like: renew rows, one per "
     "purchase, linked by lineage and replaces. An existing asset is renewed from its commissioning year, or "
@@ -1695,7 +1702,8 @@ INVESTMENT_NOTES = (
     "with the existing ones under the tolerances in scope.parallel, which are assumed, not from a standard; a "
     "vector group that is not given is assumed compatible and the row says so.",
     "The costs hold only what is bought or renewed. A cable or switchgear that needs no purchase, or that the library "
-    "has no price for, has a row with the status not_costed, empty costs and its reason; existing equipment whose replacement has no price is kept with empty costs, too. "
+    "has no price for, has a row with the status not_costed, empty costs and its reason; existing equipment whose replacement has no price is kept with empty costs, too, "
+    "and so is an unresolved need that nothing in the library meets. "
     "not_costed counts them all. Empty is not 0. null means not recorded: the run is from before the count, run the study again.",
 )
 
@@ -1721,6 +1729,7 @@ def get_investment(project) -> dict:
         "hub_cost": state["hub_cost"], "hub_cost_reason": state["hub_cost_reason"],
         "library_is_default": _library_text(campus_dir(project))[1], "cost_basis": res["cost_basis"],
         "stale": state["stale"], "owner_assets_method": state["owner_assets_method"],
+        "owner_assets_error": state["owner_assets_error"],
         "notes": list(INVESTMENT_NOTES),
     }
 

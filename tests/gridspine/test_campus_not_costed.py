@@ -34,6 +34,7 @@ from tests.gridspine.test_campus_invest import (
     lowpf_spec,
     row,
     sg,
+    single_spec,
     tr,
     wide_cable_spec,
 )
@@ -269,6 +270,27 @@ def test_what_the_file_says_exists_is_kept_without_a_price(tmp_path):
     r = row(out, "cable CB1")
     assert (r["status"], r["existing"], _empty(r)) == ("kept", True, True)
     assert r["reason"].startswith("replacement unpriced: no library_id")
+
+
+def test_a_need_the_library_cannot_meet_has_no_cost_and_is_counted(tmp_path):
+    """A cost of 0 would hide the one purchase that is known to be missing."""
+    kinds = {"transformers": [tr("T10", 10.0, 1e6)]}
+    out = _run(tmp_path, single_spec(), kinds=kinds)
+    inv = out["investment"]
+    r = row(out, "transformer TR1")
+    assert (r["status"], r["library_id"] is None, _empty(r)) == (
+        "unresolved",
+        True,
+        True,
+    )
+    assert (
+        out["scope"]["not_costed"]
+        == inv["annualised_eur_per_a"].isna().sum()
+        > (inv["status"] == "not_costed").sum()
+    )
+    assert (
+        out["cost"]["annualised_eur_per_a"] == 0.0
+    ).all() and campus_invest.ranked_annual(inv) == 0.0
 
 
 def _with_bank(**more):

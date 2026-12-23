@@ -135,6 +135,17 @@ def test_a_row_with_an_unknown_status_is_refused_never_bought(hub):  # noqa: F81
     )
 
 
+def test_the_study_page_stays_readable_with_a_status_it_does_not_know(hub):  # noqa: F811
+    rows = purchase_rows()
+    fake_investment(hub, rows)
+    fine = ce.get_state(hub)
+    assert fine["owner_assets_error"] is None and fine["owner_assets_count"] > 0
+    fake_investment(hub, [{**rows[0], "status": "leased"}, *rows[1:]])
+    state = ce.get_state(hub)
+    assert state["owner_assets_error"].startswith(f"{rows[0]['need']}: ")
+    assert (state["owner_assets_count"], state["owner_assets_method"]) == (None, None)
+
+
 def test_the_joint_optimisation_says_its_own_count(hub, monkeypatch):  # noqa: F811
     run_milp(hub, monkeypatch)
     _record(milp_dir(hub), 7)

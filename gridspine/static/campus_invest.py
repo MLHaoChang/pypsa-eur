@@ -1287,9 +1287,10 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
                     for r in kept:
                         r["reason"] = "; ".join(x for x in (need.unresolved, r["reason"]) if x)
                 rows += kept
-            else:
+            else:                                          # nothing in the library meets it: no cost, which is not 0
+                nil = math.nan if need.unresolved else 0.0
                 rows.append({**base, "library_id": None, "kind": "none", "units": 0, "invest_period": periods[0],
-                             "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
+                             **dict.fromkeys(COST_COLUMNS, nil),
                              "lifetime_a": math.inf, "status": status if need.unresolved else "not_needed"})
             continue
         if cand.keep:                                     # an addition: the kept units, then the new ones

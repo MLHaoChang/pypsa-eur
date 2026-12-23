@@ -207,6 +207,11 @@ function CostBasisLine({ basis }: { basis: CostBasis }) {
  *  chose it (`owner_assets_method`), and, when it is the least cost beside a joint
  *  optimisation, why. Nothing when the case takes no assets. */
 function IcSourceLine({ state }: { state: CampusState }) {
+  if (state.owner_assets_error) return (
+    <p data-testid="invest-ic-error" role="alert" className="text-[12px] text-danger mb-2">
+      The investment case cannot take this study's purchases. {state.owner_assets_error}. Run the study again.
+    </p>
+  )
   const method = state.owner_assets_method
   if (method !== 'milp' && method !== 'least_cost') return null
   const milp = state.milp?.results ? state.milp : null
@@ -317,8 +322,8 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         <CostTable cost={cost} hub={hub} />
         <NotCostedLine count={r.not_costed} table="Investment table" run="study" />
         <p className="text-[11px] text-muted mt-2">
-          Reported alongside the hub's cost; the hub's optimisation is unchanged. Unresolved needs are priced but
-          not summed.
+          Reported alongside the hub's cost; the hub's optimisation is unchanged. Unresolved needs are not
+          in the totals, and one that nothing in the library meets has no cost in the table.
         </p>
         {hub == null && (
           <p className="text-[11.5px] text-warn mt-1">

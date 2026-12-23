@@ -26,7 +26,10 @@ stay, as its three runs share two bays; only the reason is new. The pins of
 those three files are from that change, everything else is master's.
 
 E6-09 (step B) adds the count ``not_costed`` to ``campus_invest_scope.json``. The hash is taken without it, and the
-count is tested by itself: in the hub every item has a cost.
+count is tested by itself: in the hub every item has a cost. With the cable
+no library cable carries the current, so that need has empty costs where it had
+0: the pin of its purchase table is from that change, and with the 0 put back
+it is the one from before (8f92bcc88f8adfd7).
 """
 
 from __future__ import annotations
@@ -162,7 +165,7 @@ MASTER = {
         "campus_invest_scope.json": "0d25e60122b9e513",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
-        "campus_investment.csv": "8f92bcc88f8adfd7",
+        "campus_investment.csv": "866c30e781fb1dbf",
         "campus_lf_bus.csv": "ce1207c3a95d8e65",
         "campus_lf_pcc.csv": "da15b90d95dc3eef",
         "campus_lf_trafo.csv": "1a73b808b72eb918",
@@ -184,6 +187,6 @@ MASTER = {
 def test_the_run_files_are_as_master_wrote_them(tmp_path, cabled):
     got = run_hashes(tmp_path, cabled)
     scope = json.loads((tmp_path / "run" / "campus_invest_scope.json").read_text())
-    assert scope["not_costed"] == 0
+    assert scope["not_costed"] == int(cabled)
     assert NEW_FILES <= set(got)
     assert {k: v for k, v in got.items() if k not in NEW_FILES} == MASTER[cabled]

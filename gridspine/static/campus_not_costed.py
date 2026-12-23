@@ -14,7 +14,8 @@ status ``not_costed`` and EMPTY cost fields: the study says nothing about its co
 - Compensation the file lists without a price: the file has no field that says whether it exists.
 
 Equipment that exists is kept (``campus_invest._existing_rows``), and its costs are empty, too, when the library has no
-price to replace it with. The count takes every row with empty costs.
+price to replace it with. So are those of an unresolved need that nothing in the library meets. The count takes every
+row with empty costs.
 
 A transformer group always has a need and so a row. A busbar without any feeder has no bay and no row.
 """

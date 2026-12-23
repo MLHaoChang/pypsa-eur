@@ -888,6 +888,15 @@ describe('which result feeds the investment case', () => {
     expect(line.textContent).toMatch(/^Investment case uses: joint optimisation \(MILP\)\.$/)
   })
 
+  it('says why the investment case refuses the run, and stays usable', async () => {
+    api.state.mockResolvedValue(stateWith(results(), {
+      owner_assets_count: null, owner_assets_method: null, owner_assets_error: 'cable CB1: an unknown status' }))
+    renderPanel()
+    const line = await screen.findByTestId('invest-ic-error')
+    expect(line.textContent).toMatch(/cannot take this study's purchases\. cable CB1: an unknown status\. Run the study again\.$/)
+    expect(screen.queryByTestId('invest-ic-source')).toBeNull()
+  })
+
   it('says the least cost feeds it when there is no joint optimisation', async () => {
     api.state.mockResolvedValue(stateWith(results(), { owner_assets_count: 2, owner_assets_method: 'least_cost' }))
     renderPanel()
