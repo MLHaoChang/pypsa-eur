@@ -1,6 +1,8 @@
+# ruff: noqa: F811 -- imported pytest fixtures
 """A campus with switches from the save to the results: the run ends normally,
 each study that does not know switches yet says so in its place, and nothing
 of an earlier run stands in for it."""
+
 from pathlib import Path
 
 import pytest
@@ -19,14 +21,23 @@ def with_a_coupler(project, position="closed", **unit):
     c = spec["campus"]
     c["buses"]["BOARD"] = {"vn_kv": 20.0}
     c["units"]["DC_LOAD"].update(bus="BOARD", **unit)
-    c["switches"] = {"BC": {"kind": "bus_coupler", "from_bus": "MV", "to_bus": "BOARD", "normal_position": position}}
+    c["switches"] = {
+        "BC": {
+            "kind": "bus_coupler",
+            "from_bus": "MV",
+            "to_bus": "BOARD",
+            "normal_position": position,
+        }
+    }
     return yaml.safe_dump(spec, sort_keys=False)
 
 
 def owner_assets_flags(project):
     from routers.results import _ic_campus_from_response
 
-    return _ic_campus_from_response(ce.owner_assets_response(project), None, unsaved=False).flags
+    return _ic_campus_from_response(
+        ce.owner_assets_response(project), None, unsaved=False
+    ).flags
 
 
 @pytest.mark.parametrize("position", ["closed", "open"])
@@ -37,43 +48,82 @@ def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, positi
     assert out["not_calculated"] == (
         "This campus has switches. Not calculated yet: harmonics, voltage stability, voltage control, voltage dips "
         "and restart, sub-synchronous screens, planning criteria, grid strength, purchases, equipment schedule, "
-        "PSS/E and PowerFactory files.")
+        "PSS/E and PowerFactory files."
+    )
     assert all(out[part]["error"] == NOT_CALCULATED for part in ce.CLOSED_PARTS)
-    assert out["investment"] is None and out["cost"] is None and out["compliance_invested"] is None
+    assert (
+        out["investment"] is None
+        and out["cost"] is None
+        and out["compliance_invested"] is None
+    )
     rows = {r["check"]: r for r in out["compliance"]}
-    if position == "open":  # the load has no supply: never a pass, and no reason to run again
+    if (
+        position == "open"
+    ):  # the load has no supply: never a pass, and no reason to run again
         assert "pass" not in {r["status_as_is"] for r in rows.values()}
         assert out["unsolved"] is None
     assert rows["switch_fault_level"]["status_as_is"] == "unknown"
     # the same reason in every row, so that the page says it once
     whole = {r.get("no_result") for r in rows.values() if r.get("no_result")}
-    assert len(whole) == (position == "open") and all(rows["campus_voltage"]["detail"].startswith(w) for w in whole)
+    assert len(whole) == (position == "open") and all(
+        rows["campus_voltage"]["detail"].startswith(w) for w in whole
+    )
     if position == "open":
-        assert rows["campus_voltage"]["no_result_short"] == "No result in 3 of the 3 studied hours."
-        assert "First one" not in "".join(r.get("not_judged_short", "") for r in out["transformers"])
+        assert (
+            rows["campus_voltage"]["no_result_short"]
+            == "No result in 3 of the 3 studied hours."
+        )
+        assert "First one" not in "".join(
+            r.get("not_judged_short", "") for r in out["transformers"]
+        )
     levels = {r["bus"]: r for r in out["short_circuit"]}
     assert levels["MV"]["position"] == ""
     if position == "open":  # the board has supply with the coupler closed only
-        assert levels["BOARD"]["position"] == "with “BC” closed" and levels["BOARD"]["ikss_max_ka"] > 0
+        assert (
+            levels["BOARD"]["position"] == "with “BC” closed"
+            and levels["BOARD"]["ikss_max_ka"] > 0
+        )
 
 
 def test_nothing_of_the_run_before_the_switches_is_left(hub):
     plain = ce.draft(hub)["campus_yaml"]
     before = ce.run(hub, {"k": 1})["results"]
-    assert before["harmonic_scan"].get("error") is None and before["investment"] is not None
+    assert (
+        before["harmonic_scan"].get("error") is None
+        and before["investment"] is not None
+    )
     assert before["not_calculated"] is None and before["purchases"] is None
     assert campus_run_of(hub).needs[1] == "campus_run"
-    assert not {"position", "no_result"} & {k for t in ("short_circuit", "compliance") for r in before[t] for k in r}
+    assert not {"position", "no_result"} & {
+        k for t in ("short_circuit", "compliance") for r in before[t] for k in r
+    }
     ce.save_campus(hub, with_a_coupler(hub))
-    state = ce.get_state(hub)   # not run again yet: outdated, and nothing of a closed study or a purchase counts
-    assert state["stale"] and state["owner_assets_count"] == 0 and state["owner_assets_not_calculated"]
-    assert all(state["results"][part]["error"] == NOT_CALCULATED for part in ce.CLOSED_PARTS)
-    assert before["harmonic_filter"]["state"] != "error" and state["results"]["harmonic_filter"]["state"] == "error"
-    assert state["results"]["investment"] is None and state["results"]["compliance_invested"] is None
+    state = ce.get_state(
+        hub
+    )  # not run again yet: outdated, and nothing of a closed study or a purchase counts
+    assert (
+        state["stale"]
+        and state["owner_assets_count"] == 0
+        and state["owner_assets_not_calculated"]
+    )
+    assert all(
+        state["results"][part]["error"] == NOT_CALCULATED for part in ce.CLOSED_PARTS
+    )
+    assert (
+        before["harmonic_filter"]["state"] != "error"
+        and state["results"]["harmonic_filter"]["state"] == "error"
+    )
+    assert (
+        state["results"]["investment"] is None
+        and state["results"]["compliance_invested"] is None
+    )
     assert ce.get_investment(hub)["reason"] == NOT_CALCULATED
     assert owner_assets_flags(hub) == ("campus_study_purchases_not_calculated",)
     after = ce.run(hub, {"k": 1})["results"]
-    assert after["harmonic_scan"] == {"error": NOT_CALCULATED} and after["investment"] is None
+    assert (
+        after["harmonic_scan"] == {"error": NOT_CALCULATED}
+        and after["investment"] is None
+    )
     assert campus_run_of(hub).needs[1] == "campus_closed"
     # and back again
     ce.save_campus(hub, plain)
@@ -84,7 +134,9 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
 def test_an_earlier_optimisation_is_not_shown_beside_switches(hub, monkeypatch):
     ce.draft(hub)
     monkeypatch.setattr(ce, "_milp_results", lambda d: {"summary": {"gap": 0.1}})
-    assert ce.get_milp(hub)["summary"] and NOT_CALCULATED not in ce.get_milp(hub)["notes"]
+    assert (
+        ce.get_milp(hub)["summary"] and NOT_CALCULATED not in ce.get_milp(hub)["notes"]
+    )
     ce.save_campus(hub, with_a_coupler(hub))
     got = ce.get_milp(hub)
     assert got["summary"] is None and got["notes"][0] == NOT_CALCULATED
@@ -95,14 +147,19 @@ def test_switches_beside_island_data_are_not_saved(hub):
     text = with_a_coupler(hub, island={"critical": True})
     with pytest.raises(HTTPException) as exc:
         ce.save_campus(hub, text)
-    assert exc.value.status_code == 422 and str(exc.value.detail).startswith("Switches together with island data")
+    assert exc.value.status_code == 422 and str(exc.value.detail).startswith(
+        "Switches together with island data"
+    )
 
 
 def test_the_optimisation_and_the_schedule_are_refused_before_they_start(hub):
     from services import equipment_schedule
 
     ce.save_campus(hub, with_a_coupler(hub))
-    for start in (lambda: ce.start_milp_job(hub, {"k": 1}), lambda: equipment_schedule.for_project(hub)):
+    for start in (
+        lambda: ce.start_milp_job(hub, {"k": 1}),
+        lambda: equipment_schedule.for_project(hub),
+    ):
         with pytest.raises(HTTPException) as exc:
             start()
         assert exc.value.status_code == 422 and exc.value.detail == NOT_CALCULATED
@@ -114,7 +171,11 @@ def test_the_grid_readiness_takes_no_pass_from_before_the_switches(hub):
 
     ce.draft(hub)
     ce.run(hub, {"k": 1})
-    closed = [r for r in grid_readiness_for(hub, source="saved")["rows"] if "grid study" not in r["note"]]
+    closed = [
+        r
+        for r in grid_readiness_for(hub, source="saved")["rows"]
+        if "grid study" not in r["note"]
+    ]
     ce.save_campus(hub, with_a_coupler(hub))
     after = {r["id"]: r for r in grid_readiness_for(hub, source="saved")["rows"]}
     said = [r for r in after.values() if NOT_CALCULATED in r["note"]]
@@ -124,14 +185,31 @@ def test_the_grid_readiness_takes_no_pass_from_before_the_switches(hub):
 
 def test_a_contingency_list_is_refused_with_switches(hub):
     ce.save_campus(hub, with_a_coupler(hub))
-    with pytest.raises(HTTPException, match="Contingency lists do not support a campus with switches yet") as e:
-        ce.put_contingency_list(hub, b"CONTINGENCY A\nOPEN BRANCH FROM BUS 1 TO BUS 2 CKT 1\nEND\nEND\n", "tso.con", None)
+    with pytest.raises(
+        HTTPException,
+        match="Contingency lists do not support a campus with switches yet",
+    ) as e:
+        ce.put_contingency_list(
+            hub,
+            b"CONTINGENCY A\nOPEN BRANCH FROM BUS 1 TO BUS 2 CKT 1\nEND\nEND\n",
+            "tso.con",
+            None,
+        )
     assert e.value.status_code == 422
 
 
-@pytest.mark.parametrize("text, yes", [
-    ("campus: {switches: {A: 1}}", True), ("campus: {interlocks: {A: 1}}", True), ("campus: {switches: {}}", False),
-    ("switches: {A: 1}\ncampus: {}", True), ("campus: [switches", True), ("campus: [", False), ("", False)])
+@pytest.mark.parametrize(
+    "text, yes",
+    [
+        ("campus: {switches: {A: 1}}", True),
+        ("campus: {interlocks: {A: 1}}", True),
+        ("campus: {switches: {}}", False),
+        ("switches: {A: 1}\ncampus: {}", True),
+        ("campus: [switches", True),
+        ("campus: [", False),
+        ("", False),
+    ],
+)
 def test_whether_the_saved_file_has_switches(tmp_path, text, yes):
     assert ce.switches_now(tmp_path) is False
     (tmp_path / ce.CAMPUS_FILE).write_text(text)

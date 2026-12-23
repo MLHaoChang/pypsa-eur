@@ -655,7 +655,9 @@ def from_finance_result(result) -> LifecycleCost:
                 f"{section}_not_established: " + ", ".join(op.reasons[section])
             )
     if "campus_study_purchases_not_calculated" in case.flags:
-        raise LifecycleCostRefused("campus_assets_not_calculated: the campus has switches")
+        raise LifecycleCostRefused(
+            "campus_assets_not_calculated: the campus has switches"
+        )
     if case.extra_assets:
         raise LifecycleCostRefused(
             "campus_assets_not_supported: "

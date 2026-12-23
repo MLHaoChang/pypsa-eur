@@ -156,9 +156,7 @@ def test_the_save_and_the_run_refuse_switches_beside_island_data(
     tmp_path, entry, where
 ):
     spec = on_an_island(where)
-    with pytest.raises(
-        ContractError, match="^Switches together with island"
-    ):
+    with pytest.raises(ContractError, match="^Switches together with island"):
         SAVE[entry](spec, tmp_path)
     assert not (tmp_path / "run").exists()
 
