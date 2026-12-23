@@ -293,6 +293,20 @@ def test_a_recorded_repair_time_the_engines_do_not_have_has_drifted():
     assert [d["on_network"] for d in row["differs"]] == [None, None, None]
 
 
+def test_an_asset_without_values_of_its_own_is_not_said_to_have_an_unused_one():
+    """The note is about a repair time typed on the asset; here there is none."""
+    entry = _entry(outage_rate_value=None, outage_rate_basis=None, mttr_hours=48.0)
+    row = _gas1(H.provenance_report(_network(rate=None), H.validate_entries([entry])))["drifted"]
+    assert row["differs"][0]["on_network"] == 50.0  # the library's
+    assert "not used" not in row["reason"]
+
+
+def test_a_record_that_explains_only_some_values_does_not_make_the_asset_sourced():
+    entry = _entry(outage_rate_value=None, outage_rate_basis=None)  # the repair time agrees
+    found = _gas1(H.provenance_report(_network(), H.validate_entries([entry])))
+    assert set(found) == {"unsourced"}
+
+
 def test_a_float_round_trip_is_not_drift():
     """JSON → DataFrame → compare must not report every untouched entry."""
     entries = H.validate_entries([_entry(outage_rate_value=0.1 + 0.2)])
