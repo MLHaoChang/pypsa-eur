@@ -514,7 +514,10 @@ describe('the joint optimisation beside the least-cost choice', () => {
     const summary = { ...milpResults().summary, finished: false, complete: false, comparable: false,
                       hours_total: 168, hours_in_set: 19, rounds: 5, limit_rounds: 5, plant_from: 'joint' as const,
                       unmet: [{ need: 'cable GRID', reason: 'no library cable at 110 kV' }] }
-    api.state.mockResolvedValue(withMilp({ results: milpResults({ summary, stop: 'limit' }) }))
+    const free = { c8_choice: 'as described', milp_choice: 'as described', c8_annualised_eur_per_a: 0,
+                   milp_annualised_eur_per_a: 0 }
+    const comparison = [{ need: 'cable GRID', ...free }, { need: 'cable SITE', ...free }]
+    api.state.mockResolvedValue(withMilp({ results: milpResults({ summary, stop: 'limit', comparison }) }))
     renderPanel()
     const line = (await screen.findByTestId('milp-summary')).textContent!
     expect(line).toContain('(stopped early, not proven cheapest). The least-cost choice does not pass the same checks')
@@ -523,6 +526,8 @@ describe('the joint optimisation beside the least-cost choice', () => {
     const unmet = screen.getByTestId('milp-unmet').textContent!
     expect(unmet).toContain('The design is not complete')
     expect(unmet).toContain('cable GRID: no library cable at 110 kV')
+    expect(screen.getByTestId('milp-compare-cable GRID').textContent).toBe('cable GRIDnot met—not met—')
+    expect(screen.getByTestId('milp-compare-cable SITE').textContent).toContain('as described')
   })
 
   it('names the least-cost choice when it stands, without a claim on its cost', async () => {

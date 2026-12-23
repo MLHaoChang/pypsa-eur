@@ -360,6 +360,9 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
   const s = m.summary
   const comparison = m.comparison ?? []
   const saving = s.c8_cost - s.milp_cost
+  // the backend writes "as described" for a need it buys nothing for; an open one is not met by that
+  const open = new Set((s.unmet ?? []).map(u => u.need))
+  const notMet = (need: string, choice: string) => open.has(need) && choice === 'as described'
   return (
     <div data-testid="campus-milp">
       <PageSection title="Joint optimisation" hint="every asset chosen together (MILP), beside the least-cost choice">
@@ -418,10 +421,14 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
                 <tr key={c.need} data-testid={`milp-compare-${c.need}`}
                     className={`border-t border-border ${c.c8_choice !== c.milp_choice ? 'font-medium' : ''}`}>
                   <td className="py-1 pr-3 whitespace-nowrap">{c.need}</td>
-                  <td className="pr-3">{c.c8_choice}</td>
-                  <td className="pr-3 tabular-nums text-right">{formatEur(c.c8_annualised_eur_per_a)}</td>
-                  <td className="pr-3">{c.milp_choice}</td>
-                  <td className="tabular-nums text-right">{formatEur(c.milp_annualised_eur_per_a)}</td>
+                  <td className="pr-3">{notMet(c.need, c.c8_choice) ? 'not met' : c.c8_choice}</td>
+                  <td className="pr-3 tabular-nums text-right">
+                    {notMet(c.need, c.c8_choice) ? '—' : formatEur(c.c8_annualised_eur_per_a)}
+                  </td>
+                  <td className="pr-3">{notMet(c.need, c.milp_choice) ? 'not met' : c.milp_choice}</td>
+                  <td className="tabular-nums text-right">
+                    {notMet(c.need, c.milp_choice) ? '—' : formatEur(c.milp_annualised_eur_per_a)}
+                  </td>
                 </tr>
               ))}
             </tbody>
