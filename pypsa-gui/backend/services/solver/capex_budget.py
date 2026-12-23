@@ -81,7 +81,9 @@ def extendable(n) -> list[tuple[str, str, str, int | None]]:
             can_build |= df.index.isin(_with_period_limits(n, comp))
         if "active" in df.columns:
             can_build &= df["active"].astype(bool)
-        out += [(comp, size, name, build_year(df.loc[name])) for name in df.index[can_build]]
+        out += [
+            (comp, size, name, build_year(df.loc[name])) for name in df.index[can_build]
+        ]
     return out
 
 
@@ -93,7 +95,8 @@ def _with_period_limits(n, comp: str) -> set[str]:
 
     periods = {str(int(p)) for p in n.investment_periods}
     return {
-        name for name, limits in get_all_bounds(n).get(comp, {}).items()
+        name
+        for name, limits in get_all_bounds(n).get(comp, {}).items()
         if any(v is not None for p in periods for v in (limits.get(p) or {}).values())
     }
 
@@ -105,7 +108,11 @@ def costs(n, cfg, comp: str, name: str) -> bool | None:
 
     parts = upfront_parts(n, comp, name, discount_rate=rates_on(n, cfg))
     if parts is None:
-        return None if (number(getattr(n, _FRAMES[comp]).at[name, "capital_cost"]) or 0) > 0 else False
+        return (
+            None
+            if (number(getattr(n, _FRAMES[comp]).at[name, "capital_cost"]) or 0) > 0
+            else False
+        )
     return sum(p.upfront_per_unit for p in parts) > 0
 
 
@@ -118,8 +125,11 @@ def without_a_year(n, cfg) -> list[str]:
     held = budgets(cfg)
     if not held or not single_period(n):
         return []
-    return [f"{comp} {name}" for comp, _size, name, year in extendable(n)
-            if year not in held and costs(n, cfg, comp, name)]
+    return [
+        f"{comp} {name}"
+        for comp, _size, name, year in extendable(n)
+        if year not in held and costs(n, cfg, comp, name)
+    ]
 
 
 def unclear(n, cfg) -> list[str]:
@@ -146,7 +156,11 @@ def shrunk(n, cfg) -> list[str]:
     for comp, size, name, year in extendable(n):
         row = getattr(n, _FRAMES[comp]).loc[name]
         there, solved = number(row.get(size)) or 0.0, number(row.get(f"{size}_opt"))
-        if (covers_all or year in held) and solved is not None and solved < there - 1e-4:
+        if (
+            (covers_all or year in held)
+            and solved is not None
+            and solved < there - 1e-4
+        ):
             if costs(n, cfg, comp, name):
                 out.append(f"{comp} {name}")
     return out
@@ -156,7 +170,11 @@ def without_an_upfront_cost(n, cfg) -> list[str]:
     """With a budget: the assets the solve can build whose cost it cannot count (`costs`)."""
     if not budgets(cfg):
         return []
-    return [f"{comp} {name}" for comp, _size, name, _year in extendable(n) if costs(n, cfg, comp, name) is None]
+    return [
+        f"{comp} {name}"
+        for comp, _size, name, _year in extendable(n)
+        if costs(n, cfg, comp, name) is None
+    ]
 
 
 def without_an_upfront_cost_message(names: list[str]) -> str:
@@ -175,10 +193,16 @@ def outside_the_periods(n, cfg) -> list[str]:
     periods = sorted(int(p) for p in n.investment_periods)
     # An asset with limits per period is built as one row per period, each with that year. Lines and
     # transformers keep one size and their own year.
-    staged = {comp: _with_period_limits(n, comp) for comp in _FRAMES if comp not in _BRANCHES}
+    staged = {
+        comp: _with_period_limits(n, comp) for comp in _FRAMES if comp not in _BRANCHES
+    }
     out = []
     for comp, _size, name, year in extendable(n):
-        if year in periods or name in staged.get(comp, ()) or not costs(n, cfg, comp, name):
+        if (
+            year in periods
+            or name in staged.get(comp, ())
+            or not costs(n, cfg, comp, name)
+        ):
             continue
         row = getattr(n, _FRAMES[comp]).loc[name]
         life = number(row.get("lifetime"))

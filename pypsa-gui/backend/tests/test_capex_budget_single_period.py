@@ -266,7 +266,11 @@ def test_adding_to_a_plant_that_may_shrink_is_counted():
 def test_a_cost_per_year_without_an_upfront_figure_is_named():
     """Endless life at 0 %: the budget cannot count it, and neither the check nor the log hides that."""
     n = _net(2030, 2030)
-    n.generators.loc["new1", ["overnight_cost", "capital_cost", "lifetime"]] = [float("nan"), 5e4, float("inf")]
+    n.generators.loc["new1", ["overnight_cost", "capital_cost", "lifetime"]] = [
+        float("nan"),
+        5e4,
+        float("inf"),
+    ]
     cfg = _cfg({"2030": 4e6})
     cfg.discount_rate = 0.0
     (issue,) = _check_capex_budget(n, cfg)
@@ -286,7 +290,17 @@ def test_a_cost_per_year_without_an_upfront_figure_is_named():
 def test_a_staged_line_with_limits_per_period_is_built_in_its_own_year(comp):
     n = _net(2030, staged=True)
     n.add("Bus", "c", carrier="AC")
-    n.add(comp, "wire", bus0="b", bus1="c", x=0.1, s_nom=5.0, overnight_cost=1e5, lifetime=40.0, build_year=2028)
+    n.add(
+        comp,
+        "wire",
+        bus0="b",
+        bus1="c",
+        x=0.1,
+        s_nom=5.0,
+        overnight_cost=1e5,
+        lifetime=40.0,
+        build_year=2028,
+    )
     assert _codes(n, {"2030": 4e6}) == {}
     n.meta["vintage_bounds"] = {comp: {"wire": {"2030": {"p_nom_max": 5.0}}}}
     assert "wire (2028)" in _codes(n, {"2030": 4e6})[NOT_COVERED].message
@@ -357,7 +371,9 @@ def test_a_plan_that_costs_more_than_its_budget_is_no_result(monkeypatch, strate
     cfg.solve_strategy = strategy
     cfg.investment_periods = [int(p) for p in n.investment_periods]
     held = n.copy()
-    status, why = run_simulation(cfg, held, threading.RLock(), threading.Event(), queue.SimpleQueue())
+    status, why = run_simulation(
+        cfg, held, threading.RLock(), threading.Event(), queue.SimpleQueue()
+    )
     assert status == "ok", why
     monkeypatch.setattr(linopy.Model, "add_constraints", without)
     log = queue.SimpleQueue()
