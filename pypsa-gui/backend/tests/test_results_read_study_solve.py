@@ -149,7 +149,7 @@ def test_the_study_read_uses_the_study_solves_state_not_the_live_one(
     capture = held["state"]["last_lost_load"]
     dec = client.get("/api/results/objective_decomposition").json()
     assert dec["cost_before_shortfall_eur"] == pytest.approx(
-        held["objective"] - capture["lost_load_cost_eur"]
+        held["objective"] - capture["lost_load_objective_eur"]
     )
 
 
