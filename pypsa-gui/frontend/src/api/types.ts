@@ -1036,6 +1036,8 @@ export interface CarrierEconomics {
   opex_meur: CarrierPeriodValue | null
   gen_cost_meur?: CarrierPeriodValue
   storage_charge_cost_meur?: CarrierPeriodValue | null
+  // Battery cells' wear the sizing charged by use: in the LCOE, in neither opex nor capex.
+  wear_cost_meur?: CarrierPeriodValue
   curtailment_cost_meur?: CarrierPeriodValue
   lost_load_cost_meur?: CarrierPeriodValue
   capex_meur: CarrierPeriodValue

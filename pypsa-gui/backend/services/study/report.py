@@ -350,8 +350,8 @@ HELP: dict[str, str] = {
         "counted at the price the site paid for it; energy taken from the site's own PV is "
         "counted at the export income the site gave up by storing it instead of selling "
         "it. The optimisation's own figure counts all charging energy at the model's "
-        "hourly price at the site, which also reflects any demand charge, so the two can "
-        "differ."),
+        "hourly price at the site, which also reflects any demand charge, and adds what "
+        "sizing charged for the wear of the cells, so the two can differ."),
     "finance_rules_from_guided_defaults": (
         "The ledger has no rows for the finance rules (financial close, escalation, "
         "contingency, degradation), so the guided study's own defaults were applied."),
@@ -1085,8 +1085,8 @@ def build_decision_report(inp: ReportInputs) -> DecisionReport:
              "battery took from the grid is counted at the price the site paid for it, and "
              "energy it took from the site's own PV at the export income the site gave up by "
              "storing it instead of selling it. The optimisation's own accounting gives "
-             "{{lcos_incl_charging}}: it counts the battery's own costs the same way, but "
-             "prices all charging energy at the model's hourly price at the site, which also "
+             "{{lcos_incl_charging}}: it counts the battery's own costs the same way, adds what "
+             "sizing charged for the wear of its cells, and prices all charging energy at the model's hourly price at the site, which also "
              "reflects any demand charge, so the two figures can differ."),
             _DUALS_PROSE[duals],
         ]
