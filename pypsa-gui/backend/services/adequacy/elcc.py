@@ -294,7 +294,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     for u in inputs.units:
         prof = getattr(u, "profile", None)
         cs = getattr(u, "capacity_series", None)
-        h.update(f"{getattr(u, 'component', 'Generator')}\0{u.name}\x1f{float(u.capacity_mw)!r}\x1f{float(u.q)!r}\x1f"
+        h.update(f"{getattr(u, 'component', 'Generator')}\0{u.name}\x1f{float(u.capacity_mw)!r}\x1f{float(u.q)!r}\x1f"  # repr-ok: hashed, never shown
                  f"{float(u.mttr_hours)!r}\x1e".encode())
         h.update(b"" if prof is None else np.asarray(prof, dtype=np.float64).tobytes())
         h.update(b"\x1e")

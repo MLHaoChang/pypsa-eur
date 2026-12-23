@@ -1,5 +1,6 @@
 """A machine's random outages depend on its name and the seed, never on the other machines or on their order: two
 versions of a plan differ by what changed, not by chance."""
+
 import dataclasses
 from itertools import product
 
@@ -27,7 +28,8 @@ def _states(units, seed=0, **kw):
 
 
 @pytest.mark.parametrize(
-    "fleet", [(_unit("solar"), A, B, C), (C, B, A), (A, C), (_unit("solar", q=0.0), A, B, C)]
+    "fleet",
+    [(_unit("solar"), A, B, C), (C, B, A), (A, C), (_unit("solar", q=0.0), A, B, C)],
 )
 def test_another_machine_or_another_order_leaves_the_draws_alone(fleet):
     before, after = _states((A, B, C)), _states(fleet)
@@ -51,7 +53,9 @@ def test_a_changed_rate_moves_only_its_own_machine():
 
 
 def test_machines_do_not_share_a_stream():
-    twin = M.sample_unit_states((A, B, A), H, DRAWS, 0)  # the same name twice, and two alike machines
+    twin = M.sample_unit_states(
+        (A, B, A), H, DRAWS, 0
+    )  # the same name twice, and two alike machines
     assert not np.array_equal(twin[0], twin[1])
     assert not np.array_equal(twin[0], twin[2])
     other_seed = _states((A,), seed=1)["engine a"]
@@ -145,7 +149,9 @@ def test_grid_areas_keep_their_draws_when_machines_or_areas_change(monkeypatch):
     imp1, imp2 = _unit("link:imp1"), _unit("link:imp2")
     north, south = ("link:imp1", (A, B)), ("link:imp2", (C,))
     alone = _areas(monkeypatch, (A, imp1), north)["link:imp1"]
-    both = _areas(monkeypatch, (_unit("solar"), imp2, imp1, A), south, north)["link:imp1"]
+    both = _areas(monkeypatch, (_unit("solar"), imp2, imp1, A), south, north)[
+        "link:imp1"
+    ]
     for x, y in zip(alone, both, strict=True):
         assert np.array_equal(x, y)
     # Machine "engine a" of the grid is not machine "engine a" of the hub.
@@ -157,7 +163,9 @@ def test_grid_areas_keep_their_draws_when_machines_or_areas_change(monkeypatch):
 def test_a_plan_with_one_more_machine_is_never_shorter_in_any_draw():
     """The point of common random numbers: two plans compare draw by draw."""
     plan = M.simulate(_inputs((A, B, C), 2.0), draws=DRAWS, seed=0)
-    more = M.simulate(_inputs((_unit("solar", q=0.4), A, B, C), 2.0), draws=DRAWS, seed=0)
+    more = M.simulate(
+        _inputs((_unit("solar", q=0.4), A, B, C), 2.0), draws=DRAWS, seed=0
+    )
     assert np.all(more[0] <= plan[0]) and np.any(more[0] < plan[0])
 
 
@@ -176,7 +184,10 @@ def test_the_mean_is_the_exact_one(fleet, load):
         p = np.prod([1 - u.q if x else u.q for u, x in zip(fleet, up, strict=True)])
         if sum(u.capacity_mw for u, x in zip(fleet, up, strict=True) if x) < load:
             exact += p * H
-    means = [M.simulate(_inputs(fleet, load), draws=DRAWS, seed=s)[0].mean() for s in range(40)]
+    means = [
+        M.simulate(_inputs(fleet, load), draws=DRAWS, seed=s)[0].mean()
+        for s in range(40)
+    ]
     assert abs(np.mean(means) - exact) < 3 * np.std(means, ddof=1) / np.sqrt(40)
 
 
@@ -206,7 +217,8 @@ def test_the_elcc_baseline_tells_a_link_from_a_generator_of_its_name():
     flat = np.ones(H)
     keys = {
         elcc.baseline_key(
-            M.MCInputs(units=(u,), storage=(), residual=flat, weights=flat, periods=()), **how
+            M.MCInputs(units=(u,), storage=(), residual=flat, weights=flat, periods=()),
+            **how,
         )
         for u in (A, dataclasses.replace(A, component="Link"))
     }
