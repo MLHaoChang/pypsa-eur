@@ -2376,6 +2376,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         "eue_mwh": eue_mean,
         "eue_ci": eue_ci,
         "by_period": by_period,
+        # E4-39: per period the draws with a shortfall (``joint_outages``).
+        "short_draws": [int(np.count_nonzero(np.concatenate(parts[lab][0])))
+                        for lab in labels],
         "n_samples": int(n_total),
         "converged": bool(converged),
         "time_basis": resolve_time_basis(nyears),

@@ -46,6 +46,8 @@ __all__ = [
     "with_rare_outages",
 ]
 
+#: The name of ``joint_line``.
+SEVERAL = "several units at once"
 #: Expected draws that hold an outage, below which a unit counts as too rarely drawn.
 MIN_DRAWN = 10.0
 
@@ -414,7 +416,57 @@ def _at_most(line: RareOutage, ends: tuple) -> RareOutage:
     return dataclasses.replace(line, hours=hours, mwh=mwh)
 
 
+def joint_line(res: dict, inputs, areas=()) -> tuple | None:
+    """``(line, hours over the horizon)`` where ``res`` saw fewer than ``MIN_DRAWN`` years with a shortfall in some
+    period (E4-39): what outages that rarely come together may add to its upper end, and what that end then is not
+    below. None where nothing is missing."""
+    from services.adequacy.joint_outages import figures
+
+    counts, n = res.get("short_draws"), int(res.get("n_samples") or 0)
+    if not counts or n <= 0 or min(counts) >= MIN_DRAWN or not res.get("lole_ci"):
+        return None
+    bounds = figures(inputs, areas, counts=counts, years=n)
+    few = [c < MIN_DRAWN for c in counts]
+    more = [
+        [
+            max(0.0, float(b[j]) - end) if x else 0.0
+            for b, end, x in zip(bounds, ends, few)
+        ]
+        for j, ends in enumerate(_upper_ends(res, inputs))
+    ]
+    if not any(more[0]) and not any(more[1]):
+        return None
+    chance = tuple(max(c, 1) / n if h or m else 0.0 for c, h, m in zip(counts, *more))
+    needed = math.ceil(MIN_DRAWN / min(x for x in chance if x > 0.0))
+    line = RareOutage(
+        SEVERAL, "joint outages", chance, *map(tuple, more), needed, counted=chance
+    )
+    return line, sum(float(b[0]) if x else 0.0 for b, x in zip(bounds, few))
+
+
+def _with_joint(res: dict, inputs, areas) -> dict:
+    """``res`` with ``joint_line`` on top of what is on its range already."""
+    found = joint_line(res, inputs, areas)
+    if found is None:
+        return res
+    line, at_least = found
+    said = res.get("rare_outages") or []
+    out = raise_upper_end(res, [line], inputs)
+    out["rare_outages"] = [*said, {**out["rare_outages"][0], "at_least_h": at_least}]
+    return out
+
+
 def with_rare_outages(
+    res: dict, inputs, run, *, areas=(), passes=None, stop_event=None
+) -> dict:
+    """``_with_lines``, then what outages that rarely come together may add (E4-39)."""
+    out = _with_lines(
+        res, inputs, run, areas=areas, passes=passes, stop_event=stop_event
+    )
+    return _with_joint(out, inputs, areas)
+
+
+def _with_lines(
     res: dict, inputs, run, *, areas=(), passes=None, stop_event=None
 ) -> dict:
     """``res`` with the lines of the outages it drew too rarely (``raise_upper_end``); ``res`` itself without any.

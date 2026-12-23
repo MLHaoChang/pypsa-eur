@@ -1,0 +1,399 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-39: outages that rarely come together and cost supply when they do.
+
+Two units out 1 % of the time, either of which carries the load, are out
+together 0.876 h a year. With repairs of 200 h, 200 simulated years hold about
+1.75 such outages, and one run in six holds none: its range reads 0 to 0.
+``rare_outages`` looks at one unit at a time, and each of them is drawn often.
+
+So where a run holds fewer than ``MIN_DRAWN`` years with a shortfall, the upper
+end of its range is at least the lower of
+
+* **the figure without storage** (``short_hours``): the chance of every
+  combination of outages in every hour, worked out and not drawn, times the
+  hours it leaves short. Storage only charges from what is left over, so it only
+  takes hours away; without storage this is the true figure.
+* **what so few years allow** (``unfavourable_end``), at most a chance of
+  ``ERROR`` too low, storage included.
+
+What cannot be followed exactly counts on the unfavourable side, so the figure is
+too high, never too low: with too many units of different size, or with a
+size that changes by the hour, some count with what they surely give; the units
+at a must-stay-on bus count for that bus alone. Like the simulation it knows no
+fuel tank that runs empty.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+#: The chance that ``unfavourable_end`` is too low, over all periods.
+ERROR = 0.025
+#: Outages gone through one by one in each hour: 1,024 combinations.
+MAX_CHAINS = 10
+#: Different sums of unit sizes kept.
+MAX_LEVELS = 20_000
+#: Combinations x hours: a second or two of work.
+MAX_CELLS = 2e7
+#: MW a comparison may be off by rounding, as ``mc.SHORTFALL_TOL``.
+TOL = 1e-6
+
+
+# ── the statistics ──────────────────────────────────────────────────────────
+
+
+def highest_chance(seen: int, years: int, error: float) -> float:
+    """Clopper-Pearson: the highest chance a year that still shows ``seen`` or
+    fewer in ``years`` with probability ``error``."""
+    from scipy.stats import beta
+
+    if seen >= years:
+        return 1.0
+    return float(beta.ppf(1.0 - error, seen + 1, years - seen))
+
+
+def unfavourable_end(count: int, years: int, worst: float, error: float) -> float:
+    """The upper end of the mean over ``years`` draws of which ``count`` are above
+    0, when from any moment on a draw gathers no more than ``worst`` on average.
+
+    A year is short with a chance of at most ``highest_chance``; from its first
+    short hour on it gathers at most ``worst``."""
+    return highest_chance(count, years, error) * worst
+
+
+# ── the figure without storage ──────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _Chain:
+    """One thing that is up or out: ``mw`` ``(H,)`` while it is up, and the units
+    it takes along (a shared event)."""
+
+    q: float
+    left: float  # the share of an outage's excess chance that a step leaves
+    mw: np.ndarray | None = None
+    members: frozenset = frozenset()
+
+    def out(self, lag: int | None) -> float:
+        """Its chance to be out, or ``lag`` steps after everything was out."""
+        return self.q + (0.0 if lag is None else (1.0 - self.q) * self.left**lag)
+
+
+def _chain(x, step_h, mw=None, members=()) -> _Chain:
+    from services.adequacy.mc import transition_probs
+
+    shortest = {} if step_h is None else {"step_h": float(np.min(step_h))}
+    t = transition_probs(float(x.q), x.mttr_hours, name=x.name, **shortest)
+    return _Chain(
+        float(x.q), max(1.0 - t.p_fail - t.p_repair, 0.0), mw, frozenset(members)
+    )
+
+
+class _Levels:
+    """The distribution of the sum of units of fixed size."""
+
+    def __init__(self, chains, lag):
+        mw, p = np.zeros(1), np.ones(1)
+        for c in sorted(chains, key=lambda c: -float(c.mw[0])):
+            out = c.out(lag)
+            more, back = np.unique(
+                np.round(np.concatenate([mw, mw + float(c.mw[0])]), 9),
+                return_inverse=True,
+            )
+            if more.size > MAX_LEVELS:
+                continue  # counts as out for good
+            p = np.bincount(back, np.concatenate([p * out, p * (1.0 - out)]))
+            mw = more
+        self.mw, self.p = mw, p
+        self.below = np.concatenate([[0.0], np.cumsum(p)])
+        self.mean_below = np.concatenate([[0.0], np.cumsum(p * mw)])
+
+    def short(self, need) -> np.ndarray:
+        """``(2, ...)``: the chance of less than ``need`` MW and the MW missing."""
+        k = np.searchsorted(self.mw, need - TOL, side="left")
+        need = np.where(k > 0, need, 0.0)
+        return np.stack(
+            [self.below[k], np.maximum(need * self.below[k] - self.mean_below[k], 0.0)]
+        )
+
+
+def _combinations(chains, lag):
+    """``(chance, which are up)`` of every combination."""
+    for bits in range(1 << len(chains)):
+        up = [not bits >> i & 1 for i in range(len(chains))]
+        chance = math.prod(
+            1.0 - c.out(lag) if on else c.out(lag) for c, on in zip(chains, up)
+        )
+        if chance > 0.0:
+            yield chance, up
+
+
+@dataclass
+class _Side:
+    """Supply on one bus: units of fixed size by position, others one by one, and
+    what surely arrives."""
+
+    fixed: dict
+    varying: list
+    sure: np.ndarray
+
+
+def _side(units, mine, hours, span, step_h, planned, room: int) -> _Side:
+    """The units ``mine`` in one period; ``room``: how many may go one by one."""
+    from services.adequacy.copt import _availability_mw
+
+    side = _Side({}, [], np.zeros(span.stop - span.start))
+    varying = []
+    for i in mine:
+        u = units[i]
+        mw = np.asarray(_availability_mw(u, hours), dtype=float)[span]
+        if i in planned:
+            mw = np.where(planned[i][span], 0.0, mw)
+        if float(u.q) <= 0.0:
+            side.sure = side.sure + mw
+        elif np.ptp(mw) <= 1e-9:
+            side.fixed[i] = _chain(u, step_h, mw)
+        else:
+            varying.append((i, _chain(u, step_h, mw, [i])))
+    varying.sort(key=lambda x: -float(x[1].mw.mean()))
+    side.varying = varying[:room]
+    for i, c in varying[room:]:
+        # Always there: the least it has in any hour while it is up.
+        side.fixed[i] = _Chain(c.q, c.left, np.full(c.mw.shape, c.mw.min()))
+    return side
+
+
+class _Period:
+    """What supplies the hub and its must-stay-on buses in one period."""
+
+    def __init__(self, inputs, areas, span, planned_out):
+        n = span.stop - span.start
+        step_h = None if inputs.step_h is None else inputs.step_h[span]
+        planned = {int(i): np.asarray(m, dtype=bool) for i, m in planned_out}
+        hours = np.asarray(inputs.residual).size
+
+        def side(units, mine, planned, room):
+            return _side(units, mine, hours, span, step_h, planned, room)
+
+        units = inputs.units
+        at = {u.name: i for i, u in enumerate(units)}
+        self.pockets = []
+        apart = set()
+        for p in inputs.pockets:
+            own = [at[x] for x in p.units if x in at]
+            apart |= set(own)
+            self.pockets.append((p, own))
+        links = {int(i) for a in areas for i in a.import_idx}
+        self.events = [
+            _chain(e, step_h, members=e.members)
+            for e in inputs.common_cause
+            if float(e.q) > 0.0
+        ]
+        self.gone = frozenset()  # events too many to go through: always out
+        room = MAX_CHAINS
+        if len(self.events) > room:
+            self.gone = frozenset().union(*(e.members for e in self.events[room:]))
+            self.events = self.events[:room]
+        room -= len(self.events)
+        self.areas = []
+        for a in areas:
+            idx = [int(i) for i in a.import_idx]
+            if len(idx) + len(a.common_mode) > room:
+                self.areas.append(None)  # counts as cut off
+                continue
+            exact = side(units, idx, planned, len(idx))
+            chains = [(i, c) for i, c in exact.fixed.items()] + exact.varying
+            modes = [
+                _chain(_Named(m.link, m.q, m.mttr_hours), step_h)
+                for m in a.common_mode
+                if float(m.q) > 0.0
+            ]
+            room -= len(chains) + len(modes)
+            grid = None
+            if a.grid is not None:
+                masks = {int(i): np.asarray(m, bool) for i, m in a.grid.planned_out}
+                grid = side(a.grid.units, range(len(a.grid.units)), masks, 0)
+            self.areas.append(
+                (
+                    chains,
+                    modes,
+                    exact.sure,
+                    np.asarray(a.firm_import_mw, dtype=float)[span],
+                    np.asarray(a.delivery_ratio, dtype=float)[span],
+                    grid,
+                    None if a.grid is None else a.grid.residual[span],
+                )
+            )
+        firm = sum(
+            (np.asarray(a.firm_import_mw, dtype=float)[span] for a in areas),
+            np.zeros(n),
+        )
+        self.need = np.asarray(inputs.residual, dtype=float)[span] + firm
+        rest = [i for i in range(len(units)) if i not in apart | links]
+        self.hub = side(units, rest, planned, room)
+        room -= len(self.hub.varying)
+        self.own = []
+        for p, own in self.pockets:
+            there = side(units, own, planned, room)
+            room -= len(there.varying)
+            feeders = [
+                _chain(
+                    _Named(*f),
+                    step_h,
+                    np.asarray(p.feeder_mw[k], dtype=float)[span]
+                    if p.feeder_mw
+                    else np.full(n, math.inf),
+                )
+                for k, f in enumerate(p.feeders)
+            ]
+            load = np.asarray(p.load, dtype=float)[span]
+            self.own.append((there, feeders[:MAX_CHAINS], load))
+        self.chains = [
+            *self.events,
+            *(c for a in self.areas if a for c in (*(x for _, x in a[0]), *a[1])),
+            *(c for _, c in self.hub.varying),
+            *(c for side, _, _ in self.own for _, c in side.varying),
+        ]
+        self.n = n
+
+    def cells(self) -> float:
+        """About how many hours are looked at, over all combinations."""
+        grids = 1.0
+        for a in self.areas:
+            if a and a[5] is not None:
+                grids *= _Levels(a[5].fixed.values(), None).mw.size
+        feeders = sum(2 ** len(f) for _, f, _ in self.own)
+        return 2.0 ** len(self.chains) * self.n * (grids + feeders)
+
+    def short(self, lag=None) -> np.ndarray:
+        """``(2, H)``: per hour the chance of a shortfall and the MW missing."""
+        total = np.zeros((2, self.n))
+        kept: dict = {}
+
+        def levels(side, down):
+            key = (id(side), down & frozenset(side.fixed))
+            if key not in kept:
+                kept[key] = _Levels(
+                    [c for i, c in side.fixed.items() if i not in down], lag
+                )
+            return kept[key]
+
+        def there(side, up, down):
+            mw = side.sure
+            for i, c in side.varying:
+                if up[id(c)] and i not in down:
+                    mw = mw + c.mw
+            return mw
+
+        for chance, on in _combinations(self.chains, lag):
+            up = {id(c): x for c, x in zip(self.chains, on)}
+            down = self.gone.union(*(e.members for e in self.events if not up[id(e)]))
+            needs = [(1.0, self.need - there(self.hub, up, down))]
+            for a in self.areas:
+                if a is None:
+                    continue
+                links, modes, sure, firm, ratio, grid, load = a
+                if not all(up[id(m)] for m in modes):
+                    continue
+                offered = sure + firm
+                for i, c in links:
+                    if up[id(c)] and i not in down:
+                        offered = offered + c.mw
+                if grid is None:
+                    needs = [(p, need - offered) for p, need in needs]
+                    continue
+                has = levels(grid, frozenset())
+                needs = [
+                    (
+                        p * float(q),
+                        need
+                        - np.minimum(
+                            offered, np.maximum(grid.sure + mw - load, 0.0) * ratio
+                        ),
+                    )
+                    for p, need in needs
+                    for mw, q in zip(has.mw, has.p)
+                ]
+            hub = levels(self.hub, down)
+            here = sum(p * hub.short(need) for p, need in needs)
+            for side, feeders, load in self.own:
+                own, sure = levels(side, down), there(side, up, down)
+                for p, ins in _combinations(feeders, lag):
+                    into = sum((f.mw for f, x in zip(feeders, ins) if x), np.zeros(1))
+                    need = np.broadcast_to(np.maximum(load - sure - into, 0.0), self.n)
+                    here = here + p * own.short(need)
+            here[0] = np.minimum(here[0], 1.0)
+            total += chance * here
+        return total
+
+
+@dataclass(frozen=True)
+class _Named:
+    name: str
+    q: float
+    mttr_hours: float
+
+
+def _lags(steps: int) -> list[int]:
+    out, at = [], 0
+    while at < steps:
+        out.append(at)
+        at = max(at + 1, at * 5 // 4)
+    return out
+
+
+def _worst(period, w) -> np.ndarray:
+    """Hours and MWh short on average from any step on, everything out in it."""
+    lags = [*_lags(period.n), period.n]
+    best = np.zeros((2, period.n))
+    for a, b in zip(lags, lags[1:]):
+        # From ``a`` to ``b`` steps after it as at ``a``, which is worse.
+        ends = np.concatenate(
+            [np.zeros((2, 1)), np.cumsum(period.short(a) * w, axis=1)], axis=1
+        )
+        at = np.arange(period.n)
+        best += (
+            ends[:, np.minimum(at + b, period.n)]
+            - ends[:, np.minimum(at + a, period.n)]
+        )
+    return best.max(axis=1)
+
+
+def figures(inputs, areas=(), *, counts=None, years: int = 0) -> list[np.ndarray]:
+    """Per period ``(hours, MWh)`` that the mean over the horizon is surely not
+    above: without storage, or by what ``years`` draws with ``counts`` short ones
+    per period allow, whichever is lower."""
+    states = inputs.planned_states or ((1.0, inputs.planned_out),)
+    weights = np.asarray(inputs.weights, dtype=float)
+    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    out = []
+    for k, (_label, start, end) in enumerate(inputs.periods):
+        span, w = slice(start, end), weights[start:end]
+        whole = np.array([w.sum(), (w * load[span]).sum()])
+        exact, worst = np.zeros(2), np.zeros(2)
+        for share, planned in states:
+            period = _Period(inputs, areas, span, planned)
+            cells = period.cells()
+            if cells > MAX_CELLS:
+                exact, worst = whole, whole
+                break
+            exact = exact + share * (period.short() * w).sum(axis=1)
+            if counts is None or len(states) > 1 or cells * 30 > MAX_CELLS:
+                worst = whole
+            else:
+                worst = _worst(period, w)
+        end_ = np.minimum(exact, whole)
+        if counts is not None and years > 0:
+            error = ERROR / len(inputs.periods)
+            allowed = [
+                unfavourable_end(counts[k], years, float(x), error)
+                for x in np.minimum(worst, whole)
+            ]
+            end_ = np.minimum(end_, allowed)
+        out.append(end_)
+    return out

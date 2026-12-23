@@ -54,6 +54,7 @@ RULE_MODULES = {
     "services.adequacy.rare_outages",
     "services.adequacy.hub_parts",
     "services.adequacy.run_up",
+    "services.adequacy.joint_outages",
     "services.adequacy.common_cause",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
