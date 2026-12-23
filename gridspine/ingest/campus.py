@@ -270,7 +270,8 @@ _PCC_OPTIONAL = ("p_connection_mw", "ik_rated_ka", "x0x_max", "r0x0_max", "x0x_m
 #: Optional on any bus: the switchgear's rated short-time current (kA).
 _BUS_OPTIONAL = ("ik_rated_ka",)
 #: Optional on any unit: the part of ``p_mw`` that stands already (tagged, MW, 0 for a unit that is all new). Unstated,
-#: the file does not say, and ``static/campus_bays.py`` takes the unit as new.
+#: the file does not say, and ``static/campus_standing.py`` takes the unit as new. It may be above ``p_mw`` (a drafted
+#: unit whose ``p_mw`` was then lowered by hand): the whole unit stands.
 P_EXISTING = "p_existing_mw"
 _TRAFO_FIELDS = ("sn_mva", "vn_hv_kv", "vn_lv_kv", "vk_percent", "vkr_percent", "pfe_kw", "i0_percent")
 _CABLE_FIELDS = ("length_km", "r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "max_i_ka")
@@ -880,8 +881,8 @@ def build_campus(spec) -> Campus:
         bus = str(us.get("bus"))
         _bus_kv(where, buses, bus)
         v = {f: _tagged(where, f, us, rows) for f in required}
-        if P_EXISTING in us and _tagged(where, P_EXISTING, us, rows) > v["p_mw"] * (1 + SHARE_TOL):
-            raise ContractError(f"{where}: {P_EXISTING} ({us[P_EXISTING]['value']}) is above p_mw ({v['p_mw']})")
+        if P_EXISTING in us:
+            _tagged(where, P_EXISTING, us, rows)
         uname = str(uname)
         row = {"unit_id": uname, "kind": kind, "bus": bus, "p_mw": v["p_mw"],
                "s_mva": v.get("s_mva", math.nan), "e_mwh": v.get("e_mwh", math.nan),

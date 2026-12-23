@@ -19,7 +19,9 @@ from tests.gridspine.test_campus_invest import (
     H7,
     PROFILE,
     WIDE,
+    comp,
     crf,
+    dark_hours,
     hourly,
     library,
     sg,
@@ -272,7 +274,6 @@ def test_a_board_that_the_grid_does_not_reach_does_not_name_it(tmp_path, monkeyp
     "path,wrong,says",
     [
         (("buses",), {"existing": "yes"}, "existing must be true or false"),
-        (("units",), {"p_existing_mw": t(1e4)}, "is above p_mw"),
         (("units",), {"p_existing_mw": 3.0}, "must be a mapping with 'value'"),
     ],
 )
@@ -281,3 +282,109 @@ def test_the_campus_file_refuses_a_wrong_statement(path, wrong, says):
     next(iter(spec["campus"][path[0]].values())).update(wrong)
     with pytest.raises(ContractError, match=says):
         build_campus(spec)
+
+
+def _unit_at(spec):
+    """A unit of the 20 kV board, by name."""
+    units = spec["campus"]["units"]
+    return next(k for k, u in units.items() if str(u["bus"]) == _bus(spec))
+
+
+def test_a_unit_whose_rating_was_lowered_by_hand_stands_whole(tmp_path):
+    """The draft wrote what stood at the old rating: the file stays readable and the bay stays free."""
+    spec = site(rated=31.5, marked=True)
+    unit = spec["campus"]["units"][_unit_at(spec)]
+    unit["p_existing_mw"] = t(2.0 * unit["p_mw"]["value"])
+    (r,) = rows(run(tmp_path, spec), spec).to_dict("records")
+    assert (r["status"], r["action"]) == ("kept", "keep") and no_cost(r)
+
+
+YEARS = {2030: 10, 2040: 10, 2050: 10}
+
+
+@pytest.mark.parametrize("marked", [True, None])
+def test_what_is_bought_in_the_first_period_stands_in_the_later_ones(tmp_path, marked):
+    """One added bay at a board that stands, or a whole new board: bought once, not again in each period."""
+    spec = site(rated=31.5 if marked else None, marked=marked)
+    spec["campus"]["units"][_unit_at(spec)]["p_existing_mw"] = t(0.0)
+    hours = [(year, *LIGHT[1:]) for year in YEARS]
+    out = run(tmp_path, spec, hours=hours, period_years=YEARS)
+    got = rows(out, spec)
+    bought = got[got["capex_eur"].notna()]
+    assert len(bought) == 1
+    bays = bought.iloc[0]["units"]
+    assert bays == 1 if marked else bays > 1
+    everything = out["investment"]["capex_eur"].sum()  # the 20 kV load board too
+    capex = out["cost"].set_index("period")["capex_eur"]
+    assert list(capex) == pytest.approx([everything, 0, 0])
+
+
+def test_a_larger_transformer_that_needs_two_bays_pays_for_the_second(tmp_path):
+    """1.25 kA bays: 40 MVA at 20 kV takes 1.15 kA and one bay, 63 MVA takes 1.82 kA and two."""
+    spec = site(rated=31.5, marked=True)
+    boards = [{**sg("SG31", 20.0, 31.5, BAY), "i_rated_ka": t(1.25)}]
+    out = run(tmp_path, spec, hours=(HEAVY,), kinds={"switchgear": boards})
+    group = out["investment"][out["investment"]["need"].str.startswith("transformer")]
+    assert (group.iloc[0]["action"], group.iloc[0]["units"]) == ("replace", 2)
+    add = rows(out, spec).iloc[1]
+    names = [f for f in spec["campus"]["transformers"]]
+    assert (add["action"], add["units"]) == ("add", len(names))
+    assert all(f"“{f}”" in add["reason"] for f in names)
+
+
+@pytest.mark.parametrize("solve", [select_assets, select_assets_milp])
+@pytest.mark.parametrize("owner_pays", [True, False])
+def test_the_grid_operators_bay_is_in_no_count_of_added_bays(
+    tmp_path, solve, owner_pays
+):
+    """The grid's bay stands with the board, whoever pays it: two new transformers are two bays."""
+    spec = site(trafos_stand=False)
+    spec["campus"]["pcc"].update(ik_rated_ka=t(40.0), existing=True)
+    boards = [sg("SG110", 110.0, 40.0, 100e3), sg("SG20", 20.0, 31.5, BAY)]
+    out = run(
+        tmp_path,
+        spec,
+        solve=solve,
+        pcc_switchgear=owner_pays,
+        kinds={"switchgear": boards},
+    )
+    inv = out["investment"]
+    add = inv[(inv["need"] == "switchgear PCC") & (inv["action"] == "add")]
+    assert list(add["units"]) == [2]
+
+
+def test_the_bay_of_a_second_bank_decides_the_joint_choice(tmp_path):
+    """
+    The case of ``test_campus_milp.test_bays_a_choice_adds_are_priced_in_the_milp`` at a board that stands: two small
+    banks are cheaper than one large one, until each pays the bay it adds. The transformer that replaces the one that
+    stands takes its bay, so the large bank's is the only one the board gets.
+    """
+    spec = site(rated=31.5, marked=True)
+    trafos, units = spec["campus"]["transformers"], spec["campus"]["units"]
+    del trafos[list(trafos)[1]]
+    units["DC_LOAD"]["pf"] = t(0.85)
+    small, large, a_bay = 70e3, 160e3, 200e3
+    banks = [
+        comp("capacitor_banks", "CAP_S", 4.0, small),
+        comp("capacitor_banks", "CAP_B", 8.0, large),
+    ]
+    kinds = {
+        "transformers": [tr("T100", 100.0, 1.5e6, vk=18.0)],
+        "capacitor_banks": banks,
+        "switchgear": [sg("SG20", 20.0, 31.5, a_bay)],
+    }
+    table, sel = dark_hours((2030, 50.0))
+    out = select_assets_milp(spec, table, sel, lib(tmp_path, **kinds), WIDE, PROFILE)
+
+    def bank(capex):
+        return capex * (crf(0.05, 25) + 0.02)
+
+    bay = a_bay * (crf(0.05, 40) + 0.01)
+    assert 2 * bank(small) < bank(large) < 2 * bank(small) + bay
+    choice = out["comparison"].set_index("need").at["reactive", "milp_choice"]
+    assert choice == "1 x CAP_B"
+    add = rows(out, spec).iloc[1]
+    assert (add["action"], add["units"]) == ("add", 1)
+    # the load's board neither stands nor has a rating: it is bought whole, with the bays of the cable and the load
+    want = 1.5e6 * (crf(0.05, 40) + 0.01) + bank(large) + (1 + 2) * bay
+    assert out["summary"]["milp_cost"] == pytest.approx(want)

@@ -6,6 +6,7 @@ byte-identical to master (pinned as literals taken on master). The two readers
 that map one project element to one campus unit refuse a split one.
 """
 
+import copy
 import hashlib
 import json
 import math
@@ -18,6 +19,7 @@ from fastapi import HTTPException
 
 import project_templates.eh_templates as T
 from db.models import User
+from gridspine.ingest.campus import P_EXISTING
 from gridspine.producers.campus import draft_campus
 from gridspine.schema.contracts import ContractError
 from services import campus_electrical_service as ce
@@ -26,7 +28,9 @@ from services import dc_layout as L
 from services.template_marker import MARKER_FILE
 
 #: sha256 of the no-layout campus.yaml of each DC template, taken on master
-#: (70aa17cc) before DC 14 S2.
+#: (70aa17cc) before DC 14 S2. The draft has written what stands of each unit
+#: (``p_existing_mw``) since then: ``_sha`` leaves it out, and
+#: ``test_campus_draft_existing_mw.py`` tests it.
 MASTER_SHA = {
     "eh_datacenter": "df105acbbee6a59f2e94b5747663bbab22fb37305d5c614c6004886bd7831549",
     "eh_datacenter_staged": "c8dfae9fe3acd2f906c51139a25081827c3c7a10023c3aae9ea381d4b0fab010",
@@ -34,6 +38,9 @@ MASTER_SHA = {
 
 
 def _sha(spec):
+    spec = copy.deepcopy(spec)
+    for unit in spec["campus"]["units"].values():
+        unit.pop(P_EXISTING, None)
     return hashlib.sha256(yaml.safe_dump(spec, sort_keys=False).encode()).hexdigest()
 
 
