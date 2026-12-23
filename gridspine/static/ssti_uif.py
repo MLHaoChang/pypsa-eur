@@ -50,6 +50,7 @@ Screening only: the binding answer is the EMT study.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 
 import pandas as pd
@@ -455,7 +456,9 @@ def campus_uif(
     from gridspine.static.harmonic_scan import grid_c
 
     if fault_levels is None:
-        from gridspine.static.campus_sc import campus_fault_levels as fault_levels
+        from gridspine.static.campus_sc import campus_fault_levels
+
+        fault_levels = functools.partial(campus_fault_levels, motors=False)
     units = campus.units
     machines = units[units["kind"] == MACHINE_KIND]
     plants = plant_mva_by_bus(units)
@@ -470,7 +473,7 @@ def campus_uif(
     pcc = str(campus.net.bus.at[int(campus.net.ext_grid.iloc[0]["bus"]), "name"])
     every = set(
         machines.index
-    )  # the machines alone: a converter's infeed would understate UIF
+    )  # the machines alone: a converter's or a motor's infeed would understate UIF
     evaluate = [(b, s, ROLE_CONVERTER) for b, s in sorted(plants.items())] + [
         (pcc, sum(plants.values()), ROLE_PCC)
     ]

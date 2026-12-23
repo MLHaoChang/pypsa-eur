@@ -457,7 +457,7 @@ def stage_reference(campus, stages) -> list:
     bus, vn_kv, _ = pcc_data(campus)
     rows = []
     for stage, installed in (stages or {}).items():
-        fl = campus_fault_levels(campus, set(installed)).set_index("bus")
+        fl = campus_fault_levels(campus, set(installed), motors=False).set_index("bus")
         ik_max, ik_min = (
             float(fl.at[bus, "ikss_max_ka"]),
             float(fl.at[bus, "ikss_min_ka"]),

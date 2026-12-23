@@ -87,6 +87,8 @@ export interface FaultLevel {
   ikss_min_ka: number
   /** With the cables as hot as the fault leaves them (E2-07); absent on an older run. */
   ikss_min_end_ka?: number
+  /** The motors the maximum counts, and the loads without motor data (E2-06); absent on an older run, null for a campus without a load. */
+  motor_note?: string | null
   rated_ka: number | null
   rating_source: string | null
   adequate: boolean | null

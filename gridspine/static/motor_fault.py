@@ -61,28 +61,44 @@ def fault_multiple(motor: dict) -> tuple[float, bool]:
     return START_MULTIPLE["dol"], True
 
 
+def _bus(net, uid) -> tuple[int, float]:
+    """The bus index and nominal voltage (kV) of a load."""
+    bus = int(net.load.loc[net.load["name"] == uid, "bus"].iloc[0])
+    return bus, float(net.bus.at[bus, "vn_kv"])
+
+
+def _rx(motor, kv) -> float:
+    if motor["start_method"] == "vfd":
+        return DRIVE_RX
+    return MOTOR_RX_MV if kv > 1.0 else MOTOR_RX_LV
+
+
 def add_motors(net, campus) -> None:
     """Put the campus's stated motors on ``net`` (a short-circuit copy)."""
     for uid, motor in campus.motors.items():
         k, _ = fault_multiple(motor)
         if not k:
             continue
-        bus = int(net.load.loc[net.load["name"] == uid, "bus"].iloc[0])
-        kv = float(net.bus.at[bus, "vn_kv"])
-        rx = DRIVE_RX if motor["start_method"] == "vfd" else MOTOR_RX_MV if kv > 1.0 else MOTOR_RX_LV
+        bus, kv = _bus(net, uid)
         pp.create_motor(net, bus, pn_mech_mw=motor["motor_kw"] / 1000.0, cos_phi=ETA_PF_RATED, cos_phi_n=ETA_PF_RATED,
-                        efficiency_n_percent=100.0, vn_kv=kv, lrc_pu=k, rx=rx, name=uid)
+                        efficiency_n_percent=100.0, vn_kv=kv, lrc_pu=k, rx=_rx(motor, kv), name=uid)
 
 
-def motor_sources(net) -> tuple[dict, dict]:
-    """``({bus index: MVA}, {bus index: kA})``, complex: what ``net``'s motors
-    take at nominal voltage as an impedance, and the current ``c`` times that
-    voltage drives through it, for ``island_sc.current_source_fault``."""
+def motor_sources(campus) -> tuple[dict, dict]:
+    """``({bus index: MVA}, {bus index: kA})``, complex: what the stated
+    motors take at nominal voltage as an impedance, and the current ``c``
+    times that voltage drives through it. For the solves pandapower does not
+    do: ``island_sc.current_source_fault`` and ``island_sc_seq``."""
     shunts, currents = {}, {}
-    for m in net.motor.itertuples():
-        s = m.lrc_pu * m.pn_mech_mw / m.cos_phi_n * math.sqrt(1.0 + m.rx**2) / complex(m.rx, 1.0)
-        shunts[m.bus] = shunts.get(m.bus, 0.0) + s
-        currents[m.bus] = currents.get(m.bus, 0.0) + c_factor(m.vn_kv, "max") * s / (math.sqrt(3.0) * m.vn_kv)
+    for uid, motor in campus.motors.items():
+        k, _ = fault_multiple(motor)
+        if not k:
+            continue
+        bus, kv = _bus(campus.net, uid)
+        rx = _rx(motor, kv)
+        s = k * motor["motor_kw"] / 1000.0 / ETA_PF_RATED * math.sqrt(1.0 + rx**2) / complex(rx, 1.0)
+        shunts[bus] = shunts.get(bus, 0.0) + s
+        currents[bus] = currents.get(bus, 0.0) + c_factor(kv, "max") * s / (math.sqrt(3.0) * kv)
     return shunts, currents
 
 

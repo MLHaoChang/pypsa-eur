@@ -213,3 +213,45 @@ def test_the_draft_takes_the_motor_of_a_process_unit(stated, motor):
     links = pd.DataFrame({k: [v] for k, v in stated.items()}, index=["MILL"])
     got = drafted(links, "MILL")
     assert {k: v["value"] if isinstance(v, dict) else v for k, v in got.items()} == motor
+
+
+def test_only_the_switchgear_side_counts_motors():
+    """A reader that needs the grid or the machines alone leaves them out."""
+    c = _bus(_motor())
+    without = campus_fault_levels(c, set(), motors=False).set_index("bus")
+    assert without.at["A", "ikss_max_ka"] == pytest.approx(2000.0 / (SQ3 * 20.0), rel=1e-9)
+    assert without.at["A", "motor_note"] == ""
+
+
+def test_a_motor_does_not_clear_a_torsional_interaction_flag():
+    """The UIF compares the fault level with and without a machine; a motor's infeed would make it smaller."""
+    from gridspine.static.ssti_uif import campus_uif
+
+    genset = {"kind": "genset", "bus": "C", "p_mw": t(10.0), "s_mva": t(12.5), "xd_pp": t(0.15), "rx_sc": t(0.07)}
+    units = {**_battery(), "G1": genset, "G2": genset}
+    plain, motor = (campus_uif(_bus(m, sk=300.0, extra=units), 0.1).rows for m in (None, _motor()))
+    assert len(plain) and motor["uif"].tolist() == pytest.approx(plain["uif"].tolist(), rel=1e-12)
+
+
+@pytest.mark.parametrize("genset", [False, True])
+def test_the_unbalanced_faults_of_the_island_count_the_motors_too(genset):
+    from gridspine.static.island_sc_seq import unbalanced_fault_levels
+
+    units = _battery()
+    if genset:
+        units["G"] = {"kind": "genset", "bus": "C", "p_mw": t(10.0), "s_mva": t(12.5), "xd_pp": t(0.15),
+                      "rx_sc": t(0.07)}
+    on = set(units)
+    plain, motor = (_bus(m, extra=units) for m in (None, _motor()))
+    was, now = (unbalanced_fault_levels(c, online=on).set_index("bus") for c in (plain, motor))
+    sym = island_fault_levels(motor, online=on).set_index("bus")["ikss_max_ka"]
+    for bus in ("A", "C"):
+        # the converters add in phase here and as amounts there
+        assert now.at[bus, "ik3_max_ka"] == pytest.approx(sym[bus], rel=2e-2)
+        two = was.at[bus, "ik2_max_ka"]
+        # converters alone have no negative-sequence path, so nothing was calculated; the motor is one
+        assert math.isnan(two) is not genset
+        # a motor's two-phase current is sqrt(3) / 2 of its three-phase one, and the converter adds to it
+        assert now.at[bus, "ik2_max_ka"] > (two if genset else 0.0) + 0.75 * OWN_KA
+    for col in ("ik3_min_ka", "ik2_min_ka", "ik1_min_ka"):
+        assert now[col].tolist() == pytest.approx(was[col].tolist(), nan_ok=True)

@@ -223,3 +223,12 @@ def test_the_edition_is_named_as_not_verified():
     for lines in (FAULT_LEDGER, ledger):
         assert any("edition of the standard is not verified" in line for line in lines)
     assert any("adiabatic rise" in line for line in ledger)
+
+
+def test_cables_that_do_not_settle_are_named_in_the_tables(monkeypatch):
+    monkeypatch.setattr(FH, "settle", lambda currents, r20, t_s: (dict.fromkeys(r20, FH.THETA_MAX_C), False))
+    grid = campus_fault_levels(_radial(2.0, 0.0754), set(), end_of_fault=True)
+    assert grid["detail"].str.contains(SEQ.NOT_SETTLED, regex=False).all()
+    assert not campus_fault_levels(_radial(2.0, 0.0754), set())["detail"].str.contains(SEQ.NOT_SETTLED, regex=False).any()
+    island = ISC.island_fault_levels(one_bus(20.0, 1, 0, 0.1))
+    assert island["method_min"].str.contains(SEQ.NOT_SETTLED, regex=False).all()

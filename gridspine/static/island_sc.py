@@ -267,11 +267,12 @@ def genset_machine(campus, net, i):
     return g
 
 
-def machine_net(campus, installed, island=False, case="max", gfm_override=None):
+def machine_net(campus, installed, island=False, case="max", gfm_override=None, motors=True):
     """A copy of the campus net for IEC 60909: every installed genset a
     synchronous machine behind x''d (K_G, or K_S behind its own unit
     transformer), every installed converter a current source at its mode's
-    k, the rest out of service. ``island`` takes the grid out."""
+    k, the rest out of service. ``island`` takes the grid out. The max case
+    has the loads' stated motors, unless ``motors`` is False."""
 
     # IEC 60909-0: a bypassed series capacitor is neglected
     net = SC.bypass_for_faults(__import__("copy").deepcopy(campus.net))
@@ -292,7 +293,7 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
             genset_machine(campus, net, i)
         else:
             net.sgen.at[i, "k"] = converter_k(campus, uid, case, gfm_override)
-    if case == "max":
+    if case == "max" and motors:
         add_motors(net, campus)
     fold_k_g_on_shared_buses(net)
     return net
@@ -400,10 +401,11 @@ def _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=False):
 
     out = {}
     for name in campus.net.bus["name"].astype(str):
-        sn = (SEQ.hot_net(campus, sources, True, gfl_min_case, name, "3ph", FH.CLEARING_S, nets, gfm_override)[0]
-              if hot else SEQ._net_at(campus, sources, True, "min", gfl_min_case, name, nets, gfm_override))
+        sn, _, settled = (
+            SEQ.hot_net(campus, sources, True, gfl_min_case, name, "3ph", FH.CLEARING_S, nets, gfm_override) if hot else
+            (SEQ._net_at(campus, sources, True, "min", gfl_min_case, name, nets, gfm_override), None, True))
         res = SEQ.solve_fault(sn, name, "3ph")
-        out[name] = (res.ik_ka, res.note)
+        out[name] = (res.ik_ka, res.note if settled else "; ".join(filter(None, [res.note, SEQ.NOT_SETTLED])))
     return out
 
 
@@ -440,7 +442,7 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
                 math.sqrt(3) * float(net.bus.at[bus, "vn_kv"]))
         # pandapower needs a generator to see the island; the motors are a shunt and a current each here, and the
         # two parts add up as amounts, as pandapower adds a converter's
-        shunts, emf = motor_sources(net)
+        shunts, emf = motor_sources(campus)
         ik_max = {name: current_source_fault(net, int(b), inj, shunts=shunts).ik_ka
                   + (current_source_fault(net, int(b), emf, shunts=shunts).ik_ka if emf else 0.0)
                   for b, name in zip(net.bus.index, names)}
@@ -456,6 +458,8 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
         why, why_n1 = ik_min[n][1], ik_n1[n][1]
         method = (f"{NOT_CALCULATED}: {why}" if why else
                   f"{METHOD_MIN}; with one out {NOT_CALCULATED}: {why_n1}" if why_n1 else METHOD_MIN)
+        if ik_end[n][1] and ik_end[n][1] != why:
+            method += f"; hot cables: {ik_end[n][1]}"
         rows.append({"bus": n, "ikss_max_ka": ik_max[n], "ikss_min_ka": ik_min[n][0], "ikss_min_end_ka": ik_end[n][0],
                      "ikss_min_n1_ka": ik_n1[n][0],
                      "largest_out": largest, "method_min": method})
@@ -511,7 +515,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
     sources = _sources(campus, online)
     largest = max(sorted(sources), key=lambda u: sources[u]) if sources else None
     rest = {u: v for u, v in sources.items() if u != largest}
-    grid = campus_fault_levels(campus, set(campus.units.index)).set_index("bus")
+    grid = campus_fault_levels(campus, set(campus.units.index), motors=False).set_index("bus")
     vn = dict(zip(campus.net.bus["name"].astype(str), campus.net.bus["vn_kv"].astype(float)))
     nets = {}
     rows = []

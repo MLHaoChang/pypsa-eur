@@ -482,12 +482,15 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     else:
         status = "pass"
     k = short_circuit["ikss_max_ka"].idxmax()
+    motors = short_circuit.at[k, "motor_note"] if "motor_note" in short_circuit else ""
+    motors = motors if isinstance(motors, str) else ""       # read back empty
     failing = [f"{r.bus}: {r.detail}" for r in rated.itertuples(index=False) if not _true(r.adequate)]
     detail = "; ".join(failing) or (
         f"no rating for {sorted(set(unrated['bus']))}" if len(unrated)
         else f"every rated bus within its rating (worst bus {short_circuit.at[k, 'bus']}: "
              f"{float(short_circuit.at[k, 'rated_ka']):g} kA, source: "
-             f"{short_circuit.at[k, 'rating_source'] if 'rating_source' in short_circuit else 'not recorded'})")
+             f"{short_circuit.at[k, 'rating_source'] if 'rating_source' in short_circuit else 'not recorded'})"
+             + (f"; {motors}" if motors else ""))
     rows.append(_row("switchgear", status, status, float(short_circuit.at[k, "ikss_max_ka"]),
                      float(short_circuit.at[k, "rated_ka"]), "kA", (int(short_circuit.at[k, "period"]), None),
                      "equipment rating (IEC 62271-1 peak ratio, assumed)", "assumed", detail))

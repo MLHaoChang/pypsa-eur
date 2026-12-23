@@ -532,6 +532,20 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getByText(/bess_new: built at 0 MW/)).toBeTruthy()
   })
 
+  it('Short circuit: names the motors the maximum counts, and says nothing on an older run', async () => {
+    const note = 'no motor data for MILL: motors there would raise this current'
+    const st = sized()
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], motor_note: note }]
+    api.state.mockResolvedValue(st)
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('fault-motor-note')).textContent).toBe(`Ik'' max and ip: ${note}.`)
+    unmount()
+    api.state.mockResolvedValue(sized())
+    renderPanel()
+    await screen.findByTestId('fault-IT_BUS-2030')
+    expect(screen.queryByTestId('fault-motor-note')).toBeNull()
+  })
+
   it('Short circuit: a bus with no declared rating reads "Not declared", and the switchgear chosen sits under it', async () => {
     const st = sized()
     st.results!.short_circuit = [{ ...st.results!.short_circuit[0], rated_ka: null, adequate: null }]

@@ -68,6 +68,7 @@ from gridspine.static import fault_heat as FH
 from gridspine.static import island_sc as ISC
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import line_r20
+from gridspine.static.motor_fault import motor_sources
 from gridspine.static.voltage_factor import c_factor
 
 #: The operator a = e^(j 120 deg).
@@ -424,6 +425,9 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
             if str(net.sgen.at[i, "name"]) in campus.units.index:
                 continue
             inj[at[int(net.sgen.at[i, "bus"])]] += float(net.sgen.at[i, "k"]) * float(net.sgen.at[i, "sn_mva"]) / sbase
+        for b, s in motor_sources(campus)[0].items():           # Z2 = Z1; no path to earth
+            y1[at[b], at[b]] += s / sbase
+            y2[at[b], at[b]] += s / sbase
 
     for name, row in campus.earthing_transformers.iterrows():
         bus = by_name[row["bus"]]
