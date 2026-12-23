@@ -446,6 +446,56 @@ def test_a_fade_reaches_a_line_priced_by_the_year_and_one_with_two_legs():
         assert op.legs["legs"][0][first + i] == pytest.approx(100.0 * left[i])
 
 
+def test_a_line_with_an_unknown_part_is_unknown():
+    from services.finance.cashflow import whole_lines
+
+    a = np.array([1.0, 2.0])
+    meta = {
+        key: TemplateLine(key, "vom", 1.0, "opex", part_of=of)
+        for key, of in (
+            ("x", None),
+            ("x:part", "x"),
+            ("y", None),
+            ("y:part", "y"),
+            ("z", None),
+        )
+    }
+    got = whole_lines({"x": a, "x:part": None, "y": None, "y:part": a, "z": a}, meta)
+    assert got["x"] is None and got["y"] is None and list(got["z"]) == [1.0, 2.0]
+    assert list(whole_lines({"x": a, "x:part": -a}, meta)["x"]) == [0.0, 0.0]
+
+
+@pytest.mark.live_solve
+def test_the_charging_cost_comes_off_the_bill_and_the_grid_energy(reset_backend):
+    """The battery charges at night at a tariff of 60 and an energy price of 20 a MWh."""
+    from tests import test_finance_case_storage_and_meters as M
+
+    n = M._site()
+    price = np.where(np.isin(np.arange(24), [18, 19, 20]), 400.0, 10.0)
+    n.links_t["ic_export_price"] = pd.DataFrame({"export": price}, index=n.snapshots)
+    n, cfg = M._solve(n, M._commercial(M._single_owner(n)))
+    t = M._build(n, cfg).templates[0]
+    sy = t.storage["bess"]
+    assert sy.charge_import_cost > 0 and sy.exported_share > 0
+    parts = {
+        ln.part_of: ln.amount
+        for ln in t.lines
+        if ":battery:" in ln.key and ln.stream != "energy_export"
+    }
+    assert len(parts) == 2
+    assert sum(parts.values()) == pytest.approx(
+        -sy.charge_import_cost * sy.exported_share
+    )
+    whole = {
+        key: sum(ln.amount for ln in t.lines if key in (ln.key, ln.part_of))
+        for key in parts
+    }
+    # Each line gives up the same share of itself.
+    shares = [parts[key] / whole[key] for key in parts]
+    assert 0.0 < shares[0] < 1.0 and shares[0] == pytest.approx(shares[1])
+    assert {ln.source for ln in t.lines if ln.key in parts} == {"bill", "asset"}
+
+
 @pytest.mark.live_solve
 def test_an_owner_who_gets_no_battery_export_keeps_its_own_revenue(reset_backend):
     """The developer owns the plant, the site gets the battery's export and pays the bill."""
