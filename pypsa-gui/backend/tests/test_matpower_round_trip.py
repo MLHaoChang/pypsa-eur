@@ -170,6 +170,9 @@ def _read(n):
     "changes",
     [
         {("lines", "line_1", "s_nom"): 90.0},
+        {("lines", "line_1", "bus1"): "bus_3"},
+        {("lines", "line_1", "active"): False},
+        {("transformers", 0, "active"): False},
         {("shunt_impedances", 0, "b"): 0.011},
         {("shunt_impedances", 0, "g"): 2e-4},
         {("generators", "gen_2", "control"): "PQ"},
@@ -439,12 +442,23 @@ def _solved_apart():
     return np.abs([1.06, x[0] + 1j * x[1], x[2] + 1j * x[3]])
 
 
-def test_a_generator_row_that_ends_early_is_read():
+def test_rows_that_end_early_are_read():
     n = pypsa.Network()
-    text = "mpc.bus = [\n 1 3 0 0 0 0 1 1.02 0 132;\n];\nmpc.gen = [\n 1 40 0;\n];"
+    text = """mpc.bus = [
+ 1 3 0 0 0 0 1 1.02 0 132;
+ 2;
+ 3 1 7 2;
+];
+mpc.gen = [
+ 1 40 0;
+ 3 40 0 9 -9 1 100;
+];"""
     io_router._parse_matpower(n, text)
     assert n.generators.at["gen_1", "control"] == "Slack"
     assert n.buses.at["bus_1", "v_mag_pu_set"] == 1.02
+    assert n.generators["active"].all() and n.shunt_impedances.empty
+    assert n.buses["v_nom"].tolist() == [132, 1, 1]
+    assert n.loads["p_set"].tolist() == [7]
 
 
 def test_a_type_that_does_not_exist_is_refused_by_name():
