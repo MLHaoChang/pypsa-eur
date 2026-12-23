@@ -320,3 +320,24 @@ def test_the_bill_and_the_report_say_that_the_plan_counts_more():
     assert "demand_charge_note" not in _prices(None, {"cost_breakdown": cost})
     cost["commercial"] = {"demand_charge_note": "why"}
     assert _prices(None, {"cost_breakdown": cost})["demand_charge_note"] == "why"
+
+
+@pytest.mark.live_solve
+def test_the_gap_scales_only_what_the_solve_scaled():
+    winter = _item("winter", periods=[{"name": "w", "rate": 12.0, "months": [1, 2]}])
+
+    def demand(weight, *items):
+        n = _flat(weight=weight)
+        _, cfg = _solve(n, _commercial(_tariff(*items)))
+        gap = G.billing_vs_lp_gap(n, cfg.commercial, B.bill_site(n, cfg.commercial))
+        assert gap["gates"] == []
+        (per,) = gap["periods"].values()
+        d = per["demand"]
+        assert d["lp"] == pytest.approx(d["billed"])
+        return d["lp"], [c for c in d["causes"] if c["cause"] == "months_scaled"]
+
+    amount, (cause,) = demand(None, _item(), winter)
+    assert amount == pytest.approx((12 + 1) * ONE_MONTH)
+    assert cause["factor"] == 12.0 and cause["amount"] == 0.0 and len(cause["months"]) == 11
+    assert demand(None, winter) == (pytest.approx(ONE_MONTH), [])
+    assert demand(1.0, _item()) == (pytest.approx(ONE_MONTH), [])
