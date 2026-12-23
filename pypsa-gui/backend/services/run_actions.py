@@ -2166,6 +2166,6 @@ def mg_frequency(project, task, revision) -> dict:
         return {
             "state": "not_checked",
             "reason": f"the frequency check could not judge {n} island hour{'' if n == 1 else 's'} to the end: an event had not "
-            f"settled at the longest simulated time ({len(hours)} fail{'s' if len(hours) == 1 else ''})",
+            f"settled at the longest simulated time, or the energy of a UPS or a battery is not known or too short to tell ({len(hours)} fail{'s' if len(hours) == 1 else ''})",
         }
     return {"hours": hours, "tie_open_hours": tie_open, "note": note}

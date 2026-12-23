@@ -55,6 +55,17 @@ def test_an_empty_battery_alone_loses_the_island_and_the_row_says_why():
     assert event([held()], 3.0)[1]["ok"] is True
 
 
+@pytest.mark.parametrize("mwh, ok", [(0.85, None), (1.0, True)])
+def test_a_battery_that_ends_before_the_late_genset_joins_leaves_the_event_open(mwh, ok):
+    """5 MW from 0.85 MWh last 612 s and from 1 MWh 720 s; the genset joins after 700 s, which is not simulated."""
+    late = dataclasses.replace(genset(p0=0.0), name="C", join_s=700.0)
+    _, r = event([held(out=mwh), late], 5.0)
+    assert r["ok"] is ok and r["note"].startswith("judged for the first 20 s: C joins after 700 s")
+    assert F.SHORT_BATTERY in r["note"]
+    if ok is None:
+        assert r["binding"] == "not checked: a battery is empty or full after 10.2 min, before C joins after 700 s"
+
+
 def test_a_battery_that_runs_empty_stops_holding_the_island():
     """5 MW for 10 s: 50 MWs = 0.01389 MWh."""
     tr, r = event([held(out=50.0 / 3600.0)], 5.0)

@@ -32,7 +32,7 @@ with Δf in Hz, powers in MW and M in MW·s/Hz:
 * a **UPS** (plan I6b) carries its IT load ``it_mw`` on its battery when it
   is off line: at an islanding if it ``transfers``, and whenever |Δf| leaves
   its input window ``f_window_hz`` (a drop-out, logged). Back inside the
-  window it walks its load back in at ``it_mw / walk_in_s``. The IT load on
+  window it walks its load back in over ``walk_in_s``, up to its rating (``ups_mw``). The IT load on
   the battery is relief to the island balance; its energy is counted against
   the UPS's stored energy (``e_mwh``, e(t−1) from I3a).
 
@@ -165,6 +165,7 @@ class Trace:
     trip: tuple | None = None    # (t, what): Δf crossed the trip floor or ceiling at t (``TripFloor``)
     settled: bool = True         # False: still moving at the longest run (``settled_run``)
     note: str = ""               # what the run does not show, though it judged the event
+    open: str = ""               # why the event is not judged to its end, though it has settled
     batteries: dict = dataclasses.field(default_factory=dict)  # battery -> (t, "empty" | "full"): asked for more
     left: dict = dataclasses.field(default_factory=dict)       # battery -> (e_out, e_in) at the end, MWh
     lasts_min: float = math.nan  # until the first battery is empty or full (``_lasts_min``)
@@ -566,7 +567,10 @@ def settled_run(units, run, t_end=20.0, dt=1e-3) -> Trace:
         trace.note = "; ".join(filter(None, [trace.note, SHORT_BATTERY]))
     late = [f"{u.name} joins after {u.join_s:g} s" for u in units if u.model == "genset" and u.join_s > EVENT_T_MAX]
     if late:
-        trace.note = f"judged for the first {t_end:g} s: {', '.join(late)}, which was not simulated"
+        said = f"judged for the first {t_end:g} s: {', '.join(late)}, which was not simulated"
+        trace.note = "; ".join(filter(None, [said, trace.note]))
+        if 60.0 * trace.lasts_min < max(u.join_s for u in units if u.model == "genset"):
+            trace.open = f"a battery is empty or full after {trace.lasts_min:.3g} min, before {', '.join(late)}"
     return trace
 
 
@@ -1433,6 +1437,8 @@ def _judged(trace, m, limits, f0, eq):
     if fails:
         return False, "; ".join([v.binding, *fails] if v.binding else fails), v.worst
     open_ += [f"battery {name}: its stored energy is not known" for name, (out, _) in sorted(trace.left.items()) if out != out]
+    if trace.open:
+        open_.append(trace.open)
     if not trace.settled and not open_:
         open_ = [f"the frequency is not steady after {trace.t[-1]:g} s"]
     if v.ok and open_:
