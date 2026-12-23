@@ -116,9 +116,7 @@ def test_a_stated_power_factor_is_left_to_its_own_note(hub):  # noqa: F811
     assert all("pf" not in fields for fields in state["site_values"]["units"].values())
 
 
-def test_the_state_tells_a_deleted_unit_from_one_the_solve_no_longer_builds(
-    hub, monkeypatch
-):  # noqa: F811
+def test_a_deleted_unit_is_told_from_one_the_solve_no_longer_builds(hub, monkeypatch):  # noqa: F811
     units = yaml.safe_load(ce.draft(hub)["campus_yaml"])["campus"]["units"].values()
     pv = next(u["pypsa_name"] for u in units if u["kind"] == "pv")
     assert ce.get_state(hub)["site_missing"] == {}
