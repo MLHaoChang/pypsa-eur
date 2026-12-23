@@ -104,22 +104,23 @@ Final values of GK A2, 23 December (`grid-connection.md` and `110kv-lines.md`, `
 
 | Engines | One, no spare | One, spare in 192 h | **Two transformers** | Two transformers, cost against 6 engines with one, EUR million |
 |---|---|---|---|---|
-| 4 + 1 | 49 | 7.4 to 7.7 | 3.1 to 3.4 | 3.9 less |
+| 4 + 1 | 49 | 7.4 to 7.7 | 3.1 to 3.4 | 4.4 less |
 | GK A2 | 49 | 7.6 to 7.7 | 3.2 to 3.3 | |
 | 6 of one type | 20 to 21 | 6.0 to 6.2 (3.6) | 4.1 to 4.3 (1.7) | 2.0 more |
 | GK A2 | 20 | 6.1 to 6.2 | 4.2 to 4.3 | |
 | **4 + 2** | 18 | 3.1 to 3.2 | **1.2 to 1.3** | **at least 2.0 more** |
 | GK A2 | 18 | 3.2 | 1.3 | |
-| 7 of one type | 7.0 to 7.6 | 2.5 to 3.0 | 1.7 to 2.1 (1.1) | 7.8 more |
+| 7 of one type | 7.0 to 7.6 | 2.5 to 3.0 | 1.7 to 2.1 (1.1) | 8.3 more |
 | GK A2 | 7.1 to 7.3 | 2.6 to 2.8 | 1.8 to 1.9 | |
-| 4 + 3 | 5.9 | 1.5 to 1.6 | 0.7 to 0.8 | 7.8 more |
+| 4 + 3 | 5.9 | 1.5 to 1.6 | 0.7 to 0.8 | at least 8.3 more |
 | GK A2 | 6.0 | 1.6 | 0.7 to 0.8 | |
-| 8 of one type | 3.8 to 4.0 | 2.1 to 2.4 | 1.7 to 2.0 | 13.6 more |
-| 4 + 4 | 2.3 to 2.4 | 1.0 | 0.6 | 13.6 more; 11.6 with one transformer |
+| 8 of one type | 3.8 to 4.0 | 2.1 to 2.4 | 1.7 to 2.0 | 14.6 more |
+| 4 + 4 | 2.3 to 2.4 | 1.0 | 0.6 | at least 14.6 more; 12.7 with one transformer |
 | GK A2 | 2.3 to 2.4 | 1.0 | 0.6 | |
 
 - **4 + 2 with two transformers carries the goal with room** (GK A2), also with one or two feeder cables at their bad end. It is the cheapest known part so far. Parts without a price: the second type's fuel store and its building, the operator's charge, the second circuit of the line. "At least EUR ..."; not called the cheapest while the store has no price.
-- **The cost column prices every engine as a gas engine (581 EUR/kW).** A second type with its own store takes the price of its own technology (finance gatekeeper). The library's diesel row (458) does not fit: it is for engines of 0.4 to 2 MW running under 500 h a year. **Proposed for 10 MW, finance still reviews it: 633 EUR/kW, 655 for two fuels, range up to 1,765, marked assumed.** 4 + 2 with two transformers then costs at least 3.0 million more than 6 gas engines with one transformer (3.4 with two fuels), without the parts that have no price. **The engine's price decides against one type:** 7 gas engines and two transformers cost less once the second type passes about 870 EUR/kW, or sooner with the store's price.
+- **Prices (ENGINE-PRICE-1, 23 December, under the night rule; finance still reviews it):** 633 EUR/kW for every 10 MW engine in the cost column, gas or diesel, marked assumed. The library's 581 for the gas engine is a gas turbine's price (E5-31). Two fuels: 655, which adds 0.4 million to 4 + 2. The 458 stays for the microgrid's 3 MW class.
+- **Break-even against one type: about 950 EUR/kW, its fuel store included** (3 x 633 / 2). Below it 4 + 2 costs less than 7 gas engines, both with two transformers; above it, more. In other words: at 633 the store with its building, spare parts and first filling may cost up to 6.3 million, with two fuels at 655 up to 5.9. The published range of the engine alone goes up to 1,765, so the answer depends on a quote. The second circuit and the operator's charge are the same for both.
 - **With engines of one type: 7 with two transformers.**
 - **One transformer and no spare stated: only 4 + 4 is under 3,** and by the plan's step 4 (half way to 8 of one type: 3.1 to 3.2) not decided. So the data centre as it stands needs a second transformer or a spare first.
 - **A spare counts only when the user has entered or confirmed its time** (GK A2): it is the site's own promise, not a failure figure. Until then the row counts as without one. 192 h (IEEE 1979) is shown as an example, marked as an estimate.

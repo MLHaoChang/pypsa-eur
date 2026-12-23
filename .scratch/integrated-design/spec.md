@@ -111,7 +111,7 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 
 ### Data centre, goal 3 h/yr
 
-100,000 draws of one week (`repro/example_grid_connection.py`). Generators of 10 MW at EUR 5.8 million each, batteries of 5 MW and 4 hours at EUR 4.87 million (from its parts, issue 06). Two published figures carry the result, both without a spare transformer:
+100,000 draws of one week (`repro/example_grid_connection.py`). Generators of 10 MW at EUR 5.8 million each (the library's 581 EUR/kW, a gas turbine's price; a gas engine is 633, ENGINE-PRICE-1, so 6.3 million: the costs below rise by 9 %, the hours stay), batteries of 5 MW and 4 hours at EUR 4.87 million (from its parts, issue 06). Two published figures carry the result, both without a spare transformer:
 
 - **Site transformer** (OUTAGE-DATA-2): one failure in 65 years, 1,178.5 h to repair: 18.1 h/yr.
 - **Grid connection** (OUTAGE-DATA-4, owner): one 110 kV breaker (one failure in 48 years, 15 h) plus one transformer as above: 18.4 h/yr, drawn as one unit with a mean repair of 509 h. The line or cable is not counted. Before it was 0.2 % and 12 h without a source: almost the same hours (17.5), but in short outages.

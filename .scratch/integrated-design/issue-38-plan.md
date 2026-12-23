@@ -132,7 +132,7 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 | 4 + 2 | 0.9 / 0.8 / 0.8 | 3.2 / 0.9 / 0.6 | 17 / 2.4 / 1.0 |
 | 4 + 4 | - | - | 2.0 / 0.7 / 0.6 |
 
-- **One engine of a second type and a second transformer, both bought in 2027, are enough for all stages.** With one type it takes two engines (2.7, little room), about EUR 5.8 million more. With the transformer only from 2030, 2027 is not decided by step 4.
+- **One engine of a second type and a second transformer, both bought in 2027, are enough for all stages.** With one type it takes two engines (2.7, little room), about EUR 6.3 million more (633 EUR/kW). With the transformer only from 2030, 2027 is not decided by step 4.
 - **With a spare in 192 h instead of a second transformer, 6 engines by 2035 are enough,** 2.4 h/yr, one type or two.
 - **2027 is the hard stage for one type:** the grid alone never carries the site, so all engines out at once counts all year. From 2030 the grid connection decides.
 - Not in it: feeder cables, the gas line (0.10 h/yr), the battery.
