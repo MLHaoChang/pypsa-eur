@@ -110,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await authApi.logout()
       }
     } finally {
+      latest.current += 1 // also for a check that started while this waited
       setUser(null)
       setStatus(authEnabled ? 'unauthenticated' : 'authenticated')
     }

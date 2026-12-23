@@ -91,22 +91,45 @@ describe('while the server cannot answer', () => {
     expect(auth.status).toBe('unauthenticated')
   })
 
-  it.each([
-    ['signs in', () => auth.login('b@example.com', 'pw'), 'u-b'],
-    ['signs out', () => auth.logout(), undefined],
-  ])('stops when the user %s, and a late answer changes nothing', async (_name, action, id) => {
-    me.mockRejectedValueOnce(failure(503, NEW_BODY))
+  it('a check that starts while signing out waits does not bring the user back', async () => {
+    me.mockResolvedValue({ id: 'u-a', email: 'a@example.com' })
+    setup()
+    await pass(0)
+    let left: (v: { ok: boolean }) => void = () => {}
+    signOut.mockImplementationOnce(() => new Promise(resolve => { left = resolve }))
     let answer: (u: unknown) => void = () => {}
     me.mockImplementation(() => new Promise(resolve => { answer = resolve }))
-    setup()
-    await pass(0) // the next try is armed once this has ended
-    await pass(2_000) // the second try is on its way
-    expect(me).toHaveBeenCalledTimes(2)
-    await act(async () => { await action() })
-    await act(async () => { answer({ id: 'u-late', email: 'late@example.com' }) })
-    expect(auth.user?.id).toBe(id)
-    await pass(120_000)
-    expect(me).toHaveBeenCalledTimes(2)
+    await act(async () => { void auth.logout(); void auth.refresh() })
+    await act(async () => { left({ ok: true }) })
+    await act(async () => { answer({ id: 'u-a', email: 'a@example.com' }) })
+    expect(auth.user).toBeNull()
+    expect(auth.status).toBe('unauthenticated')
+  })
+
+  const late: [string, (resolve: (u: unknown) => void, reject: (e: Error) => void) => void][] = [
+    ['a user', resolve => resolve({ id: 'u-late', email: 'late@example.com' })],
+    ['a 401', (_resolve, reject) => reject(failure(401, { detail: 'Not signed in' }))],
+    ['a 503', (_resolve, reject) => reject(failure(503, NEW_BODY))],
+  ]
+  describe.each([
+    ['signs in', () => auth.login('b@example.com', 'pw'), 'u-b', 'authenticated'],
+    ['signs out', () => auth.logout(), undefined, 'unauthenticated'],
+  ])('stops when the user %s', (_name, action, id, status) => {
+    it.each(late)('and %s that comes late changes nothing', async (_what, send) => {
+      me.mockRejectedValueOnce(failure(503, NEW_BODY))
+      let answer = () => {}
+      me.mockImplementation(() => new Promise((resolve, reject) => { answer = () => send(resolve, reject) }))
+      setup()
+      await pass(0) // the next try is armed once this has ended
+      await pass(2_000) // the second try is on its way
+      expect(me).toHaveBeenCalledTimes(2)
+      await act(async () => { await action() })
+      await act(async () => { answer() })
+      expect(auth.user?.id).toBe(id)
+      expect(auth.status).toBe(status)
+      await pass(120_000)
+      expect(me).toHaveBeenCalledTimes(2)
+    })
   })
 })
 
