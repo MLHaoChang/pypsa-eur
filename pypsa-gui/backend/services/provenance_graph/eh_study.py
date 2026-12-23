@@ -323,6 +323,7 @@ class StudyRead:
     revision: int
     current: dict[str, Any] = field(default_factory=dict)
     rows: tuple = ()
+    corrected: bool = False  # `study_state.corrected_since`
 
 
 def _first_error(exc) -> str:
@@ -521,7 +522,10 @@ def read(ctx=None) -> StudyRead:
         if lock is not None and not got:
             return StudyRead(record, True, revision)
         current, rows = _current(ctx, state, record)
-        return StudyRead(record, False, revision, current, rows)
+        from services import study_state
+
+        corrected = study_state.corrected_since(record.raw, ctx=ctx)
+        return StudyRead(record, False, revision, current, rows, corrected)
     finally:
         if got:
             lock.release()
@@ -639,6 +643,7 @@ def study_graph(r: StudyRead) -> StudyGraph:
         rec.status == "done",
         edited,
         Unrecorded(blocked or "the study recorded no network revision"),
+        blocked is None and r.corrected,
     )
     info[RESULTS] = {
         "label": "study results",

@@ -53,6 +53,19 @@ describe('certificationHeadline.next', () => {
     expect(certificationHeadline(report({ verdict, target_lole_h: target }))!.next).toBe(next)
   })
 
+  it('inconclusive held by an outage too rare for the runs → the study\'s own sentence, not more draws', () => {
+    const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+      rare_outages_held: { text: 'It would take 3,585 runs.', names: ['grid_import'], draws_needed: 3585 } }))!.next
+    expect(next).toBe('It would take 3,585 runs.')
+  })
+
+  it('a damaged reason of an imported study → the usual next step, never an object on the page', () => {
+    for (const held of [{}, { text: { a: 1 } }, 'x', 3]) {
+      expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+        rare_outages_held: held }))!.next).toBe(INCONCLUSIVE_NEXT)
+    }
+  })
+
   it('inconclusive held by a feeder bound → the feeder, not more draws (GK A F6\')', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],
@@ -86,6 +99,12 @@ describe('certificationHeadline.next', () => {
       'Next: allow more shortfall in the reliability goal. Even 2000 simulation runs (the most allowed) could not show that this goal is met.')
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 0.01,
       below_floor: true, min_draws: 2000 }))!.next).toMatch(/at least 2000\./)
+  })
+
+  it('inconclusive below the floor on 3 h steps → names one full time step (E4-03)', () => {
+    expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, below_floor: true,
+      min_draws: 18, clock: { step_hours: [3], stores_weight_hours: [3], notes: [] } }))!.next).toBe(
+      'Next: raise the simulation runs per check to at least 18. With fewer, one full time step without supply is already above your goal, so a tighter plan cannot settle it.')
   })
 
   it('no target (verdict null) → set a target', () => {

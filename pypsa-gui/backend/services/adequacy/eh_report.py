@@ -956,6 +956,10 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
              if rec.get("project_dir") else None)
     if moved:
         return {"state": "stale", "reason": "sidecars_changed"}
+    from services.adequacy.engine_revision import REASON, outdated
+
+    if outdated(rec, getattr(ctx, "network", None)):
+        return {"state": "stale", "reason": REASON}
     if moved is None:
         return {"state": "unknown", "reason": "no_sidecar_basis"}
     return {"state": "current", "reason": None}
@@ -998,10 +1002,13 @@ def eh_reference_design_http_payload(
             report = None
     if report is None:
         return None, 204
+    from services.adequacy.engine_revision import corrected_fields
+
     body = mark_legacy_report(export_reference_design(report))
     if isinstance(record, dict):
         body["stale"] = stale
         body["edited_since_study"] = record.get("edited_since_study")
+        body.update(corrected_fields(record))
     if freshness is not None:
         # Only now, with a report in hand, is the network read (GK A (42)).
         body["inputs_freshness"] = freshness(report, record)
