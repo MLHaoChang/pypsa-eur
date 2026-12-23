@@ -458,3 +458,168 @@ def test_what_changed_is_in_words_and_names_no_file():
 def test_every_pin_of_a_run_has_a_word():
     pins = {I.OUTAGE_INPUTS, I.SOLVED_SIZES, I.SETTINGS, I.GRID_CODE, I.RULES}
     assert set(W.CHANGED_PINS) == pins
+
+
+# ── the rare cases, each with its sentence ───────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        (W._clean("x" * 100), "x" * 100),
+        (W._sentence(""), ""),
+        (W._and(["a"]), "a"),
+        (W._and(list("abcdef")), "a, b, c, d, e and f"),
+        (W._and(list("abcdefgh")), "a, b, c, d, e and 3 more"),
+        (W._plain(1234.5), "1,234.5"),
+        (W._plain(12345678.4), "12,345,678"),
+        (W._plain(1e6), "1,000,000"),
+        (W._money(999_999.0, "EUR"), "€ 999,999"),
+        (W._money(1e6, "USD"), "USD 1.0 m"),
+        (W._hours(168), "one week"),
+        (W._hours(48), "2 days"),
+        (W._hours(100), "100 hours"),
+    ],
+)
+def test_numbers_and_lists_are_said_one_way(given, said):
+    assert given == said
+
+
+def test_a_length_of_interruption_is_in_the_name():
+    r = R(M.result(), short_interruption=C.Boundary(3.0, LIBRARY))
+    assert W._Of(M.LOLE3, r).name == "Expected shortfall of the critical load"
+    for duration, words in ((C.LONG, " longer than 3 min"), (C.SHORT, " of up to 3 min")):  # fmt: skip
+        t = R(M.LOLE3, index="outage_hours", duration=duration)
+        assert W._Of(t, r).name == f"Hours without supply of the critical load{words}"
+    assert any(x["name"] == "Longest short interruption" for x in answer(r)["assumed"]["rows"])  # fmt: skip
+
+
+def test_a_range_that_starts_at_almost_nothing_gives_its_end_only():
+    r = M.result()
+    g, tight = W._Of(M.LOLE3, r), W._Of(R(M.LOLE3, limit=0.05), r)
+    assert g.range(M.index(0.04, 0.01, 2.0)) == "up to 2.0"
+    assert g.range(M.index(1.0, 0.1, 2.0)) == "0.1 to 2.0"
+    # "< 0.1" would hide on which side of a limit of 0.05 it is.
+    assert (tight.show(0.07), tight.show(0.04), tight.show(0.1)) == ("0.1", "< 0.1", "0.1")  # fmt: skip
+
+
+def two_goals(critical, export, **kw):
+    """A site with a goal on the load and one on its export, each figure the same in every set but the first."""
+    share = M._delivered(C.EXPORT, 0.97, C.OF_CONTRACT)
+    goal = C.Goal(C.CAPEX, (M.LOLE3, share))
+    sold = M.index(*export, **M.SHARE_OF_CONTRACT)
+    sets = tuple(M.row(u, M.index(*critical), sold, goal=goal) for u in M.SETS)
+    first = M.row(M.NOTHING, M.index(*critical), sold, goal=goal)
+    sets = (first, *sets[1:])
+    return M.result(up=M.upgrade(sets, chosen=0, goal=goal, **kw), goal=goal)
+
+
+def test_two_goals_have_a_row_each_and_one_headline():
+    a = answer(two_goals(HIT, (0.98, 0.975, 0.99), outcome=C.NOT_NEEDED))
+    assert a["headline"] == "The site reaches every goal without upgrades"
+    assert [x["name"] for x in a["goals"]["rows"]] == [
+        "Expected shortfall of the critical load",
+        "Export delivered",
+    ]
+    assert a["text"] == ""
+    assert "the real figures can be worse" in a["missing"]["rows"][0]["text"]
+    a = answer(two_goals(HIT, (0.9, 0.89, 0.95), outcome=C.UNREACHABLE))
+    assert a["headline"] == "No set of the offered units reaches every goal"
+    assert [x["state"] for x in a["goals"]["rows"]] == [C.REACHED, C.NOT_REACHED]
+
+
+def test_a_goal_on_a_share_says_that_the_delivery_can_be_lower():
+    goal = C.Goal(C.CAPEX, (M._delivered(C.EXPORT, 0.97, C.OF_CONTRACT),))
+    sold = M.index(0.98, 0.975, 0.99, **M.SHARE_OF_CONTRACT)
+    sets = tuple(M.row(u, sold, goal=goal) for u in M.SETS)
+    a = answer(M.result(up=M.upgrade(sets, C.NOT_NEEDED, 0, goal), goal=goal))
+    assert "the real delivery can be lower" in a["missing"]["rows"][0]["text"]
+    assert a["goals"]["rows"][0]["range"] == "97.5 to 99.0"
+
+
+def test_with_a_load_flow_the_mark_is_only_not_validated():
+    r = M.valid(verdict=C.Verdict(C.NOT_VALIDATED, ("why",)))
+    assert answer(r)["marks"][-1]["text"] == "Not validated"
+
+
+def test_a_search_that_ended_early_never_says_that_no_set_can():
+    sets = M.rows(MISS)
+    up = M.upgrade(sets, C.UNDECIDED, 0, limit=C.SearchLimit(1, "10 s a set"))
+    a = answer(M.result(up=up))
+    assert a["headline"] == "No set simulated so far reaches the goal"
+    assert "Simulated: 1 of 6 sets of units, the cheapest first. More would take too long." in texts(a["beside"])  # fmt: skip
+    assert not any("Simulated" in x for x in texts(answer(M.result())["beside"]))
+
+
+def test_a_figure_that_was_not_judged_gives_its_reason():
+    sets = tuple(M.row(u, M.not_judged()) for u in M.SETS)
+    a = answer(M.result(up=M.upgrade(sets, C.UNDECIDED, 0)))
+    said = "Expected shortfall of the critical load was not judged: the model has hourly steps."  # fmt: skip
+    assert a["text"] == said and texts(a["why"]) == [said]
+    (goal,) = a["goals"]["rows"]
+    assert (goal["after"], goal["range"], goal["before"]) == (None, None, None)
+    assert (goal["word"], goal["note"]) == ("not decided", "the model has hourly steps.")  # fmt: skip
+    assert (a["added"]["rows"], a["switchgear"]["rows"]) == ([], [])
+
+
+def test_without_a_figure_of_the_baseline_the_text_says_only_what_is_known():
+    first = M.row(M.NOTHING, M.not_judged())
+    sets = (first, *M.rows(*[HIT] * 5, sets=M.SETS[1:]))
+    a = answer(M.result(up=M.upgrade(sets, C.UNDECIDED, 1)))
+    assert a["text"].startswith("Expected shortfall of the critical load with these upgrades: 1.0 h a year, range")  # fmt: skip
+
+
+def test_a_figure_that_does_not_move_is_said_to_stay():
+    a = answer(made(UNSURE, (3.0, 1.5, 2.99 + 1.0), *[HIT] * 4, outcome=C.UNDECIDED))
+    assert " falls from 3.0" in a["text"]
+    up = M.rows((3.04, 2.0, 4.0), *[(3.04, 1.0, 3.5)] * 5)
+    a = answer(M.result(up=M.upgrade(up, C.UNDECIDED, 1)))
+    assert " stays at 3.04 h a year, range" in a["text"]
+
+
+def test_a_missed_goal_has_no_line_on_what_would_decide_it():
+    none = C.LeftOut("roof", "Roof has no outage data.", C.WORSE)
+    missed = M.index(9.0, 8.0, 12.0, sized=(SWITCHGEAR,), held_back=(none,))
+    sets = tuple(M.row(u, missed) for u in M.SETS)
+    base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], none=("roof",))
+    a = answer(M.result(up=M.upgrade(sets, C.UNREACHABLE, 0), baseline=base))
+    assert (a["why"]["rows"], a["switchgear"]["rows"]) == ([], [])
+    assert a["added"]["rows"]
+
+
+def test_the_range_is_named_as_the_reason_only_where_it_crosses_the_limit():
+    lines = texts(switchgear(2.9, held=True)["why"])
+    assert len(lines) == 1 and W.WHOLE_RANGE not in lines
+    assert W.WHOLE_RANGE in texts(switchgear(3.065, held=True)["why"])
+
+
+def test_what_was_not_judged_is_said_with_its_size():
+    rest = C.Unjudged("hours with the grid out", 0.5)
+    sets = tuple(M.row(u, M.index(2.5, 2.0, 3.5, unjudged=(rest,))) for u in M.SETS)
+    a = answer(M.result(up=M.upgrade(sets, C.UNDECIDED, 0)))
+    line = "Hours with the grid out: this adds up to 0.5 h/yr to the upper end of the range."  # fmt: skip
+    assert [x.lower() for x in texts(a["why"])][0] == line.lower()
+    (column,) = a["added"]["rows"]
+    assert (column["rows"][0]["value"], column["first"]["value"]) == ("+ 0.50 h/yr", "3.00 h/yr")  # fmt: skip
+
+
+def test_no_rule_is_named_when_the_same_set_is_the_answer():
+    limit = C.ProjectLimit("island", "Island limits", M.ASSUMED)
+    up = M.upgrade(M.limited(*[C.HELD] * 6), C.PROVEN, 2, without_limits=2)
+    assert not any("rule" in x for x in texts(answer(M.result(up=up, limits=(limit,)))["beside"]))  # fmt: skip
+
+
+def test_a_year_that_is_the_same_throughout_misses_nothing():
+    same = C.TimeBasis(168, True, (), True, "no input changes")
+    lines = texts(answer(M.result(time=same))["missing"])
+    assert not any("The model covers" in x for x in lines)
+
+
+def test_no_inputs_at_all_is_said_too():
+    assert answer(M.result(inputs=()))["assumed"]["note"] == W.SOURCE_UNKNOWN
+
+
+def test_only_an_unreadable_result_can_be_of_another_version():
+    out = W.view(S.Design(S.NONE, problem=S.STORED_BY_ANOTHER_VERSION))
+    assert out["state"] == S.NONE
+    assert told(M.result(), S.OUT_OF_DATE, because=("input:a",))["because"] == []
