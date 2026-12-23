@@ -25,7 +25,7 @@ from harness import loop as chat_service
 from harness.solver_bridge import start_detached_solver_monitor
 from routers.simulation import BufferedLogQueue
 from services import stream_access
-from services.auth_service import create_session
+from services.auth_service import create_session, resolve_session_row
 from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
 from services.solve_queue import SolveJob, solve_queue
@@ -409,6 +409,16 @@ def test_a_stream_ends_when_its_reader_leaves(where):
     assert q._subscribers == {}
 
 
+@pytest.mark.parametrize("run", ["queue job"], indirect=True)
+def test_a_job_cleared_from_the_queue_ends_its_stream(run):
+    reading = run.read(run.http)
+    with solve_queue._lock:
+        solve_queue._order.remove(run.job.id)
+        del solve_queue._jobs[run.job.id]
+    frames = reading.frames()
+    assert _lines(frames) == ["one"] and _names(frames) == ["done"]
+
+
 @pytest.mark.parametrize("where", ["replay", "live"])
 def test_a_long_log_is_sent_in_parts(where):
     q = BufferedLogQueue()
@@ -491,6 +501,11 @@ def test_a_stream_ends_when_its_project_is_deleted(shared):
     for project, expected in ((shared["P1"], True), (str(uuid.uuid4()), False)):
         may_read = stream_access.may_read_project(project)
         assert stream_access.access_holds(reader, may_read) is expected
+
+
+def test_session_lookup_of_an_unknown_cookie(shared):
+    with shared["session_local"]() as db:
+        assert resolve_session_row(db, "no such token") is None
 
 
 def test_a_session_of_another_account_is_no_access(shared, seeded_identity):
