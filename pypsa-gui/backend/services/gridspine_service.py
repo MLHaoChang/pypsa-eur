@@ -198,8 +198,29 @@ def run_study_dir(gs_dir, progress=None, stop_event=None) -> dict:
     require_gridspine()
     gs_dir = Path(gs_dir)
     config = config_for_dir(gs_dir)
-    run_study(config, progress=progress, stop_event=stop_event)
+    run_study(config, progress=progress, stop_event=stop_event, project_file=_project_file_behind(config))
     return stage_status_for_dir(gs_dir)
+
+
+def _project_file_behind(config: StudyConfig) -> Path | None:
+    """The saved network behind a reused dispatch: the `from_network` of the
+    study that `from_dispatch` names, or of the one that study reuses in turn.
+
+    Every step is a dispatch source stored in a study's own `config.json`, which
+    `set_dispatch_source` wrote after its access check and an import clears.
+    A path in a run's `manifest.json` is a user's text and is never followed.
+    """
+    seen = set()
+    while config.from_dispatch is not None:
+        source = Path(config.from_dispatch).parent
+        if source in seen:
+            return None
+        seen.add(source)
+        try:
+            config = config_for_dir(source)
+        except (HTTPException, ValueError, OSError, TypeError):
+            return None
+    return config.from_network
 
 
 def stage_status_for_dir(gs_dir) -> dict:
@@ -212,11 +233,14 @@ def stage_status_for_dir(gs_dir) -> dict:
     `unknown` then — the status itself must still answer.
     """
     gs_dir = Path(gs_dir)
+    project_file = None
     try:
-        inputs = _run_inputs(config_for_dir(gs_dir))
+        config = config_for_dir(gs_dir)
+        inputs = _run_inputs(config)
+        project_file = _project_file_behind(config)
     except (HTTPException, ValueError, OSError, TypeError):
         inputs = None
-    status = _stage_status(gs_dir / "run", inputs=inputs)
+    status = _stage_status(gs_dir / "run", inputs=inputs, project_file=project_file)
     if inputs is None:
         status["freshness"], status["stale_inputs"] = "unknown", []
         status["freshness_reason"] = "the study's configuration does not parse"
@@ -606,7 +630,7 @@ def run_pipeline(db, project, user=None, *, queued: bool = True,
     if not queued:
         config = read_config(project)
         try:
-            run_study(config, progress=progress, stop_event=stop_event)
+            run_study(config, progress=progress, stop_event=stop_event, project_file=_project_file_behind(config))
         except ContractError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return get_stage_status(project)
