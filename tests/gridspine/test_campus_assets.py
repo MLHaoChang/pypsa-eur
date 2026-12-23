@@ -866,3 +866,18 @@ def test_the_library_differs_from_the_previous_pin_only_in_the_220_110_losses_an
         if unit in SOURCED_LOSSES and line.startswith("    pfe_kw: "):
             lines[i] = f"    pfe_kw: {{value: {float(unit.rsplit('_', 1)[1]):.1f}, " + rule
     assert hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest() == PREV_SHA256
+
+
+def test_only_the_rated_current_of_a_bay_may_be_tagged_declared(tmp_path):
+    """The user's own value (owner decision BAY-RATING-1); a price or another rating keeps its tags."""
+    data = yaml.safe_load(DEFAULT_PATH.read_text())
+    entry, path = data["switchgear"][0], tmp_path / "lib.yaml"
+    entry["i_rated_ka"]["source"] = "declared"
+    path.write_text(yaml.safe_dump(data))
+    assert load_asset_library(path)["switchgear"][0]["i_rated_ka"]["source"] == "declared"
+    for field in ("ik_rated_ka", "capex_eur"):
+        entry[field]["source"] = "declared"
+        path.write_text(yaml.safe_dump(data))
+        with pytest.raises(ContractError, match=f"{field} has unknown source 'declared'"):
+            load_asset_library(path)
+        entry[field]["source"] = "assumed"
