@@ -21,6 +21,7 @@ from services.compare.support import (
     _to_pv,
     _to_pv_dict,
 )
+from services.process_products import tonne_buses
 from services.results.load_frames import lp_scaled_load_frame
 from services.solver.process_uc import commitment_cost_t
 
@@ -74,6 +75,7 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
         if cost is not None:
             _accum_opex(cost.reindex(sns).fillna(0.0) * cost_weights)
 
+    tonnes = tonne_buses(n)
     gens = n.generators
     p_t = getattr(n.generators_t, "p", None) if hasattr(n, "generators_t") else None
     if p_t is not None and not p_t.empty:
@@ -90,7 +92,8 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
                 continue
             pp = _per_period_groupby(weighted, sns, is_multi)
             carrier = str(gens.at[g, "carrier"]) if "carrier" in gens.columns else "unknown"
-            _accum_carrier(carrier.lower(), total_mwh, pp)
+            if str(gens.at[g, "bus"]) not in tonnes:  # ore or ammonia supply is no energy
+                _accum_carrier(carrier.lower(), total_mwh, pp)
             # OPEX from marginal_cost × dispatch. Carrier-level scalar; PyPSA
             # also supports generators_t.marginal_cost for time-varying costs
             # but solver_service restores the user-typed value after solve,
@@ -303,7 +306,10 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
         p_set_t = None
     if p_set_t is None:
         p_set_t = getattr(n.loads_t, "p_set", None) if hasattr(n, "loads_t") else None
+    # A load on a bus that counts tonnes is not energy.
+    in_tonnes = loads.index[loads["bus"].astype(str).isin(tonnes)]
     if p_set_t is not None and not p_set_t.empty:
+        p_set_t = p_set_t.drop(columns=in_tonnes, errors="ignore")
         try:
             row_total = p_set_t.abs().sum(axis=1).reindex(sns).fillna(0.0).astype(float)
         except Exception:
@@ -316,7 +322,7 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
     elif not loads.empty and "p_set" in loads.columns:
         # Static-only loads — apply a flat profile to keep the KPI honest.
         try:
-            static_total = float(loads["p_set"].abs().sum())
+            static_total = float(loads["p_set"].drop(in_tonnes).abs().sum())
         except Exception:
             static_total = 0.0
         if static_total > 0:

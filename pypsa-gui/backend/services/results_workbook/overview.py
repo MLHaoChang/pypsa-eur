@@ -38,6 +38,7 @@ from typing import Any
 
 from openpyxl.utils import get_column_letter
 
+from services.finance.investment_case_runner import changed_words
 from services.results_workbook import charts
 from services.results_workbook.cells import formula, heading, put, width
 
@@ -104,11 +105,13 @@ def _energy_served(n, lost_load: dict | None, result_df,
     the system LCOE divides like by like (GK B plan condition 3). A capture
     whose lost energy is unknown makes the figure unknown, never "demand
     minus 0"; with VOLL on, a missing capture is one that failed
-    (`_capture_and_remove_slacks` swallows its errors), not zero lost load."""
+    (`_capture_and_remove_slacks` swallows its errors), not zero lost load.
+    A load on a bus that counts tonnes is not energy and is left out."""
     import pandas as pd
 
     from services.compare.support import _per_period_groupby
     from services.period_utils import snapshot_weights
+    from services.process_products import tonne_buses
 
     sns = n.snapshots
     is_multi = isinstance(sns, pd.MultiIndex)
@@ -116,6 +119,9 @@ def _energy_served(n, lost_load: dict | None, result_df,
     p = result_df(n, "loads_t", "p")
     if p is None or getattr(p, "empty", True):
         return None, {}
+    tonnes = tonne_buses(n)
+    in_tonnes = n.loads.index[n.loads["bus"].astype(str).isin(tonnes)]
+    p = p.drop(columns=in_tonnes, errors="ignore")
     served = p.reindex(sns).fillna(0.0).astype(float).sum(axis=1)
     ll = (lost_load or {}).get("lost_load_t")
     if isinstance(lost_load, dict) and ll is None and lost_load.get("lost_load_total_mwh", 0.0) is None:
@@ -123,17 +129,23 @@ def _energy_served(n, lost_load: dict | None, result_df,
     if voll_on and ll is None:
         return None, {}
     if ll is not None and not getattr(ll, "empty", True):
+        # Columns are loads; in an older capture they are buses.
+        ll = ll.drop(columns=[*in_tonnes, *(tonnes - set(n.loads.index))], errors="ignore")
         served = served - ll.reindex(sns).fillna(0.0).astype(float).sum(axis=1)
     weighted = served.mul(w, axis=0)
     return float(weighted.sum()), _per_period_groupby(weighted, sns, is_multi)
 
 
 def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
-                     price_limit: str | None = None) -> OverviewFigures:
+                     price_limit: str | None = None,
+                     settings_known: bool = True) -> OverviewFigures:
     """The Overview's numbers, each from the service the Results tabs read. `price_limit` is the
     limit of the solve that produced `n`'s results (`solved_price_limit` over the run's own state,
-    assistant-assurance 17 S3): on a MIP a figure priced at the duals is not established."""
+    assistant-assurance 17 S3): on a MIP a figure priced at the duals is not established.
+    `settings_known`: False when nothing recorded the solve's settings, so whether load was shed is
+    not known and the energy served is not established."""
     from harness.solve_validity import MIP_PRICES_TEXT
+    from services.results.headline_kpis import SETTINGS_NOT_KEPT
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.results.economics_by_carrier import compute_economics_by_carrier
 
@@ -180,7 +192,7 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
     overnight = _finite(cb.get("capex_lifetime")) if cb else None
     voll = cfg.get("voll") if isinstance(cfg, dict) else getattr(cfg, "voll", None)
     energy_mwh, energy_pp = _energy_served(n, lost_load, result_df,
-                                           voll_on=(_finite(voll) or 0.0) > 0)
+                                           voll_on=(_finite(voll) or 0.0) > 0 or not settings_known)
     lines = [
         Line("capex_overnight", "Capex, overnight (present value of the upfront investment)",
              "M EUR", None if overnight is None else overnight / 1e6, {p: None for p in periods},
@@ -204,7 +216,8 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         Line("energy_served", "Energy served", "GWh",
              None if energy_mwh is None else energy_mwh / 1e3,
              {p: (energy_pp[p] / 1e3 if p in energy_pp else None) for p in periods},
-             "load less lost load, on the cost columns' weighting"),
+             "load less lost load, on the cost columns' weighting" if settings_known
+             else SETTINGS_NOT_KEPT),
         # The value is a formula over the two cells above (write_overview).
         Line("system_lcoe", "System LCOE", "EUR/MWh", None, {p: None for p in periods},
              "total system cost / energy served (live formula)"),
@@ -291,6 +304,8 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
     """Write the sheet; returns the cell map the tests and About read.
     `case_state` is `investment_case_runner.staleness(...)` for the stored
     report: a stale case's figures are not shown beside this run's."""
+    from services.results.headline_kpis import SETTINGS_NOT_KEPT
+
     ws.title = TITLE
     periods = figs.periods
     headers = periods + ["Horizon"]
@@ -313,7 +328,8 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
                   if not _num(ws, r, j, v)]
         put(ws, r, unit_col, ln.unit)
         note = ln.source if not ln.note else f"{ln.source}: {ln.note}"
-        put(ws, r, src_col, note if ln.key == "system_lcoe" else _missing(note, absent))
+        put(ws, r, src_col, note if ln.key == "system_lcoe" or note == SETTINGS_NOT_KEPT
+            else _missing(note, absent))
         r += 1
 
     def live(row: int, expr_of, inputs: tuple[int, ...], why: str, positive: int | None = None):
@@ -374,7 +390,7 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
     r += 2
     put(ws, r, 1, "Investment case")
     if stale:
-        changed = ", ".join(case_state.get("changed") or []) or case_state.get("reason") or "?"
+        changed = ", ".join(map(changed_words, case_state.get("changed") or [])) or case_state.get("reason") or "?"
         put(ws, r, 2, f"investment case from an earlier run (changed since: {changed}); its "
                       f"figures are not shown beside this run's. {RUN_THE_CASE} again.")
     r += 1

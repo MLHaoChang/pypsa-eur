@@ -42,7 +42,9 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from models.commercial import contract_type
 from models.finance import FinanceInputs
+from models.report import FIGURES_FORMAT, known_figures_format
 from services import project_write_gate
 from services.finance.case import FinanceCase, FinanceRefused
 from services.reliability_goal import goal_free_config
@@ -114,6 +116,50 @@ def pack_versions(fin: FinanceInputs | None, *, load_pack=None) -> dict[str, str
         return {fin.tax_pack_id: "not_found"}
 
 
+# A changed part that is no input of the user's, in words (the frontend's STALE_PART_LABELS).
+_CHANGED_WORDS = {"case_rules": "how the app works out this case"}
+
+
+def changed_words(part: str) -> str:
+    """One entry of a staleness block's `changed` as the workbook and the study words print it."""
+    return _CHANGED_WORDS.get(part, part)
+
+
+def _has_dated_write_off(finance: dict | None, commercial: dict | None, extra_assets: bool) -> bool:
+    """Whether an asset of the case takes a tax write-off that depends on the date of purchase: a US
+    MACRS class (the bonus), a Canadian CCA class, a German declining balance, typed or possibly the
+    default of an asset without a class."""
+    pack = (finance or {}).get("tax_pack_id")
+    typed = (finance or {}).get("depreciation_class_by_asset")
+    typed = typed if isinstance(typed, dict) else {}
+    dated = {"us_federal": "macrs_", "ca_federal": "cca_", "eu_de": "db_"}.get(pack)
+    if dated is None:
+        return False
+    if any(str(cls).startswith(dated) for cls in typed.values()):
+        return True
+    flows = (commercial or {}).get("value_flows")
+    owners = flows.get("asset_owners") if isinstance(flows, dict) else None
+    names = [o.get("asset_id") for o in owners if isinstance(o, dict)] if isinstance(owners, list) else []
+    return pack == "eu_de" and (extra_assets or any(not typed.get(str(name)) for name in names))
+
+
+def case_rules(commercial: dict | None, finance: dict | None = None, *,
+               extra_assets: bool = False) -> dict[str, int]:
+    """{rule: version} of the app's own rules that reach this case, for the staleness key: a new
+    version makes the cases it touches read out of date, and no other. Raise the version when the
+    rule changes; add a rule only for the cases whose figures it can move.
+
+    `lcoe` 1 (E5-01): the settlement of a sale is revenue, never an asset cost. A case with a PPA
+    or a CfD, the contract types `finance_case._is_sale` can mark.
+    `write_off` 1 (E5-07): each purchase is written off on the schedule open in its own year. A case
+    with a write-off that depends on that date (`_has_dated_write_off`)."""
+    contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
+    rules = {"lcoe": 1} if any(contract_type(c) in ("ppa", "cfd") for c in contracts) else {}
+    if _has_dated_write_off(finance, commercial, extra_assets):
+        rules["write_off"] = 1
+    return rules
+
+
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,
                        packs: dict[str, str], solver: dict | None = None,
                        owner_assets: str | None = None, extra_assets: str | None = None,
@@ -146,9 +192,10 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     A part only when the network carries one, so a key without it stays as
     it was.
 
-    `network_rules` is `finance_case.network_rules`: the app's own rules, as
-    {rule: version}, that reach this network. They are the part `case_rules`,
-    present only when there is one."""
+    `case_rules` joins `case_rules(...)`, the app's rules the case's settings bring
+    in, and `network_rules` (`finance_case.network_rules`), those its network
+    brings in, as {rule: version}; present only when there is one, so every other
+    key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -170,8 +217,12 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
-    if network_rules:
-        parts["case_rules"] = dict(network_rules)
+    rules = {
+        **case_rules(commercial, finance, extra_assets=extra_assets is not None),
+        **(network_rules or {}),
+    }
+    if rules:
+        parts["case_rules"] = rules
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds
         # with, and its source (`finance_case.degradation_digest`), only when it
@@ -205,6 +256,21 @@ def recorded_parts(stored: Any) -> dict:
     prov = (((stored.get("sections") or {}).get("project") or {}).get("payload") or {}) \
         .get("provenance") or {}
     return prov.get("inputs") or {}
+
+
+def case_source_unrecorded(stored: Any) -> bool:
+    """Whether a stored report may value a study's solve without the `figures_format` that every run
+    records. A live case from before it reads as recorded: its inputs name no `run_source`. One whose
+    inputs cannot be read, a refused run's included, does not."""
+    node = stored
+    for key in ("sections", "project", "payload", "provenance"):
+        node = node.get(key) if isinstance(node, dict) else None
+    if not isinstance(node, dict):
+        return True
+    if known_figures_format(node.get("figures_format")) is not None:
+        return False
+    inputs = node.get("inputs")
+    return not isinstance(inputs, dict) or not inputs or "run_source" in inputs
 
 
 def recorded_dispatch(stored: Any) -> str | None:
@@ -406,7 +472,10 @@ def start_investment_case(
             finish("failed", error=project_write_gate.MESSAGE,
                    error_code=project_write_gate.KIND)
             return False
-        state_update(**{"investment_case_report": report.model_dump(mode="json")})
+        stored = report.model_dump(mode="json")
+        # Beside the inputs, not among them: no part of the staleness key.
+        stored["sections"]["project"]["payload"].setdefault("provenance", {})["figures_format"] = FIGURES_FORMAT
+        state_update(**{"investment_case_report": stored})
         return True
 
     def worker():
