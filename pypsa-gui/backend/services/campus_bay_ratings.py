@@ -12,8 +12,6 @@ the library when there is none, and changes nothing else in its text.
 
 from __future__ import annotations
 
-import math
-
 import yaml
 from fastapi import HTTPException
 
@@ -91,7 +89,7 @@ def _refuse(message: str):
 def _checked(kv: float, amps) -> float:
     if isinstance(amps, bool) or not isinstance(amps, (int, float)):
         _refuse(f"Give the rated current per switchgear bay at {kv:g} kV in amperes.")
-    if not math.isfinite(amps) or not MIN_A <= amps <= MAX_A:
+    if not MIN_A <= amps <= MAX_A:  # also not a number
         _refuse(
             f"The rated current per switchgear bay at {kv:g} kV must be between {MIN_A} and {MAX_A} A, "
             f"got {amps:g} A."
