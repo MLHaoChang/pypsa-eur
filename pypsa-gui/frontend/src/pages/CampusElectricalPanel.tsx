@@ -500,9 +500,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
           <input aria-label="Design margin (%)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={margin} onChange={e => patch({ margin: e.target.value })} />
         </Field>
         <Field label="Usable cable current (% of rated)">
-          <input aria-label="Usable cable current (% of rated)" className={`${INPUT} w-[70px]`} inputMode="numeric"
-                 title="For library cables only: what a cable carries as laid, for grouping, soil and temperature. 80 % is an assumed planning value."
-                 value={cableShare} onChange={e => patch({ cableShare: e.target.value })} />
+          <input aria-label="Usable cable current (% of rated)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={cableShare} onChange={e => patch({ cableShare: e.target.value })} />
         </Field>
         <Field label="Transformer N-1" row>
           <input type="checkbox" aria-label="Transformer N-1" checked={n1} onChange={e => patch({ n1: e.target.checked })} />
@@ -523,6 +521,10 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         </Btn>
       </div>
       {job != null && <RunJobStatus job={job} onAbort={() => abortRun.mutate(job.id)} aborting={abortRun.isPending} />}
+      <p className="text-[11.5px] text-muted mt-2">
+        Usable cable current: a library cable carries less than its rated current once laid, because of grouping, soil
+        and temperature. 80 % is an assumed planning value. A cable with its own current in the campus file keeps it.
+      </p>
       <p className="text-[11.5px] text-muted mt-2">
         The joint optimisation chooses every asset together instead of one need at a time, starting from the
         least-cost choice and re-checking each step by AC load flow. It takes minutes on a real site and runs in the
