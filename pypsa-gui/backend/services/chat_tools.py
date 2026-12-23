@@ -3121,6 +3121,9 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
     out["headlines"] = _ic_headlines(report)
     if p.get("lcoe_not_established"):
         out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
+    if p.get("irr_notes"):
+        # Said with the figure, never as the headline (IRR-NOTE-1).
+        out["irr_notes"] = {f"{k}_irr": _cut(v, 400) for k, v in p["irr_notes"].items()}
     if p.get("solve_ppa_status") is not None:
         out["solve_ppa"] = {"status": _cut(p.get("solve_ppa_status"), 120),
                             "price_per_mwh": _ne(p.get("solved_ppa_price"), 4),

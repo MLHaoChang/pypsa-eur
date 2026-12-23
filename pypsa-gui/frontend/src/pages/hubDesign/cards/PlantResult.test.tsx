@@ -246,6 +246,20 @@ describe('Guided Results on a plant with no load', () => {
     expect(ui.resultsTabRequest).toBe('investment')
   })
 
+  it('an IRR that hangs on its early income is no headline: the sound one stands, else the note (IRR-NOTE-1)', async () => {
+    const note = 'The first payment is 3.0 % of all investment. Without the income before the next large investment the IRR would be 9.0 % instead of 24.0 %. The net present value is the better guide.'
+    const marked = (irr_notes: object) => ({ ...IC_REPORT, sections: { project: { status: 'ok', payload: { irr_notes } } } })
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue(marked({ project_post_tax: note }) as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-irr').textContent).toContain('before tax'))
+    cleanup()
+    vi.mocked(financeApi.getReport).mockResolvedValue(marked({ project_post_tax: note, project_pre_tax: note }) as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-irr').textContent).toContain(note))
+    expect(screen.getByTestId('hub-plant-irr').textContent).not.toContain('8.1')
+  })
+
   it('no after-tax IRR: the before-tax one under its own name', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, project_irr_post_tax: null } as never)

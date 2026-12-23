@@ -47,9 +47,12 @@ function irrOf(report: IcReport) {
   const all = headlines(report)
   const post = all.find(h => h.id === 'project_irr_post_tax')
   const pre = all.find(h => h.id === 'project_irr_pre_tax')
-  if (post?.value != null) return { label: post.label, value: post.value, note: null }
-  if (pre?.value != null) return { label: pre.label, value: pre.value, note: null }
-  return { label: IRR_POST, value: null, note: post?.note ?? pre?.note ?? null }
+  const sound = [post, pre].find(h => h?.value != null && !h.aside)
+  if (sound) return { label: sound.label, value: sound.value, note: null, marked: null }
+  // An IRR that hangs on its early income is no headline: its note names it (IRR-NOTE-1).
+  const marked = [post, pre].find(h => h?.value != null)
+  if (marked) return { label: marked.label, value: null, note: null, marked: marked.aside! }
+  return { label: IRR_POST, value: null, note: post?.note ?? pre?.note ?? null, marked: null }
 }
 
 export function PlantResult({ reliability }: { reliability: ChapterInputs['reliability'] }) {
@@ -115,7 +118,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
         link={OPEN_CASE} />
       <Kpi testId="hub-plant-irr" label={irr.label}
         value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
-        reason={irr.value != null ? undefined
+        reason={irr.value != null ? undefined : irr.marked ? irr.marked
           : `Not established${irr.note ? `: ${plainReason(irr.note)}` : ''}.`} />
       {equityNpv != null && (
         <Kpi testId="hub-plant-equity-npv" label={figureName('equity_npv')}

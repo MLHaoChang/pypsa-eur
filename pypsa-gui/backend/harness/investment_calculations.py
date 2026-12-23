@@ -181,6 +181,8 @@ def source(ctx, entity, state, profile=PROFILE):
             lcoe_not_established=payload.get("lcoe_not_established"),
             has_counterfactual=bool(payload.get("has_counterfactual")),
         )
+    elif payload.get("irr_notes"):
+        raw["irr_notes"] = dict(payload["irr_notes"])
     return raw
 
 
@@ -348,4 +350,6 @@ def notes(raw, label):
         "The LCOE divides the cost the investment adds by the electricity it adds, against the comparison site."
     ] if raw["profile"] in LCOE_PROFILES and raw.get("has_counterfactual") else []) + ([] if raw["profile"] in LCOE_PROFILES else [
         "The LCOE is checked as a question of its own, from the series the report retains.",
-    ])
+    ]) + [f"{who} IRR: {said[series]}"
+          for said in [raw.get("irr_notes") or {}]
+          for who, series in (("Equity", "equity_post_tax"), ("Project", "project_post_tax")) if series in said]

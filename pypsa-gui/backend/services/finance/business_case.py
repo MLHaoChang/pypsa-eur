@@ -39,7 +39,7 @@ import hashlib
 import json
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 import numpy as np
@@ -71,6 +71,7 @@ from services.finance.case import (
 )
 from services.finance.cashflow import _templates_by_year, build_operating
 from services.finance.engine import _net, run_case
+from services.finance.irr_note import notes as irr_notes
 from services.finance.metrics import npv
 from services.finance.report import _fallback_hash
 from services.finance.timeline import Timeline, build_timeline
@@ -1235,6 +1236,7 @@ class Kpi:
     #: None unless `status` is "ok"; never inf or NaN (C5).
     value: float | None
     status: str  # "ok", "n/a", "not_established"
+    #: Why there is no value; beside an "ok" IRR its note (`irr_note.notes`).
     reason: str | None = None
     unit: str | None = None
     basis: dict | None = None
@@ -1340,6 +1342,7 @@ def kpis(
             else:
                 out[f"revenue_per_capacity_{k}"] = _ok(v / len(ops) / cap, unit, basis)
     m = result.metrics
+    marked = irr_notes(result.flags, m)
     for name, series, sections in (
         ("project", "project_post_tax", ("operating", "incentives", "tax")),
         ("equity", "equity_post_tax", ("operating", "incentives", "debt", "tax")),
@@ -1366,6 +1369,8 @@ def kpis(
             "irr_not_established",
         )
         out[f"{name}_irr"] = _ok(irr_v) if irr_v is not None else Kpi(None, "n/a", why)
+        if note := marked.get(series):
+            out[f"{name}_irr"] = replace(out[f"{name}_irr"], reason=note)
     if result.cash.get("equity_post_tax") is None:
         out["payback_years"] = Kpi(
             None,

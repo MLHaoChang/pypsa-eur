@@ -507,6 +507,34 @@ def test_a_case_without_an_lcoe_says_why_in_one_sentence_everywhere(solved):
     assert f"Investment case: no LCOE, because {why}." in chapters.investment_disclosures(chapters.investment_payload(stored))
 
 
+def test_an_irr_that_hangs_on_its_early_income_has_its_note_everywhere(solved):
+    """IRR-NOTE-1: the workbook, the report and the chat say the case's own note, and the report's
+    summary leaves the IRR out of its headline figures."""
+    from services.chat_tools import _ic_summary
+    from services.reports import chapters, evidence
+
+    note = "The first payment is 3.0 % of all investment. Without ..."
+    rep = _report()
+    rep.sections["project"].payload["irr_notes"] = {"project_post_tax": note, "equity_pre_tax": note}
+    ws = _wb(_build(solved, report=rep, views=["investment"]))["Overview"]
+    noted = {key: str(_row(ws, label)[3].value).endswith(f". {note}")
+             for key, label, _u, _r in CASE_ROWS if key.startswith("irr")}
+    assert noted == {"irr_project_pre_tax": False, "irr_project_post_tax": True,
+                     "irr_equity_pre_tax": True, "irr_equity_post_tax": False}
+    stored = rep.model_dump(mode="json")
+    assert _ic_summary({}, stored)["irr_notes"] == {"project_post_tax_irr": note, "equity_pre_tax_irr": note}
+    payload = chapters.investment_payload(stored)
+    assert f"Investment case, project IRR after tax: {note}" in chapters.investment_disclosures(payload)
+    assert "irr_notes" not in chapters.investment_payload(_report().model_dump(mode="json"))
+
+    def headline(p):
+        section = evidence.EvidenceSection(section_id=chapters.INVESTMENT, title="t", kind="investment", status="ok",
+                                           payload=p)
+        return [r[0] for r in evidence.summary_figures_table({chapters.INVESTMENT: section}).rows]
+
+    assert "Project IRR after tax" not in headline(payload) and "Project IRR before tax" in headline(payload)
+
+
 def test_a_case_stale_by_the_case_rules_says_so_in_words(solved):
     """E5-01: the rule is the app's own, so no text prints its key."""
     from services.chat_tools import _ic_summary

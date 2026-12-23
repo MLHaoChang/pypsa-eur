@@ -453,6 +453,7 @@ def evaluate(
     if stop_event.is_set():
         raise StepAborted()
     from services.finance.engine import run_case
+    from services.finance.irr_note import notes as irr_notes
     from services.finance.packs.base import load_pack
 
     pack = (
@@ -465,6 +466,7 @@ def evaluate(
     return {
         "npv": _num(m.get("project_post_tax_npv")),
         "irr": _num(m.get("project_post_tax_irr")),
+        **({"irr_note": note} if (note := irr_notes(result.flags, m).get("project_post_tax")) else {}),
         "flags": list(result.flags),
         **detail,
     }
@@ -1123,6 +1125,8 @@ def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str
     metrics = {"npv": {"value": vals["npv"], "unit": token.get("currency") or ""}}
     if vals.get("irr") is not None:
         metrics["irr"] = {"value": vals["irr"], "unit": "fraction"}
+        if vals.get("irr_note"):
+            metrics["irr"]["note"] = vals["irr_note"]
     step = {
         "driver": d.key,
         "side": side,

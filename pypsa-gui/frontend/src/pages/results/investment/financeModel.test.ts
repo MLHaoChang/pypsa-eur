@@ -117,6 +117,17 @@ describe('the report', () => {
     expect(projectFlagWords(flags, statedFlags(report({})))).toEqual(['The LCOE is not established.'])
   })
 
+  it('an IRR that hangs on its early income stands last, with its note (IRR-NOTE-1)', () => {
+    const flags = ['project_pre_tax:irr_hangs_on_early_income:0.03:0.09:1']
+    const report = { project_irr_pre_tax: 0.24, project_irr_post_tax: 0.2, npv_at_wacc: 5, sections: { project: { status: 'ok' as const, payload: {
+      flags, irr_notes: { project_pre_tax: 'The first payment is 3.0 % of all investment. Without the income before the next large investment the IRR would be 9.0 % instead of 24.0 %. The net present value is the better guide.' } } } } }
+    const rows = headlines(report)
+    expect(rows[0].id).toBe('project_irr_post_tax')
+    expect(rows.find(h => h.id === 'project_irr_post_tax')!.aside).toBeUndefined()
+    expect(rows.at(-1)).toMatchObject({ id: 'project_irr_pre_tax', value: 0.24, aside: 'The first payment is 3.0 % of all investment. Without the income before the next large investment the IRR would be 9.0 % instead of 24.0 %. The net present value is the better guide.' })
+    expect(projectFlagWords(flags, statedFlags(report))).toEqual([])
+  })
+
   it('the question under the LCOE names the added output only with a comparison site (E5-02)', () => {
     const asks = (p: Record<string, unknown>) => headlines({ sections: { project: { status: 'ok', payload: p } } }).find(h => h.id === 'lcoe')!.asks
     expect(asks({ lcoe_not_established: null, has_counterfactual: true })).toMatch(/^Break-even for the added output: .*adds over the comparison site/)

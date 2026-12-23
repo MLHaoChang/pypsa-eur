@@ -1195,9 +1195,11 @@ def summary_figures_table(sections: dict[str, EvidenceSection]) -> EvidenceTable
         if _finite_number(inv.get("npv_at_wacc_eur")):
             rows.append([FW.name("project_npv"), F.fmt_number(inv["npv_at_wacc_eur"], unit=cur) + stale])
         # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
-        for key, label in (("project_irr_post_tax_pct", "Project IRR after tax"),
-                           ("project_irr_pre_tax_pct", "Project IRR before tax")):
-            if _finite_number(inv.get(key)):
+        # An IRR that hangs on its early income is no headline (IRR-NOTE-1): the chapter shows it with its note.
+        marked = inv.get("irr_notes") or {}
+        for key, label, series in (("project_irr_post_tax_pct", "Project IRR after tax", "project_post_tax"),
+                                   ("project_irr_pre_tax_pct", "Project IRR before tax", "project_pre_tax")):
+            if _finite_number(inv.get(key)) and series not in marked:
                 rows.append([label, F.fmt_number(inv[key], unit="%", digits=1) + stale])
                 break
     if not rows:

@@ -130,6 +130,15 @@ describe('the figures', () => {
     expect(IRR_FORMAT.axis).toBe('IRR (%)')
   })
 
+  it('names the base case and the steps whose IRR hangs on its early income, on the IRR view only', async () => {
+    show(payload({ ...PARTIAL.steps, 'ppa_price:high': { status: 'done', npv: 9_100_000, irr: 0.081, irr_note: 'Why.' } },
+      { base: { npv: 1, irr: 0.07, irr_note: 'Base why.', currency: 'EUR', owner: 'ipp' } }))
+    await screen.findByTestId('ic-sens-measure-irr')
+    expect(screen.queryByTestId('ic-sens-irr-note')).toBeNull()
+    fireEvent.click(screen.getByTestId('ic-sens-measure-irr'))
+    expect(screen.getAllByTestId('ic-sens-irr-note').map(n => n.textContent)).toEqual(['Base case: Base why.', expect.stringMatching(/^PPA price \+10.*: Why\.$/)])
+  })
+
   it('the IRR toggle draws IRR bars from the same steps', async () => {
     show(PARTIAL)
     fireEvent.click(await screen.findByTestId('ic-sens-measure-irr'))
