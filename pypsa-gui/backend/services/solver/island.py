@@ -1115,7 +1115,7 @@ def _yearly_cost(n, costs, comp, name) -> float | None:
 def _beyond_its_limit(n, comp, name, mw) -> str | None:
     frame = getattr(n, _LIST_NAMES[comp])
     left = float(frame.at[name, "p_nom_max"]) - float(frame.at[name, "p_nom_opt"])
-    return f"{name} may grow by {max(left, 0.0):.3g} MW at most" if mw > left * (1 + 1e-6) + 1e-9 else None
+    return f"{name} may grow by {max(left, 0.0):.3g} MW at most" if mw > left + 1e-6 else None
 
 
 def cut_estimates(n, island, cuts, cfg) -> list[dict]:

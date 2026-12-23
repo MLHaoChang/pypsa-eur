@@ -249,6 +249,22 @@ def test_when_no_unit_is_left_the_note_names_them_and_says_why():
     assert (row["candidate"], row["estimate_note"]) == ("bess", "")
 
 
+def test_a_purchase_cost_of_zero_is_a_cost_of_zero_not_an_unknown_one():
+    row = _two({"overnight_cost": 0.0})
+    assert (row["candidate"], row["estimate"]) == ("g", 0.0)
+    assert row["estimate_note"].startswith("no cost entered for g")
+
+
+def test_a_class_whose_costs_cannot_be_read_leaves_its_units_out(monkeypatch):
+    from services.solver import periodized_costs
+
+    real = periodized_costs.periodized_capital_costs
+    monkeypatch.setattr(periodized_costs, "periodized_capital_costs",
+                        lambda n, cfg: {k: v for k, v in real(n, cfg).items() if k != "generators"})
+    row = _two({"capital_cost": 1.0})
+    assert (row["candidate"], row["estimate_note"]) == ("bess", "cost unknown, left out: g")
+
+
 def test_more_than_the_unit_may_still_grow_is_said():
     assert _two(p_nom_max=15.0, p_nom_opt=5.0)["estimate_note"] == ""
     assert _two(p_nom_max=14.0, p_nom_opt=5.0)["estimate_note"] == "bess may grow by 9 MW at most"
@@ -262,7 +278,8 @@ def test_a_cold_genset_gives_no_inertia_at_the_instant_and_is_no_candidate():
 
 
 def test_a_met_cut_costs_nothing_and_one_without_a_candidate_says_so():
-    assert _estimate({**_cut("inertia", 10.0), "current": 12.5})["estimate"] == 0.0  # see also below
+    met = _estimate({**_cut("inertia", 10.0), "current": 12.5})  # see also below
+    assert (met["estimate"], met["added_mw"], met["estimate_note"]) == (0.0, 0.0, "")
     n = _hub(load=10.0)
     n.storage_units.at["bess", "p_nom_extendable"] = False
     row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n)
