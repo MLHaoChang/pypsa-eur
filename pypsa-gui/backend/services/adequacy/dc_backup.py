@@ -418,7 +418,12 @@ def critical_loads(island: dict | None) -> list[str]:
 def critical_in_service(n, island: dict | None) -> tuple[np.ndarray, list[str]]:
     """The hourly critical load a backup is sized for, and the note that names
     the critical loads that are switched off. Refused when every one is off."""
-    from services.adequacy.demand import NoLoadInService, loads_off, loads_off_note, refuse_no_load
+    from services.adequacy.demand import (
+        NoLoadInService,
+        loads_off,
+        loads_off_note,
+        refuse_no_load,
+    )
     from services.adequacy.site_peak import named_load
 
     crit = [c for c in critical_loads(island) if c in n.loads.index]
