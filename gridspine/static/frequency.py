@@ -1536,7 +1536,8 @@ LEDGER += (
     "droop gain, the load step and the ramp are those of that many units",
     "frequency: E3 trips the source that loses the most power: one unit of a genset whose unit size (unit_mw) is known, "
     "a whole battery, or the whole genset where no unit size is stated, which the row says. One unit loses its share of "
-    "the output over the fewest units that can carry it; the genset's other units stay",
+    "the output over the fewest units that can carry it; the genset's other units stay. A source on a fixed power (a battery, "
+    "PV or wind that does not answer the frequency) is not tried as the one that trips; E5 covers the PV as a whole",
     f"frequency: an event runs until every UPS has its load back, every genset has joined and the frequency is steady, at "
     f"most {EVENT_T_MAX:g} s; one that has not settled by then is not checked, unless it broke a limit",
     "frequency: a UPS carries its rating at most. An event fails when a UPS on its battery is rated below its IT load "
