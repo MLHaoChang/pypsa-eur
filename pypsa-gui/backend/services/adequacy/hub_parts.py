@@ -391,13 +391,19 @@ def short_parts(
     (``demand.load_by_bus``); ``firm``: MW per snapshot of each import Link
     taken as never failing; ``zonal``: ``[(GridArea, its import Links, MW they
     take per snapshot)]``."""
+    return parts_of(_Hub(n, net, inputs, loads, firm or {}, zonal), net, pockets)
+
+
+def parts_of(hub: _Hub, net, pockets: list[Pocket]) -> tuple:
+    """``short_parts`` once the network is read: up to about a minute of work,
+    which reads it no more and so needs no lock on it."""
     from services.adequacy.critical_feeders import _quoted
 
-    hub = _Hub(n, net, inputs, loads, firm or {}, zonal)
     if len(hub.groups) > MAX_GROUPS:
         return [], (
-            f"it has more than {MAX_GROUPS} groups of buses with Links between "
-            "them that can fail, too many to look at every part"
+            f"the hub has more than {MAX_GROUPS} groups of buses joined by Links that "
+            "can fail, too many to look at every part. Fewer Links that can fail "
+            "between its buses would settle it"
         )
 
     def groups_of(buses) -> int:
@@ -423,14 +429,16 @@ def short_parts(
         if slow := _slow_to_charge(hub, part):
             wanted, room = slow
             links = [x for _, x in part.into]
-            by = (
-                f"over {_quoted(links)}" if links else "without a Link that leads there"
+            here = _quoted(hub.buses(mask))
+            why = (
+                f"over {_quoted(links)} only {room:.3g} MW reach them. Larger Links"
+                if links
+                else f"no Link leads there. A Link to {here}"
             )
             return [], (
-                f"the batteries at {_quoted(hub.buses(mask))} can be emptier than the "
+                f"the batteries at {here} can be emptier than the "
                 f"simulation takes them to be. It charges them with up to {wanted:.3g} "
-                f"MW from the rest of the hub, but {by} only {room:.3g} MW reach them. "
-                "Larger Links would settle it"
+                f"MW from the rest of the hub, but {why} would settle it"
             )
         fails = sorted(
             x
@@ -444,10 +452,17 @@ def short_parts(
             parts.append((part, can))
             names |= set(fails)
             cells += int(can.sum())
-            if risky(names) > MAX_FEEDERS or cells * 2 ** risky(names) > MAX_CELLS:
+            if risky(names) > MAX_FEEDERS:
                 return [], (
-                    f"more than {MAX_FEEDERS} units and Links that can fail decide "
-                    "it, or too many parts, to go through every combination of outages"
+                    f"more than {MAX_FEEDERS} units and Links inside the hub can fail "
+                    "and matter here, too many to go through every combination of "
+                    "outages. Fewer of them would settle it"
+                )
+            if cells * 2 ** risky(names) > MAX_CELLS:
+                return [], (
+                    "too many parts of the hub can be short to go through every "
+                    "combination of outages. Fewer Links between its buses would "
+                    "settle it"
                 )
     if not parts:
         return [], None
@@ -455,7 +470,7 @@ def short_parts(
     if len(tagged) > 1 and names & tagged:
         return [], (
             f"{_quoted(net.together)} can fail together, which is not simulated for "
-            "Links inside it"
+            "Links inside the hub. Links without a shared cause would settle it"
         )
 
     # The closed form of a must-stay-on bus's own row has the hours in which

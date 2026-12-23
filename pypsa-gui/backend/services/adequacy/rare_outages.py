@@ -121,9 +121,11 @@ def _serves(unit, start: int, end: int) -> bool:
 
 
 def _feeder_cuts(p, inputs):
-    """``(Links, MW per hour that no longer pass)``: the smallest sets of pocket ``p``'s Links whose joint outage can
-    cost the hub something. While the others carry all that the pocket can send, and all that its load and its charging
-    stores can take, the hub is no worse off, so a feeder beside one as large counts only together with that one."""
+    """``(Links, MW per hour that no longer pass)``: the sets of pocket ``p``'s Links whose joint outage costs the hub
+    more than that of any smaller set in it. While the others carry all that the pocket can send, and all that its load
+    and its charging stores can take, the hub is no worse off, so a feeder beside one as large counts only together with
+    that one. ``MW``: 0 where a smaller set costs as much. A single outage can be drawn often and leave the hub enough,
+    and two together hardly ever and not, so each set is a line of its own."""
     links = [str(name) for name, _q, _mttr in (*p.feeders, *p.outlets)]
     at = {u.name: u for u in inputs.units} | {s.name: s for s in inputs.storage}
     H = len(p.load)  # noqa: N806
@@ -148,29 +150,55 @@ def _feeder_cuts(p, inputs):
     takes = power(p.stores, lambda s: s.e_nom_mwh / s.eff_store / step_h)
     out = gives + power(p.units)
     into = p.load + takes if p.stores else np.zeros(H)
-    ways = [
-        (rows(p.back_mw, len(links)), out),
-        (rows(p.feeder_mw, len(p.feeders)), into),
-    ]
-    # Links with unlike losses do not stand in for each other.
+    # Links with unlike losses do not stand in for each other: the hub gets most over those that lose least.
     unlike = len({np.asarray(e, dtype=float).tobytes() for e in p.back_eff}) > 1
+    eff = np.ones((len(links), H))
+    if unlike:
+        eff[: len(p.back_eff)] = np.stack([np.broadcast_to(e, H) for e in p.back_eff])
+    best = np.argsort(-eff, axis=0, kind="stable")
+
+    def arrives(mw, most, names, lossy):
+        """Of ``most`` MW sent, what gets through the Links ``names``."""
+        if not lossy:
+            return np.minimum(most, mw[names].sum(axis=0))
+        got, rest = np.zeros(H), np.array(most, dtype=float)
+        some = np.isin(np.arange(len(links)), names)
+        for j in best:
+            part = np.where(some[j], np.minimum(rest, mw[j, np.arange(H)]), 0.0)
+            got += part * eff[j, np.arange(H)]
+            rest -= part
+        return got
+
+    ways = [
+        (rows(p.back_mw, len(links)), out, unlike),
+        (rows(p.feeder_mw, len(p.feeders)), into, False),
+    ]
+    every = list(range(len(links)))
     fail = [j for j, x in enumerate((*p.feeders, *p.outlets)) if float(x[1]) > 0.0]
-    alone = unlike or len(fail) > MAX_JOINT_FEEDERS
+    alone = len(fail) > MAX_JOINT_FEEDERS
     found = []
+    # Per set of the size before: the most it or a smaller set in it costs, each way for itself. A large loss one way
+    # must not hide the loss of two together the other way.
+    before = {(): np.zeros((len(ways), H))}
     for size in range(1, 2 if alone else len(fail) + 1):
-        smaller = list(found)
+        costs = {}
         for some in itertools.combinations(fail, size):
             rest = [j for j in range(len(links)) if j not in some]
-            lost = np.zeros(H)
-            for mw, most in ways:
-                left = 0.0 if alone else mw[rest].sum(axis=0)
-                lost = np.maximum(lost, np.minimum(most, mw.sum(axis=0)) - left)
-            for less, already in smaller:
-                if set(less) < set(some):
-                    lost = np.where(already > 0.0, 0.0, lost)
-            lost = np.where(lost > 1e-6, lost, 0.0)
-            if lost.any():
-                found.append((some, lost))
+            lost = np.stack(
+                [
+                    arrives(mw, most, every, lossy)
+                    - (0.0 if alone else arrives(mw, most, rest, lossy))
+                    for mw, most, lossy in ways
+                ]
+            )
+            done = np.max(
+                [before[x] for x in itertools.combinations(some, size - 1)], axis=0
+            )
+            more = np.where(lost > done + 1e-6, lost, 0.0).max(axis=0)
+            if more.any():
+                found.append((some, more))
+            costs[some] = np.maximum(lost, done)
+        before = costs
     return found
 
 
