@@ -464,8 +464,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
     for row in [*events, *sweep]:
         hour, event = _hour(row), row["event"]
         words = EVENT_WORDS.get(event, event)
-        if isinstance(row["note"], str) and row["note"] and F.passed(row["ok"]):
-            _add(beyond if F.leaves_open(row["note"]) else beside, (words, row["note"]), hour)
+        note = F.told_beside(row["note"]) if isinstance(row["note"], str) else ""
+        if note and F.passed(row["ok"]):
+            _add(beyond if F.leaves_open(note) else beside, (words, note), hour)
         limit = row.get("i_max_pu")
         if limit is not None and limit == limit:  # a Q8 rerun
             if F.failed(row["ok"]):

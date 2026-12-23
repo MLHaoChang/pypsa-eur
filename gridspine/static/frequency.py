@@ -530,11 +530,18 @@ SHORT_BATTERY = "is {} before the hour is over, at the power it settles on"
 #: The parts of a ``note`` that leave something open; any other note is information beside a result.
 NOT_SIMULATED = "which was not simulated"
 START_NOT_CHECKED = "must have started, which is not checked"
+#: How a start's ``note`` says what the model takes as given: the same at every start, so it stays in the table.
+PARALLELED = "takes every genset unit left as synchronised before the first block"
 
 
 def leaves_open(note):
     """Whether an event's ``note`` names something that was not judged."""
     return NOT_SIMULATED in note or START_NOT_CHECKED in note
+
+
+def told_beside(note):
+    """The parts of an event's ``note`` to say beside its result: all but how the model works (``PARALLELED``)."""
+    return "; ".join(part for part in note.split("; ") if not part.startswith(PARALLELED))
 
 
 def _energy_state(u, dp):
@@ -2301,8 +2308,7 @@ def _study_hour(c, hour_key):
             elif not res.blocks:                          # no genset left to start
                 ev.append({**dict.fromkeys(EVENT_COLUMNS), **sk, "event": "E4", "block": 1, "blocks": len(res.steps),
                            "dp_mw": res.steps[0], "pickup_complete": False, "ok": False, "binding": ""})
-            paralleled = (f"takes every genset unit left as synchronised before the first block, {res.ready_s:g} s after "
-                          "the grid is lost")
+            paralleled = f"{PARALLELED}, {res.ready_s:g} s after the grid is lost"
             for i, m in enumerate(res.blocks):
                 v = judge(m, limits, f0, eq)
                 ev.append({**sk, "event": "E4", "block": i + 1, "blocks": len(res.steps), "dp_mw": res.steps[i],
@@ -2311,7 +2317,7 @@ def _study_hour(c, hour_key):
                            "t_nadir_s": m.t_nadir_s, "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s,
                            "trip_s": m.trip[0] if m.trip else None,
                            "ok": v.ok, "binding": v.binding, "worst": v.worst,
-                           "emt": "; ".join(emt_flags(m, limits, f0)), 
+                           "emt": "; ".join(emt_flags(m, limits, f0)),
                            "note": "; ".join(filter(None, [paralleled if i == 0 else "",
                                                            res.leans if i == len(res.steps) - 1 else ""]))})
             if res.blocks and ev[-1]["ok"] and res.complete and math.isnan(ride.get("shortfall_mw", 0.0)):

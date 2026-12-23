@@ -482,6 +482,22 @@ def test_a_cut_met_by_units_that_do_not_run_ends_the_loop_and_says_so(saved, mon
         "again.")
 
 
+_HOW, _LEANS = "{}, 25 s after the grid is lost", "rests on the battery BESS1, with 0.0 MW to spare"
+
+
+@pytest.mark.parametrize("notes, beside", [
+    ([_HOW, ""], ""),
+    ([_HOW, _LEANS], _LEANS),
+    ([f"{_HOW}; {_LEANS}"], _LEANS)])                        # one block carries both
+def test_a_start_that_passes_reads_pass_whatever_its_note_says_of_the_model(saved, notes, beside):
+    """What the check takes as given stays in the table; a start that rests on a battery is told after "pass"."""
+    from gridspine.static import frequency as F
+
+    events = [{**e, "note": note.format(F.PARALLELED)} for e, note in zip(_blocks([True] * len(notes)), notes)]
+    told = f". Start from a dead bus (E4) at hour {events[0]['hour']} of 2030: {beside}" if beside else ""
+    assert _after(saved, events=events, blocks=(5.0,) * len(notes)) == ("pass" + told, "all pass")
+
+
 def test_a_failure_beside_the_cut_met_in_vain_is_not_blamed_on_the_genset(saved, monkeypatch):
     """The start from a dead bus fails in the same hour: a genset kept running does not mend it."""
     (trial,), stopped = _enlarging(
@@ -1144,8 +1160,7 @@ def test_gridspines_own_ups_bridged_failure_is_not_all_pass(saved):
     assert out["stopped"] == NO_CUT_PROPOSED
     assert out["trials"][0]["verdict"] == (
         "fails in 1 hour. No new cut is proposed for: UPS “UPS1” is rated 8 MW, below its IT load of 20 MW at hour 0 of 2030 · "
-        "stored energy of “UPS1”, for the stated bridge time at hour 0 of 2030. Start from a dead bus (E4) at hour 0 of 2030 "
-        "takes every genset unit left as synchronised before the first block, 15 s after the grid is lost")
+        "stored energy of “UPS1”, for the stated bridge time at hour 0 of 2030")
 
 
 def test_with_nothing_to_apply_the_loop_is_refused_before_any_solve(saved):
