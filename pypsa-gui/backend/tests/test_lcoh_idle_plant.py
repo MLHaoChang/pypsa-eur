@@ -3,13 +3,20 @@ cost per kg, and the reader is told its name (finance ruling, 23 December 2026).
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pypsa
 import pytest
 
 from services.adequacy import eh_report as R
-from services.results.lcoh import compute_lcoh, electrolyser_links, idle_electrolysers
+from services.results import lcoh as L
+from services.results.lcoh import (
+    compute_lcoh,
+    electrolyser_links,
+    idle_electrolysers,
+    unsure_electrolysers,
+)
 from services.solver_service import SolverConfig
 from tests.test_levelised_cost_years_in_service import (
     MW,
@@ -19,7 +26,7 @@ from tests.test_levelised_cost_years_in_service import (
     _stored,
 )
 
-FRONTEND = Path(__file__).parents[2] / "frontend/src/utils/idleElectrolysers.ts"
+FRONTEND = Path(__file__).parents[2] / "frontend/src"
 
 
 @pytest.fixture(scope="module")
@@ -73,38 +80,53 @@ def test_the_study_names_the_plant_and_a_free_one_not(hub):
 
 def test_the_app_and_the_study_say_it_in_the_same_words(hub):
     note = R.compute_tea(cost_eur=1.0, served_energy_mwh=1.0, network=hub).lcoh_note
-    words = FRONTEND.read_text(encoding="utf-8").split("ELECTROLYSERS = '")[1]
-    assert words.split("'")[0] + "spare" in note
+    page = (FRONTEND / "utils/idleElectrolysers.ts").read_text(encoding="utf-8")
+    assert page.split("IDLE_ELECTROLYSERS = '")[1].split("'")[0] + "spare" in note
+    assert f'UNSURE_ELECTROLYSERS = "{L.UNSURE_ELECTROLYSERS}"' in page
+
+
+FIXTURE = Path(__file__).parent / "fixtures/electrolyser_links.json"
 
 
 @pytest.mark.parametrize(
-    "carrier, feed, out, makes",
-    [  # the cases of the frontend's busCarriers.test.ts
-        ("H2 Electrolysis", "AC", "H2", True),
-        ("H2", "AC", "H2", True),
-        ("PEM stack", "LV", "hydrogen", True),
-        ("electrolyser", "AC", "H2 storage", True),
-        ("electrolysis", "AC", "", True),
-        ("electrolysis", "", "AC", True),
-        ("H2 fuel cell", "H2", "AC", False),
-        ("H2", "hydrogen", "AC", False),
-        ("H2 turbine", "H2 storage", "AC", False),
-        ("H2 pipeline", "H2", "H2", False),
-        ("H2 pipeline", "hydrogen", "H2", False),
-        ("SMR", "gas", "H2", False),
-        ("H2 ready boiler", "AC", "urban central heat", False),
-        ("DC", "AC", "AC", False),
-        ("electrolysis", "AC", "gas", False),
-    ],
+    "carrier, feed, out, makes", json.loads(FIXTURE.read_text(encoding="utf-8"))
 )
 def test_an_electrolyser_is_what_makes_hydrogen_from_electricity(
     carrier, feed, out, makes
 ):
+    """The cases the frontend's busCarriers.test.ts runs too."""
     n = pypsa.Network()
     n.add("Bus", ["a", "b"], carrier=[feed, out])
     n.add("Link", "x", bus0="a", bus1="b", carrier=carrier, p_nom=1.0)
-    assert electrolyser_links(n) == (["x"] if makes else [])
-    assert R.has_electrolyser_links(n) is makes
+    assert electrolyser_links(n) == (["x"] if makes == "yes" else [])
+    assert unsure_electrolysers(n) == (["x"] if makes == "unsure" else [])
+    assert R.has_electrolyser_links(n) is (makes == "yes")
+
+
+def test_the_app_tells_an_electrolyser_by_the_same_patterns():
+    page = (FRONTEND / "utils/busCarriers.ts").read_text(encoding="utf-8")
+    for name in ("HYDROGEN", "ELECTRIC", "ELECTROLYSIS"):
+        assert f"const {name}_RE = /{getattr(L, f'_{name}')}/i\n" in page
+
+
+def test_a_link_with_undecided_buses_is_named(hub):
+    """An electrolyser between buses left on the default carrier is left out, and said."""
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b"])
+    n.add("Link", "stack", bus0="a", bus1="b", carrier="H2", p_nom=1.0)
+    tea = R.compute_tea(cost_eur=1.0, served_energy_mwh=1.0, network=n)
+    assert tea.lcoh_status == "not_established"
+    assert tea.lcoh_note == L.UNSURE_ELECTROLYSERS + "stack"
+    assert L.compute_lcoh(n, None, result_df=None)["unsure_links"] == ["stack"]
+
+    # Beside an electrolyser with a figure, the note stands behind it.
+    hub.model.solver_model = None  # a solved network can only be copied without it
+    n = hub.copy()
+    n.add("Bus", "c")
+    n.add("Link", "stack", bus0="el", bus1="c", carrier="H2", p_nom=1.0)
+    tea = R.compute_tea(cost_eur=1.0, served_energy_mwh=1.0, network=n)
+    assert tea.lcoh_status == "ok"
+    assert tea.lcoh_note.endswith(L.UNSURE_ELECTROLYSERS + "stack")
 
 
 def test_a_solvers_rounding_is_no_run(hub):

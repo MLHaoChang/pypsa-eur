@@ -1755,7 +1755,7 @@ export function EhReferenceDesignPanel() {
 
               {/* Why a cost above is missing, and what the cost of hydrogen includes beside the plants that run. */}
               {[report.cost_note, report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note,
-                report.tea?.unit_costs_out_of_date && lcoh?.status === 'not_established' && lcoh.note,
+                lcoh?.status === 'not_established' && lcoh.note,
                 lcoh?.value != null && !!report.tea?.idle_electrolysers?.length
                   && idleElectrolysersNote(report.tea.idle_electrolysers),
               ].map(note => note && (

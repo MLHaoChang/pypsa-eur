@@ -1,6 +1,8 @@
 // The bus-carrier families the creation form's bus pickers filter by, and
 // the 3D asset library matches on (WP1 review-gate finding 5): one
 // definition, pinned against the sets CreationForm used before the move.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { busCarrierFamily, carrierMatches, H2_CARRIER_RE, isElectrolyser, isH2Carrier } from './busCarriers'
 
@@ -37,23 +39,9 @@ describe('bus carrier families', () => {
 })
 
 describe('isElectrolyser', () => {
-  it.each([ // the cases of the backend's test_lcoh_idle_plant.py
-    ['H2 Electrolysis', 'AC', 'H2', true],
-    ['H2', 'AC', 'H2', true],
-    ['PEM stack', 'LV', 'hydrogen', true],
-    ['electrolyser', 'AC', 'H2 storage', true],
-    ['electrolysis', 'AC', '', true],
-    ['electrolysis', '', 'AC', true],
-    ['H2 fuel cell', 'H2', 'AC', false],
-    ['H2', 'hydrogen', 'AC', false],
-    ['H2 turbine', 'H2 storage', 'AC', false],
-    ['H2 pipeline', 'H2', 'H2', false],
-    ['H2 pipeline', 'hydrogen', 'H2', false],
-    ['SMR', 'gas', 'H2', false],
-    ['H2 ready boiler', 'AC', 'urban central heat', false],
-    ['DC', 'AC', 'AC', false],
-    ['electrolysis', 'AC', 'gas', false],
-  ])('%s from "%s" to "%s": %s', (carrier, feed, out, makes) => {
-    expect(isElectrolyser(carrier, feed, out)).toBe(makes)
+  // The cases the backend's test_lcoh_idle_plant.py runs too. "unsure" is left out, and the backend names it.
+  const cases = JSON.parse(readFileSync(resolve(__dirname, '../../../backend/tests/fixtures/electrolyser_links.json'), 'utf8')) as string[][]
+  it.each(cases)('%s from "%s" to "%s": %s', (carrier, feed, out, makes) => {
+    expect(isElectrolyser(carrier, feed, out)).toBe(makes === 'yes')
   })
 })

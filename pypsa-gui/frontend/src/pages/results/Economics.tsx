@@ -26,7 +26,7 @@ import { displayedResultsApi, type EconomicsParts } from '../../api/displayedRes
 import type { PartState } from '../../utils/resultsSource'
 import { withheldCell, withheldTotalNote } from './sectionWords'
 import { figureBasis, figureName, figureTag } from '../../utils/figureWords'
-import { idleElectrolysers, idleElectrolysersNote } from '../../utils/idleElectrolysers'
+import { idleElectrolysers, idleElectrolysersNote, UNSURE_ELECTROLYSERS } from '../../utils/idleElectrolysers'
 
 // ── Economics tab ──────────────────────────────────────────────────────────
 // Per-asset profitability view. Each row is one Generator / StorageUnit /
@@ -1321,7 +1321,11 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
       </p>
     )
   }
-  if (!lcoh || lcoh.rows.length === 0) return null
+  // Links whose buses don't say whether they make hydrogen: without a word the figure would just be missing.
+  const unsure = lcoh?.unsure_links?.length ? (
+    <p data-testid="economics-lcoh-unsure" className="text-[11px] text-muted mb-2.5">{UNSURE_ELECTROLYSERS}{lcoh.unsure_links.join(', ')}.</p>
+  ) : null
+  if (!lcoh || lcoh.rows.length === 0) return unsure
 
   const isPeriod = filter.selectedPeriod != null && typeof filter.selectedPeriod === 'number'
   const periodInt = isPeriod ? (filter.selectedPeriod as number) : null
@@ -1388,6 +1392,7 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
           {idleElectrolysersNote(idle, usePeriodView ? periodInt : null)}
         </p>
       )}
+      {unsure}
       <div className="rounded-card border border-border bg-bg overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-[11.5px] min-w-[900px]">

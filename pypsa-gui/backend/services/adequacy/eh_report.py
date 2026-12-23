@@ -593,9 +593,13 @@ def compute_tea(*, cost_eur: float | None,
 
 def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
     """The fleet LCOH onto ``block`` (the body ``compute_tea`` had before 28a)."""
+    from services.results.lcoh import UNSURE_ELECTROLYSERS, unsure_electrolysers
+
     if not has_electrolyser_links(network):
-        block.lcoh_status = "skipped"
-        block.lcoh_note = "LCOH skipped: the network has no electrolyser Links"
+        unsure = unsure_electrolysers(network)
+        block.lcoh_status = "not_established" if unsure else "skipped"
+        block.lcoh_note = (UNSURE_ELECTROLYSERS + ", ".join(unsure) if unsure
+                           else "LCOH skipped: the network has no electrolyser Links")
         return
     try:
         from services.results.lcoh import compute_lcoh, idle_electrolysers
@@ -631,6 +635,8 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
     if block.idle_electrolysers:
         block.lcoh_note += (". The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: "
                             + ", ".join(block.idle_electrolysers))
+    if payload.get("unsure_links"):
+        block.lcoh_note += f". {UNSURE_ELECTROLYSERS}{', '.join(payload['unsure_links'])}"
     block.notes = f"{block.notes}; {block.lcoh_note}"
 
 

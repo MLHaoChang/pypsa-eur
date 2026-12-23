@@ -27,27 +27,62 @@ MWH_PER_KG_H2 = 0.03333
 
 
 
-def electrolyser_links(n) -> list[str]:
-    """The Links that make hydrogen from electricity, by the buses they join and not by their name: a
-    fuel cell, a hydrogen turbine and a pipeline often carry "H2" too. Where the outlet bus has no
-    carrier of its own (blank, or PyPSA's default "AC"), a carrier that names electrolysis decides.
-    The frontend's `isElectrolyser` (busCarriers.ts) is the same rule."""
-    from services.adequacy.site_peak import bus_carrier, electric_bus
-    from services.asset_schema.asset_types import ELECTRICAL, H2_CARRIER
+# Carrier names, for telling an electrolyser by the buses it joins. `busCarriers.ts` holds the same
+# patterns (`test_lcoh_idle_plant.py` compares them).
+_HYDROGEN = r"(h2|h₂)(?!o)|hydrogen"
+_ELECTRIC = r"^(ac|dc|el|power|electric(al|ity)?( (grid|network|distribution))?|[elmh]?hv|[lm]v|(low|medium|high) voltage)?$"
+_ELECTROLYSIS = r"electroly"
+#: Known, and neither hydrogen nor electricity.
+_OTHER = r"gas|methan|ch4|ammonia|nh3|biomass|waste|wood|oil|diesel|fuel|coal|lignite|heat|steam|cool|water|co2"
 
+
+def _sort_links(n) -> tuple[list[str], list[str]]:
+    """The Links that make hydrogen from electricity, and those that may do so but whose buses don't say.
+
+    Decided by the buses, not by the Link's name: a fuel cell, a hydrogen turbine and a pipeline often
+    carry "H2" too. A Link into a hydrogen bus counts when its feed is known as electricity or its
+    carrier names electrolysis; a feed the app doesn't know is not enough. A carrier that names
+    electrolysis also decides where the outlet bus has no carrier of its own (blank, or PyPSA's
+    default "AC")."""
     links = getattr(n, "links", None)
     if links is None or links.empty:
-        return []
-    named = links["carrier"].fillna("").astype(str) if "carrier" in links.columns else {}
+        return [], []
 
-    def makes_hydrogen(name) -> bool:
-        feed, out = (bus_carrier(n, links.at[name, bus]).strip() for bus in ("bus0", "bus1"))
-        if re.match(H2_CARRIER, feed, re.I) or not electric_bus(n, links.at[name, "bus0"]):
-            return False
-        return bool(re.match(H2_CARRIER, out, re.I) or (
-            re.match(ELECTRICAL, out, re.I) and "electroly" in str(named.get(name, "")).lower()))
+    def carrier(frame, name) -> str:
+        value = frame.at[name, "carrier"] if "carrier" in frame.columns and name in frame.index else None
+        return value.strip() if isinstance(value, str) else ""
 
-    return [name for name in links.index if makes_hydrogen(name)]
+    def has(pattern, text) -> bool:
+        return re.search(pattern, text, re.I) is not None
+
+    sure, unsure = [], []
+    for name in links.index:
+        own = carrier(links, name)
+        feed, out = (carrier(n.buses, links.at[name, bus]) for bus in ("bus0", "bus1"))
+        if has(_HYDROGEN, feed):
+            continue
+        named, to_h2, to_blank = has(_ELECTROLYSIS, own), has(_HYDROGEN, out), has(_ELECTRIC, out)
+        if to_h2 and (named or has(_ELECTRIC, feed)) or named and to_blank:
+            sure.append(name)
+        elif (to_h2 and not has(_OTHER, feed) or named and not has(_OTHER, out)
+              or to_blank and has(_HYDROGEN, own) and has(_ELECTRIC, feed)):
+            unsure.append(name)
+    return sure, unsure
+
+
+def electrolyser_links(n) -> list[str]:
+    """The Links that make hydrogen from electricity (`busCarriers.ts::isElectrolyser` is the same rule)."""
+    return _sort_links(n)[0]
+
+
+def unsure_electrolysers(n) -> list[str]:
+    """Links left out of the cost of hydrogen because their buses don't say what they are."""
+    return _sort_links(n)[1]
+
+
+#: Before the names of `unsure_electrolysers`; `idleElectrolysers.ts` has the same words.
+UNSURE_ELECTROLYSERS = ("Left out of the cost of hydrogen, because the carriers of the buses don't say whether it "
+                        "makes hydrogen from electricity (set them, for example AC and H2): ")
 
 
 #: Hydrogen below this (MWh) is a solver's rounding, not a run.
@@ -79,12 +114,10 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
 
 
     links_df = n.links
-    if links_df.empty:
-        return {"rows": [], "total": None, "currency": "EUR"}
-
-    candidate_names = electrolyser_links(n)
+    candidate_names, unsure = _sort_links(n)
+    left_out = {"unsure_links": unsure} if unsure else {}
     if not candidate_names:
-        return {"rows": [], "total": None, "currency": "EUR"}
+        return {"rows": [], "total": None, "currency": "EUR", **left_out}
 
     # Snapshot weight × period years — same weighting basis as cost_breakdown.
     sns = n.snapshots
@@ -159,7 +192,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
 
     p0 = getattr(n.links_t, "p0", None)
     if p0 is None or p0.empty:
-        return {"rows": [], "total": None, "currency": "EUR"}
+        return {"rows": [], "total": None, "currency": "EUR", **left_out}
 
     rows: list[dict] = []
     # Fleet accumulators for the aggregated LCOH at the bottom.
@@ -403,4 +436,4 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             "lcoh_eur_per_kg_h2": fleet_lcoh * MWH_PER_KG_H2,
             "by_period": fleet_by_period_list,
         }
-    return {"rows": rows, "total": total, "currency": "EUR"}
+    return {"rows": rows, "total": total, "currency": "EUR", **left_out}
