@@ -546,3 +546,48 @@ def test_the_run_compares_the_plan_and_refuses_a_file_it_cannot_read(tmp_path):
     (run / ISLAND_RESERVE_JSON).unlink()
     said = D.island_frequency_campus(run)
     assert said["plan_reserve"] is None and said["reserve_short"] == []
+
+
+def _site(gensets, k=0, control="gfl_fw"):
+    from types import SimpleNamespace
+
+    units = {"L": {"kind": "load", "critical": True}, "other": {"kind": "load", "critical": False}}
+    units["PV"] = {"kind": "pv", "control": control}
+    for name, (_, unit_mw) in gensets.items():
+        units[name] = {"kind": "genset", "values": {"unit_mw": unit_mw} if unit_mw else {}}
+    table = pd.DataFrame(
+        {"p_mw": {name: p for name, (p, _) in gensets.items()}}, dtype=float
+    )
+    island = {"units": units, "requirements": {"values": {"genset_redundancy_n": k}}}
+    rows = [(2030, h, "L", -p, 1) for h, p in enumerate((4.0, 5.0, 6.0))]
+    rows += [(2030, h, "other", -9.0, 1) for h in range(3)]
+    rows += [(2030, h, g, 0.0, 0) for h in range(3) for g in gensets]
+    hourly_ = pd.DataFrame(rows, columns=["period", "hour", "unit_id", "p_mw", "status"])
+    return SimpleNamespace(units=table, island=island), hourly_
+
+
+@pytest.mark.parametrize(
+    "gensets, k, says",
+    [
+        ({"G": (6.02, None)}, 0, []),  # 6 MW and 0.02 MW of losses
+        ({"G": (6.0, None)}, 0, ["1 hour, because the gensets do not carry"]),
+        ({"G": (8.04, 2.01)}, 1, []),
+        ({"G": (6.02, 3.01)}, 1, ["3 hours, because the gensets without the largest unit"]),
+        ({"G": (9.0, None)}, 1, ["3 hours, because the gensets without the largest unit"]),
+        ({}, 0, ["3 hours, because the site has no genset"]),
+    ],
+)
+def test_the_hours_where_nothing_takes_over_from_the_battery_are_said(
+    monkeypatch, gensets, k, says
+):
+    """The critical load alone, 4, 5 and 6 MW, on the gensets that are built."""
+    monkeypatch.setattr(F, "built", lambda rows: set(rows["unit_id"]))
+    said = F.after_the_battery(*_site(gensets, k), HELD)
+    assert len(said) == len(says) and all(s in t for s, t in zip(says, said))
+
+
+def test_a_site_where_nothing_takes_a_surplus_away_says_so(monkeypatch):
+    monkeypatch.setattr(F, "built", lambda rows: set(rows["unit_id"]))
+    (said,) = F.after_the_battery(*_site({"G": (9.0, None)}, control="gfl"), HELD)
+    assert "the surplus must be switched off within the 20 s" in said
+    assert F.after_the_battery(*_site({}), None) == []

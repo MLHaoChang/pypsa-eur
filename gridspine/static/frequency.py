@@ -2079,6 +2079,40 @@ def reserve_short(held, study) -> list:
     return short
 
 
+def after_the_battery(campus, hourly, held) -> list:
+    """What the plan's battery time (``held``) leaves open, as sentences: the
+    hours where the gensets that start by then, without the ``k`` largest
+    units (N+k), do not carry the critical load and the losses, and a site
+    where nothing takes a surplus away by itself."""
+    if held is None:
+        return []
+    units, k = campus.island["units"], int(campus.island["requirements"]["values"]["genset_redundancy_n"])
+    critical = {u for u, b in units.items() if b["kind"] == "load" and b.get("critical")}
+    gensets = {}
+    for u, b in units.items():
+        if b["kind"] == "genset":
+            one, n = _unit_size(campus, u)
+            gensets[u] = [one] * (n - 1) + [float(campus.units.at[u, "p_mw"]) - one * (n - 1)]
+    short = []
+    for (period, hour), rows in hourly.groupby(["period", "hour"]):
+        there = built(rows)
+        sizes = sorted(x for u, parts in gensets.items() if u in there for x in parts)
+        load = -float(rows.loc[rows["unit_id"].isin(critical), "p_mw"].sum())
+        loss = held["loss_mw"].get(str(int(period)), held["loss_mw"].get("None", 0.0))
+        if sum(sizes[: len(sizes) - k] if k < len(sizes) else []) < load + loss - 1e-9:
+            short.append((int(period), int(hour)))
+    said, time = [], f"{held['seconds']:g} s"
+    if short:
+        without = f" without the {'' if k == 1 else f'{k} '}largest unit{'' if k == 1 else 's'}" if k else ""
+        who = "the site has no genset" if not gensets else f"the gensets{without} do not carry the critical load"
+        said.append(f"after the {time} nothing takes over from the batteries in {len(short)} "
+                    f"hour{'' if len(short) == 1 else 's'}, because {who}")
+    if not any(b.get("control") == "gfl_fw" for b in units.values()):
+        said.append(f"no unit lowers its output by itself when there is a surplus, so the surplus must be switched off "
+                    f"within the {time}")
+    return said
+
+
 def out_of_date(summary) -> bool:
     """Whether the frequency check that wrote ``summary`` judged under an
     earlier rule: of the gensets that count, of how an event is judged, or of
