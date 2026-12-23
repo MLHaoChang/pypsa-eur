@@ -138,9 +138,7 @@ class Run:
 
 
 def _context(project_id):
-    [ctx] = [
-        c for c in PyPSAService._contexts.values() if c.project_uuid == project_id
-    ]
+    [ctx] = [c for c in PyPSAService._contexts.values() if c.project_uuid == project_id]
     return ctx
 
 
