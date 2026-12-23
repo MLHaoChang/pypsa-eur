@@ -161,6 +161,7 @@ def test_two_batteries_that_differ_in_their_hours_are_not_alike():
     assert one.connected is not None and _stores_alike([one, one])
     assert not _stores_alike([one, dataclasses.replace(one, connected=None)])
     assert not _stores_alike([one, dataclasses.replace(one, connected=~one.connected)])
+    assert not _stores_alike([one, dataclasses.replace(one, chargeable=~one.connected)])
 
 
 def test_a_store_s_hours_are_part_of_what_a_result_is_kept_for():
