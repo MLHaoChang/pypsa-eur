@@ -97,6 +97,25 @@ def test_every_hour_at_once_is_the_studys_own_correction_hour_by_hour(cable, com
     )
 
 
+def test_a_reactor_absorbs_what_a_long_cable_feeds_when_no_converter_runs():
+    camp, req = _campus((REACTOR,), True), ReactiveRequirement(1.0, "c", "code")
+    hours = [
+        rows(
+            hour={"DC_LOAD": -mw, "BESS1": 0.0, "PV1": 0.0, "GEN1": 0.0},
+            status={"BESS1": 0, "PV1": 0, "GEN1": 0},
+            period=2030,
+            h=h,
+        )
+        for h, mw in enumerate((0.0, 0.5, 1.0))
+    ]
+    got = solve_hours(camp, pd.concat(hours, ignore_index=True), req)
+    want = [reactive_need(camp, h, req, residual=False) for h in hours]
+    assert all(abs(w.q_final_mvar) < abs(w.q0_mvar) - 1.0 for w in want)
+    np.testing.assert_allclose(
+        got.q_own_mvar, [w.q_final_mvar for w in want], atol=1e-4
+    )
+
+
 def test_every_hour_at_once_is_the_studys_own_load_flow_in_every_case():
     camp, hours = _campus((BANK,), True), _hours()
     got = solve_hours(
