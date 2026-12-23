@@ -15,10 +15,10 @@ import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { REPORT, review } from '../testFixtures'
 import captured from '../../../test/fixtures/headlineKpis.json'
 import { ResultsCard } from './ResultsCard'
-import { OUT_OF_DATE_FIGURES_REASON } from '../../../components/ResultsOutOfDate'
+import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 import { chartFigure } from '../../../components/charts/chartTheme'
 import { HEADLINE_WORDS, headlineFigure } from '../../results/headlineWords'
-import { BELOW_FLOOR_PILL, FEEDER_HELD_PILL, LCOE_NO_SOLVE, LCOE_OUT_OF_DATE, LCOE_NOT_APPLICABLE, LCOE_UNREAD, mixedSourceNote, ReliabilityBullet } from './ResultsHeadline'
+import { BELOW_FLOOR_PILL, FEEDER_HELD_PILL, LCOE_NO_SOLVE, LCOE_NOT_APPLICABLE, LCOE_UNREAD, mixedSourceNote, ReliabilityBullet } from './ResultsHeadline'
 
 vi.mock('../../../hooks/useResultsOutOfDate', () => ({ useResultsOutOfDate: vi.fn(() => false) }))
 vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
@@ -180,7 +180,7 @@ describe('Results headline', () => {
     const lcoe = await screen.findByTestId('hub-results-lcoe')
     expect(lcoe.getAttribute('data-state')).toBe('stale')
     expect(lcoe.textContent).toContain('Out of date')
-    expect(lcoe.textContent).toContain(LCOE_OUT_OF_DATE)
+    expect(lcoe.textContent).toContain(OUT_OF_DATE_REASON)
     expect(lcoe.textContent).not.toContain(LCOE_NO_SOLVE)
     vi.mocked(useResultsOutOfDate).mockReturnValue(false)
   })

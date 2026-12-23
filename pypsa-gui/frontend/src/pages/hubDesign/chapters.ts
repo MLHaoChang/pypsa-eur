@@ -80,6 +80,8 @@ export interface ChapterInputs {
     solving?: boolean
     /** The dispatch is current by the net revenue's rule (`useDispatchRun`); false marks a solved one out of date. */
     current?: boolean
+    /** Why it is out of date (`useOutOfDateReasons`); an edit when not given. */
+    staleReason?: string
   }
 }
 
@@ -291,11 +293,12 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
   return { state: 'ready', text: `Grid-forming settings (heuristic screening): ${text}.` }
 }
 
-function operation({ status, gfm, noLoad = false, solving = false, current }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
-  return { ...dispatch(status, noLoad, solving, current), control: control(gfm) }
+function operation({ status, gfm, noLoad = false, solving = false, current, staleReason }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
+  return { ...dispatch(status, noLoad, solving, current, staleReason), control: control(gfm) }
 }
 
-function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = false, current?: boolean): Omit<ChapterTile, 'id' | 'group'> {
+function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = false, current?: boolean,
+  staleReason = OUT_OF_DATE_FIGURES_REASON): Omit<ChapterTile, 'id' | 'group'> {
   const open: ChapterOpen = { panel: 'results', tab: 'dispatch' }
   const label = 'Hour-by-hour operation'
   if (status?.running || solving) {
@@ -313,7 +316,7 @@ function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = fa
     label, value: 'Solved', state: stale ? 'stale' : 'ready', open,
     basis: noLoad ? 'Every modelled hour dispatched; its net revenue is in the figure above'
       : 'Every modelled hour dispatched; its cost is in the yearly cost above',
-    reason: stale ? OUT_OF_DATE_FIGURES_REASON : undefined,
+    reason: stale ? staleReason : undefined,
   }
 }
 

@@ -16,11 +16,16 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from services.solver.cfe_constraint import converters_reach
+
 logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
-RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {}
+RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    # The hourly carbon-free target counts what converters draw, not what they make.
+    "clean_energy_converter": (1, converters_reach),
+}
 
 
 def touching(n, cfg) -> dict[str, int]:
