@@ -107,7 +107,12 @@ def test_a_feeder_above_the_rated_current_has_more_bays(amps, bays):
     """1000 A with the 20 % margin are 1200 A."""
     campus = campus_spec()["campus"]
     rule = BayRule(UNITS, 0.2)
-    currents = {("MV2", "CB1"): 1.0, ("MV1", "CB1"): 9.0}
+    currents = {
+        ("MV2", "CB1"): 1.0,
+        ("MV2", "DC_LOAD"): 0.1,
+        ("MV2", "GEN1"): 0.0,
+        ("MV1", "CB1"): 9.0,
+    }
     assert rule.per_feeder(campus, "MV2", entry(amps), currents) == {
         "CB1": bays,
         "DC_LOAD": 1,
@@ -128,3 +133,10 @@ def test_without_a_rated_current_the_count_says_that_it_was_not_checked():
     currents = {("MV2", "CB1"): 99.0}
     assert rule.count(campus, "MV2", entry(), currents) == 3
     assert rule.note(campus, "MV2", entry(), currents).startswith(NOT_CHECKED)
+
+
+def test_a_feeder_without_a_load_flow_current_is_named_as_not_checked():
+    campus = campus_spec()["campus"]
+    currents = {("MV2", "CB1"): 0.1, ("MV2", "GEN1"): 0.1}
+    note = BayRule(UNITS, 0.2).note(campus, "MV2", entry(1250.0), currents)
+    assert note == f"{NOT_CHECKED}: no load flow gives the current of DC_LOAD"
