@@ -110,6 +110,7 @@ try:
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.schema.contracts import ContractError
     from gridspine.schema.refusal import clip, load_yaml
+    from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
     from gridspine.handoff import harmonic_filter_export as hfe
@@ -131,7 +132,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = SWITCH_BLOCKS = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1952,6 +1953,28 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     return text, skipped
 
 
+def _refuse_dropping_switches(path: Path) -> None:
+    """Refuse a new draft over a campus file with switches or interlocks: the
+    draft writes neither, so they would be lost without a word. A file that
+    is no campus is searched for the two words instead."""
+    if not path.is_file():
+        return
+    raw = path.read_bytes()
+    try:
+        spec = yaml.safe_load(raw)
+    except (yaml.YAMLError, ValueError):
+        spec = None
+    campus = spec.get("campus") if isinstance(spec, dict) else None
+    if isinstance(campus, dict):
+        found = [key for key in SWITCH_BLOCKS if campus.get(key) or spec.get(key)]
+    else:
+        found = [key for key in SWITCH_BLOCKS if key.encode() in raw]
+    if found:
+        raise HTTPException(status_code=422, detail=f"The campus file has {' and '.join(found)}, which a new draft would "
+                            "delete. Copy them if you need them later, take them out of the file and save it, "
+                            "then select “Draft again”.")
+
+
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
@@ -1963,6 +1986,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     d = project_registry.project_dir(project) / SUBDIR
     if (d / CAMPUS_FILE).is_file() and not overwrite:
         raise HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to replace your edits")
+    _refuse_dropping_switches(d / CAMPUS_FILE)
     with _netcdf_lock():
         try:
             island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
