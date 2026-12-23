@@ -2662,7 +2662,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
         if b in unlimited:
             continue
         reserve[b] = needs(b) if alone or not capped and len(buses) == 1 else m.add_variables(
-            lower=burnt[b], name=f"Island-fuel-reserve-{b}{tag}")
+            lower=0.0, name=f"Island-fuel-reserve-{b}{tag}")
     if any(not isinstance(r, float) for r in reserve.values()):
         steps = pd.RangeIndex(len(load), name="outage_step")
         for i, lost in enumerate(losses):

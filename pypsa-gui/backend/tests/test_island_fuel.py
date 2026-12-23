@@ -445,6 +445,128 @@ def test_a_genset_that_can_be_out_takes_its_bus_with_it():
         n.add("Store", "t2", bus="fuel2", e_nom=size, e_cyclic=True)
         out = _survival(n, _island(n, k=1))
         assert out["state"] == state, out["reason"]
+        if (
+            state == S.FAILS
+        ):  # named as fuel that is missing, not as gensets that are too small
+            needs = {b: e["need_mwh"] for b, e in out["fuel"]["buses"].items()}
+            assert needs == pytest.approx({"fuel": 600.0, "fuel2": 600.0})
+            assert "gensets_short" not in out["fuel"]
+
+
+SIZED = {"e_nom_extendable": True, "capital_cost": 1.0}
+
+
+def _burner(n, island):
+    """2 MW for 24 h of critical load on the fuel bus itself: 48 MWh."""
+    n.add("Load", "burner", bus="fuel", p_set=2.0)
+    island["units"]["burner"] = {"kind": "load", "critical": True}
+    return island
+
+
+@pytest.mark.live_solve
+def test_the_plan_sizes_every_tank_for_the_genset_that_is_out():
+    """fuel has two gensets of 6 MW, fuel2 one of 10. That one out: 600 MWh from fuel. One of 6 MW out: the
+    other gives 6 MW, and fuel2 the last 4: 240 MWh."""
+    n = _net(SIZED, eta=(0.4, 0.4, 0.4), mw=6.0, supply=50.0)
+    n.links.loc["g1", "p_nom"] = 10.0 / 0.4
+    _second_bus(n, **SIZED)
+    n.add("Generator", "delivery2", bus="fuel2", p_nom=50.0)
+    _planned(n, _island(n, k=1))
+    assert n.stores.e_nom_opt.tolist() == pytest.approx([600.0, 240.0], abs=1e-2)
+
+
+@pytest.mark.parametrize(
+    "mw, units", [(14.0, [6.0, 6.0, 2.0]), (5.0, [5.0]), (12.0, [6.0, 6.0])]
+)
+def test_the_units_of_a_genset_have_the_rest_of_its_rating(mw, units):
+    n = _net(mw=mw)
+    assert I._unit_sizes(n, "g0", 0.4, 6.0, 3) == pytest.approx(units)
+
+
+@pytest.mark.live_solve
+def test_what_a_burner_draws_is_not_there_for_the_gensets():
+    """360 MWh less 48 leave 312, 124.8 of the 240 MWh of load; the other tank has to hold 115.2 / 0.4 = 288."""
+    n = _second_bus(_net({"e_nom": 360.0}, eta=(0.4, 0.4), supply=50.0), e_nom=250.0)
+    out = _survival(n, _burner(n, _island(n)))
+    assert out["state"] == S.FAILS
+    assert out["fuel"]["buses"]["fuel2"]["need_mwh"] == pytest.approx(288.0)
+
+
+@pytest.mark.live_solve
+def test_a_tank_to_size_holds_what_the_burner_draws_too():
+    """6 of the 10 MW from the cheap bus, 360 MWh, and 48 for the burner on it."""
+    n = _net(SIZED, eta=(0.4, 0.4), mw=6.0, supply=50.0)
+    _second_bus(n, **{**SIZED, "capital_cost": 5.0})
+    n.add("Generator", "delivery2", bus="fuel2", p_nom=50.0)
+    _planned(n, _burner(n, _island(n)))
+    assert n.stores.e_nom_opt.tolist() == pytest.approx([408.0, 240.0], abs=1e-2)
+
+
+@pytest.mark.live_solve
+def test_a_fixed_tank_taken_as_full_gives_no_more_than_it_holds():
+    """100 MWh of the 600, so the tank to size holds 500."""
+    n = _net({"e_nom": 100.0, "e_cyclic": False}, eta=(0.4, 0.4), supply=50.0)
+    _second_bus(n, **SIZED)
+    n.add("Generator", "delivery2", bus="fuel2", p_nom=50.0)
+    _planned(n, _island(n))
+    assert n.stores.at["t2", "e_nom_opt"] == pytest.approx(500.0, abs=1e-2)
+
+
+@pytest.mark.live_solve
+def test_a_genset_gives_what_its_worst_hour_allows():
+    """12 MW, but 6 in one hour: full tanks, and too little power for the 10 MW."""
+    n = _net({"e_nom": 900.0})
+    n.links_t.p_max_pu["g0"] = [1.0] * 5 + [0.5] + [1.0] * 42
+    out = _survival(n, _island(n))
+    assert out["state"] == S.FAILS
+    assert out["fuel"]["status"] == "fail" and out["fuel"]["gensets_short"] is True
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("size, state", [(780.0, S.FAILS), (820.0, S.SURVIVES)])
+def test_the_floor_of_a_fixed_tank_stays_in_it(size, state):
+    """Five hours without the tie burn 125 MWh; 600 for the outage and the floor of 10 % stay: 725 / 0.9 = 806."""
+    n = _net({"e_nom": size, "e_min_pu": 0.1}, supply=30.0)
+    n.generators_t.p_max_pu["delivery"] = [0.0] * 10 + [1.0] * 38
+    n.links_t.p_max_pu["tie"] = [0.0] * 5 + [1.0] * 43
+    n.storage_units.loc["bess", "max_hours"] = 0.01
+    out = _survival(n, _island(n))
+    assert out["state"] == state, out["reason"]
+
+
+@pytest.mark.live_solve
+def test_a_supply_that_is_switched_off_is_no_pipeline():
+    n = _net(supply=50.0)
+    n.generators.loc["delivery", "active"] = False
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Store", "warm water", bus="heat", e_nom=1.0)
+    out = _survival(n, _island(n))
+    assert out["state"] == S.FAILS
+    assert out["fuel"]["buses"]["fuel"]["status"] == "no store"
+
+
+@pytest.mark.live_solve
+def test_a_pipeline_that_holds_feeds_a_bus_with_a_small_tank():
+    n = _net({"e_nom": 60.0}, supply=50.0)
+    out = _survival(n, _island(n, fuel_pipeline_holds=True))
+    assert out["state"] == S.SURVIVES, out["reason"]
+    assert out["fuel"]["buses"]["fuel"]["status"] == "pipeline held"
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("loads", [(8.0, 10.0), (10.0, 8.0)])
+def test_the_worst_period_is_the_one_shown(loads):
+    """10 MW need 600 MWh, whichever period has them."""
+    n = _net(SIZED, supply=50.0)
+    n.set_investment_periods([2030, 2035])
+    n.loads_t.p_set["crit"] = np.repeat(loads, 48)
+    island = _island(n)
+    assert n.optimize(
+        solver_name="highs",
+        multi_investment_periods=True,
+        extra_functionality=I.island_extra_functionality(island),
+    ) == ("ok", "optimal")
+    assert n._island_facts["fuel"]["buses"]["fuel"]["need_mwh"] == pytest.approx(600.0)
 
 
 @pytest.mark.live_solve
@@ -564,14 +686,26 @@ def test_a_delivery_is_shown_beside_the_hours_and_never_counted():
 
 
 @pytest.mark.live_solve
-@pytest.mark.parametrize("level,state", [(590.0, S.FAILS), (601.0, S.SURVIVES)])
-def test_a_level_the_plan_found_counts_instead_of_full(level, state):
+@pytest.mark.parametrize(
+    "level,floor,state",
+    [
+        (590.0, 0.0, S.FAILS),
+        (601.0, 0.0, S.SURVIVES),
+        (690.0, 0.1, S.FAILS),
+    ],
+)
+def test_a_level_the_plan_found_counts_instead_of_full(level, floor, state):
     """No start is stated, but the solved plan never lets the tank fall below ``level``."""
     n = _net({"e_nom": 1000.0, "e_cyclic": False})
     assert n.optimize(solver_name="highs") == ("ok", "optimal")
     n.model.solver_model = None
+    n.stores.loc["tank0", "e_min_pu"] = (
+        floor  # after the solve: PyPSA starts this tank empty
+    )
     n.stores_t.e["tank0"] = [level + 50.0] * 20 + [level] * 28
     out = S.survival(n, _island(n))
     assert out["state"] == state, out["reason"]
-    assert out["fuel"]["buses"]["fuel"]["have_mwh"] == pytest.approx(level)
+    assert out["fuel"]["buses"]["fuel"]["have_mwh"] == pytest.approx(
+        level - 1000.0 * floor
+    )
     assert "counted as full" not in I.fuel_notes(out)
