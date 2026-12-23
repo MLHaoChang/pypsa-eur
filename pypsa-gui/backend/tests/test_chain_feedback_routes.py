@@ -624,15 +624,19 @@ def test_an_unreadable_store_is_a_named_refusal(
         assert r.status_code == 409 and _kind(r) == "chain_feedback_store"
 
 
-@pytest.mark.parametrize("which", ["inputs", "sizing", "value"])
+@pytest.mark.parametrize("which", ["inputs", "transformer", "sizing", "value"])
 def test_inputs_that_do_not_resolve_are_refused_in_their_own_words(
     client, api_project, paused, monkeypatch, which
 ):
-    from services.adequacy.sizing_loop_runner import SizingLoopRefusal
+    from services.adequacy.sizing_loop_runner import (
+        SizingLoopRefusal,
+        TransformerSizesRefusal,
+    )
     from services.compare.intent_inputs import IntentInputsRefusal
 
     exc = {
         "inputs": IntentInputsRefusal("Grid link: none is marked"),
+        "transformer": TransformerSizesRefusal("Transformer sizes: none fits the link"),
         "sizing": SizingLoopRefusal("no units"),
         "value": ValueError("bad"),
     }[which]
@@ -645,7 +649,7 @@ def test_inputs_that_do_not_resolve_are_refused_in_their_own_words(
     r = client.post(_url(name), json=BODY)
     assert r.status_code == 422 and _kind(r) == "chain_feedback_refused"
     message = r.json()["detail"]["message"]
-    if which == "inputs":
+    if which in ("inputs", "transformer"):
         assert message == str(exc)
     else:
         assert message == f"The feedback loop cannot run: {exc}"

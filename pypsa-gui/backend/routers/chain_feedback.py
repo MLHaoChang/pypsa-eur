@@ -88,7 +88,10 @@ def start_chain_feedback(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ) -> dict:
-    from services.adequacy.sizing_loop_runner import SizingLoopRefusal
+    from services.adequacy.sizing_loop_runner import (
+        SizingLoopRefusal,
+        TransformerSizesRefusal,
+    )
     from services.compare.intent_inputs import IntentInputsRefusal
 
     row = _row(db, proj)
@@ -109,7 +112,7 @@ def start_chain_feedback(
     except F.FeedbackRefusal as exc:
         message = str(exc)[:300]  # it quotes the value sent
         _refuse({"error_kind": "chain_feedback_refused", "message": message}, 422)
-    except IntentInputsRefusal as exc:
+    except (IntentInputsRefusal, TransformerSizesRefusal) as exc:
         _refuse({"error_kind": "chain_feedback_refused", "message": str(exc)}, 422)
     except study_chain.StudyChainStoreError as exc:
         _refuse({"error_kind": "chain_feedback_store", "message": str(exc)}, 409)
