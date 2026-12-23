@@ -39,7 +39,7 @@ STATE_WORDS = {
     S.NONE: "No integrated design has been run for this project yet.",
     S.CURRENT: "",
     S.OUT_OF_DATE: "This result is out of date: the project has changed since the run. Run the integrated design again.",
-    S.UNKNOWN: "It cannot be checked whether this result still fits the project.",
+    S.UNKNOWN: "It cannot be checked whether this result still fits the project. Run the integrated design again to be sure.",
     S.UNREADABLE: "The stored result cannot be read. A new run replaces it.",
     OTHER_VERSION: "The stored result comes from another version of the app and cannot be read. A new run replaces it.",
 }
@@ -481,6 +481,13 @@ def _verdict(t: _Told) -> str:
     return f"No set of the offered units reaches the goal of {t.goals[0].limit} {t.goals[0].long}"
 
 
+def _upgrades(t: _Told) -> str:
+    """The units the headline speaks of. The closest design of a missed goal is named in ``_sub``."""
+    if t.none or (t.missed and not t.lost):
+        return ""
+    return _sentence(f"Upgrades: {t.units(t.answer)}")
+
+
 def _sub(t: _Told) -> str:
     """The one figure of a single goal, in the period furthest from it. Several goals have a row each instead."""
     cost = f"{t.cost(t.answer)}: {t.units(t.answer)}"
@@ -517,6 +524,10 @@ def _has(names: list[str]) -> str:
     return f"{_quoted(names)} {'has' if len(names) == 1 else 'have'}"
 
 
+#: What assumed failure data decide, for the figures of the only goal.
+MEET = "the figures meet the goal"
+
+
 def _why(t: _Told) -> list[dict]:
     """Why it is not decided."""
     if t.state != C.NOT_DECIDED:
@@ -530,7 +541,7 @@ def _why(t: _Told) -> list[dict]:
                 "assets",
             )
         )
-    straddles = False
+    straddles, ranges = False, {}
     for g in t.goals:
         for i in t.found(t.answer, g):
             if C.target_state(g.target, i) != C.NOT_DECIDED:
@@ -544,39 +555,42 @@ def _why(t: _Told) -> list[dict]:
                     out.append(_line(x.text))
             for x in i.unjudged:
                 out.append(_line(_unjudged(g, x)))
-            out += _range_causes(t, i.assumed_range)
+            if i.assumed_range:
+                figure = f"{g.inside}{t.in_(i.period)}"
+                ranges.setdefault(i.assumed_range, []).append(figure)
             free = dataclasses.replace(i, held_back=(), assumed_range=None)
             straddles |= C.target_state(g.target, free) != C.REACHED
+    for x, figures in ranges.items():
+        named = t.many or len(ranges) > 1
+        out += _range_causes(t, x, _meets(figures) if named else MEET)
     if straddles:
         out.append(_line(WHOLE_RANGE))
     return _once(out)
 
 
-def _range_causes(t: _Told, x: C.AssumedRange | None) -> list[dict]:
-    """Why assumed failure data leave a figure open, and what the reader can do: one sentence for each cause."""
-    if x is None:
-        return []
-    out = []
-    if x.cause == C.ONE_ALONE:
-        names = t.machines(m for group in x.deciding for m in group)
-        each = "That alone decides" if len(names) == 1 else "Each of them alone decides"
-        out.append(
-            f"The failure data of {_quoted(names)} are assumed, with a good and a bad case. {each} whether the goal is reached"
-        )
-    elif x.cause == C.SEVERAL_TOGETHER:
-        out.append(
-            f"The failure data of {_quoted(t.machines(x.machines))} are assumed, with a good and a bad case. Together they decide whether the goal is reached, and none does alone"
-        )
-    elif x.cause == C.CASE_NOT_DECIDED:
-        out.append(
-            f"The failure data of {_quoted(t.machines(x.machines))} are assumed, with a good and a bad case. For one of the two the simulation cannot decide yet whether the goal is reached"
-        )
-    elif x.cause == C.NOT_ALL_TRIED:
-        out.append(
-            "Assumed failure data decide whether the goal is reached. Which machine does is not known: not every one was tried alone"
-        )
-    lines = [_line(text, "assets") for text in out]
-    return [*lines, *_good_only(t, x)]
+def _meets(figures: list[str]) -> str:
+    return f"{_and(figures)} {'meets its goal' if len(figures) == 1 else 'meet their goals'}"
+
+
+def _range_causes(t: _Told, x: C.AssumedRange, meet: str = MEET) -> list[dict]:
+    """Why assumed failure data leave a figure open, and what the reader can do: one sentence for each cause.
+
+    It speaks of the figures and not of the goal as a whole, which something else can hold open too: a unit without
+    failure data, a machine without a bad case, another goal. ``meet`` names the figures where there are others."""
+    alone = [m for group in x.deciding for m in group]
+    machines = alone if x.cause == C.ONE_ALONE else x.machines
+    # A machine without a bad case is not said to stand at it; ``_good_only`` has its own line.
+    ranged = not set(machines) <= set(x.good_only)
+    bad = " The figures are those of the bad case." if ranged else ""
+    assumed = f"The failure data of {_quoted(t.machines(machines))} are assumed.{bad}"
+    each = "That alone decides" if len(alone) == 1 else "Each of them alone decides"
+    said = {
+        C.ONE_ALONE: f"{assumed} {each} whether {meet}",
+        C.SEVERAL_TOGETHER: f"{assumed} Together they decide whether {meet}, and none does alone",
+        C.CASE_NOT_DECIDED: f"{assumed} In the good or the bad case the simulation cannot decide yet whether {meet}",
+        C.NOT_ALL_TRIED: f"Assumed failure data decide whether {meet}. Which machine does is not known: not every one was tried alone",
+    }.get(x.cause)
+    return [*([_line(said, "assets")] if said else []), *_good_only(t, x)]
 
 
 def _good_only(t: _Told, x: C.AssumedRange | None) -> list[dict]:
@@ -851,16 +865,17 @@ def _checks(t: _Told, statuses: tuple[str, ...]) -> list[tuple[C.Check, str]]:
 
 
 def _missing(t: _Told) -> list[dict]:
-    """What keeps this design from "validated", in the order of the rule (``Result._check_validated``)."""
+    """What keeps this design from "validated": a known failure first, then in the order of the rule
+    (``Result._check_validated``)."""
     r = t.r
     if r.verdict.state == C.VALIDATED:
         return []
     out, told = [], set(t.no_data)
+    for x, when in _checks(t, (C.FAIL,)):
+        out.append(_line(f"A grid check fails{when}: {_clean(x.label)}"))
     if not t.load_flow:
         out.append(_line(LOAD_FLOW.format(worse=t.worse)))
         told |= {C.OUTAGE_LOAD_FLOW, C.COVERAGE}
-    for x, when in _checks(t, (C.FAIL,)):
-        out.append(_line(f"A grid check fails{when}: {_clean(x.label)}"))
     if t.state == C.NO_GOAL:
         out.append(_line("No reliability goal is set", "goal"))
     elif t.missed:
@@ -1006,11 +1021,13 @@ def _assumed(t: _Told) -> dict:
     # A dict, for the list of inputs can name a value again that a unit already has.
     r, out = t.r, {}
 
-    def add(kind: str, name: str, value: str, source: C.Source) -> None:
+    def add(
+        kind: str, name: str, value: str, source: C.Source, most: int = MOST_NAME
+    ) -> None:
         if source.kind == C.ASSUMED:
             out[kind, name, value, source.kind, source.text] = {
                 "kind": kind,
-                "name": _clean(name),
+                "name": _clean(name, most),
                 "value": _clean(value),
                 "source": _source(source),
             }
@@ -1041,13 +1058,16 @@ def _assumed(t: _Told) -> dict:
         )
     for g in t.goals:
         m = g.target.make_up
-        add("goal", g.name, f"{g.limit} {g.unit}", g.target.source)
+        # The product in the name of a goal is cut already; what the app adds behind it stays.
+        long = 2 * MOST_NAME
+        add("goal", g.name, f"{g.limit} {g.unit}", g.target.source, long)
         if m is not None:
             add(
                 "goal",
                 f"{g.name}: time to make up",
                 f"{_plain(m.days)} day{'' if m.days == 1 else 's'}",
                 m.source,
+                long,
             )
     for p in r.goal.products:
         add(
@@ -1105,6 +1125,7 @@ def _answer(r: C.Result) -> dict:
         "marks": _marks(t),
         "goal": goal_sentence(r),
         "headline": _head(t),
+        "upgrades": _upgrades(t),
         "text": _sub(t),
         "why": _rows(_why(t)),
         "switchgear": _rows(_switchgear(t)),

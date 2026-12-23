@@ -6,6 +6,8 @@ import dataclasses
 import json
 import pathlib
 import re
+import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -117,6 +119,25 @@ def test_a_reached_goal_stands_beside_not_validated():
         "Lowest investment with expected shortfall of the critical load of at most 3 h a year."
     )
     assert (a["why"]["rows"], a["validated"]) == ([], "")
+
+
+def test_the_upgrades_are_named_with_every_answer_that_has_some():
+    assert answer(M.result())["upgrades"] == "Upgrades: Generator."
+    undecided = made(*UNDECIDED, outcome=C.UNDECIDED, chosen=2)
+    assert answer(undecided)["upgrades"] == "Upgrades: Generator."
+    # A missed goal names them once, as the closest design.
+    missed = made(*[MISS] * 5, (8.0, 7.0, 9.0), outcome=C.UNREACHABLE, chosen=5)
+    a = answer(missed)
+    assert a["upgrades"] == "" and "Generator + 2 × Generator" in a["text"]
+    none = made(*[HIT] * 6, outcome=C.NOT_NEEDED, chosen=0)
+    assert answer(none)["upgrades"] == ""
+
+
+def test_a_check_that_fails_is_the_first_thing_missing():
+    bad = C.Check("v", "Voltage", C.FAIL, "why", "campus study", M.CALC, assumed=())
+    a = answer(M.result(compliance=M.compliance(M.design(M.G), C.FAIL, checks=(bad,))))
+    first, second, *_ = texts(a["missing"])
+    assert first == "A grid check fails: Voltage." and "No load flow" in second
 
 
 def test_a_validated_design_says_what_ran_and_misses_nothing():
@@ -872,6 +893,28 @@ def of_a_product(label, low, sized=()):
     return M.result(up=M.upgrade(sets, outcome, 0, goal), goal=goal)
 
 
+def test_a_goal_row_without_a_figure_gives_the_reason_beside_a_judged_one():
+    goal = C.Goal(C.CAPEX, (M.LOLE3, M._delivered(C.EXPORT, 0.97, C.OF_CONTRACT)))
+    sold = M.not_judged(**M.SHARE_OF_CONTRACT)
+    sets = tuple(M.row(u, M.index(*HIT), sold, goal=goal) for u in M.SETS)
+    a = answer(M.result(up=M.upgrade(sets, C.UNDECIDED, 0, goal), goal=goal))
+    load, export = a["goals"]["rows"]
+    assert (load["note"], export["note"]) == ("", "the model has hourly steps.")
+    assert (export["after"], export["range"], export["before"]) == (None, None, None)
+    # With several goals the line on the open one names it.
+    assert "Export delivered was not judged: the model has hourly steps." in texts(a["why"])  # fmt: skip
+
+
+@pytest.mark.parametrize(("days", "said"), [(1.0, "1 day"), (30.0, "30 days")])
+def test_the_time_to_make_up_is_in_days(days, said):
+    r = of_a_product("Hydrogen", 0.985)
+    load, sold = r.goal.targets
+    goal = R(r.goal, targets=(load, R(sold, make_up=C.MakeUp(days))))
+    object.__setattr__(r, "goal", goal)
+    values = {x["name"]: x["value"] for x in W._assumed(W._Told(r))["rows"]}
+    assert values["Hydrogen delivered: time to make up"] == said
+
+
 def test_a_product_stands_in_a_sentence_as_the_project_spells_it():
     r = of_a_product("Green H₂", 0.985)
     (_, sold) = (W._Of(t, r) for t in r.goal.targets)
@@ -885,6 +928,11 @@ def test_a_switchgear_line_is_whole_with_the_longest_name():
     (x,) = answer(of_a_product("N" * 300, 0.982, (fault,)))["switchgear"]["rows"]
     assert x["decides"] is True and "N…" in x["text"]
     assert x["text"].endswith("a switchboard in two sections would.")
+    # Two assumed inputs of the same product stay two.
+    r = of_a_product("N" * 300, 0.985)
+    names = [x["name"] for x in answer(r)["assumed"]["rows"] if x["kind"] == "goal"]
+    assert len(set(names)) == len(names) == 4
+    assert any(x.endswith("… delivered: time to make up") for x in names)
 
 
 def test_first_dimensioning_is_added_only_to_a_price_that_is_there():
@@ -1071,12 +1119,12 @@ def ranged(figure, *args, **kw):
 @pytest.mark.parametrize(
     ("cause", "deciding", "said"),
     [
-        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed, with a good and a bad case. That alone decides whether the goal is reached."),
-        (C.ONE_ALONE, ((M.GAS, M.MORE_GAS), (M.OIL,)), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed, with a good and a bad case. Each of them alone decides whether the goal is reached."),
-        (C.SEVERAL_TOGETHER, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed, with a good and a bad case. Together they decide whether the goal is reached, and none does alone."),
+        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed. The figures are those of the bad case. That alone decides whether the figures meet the goal."),
+        (C.ONE_ALONE, ((M.GAS, M.MORE_GAS), (M.OIL,)), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Each of them alone decides whether the figures meet the goal."),
+        (C.SEVERAL_TOGETHER, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Together they decide whether the figures meet the goal, and none does alone."),
         (C.NO_BAD_CASE, ((M.GAS,),), "For “gas_1” no failures in operation are published, so only a good case was counted. The figures may be too good."),
-        (C.CASE_NOT_DECIDED, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed, with a good and a bad case. For one of the two the simulation cannot decide yet whether the goal is reached."),
-        (C.NOT_ALL_TRIED, (), "Assumed failure data decide whether the goal is reached. Which machine does is not known: not every one was tried alone."),
+        (C.CASE_NOT_DECIDED, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. In the good or the bad case the simulation cannot decide yet whether the figures meet the goal."),
+        (C.NOT_ALL_TRIED, (), "Assumed failure data decide whether the figures meet the goal. Which machine does is not known: not every one was tried alone."),
     ],
 )  # fmt: skip
 def test_each_cause_of_an_assumed_range_has_its_sentence(cause, deciding, said):
@@ -1088,10 +1136,66 @@ def test_each_cause_of_an_assumed_range_has_its_sentence(cause, deciding, said):
     assert "This result rests on assumed failure data for “gas_1”, “gas_2” and “oil_1”." in texts(a["beside"])  # fmt: skip
 
 
+def test_a_range_says_nothing_that_another_open_point_makes_untrue():
+    # A unit without failure data, or a machine without a bad case, holds the goal open whatever these machines do.
+    figure = M.index(
+        *HIT,
+        held_back=(M.UNCOVERED,),
+        assumed_range=M.ranged(
+            (M.GAS, M.OIL), C.ONE_ALONE, ((M.GAS,),), good_only=(M.OIL,)
+        ),
+    )
+    sets = tuple(M.row(u, figure) for u in M.SETS)
+    up = M.upgrade(sets, C.UNDECIDED, 0)
+    lines = texts(answer(M.result(up=up))["why"])
+    assert any("That alone decides whether the figures meet the goal." in x for x in lines)  # fmt: skip
+    assert not any("decides whether the goal is reached" in x for x in lines)
+    assert any("only a good case was counted" in x for x in lines)
+
+
+def test_two_goals_open_for_two_causes_are_named(monkeypatch):
+    t = W._Told(example("eh_concentrator_staged", monkeypatch))
+    a, b = t.goals
+    one = M.ranged((M.GAS,), C.ONE_ALONE, ((M.GAS,),))
+    both = M.ranged((M.GAS, M.OIL), C.SEVERAL_TOGETHER)
+    found = tuple(
+        R(i, assumed_range=one if i.answers(a.target) else both, held_back=())
+        for i in t.answer.indices
+    )
+    t.answer, t.state = SimpleNamespace(indices=found), C.NOT_DECIDED
+    lines = [x["text"] for x in W._why(t)]
+    (first,) = [x for x in lines if "That alone" in x]
+    (second,) = [x for x in lines if "Together they" in x]
+    for text, g in ((first, a), (second, b)):
+        years = [f"{g.inside} in {p.name}" for p in t.r.site.periods]
+        assert f"whether {W._and(years)} meet their goals" in text
+
+
 def test_every_cause_of_the_contract_is_said():
     for cause in C.RANGE_CAUSES:
         named = ((M.GAS,),) if cause in (C.ONE_ALONE, C.NO_BAD_CASE) else ()
         assert texts(ranged(HIT, (M.GAS,), cause, named)["why"])
+
+
+def test_a_machine_without_a_bad_case_is_not_said_to_stand_at_it():
+    said = lambda *a, **kw: texts(ranged(HIT, *a, **kw)["why"])[0]  # noqa: E731
+    bad = "The figures are those of the bad case."
+    both, one = (M.GAS, M.OIL), ((M.OIL,),)
+    assert bad not in said(both, C.ONE_ALONE, one, good_only=(M.OIL,))
+    assert bad in said(both, C.ONE_ALONE, one, good_only=(M.GAS,))
+    assert bad in said(both, C.SEVERAL_TOGETHER, good_only=(M.OIL,))
+    assert bad not in said(both, C.SEVERAL_TOGETHER, good_only=both)
+
+
+def test_thousands_of_machines_without_a_bad_case_are_put_into_words_at_once():
+    many = tuple(C.Machine(f"m{i}", "Generator") for i in range(6000))
+    figure = C.AssumedRange(many, C.SEVERAL_TOGETHER, good_only=many)
+    t = W._Told(M.result())
+    start = time.perf_counter()
+    first, second = W._range_causes(t, figure)
+    # Each machine looked up in the whole list took about five seconds.
+    assert time.perf_counter() - start < 1
+    assert "5995 more" in first["text"] and "5995 more" in second["text"]
 
 
 def test_a_figure_that_may_be_too_good_says_so_whatever_the_goal_is():
