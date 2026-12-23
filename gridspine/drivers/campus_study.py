@@ -1070,6 +1070,16 @@ def _pcc_sk_min(pcc: dict) -> float:
     return float(v["value"] if isinstance(v, dict) else v)
 
 
+def _stated_sk_max(pcc: dict) -> float | None:
+    """The PCC's highest fault level when someone stated it. The draft copies one fault level into both ends,
+    or takes a typical one, and marks them ``assumed``: that is no maximum, whatever its number. A campus file
+    drafted before this rule carries the same mark, so it reads the same."""
+    v = pcc.get("sk_max_mva")
+    if not isinstance(v, dict) or v.get("source") not in ("measured", "datasheet"):
+        return None
+    return float(v["value"])
+
+
 def _sk_source(campus: dict, n) -> tuple[str, bool]:
     """Where the campus PCC's minimum fault level came from, and whether it is
     the producer's typical fallback."""
@@ -1510,6 +1520,7 @@ def _filter_site(run_dir, profile, profile_dirs):
     from gridspine.static import current_tdd as td
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static import harmonics as hm
     from gridspine.static.campus_reactive import compensation_bus
 
     run_dir = Path(run_dir)
@@ -1540,7 +1551,8 @@ def _filter_site(run_dir, profile, profile_dirs):
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
                    basis=(td.STRICTER, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {},
-                   generation=synchronous_generation(n))
+                   generation=synchronous_generation(n), sk_max_mva=_stated_sk_max(pcc),
+                   limits=hm.limits_from_profile(code)[0])
     return site, code, campus, spec
 
 
@@ -1592,7 +1604,10 @@ def _filter_basis(site, spec, q_band) -> dict:
     units = site.units.astype(object).where(site.units.notna(), None)
     campus_spec = hashlib.sha256(json.dumps(_plain_json(spec), sort_keys=True).encode()).hexdigest()
     return _plain_json({
-        "poc": site.poc, "sk_mva": site.sk_mva, "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,
+        "poc": site.poc, "sk_mva": site.sk_mva, "sk_max_mva": site.sk_max_mva,
+        "limits": None if site.limits is None else [
+            site.limits.thd_pct, {str(h): v for h, v in sorted((site.limits.orders_pct or {}).items())}],
+        "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,
         "standard": site.standard, "law": site.law, "units": units.to_dict("records"),
         "generation": list(site.generation),
         "background_pct": {str(h): v for h, v in sorted(site.background_pct.items())},

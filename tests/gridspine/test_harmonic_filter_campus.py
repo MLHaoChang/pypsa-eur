@@ -23,10 +23,39 @@ from gridspine.drivers.campus_study import (
 from gridspine.schema.contracts import ContractError
 from gridspine.static import harmonic_filter as hf
 from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
-from tests.gridspine.test_harmonics_campus import _hub, _run
+from tests.gridspine.test_harmonics_campus import _hub
+from tests.gridspine.test_harmonics_campus import _run as _run_as_drafted
 
 #: ``reactive_need(...).q0_mvar`` of the fixture's first hour on master (before ``fixed_shunts``).
 PLAIN_Q0 = 15.273229190991174
+
+
+def _run(tmp_path, n):
+    """A run whose campus file states its highest fault level (the same as the lowest)."""
+
+    def stated(spec):
+        spec["campus"]["pcc"]["sk_max_mva"]["source"] = "datasheet"
+
+    return _run_as_drafted(tmp_path, n, stated)
+
+
+def test_a_drafted_copy_of_the_fault_level_is_no_maximum(tmp_path):
+    # the draft writes one fault level into both ends and marks both assumed
+    run, _ = _run_as_drafted(tmp_path / "a", _hub(rated=(6.0, 2.0)))
+    d = harmonic_filter_campus(run)
+    assert d.chosen is None and "chosen" not in set(d.rows["verdict"])
+    assert (d.rows["verdict"] != "pass").all() and d.rows["sk_max_mva"].isna().all()
+    assert d.rows["note"].str.contains(hf.NO_SK_MAX, regex=False).all()
+    # the same number stated by someone is a maximum: told by its source, not by being equal
+    run, _ = _run(tmp_path / "b", _hub(rated=(6.0, 2.0)))
+    d = harmonic_filter_campus(run)
+    assert d.chosen is not None and set(d.rows["sk_max_mva"]) == {2000.0}
+
+
+def test_a_passing_campus_without_a_stated_maximum_is_not_cleared(tmp_path):
+    run, _ = _run_as_drafted(tmp_path, _hub(sk=1e5, rated=(1.0, 1.0)))
+    row = harmonic_filter_campus(run).rows.iloc[0]
+    assert row["verdict"] == hf.NOT_EVALUATED and hf.NO_SK_MAX in row["note"]
 
 
 def test_the_run_writes_the_design_and_chooses_a_bank(tmp_path):
@@ -185,6 +214,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
     from gridspine.drivers import campus_study as cs
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static import harmonics as hm
 
     spec_ = importlib.util.spec_from_file_location(
         "thf", Path(__file__).with_name("test_harmonic_filter.py")
@@ -227,6 +257,8 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         ({"buses": [*site.buses, ("MV", 1, 11.0, (0.1, 1.0))]}, "buses"),
         ({"spec": {"campus": {"pcc": {"bus": "PoC", "vn_kv": 20.0}}}}, "campus_spec"),
         ({"generation": ({"component": "Generator", "unit": "g"},)}, "generation"),
+        ({"sk_max_mva": 900.0}, "sk_max_mva"),
+        ({"limits": hm.Limits(thd_pct=50.0, orders_pct={5: 2.0})}, "limits"),
         ({"q_band": {**band, "q_max_mvar": 6.0}}, "q_band"),
     ):
         assert changed(**over) == {key}, key
@@ -251,6 +283,8 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
     assert set(base) == {
         "poc",
         "sk_mva",
+        "sk_max_mva",
+        "limits",
         "i_l_mva",
         "vn_kv",
         "standard",

@@ -393,6 +393,13 @@ COLUMNS = (
     "tdd_limit_pct",
     "worst_order",
     "tdd_verdict",
+    "u_h_pct",
+    "u_limit_pct",
+    "u_order",
+    "voltage_verdict",
+    "sk_min_mva",
+    "sk_max_mva",
+    "binding_sk_mva",
     "h_p",
     "resonance_verdict",
     "v_rms_ratio",
@@ -406,6 +413,7 @@ COLUMNS = (
     "binding_corner",
     "verdict",
     "blocking",
+    "not_judged",
     "assumed",
     "spectrum",
     "note",
@@ -471,6 +479,9 @@ SMALLEST_KNOWN = (
 )
 #: A set blocked by a resonance alone while a source has no inputs: neither a pass nor a fail.
 RESONANCE_OPEN = "a resonance is too close, but a source without inputs can still move it, so the set is not judged"
+SMALLEST_JUDGED = (
+    "the smallest set that passes what could be judged, not a passing design"
+)
 SMALLEST_CLEARING = "the smallest resonance-clearing set, not a passing design"
 #: A C-type's C2 rating is the screen's specification, not a verified unit (GK A ruling on H3, C1).
 C2_SPEC = (
@@ -500,6 +511,9 @@ class Site:
     ``[(name, bus index, vn_kv, (r, x) ohm at f0 of the transformers from the PoC, or None)]``, the PoC
     first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty. ``generation``:
     the site's generation that is no harmonic source (``tdd_table``'s ``generation_by_poc``).
+
+    ``sk_max_mva``: the highest fault level, None when nobody stated it. ``limits``: the grid code's harmonic
+    voltage limits (``harmonics.Limits``). Without either, a set can fail but never pass.
     """
 
     units: object
@@ -518,6 +532,8 @@ class Site:
     limit_assumed: bool = False
     scan_notes: tuple = ()
     generation: tuple = ()
+    sk_max_mva: float | None = None
+    limits: object = None
     background_pct: dict = dataclasses.field(default_factory=dict)
 
 
@@ -607,6 +623,101 @@ def _status(verdict: str, note: str, tdd_before=None) -> dict:
     }
 
 
+#: What the user does about a missing maximum, where the filter is chosen.
+NO_SK_MAX = (
+    "the highest fault level is not known: Enter the highest fault level your grid operator states (Campus file, "
+    "Maximum short-circuit power) with its source, Measured or Datasheet"
+)
+NO_U_LIMITS = "the grid code states no harmonic voltage limits"
+NOT_MEASURED = "no background measured at order(s) "
+NOT_JUDGED = "not judged: "
+
+
+def _has_limits(limits) -> bool:
+    return limits is not None and bool(limits.thd_pct is not None or limits.orders_pct)
+
+
+def _open_points(site, i_h) -> list:
+    """Why a set of this site can fail but never pass, sources aside."""
+    out = []
+    if not _positive(site.sk_max_mva):
+        out.append(NO_SK_MAX)
+    if not _has_limits(site.limits):
+        out.append(NO_U_LIMITS)
+    unmeasured = sorted(h for h in i_h if h not in site.background_pct)
+    if site.background_pct and unmeasured:
+        out.append(NOT_MEASURED + ", ".join(map(str, unmeasured)))
+    return out
+
+
+def _voltage_before(site, site_z, i_h, sk_hi) -> dict:
+    """
+    The harmonic voltage without a filter over the fault levels: ``{verdict, orders to trigger on, text,
+    background}``. ``background``: what the measured background alone puts over its limit. It is no reason to
+    buy a filter, so it triggers nothing and is named as the cause.
+    """
+    from gridspine.static import filter_range as rg
+
+    lim, bg = site.limits, {int(h): v for h, v in site.background_pct.items()}
+    orders = sorted({*i_h, *bg})
+    if not _has_limits(lim) or not orders:
+        return {"verdict": "unknown", "orders": [], "text": "", "background": []}
+    u, over = rg.voltage(
+        site_z.terms(orders), orders, i_h, bg, lim, site.law, site.sk_mva, sk_hi
+    )
+    alone = [h for h, v in bg.items() if v > (lim.orders_pct or {}).get(h, math.inf)]
+    thd_alone = lim.thd_pct is not None and (
+        math.sqrt(sum(v * v for v in bg.values())) > lim.thd_pct
+    )
+    trigger = [h for h in over if h not in alone and h in i_h]
+    if u.verdict == "fail" and not over and not thd_alone and i_h:
+        # only the total is over: the plant's largest voltage first
+        trigger = [max(i_h, key=lambda h: (h * i_h[h], -h))]
+    return {
+        "verdict": u.verdict,
+        "orders": trigger,
+        "text": f"harmonic {u.text}",
+        "background": [
+            *(f"order {h}" for h in sorted(alone)),
+            *(["THD"] if thd_alone else []),
+        ],
+    }
+
+
+def _sweep(site, orders, limit, f_factor, filters=None, known=None) -> tuple:
+    """The parallel resonances over the whole range of fault levels (``filter_range.swept_resonances``)."""
+    from gridspine.static import filter_range as rg
+    from gridspine.static import harmonic_scan as hs
+
+    if not _positive(site.sk_max_mva):
+        return "unknown", "", None
+    vn = float(site.net.bus.at[site.poc_bus, "vn_kv"])
+    (s1, rx1), (s0, rx0) = site.cases["max"], site.cases["min"]
+    c1, c0 = hs.grid_c(vn, "max"), hs.grid_c(vn, "min")
+
+    def peaks(study, case):
+        r = study.resonance
+        r = r[(r["kind"] == "parallel") & (r["case"] == case)]
+        states = {str(s): [] for s in study.scan["cap_state"].unique()}
+        for state, h in zip(r["cap_state"], r["h_r"]):
+            states[str(state)].append(float(h))
+        return {s: sorted(v) for s, v in states.items()}
+
+    def scan(z):
+        if known is not None and z in (0.0, 1.0):
+            return peaks(known, "min" if z == 0.0 else "max")
+        z_g = c0 / s0 + z * (c1 / s1 - c0 / s0)
+        case = {"max": (c1 / z_g, rx0 + z * (rx1 - rx0))}
+        return peaks(
+            hs.impedance_scan(
+                site.net, site.poc_bus, case, spectrum_orders=orders, filters=filters
+            ),
+            "max",
+        )
+
+    return rg.swept_resonances(scan, orders, f_factor, limit, hs.DH, hs.H_MAX)
+
+
 def _triggers(tdd: dict, resonance) -> list:
     """
     ``[(order, why)]``: each failing IEEE 519 order (the worst, for a TDD-only fail), and each
@@ -645,12 +756,13 @@ def design(site: Site) -> Design:
     import pandas as pd
 
     from gridspine.static import current_tdd as td
+    from gridspine.static import filter_range as rg
     from gridspine.static import harmonic_scan as hs
 
-    def tdd(transfer=None):
+    def tdd(transfer=None, sk=None):
         table = td.tdd_table(
             site.units,
-            {site.poc: site.sk_mva},
+            {site.poc: site.sk_mva if sk is None else sk},
             {site.poc: site.i_l_mva},
             {site.poc: site.vn_kv},
             site.standard,
@@ -675,6 +787,36 @@ def design(site: Site) -> Design:
     before = tdd()
     base = hs.impedance_scan(site.net, site.poc_bus, site.cases, **scan_kw)
     triggers = _triggers(before, base.resonance)
+    open_points = _open_points(site, i_h)
+    limit = hs.DEFAULT_CLEARANCE_H if site.limit_h is None else float(site.limit_h)
+    site_z = rg.SiteImpedance(site.net, site.poc_bus)
+    if _positive(site.sk_mva):
+        sk_hi = float(site.sk_max_mva) if _positive(site.sk_max_mva) else site.sk_mva
+        if sk_hi < site.sk_mva:
+            raise ContractError(
+                f"harmonic filter: the highest fault level ({sk_hi:g} MVA) is below the lowest ({site.sk_mva:g} MVA)"
+            )
+        u_before = _voltage_before(site, site_z, i_h, sk_hi)
+        if u_before["verdict"] == "unknown" and u_before["text"]:
+            open_points.append(
+                "the harmonic voltage without a filter cannot be decided"
+            )
+        triggers += [
+            (h, f"harmonic voltage over the limit at order {h}")
+            for h in u_before["orders"]
+        ]
+        swept, path, near = _sweep(site, orders, limit, 1.0, known=base)
+        if swept == "flag" and not (base.resonance["verdict"] == "flag").any():
+            triggers.append((near, path))
+        elif swept == "unknown" and path:
+            open_points.append(path)
+    else:
+        u_before = {"verdict": "unknown", "orders": [], "text": "", "background": []}
+    if u_before["background"]:
+        over = ", ".join(u_before["background"])
+        cause = f"the background alone is over the harmonic voltage limit ({over}): no filter is bought for that"
+    else:
+        cause = ""
     empty = Design(
         pd.DataFrame(columns=list(COLUMNS)),
         pd.DataFrame(columns=list(BRANCH_COLUMNS)),
@@ -703,9 +845,23 @@ def design(site: Site) -> Design:
                 f"not evaluated: IEEE 519 is unknown ({before['note']}) "
                 "and no resonance flags",
             )
+        if u_before["verdict"] == "fail":
+            return status(
+                NOT_EVALUATED,
+                f"not evaluated: {u_before['text']}; {cause}",
+                before["tdd_pct"],
+            )
+        if open_points:
+            return status(
+                NOT_EVALUATED,
+                "not evaluated: IEEE 519 passes and no resonance flags as far as known; "
+                + NOT_JUDGED
+                + "; ".join(open_points),
+                before["tdd_pct"],
+            )
         return status(
             NO_FILTER_NEEDED,
-            "IEEE 519 passes and no resonance flags",
+            "IEEE 519, the harmonic voltage limits and the resonance scan pass at every fault level",
             before["tdd_pct"],
         )
     if not _positive(site.i_l_mva):
@@ -734,6 +890,8 @@ def design(site: Site) -> Design:
             if partial
             else []
         )
+        + ([cause] if cause else [])
+        + ([NOT_JUDGED + "; ".join(open_points)] if open_points else [])
     )
     if len({h for h, _ in triggers}) > MAX_BRANCHES:
         notes.append(f"branches on the lowest {MAX_BRANCHES} triggered orders only")
@@ -753,6 +911,8 @@ def design(site: Site) -> Design:
             tdd_unknown,
             partial,
             scan_kw,
+            open_points,
+            site_z,
         )
         row.update(
             orders=";".join(map(str, targets)),
@@ -773,7 +933,11 @@ def design(site: Site) -> Design:
                 row["note"] += "; " + RESONANCE_OPEN
             elif not any(r["verdict"] == "unknown" and not r["blocking"] for r in rows):
                 row["note"] += "; " + (
-                    SMALLEST_CLEARING if tdd_unknown else SMALLEST_KNOWN
+                    SMALLEST_CLEARING
+                    if tdd_unknown
+                    else SMALLEST_KNOWN
+                    if partial
+                    else SMALLEST_JUDGED
                 )
         if any(b.x_c2 is not None for b in branches):
             row["note"] += "; " + C2_SPEC
@@ -848,20 +1012,81 @@ def grid_transfer(branches, orders, f_factor, vn_kv, sk_mva, z_tr=None) -> dict:
     return dict(zip((int(h) for h in orders), to_grid))
 
 
-def _tdd_block(t: dict) -> str:
-    """The blocking text of a failing IEEE 519 row: its failing orders, or its TDD alone."""
-    what = (
-        ", ".join(f"order {h}" for h in t["failing_orders"])
-        or f"TDD {t['tdd_pct']:.3g} %"
-    )
-    return f"IEEE 519 fails at {what}"
+#: A fail below the maximum fault level on that level's own row alone.
+LEVEL_READING = (
+    "only because each fault level is held to its own Isc/IL row; IEEE 519 takes the row from the maximum "
+    "short-circuit current"
+)
+
+
+def _duty_over_range(
+    b, parts, hs_f, f, nominal, c2_rating, sk_lo, sk_hi, bound
+) -> tuple[dict, bool]:
+    """
+    The duty at the worst single fault level, when every order's own worst together (``bound``) is over a limit.
+    The flag is False when the range cannot be decided: then nothing is over, and the caller says it is not judged.
+    """
+    from gridspine.static import filter_range as rg
+
+    limits = {**DUTY_LIMITS, **{f"c2_{k}": v for k, v in DUTY_LIMITS.items()}}
+
+    def at(currents):
+        return duty(
+            b, dict(zip(hs_f, currents)), f, nominal=nominal, c2_rating=c2_rating
+        )
+
+    def use(currents):
+        d = at(currents)
+        return max(d[k] / lim for k, lim in limits.items() if k in d)
+
+    w = rg.duty_use(use, parts, sk_lo, sk_hi)
+    if w.verdict(1.0, 1e-9) == "unknown":
+        return {**bound, "over": []}, False
+    x = 1.0 / w.sk_mva
+    i = sum(np.asarray(s) * getattr(t, name)(x)[:, 0] for t, name, s in parts)
+    return at(i), True
 
 
 def _judge(
-    k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, partial, scan_kw
+    k,
+    branches,
+    idx,
+    vn,
+    z_tr,
+    site,
+    i_h,
+    orders,
+    tdd,
+    tdd_unknown,
+    partial,
+    scan_kw,
+    open_points,
+    site_z,
 ):
     """One candidate set's row, its branch rows, its re-scan rows and its nominal envelope."""
+    from gridspine.static import fault_range as fr
+    from gridspine.static import filter_range as rg
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static.current_tdd import READING_ONLY
+
+    sk_lo, sk_hi = site.sk_mva, site.sk_mva
+    if _positive(site.sk_max_mva):
+        sk_hi = float(site.sk_max_mva)
+    strictest = bool(site.generation) or bool(
+        "generation" in site.units.columns and site.units["generation"].eq(True).any()
+    )
+    limits = site.limits
+    judge_u = _has_limits(limits)
+    u_orders = sorted({*i_h, *(int(h) for h in site.background_pct)})
+    background = {int(h): v for h, v in site.background_pct.items()}
+    nominal_u, u_verdict, unjudged, binding_sk = None, "pass", list(open_points), {}
+
+    def terms(bc, orders_, f):
+        h_eff = np.asarray(orders_, dtype=float) * f
+        r, x = z_tr or (0.0, 0.0)
+        return fr.Terms(
+            set_z(bc, h_eff), r * np.sqrt(h_eff) + 1j * h_eff * x, h_eff, vn
+        )
 
     limit = hs.DEFAULT_CLEARANCE_H if site.limit_h is None else float(site.limit_h)
     hs_ = np.array(sorted(i_h), dtype=float)
@@ -869,7 +1094,7 @@ def _judge(
     duty_keys = (*DUTY_LIMITS, *C2_KEYS, "r_loss_kw")
     worst = [dict.fromkeys(duty_keys, -math.inf) for _ in branches]
     fundamental = [0.0] * len(branches)
-    over = [False] * len(branches)
+    over, duty_open = [False] * len(branches), False
     c2_rating = [None] * len(branches)
     rescans, scan_rows, env = {}, [], None
     nominal_tdd, tdd_verdict, res_verdict, h_p = None, "pass", "clear", None
@@ -878,38 +1103,91 @@ def _judge(
         bc = tuple(b.at_corner(c) for b, c in zip(branches, scales))
         nominal_corner = label == "nominal"
         use[label] = -math.inf
-        # the TDD with the grid's share of each order
+        # the TDD with the grid's share of each order, at every fault level
         if not tdd_unknown and len(hs_):
-            t = tdd(grid_transfer(bc, hs_, f, vn, site.sk_mva, z_tr))
-            if nominal_corner:
-                nominal_tdd = t
-            if t["verdict"] == "fail" or (t["verdict"] == "unknown" and not partial):
-                tdd_verdict = "fail"
-                blocking.append(f"{label}: {_tdd_block(t)}")
-            use[label] = max(
-                use[label],
-                _ratio(t["tdd_pct"], t["tdd_limit_pct"]),
-                _ratio(t["worst_i_h_pct"], t["worst_limit_pct"]),
+            c = rg.current(
+                terms(bc, hs_, f),
+                [int(h) for h in hs_],
+                i_h,
+                site.i_l_mva,
+                site.vn_kv,
+                sk_lo,
+                sk_hi,
+                strictest,
             )
+            if nominal_corner:
+                nominal_tdd = tdd(
+                    grid_transfer(bc, hs_, f, vn, c.sk_mva, z_tr), c.sk_mva
+                )
+            if c.verdict == "fail":
+                tdd_verdict = "fail"
+                blocking.append(
+                    f"{label}: IEEE 519 {c.text}"
+                    + (
+                        ""
+                        if not c.reading
+                        else f" {READING_ONLY}"
+                        if strictest
+                        else f" ({LEVEL_READING})"
+                    )
+                )
+            elif c.verdict == "unknown":
+                unjudged.append(f"{label}: the current limit cannot be decided")
+            use[label], binding_sk[label] = max(
+                (use[label], None), (c.use, c.sk_mva), key=lambda v: v[0]
+            )
+        # the harmonic voltage at the PoC, the plant's and what the set leaves of the background
+        if not tdd_unknown and judge_u and u_orders:
+            seen = site_z.terms(
+                np.array(u_orders, dtype=float) * f, [(idx, b.z) for b in bc]
+            )
+            u, _ = rg.voltage(
+                seen, u_orders, i_h, background, limits, site.law, sk_lo, sk_hi
+            )
+            if nominal_corner:
+                nominal_u = u
+            if u.verdict == "fail":
+                u_verdict = "fail"
+                blocking.append(f"{label}: harmonic {u.text}")
+            elif u.verdict == "unknown":
+                unjudged.append(f"{label}: the harmonic voltage cannot be decided")
+            if u.use > use[label]:
+                use[label], binding_sk[label] = u.use, u.sk_mva
         # each capacitor's duty: the plant's and the background's current into the set, split by branch
-        per_branch = [{} for _ in bc]
         # IEEE 519 unknown: the duty is the fundamental's only (GK A ruling (2)), background left out
-        for h in () if tdd_unknown else sorted({*i_h, *bg}):
-            he = h * f
-            z_s = grid_impedance([he], vn, site.sk_mva, z_tr)[0]
-            for j, i in enumerate(
-                branch_currents(bc, z_s, he, vn, i_h.get(h, 0.0), bg.get(h, 0.0))
-            ):
-                per_branch[j][he] = i
+        duty_orders = [] if tdd_unknown else sorted({*i_h, *(int(h) for h in bg)})
+        d_terms = terms(bc, duty_orders, f) if duty_orders else None
         for j, (b, nominal) in enumerate(zip(bc, branches)):
-            d = duty(b, per_branch[j], f, nominal=nominal, c2_rating=c2_rating[j])
+            currents = {}
+            if duty_orders:
+                hs_f = d_terms.hs
+                parts = rg.branch_current_parts(
+                    d_terms,
+                    np.abs(set_z(bc, hs_f) / b.z(hs_f)),
+                    duty_orders,
+                    i_h,
+                    background,
+                    vn,
+                )
+                # every order at its own worst fault level: no level loads the capacitor more
+                currents = dict(zip(hs_f, rg.largest_currents(parts, sk_lo, sk_hi)))
+            d = duty(b, currents, f, nominal=nominal, c2_rating=c2_rating[j])
+            if nominal_corner and "c2_v_rated_kv" in d:
+                c2_rating[j] = (d["c2_v_rated_kv"], d["c2_q_rated_mvar"])
+            if duty_orders and d["over"] and sk_hi > sk_lo:
+                d, decided = _duty_over_range(
+                    b, parts, d_terms.hs, f, nominal, c2_rating[j], sk_lo, sk_hi, d
+                )
+                if not decided:
+                    duty_open = True
+                    unjudged.append(
+                        f"{label}: branch {j + 1} capacitor duty cannot be decided"
+                    )
             for key in duty_keys:
                 if key in d:
                     worst[j][key] = max(worst[j][key], d[key])
             if nominal_corner:
                 fundamental[j] = d["r_loss_fundamental_kw"]
-                if "c2_v_rated_kv" in d:
-                    c2_rating[j] = (d["c2_v_rated_kv"], d["c2_q_rated_mvar"])
             if d["over"]:
                 over[j] = True
                 blocking.append(
@@ -974,6 +1252,20 @@ def _judge(
                 blocking.append(
                     f"{label}: {r.kind} resonance at h {r.h_r:.2f} within {limit:g} of order {order}"
                 )
+        if res_verdict != "flag":
+            swept, path, _ = _sweep(
+                site,
+                orders,
+                limit,
+                f,
+                filters=tuple((idx, b.z) for b in bc),
+                known=rescans[scales],
+            )
+            if swept == "flag":
+                res_verdict = "flag"
+                blocking.append(f"{label}: {path}")
+            elif swept == "unknown" and path:
+                unjudged.append(f"{label}: {path}")
     b_rows = []
     for j, b in enumerate(branches):
         rating = duty(b, {})
@@ -1006,8 +1298,12 @@ def _judge(
     # A missing source only adds current, so a TDD or duty over its limit stays a fail. A resonance it can
     # still move, by an impedance or a filter of its own, so that alone decides nothing yet.
     undecided = (
-        bool(partial) and not tdd_unknown and tdd_verdict == "pass" and not any(over)
+        bool(partial)
+        and not tdd_unknown
+        and tdd_verdict == u_verdict == "pass"
+        and not any(over)
     )
+    binding = blocking[0].split(": ")[0] if failed else max(use, key=lambda lb: use[lb])
     row = {
         "candidate": k,
         "kind": " + ".join(b.kind for b in branches),
@@ -1023,6 +1319,19 @@ def _judge(
         "tdd_verdict": "unknown"
         if tdd_unknown or (partial and tdd_verdict == "pass")
         else tdd_verdict,
+        "u_h_pct": None if nominal_u is None else nominal_u.value,
+        "u_limit_pct": None if nominal_u is None else nominal_u.limit,
+        "u_order": None
+        if nominal_u is None
+        else ("THD" if nominal_u.order is None else nominal_u.order),
+        "voltage_verdict": "fail"
+        if u_verdict == "fail"
+        else "unknown"
+        if tdd_unknown or partial or not judge_u
+        else "pass",
+        "sk_min_mva": site.sk_mva,
+        "sk_max_mva": site.sk_max_mva if _positive(site.sk_max_mva) else None,
+        "binding_sk_mva": binding_sk.get(binding),
         "h_p": h_p,
         "resonance_verdict": res_verdict,
         **{key: max(w[key] for w in worst) for key in DUTY_LIMITS},
@@ -1034,14 +1343,13 @@ def _judge(
         "r_loss_fundamental_kw": sum(fundamental),
         "duty_verdict": "fail"
         if any(over)
-        else (FUNDAMENTAL_ONLY if tdd_unknown else "pass"),
-        "binding_corner": blocking[0].split(": ")[0]
-        if failed
-        else max(use, key=lambda lb: use[lb]),
+        else (FUNDAMENTAL_ONLY if tdd_unknown else "unknown" if duty_open else "pass"),
+        "binding_corner": binding,
         "verdict": "reject"
         if failed and not undecided
-        else ("unknown" if tdd_unknown or partial else "pass"),
+        else ("unknown" if tdd_unknown or partial or unjudged else "pass"),
         "blocking": "; ".join(blocking),
+        "not_judged": "; ".join(dict.fromkeys(unjudged)),
         "assumed": True,
         "label": LABEL,
     }

@@ -1,0 +1,334 @@
+"""
+Engine checks E6-02 and E6-06: a harmonic filter set is held to its limits at every fault level,
+harmonic voltage included, and what cannot be judged never passes.
+"""
+
+import math
+
+import numpy as np
+import pandapower as pp
+import pandas as pd
+import pytest
+
+from gridspine.schema.contracts import ContractError
+from gridspine.static import filter_range as rg
+from gridspine.static import harmonic_filter as hf
+from gridspine.static import harmonics as hm
+from gridspine.templates.grid_codes import load_grid_code
+
+SPEC = {5: 20.0, 7: 9.0, 11: 4.5, 13: 3.0}
+EU, _ = hm.limits_from_profile(load_grid_code("eu_rfg_dcc_ce"))
+WIDE = hm.Limits(thd_pct=90.0)
+VN = 20.0
+
+
+def _site(smin, smax, i_l, mva, spec=None, limits=WIDE, stated=True, **over):
+    net = pp.create_empty_network(f_hz=50, sn_mva=100)
+    b = pp.create_bus(net, VN, name="PoC")
+    pp.create_ext_grid(
+        net, b, s_sc_max_mva=smax, s_sc_min_mva=smin, rx_max=0.1, rx_min=0.1
+    )
+    bank = over.pop("bank", None)
+    if bank:
+        pp.create_shunt(net, b, q_mvar=-bank, p_mw=0.0, max_step=1, name="C1")
+    units = pd.DataFrame(
+        [
+            {
+                "unit": "drive",
+                "poc": "PoC",
+                "rated_mva": mva,
+                "harmonic_source": "",
+                "harmonic_spectrum": SPEC if spec is None else spec,
+                "post_filter": False,
+            }
+        ]
+    )
+    return hf.Site(
+        units=units,
+        poc="PoC",
+        sk_mva=smin,
+        i_l_mva=i_l,
+        vn_kv=VN,
+        standard="ieee519-2014",
+        net=net,
+        poc_bus=b,
+        cases={"max": (smax, 0.1), "min": (smin, 0.1)},
+        buses=[("PoC", b, VN, None)],
+        sk_max_mva=smax if stated else None,
+        limits=limits,
+        **over,
+    )
+
+
+def _branch_z(b, h):
+    z_l = 1j * (h * b.x_l - (b.x_c2 or 0.0) / h)
+    if b.x_c2 is None:
+        return b.r + z_l - 1j * b.x_c / h
+    return -1j * b.x_c / h + 1.0 / (1.0 / b.r + 1.0 / z_l)
+
+
+def _by_hand(branches, scales, f, spec, mva, i_l, s, bank=0.0):
+    """Each order's grid current in % of I_L and voltage in %: a nodal solve of source, set, bank and grid."""
+    i, u = {}, {}
+    for h, pct in spec.items():
+        y = 1.0 / (1j * h * f * VN**2 / s)
+        y_f = sum(
+            1.0 / _branch_z(b.at_corner(c), h * f) for b, c in zip(branches, scales)
+        )
+        y_c = 1j * h * f * bank / VN**2
+        i[h] = pct * mva / i_l * abs(y / (y + y_f))
+        u[h] = pct * mva * abs(1.0 / (y + y_f + y_c)) / VN**2
+    return i, u
+
+
+def _rss(d):
+    return math.sqrt(sum(v * v for v in d.values()))
+
+
+def _limits(ratio):
+    """IEEE 519-2014 Table 2 by hand: (h < 11, h < 17, TDD) of the Isc/IL row, both rows at an edge."""
+    rows = ((20, 4.0, 2.0, 5.0), (50, 7.0, 3.5, 8.0), (100, 10.0, 4.5, 12.0))
+    at = next(i for i, r in enumerate(rows) if ratio < r[0])
+    return rows[at][1:]
+
+
+@pytest.mark.parametrize(
+    "smin, smax, i_l, mva",
+    [(500, 900, 47, 20), (400, 700, 38, 15), (400, 600, 32, 14), (600, 1500, 50, 25)],
+)
+def test_the_chosen_set_passes_by_hand_at_2000_levels_and_every_corner(
+    smin, smax, i_l, mva
+):
+    d = hf.design(_site(smin, smax, i_l, mva))
+    rows = d.rows
+    if (smin, smax) == (500, 900):  # the finding: 5.015 % of 5 % at 900 MVA
+        small = rows[(rows["q_mvar"].round(2) == 7.05) & (rows["branches"] == 1)]
+        assert len(small) and (small["verdict"] == "reject").all()
+    if d.chosen is None:
+        assert (rows["verdict"] == "reject").all()
+        return
+    levels = [smin, smax, *np.random.default_rng(602).uniform(smin, smax, 1998)]
+    for scales, f, label in hf.branch_corners(len(d.chosen)):
+        for s in levels:
+            i, _ = _by_hand(d.chosen, scales, f, SPEC, mva, i_l, s)
+            low, high, total = _limits(s / i_l)
+            assert _rss(i) <= total * (1 + 1e-6), (label, s)
+            assert all(
+                v <= (low if h < 11 else high) * (1 + 1e-6) for h, v in i.items()
+            )
+
+
+def test_a_wider_range_never_chooses_a_smaller_set():
+    q = []
+    for smax in (500, 700, 900):
+        r = hf.design(_site(500, smax, 47, 20)).rows
+        c = r[r["verdict"] == "chosen"]
+        q.append(c["q_mvar"].iloc[0] if len(c) else math.inf)
+    assert q[0] == pytest.approx(7.05) and q == sorted(q) and q[2] > q[0]
+
+
+@pytest.mark.parametrize(
+    "spec", [{5: 3.9, 7: 2.0}, {5: 14.0, 7: 7.0, 11: 4.0, 13: 3.0}]
+)
+def test_a_failing_voltage_limit_is_never_no_filter_needed_nor_chosen(spec):
+    d = hf.design(_site(250, 300, 40, 40, spec, limits=EU))
+    assert hf.NO_FILTER_NEEDED not in set(d.rows["verdict"])
+    assert "harmonic voltage" in d.rows.iloc[0]["trigger"]
+    for r in d.rows.itertuples():
+        if r.verdict != "chosen":
+            assert r.verdict in ("reject", "pass")  # a larger set that passes too
+            continue
+        for scales, f, _ in hf.branch_corners(len(d.chosen)):
+            for s in np.linspace(250, 300, 200):
+                _, u = _by_hand(d.chosen, scales, f, spec, 40, 40, s)
+                assert _rss(u) <= EU.thd_pct * (1 + 1e-6)
+                assert all(v <= EU.orders_pct[h] * (1 + 1e-6) for h, v in u.items())
+
+
+@pytest.mark.parametrize(
+    "over, why",
+    [
+        ({"stated": False}, hf.NO_SK_MAX),
+        ({"limits": None}, hf.NO_U_LIMITS),
+        ({"limits": hm.Limits()}, hf.NO_U_LIMITS),
+        ({"background_pct": {5: 0.1}}, hf.NOT_MEASURED + "7"),
+    ],
+)
+def test_what_is_missing_is_named_and_never_passes(over, why):
+    clean = {5: 0.5, 7: 0.3}
+    assert (
+        hf.design(_site(500, 900, 47, 20, clean, limits=over.get("limits", WIDE)))
+        is not None
+    )
+    row = hf.design(_site(500, 900, 47, 20, clean, **over)).rows.iloc[0]
+    assert row["verdict"] == hf.NOT_EVALUATED and why in row["note"]
+    # with a filter to design: a fail stays a fail, only a pass turns unknown
+    spec = {5: 20.0, 7: 0.3}
+    known = hf.design(_site(500, 900, 47, 20, spec)).rows
+    rows = hf.design(_site(500, 900, 47, 20, spec, **over)).rows
+    assert not {"chosen", "pass"} & set(rows["verdict"])
+    assert "unknown" in set(rows["verdict"])
+    assert (
+        rows.loc[rows["verdict"] == "unknown", "not_judged"]
+        .str.contains(why, regex=False)
+        .all()
+    )
+    assert set(known.loc[known["verdict"] != "reject", "candidate"]) <= set(
+        rows.loc[rows["verdict"] == "unknown", "candidate"]
+    )
+
+
+def test_a_clean_site_with_everything_stated_needs_no_filter():
+    row = hf.design(_site(500, 900, 47, 20, {5: 0.5, 7: 0.3})).rows.iloc[0]
+    assert row["verdict"] == hf.NO_FILTER_NEEDED
+
+
+def test_a_background_over_its_limit_alone_buys_no_filter_and_is_named():
+    over = {"limits": EU, "background_pct": {5: 9.0, 7: 0.1}}
+    row = hf.design(_site(5000, 9000, 40, 40, {5: 0.5, 7: 0.3}, **over)).rows.iloc[0]
+    assert row["verdict"] == hf.NOT_EVALUATED
+    assert "the background alone is over" in row["note"] and "order 5" in row["note"]
+
+
+def test_a_maximum_below_the_minimum_is_refused():
+    with pytest.raises(ContractError, match="is below the lowest"):
+        hf.design(_site(900, 500, 47, 20))
+
+
+def test_the_worst_level_can_lie_strictly_inside_the_range():
+    # a set below its tuning is capacitive: with the grid it resonates at one level in between
+    z_f = np.array([0.02 - 2.0j])
+    terms = rg.fr.Terms(z_f, 0.0, [5.0], VN)
+    s = 5 * VN**2 / 2.0
+    f = rg.current(terms, [5], {5: 1.0}, 40.0, VN, 0.5 * s, 2 * s, strictest=False)
+    assert f.verdict == "fail" and f.sk_mva == pytest.approx(s, rel=1e-3)
+    u, over = rg.voltage(
+        [("none", terms)],
+        [5],
+        {5: 1.0},
+        {},
+        hm.Limits(orders_pct={5: 2.0}),
+        "iec",
+        0.5 * s,
+        2 * s,
+    )
+    assert u.verdict == "fail" and over == [5]
+    assert u.sk_mva == pytest.approx(s, rel=1e-2)
+
+
+def test_each_level_takes_its_own_row_and_an_edge_takes_both():
+    flat = rg.fr.Terms(
+        np.array([1e9 + 0j]), 0.0, [5.0], VN
+    )  # no filter: all of it to the grid
+    # 6 % of the 5th: over 4 % (Isc/IL < 20), under 7 % (20 to 50)
+
+    def at(lo, hi, gen=False):
+        return rg.current(flat, [5], {5: 6.0}, 100.0, VN, lo, hi, gen)
+
+    assert at(2100, 4000).verdict == "pass"
+    assert at(1500, 1900).verdict == "fail" and not at(1500, 1900).reading
+    crossing = at(1500, 4000)
+    assert (
+        crossing.verdict == "fail" and crossing.reading
+    )  # the maximum's row passes it
+    assert crossing.sk_mva <= 2000.0
+    assert at(1500, 2000).verdict == "fail" and at(2000, 4000).verdict == "pass"
+    generation = at(2100, 4000, True)
+    assert generation.verdict == "fail" and generation.reading
+
+
+def test_the_sites_own_capacitor_bank_is_in_the_voltage():
+    # 500 MVA and 20 Mvar resonate at the 5th: the bank multiplies the voltage, the screen alone does not see it
+    site = _site(450, 550, 47, 20, {5: 0.5}, limits=EU, bank=20.0)
+    z = rg.SiteImpedance(site.net, site.poc_bus)
+    states = z.terms([5.0])
+    assert [s for s, _ in states] == ["C1=0/1", "C1=1/1"]
+    f, over = rg.voltage(states, [5], {5: 0.1}, {}, EU, "iec", 450, 550)
+    assert f.verdict == "fail" and over == [5] and "C1=1/1" in f.text
+    plain, _ = rg.voltage(states[:1], [5], {5: 0.1}, {}, EU, "iec", 450, 550)
+    assert plain.verdict == "pass"
+    assert plain.value == pytest.approx(100 * 5 * 0.1 / 450, rel=1e-3)
+    b = hf.single_tuned("PoC", VN, 5.0, 4.7, 40.0, 50.0)
+    with_set = z.terms([5.0], [(site.poc_bus, b.z)])[1][1].voltage(1 / 500.0)[0, 0]
+    _, u = _by_hand((b,), (1.0,), 1.0, {5: 1.0}, 1.0, 1.0, 500.0, bank=20.0)
+    assert with_set == pytest.approx(100 * u[5] / 1.0, rel=1e-6)
+
+
+def test_the_background_a_set_amplifies_is_counted():
+    # below its tuning a set resonates with the grid: 0.5 % measured becomes more than the 2 % limit
+    b = hf.single_tuned("PoC", VN, 20.0, 10.0, 40.0, 50.0)
+    site = _site(450, 550, 47, 20, bank=None)
+    states = rg.SiteImpedance(site.net, site.poc_bus).terms(
+        [5.0], [(site.poc_bus, b.z)]
+    )
+    f, _ = rg.voltage(states, [5], {}, {5: 0.5}, EU, "iec", 450, 550)
+    h = 5.0
+    left = [
+        0.5 * abs(_branch_z(b, h) / (_branch_z(b, h) + 1j * h * VN**2 / s))
+        for s in np.linspace(450, 550, 2000)
+    ]
+    assert f.value == pytest.approx(max(left), rel=2e-3) and f.value > 0.5
+
+
+def test_a_resonance_that_crosses_an_order_only_inside_the_range_is_flagged():
+    site = _site(400, 720, 47, 20, {5: 0.1}, bank=20.0)
+    ends = hf.hs_scan(site) if hasattr(hf, "hs_scan") else None
+    assert ends is None
+    verdict, text, order = rg.swept_resonances(
+        lambda z: {"C1=1/1": [4.4 + 1.3 * z]}, [5], 1.0, 0.5, 0.1, 50.0
+    )
+    assert (verdict, order) == ("flag", 5) and "h 4.40 and h 5.70" in text
+    rows = hf.design(
+        site
+    ).rows  # sqrt(400/20) = 4.47, sqrt(720/1.1/20) = 5.72: both 0.5 or more away
+    assert "parallel resonance" in rows.iloc[0]["trigger"]
+
+
+@pytest.mark.parametrize(
+    "scan, verdict",
+    [
+        (lambda z: {"a": [3.0 + z, 8.0 + z]}, "clear"),
+        (lambda z: {"a": [3.0 + z, 8.0 + 3 * z]}, "flag"),
+        (
+            lambda z: {"a": [3.0 + z, 40.0]} if z < 0.5 else {"a": [3.0 + z]},
+            "flag",
+        ),  # leaves at the top
+        (
+            lambda z: {"a": [3.0]} if z < 0.3 else {"a": [3.0, 9.0]},
+            "unknown",
+        ),  # appears from nowhere
+        (
+            lambda z: {"a": [3.0 + 6 * z, 7.7 + 6 * z]},
+            "flag",
+        ),  # passes the other's start: halved
+        (lambda z: {"a": [], "b": [9.0 + 2 * z]}, "flag"),
+    ],
+)
+def test_the_paths_of_the_resonances(scan, verdict):
+    assert rg.swept_resonances(scan, [11, 49], 1.0, 0.5, 0.1, 50.0)[0] == verdict
+
+
+def test_an_exact_clearance_is_clear_as_the_scan_judges_it():
+    assert (
+        rg.swept_resonances(lambda z: {"a": [5.5]}, [5], 1.0, 0.5, 0.1, 50.0)[0]
+        == "clear"
+    )
+
+
+def test_the_duty_is_the_worst_single_level_not_the_sum_of_worsts():
+    site = _site(500, 900, 47, 20)
+    d = hf.design(site)
+    b = d.branches.iloc[0]
+    row = d.rows.iloc[0]
+    filt = hf.single_tuned("PoC", VN, row["q_mvar"], b["h_n"], b["quality"], 50.0)
+    peak = 0.0
+    for s in np.linspace(500, 900, 400):
+        for c, f in hf.CORNERS:
+            at = filt.at_corner(c)
+            i = {}
+            for h, pct in SPEC.items():
+                z_s = 1j * h * f * VN**2 / s
+                share = abs(z_s / (z_s + _branch_z(at, h * f)))
+                i[h * f] = pct / 100 * 20 * share / (math.sqrt(3) * VN)
+            peak = max(peak, hf.duty(at, i, f, nominal=filt)["v_peak_ratio"])
+    assert row["v_peak_ratio"] >= peak * (1 - 1e-6)

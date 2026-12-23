@@ -121,34 +121,36 @@ def worst(
     sk_max: float,
     limit: float | None = None,
     tolerance: float = 0.0,
+    rtol: float = RTOL,
 ) -> Worst:
     """
     The largest ``total`` of ``terms`` at any fault level from ``sk_min`` to ``sk_max`` (MVA).
 
     ``terms``: ``[(Terms, name of the term, scale per order)]``. ``total`` takes the scaled arrays (orders by
     points, in that order) and returns one value per point; it must never fall when an entry rises. With a
-    ``limit`` the halving goes on until the range is on one side of it, or gives up (``verdict`` "unknown").
+    ``limit`` the halving goes on until the range is on one side of it, or gives up (``verdict`` "unknown"). ``rtol``: how close the largest value is found.
     """
     if not 0 < sk_min <= sk_max:
         raise ValueError(
             f"the fault levels must be 0 < min <= max, got {sk_min} and {sk_max}"
         )
 
+    def summed(values):
+        # an exact resonance without losses is infinite: nothing times it is nothing, and what is left
+        # undefined counts as infinite, never as a pass
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out = []
+            for t, name, s in terms:
+                s = np.asarray(s, dtype=float)[:, None]
+                out.append(np.where(s == 0, 0.0, s * values(t, name)))
+            u = total(*out)
+        return np.where(np.isnan(u), np.inf, u)
+
     def at(x):
-        return total(
-            *(
-                np.asarray(s, dtype=float)[:, None] * getattr(t, name)(x)
-                for t, name, s in terms
-            )
-        )
+        return summed(lambda t, name: getattr(t, name)(x))
 
     def bound(lo, hi):
-        return total(
-            *(
-                np.asarray(s, dtype=float)[:, None] * t.largest(name, lo, hi)
-                for t, name, s in terms
-            )
-        )
+        return summed(lambda t, name: t.largest(name, lo, hi))
 
     ends = np.array([1.0 / sk_max, 1.0 / sk_min])
     values = at(ends)
@@ -159,7 +161,7 @@ def worst(
         return Worst(best, sk_max, best)
     for _ in range(MAX_ROUNDS):
         ub = bound(lo, hi)
-        open_ = ub > best * (1.0 + RTOL)
+        open_ = ub > best * (1.0 + rtol)
         if limit is not None and best <= limit + tolerance:
             open_ |= ub > limit + tolerance
         upper = max(upper, float(np.max(ub[~open_], initial=-np.inf)))
