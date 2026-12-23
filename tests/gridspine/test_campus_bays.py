@@ -216,6 +216,30 @@ def test_a_load_gets_the_margin_on_its_peak_and_on_its_load_flow_current():
         )
 
 
+def test_two_bays_that_are_too_few_at_the_lowest_voltage_are_named_as_two():
+    campus = campus_spec()["campus"]
+    campus["units"]["GEN1"]["s_mva"]["value"] = 2.4 * math.sqrt(3) * 20.0
+    campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0
+    note = BayRule(UNITS, 0.2).note(campus, "MV2", entry(1250.0), {})
+    assert (
+        "GEN1 can take 2667 A at the lowest allowed voltage (0.9 pu), above the 2500 A of its 2 bays"
+        in note
+    )
+    assert note.endswith(
+        ". Bay current not checked: no load flow gives the current of CB1"
+    )
+
+
+def test_a_units_name_keeps_its_spelling_at_the_start_of_a_sentence():
+    campus = campus_spec()["campus"]
+    unit = campus["units"].pop("GEN1")
+    unit["s_mva"]["value"] = 1.5 * math.sqrt(3) * 20.0
+    campus["units"] |= {"gen1": unit, "gen2": unit}
+    rule = BayRule(frozenset({"gen1", "gen2"}), 0.2)
+    note = rule.note(campus, "MV2", entry(1250.0), {("MV2", "CB1"): 0.1})
+    assert "gen1 has 2 bays" in note and ". gen2 has 2 bays" in note
+
+
 def _with_bank(kind, amps):
     campus = campus_spec()["campus"]
     campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0

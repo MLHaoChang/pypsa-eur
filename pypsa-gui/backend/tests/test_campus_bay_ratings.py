@@ -109,6 +109,11 @@ def test_entries_of_one_voltage_with_different_ratings_say_so(hub):  # noqa: F81
     assert (level["i_rated_a"], level["source"], level["differs"]) == (None, None, True)
 
 
+@pytest.mark.parametrize("amps", [100, 10000])
+def test_both_ends_of_the_range_are_accepted(hub, amps):  # noqa: F811
+    assert _levels(br.save_bay_ratings(hub, {11.0: amps}))[11.0]["i_rated_a"] == amps
+
+
 @pytest.mark.parametrize(
     "amps, said",
     [
@@ -194,6 +199,9 @@ def test_the_schedule_says_which_bays_have_no_price(tmp_path):
 
 
 def test_a_voltage_given_twice_is_refused():
+    assert (
+        br.by_voltage(None) == {}
+    )  # the call left the list out: refused as an empty one
     with pytest.raises(HTTPException) as e:
         br.by_voltage(
             [{"vn_kv": 11, "i_rated_a": 1000}, {"vn_kv": 11.0, "i_rated_a": 2000}]
