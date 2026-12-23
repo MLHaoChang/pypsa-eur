@@ -159,6 +159,7 @@ def test_a_solvers_rounding_is_no_run(hub):
     n.links_t.p0["both"] = 1e-7
     assert compute_lcoh(n, SolverConfig(), result_df=_read)["total"] is None
     n.links_t.p0["both"] = p0
+    n.links_t.p0["spare"] = 0.0
     n.links.loc["spare", "p_nom_opt"] = 1e-9
     assert idle_electrolysers(compute_lcoh(n, SolverConfig(), result_df=_read)) == []
 
