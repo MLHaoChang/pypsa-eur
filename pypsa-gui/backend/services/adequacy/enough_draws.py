@@ -8,7 +8,7 @@ A sizing loop draws outages for one plan until its expected hours short are clea
 
 * It looks at fixed counts only (``lole_verdict.looks``), each time with a range so wide that all looks together are
   wrong at most 5 % of the time (``look_width``). ``lole_verdict.decided`` is the rule.
-* "Reached" also needs ``DECIDE_DRAWN`` expected outages of everything that can fail: each unit, each shared failure,
+* "Reached" also needs ``DECIDE_DRAWN`` expected outages, in every period, of everything that can fail: each unit, each shared failure,
   and each set of parallel feeders of a load that must stay on. Few of them make the mean and its error too small
   together.
 * What can't be drawn that often within ``MAX_LOOP_DRAWS`` goes on the upper end instead (``rare_outages``).
@@ -45,20 +45,23 @@ def loop_seed(seed: int) -> np.random.SeedSequence:
     return np.random.SeedSequence(int(seed), spawn_key=(LOOP_STREAM,))
 
 
-def _pocket_lines(inputs) -> list[tuple[str, float, float]]:
-    """``(name, chance that a draw holds it, hours cut off at most)`` per set of parallel feeders."""
-    out = []
+def _pocket_lines(inputs) -> list[ro.RareOutage]:
+    """Per set of parallel feeders, the hours and MWh that they cut off on average, as a line for the upper end."""
+    weights, out = np.asarray(inputs.weights, dtype=float), []
     for p in inputs.pockets:
         load = np.asarray(p.load, dtype=float)
-        miss, hours = 1.0, 0.0
+        all_out = math.prod(float(q) for _n, q, _m in p.feeders)
+        chance, hours, mwh = [], [], []
         for _label, start, end in inputs.periods:
             step_h = None if inputs.step_h is None else inputs.step_h[start:end]
-            miss *= 1.0 - ro.joint_chance(p.feeders, load[start:end], step_h)
-        if miss < 1.0:
-            on = np.asarray(inputs.weights, dtype=float)[load > 0.0]
-            hours = math.prod(float(q) for _n, q, _m in p.feeders) * float(on.sum())
-            names = ro.quoted(f[0] for f in p.feeders)
-            out.append((names, 1.0 - miss, hours))
+            on, w = load[start:end], weights[start:end]
+            chance.append(ro.joint_chance(p.feeders, on, step_h))
+            hours.append(all_out * float(w[on > 0.0].sum()))
+            mwh.append(all_out * float((w * on).sum()))
+        if any(chance):
+            needed = math.ceil(ro.DECIDE_DRAWN / min(c for c in chance if c > 0.0))
+            name = " and ".join(str(f[0]) for f in p.feeders)
+            out.append(ro.RareOutage(name, "feeders", tuple(chance), tuple(hours), tuple(mwh), needed))  # fmt: skip
     return out
 
 
@@ -75,19 +78,15 @@ class PlanDraws:
         self._run, self._progress = run, progress
         most = max((float(w) for w in inputs.weights if w > 0.0), default=0.0)
         self._weights = [most]
-        # Everything that can fail: drawn often enough at ``need`` draws, or never within the limit.
-        chances = [(name, p) for name, p, _place in ro.draw_chances(inputs, areas)]
+        # Everything that can fail: drawn often enough in every period at ``need`` draws, or never within the limit.
+        # Per period, since an outage may matter in one of them only.
         pockets = _pocket_lines(inputs)
-        chances += [(name, p) for name, p, _h in pockets]
+        chances = [*ro.draw_chances(inputs, areas), *(p.chance for p in pockets)]
         self.need = max(
-            (math.ceil(ro.DECIDE_DRAWN / p) for _n, p in chances
-             if ro.DECIDE_DRAWN / p <= self.limit), default=0)  # fmt: skip
-        self.rare = ro.rare_outages(
-            inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN, per_period=False
-        )
-        self.rare_pockets = [
-            (n, h) for n, p, h in pockets if ro.DECIDE_DRAWN / p > self.limit
-        ]
+            (math.ceil(ro.DECIDE_DRAWN / p) for by_period in chances for p in by_period
+             if p > 0.0 and ro.DECIDE_DRAWN / p <= self.limit), default=0)  # fmt: skip
+        self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN)  # fmt: skip
+        self.rare_pockets = [p for p in pockets if p.draws_needed > self.limit]
         self.verdict: str | None = None
         self._sharp = False
         self._at = (0, 0.0, 0.0, None)
@@ -102,7 +101,11 @@ class PlanDraws:
     @property
     def line_h(self) -> float:
         """Hours that the outages too rare to draw may add."""
-        return sum(sum(r.hours) for r in self.rare) + sum(h for _n, h in self.rare_pockets)  # fmt: skip
+        return sum(sum(r.hours) for r in self.lines)
+
+    @property
+    def lines(self) -> list[ro.RareOutage]:
+        return [*self.rare, *self.rare_pockets]
 
     def _decide(self, line_h: float) -> str | None:
         n, mean, sem, event = self._at
@@ -125,7 +128,7 @@ class PlanDraws:
         if self._sharp or not self.rare or self._run is None:
             return
         self._sharp = True
-        feeders = sum(h for _n, h in self.rare_pockets)
+        feeders = sum(sum(p.hours) for p in self.rare_pockets)
 
         def passes(res):
             hours = sum(r["upper_h"] for r in res.get("rare_outages") or ())
@@ -147,13 +150,21 @@ class PlanDraws:
         gap = self.target - mean
         if gap < 0.0:
             return math.ceil(n * (self.width * sem / gap) ** 2)
-        gap -= self.line_h
-        if gap <= 0.0:
+        if gap == 0.0 or self._decide(0.0) == "pass":
             return None
+        gap = gap - self.line_h if gap > self.line_h else gap
         root = math.sqrt(self.target / mean) if mean > 0.0 else 0.0
         by_range = n * (self.width * sem * root / gap) ** 2
         by_event = n * float(event or 0.0) / gap
         return max(self.need, math.ceil(max(by_range, by_event)))
+
+    def _held_by(self) -> list[str]:
+        """The outages too rare to draw that alone keep the plan from passing: the largest, until the rest fit."""
+        lines = sorted(self.lines, key=lambda r: -sum(r.hours))
+        out = []
+        while lines and self._decide(sum(sum(r.hours) for r in lines)) != "pass":
+            out.append(lines.pop(0).name.removeprefix("link:"))
+        return out
 
     def goal(self, res: dict) -> dict:
         """The ``goal`` block of a plan (``lole_verdict``'s fields), from its finished result."""
@@ -168,8 +179,7 @@ class PlanDraws:
         if self.verdict is None:
             out["settle_draws"] = self.needed()
             if out["settle_draws"] is None:
-                names = [r.name.removeprefix("link:") for r in self.rare]
-                out["held_by"] = names + [n for n, _h in self.rare_pockets]
+                out["held_by"] = self._held_by() if self._decide(0.0) == "pass" else []
                 out["settle_reason"] = (
                     "an outage too rare to draw decides"
                     if out["held_by"]
@@ -184,15 +194,19 @@ class PlanDraws:
             return
         self._told = now
         at = self._at[0]
-        want = max((self.needed() or self.limit) if at else self.need, self.first)
-        upto = next((c for c in self.counts if c >= max(want, n)), self.limit)
+        want = self.needed() if at else self.need
+        upto = (
+            None
+            if want is None
+            else next((c for c in self.counts if c >= max(want, n)), None)
+        )
         each = (now - self._started) / n
         self._progress(
             {
                 "draws": n,
                 "expected_draws": upto,
                 "limit_draws": self.limit,
-                "seconds_left": round(each * (upto - n), 1),
+                "seconds_left": None if upto is None else round(each * (upto - n), 1),
                 "seconds_left_at_most": round(each * (self.limit - n), 1),
             }
         )
@@ -220,5 +234,5 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
                    until=plan, stop_event=stop_event)  # fmt: skip
     if plan.verdict is None:
         _unless_stopped()
-    res = ro.raise_upper_end(res, plan.rare, inputs)
+    res = ro.raise_upper_end(res, plan.lines, inputs)
     return {**res, "goal": plan.goal(res)}

@@ -1,6 +1,7 @@
 """
-The ONE rule every LOLE gate applies against a goal (adequacy loops 04,
-GK A (25)).
+The rules that hold a sampled LOLE against a goal: ``lole_verdict``, for a
+fixed number of draws (adequacy loops 04, GK A (25)), and ``decided``, for one
+look of a plan drawn until it is decided (E4-27; ``enough_draws``).
 
 ``lole_verdict`` compares a sampled LOLE estimate with a goal, both in hours
 over the same horizon (``lole_hours`` and a ``loop_goal`` target are
@@ -151,11 +152,11 @@ MIN_LOOK = 500
 
 def looks(first: int, limit: int) -> tuple[int, ...]:
     """The draw counts at which a plan is judged, fixed beforehand: ``first`` (at
-    least ``MIN_LOOK``), doubled up to ``limit``."""
+    least ``MIN_LOOK``), doubled up to ``limit``, which is always the last."""
     counts = [max(int(first), MIN_LOOK)]
-    while counts[-1] * 2 <= limit:
+    while counts[-1] * 2 < limit:
         counts.append(counts[-1] * 2)
-    return tuple(counts)
+    return (*counts, limit) if counts[-1] < limit else tuple(counts)
 
 
 def look_width(count: int) -> float:

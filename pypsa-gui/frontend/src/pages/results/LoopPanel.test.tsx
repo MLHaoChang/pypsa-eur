@@ -752,6 +752,20 @@ describe('LoopPanel run controls', () => {
     expect(screen.getByTestId('loop-abort').title).toContain('while outages are drawn, the plan in work is dropped')
   })
 
+  it('says "Not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, status: 'not_confident', final: null, draws_limit: 256_000 })
+    await openPanel()
+    expect(await screen.findByText('Not decided')).toBeTruthy()
+    expect(screen.queryByTestId('loop-not-confident-key')).toBeNull()
+  })
+
+  it('claims no failed re-solve while the loop runs', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...RUNNING_1, base_restored: false })
+    await openPanel()
+    await screen.findByTestId('loop-abort')
+    expect(screen.queryByTestId('loop-restored')).toBeNull()
+  })
+
   it('hides the abort once the study has finished', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(MET)
     await openPanel()

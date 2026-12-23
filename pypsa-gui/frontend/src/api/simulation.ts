@@ -497,10 +497,10 @@ export type CouplingLoopStatus =
 /** E4-27: where the plan being priced stands. */
 export interface LoopDrawingState {
   draws: number
-  /** The count at which it will probably be decided. */
-  expected_draws: number
+  /** The count at which it will probably be decided; null when no count would, as far as can be seen. */
+  expected_draws: number | null
   limit_draws: number
-  seconds_left: number
+  seconds_left: number | null
   seconds_left_at_most: number
 }
 
@@ -1950,8 +1950,8 @@ export const resultsApi = {
   startCouplingLoop: (body: CouplingLoopRequestBody) =>
     client.post('/results/coupling_loop', body).then(r => r.data),
   // Asks a running loop to stop. IDEMPOTENT and 200 even when the run is
-  // already finishing: the controller checks the stop event between iterates,
-  // so an abort costs at most the iterate in flight; the loop ran on a
+  // already finishing: the stop event is read before each solve and while
+  // outages are drawn, so an abort costs at most the solve in flight; the loop ran on a
   // private copy, so the user's network is left as it was. 404 only when no
   // loop has ever been recorded.
   // Phase 12e: every study can be stopped. Same contract as the loops' —

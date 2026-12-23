@@ -31,41 +31,10 @@ def test_the_looks_are_fixed_beforehand():
     assert WIDTH == pytest.approx(2.807, abs=1e-3)
     assert lv.looks(20, 256_000) == COUNTS  # never judged by fewer than 500
     assert lv.looks(2_000, 256_000) == COUNTS[2:]
+    assert lv.looks(600, 256_000)[-2:] == (153_600, 256_000)
+    assert lv.looks(500, 500) == (500,)
     assert lv.look_width(1) == pytest.approx(1.96, abs=1e-3)
     assert E.PlanDraws(_plan(), 1.0).counts == COUNTS
-
-
-def _called(seeds: int, p: float, least: float, plain: bool = False) -> tuple:
-    """The share of plans exactly at the goal called reached and missed. Half of
-    the shortfall comes from an outage that a draw holds with the chance ``p``."""
-    reached = missed = 0
-    for seed in range(seeds):
-        rng = np.random.default_rng(seed)
-        n = COUNTS[-1]
-        hours = np.where(rng.random(n) < 0.2, rng.exponential(2.5, n), 0.0)
-        held = rng.random(n) < p
-        hours[held] += rng.exponential(0.5 / p, held.sum())
-        sums, squares = np.cumsum(hours), np.cumsum(hours**2)
-        heaviest = np.maximum.accumulate(hours)
-        for k in COUNTS:
-            mean = sums[k - 1] / k
-            sem = math.sqrt((squares[k - 1] / k - mean**2) / (k - 1))
-            if plain and 0.0 < mean < 1.0:
-                sem *= math.sqrt(mean)  # takes the rule's own factor out again
-            got = lv.decided(mean, sem, heaviest[k - 1] / k, 1.0, WIDTH, 0.0, k * p >= least)  # fmt: skip
-            if got:
-                reached, missed = reached + (got == "pass"), missed + (got == "miss")
-                break
-    return reached / seeds, missed / seeds
-
-
-def test_a_plan_exactly_at_the_goal_is_rarely_called_either_way():
-    """Allowed: 2.5 % each side, 3.6 % with the scatter of 1,000 seeds."""
-    reached, missed = _called(1000, 0.00285, ro.DECIDE_DRAWN)
-    assert reached <= 0.036 and missed <= 0.036
-    # Both parts of the rule are needed.
-    assert _called(1000, 0.00285, ro.MIN_DRAWN)[0] > 0.036
-    assert _called(1000, 0.00285, ro.MIN_DRAWN, plain=True)[0] > 0.07
 
 
 @pytest.mark.parametrize(
@@ -180,6 +149,12 @@ def test_the_progress_names_the_draws_and_the_time_left(monkeypatch):
     assert (at["draws"], at["limit_draws"]) == (500, 256_000)
     assert at["seconds_left"] == pytest.approx((at["expected_draws"] - 500) / 250)
     assert at["seconds_left_at_most"] == pytest.approx((256_000 - 500) / 250)
+    # No number of draws would decide an estimate on the goal itself.
+    plan._at = (500, plan.target, 0.1, 0.0)
+    now[0] = 9.0
+    plan.drew(1000)
+    assert (seen[-1]["expected_draws"], seen[-1]["seconds_left"]) == (None, None)
+    assert seen[-1]["seconds_left_at_most"] > 0
 
 
 # ── What can fail ─────────────────────────────────────────────────────────
@@ -209,7 +184,8 @@ def test_an_outage_too_rare_to_draw_counts_on_the_upper_end():
 def test_feeders_too_rare_to_draw_count_on_the_upper_end():
     feeders = (("a", 1e-4, 24.0), ("b", 1e-4, 24.0))
     plan = E.PlanDraws(_plan(feeders=feeders), 1.0)
-    assert plan.rare_pockets == [("“a” and “b”", pytest.approx(1e-8 * 168))]
+    ((name, hours),) = [(p.name, sum(p.hours)) for p in plan.rare_pockets]
+    assert (name, hours) == ("a and b", pytest.approx(1e-8 * 168))
     assert plan.need == math.ceil(30 / ro.touch_probability(0.05, 24.0, 168))
 
 
@@ -230,9 +206,9 @@ def test_a_crude_line_is_sharpened_before_it_holds_a_plan_back():
 
 
 def test_an_outage_that_decides_and_cannot_be_drawn_is_named(monkeypatch):
-    rare = _plan(units=((10.0, 1e-7), (10.0, 0.0)), load=15.0, feeders=())
+    rare = _plan(units=((10.0, 1e-4), (10.0, 0.0)), load=15.0, feeders=())
     monkeypatch.setattr(lv, "MIN_LOOK", 250)
-    plan = E.PlanDraws(rare, 0.5e-7 * 168, first=250, limit=500)
+    plan = E.PlanDraws(rare, 0.5e-4 * 168, first=250, limit=500)
     res = mc.mc_adequacy(rare, draws=250, max_draws=500, seed=E.loop_seed(0), until=plan)  # fmt: skip
     goal = plan.goal(ro.raise_upper_end(res, plan.rare, rare))
     assert goal["verdict"] == "not_confident" and goal["settle_draws"] is None
@@ -319,3 +295,74 @@ def test_the_run_gate_repeats_what_the_loop_could_not_decide():
     assert "never counts as met" in words
     # A loop kept from before E4-27 keeps its own words.
     assert "after" not in run_gates._not_confident_words({"settle_draws": 900})
+
+
+def test_an_outage_is_counted_in_each_period():
+    """It may matter in one period only, and then the others' outages say nothing."""
+    one = _plan(feeders=())
+    split = dataclasses.replace(one, periods=(("A", 0, 84), ("B", 84, 168)))
+    assert E.PlanDraws(split, 1.0).need == math.ceil(30 / ro.touch_probability(0.05, 24.0, 84))  # fmt: skip
+    pair = dataclasses.replace(_plan(units=()), periods=split.periods)
+    chance = ro.joint_chance(FEEDERS, np.full(84, 5.0))
+    assert E.PlanDraws(pair, 1.0).need == math.ceil(30 / chance)
+
+
+def test_feeders_too_rare_to_draw_show_in_the_range():
+    feeders = (("a", 1e-4, 24.0), ("b", 1e-4, 24.0))
+    got = _draw(_plan(units=((10.0, 0.05), (10.0, 0.0)), feeders=feeders), 5.0)
+    assert [r["name"] for r in got["rare_outages"]] == ["a and b"]
+    assert got["rare_outages"][0]["upper_h"] == pytest.approx(1e-8 * 168)
+
+
+def test_a_range_too_wide_is_not_blamed_on_a_rare_outage():
+    plan = E.PlanDraws(_with_store(), 1.0)
+    plan.target = 1.0 + 0.9 * plan.line_h
+    assert plan(np.array([0.0, 2.0] * 1000)) is False
+    goal = plan.goal({"lole_ci": (0.9, 1.1), "event_h": 0.001})
+    assert goal["settle_draws"] > 256_000 and "held_by" not in goal
+
+
+def test_only_the_outages_that_hold_a_plan_back_are_named():
+    units = ((10.0, 1e-4), (10.0, 1e-6), (10.0, 0.0))
+    plan = E.PlanDraws(
+        _plan(units=units, load=25.0, feeders=()), 0.5e-4 * 168, limit=500
+    )
+    assert [r.name for r in plan.rare] == ["u0", "u1"]
+    assert plan(np.zeros(500)) is False
+    assert plan._held_by() == ["u0"]
+
+
+# ── How often the rule is wrong ───────────────────────────────────────────
+
+
+def _called(seeds: int, p: float, least: float, plain: bool = False) -> tuple:
+    """The share of plans exactly at the goal called reached and missed. Half of
+    the shortfall comes from an outage that a draw holds with the chance ``p``."""
+    reached = missed = 0
+    for seed in range(seeds):
+        rng = np.random.default_rng(seed)
+        n = COUNTS[-1]
+        hours = np.where(rng.random(n) < 0.2, rng.exponential(2.5, n), 0.0)
+        held = rng.random(n) < p
+        hours[held] += rng.exponential(0.5 / p, held.sum())
+        sums, squares = np.cumsum(hours), np.cumsum(hours**2)
+        heaviest = np.maximum.accumulate(hours)
+        for k in COUNTS:
+            mean = sums[k - 1] / k
+            sem = math.sqrt((squares[k - 1] / k - mean**2) / (k - 1))
+            if plain and 0.0 < mean < 1.0:
+                sem *= math.sqrt(mean)  # takes the rule's own factor out again
+            got = lv.decided(mean, sem, heaviest[k - 1] / k, 1.0, WIDTH, 0.0, k * p >= least)  # fmt: skip
+            if got:
+                reached, missed = reached + (got == "pass"), missed + (got == "miss")
+                break
+    return reached / seeds, missed / seeds
+
+
+def test_a_plan_exactly_at_the_goal_is_rarely_called_either_way():
+    """Allowed: 2.5 % each side, 3.6 % with the scatter of 1,000 seeds."""
+    reached, missed = _called(1000, 0.00285, ro.DECIDE_DRAWN)
+    assert reached <= 0.036 and missed <= 0.036
+    # Both parts of the rule are needed.
+    assert _called(1000, 0.00285, ro.MIN_DRAWN)[0] > 0.036
+    assert _called(1000, 0.00285, ro.MIN_DRAWN, plain=True)[0] > 0.07

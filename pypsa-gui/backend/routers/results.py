@@ -2039,8 +2039,8 @@ def post_coupling_loop_abort():
     """
     Ask a running coupling loop to stop (spec §3, plan [S8]).
 
-    200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight; the loop
+    200 sets the record's stop event; it is read before each solve and while
+    outages are drawn, so an abort costs at most the solve in flight; the loop
     runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing or finished: "stop" on something that has stopped is
     satisfied, and a 409 there would make the button flicker into an error at
@@ -2132,8 +2132,8 @@ def post_margin_loop_abort():
     """
     Ask a running margin loop to stop (the coupling loop's contract, §2).
 
-    200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight; the loop
+    200 sets the record's stop event; it is read before each solve and while
+    outages are drawn, so an abort costs at most the solve in flight; the loop
     runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing: "stop" on something that has stopped is satisfied.
     404 only when no run has ever been recorded.

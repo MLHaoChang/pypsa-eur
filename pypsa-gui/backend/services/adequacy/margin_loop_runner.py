@@ -185,8 +185,8 @@ def start_margin_loop(
     if draws > MAX_DRAWS:
         raise HTTPException(
             422,
-            f"draws={draws} exceeds the engine cap of {MAX_DRAWS} draws per "
-            "evaluation — and the loop pays that cost once per iterate")
+            f"draws={draws} is above {MAX_DRAWS}, the most for the first look at "
+            "a plan. The loop draws further by itself until the plan is decided")
     seed = getattr(body, "seed", None)
     seed = 0 if seed is None else int(seed)
 

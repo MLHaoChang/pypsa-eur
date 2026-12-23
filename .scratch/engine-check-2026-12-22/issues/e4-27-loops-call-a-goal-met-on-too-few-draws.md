@@ -13,7 +13,7 @@ goal, or one whose hours come from a rare outage, 500 draws are chance. On the s
 
 - It looks at a plan after 500, 1,000, 2,000, … 256,000 draws and stops at the first look that decides.
 - "Reached" needs all of these: mean + 2.81 SE·√(goal/mean) at or below the goal, mean + one more draw as heavy as the
-  heaviest at or below it, and at least 30 expected outages of each unit, each shared failure and each set of parallel
+  heaviest at or below it, and at least 30 expected outages, in every period, of each unit, each shared failure and each set of parallel
   feeders of a load that must stay on.
 - "Missed" needs mean − 2.81 SE above the goal.
 - An outage too rare for 30 within 256,000 draws goes on the upper end instead (#3136).
@@ -30,6 +30,9 @@ of one loop share their draws.
 
 - Two failures that matter only together, such as two transformers of the hub of which one is enough, are each drawn
   often enough, but the pair isn't counted. That is E4-04.
+- A plan undecided slightly above the goal, with every solve spent, ends as "budget used up", not as "not decided":
+  another solve may still reach the goal.
+- The panel's figures stand still while an outage too rare to draw is simulated on its own (2,000 draws each).
 - The hub study and the Reliability tab still stop by their old rule. That is E4-32.
 - The largest site measured (8,760 hours, 60 units, 100 batteries) takes about 8 h for one plan at the limit. A loop
   prices up to 8 plans, so the worst case for a loop is above 24 h; the panel shows the expected and the longest time

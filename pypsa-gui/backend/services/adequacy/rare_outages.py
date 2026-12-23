@@ -160,12 +160,9 @@ def _with_certain(inputs, areas, place: tuple) -> tuple:
 
 
 def draw_chances(inputs, areas=()):
-    """``(name, chance that one draw holds an outage of it, place)`` of everything that can fail except a pocket's
-    feeders. What is built in no period does not count."""
-    for name, _kind, chain, place, members in _chains(inputs, areas):
-        miss = math.prod(1.0 - p for p in _period_chances(inputs, chain, members))
-        if miss < 1.0:
-            yield str(name), 1.0 - miss, place
+    """Per period, the chance that one draw holds an outage of each thing that can fail, except a pocket's feeders."""
+    for _name, _kind, chain, _place, members in _chains(inputs, areas):
+        yield _period_chances(inputs, chain, members)
 
 
 def _period_chances(inputs, chain, members) -> list[float]:
@@ -180,10 +177,9 @@ def _period_chances(inputs, chain, members) -> list[float]:
 
 
 def rare_outages(
-    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN, per_period=True
+    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN
 ) -> list[RareOutage]:
-    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period, or without
-    ``per_period`` in the whole draw."""
+    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period."""
     n = int(n_samples or 0)
     if n <= 0:
         return []
@@ -197,17 +193,15 @@ def rare_outages(
             continue
         chance, hours, mwh = [], [], []
         by_period = _period_chances(inputs, chain, members)
-        whole = 1.0 - math.prod(1.0 - p for p in by_period)
         for (_label, start, end), p in zip(inputs.periods, by_period):
-            rare = p > 0.0 and n * (p if per_period else whole) < least
+            rare = p > 0.0 and n * p < least
             per_hour = (p if store else q) if rare else 0.0
             w = weights[start:end]
             chance.append(p if rare else 0.0)
             hours.append(per_hour * float(w.sum()))
             mwh.append(per_hour * float((w * load[start:end]).sum()))
         if any(chance):
-            fewest = min(p for p in chance if p > 0.0) if per_period else whole
-            needed = math.ceil(least / fewest)
+            needed = math.ceil(least / min(p for p in chance if p > 0.0))
             out.append(
                 RareOutage(
                     str(name),

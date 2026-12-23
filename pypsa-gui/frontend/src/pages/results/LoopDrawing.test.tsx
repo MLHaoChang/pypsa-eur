@@ -14,6 +14,14 @@ it('says how far the draws are and how long they may take', () => {
     + 'The most is 256,000, in about 13 min.')
 })
 
+it('promises no decision that no number of draws would bring', () => {
+  render(<LoopDrawing testId="d" drawing={{
+    draws: 500, expected_draws: null, limit_draws: 256_000, seconds_left: null, seconds_left_at_most: 60,
+  }} />)
+  expect(screen.getByTestId('d').textContent).toBe(
+    'Drawing outages for this plan: 500 draws so far. The most is 256,000, in about 60 s.')
+})
+
 it('shows nothing while no plan is being drawn', () => {
   render(<><LoopDrawing testId="a" drawing={null} /><LoopDrawing testId="b" /></>)
   expect(screen.queryByTestId('a')).toBeNull()

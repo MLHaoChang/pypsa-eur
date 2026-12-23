@@ -115,9 +115,8 @@ NOTHING_TO_SAMPLE = "nothing to sample: no electrical generator carries resolvab
 # `run_coupling_loop` returns, and the runners' "failed" when the controller
 # returned nothing. A record still "running" is not finished. Only "met"
 # meets the target (study harness issue 05: the gate's converged fact).
-# "not_confident" (adequacy loops 04, GK A (25)): no iterate passed
-# `lole_verdict`, but one sat at or below the goal without confidence and
-# within one more sampled draw of it. It is never met, done or a pass.
+# "not_confident" (adequacy loops 04, GK A (25); E4-27): no plan was shown to
+# meet the goal, but one could not be decided. It is never met, done or a pass.
 LOOP_STATUSES = frozenset({"met", "not_confident", "budget_exhausted",
                            "unreachable", "aborted", "failed"})
 
@@ -250,8 +249,9 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     one of the three unreachability mechanisms), so the bracket is a search
     heuristic and only evaluated iterates are answers (plan [S5]).
 
-    ``stop_event`` is checked before every solve, so an abort costs at most
-    the iterate already in flight. ``on_iteration`` is called with each row as
+    ``stop_event`` is checked before every solve, and an ``evaluate`` stopped
+    on the way raises ``BatchStopped``, so an abort costs at most the solve in
+    flight. ``on_iteration`` is called with each row as
     it completes — evaluated, reused OR failed — and is where the route grows
     its record; this module never touches storage.
     """
@@ -420,7 +420,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                        cost, ens, cap, binding, False, None)
             _emit(row)
             return row, "error", None
-        # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
+        # Adequacy loops 04 (D2): the LOLE-vs-goal verdict. It rides on the
         # iterate's `mc` block, so every reader of a row reads the same word.
         # A plan drawn until it was decided (`enough_draws`) brings its own.
         mc["goal"] = metrics.get("goal") or lole_verdict(

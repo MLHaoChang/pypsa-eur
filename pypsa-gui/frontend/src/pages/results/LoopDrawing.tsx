@@ -7,7 +7,7 @@ import type { LoopDrawingState } from '../../api/simulation'
 
 /** What Abort does now that a stop reaches into the draws. */
 export const LOOP_ABORT_TITLE =
-  'Stops soon — while outages are drawn, the plan in work is dropped; a solve already running finishes first. '
+  'Stops soon: while outages are drawn, the plan in work is dropped; a solve already running finishes first. '
   + 'Your network is not touched.'
 
 export function timeWords(seconds: number): string {
@@ -21,8 +21,10 @@ export function LoopDrawing({ drawing, testId }: { drawing?: LoopDrawingState | 
   const n = (x: number) => x.toLocaleString('en-US')
   return (
     <span className="text-[10px] text-muted" data-testid={testId}>
-      Drawing outages for this plan: {n(drawing.draws)} draws so far. It will probably be decided
-      at {n(drawing.expected_draws)}, in about {timeWords(drawing.seconds_left)}. The most is{' '}
+      Drawing outages for this plan: {n(drawing.draws)} draws so far.{' '}
+      {drawing.expected_draws != null && drawing.seconds_left != null
+        && `It will probably be decided at ${n(drawing.expected_draws)}, in about ${timeWords(drawing.seconds_left)}. `}
+      The most is{' '}
       {n(drawing.limit_draws)}, in about {timeWords(drawing.seconds_left_at_most)}.
     </span>
   )

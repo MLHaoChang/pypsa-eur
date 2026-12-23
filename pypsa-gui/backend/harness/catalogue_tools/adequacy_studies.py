@@ -165,7 +165,7 @@ TOOLS = [
         "lever: raise the planning reserve margin until the plan meets "
         "`target_lole_h` (horizon-basis hours, as run_coupling_loop; omit it "
         "and `draws` to use the project's reliability goal, named in "
-        "`goal_sources`). There "
+        "`goal_sources`; `draws` is only the first look, as there). There "
         "is deliberately NO starting-margin parameter — the start is measured "
         "by a probing solve. Many solves, returns {status:'running'} — poll "
         "get_adequacy_results('margin_loop'). 409 while another study or a "

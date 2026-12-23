@@ -303,7 +303,7 @@ export function notHeldWord(payload: { base_restore_status?: string | null }): s
 const STATUS_CLASS: Record<string, string> = {
   running: 'bg-panel border border-border text-muted',
   met: 'bg-accent/10 text-accent',
-  // Adequacy loops 04: at or below the goal but not confidently; never met.
+  // Adequacy loops 04, E4-27: not decided against the goal; never met.
   not_confident: 'bg-warn/10 text-warn',
   unreachable: 'bg-warn/10 text-warn',
   budget_exhausted: 'bg-warn/10 text-warn',
@@ -394,6 +394,8 @@ export function LoopPanel() {
   })
 
   const rows: CouplingIteration[] = payload?.iterations ?? []
+  // E4-27: drawn up to the limit without a decision; the estimate may lie above the goal, and the verdict says it all.
+  const undecided = payload?.status === 'not_confident' && payload.draws_limit != null
   const floor = payload?.resolution_floor_h ?? null
 
   return (
@@ -412,9 +414,11 @@ export function LoopPanel() {
             Solves the plan under an energy cap, runs the sequential MC on the
             plan that solve produced, retunes the cap and re-solves — until the
             plan meets your target on the <strong>MC's own LOLE</strong> rather
-            than on the LP proxy's shed energy. Each iterate is a full capacity
-            expansion plus a sampling run, so a study is minutes to tens of
-            minutes; it runs on a copy, so you can keep editing the network.
+            than on the LP proxy's shed energy. Outages are drawn until the plan is
+            clearly below or above the target, starting with the goal's MC draws.
+            Each iterate is a full capacity expansion plus these draws, so a study
+            takes minutes, or hours on a large site; it runs on a copy, so you can
+            keep editing the network.
           </p>
 
           {/* ── the goal (h/yr; the backend puts it on the horizon basis) ── */}
@@ -513,7 +517,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status)}
+                  {undecided ? 'Not decided' : loopStatusWord(payload.status)}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field
@@ -555,7 +559,7 @@ export function LoopPanel() {
                 </span>
                 {/* A false here means the final re-solve did not put the
                     verified plan in place: invisible unless it is said. */}
-                <span
+                {!running && <span
                   className={'text-[10px] font-mono '
                     + (payload.base_restored ? 'text-muted' : 'text-danger')}
                   data-testid="loop-restored"
@@ -563,9 +567,9 @@ export function LoopPanel() {
                   {payload.base_restored
                     ? restoredWord(payload)
                     : notHeldWord(payload)}
-                </span>
+                </span>}
               </div>
-              {payload.status === 'not_confident' && (
+              {payload.status === 'not_confident' && !undecided && (
                 <p className="text-[10px] text-warn" data-testid="loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>

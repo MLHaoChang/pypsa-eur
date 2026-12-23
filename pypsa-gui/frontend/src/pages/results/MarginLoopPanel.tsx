@@ -140,7 +140,7 @@ export function ceilingLabel(fleet: number | null,
 const STATUS_CLASS: Record<string, string> = {
   running: 'bg-panel border border-border text-muted',
   met: 'bg-accent/10 text-accent',
-  // Adequacy loops 04: at or below the goal but not confidently; never met.
+  // Adequacy loops 04, E4-27: not decided against the goal; never met.
   not_confident: 'bg-warn/10 text-warn',
   unreachable: 'bg-warn/10 text-warn',
   budget_exhausted: 'bg-warn/10 text-warn',
@@ -227,6 +227,8 @@ export function MarginLoopPanel() {
   })
 
   const rows: MarginIteration[] = payload?.iterations ?? []
+  // E4-27: drawn up to the limit without a decision; the estimate may lie above the goal, and the verdict says it all.
+  const undecided = payload?.status === 'not_confident' && payload.draws_limit != null
   const floor = payload?.resolution_floor_h ?? null
 
   return (
@@ -247,7 +249,9 @@ export function MarginLoopPanel() {
             <strong>planning reserve margin</strong> instead of an energy cap:
             solve the plan at a margin, run the sequential MC on the plan that
             solve produced, raise the margin and re-solve — until the plan
-            meets your target on the <strong>MC's own LOLE</strong>. Your ENS
+            meets your target on the <strong>MC's own LOLE</strong>. Outages
+            are drawn until the plan is clearly below or above the target,
+            starting with the goal's MC draws. Your ENS
             cap, if you set one, is left in force for every iterate and is
             never rewritten. One probing solve measures where the search should
             start; it is reported separately from the solve budget.
@@ -352,7 +356,7 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status)}
+                  {undecided ? 'Not decided' : loopStatusWord(payload.status)}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -402,7 +406,7 @@ export function MarginLoopPanel() {
                   {' + '}{payload.probe_solves} probe solve
                   {payload.probe_solves === 1 ? '' : 's'}
                 </span>
-                <span
+                {!running && <span
                   className={'text-[10px] font-mono '
                     + (payload.base_restored ? 'text-muted' : 'text-danger')}
                   data-testid="margin-loop-restored"
@@ -410,9 +414,9 @@ export function MarginLoopPanel() {
                   {payload.base_restored
                     ? restoredWord(payload)
                     : notHeldWord(payload)}
-                </span>
+                </span>}
               </div>
-              {payload.status === 'not_confident' && (
+              {payload.status === 'not_confident' && !undecided && (
                 <p className="text-[10px] text-warn" data-testid="margin-loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>
