@@ -117,6 +117,7 @@ _PCC_SC = frozenset({"sk_max_mva", "rx_max"})
 _PCC_SEQ = _PCC_SC | {"x0x_max", "r0x0_max"}
 LABEL = "island steady state and short circuit at the island hours (screening; I4, I5, I5b)"
 BLIND = "protection blind in island"
+SEES = "sees the fault"
 NOT_DETERMINABLE = "not determinable"
 
 
@@ -363,6 +364,7 @@ def _findings(study) -> dict:
     a check without one; ``what`` names the row's element. A voltage's figure is
     how far it is beyond its band, negative within it."""
     lo, hi = IF.IslandSettings().v_band
+    sees = {BLIND: True, SEQ.BLIND_E: True, SEES: False, SEQ.SEES_E: False}     # any other verdict is none
 
     def rows(df):
         for r in df.to_dict("records"):
@@ -380,9 +382,9 @@ def _findings(study) -> dict:
                     for h, r in rows(study.flow_bus)],
         "loading": [(h, r["loading_pct"] > 100.0 + _LOADING_TOL, r["loading_pct"], (str(r["kind"]), str(r["branch"])))
                     for h, r in rows(study.flow_branch)],
-        "relays": [(h, r["verdict"] == BLIND, ratio(r["relay_ka"], r["s"] * r["pickup_ka"]),
+        "relays": [(h, sees.get(r["verdict"]), ratio(r["relay_ka"], r["s"] * r["pickup_ka"]),
                     (str(r["case"]), str(r["relay"]))) for h, r in rows(study.relays)],
-        "earth_relays": [(h, None if r["verdict"] == NOT_DETERMINABLE else r["verdict"] == SEQ.BLIND_E,
+        "earth_relays": [(h, sees.get(r["verdict"]),
                           ratio(r["relay_e_ka"], r["sensitivity"] * r["i_pickup_e_ka"]),
                           (str(r["case"]), str(r["relay"]))) for h, r in rows(study.earth_relays)],
         "earth_reference": [(h, bool(r["lost_on_islanding"]), 0.0, (str(r["case"]), str(r["bus"])))
