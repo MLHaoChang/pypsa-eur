@@ -88,6 +88,8 @@ from services.solver.periodized_costs import (  # noqa: F401
     upfront_cost_series,
     periodized_capital_costs,
     upfront_cost_series,
+    ANNUITY_RATE_BASES,
+    rates_in_force,
     with_periodized_cost_defaults,
 )
 from services.validation_service import has_errors, validate_for_run
@@ -193,14 +195,16 @@ class SolverConfig:
     # with ``discount_rate`` to derive the REAL discount used in the per-period
     # PV factor when ``auto_discount_periods`` is on:
     #   real_r = (1 + discount_rate) / (1 + inflation_rate) − 1
-    # Default 0.0 ⇒ identity (real_r = discount_rate), so existing solver
-    # configs that don't set this field behave exactly as before. PyPSA's
-    # annuity (capital_cost = overnight × annuity(r, L)) keeps using
-    # ``discount_rate`` directly — users who entered a REAL rate there keep
-    # that interpretation. The inflation knob only modulates the cross-period
-    # PV factor, which is the only place where the gap between nominal and
-    # real matters for LP behaviour.
+    # Default 0.0 ⇒ identity (real_r = discount_rate): users who entered a
+    # REAL rate there keep that interpretation. The same real rate annuitises
+    # every overnight cost (REAL-RATE-1; `periodized_costs.Rates`), an asset's
+    # own nominal rate included.
     inflation_rate: float = 0.0
+    # "real", or "nominal": the annuity at the nominal rate, as before
+    # REAL-RATE-1. Never a choice for a new project; a stored config with an
+    # inflation and no basis loads as "nominal" (`periodized_costs.stored_basis`),
+    # so its figures do not move until the user switches.
+    annuity_rate_basis: str = "real"
     default_lifetime: float = 25.0      # years; fallback when asset.lifetime is empty
     co2_price: float = 0.0              # €/tCO2 — added to fossil marginal_cost
     # Per-investment-period CO2 price override. Keyed by period year as str
@@ -564,6 +568,9 @@ class SolverConfig:
     envelope_floors: dict | None = None
 
     def __post_init__(self):
+        if self.annuity_rate_basis not in ANNUITY_RATE_BASES:
+            raise ValueError(f"annuity_rate_basis must be one of {', '.join(ANNUITY_RATE_BASES)} "
+                             f"(got {self.annuity_rate_basis})")
         # ── Sanitize solver_options ───────────────────────────────────────
         # solver_options is a free-form dict forwarded to the solver (HiGHS,
         # Gurobi, …) for solver-specific tuning. Users sometimes accidentally
@@ -1182,7 +1189,8 @@ def run_simulation(
                         network, getattr(config, "commercial", None),
                         log=lambda m: _safe_log(log_queue, m),
                         solve_strategy=_ic_strategy,
-                        multi_period=bool(config.multi_investment_periods))
+                        multi_period=bool(config.multi_investment_periods),
+                        inflation=rates_in_force(config).inflation)
                 except CommercialBindingError as exc:
                     _unfreeze()
                     log_queue.put(f"[COMMERCIAL] ERROR: {exc}")
