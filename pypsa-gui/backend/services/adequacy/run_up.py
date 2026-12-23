@@ -240,9 +240,10 @@ def extend(inputs, repeats: int, *, earlier=None):
             replace(
                 p,
                 load=_series(p.load, index),
+                extra=_series(p.extra, index),
                 **{
                     x: tuple(_series(mw, index) for mw in getattr(p, x))
-                    for x in ("feeder_mw", "back_mw", "back_eff")
+                    for x in ("feeder_mw", "back_mw", "back_eff", "in_eff")
                 },
             )
             for p in inputs.pockets

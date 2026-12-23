@@ -219,7 +219,9 @@ class PocketSpec:
     ``back_eff`` the share of it that arrives (none given: all of it);
     ``outlets``, in the form of ``feeders``: the Links that only lead out of
     the pocket. With sizes and no ``back_mw`` nothing limits what the pocket
-    sends. What the feeders lose on the way in is not counted."""
+    sends. ``in_eff`` (E4-34): the share of what each of ``feeders`` takes
+    from the hub that arrives, per hour; none given: all of it. ``extra``
+    (E4-36): MW per hour of its supply without outages beyond its load."""
     name: str
     feeders: tuple
     load: np.ndarray
@@ -229,6 +231,8 @@ class PocketSpec:
     outlets: tuple = ()
     back_mw: tuple = ()
     back_eff: tuple = ()
+    in_eff: tuple = ()
+    extra: np.ndarray | None = None
 
     def __post_init__(self):
         # GK A C5: the units' own chain check for every feeder, and a load
@@ -260,11 +264,17 @@ class PocketSpec:
         if self.back_eff and len(self.back_eff) != len(self.back_mw):
             raise ValueError(f"pocket {self.name}: {len(self.back_eff)} "
                              f"efficiencies for {len(self.back_mw)} sizes back")
+        if self.in_eff and not (self.feeder_mw
+                                and len(self.in_eff) == len(self.feeders)):
+            raise ValueError(f"pocket {self.name}: {len(self.in_eff)} efficiencies "
+                             f"for {len(self.feeder_mw)} feeder sizes")
         if not all(np.all((np.asarray(e) > 0) & (np.asarray(e) <= 1))
-                   for e in self.back_eff):
-            raise ValueError(f"pocket {self.name}: an efficiency back to the hub "
+                   for e in (*self.back_eff, *self.in_eff)):
+            raise ValueError(f"pocket {self.name}: an efficiency of a Link to the hub "
                              "is above 0 and at most 1")
-        for mw in (*self.feeder_mw, *self.back_mw, *self.back_eff):
+        extra = () if self.extra is None else (self.extra,)
+        for mw in (*self.feeder_mw, *self.back_mw, *self.back_eff, *self.in_eff,
+                   *extra):
             if np.shape(mw) != load.shape or not np.all(np.asarray(mw) >= 0):
                 raise ValueError(f"pocket {self.name}: a feeder's size must be a "
                                  "non-negative (H,) series")
@@ -1637,9 +1647,11 @@ class _PocketRun:
     are in cannot carry what it needs (E4-06), and what it sends to the hub
     stays within ``PocketSpec.back_mw`` (E4-28): a surplus of its units above
     that charges its own stores, and what they cannot take is lost. Where the
-    way back has losses its stores help the hub last (``_export``), and a
+    way back has losses its stores help the hub last (``_far``), and a
     surplus they store counts in full as taken from the hub, a little more
-    than would have arrived."""
+    than would have arrived. Where the way in has losses the hub gives that
+    much more (E4-34), and the same goes for its stores: the hub's surplus
+    charges them last."""
 
     def __init__(self, pockets, own_t, cuts, paths=None):
         self.pockets = tuple(pockets)
@@ -1650,6 +1662,10 @@ class _PocketRun:
         self.room: list = []
         self.give: list = []
         self.own_def: list = []
+        #: ``_far``: per pocket ``(MW, MW of the hub per MW)`` its stores can
+        #: spare its feeders, send to the hub and be charged with, where that
+        #: is not one for one.
+        self.ways: tuple = ([], [], [])
         self.in_pocket = None
 
     @classmethod
@@ -1712,12 +1728,27 @@ class _PocketRun:
         return back, np.divide(arrive, back, out=np.ones(back.shape),
                                where=arrive < back)
 
+    def _taken(self, k: int, h: int):
+        """Per draw, MW the hub gives per MW the feeders deliver, loaded in
+        proportion to their sizes."""
+        p = self.pockets[k]
+        up = self.paths[p.name]
+        # A feeder without a size takes the load before any other.
+        mw = [np.where(u[h], min(float(m[h]), 1e12), 0.0)
+              for u, m in zip(up, p.feeder_mw)]
+        arrive = sum(mw)
+        take = sum(m / float(e[h]) for m, e in zip(mw, p.in_eff))
+        return np.divide(take, arrive, out=np.ones(np.shape(arrive)),
+                         where=take > arrive)
+
     def split(self, h: int, deficit):
         self.own_def, self.alone, self.room, self.give = [], [], [], []
-        self.export: list = []
+        self.ways = ([], [], [])
         for k, p in enumerate(self.pockets):
             carried = self._carried(k, h)
             gap = float(p.load[h]) - self.own_t[k][h].astype(np.float64)
+            if p.extra is not None:
+                gap = gap - float(p.extra[h])
             short = gap > np.where(carried <= 0.0, 0.0, carried + SHORTFALL_TOL)
             back, arrives = self._back(k, h)
             sent = np.minimum(np.maximum(-gap, 0.0), back)
@@ -1728,10 +1759,24 @@ class _PocketRun:
             self.own_def.append(np.where(short, gap - carried, -lost))
             self.alone.append(alone)
             drawn = np.where(short, carried, np.maximum(gap, 0.0))
-            self.room.append(np.maximum(carried - drawn, 0.0) + sent)
+            spare = np.maximum(carried - drawn, 0.0)
             whole = arrives >= 1.0
-            self.give.append(drawn + np.where(whole, back - sent, 0.0))
-            self.export.append((np.where(whole, 0.0, back - sent), arrives))
+            if p.in_eff:
+                taken = self._taken(k, h)
+                deficit = deficit + drawn * (taken - 1.0)
+                near = taken <= 1.0
+                self.room.append(np.where(near, spare, 0.0) + sent)
+                self.give.append(np.where(near, drawn, 0.0)
+                                 + np.where(whole, back - sent, 0.0))
+                # What its stores give its own load spares the hub the losses.
+                self.ways[0].append((np.where(near, 0.0, drawn), taken))
+                self.ways[2].append((np.where(near, 0.0, spare), taken))
+            else:
+                self.room.append(spare + sent)
+                self.give.append(drawn + np.where(whole, back - sent, 0.0))
+                self.ways[0].append((np.zeros(back.shape), arrives))
+                self.ways[2].append((np.zeros(back.shape), arrives))
+            self.ways[1].append((np.where(whole, 0.0, back - sent), arrives))
         return deficit
 
     def _mine(self) -> list:
@@ -1757,7 +1802,7 @@ class _PocketRun:
             room = (self.room_of, np.array([*self.room, free]))
             give = (self.room_of, np.array([*self.give, free]))
         left = np.maximum(left, 0.0)
-        if not self._exports():
+        if not self._any_far():
             return _dispatch(deficit, soc, left, e_nom, eff_s, eff_d, order, room,
                              give)
         before = soc.copy()
@@ -1765,22 +1810,42 @@ class _PocketRun:
         left -= np.abs(_store_mw(soc - before, eff_s, eff_d))
 
         def serve(need, mine):
-            return _dispatch(need, soc, np.where(mine, np.maximum(left, 0.0), 0.0),
-                             e_nom, eff_s, eff_d, order)
+            nonlocal left
+            before = soc.copy()
+            lacks = _dispatch(need, soc, np.where(mine, np.maximum(left, 0.0), 0.0),
+                              e_nom, eff_s, eff_d, order)
+            left = left - np.abs(_store_mw(soc - before, eff_s, eff_d))
+            return lacks
 
-        return self._export(rest, serve)
+        return self._far(rest, serve)
 
-    def _exports(self) -> bool:
-        return any(room.any() for room, _ in self.export)
+    def _any_far(self) -> bool:
+        return any(room.any() for ways in self.ways for room, _ in ways)
 
-    def _export(self, rest, serve):
-        """What the hub still lacks (``rest``) after the stores of each pocket
-        whose way back has losses gave what may leave it. ``serve(need, which
-        stores)`` has them give and returns what they could not."""
-        for (room, arrives), inside in zip(self.export, self.in_pocket):
-            need = np.minimum(np.maximum(rest, 0.0) / arrives, room)
-            if need.any():
-                rest = rest - (need - serve(need, inside[:, None])) * arrives
+    def _far(self, rest, serve):
+        """The hub's deficit after the stores behind Links with losses, from
+        ``rest``, the one after all others: what they give there, and what a
+        surplus charges them with. ``serve(MW, which stores)`` has them give
+        it, or take it where negative, and returns what they could not. The
+        pockets share each part of it by what their Links have room for, so
+        that their order does not matter."""
+        for sign, ways in zip((1.0, 1.0, -1.0), self.ways):
+            rooms = [room for room, _ in ways]
+            for _ in rooms:
+                need = np.maximum(sign * rest, 0.0)
+                total = sum(room * per for room, (_, per) in zip(rooms, ways))
+                part = np.minimum(1.0, np.divide(
+                    need, total, out=np.zeros(need.shape), where=total > 0.0))
+                if not part.any():
+                    break
+                for k, (_, per) in enumerate(ways):
+                    ask = rooms[k] * part
+                    if not ask.any():
+                        continue
+                    lacks = sign * serve(sign * ask, self.in_pocket[k][:, None])
+                    rest = rest - sign * (ask - lacks) * per
+                    # One whose stores can no more leaves the rest to others.
+                    rooms[k] = np.where(lacks > 0.0, 0.0, rooms[k] - ask)
         return rest
 
     def flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
@@ -1806,17 +1871,19 @@ class _PocketRun:
             rest, slope = _within_room(rest, slope, deficit, soc, power, e_nom,
                                        eff_s, eff_d, busy, self.in_pocket,
                                        self.room, self.give)
-        if self._exports():
+        if self._any_far():
             power = np.maximum(power - np.abs(_store_mw(slope, eff_s, eff_d)), 0.0)
 
             def serve(need, mine):
-                nonlocal slope
+                nonlocal slope, power
                 lacks, used = _fullest_first(need, soc, np.where(mine, power, 0.0),
                                              e_nom, eff_s, eff_d, busy)
                 slope = slope + used
+                power = np.maximum(
+                    power - np.abs(_store_mw(used, eff_s, eff_d)), 0.0)
                 return lacks
 
-            rest = self._export(rest, serve)
+            rest = self._far(rest, serve)
         slope = slope + own_slope
         return rest, slope, unserved, short
 

@@ -130,6 +130,8 @@ class Pocket:
     # that it is short, in place of its feeders' combinations; its energy is
     # not worked out. No two parts are short in the same combination.
     unmet: np.ndarray | None = None
+    # E4-34: the share of what each feeder takes that arrives, per snapshot.
+    arrives: dict[str, np.ndarray] = field(default_factory=dict)
     # Only these combinations count (``bound_undrawn``); None: all.
     only_out: list[tuple[str, ...]] | None = None
 
@@ -154,6 +156,8 @@ class HubNet:
     #: that lead only to a load, taken as never failing.
     unread: set[str]
     never_out: list[str] = field(default_factory=list)
+    #: Repair time of each Link with outage data, hours.
+    repair: dict[str, float] = field(default_factory=dict)
 
 
 def _cap(df, name: str, col: str) -> float:
@@ -603,6 +607,7 @@ def critical_feeders(
         together=sorted(x for x in cut if _cap(ldf, x, "common_mode_rate") > 0),
         unread=relevant - set(usable),
         never_out=sorted(set(no_data) - relevant),
+        repair={x: usable[x][1] for x in internal if x in usable},
     )
     return sorted(rows, key=lambda r: r["name"]), feeder_mw, back, net
 
@@ -654,6 +659,7 @@ def pocket_series(
                     if feeder_mw and (key, f) in feeder_mw
                 },
                 back=dict((back or {}).get(key, {})),
+                arrives={f: _share(n, f) for f in r["feeders"]} if feeder_mw else {},
             )
         if r.get("q") is not None and not r.get("dead"):
             pockets[key].q[str(r["name"])] = float(r["q"])
@@ -844,6 +850,11 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
             p.back.get(x, nothing)
             for x in [str(r["name"]) for r in live or feeder_rows[:1]] + outlets
         ]
+        in_eff = tuple(
+            p.arrives[str(r["name"])]
+            for r in live or feeder_rows[:1]
+            if p.feeder_mw and p.arrives
+        )
         specs.append(
             PocketSpec(
                 name=mc_pocket_name(p),
@@ -863,6 +874,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 outlets=tuple((x, *map(float, p.back[x][:2])) for x in outlets),
                 back_mw=tuple(w[2] for w in ways) if p.feeder_mw else (),
                 back_eff=tuple(w[3] for w in ways) if p.feeder_mw else (),
+                in_eff=in_eff if any((e < 1.0).any() for e in in_eff) else (),
             )
         )
         p.sampled, p.bound = True, False
@@ -885,6 +897,23 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 if r["name"] in p.feeders:
                     r["sends_unlimited"] = True
     return tuple(specs)
+
+
+def feeder_losses(pockets: list[Pocket]) -> np.ndarray | float:
+    """E4-34: MW per snapshot the hub gives beyond the load of the must-stay-on
+    buses that are not simulated on their own: what their feeders lose, all in
+    service and loaded in proportion to their sizes."""
+    out = 0.0
+    for p in pockets:
+        if p.sampled or not p.arrives:
+            continue
+        # A feeder without a size takes the load before any other.
+        mw = {f: np.minimum(x, 1e12) for f, x in p.feeder_mw.items()}
+        arrive = sum(mw.values())
+        take = sum(x / p.arrives[f] for f, x in mw.items())
+        lost = np.divide(take, arrive, out=np.ones(len(p.load)), where=arrive > 0.0) - 1.0
+        out = out + np.minimum(np.clip(p.load, 0.0, None), arrive) * lost
+    return out
 
 
 def _states(p: Pocket, sl=slice(None)):
@@ -1392,7 +1421,8 @@ def certification_note(rows: list[dict], short: dict | None = None) -> str | Non
     that can be short and one on the Links taken as never failing (``short``:
     ``FleetScope.critical_parts``); None with none."""
     never_out = (short or {}).get("never_out") or []
-    if not rows and not _said_parts(short) and not never_out:
+    apart = (short or {}).get("simulated") or []
+    if not rows and not _said_parts(short) and not never_out and not apart:
         return None
     by: dict[str, list[str]] = {}
     bounds: dict[str, list[str]] = {}
@@ -1527,6 +1557,11 @@ def certification_note(rows: list[dict], short: dict | None = None) -> str | Non
             _part_short(x["buses"], x["links"], x["lole_h"], x["no_data"])
             + ". Those hours are not part of the expected value. A pass needs the "
             "goal to hold with them added"
+        )
+    for x in apart:
+        said.append(
+            f"The batteries at {_quoted(x['buses'])} are simulated with what "
+            f"{_quoted(x['links'])} can carry"
         )
     if never_out:
         one = len(never_out) == 1

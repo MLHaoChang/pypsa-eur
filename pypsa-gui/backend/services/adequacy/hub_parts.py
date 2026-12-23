@@ -186,6 +186,10 @@ class _Hub:
         self.needs: dict = {}
         self.fleet = np.zeros(hours)
         self.residual = np.asarray(inputs.residual, dtype=float)
+        #: Per group its supply netted off the load, and its simulated units;
+        #: None for one with an import, which has the outages of its grid too.
+        self.netted = np.zeros(size)
+        self.drawn: list[list[str] | None] = [[] for _ in self.groups]
         behind, self.rate = _grids(n, zonal, hours)
         for u in _supply(n, inputs, self.of_bus, firm):
             at = self.of_bus.get(u.bus)
@@ -193,6 +197,13 @@ class _Hub:
             if grid := behind.get(u.key[1].removeprefix("link:")):
                 mw, needs = mw * grid[1], (u.key, grid[0])
             self.gives[slice(None) if at is None else at] += mw
+            if at is not None:
+                if u.key[1].startswith("link:"):
+                    self.drawn[at] = None
+                elif not u.drawn:
+                    self.netted[at] += u.mw
+                elif self.drawn[at] is not None:
+                    self.drawn[at].append(u.key[1])
             fails = u.drawn or len(needs) > 1
             if fails:
                 self.fleet += mw
@@ -207,11 +218,14 @@ class _Hub:
             else:
                 self.sure[at] += mw
         self.unstored = self.fleet.copy()
+        self.stores: list[list[str]] = [[] for _ in self.groups]
         for s in inputs.storage:
             mw = s.p_nom_mw if s.capacity_series is None else s.capacity_series
             at = self.of_bus.get(_store_bus(n, str(s.name)))
             self.gives[slice(None) if at is None else at] += mw
             self.charges[slice(None) if at is None else at] += mw
+            if at is not None:
+                self.stores[at].append(str(s.name))
             self.fleet += mw
         #: (key, groups at bus0 and bus1, MW into each, MW lost per MW that
         #: arrives)
@@ -317,6 +331,63 @@ def _slow_to_charge(hub: _Hub, part: _Part) -> tuple[float, float] | None:
     return float(wanted[worst]), float(room[worst])
 
 
+def _apart(hub: _Hub, net, mask: int) -> tuple | None:
+    """E4-36: a part the simulation can keep apart like a must-stay-on bus, so
+    that its Links limit what charges its stores and what they give back:
+    ``(Pocket, PocketSpec)``. None for one of several groups, one that the
+    hub's other groups are connected through, one with an import, and one with
+    a Link that can fail together with others."""
+    from services.adequacy.critical_feeders import Pocket, mc_pocket_name
+    from services.adequacy.mc import PocketSpec
+
+    everything = (1 << len(hub.groups)) - 1
+    if mask.bit_count() > 1 or len(hub.pieces(everything & ~mask)) != 1:
+        return None
+    at = mask.bit_length() - 1
+    if hub.drawn[at] is None:
+        return None
+    feeders = {}
+    for (_, lk), (a, b), into, lost in hub.links:
+        if at not in (a, b):
+            continue
+        if len(net.together) > 1 and lk in net.together:
+            return None
+        come, arrive = into if a == at else into[::-1]
+        if net.rate.get(lk, 1.0) < 1.0:  # taken as always out: it carries nothing
+            share = 1.0 / (1.0 + lost)
+            feeders[lk] = (float(net.rate[lk]), come, arrive / share, share)
+    if not feeders:
+        return None
+    left = hub.load[at] - hub.netted[at]
+    pocket = Pocket(
+        buses=hub.buses(mask),
+        feeders=sorted(feeders),
+        u=float("nan"),
+        load=np.clip(left, 0.0, None),
+        pocket_buses=hub.buses(mask),
+        sampled=True,
+        q={lk: x[0] for lk, x in feeders.items()},
+        feeder_mw={lk: x[1] for lk, x in feeders.items()},
+    )
+    ways = [feeders[lk] for lk in pocket.feeders]
+    lossy = any((w[3] < 1.0).any() for w in ways)
+    return pocket, PocketSpec(
+        name=mc_pocket_name(pocket),
+        feeders=tuple(
+            (lk, w[0], float(net.repair.get(lk, 1.0)))
+            for lk, w in zip(pocket.feeders, ways)
+        ),
+        load=pocket.load,
+        units=tuple(hub.drawn[at]),
+        stores=tuple(hub.stores[at]),
+        feeder_mw=tuple(w[1] for w in ways),
+        back_mw=tuple(w[2] for w in ways),
+        back_eff=tuple(w[3] for w in ways),
+        in_eff=tuple(w[3] for w in ways) if lossy else (),
+        extra=np.clip(-left, 0.0, None) if (left < 0.0).any() else None,
+    )
+
+
 def _working(needs: dict, names: list, on: np.ndarray, sl):
     """``{key: MW per snapshot}`` -> the MW in service per combination (rows of
     ``on``) and snapshot in ``sl``; what is not in ``names`` never fails."""
@@ -383,14 +454,17 @@ def _count(hub: _Hub, parts: list, rows: list[Pocket], fails: list) -> np.ndarra
 
 
 def short_parts(
-    n, net, pockets: list[Pocket], inputs, loads, *, firm=None, zonal=()
+    n, net, pockets: list[Pocket], inputs, loads, *, firm=None, zonal=(), apart=None
 ) -> tuple:
     """``(found, why not)``: a bounded ``Pocket`` per part of the hub that can
     be short; or none and the reason why that is not known. ``net``:
     ``critical_feeders``' ``HubNet``; ``loads``: MW per snapshot and bus
     (``demand.load_by_bus``); ``firm``: MW per snapshot of each import Link
     taken as never failing; ``zonal``: ``[(GridArea, its import Links, MW they
-    take per snapshot)]``."""
+    take per snapshot)]``. ``apart``: a list that gets each part whose stores
+    its Links charge too slowly and that can be simulated on its own
+    (``_apart``); without it, or where that is not possible, the reason why not
+    names them."""
     from services.adequacy.critical_feeders import _quoted
 
     hub = _Hub(n, net, inputs, loads, firm or {}, zonal)
@@ -420,7 +494,15 @@ def short_parts(
         if set(hub.pieces(everything & ~mask)) <= set(counted):
             continue  # only what must-stay-on buses send back: ``PocketSpec``
         part = _Part(hub, mask)
-        if slow := _slow_to_charge(hub, part):
+        slow = _slow_to_charge(hub, part)
+        if slow and apart is not None and (alone := _apart(hub, net, mask)):
+            apart.append(alone)
+            counted[mask] = mask
+            at = mask.bit_length() - 1
+            come = sum(part.into.values(), np.zeros(hub.hours))
+            hub.charges[at] = np.minimum(hub.charges[at], come)
+            continue
+        if slow:
             wanted, room = slow
             links = [x for _, x in part.into]
             by = (

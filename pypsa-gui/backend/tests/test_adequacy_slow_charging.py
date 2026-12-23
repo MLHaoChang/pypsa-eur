@@ -1,0 +1,251 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+E4-36: a battery behind a Link inside the hub charges and gives back no more
+than the Link carries. E4-34: what the Links to such a part, or to a
+must-stay-on bus, lose comes from the hub.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from services.adequacy import critical_feeders as cf
+from services.adequacy import mc
+from services.adequacy.copt import CoptUnit
+from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
+from tests.test_adequacy_feeder_sizes import _second
+from tests.test_adequacy_hub_parts import _held
+from tests.test_energy_hub_critical_feeder import (
+    _hub_with_one_critical_feeder,
+    _pack,
+    _run,
+)
+
+NIGHT = np.array([i % 24 < 8 for i in range(168)])
+
+
+def _shop(*, at="side", hub_night=60.0, eff=1.0, link=1.0, rate=1e-9):
+    """10 MW of load for 8 h a night and a 10 MW battery behind a Link of
+    1 MW. The hub's units have 60 MW, its own load is 30 MW by day and
+    ``hub_night`` with the must-stay-on bus's 10 MW at night."""
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [59.0, 1.0]
+    n.generators.loc[["gen_a", "gen_b"], "outage_rate_value"] = 1e-9
+    n.loads_t.p_set["town"] = np.where(NIGHT, hub_night - 10.0, 20.0)
+    n.add("Bus", "side", carrier="AC")
+    n.add("StorageUnit", "bat", bus="side", p_nom=10.0, max_hours=10.0)
+    n.add("Load", "shop", bus=at)
+    n.loads_t.p_set["shop"] = np.where(NIGHT, 10.0, 0.0)
+    _second(n, "side_link", bus0="island", bus1="side", p_nom=link, rate=rate)
+    n.links.at["side_link", "p_min_pu"] = -1.0
+    n.links.at["side_link", "efficiency"] = eff
+    return n
+
+
+@pytest.mark.parametrize(
+    "kw, hours, short",
+    [
+        # The hub has nothing to spare at night: 16 h x 1 MW of the 80 MWh. They
+        # carry the first hour alone, without the Link, and a part of the next.
+        ({}, 7, 80.0 - 16.0),
+        # It has: 1 MW more in each of the 8 hours. The battery's 16 MWh carry
+        # the other 9 MW for one hour and a part of the next.
+        ({"hub_night": 50.0}, 7, 80.0 - 24.0),
+        # The load in the hub: the battery gives back 1 MW.
+        ({"at": "island"}, 8, 80.0 - 8.0),
+        # 20 % lost on the way in: 12.8 MWh for the 16 the hub gives, 9.2 + 0.8
+        # of them in the first hour. In the other seven the hub lacks the 1 MW
+        # that brings 0.8 there: 7 x (9.2 + 1) less the 2.8 left.
+        ({"eff": 0.8}, 7, 7 * 10.2 - 2.8),
+        # A Link for all of it.
+        ({"link": 20.0}, 0, 0.0),
+    ],
+)
+def test_a_battery_behind_a_small_link_worked_out_by_hand(kw, hours, short):
+    _, payload, note = _held(_shop(**kw))
+    assert payload["mc_lole_h"] == pytest.approx(hours * 365, rel=1e-4, abs=0.05)
+    assert payload["eue_mwh"] == pytest.approx(short * 365, rel=1e-4, abs=0.5)
+    assert payload["verdict"] == ("fail" if hours else "pass"), note
+
+
+def test_a_link_that_is_out_carries_nothing():
+    # Out one hour in five, for two days at a time: more nights without.
+    ways, payload, _ = _held(_shop(rate=0.2))
+    assert ways == {} and payload["mc_lole_h"] > 7 * 365 * 0.9
+    assert payload["eue_mwh"] > (64.0 + 0.1 * 16.0) * 365
+
+
+def test_the_part_is_named_and_no_longer_not_checked():
+    _, payload, note = _held(_shop(link=2.0))
+    parts = payload["critical_parts"]
+    assert parts["simulated"] == [{"buses": ["side"], "links": ["side_link"]}]
+    assert parts["not_checked"] is None
+    assert (
+        "The batteries at “side” are simulated with what “side_link” can carry"
+        in payload["critical_feeder_note"]
+    )
+
+
+def test_nothing_changes_where_nothing_charges_slowly(monkeypatch):
+    from services.adequacy import hub_parts
+
+    n = _shop(link=20.0)
+    new = _run(n, _pack()).sections["certification"].payload
+    monkeypatch.setattr(hub_parts, "_apart", None)  # is not even asked
+    old = _run(n, _pack()).sections["certification"].payload
+    assert new == old and "simulated" not in (new.get("critical_parts") or {})
+
+
+# ── what stays "not checked" ────────────────────────────────────────────────
+
+
+def _unchecked(n):
+    ways, payload, note = _held(n)
+    assert ways == {} and payload["verdict"] != "pass"
+    return payload["critical_parts"]
+
+
+def test_a_part_the_hub_is_connected_through_is_not_simulated():
+    n = _shop()
+    n.add("Bus", "far", carrier="AC")
+    n.add("Load", "hut", bus="far", p_set=0.5)
+    _second(n, "far_link", bus0="side", bus1="far", p_nom=1.0, rate=1e-9)
+    assert "“far” and “side”" in _unchecked(n)["not_checked"] or (
+        "“side”" in _unchecked(n)["not_checked"]
+    )
+
+
+# ── the simulation itself ───────────────────────────────────────────────────
+
+H = 48
+
+
+def _part(name, *, link=1.0, eff=1.0, load=0.0, stores=(), extra=None):
+    full = np.full(H, 1.0)
+    return PocketSpec(
+        name=name,
+        feeders=((f"link_{name}", 0.0, 1.0),),
+        load=full * load,
+        stores=tuple(stores),
+        feeder_mw=(full * link * eff,),
+        back_mw=(full * link,),
+        back_eff=(full * eff,),
+        in_eff=(full * eff,) if eff < 1.0 else (),
+        extra=None if extra is None else full * extra,
+    )
+
+
+def _run_once(parts, stores, residual, supply=10.0, step=None, soc=1.0):
+    inputs = MCInputs(
+        units=(CoptUnit(name="g", capacity_mw=supply, q=0.0, mttr_hours=1.0),),
+        residual=np.asarray(residual, dtype=float),
+        weights=np.full(H, step or 1.0),
+        periods=(("ALL", 0, H),),
+        storage=tuple(stores),
+        pockets=tuple(parts),
+        step_h=None if step is None else np.full(H, step),
+    )
+    sizes: dict = {}
+    end: dict = {}
+    [(lole, eue)] = mc._run_blocks(
+        inputs, draws=1, seed=0, initial_soc_frac=soc, end=end, sizes=sizes
+    ).values()
+    return float(lole[0]), float(eue[0]), end["ALL"][0]
+
+
+def _bat(name, p=5.0, e=20.0):
+    return StorageSpec(name, p, e, 1.0, 1.0)
+
+
+@pytest.mark.parametrize("step", [None, 1.0])
+def test_the_load_behind_a_link_with_losses_takes_more_from_the_hub(step):
+    # 8 MW behind a Link that loses a fifth: 10 MW, all the hub has.
+    part = _part("p", link=20.0, eff=0.8, load=8.0)
+    assert _run_once([part], [], np.full(H, 8.0), 10.0, step)[:2] == (0.0, 0.0)
+    lole, eue, _ = _run_once([part], [], np.full(H, 8.0), 9.0, step)
+    assert (lole, eue) == (H, pytest.approx(H * 1.0))
+
+
+def test_a_battery_that_feeds_its_own_load_spares_the_hub_the_losses():
+    # Nothing in the hub: 40 MWh behind the Link carry 5 MW for 8 hours, in
+    # which nothing crosses it.
+    part = _part("p", link=20.0, eff=0.8, load=5.0, stores=["b"])
+    lole, eue, _ = _run_once([part], [_bat("b", 5.0, 40.0)], np.full(H, 5.0), 0.0)
+    assert lole == H - 8
+
+
+def test_charging_through_a_link_with_losses():
+    # 2 MW to spare for 48 h arrive as 1.6 MW.
+    part = _part("p", link=20.0, eff=0.8, stores=["b"])
+    *_, soc = _run_once([part], [_bat("b", 5.0, 500.0)], np.full(H, 8.0), soc=0.0)
+    assert soc == pytest.approx([48 * 1.6])
+    # With 1 MW of its own without outages and 1 MW of the hub's: 1.8 MW at
+    # most. What goes back and forth counts with the losses of one way.
+    part = _part("p", link=20.0, eff=0.8, stores=["b"], extra=1.0)
+    *_, soc = _run_once([part], [_bat("b", 5.0, 500.0)], np.full(H, 8.0), 10.0, soc=0.0)
+    assert 48 * 1.6 <= soc[0] <= 48 * 1.8
+
+
+@pytest.mark.parametrize("eff", [1.0, 0.8])
+def test_the_order_of_the_parts_does_not_matter(eff):
+    # Two parts with a load and a battery each, the hub too small by day.
+    a = _part("a", link=3.0, eff=eff, load=2.0, stores=["x"])
+    b = _part("b", link=2.0, eff=eff, load=1.0, stores=["y"])
+    stores = [_bat("x", 4.0, 12.0), _bat("y", 6.0, 9.0), _bat("hub", 1.0, 5.0)]
+    residual = np.where(np.arange(H) % 24 < 12, 6.0, 13.0)
+    one = _run_once([a, b], stores, residual)
+    two = _run_once([b, a], stores, residual)
+    assert one[0] == two[0] > 0
+    assert one[1] == pytest.approx(two[1]) and one[2] == pytest.approx(two[2])
+
+
+def test_the_surplus_goes_to_the_emptiest_store_wherever_it_stands():
+    # 3 MW to spare; both parts have room, the hub's own battery is fullest.
+    a, b = _part("a", link=5.0, stores=["x"]), _part("b", link=1.0, stores=["y"])
+    stores = [_bat("x", 5.0, 100.0), _bat("y", 5.0, 100.0), _bat("hub", 5.0, 100.0)]
+    residual = np.full(H, 10.0)
+    residual[0] = 7.0
+    *_, soc = _run_once([a, b], stores, residual, soc=0.0)
+    assert sum(soc) == pytest.approx(3.0) and soc[1] <= 1.0
+
+
+def test_one_link_has_one_outage_for_both_ways():
+    spec = replace(_part("p", link=4.0), feeders=(("l", 0.3, 10.0),))
+    run = mc._PocketRun.sample((spec,), (), H, 200, 1, periods=(("ALL", 0, H),))[1]
+    for h in range(H):
+        assert np.array_equal(run._carried(0, h) > 0, run._back(0, h)[0] > 0)
+
+
+# ── must-stay-on buses (E4-34) ──────────────────────────────────────────────
+
+
+def test_the_feeder_of_a_must_stay_on_bus_takes_its_losses_from_the_hub():
+    # 10 MW behind a feeder of 80 %: 12.5 MW, 2.5 more than its load, in every
+    # hour in which the feeder is in.
+    p = cf.Pocket(
+        buses=["crit"],
+        feeders=["f", "g"],
+        u=0.0,
+        load=np.array([10.0, 10.0, 0.0]),
+        feeder_mw={"f": np.full(3, 20.0), "g": np.array([0.0, np.inf, 0.0])},
+        arrives={"f": np.full(3, 0.8), "g": np.ones(3)},
+    )
+    # The second hour: a feeder without a size and without losses takes it all.
+    assert cf.feeder_losses([p]) == pytest.approx([2.5, 0.0, 0.0], abs=1e-9)
+    p.sampled = True  # then the simulation has it
+    assert np.all(cf.feeder_losses([p]) == 0.0)
+
+
+def test_a_site_whose_hub_only_just_carries_the_feeder_without_its_losses():
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [60.0, 1.0]
+    n.generators.loc[["gen_a", "gen_b"], "outage_rate_value"] = 1e-9
+    assert _held(n)[1]["verdict"] == "pass"
+    n.links.at["crit_feeder", "efficiency"] = 0.8
+    _, payload, _ = _held(n)
+    assert payload["mc_lole_h"] == pytest.approx(8760.0, rel=1e-3)

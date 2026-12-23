@@ -151,8 +151,11 @@ def _night_shift(link):
     return n
 
 
-def test_a_battery_its_links_charge_too_slowly_gives_no_pass():
-    # 1 MW charges 16 of the 80 MWh a night needs.
+def test_a_battery_its_links_charge_too_slowly_gives_no_pass(monkeypatch):
+    # 1 MW charges 16 of the 80 MWh a night needs. The simulation counts that
+    # (test_adequacy_slow_charging); this is where it cannot.
+    assert _held(_night_shift(1.0))[1]["verdict"] == "fail"
+    monkeypatch.setattr(hp, "_apart", lambda *_a: None)
     ways, payload, note = _held(_night_shift(1.0))
     assert ways == {} and payload["verdict"] == "inconclusive"
     assert (
@@ -163,8 +166,8 @@ def test_a_battery_its_links_charge_too_slowly_gives_no_pass():
     assert _held(_night_shift(20.0))[1]["verdict"] == "pass"
 
 
-@pytest.mark.parametrize("back, verdict", [(0.0, "inconclusive"), (-1.0, "pass")])
-def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
+@pytest.mark.parametrize("back, verdict", [(0.0, "fail"), (-1.0, "pass")])
+def test_a_battery_that_can_only_give_gives_no_pass(back, verdict, monkeypatch):
     # 58 MW of units and a battery of 5 MW for 60 MW every other hour.
     n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
     n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [57.0, 1.0]
@@ -173,8 +176,9 @@ def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
     n.add("StorageUnit", "bat", bus="yard", p_nom=5.0, max_hours=4.0)
     _second(n, "yard_link", bus0="yard", bus1="island", p_nom=20.0, rate=1e-9)
     n.links.at["yard_link", "p_min_pu"] = back
-    _, payload, note = _held(n)
-    assert payload["verdict"] == verdict
+    assert _held(n)[1]["verdict"] == verdict
+    monkeypatch.setattr(hp, "_apart", lambda *_a: None)
+    note = _held(n)[2]
     assert ("without a Link that leads there only 0 MW reach" in note) is (back == 0.0)
 
 

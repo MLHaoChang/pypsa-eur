@@ -467,13 +467,14 @@ def test_a_fail_stays_a_fail_there():
     assert sec.payload["verdict"] == "fail"
 
 
-@pytest.mark.parametrize("p_min, hours", [(0.0, 64.3), (-1.0, 59.1)])
+@pytest.mark.parametrize("p_min, hours", [(0.0, 64.4), (-1.0, 59.2)])
 def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours):
     # The one change of the template in which the rule shows: with its gensets
     # the hub's 5 MW beside the IT bus are never the problem.
     # E4-35: 1.4 and 1.7 h of it are weeks that start with less in the
     # batteries. 52 such weeks in a row, 1,500 draws, give 59.9 and 55.0 +- 2.1 h
     # where 30,000 draws of one week give 57.5 and 52.4 +- 2.5 h.
+    # E4-34: what the transformer loses is 0.03 and 0.05 h of it.
     from project_templates import eh_templates as T
     from tests.test_energy_hub_critical_feeder import _dc_pack
 
