@@ -925,7 +925,11 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     # saved with the network: the campus run compares it with what its check finds
     n.meta.pop(RESERVE_META, None)
     if facts.get("reserve"):
-        n.meta[RESERVE_META] = facts["reserve"]
+        held = facts["reserve"]
+        n.meta[RESERVE_META] = held
+        if held["seconds"] < held["needed_s"]:
+            emit(f"the grid-forming batteries hold energy for {held['seconds']:g} s; the frequency check needs "
+                 f"{held['needed_s']:g} s ({held['for']}), so it will not pass on this plan")
     emit(f"N+{k} ride-through over {vals['sustained_h']:g} h from every hour; "
          f"storage {rt or 'none'}; fuel {facts['fuel']['status']}; islanding "
          f"{'/'.join(sorted(scenarios))}: {len(facts['instant']['rows'])} instant rows"

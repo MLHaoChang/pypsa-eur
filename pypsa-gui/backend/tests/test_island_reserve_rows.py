@@ -121,6 +121,17 @@ def test_the_user_can_set_a_longer_time_and_the_facts_say_whose_it_is():
     assert said["seconds"] == 60.0 and said["needed_s"] == 20.0
 
 
+@pytest.mark.parametrize("held, warned", [(5.0, True), (20.0, False), (60.0, False)])
+def test_the_solve_says_so_when_the_users_time_is_shorter_than_the_check_needs(held, warned):
+    said = []
+    n = _net()
+    n.optimize.create_model()
+    I.add_island_rows(n, n.snapshots, _sidecar(battery_reserve_s=held), delta_p_plus=0.0, emit=said.append)
+    short = [line for line in said if "hold energy for 5 s" in line]
+    assert len(short) == warned, said
+    assert not warned or "needs 20 s" in short[0]
+
+
 def test_a_first_hour_that_starts_without_the_energy_is_refused_with_what_it_lacks():
     with pytest.raises(I.IslandRefusal, match="b.*start.*MWh.*short by 0.06173"):
         _solve(_net(cyclic=False, initial=0.0), _sidecar())
