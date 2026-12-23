@@ -16089,7 +16089,7 @@
      "ride_through_curve": "15:1, 30:0.2, 50:0.05",
      "specific_energy_kwh_per_t": 16.0,
      "stand_by_cost": 0.0,
-     "start_method": "dol",
+     "start_method": "vfd",
      "start_up_cost": 0.0,
      "throughput_unit": "t/h"
     }
@@ -16132,7 +16132,7 @@
      "ride_through_curve": "15:1, 30:0.2, 50:0.05",
      "specific_energy_kwh_per_t": 16.0,
      "stand_by_cost": 0.0,
-     "start_method": "dol",
+     "start_method": "vfd",
      "start_up_cost": 0.0,
      "throughput_unit": "t/h"
     }
@@ -16175,7 +16175,7 @@
      "ride_through_curve": "15:1, 30:0.2, 50:0.05",
      "specific_energy_kwh_per_t": 16.0,
      "stand_by_cost": 0.0,
-     "start_method": "dol",
+     "start_method": "vfd",
      "start_up_cost": 0.0,
      "throughput_unit": "t/h"
     }
