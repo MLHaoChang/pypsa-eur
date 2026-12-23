@@ -124,6 +124,17 @@ def test_a_module_already_running_cannot_be_started_again_to_ramp_faster():
     assert p == [4.0, 6.0, 8.0]
 
 
+def test_a_module_running_before_the_study_cannot_be_started_again_in_its_first_hour():
+    n = _net(
+        [10.0, 10.0],
+        modules=1,
+        up_time_before=1,
+        p_init=4.0,
+        ramp_limit_start_up=0.8,
+    )
+    assert _solve(n)[1] == [6.0, 8.0]
+
+
 def test_a_fixed_plant_of_modules_ramps_per_module():
     # 2 x 10 MW with one on: 10 % of a module is 1 MW an hour, not 2. The idle one could start in its place;
     # that costs a start.
@@ -522,6 +533,15 @@ def test_a_part_that_stops_in_a_relaxed_plan_hides_no_ramp_of_the_rest():
     unit = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2, **EDGE}
     n = _net([5.0, 4.0, 8.0], **unit)
     assert _solve(n, **RELAXED)[0] == pytest.approx(248.0)
+
+
+def test_a_part_that_stops_in_a_relaxed_plan_gave_no_more_than_its_stop_limit():
+    """1 MW keeps at most a quarter of the unit on (minimum 4). So the hour before gives 10 from that quarter and
+    4 from the rest: 2.5 + 3 = 5.5 MW, whatever the unit could ramp down."""
+    limits = {"ramp_limit_up": 1.0, "ramp_limit_down": 1.0, "ramp_limit_shut_down": 0.4}
+    cost, plan = _solve(_net([10.0, 1.0], **limits), **RELAXED)
+    assert plan == [5.5, 1.0]
+    assert cost == pytest.approx(6.5 + 4.5 * BUY)
 
 
 def test_a_relaxed_plan_runs_a_unit_the_solve_sizes():

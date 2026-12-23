@@ -500,8 +500,8 @@ def _started_first(m, comp, start_up, s, s_init, first):
 
 
 def _only_the_off_start(n, m, comp, g, module, on_before_and_started, mask) -> None:
-    """``u_t + s_{t−1} ≤ N``. The first snapshot's row is left out for a size the solve chooses: the unit that
-    PyPSA takes as running before it (``up_time_before``) may not be built."""
+    """``u_t + s_{t−1} ≤ N``. A module that PyPSA takes as running before the first snapshot (``up_time_before``)
+    is one it builds, so the row holds from there on."""
     name = f"{comp}-com-only-the-off-start"
     chosen = g.index[_flag(g["p_nom_extendable"])]
     given = g.index.difference(chosen, sort=False)
@@ -514,13 +514,11 @@ def _only_the_off_start(n, m, comp, g, module, on_before_and_started, mask) -> N
             mask=mask.sel(name=given),
         )
     if len(chosen):
-        later = mask.sel(name=chosen).copy()
-        later[{"snapshot": 0}] = False
         m.add_constraints(
             on_before_and_started.sel(name=chosen) - m[f"{comp}-n_mod"].sel(name=chosen)
             <= 0,
             name=f"{name}-modules",
-            mask=later,
+            mask=mask.sel(name=chosen),
         )
 
 
