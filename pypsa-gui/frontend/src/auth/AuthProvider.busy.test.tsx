@@ -1,6 +1,6 @@
-// A server that is busy says nothing about who is signed in: only a 401 signs
-// out. Anything else keeps the state and is tried again, ever more slowly.
-import { act, cleanup, render, screen } from '@testing-library/react'
+// The refusal reaches the session check like any other failed answer (see
+// startUp.test.tsx): what the user did since is never undone by a late one.
+import { act, cleanup, render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,10 +19,6 @@ vi.mock('./requests', () => ({
 
 const REFUSED = 'Your project could not be looked up just now, so this request was not carried out. Try again in a moment.'
 const NEW_BODY = { code: 'project_lookup_unavailable', detail: REFUSED }
-const OLD_BODY = {
-  detail: 'Auth database unavailable. Start Postgres (or use a sqlite DATABASE_URL), run alembic upgrade head, then restart the backend.',
-}
-const LINE = 'The server is not answering properly yet. Still trying.'
 
 function failure(status: number, data: unknown) {
   const config = { headers: new AxiosHeaders() }
@@ -64,63 +60,23 @@ afterEach(() => {
 })
 
 describe('while the server cannot answer', () => {
-  it.each([['the new refusal', NEW_BODY], ['the old one', OLD_BODY]])(
-    'a first page load waits, explains itself and goes on (%s)', async (_name, body) => {
-      me.mockRejectedValue(failure(503, body))
-      setup()
-      await pass(0)
-      expect(screen.getByText('Checking your session…')).toBeTruthy()
-      expect(screen.queryByText(LINE)).toBeNull()
-      await pass(15_000)
-      expect(screen.getByText(LINE)).toBeTruthy()
-      expect(screen.queryByText('LOGIN')).toBeNull()
-      me.mockResolvedValue({ id: 'u-a', email: 'a@example.com' })
-      await pass(30_000)
-      expect(screen.getByText('WORKBENCH')).toBeTruthy()
-    })
-
-  it('a signed-in user stays signed in', async () => {
-    me.mockResolvedValue({ id: 'u-a', email: 'a@example.com' })
-    setup()
-    await pass(0)
-    me.mockRejectedValue(failure(503, NEW_BODY))
-    await act(async () => { await auth.refresh() })
-    expect(auth.status).toBe('authenticated')
-    expect(auth.user?.id).toBe('u-a')
-    expect(screen.getByText('WORKBENCH')).toBeTruthy()
-  })
-
-  it('a 401 signs out', async () => {
-    me.mockRejectedValue(failure(401, { detail: 'Authentication required' }))
-    setup()
-    await pass(0)
-    expect(screen.getByText('LOGIN')).toBeTruthy()
-    await pass(120_000)
-    expect(me).toHaveBeenCalledTimes(1)
-  })
-
-  it('waits longer each time, up to 30 seconds, one try at a time', async () => {
-    me.mockRejectedValue(failure(503, NEW_BODY))
-    setup()
-    await pass(0)
-    await act(async () => { await auth.refresh() }) // replaces the waiting try
-    expect(me).toHaveBeenCalledTimes(2)
-    let calls = 2
-    for (const wait of [2, 4, 8, 16, 30, 30, 30]) {
-      await pass(wait * 1000 - 1)
-      expect(me).toHaveBeenCalledTimes(calls)
-      await pass(1)
-      expect(me).toHaveBeenCalledTimes(++calls)
-    }
-  })
-
-  it('stops when the page is left', async () => {
+  it('a page that is left asks no more', async () => {
     me.mockRejectedValue(failure(503, NEW_BODY))
     const { unmount } = setup()
     await pass(0)
     unmount()
     await pass(120_000)
     expect(me).toHaveBeenCalledTimes(1)
+  })
+
+  it('signing out ends a try that is still waiting', async () => {
+    me.mockRejectedValue(failure(503, NEW_BODY))
+    setup()
+    await pass(0)
+    await act(async () => { await auth.logout() })
+    await pass(120_000)
+    expect(me).toHaveBeenCalledTimes(1)
+    expect(auth.status).toBe('unauthenticated')
   })
 
   it.each([
@@ -131,6 +87,7 @@ describe('while the server cannot answer', () => {
     let answer: (u: unknown) => void = () => {}
     me.mockImplementation(() => new Promise(resolve => { answer = resolve }))
     setup()
+    await pass(0) // the next try is armed once this has ended
     await pass(2_000) // the second try is on its way
     expect(me).toHaveBeenCalledTimes(2)
     await act(async () => { await action() })
