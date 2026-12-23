@@ -214,3 +214,73 @@ def test_a_plant_on_a_board_that_stays_fed_is_not_lost():
     without = supply.short_share({"grid", "engine_0"})
     assert found.shares["main"] == pytest.approx(without)
     assert without < supply.short_share({"grid", "engine_0", "sun"})
+
+
+def two_circuits(**kw):
+    """Two circuits of 40 MW, out 10 and 20 %, one engine of 10 MW out 10 %, and a load of 45 MW."""
+    units = {
+        "c1": CoptUnit("c1", 40.0, 0.1),
+        "c2": CoptUnit("c2", 40.0, 0.2),
+        "engine": CoptUnit("engine", 10.0, 0.1),
+    }
+    limits = (bs.SharedLimit(frozenset({"c1", "c2"}), 40.0, **kw),)
+    return bs.Supply(units, np.full(4, 45.0), {}, WEIGHTS, limits)
+
+
+def test_two_circuits_give_no_more_than_their_connection():
+    supply = two_circuits()
+    # One circuit and the engine carry the load; both circuits without the engine do not.
+    assert supply.short_share(()) == pytest.approx(1 - 0.98 * 0.9)
+    assert supply.short_share({"c1"}) == pytest.approx(1 - 0.8 * 0.9)
+    assert supply.short_share({"engine"}) == pytest.approx(1.0)
+    assert supply.short_share({"c1", "c2"}) == pytest.approx(1.0)
+    free = dataclasses.replace(supply, limits=())
+    assert free.short_share({"engine"}) == pytest.approx(1 - 0.9 * 0.8)
+
+
+def test_one_cause_takes_both_circuits():
+    supply = two_circuits(q=0.05)
+    assert supply.short_share(()) == pytest.approx(1 - 0.95 * 0.98 * 0.9)
+    assert supply.short_share({"c1"}) == pytest.approx(1 - 0.95 * 0.8 * 0.9)
+
+
+def test_one_circuit_on_each_section_is_best():
+    layout, supply = site(engines=4, feeders=2, sun=False)
+    layout = dataclasses.replace(
+        layout,
+        connections=(*layout.connections, bf.Connection("grid 2", "main")),
+        sources=layout.sources | {"grid 2"},
+    )
+    units = {**supply.units, "grid 2": CoptUnit("grid 2", 40.0, 0.01)}
+    units["grid"] = CoptUnit("grid", 40.0, 0.01)
+    both = (bs.SharedLimit(frozenset({"grid", "grid 2"}), 40.0),)
+    supply = dataclasses.replace(supply, units=units, limits=both)
+    found = bs.best_split(layout, "main", supply, second_feeds={"load"}, rates=RATES)
+    assert "grid 2" not in beside_the_grid(found)
+
+
+def test_a_wrong_shared_limit_is_refused():
+    supply = two_circuits()
+    pair = supply.limits[0]
+    for limits in [
+        (bs.SharedLimit(frozenset({"c3"}), 40.0),),
+        (pair, bs.SharedLimit(frozenset({"c1"}), 10.0)),
+    ]:
+        with pytest.raises(bf.LayoutError):
+            dataclasses.replace(supply, limits=limits)
+    wind = CoptUnit("c1", 40.0, 0.1, profile=np.ones(4))
+    with pytest.raises(bf.LayoutError, match="one capacity"):
+        dataclasses.replace(supply, units={**supply.units, "c1": wind})
+    for bad in [{"limit_mw": -1.0}, {"limit_mw": float("nan")}]:
+        with pytest.raises(bf.LayoutError):
+            bs.SharedLimit(frozenset({"c1"}), **bad)
+    with pytest.raises(bf.LayoutError):
+        bs.SharedLimit(frozenset({"c1"}), 40.0, q=1.0)
+
+
+def test_a_unit_behind_a_shared_limit_is_not_equal_to_one_without():
+    layout, supply = site(engines=3, sun=False)
+    limit = (bs.SharedLimit(frozenset({"engine_0"}), 5.0),)
+    supply = dataclasses.replace(supply, limits=limit)
+    groups = bs._groups(layout, "main", supply, set(), {})
+    assert ["engine_0"] in groups and ["engine_1", "engine_2"] in groups

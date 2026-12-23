@@ -30,6 +30,34 @@ MOST_SPLITS = 5000
 STEP_MW = 0.1
 
 
+@dataclass(frozen=True)
+class SharedLimit:
+    """Units behind one limit, such as two circuits of one grid connection: together they give at most ``limit_mw``.
+    ``q``: the share of the time in which one cause has all of them out, on top of each one's own outages."""
+
+    units: frozenset[str]
+    limit_mw: float
+    q: float = 0.0
+
+    def __post_init__(self):
+        if not (math.isfinite(self.limit_mw) and self.limit_mw >= 0):
+            raise bf.LayoutError("a shared limit is a number of MW, not below 0")
+        if not 0 <= self.q < 1:
+            raise bf.LayoutError("a shared outage is a share from 0 to below 1")
+
+    def outputs(self, units: Mapping[str, CoptUnit], lost: Collection[str]):
+        """What they give together, in MW, with the probability of each."""
+        left = [units[x] for x in sorted(self.units - set(lost))]
+        found: dict[float, float] = {0.0: self.q}
+        for up in itertools.product((True, False), repeat=len(left)):
+            p = (1 - self.q) * math.prod(
+                1 - u.q if on else u.q for u, on in zip(left, up)
+            )
+            mw = min(sum(u.capacity_mw for u, on in zip(left, up) if on), self.limit_mw)
+            found[mw] = found.get(mw, 0.0) + p
+        return [(mw, p) for mw, p in found.items() if p > 0]
+
+
 @dataclass(frozen=True, eq=False)
 class Supply:
     """The site as the reliability engine counts it. ``units``: each element that can fail, by its name in the layout.
@@ -39,20 +67,40 @@ class Supply:
     residual: np.ndarray
     must_take: Mapping[str, np.ndarray]
     weights: np.ndarray
+    limits: tuple[SharedLimit, ...] = ()
+
+    def __post_init__(self):
+        seen: set[str] = set()
+        for limit in self.limits:
+            if unknown := limit.units - set(self.units):
+                raise bf.LayoutError(f"{', '.join(sorted(unknown))} is no unit")
+            if seen & limit.units:
+                raise bf.LayoutError("a unit has one shared limit at most")
+            if any(not _plain(self.units[x]) for x in limit.units):
+                raise bf.LayoutError("a unit behind a shared limit has one capacity")
+            seen |= limit.units
 
     def short_share(self, lost: Collection[str]) -> float:
         """The share of the hours in which the site is short while the elements ``lost`` are out."""
         load = np.asarray(self.residual, dtype=float)
         for name in sorted(set(lost) & set(self.must_take)):
             load = load + self.must_take[name]
-        left = [u for name, u in self.units.items() if name not in lost]
-        plain = [u for u in left if u.profile is None and u.capacity_series is None]
-        mixed = [
-            u for u in left if not (u.profile is None and u.capacity_series is None)
-        ]
-        short, _ = mixture_hourly(build_copt(plain, STEP_MW), load, mixed)
+        behind = frozenset().union(*(x.units for x in self.limits))
+        left = [u for x, u in self.units.items() if x not in lost and x not in behind]
+        table = build_copt([u for u in left if _plain(u)], STEP_MW)
+        mixed = [u for u in left if not _plain(u)]
+        short = np.zeros(len(load))
+        groups = [x.outputs(self.units, lost) for x in self.limits]
+        for state in itertools.product(*groups):
+            given = sum(mw for mw, _ in state)
+            chance = math.prod(p for _, p in state)
+            short += chance * mixture_hourly(table, load - given, mixed)[0]
         w = np.asarray(self.weights, dtype=float)
         return float(np.clip(short @ w / w.sum(), 0.0, 1.0))
+
+
+def _plain(unit: CoptUnit) -> bool:
+    return unit.profile is None and unit.capacity_series is None
 
 
 @dataclass(frozen=True)
@@ -130,8 +178,9 @@ def _kind(layout, element, section, supply) -> tuple:
         return ("load", element)
     if element in supply.units:
         u = supply.units[element]
-        if u.profile is None and u.capacity_series is None:
-            return ("unit", u.capacity_mw, u.q)
+        if _plain(u):
+            shared = [k for k, x in enumerate(supply.limits) if element in x.units]
+            return ("unit", u.capacity_mw, u.q, *shared)
         return ("unit", element)
     if element in layout.sources:
         return ("source", element)
