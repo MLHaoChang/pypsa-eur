@@ -173,14 +173,19 @@ def test_an_income_over_the_life_is_below_zero():
 
 def test_a_lifetime_cost_that_is_not_known_is_not_drawn():
     t = X.W._Told(M.lifetime(M.living(M.APART, (X.MISS, X.MISS, *[X.HIT] * 4)), C.PROVEN, 2))  # fmt: skip
-    row = R(t.up.simulated[4], unpriced=("g",), lifetime_cost_eur=None, lifetime_cost_low=None, lifetime_cost_high=None)  # fmt: skip
+    row = R(t.up.simulated[4], unpriced=("g",), lifetime_cost_eur=None, lifetime_cost_low=None, lifetime_cost_high=None, outage_cost=None)  # fmt: skip
     said = V._set(t, row, False)
     assert (said["amount"], said["cost"], said["partial"]) == (None, "not known", True)
     up = SimpleNamespace(simulated=(*t.up.simulated[:4], row), row=t.up.row)
     g = V._goal(t, up, 0)
     assert g["points"][4]["line"] is None
     assert g["left_out"] == "1 design has no figure or no cost and stands only in the table."  # fmt: skip
-    assert V._set(t, R(row, lifetime_cost_eur=50.0), False)["cost"] == "at least € 50"
+    assert (
+        V._set(
+            t, R(row, lifetime_cost_eur=50.0, outage_cost=C.OUTAGES_LEFT_OUT), False
+        )["cost"]
+        == "at least € 50"
+    )
 
 
 def two(first, second):
