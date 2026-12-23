@@ -79,7 +79,6 @@ function SpareGensets({ label, p }: { label: string; p: DcBackupProof }) {
   return (
     <p className="text-[11px] text-muted">
       {label}: tested {out.length ? `without ${out.join(', ')}` : 'with every genset'}, {qty(p.genset_in_service_mw, 'MW')} of gensets left.
-      {p.gensets_out_notes?.map(note => <span key={note} className="block text-warn">{note}</span>)}
     </p>
   )
 }
@@ -224,6 +223,9 @@ function Assessment({ result, stale, stored }: { result: DcBackupAssessment; sta
         </table>
         <div data-testid="dc-backup-gensets-out">
           {legs.map(m => result.proofs[m] && <SpareGensets key={m} label={MODE_LABEL[m]} p={result.proofs[m]} />)}
+          {[...new Set(legs.flatMap(m => result.proofs[m]?.gensets_out_notes ?? []))].map(note => (
+            <p key={note} className="text-[11px] text-warn">{note}</p>
+          ))}
         </div>
         {result.mode !== 'genset' && (
           <p data-testid="dc-backup-sizing">

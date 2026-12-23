@@ -109,13 +109,21 @@ def test_a_retired_genset_is_no_spare():
 
 
 @pytest.mark.parametrize(
-    "tier,spare,count", [("N+1", 2, 2), ("N+1", 0, 1), ("N", 1, 1)]
+    "tier,spare,count,words",
+    [
+        ("N+1", 2, 2, "one spare genset"),
+        ("N+1", 0, 1, "one spare genset"),
+        ("N", 1, 1, "no spare genset"),
+        ("2N", 1, 3, "a full second set of gensets"),
+    ],
 )
-def test_two_settings_that_differ_take_the_stricter_and_say_so(tier, spare, count):
+def test_two_settings_that_differ_take_the_stricter_and_say_so(
+    tier, spare, count, words
+):
     got = _out([2.0] * 6, tier, spare=spare)
     assert sum(got.mw.values()) == 2.0 * count
     (note,) = got.notes
-    assert f"redundancy is {tier}," in note and f"ask for {spare} spare" in note
+    assert f"asks for {words}, the island settings for {spare}:" in note
     assert f"tested with {count} out" in note
 
 
@@ -267,4 +275,4 @@ def test_the_outage_reserve_counts_the_units_of_a_genset():
 def test_a_conflict_is_proved_with_the_stricter_setting():
     proof = _proof([2.0] * 6, "N+1", spare=2)
     assert proof["verdict"] == "fail"
-    assert "2 spare" in proof["gensets_out_notes"][0]
+    assert "the island settings for 2:" in proof["gensets_out_notes"][0]

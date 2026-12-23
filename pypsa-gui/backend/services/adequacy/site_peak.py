@@ -157,8 +157,9 @@ def gensets_out(n, island: dict | None, tier: str | None = None, *, period="ALL"
     if tier is not None:
         by_tier = {"N": 0, "N+1": 1, "2N": math.ceil(len(units) / 2)}[tier]
         if stated is not None and by_tier != k and units:
-            notes.append(f"The load's redundancy is {tier}, and the island settings ask for {k} spare "
-                         f"genset{'' if k == 1 else 's'}: tested with {max(by_tier, k)} out, the stricter of the two.")
+            asks = {"N": "no spare genset", "N+1": "one spare genset", "2N": "a full second set of gensets"}[tier]
+            notes.append(f"The load asks for {asks}, the island settings for {k}: "
+                         f"tested with {max(by_tier, k)} out, the stricter of the two.")
         if by_tier >= k:
             k = by_tier
             rule = {"N": "the whole genset fleet (redundancy N)",

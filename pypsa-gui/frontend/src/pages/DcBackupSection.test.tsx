@@ -105,12 +105,12 @@ describe('DcBackupSection', () => {
     campus.assessDcBackup.mockResolvedValue(assessment({ mode: 'hybrid', proofs: {
       genset: { ...proof('pass'), genset_fleet_mw: 60, genset_in_service_mw: 30,
         gensets_out: [{ name: 'genset_1', mw: 10, units: 1 }, { name: 'genset_new', mw: 20, units: 2 }], gensets_out_notes: [note] },
-      hybrid: { ...proof('pass'), genset_fleet_mw: 40, genset_in_service_mw: 40, gensets_out: [], gensets_out_notes: [] } } }))
+      hybrid: { ...proof('pass'), genset_fleet_mw: 40, genset_in_service_mw: 40, gensets_out: [], gensets_out_notes: [note] } } }))
     renderIt()
     await user.click(await screen.findByTestId('dc-backup-assess'))
     const words = text(await screen.findByTestId('dc-backup-gensets-out'))
     expect(words).toContain('Gensets: tested without genset_1 (10 MW), genset_new (2 units, 20 MW), 30 MW of gensets left.')
-    expect(words).toContain(note)
+    expect(words.split(note)).toHaveLength(2) // once, though both rows say it
     expect(words).toContain('Hybrid: tested with every genset, 40 MW of gensets left.')
   })
 
