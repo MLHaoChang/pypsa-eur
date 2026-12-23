@@ -2188,8 +2188,8 @@ def _committed_price(n, link: str | None, solved: dict) -> np.ndarray | None:
 def _export_without(n, parsed, ch: np.ndarray, di: np.ndarray, imp: np.ndarray
                     ) -> tuple[np.ndarray, np.ndarray] | None:
     """(the site's export, its export without a storage that charged `ch` and discharged `di`), MW
-    per interval (E5-23): the net output with its charge given back and its discharge taken away,
-    held between 0 and the connection's limit. Output the solve curtailed is not known here, so a
+    per interval (E5-23): its discharge taken away and the surplus it stored given back (an import
+    covers its charge first, as in `_storage_years`), held between 0 and the connection's limit. Output the solve curtailed is not known here, so a
     storage that charged from it is valued at a little less. None without a solved export flow."""
     link = parsed.export_link
     p0 = n.links_t.p0
@@ -2199,8 +2199,8 @@ def _export_without(n, parsed, ch: np.ndarray, di: np.ndarray, imp: np.ndarray
     size = n.links.at[link, "p_nom_opt"] if "p_nom_opt" in n.links.columns else n.links.at[link, "p_nom"]
     limit = float(size) * n.get_switchable_as_dense("Link", "p_max_pu", inds=[link])[link] \
         .to_numpy(dtype=float)
-    without = np.clip(export - (0.0 if link in _lp.import_links(parsed) else imp) - di + ch, 0.0,
-                      np.maximum(limit, 0.0))
+    surplus = ch if link in _lp.import_links(parsed) else np.clip(ch - imp, 0.0, None)
+    without = np.clip(export - di + surplus, 0.0, np.maximum(limit, 0.0))
     return (None if np.isnan(export).any() or np.isnan(without).any() else (export, without))
 
 
@@ -2209,8 +2209,9 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
     """The owner's lines of one period with what each storage earns and spends following its
     remaining capacity (E5-23; `degradation.capacity_by_year`). Year 1's sum is unchanged:
 
-    * export: the part of every export price line that the storage adds (`StorageYear.export_value`)
-      becomes a line of its own that fades with it; the rest is the site's export without it;
+    * export: what the storage sells, less the surplus it stores for that instead of exporting it
+      (`StorageYear.export_value`), becomes a line of its own that fades with it; the rest is the
+      site's export without it, less the surplus stored for the site's own use;
     * its costs fade only as far as the income they earn: by the share of its discharge that is
       exported, and not at all where that income does not fade. The avoided bill has its own ticket;
     * charging from the grid: that part of every line that pays for bought energy (`bought`: their
@@ -2394,12 +2395,14 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
                 value = None
                 if flow is not None and export_price is not None:
                     more = flow[0][m] - flow[1][m]
-                    value = float((w * more * export_price[m]).sum())
-                    exported = float((w * np.clip(more, 0.0, None)).sum()) / dis_mwh if dis_mwh > 1e-9 else 0.0
+                    sold = np.clip(more, 0.0, None)
+                    exported = min(1.0, float((w * sold).sum()) / dis_mwh) if dis_mwh > 1e-9 else 0.0
+                    # Surplus it stores instead of exporting is a cost, as bought energy is.
+                    value = float((w * (sold + exported * (more - sold)) * export_price[m]).sum())
             out[k][name] = StorageYear(
                 discharge_mwh=dis_mwh, charge_mwh=float((w * ch[m]).sum()),
                 charge_import_cost=imp_cost, charge_surplus_cost=sur_cost, om_keys=om,
-                export_value=value, exported_share=min(1.0, exported),
+                export_value=value, exported_share=exported,
                 cycles=cyc, depth_of_discharge=mean_depth(counts), cycle_counts=counts)
     return out
 

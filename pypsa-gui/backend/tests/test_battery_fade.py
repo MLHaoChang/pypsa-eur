@@ -466,6 +466,27 @@ def test_a_line_with_an_unknown_part_is_unknown():
 
 
 @pytest.mark.live_solve
+def test_surplus_charged_for_the_sites_own_use_does_not_fade(reset_backend):
+    """The battery stores panel output at midday and serves the site with it: it lowers the export
+    revenue, and earns on the bill, which does not fade. So the lost revenue does not fade either,
+    or a worn battery would be worth more than a new one."""
+    from tests import test_finance_case_adapter as F
+
+    got = {}
+
+    n, com = F._hourly_year()
+    n, cfg = F._solve(n, com)
+    for name, loss in (("wears", {"pv": 0.0}), ("new", {"pv": 0.0, "bess": [0.0]})):
+        got[name] = run_case(F._case(n, cfg, F._fin(degradation_by_asset=loss)))
+    storage = got["wears"].case.templates[0].storage["bess"]
+    assert storage.charge_surplus_cost > 0 and storage.exported_share < 0.01
+    assert (
+        got["wears"].metrics["project_pre_tax_npv"]
+        <= got["new"].metrics["project_pre_tax_npv"] + 0.01
+    )
+
+
+@pytest.mark.live_solve
 def test_the_charging_cost_comes_off_the_bill_and_the_grid_energy(reset_backend):
     """The battery charges at night at a tariff of 60 and an energy price of 20 a MWh."""
     from tests import test_finance_case_storage_and_meters as M
@@ -477,6 +498,21 @@ def test_the_charging_cost_comes_off_the_bill_and_the_grid_energy(reset_backend)
     t = M._build(n, cfg).templates[0]
     sy = t.storage["bess"]
     assert sy.charge_import_cost > 0 and sy.exported_share > 0
+    # By hand: what it sells, less the midday surplus it stores, as far as that is sold again.
+    hour, w = np.arange(24), n.snapshot_weightings.objective.to_numpy(float)
+    out = n.links_t.p0["export"].to_numpy(float)
+    charge, discharge = (
+        n.storage_units_t[k]["bess"].to_numpy(float) for k in ("p_store", "p_dispatch")
+    )
+    evening, midday = np.isin(hour, [18, 19, 20]), (hour >= 10) & (hour < 14)
+    sold = np.where(evening, np.minimum(out, discharge), 0.0)
+    share = float((w * sold).sum() / (w * discharge).sum())
+    stored = float((w * charge)[midday].sum()) * 10.0
+    assert 0.0 < share < 1.0 and stored > 0.0
+    assert sy.exported_share == pytest.approx(share)
+    assert sy.export_value == pytest.approx(
+        float((w * sold).sum()) * 400.0 - share * stored
+    )
     parts = {
         ln.part_of: ln.amount
         for ln in t.lines

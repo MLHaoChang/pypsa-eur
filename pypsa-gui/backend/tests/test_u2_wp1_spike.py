@@ -537,7 +537,8 @@ def test_rows_21_34_build_finance_case_refusals_then_flags():
     # DC chain 45: under the `fixed` replacement rule the battery's cycling life
     # is reported, not scheduled (the stated entries govern).
     assert not [f for f in res.flags if f.startswith("asset_lifetime_unknown")]
-    assert sorted(case.flags) == ["degradation_not_scheduled:battery",
+    # What the battery saves on the bill does not follow its wear, and the case says so (E5-23).
+    assert sorted(case.flags) == ["battery_fade_bill_not_faded:battery", "degradation_not_scheduled:battery",
                                   f"meter_link_not_investment:{EXPORT}",
                                   f"meter_link_not_investment:{IMPORT}"]
     # The headline is established (before C1 this needed a typed stand-in).

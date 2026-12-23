@@ -160,9 +160,9 @@ class StorageYear:
     charge_import_cost: float | None
     charge_surplus_cost: float | None
     om_keys: tuple[str, ...] = ()
-    #: What the asset adds to the site's export revenue by moving energy between hours (E5-23):
-    #: (export − the export without it) × the export price; None = no price per interval. And the
-    #: share of its discharge that leaves the site.
+    #: The part of the site's export revenue that follows the capacity it has left (E5-23): what it
+    #: sells × the export price, less the surplus it stores for that instead of exporting it; None =
+    #: no price per interval. And the share of its discharge that leaves the site.
     export_value: float | None = 0.0
     exported_share: float = 0.0
     money_year: int | None = None
