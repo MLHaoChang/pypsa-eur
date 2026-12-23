@@ -1,12 +1,15 @@
 """E1-14: one rule for both sites of the case. The size the comparison site keeps is not bought by the project."""
 
 import time
+from datetime import date
 
 import numpy as np
 import pytest
 
 from services.finance.baseline_text import start_size_rows
 from services.finance.engine import run_case
+from models.finance import FinanceInputs, Incentive
+from services.finance.packs.base import load_pack
 from services.results import baseline as B
 from services.results.finance_case import network_rules, start_sizes
 from tests.test_finance_baseline import _baseline_case, _case, _existing, _fin, _site
@@ -116,6 +119,98 @@ def test_a_start_size_stated_as_bought_equals_a_start_size_of_zero(reset_backend
     assert npv(5.0, {"pv": "bought"}) == pytest.approx(npv(0.0, {}), abs=1.0)
 
 
+US = load_pack("us_federal", as_of=date(2026, 1, 1))
+
+
+def _us_result(start, final, upkeep=0.0, there=("pv",), battery=False):
+    """The case under US rules with a credit of 30 per MWh; `battery`: the site battery grows instead."""
+    n, cfg = _pv(0.0 if battery else start, 4.0 if battery else final)
+    n.generators.loc["pv", "carrier"] = "solar"
+    n.generators.loc["pv", "fom_cost"] = upkeep
+    if battery:
+        n.storage_units.loc["bess", ["p_nom_extendable", "p_nom", "p_nom_min"]] = [
+            True,
+            start,
+            final,
+        ]
+        n.storage_units.loc["bess", "p_nom_max"] = final
+        n.storage_units.loc["bess", ["overnight_cost", "discount_rate", "lifetime"]] = [
+            PRICE,
+            0.07,
+            25.0,
+        ]
+        n.storage_units.loc["bess", "fom_cost"] = upkeep
+    n, cfg = _solve(n, cfg.commercial)
+    fin = _fin(
+        annualise=True,
+        currency="USD",
+        construction_start=date(2026, 7, 1),
+        acquisition_date=date(2026, 7, 1),
+        depreciation_class_by_asset={"pv": "macrs_5", "bess": "macrs_5"},
+        state_rate=0.0,
+        degradation_by_asset={"pv": 0.005, "bess": 0.0},
+        incentives=[Incentive(kind="ptc", rate=30.0, feoc_flag=False)],
+        start_size_by_asset={a: "there" for a in there} if start else {},
+    )
+    case, _base = _baseline_case(n, cfg, fin)
+    return run_case(case, US)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("upkeep", [0.0, 10_000.0])
+def test_energy_of_the_size_already_there_earns_no_credit_and_dilutes_no_lcoe(
+    reset_backend, upkeep
+):
+    """PV 5 → 9 MW with 5 already there is the same project as 0 → 4 MW bought."""
+    bought, grown = _us_result(0.0, 4.0, upkeep), _us_result(5.0, 9.0, upkeep)
+    assert bought.incentives.ptc.sum() > 1e6
+    assert grown.incentives.ptc == pytest.approx(bought.incentives.ptc, rel=1e-6)
+    for key in (
+        "project_post_tax_npv",
+        "equity_post_tax_npv",
+        "lcoe_nominal_per_mwh",
+        "lcoe_real_per_mwh",
+    ):
+        assert bought.metrics[key] is not None, bought.reasons
+        assert grown.metrics[key] == pytest.approx(bought.metrics[key], rel=1e-5), key
+
+
+@pytest.mark.live_solve
+def test_a_plan_that_adds_nothing_earns_no_credit_and_has_no_lcoe(reset_backend):
+    r = _us_result(5.0, 5.0, 10_000.0)
+    assert np.all(r.incentives.ptc == 0.0)
+    assert abs(r.metrics["project_post_tax_npv"]) < 1.0
+    assert r.metrics["lcoe_nominal_per_mwh"] is r.metrics["lcoe_real_per_mwh"] is None
+    assert "lcoe_not_established:nothing_added" in r.flags
+
+
+@pytest.mark.live_solve
+def test_the_storage_lcos_takes_the_added_size_s_throughput_and_upkeep(reset_backend):
+    r = _us_result(1.0, 4.0, 10_000.0, there=("bess",), battery=True)
+    rec = r.lcos["assets"]["bess"]
+    assert rec["reasons"] == []
+    d = 1.07 ** np.arange(r.tl.n)
+    sy = [t.storage["bess"] for t in r.case.templates][0]
+    assert rec["discharge_mwh_year1"] == pytest.approx(0.75 * sy.discharge_mwh)
+    upkeep = sum(-r.op.lines[k] for k in sy.om_keys)
+    assert rec["pv_om"] == pytest.approx(0.75 * np.sum(upkeep / d))
+    capex = next(a.overnight_cost for a in r.case.assets if a.name == "bess")
+    assert capex == pytest.approx(3.0 * PRICE)
+    none = _us_result(4.0, 4.0, 10_000.0, there=("bess",), battery=True)
+    assert none.lcos["reasons"] == none.lcos["assets"]["bess"]["reasons"]
+    assert none.lcos["reasons"] == ["nothing_added:bess"]
+
+
+def test_inputs_without_an_answer_keep_their_stored_form():
+    """An empty answer in the stored form would make every stored case read out of date."""
+    kw = {"financial_close": "2029-01-01"}
+    plain = FinanceInputs(**kw).model_dump(mode="json")
+    assert "start_size_by_asset" not in plain
+    assert FinanceInputs(**kw, start_size_by_asset={}).model_dump(mode="json") == plain
+    told = FinanceInputs(**kw, start_size_by_asset={"pv": "there"})
+    assert told.model_dump(mode="json")["start_size_by_asset"] == {"pv": "there"}
+
+
 @pytest.mark.live_solve
 def test_a_plan_below_the_start_size_gets_no_refund(reset_backend):
     case, _base = _baseline_case(*_pv(5.0, 3.0), _there())
@@ -123,15 +218,82 @@ def test_a_plan_below_the_start_size_gets_no_refund(reset_backend):
 
 
 @pytest.mark.live_solve
-def test_without_a_comparison_site_the_start_size_is_bought(reset_backend):
-    """Nothing existing is kept, so no comparison site has the PV: the case charges all of it."""
+@pytest.mark.parametrize(
+    "answer, charged", [("there", 4.0), ("bought", 9.0), (None, None)]
+)
+@pytest.mark.parametrize("battery", [False, True], ids=["the only plant", "a battery"])
+def test_the_answer_in_the_project_s_settings_decides_with_and_without_other_plant(
+    reset_backend, battery, answer, charged
+):
+    """The settings' answer reaches the compared site too, also when it holds nothing but the growing PV."""
     from services.results.finance_case import baseline_plan
 
-    n, cfg = _pv(5.0, 9.0, battery_exists=False)
-    assert not baseline_plan(n, cfg).needed
-    case = _case(n, cfg, _fin(annualise=True))
-    assert _capex(case)["pv"] == pytest.approx(9.0 * PRICE)
-    assert not [f for f in case.flags if f.startswith("start_size_not_charged:")]
+    n, cfg = _pv(5.0, 9.0, battery_exists=battery)
+    cfg.finance = {"start_size_by_asset": {"pv": answer}} if answer else {}
+    plan = baseline_plan(n, cfg)
+    assert plan.needed is (battery or answer != "bought")
+    assert dict((a, k) for _c, a, k in plan.fixed)["pv"] == (
+        0.0 if answer == "bought" else 5.0
+    )
+    base = B.solve_baseline(n, cfg, plan) if plan.needed else None
+    fin = _fin(annualise=True, **cfg.finance)
+    case = _case(n, cfg, fin, **({"baseline": base} if base else {}))
+    assert _capex(case)["pv"] == (
+        None if charged is None else pytest.approx(charged * PRICE)
+    )
+    told = [f.split(":")[0] for f in case.flags if f.startswith("start_size_")]
+    assert told == [
+        {
+            "there": "start_size_not_charged",
+            "bought": "start_size_bought",
+            None: "start_size_unanswered",
+        }[answer]
+    ]
+
+
+def test_the_list_holds_only_what_the_case_asks_about():
+    n = _edge7()
+    _existing(n, "bess", comp="StorageUnit")
+    n.links["p_nom_extendable"] = False
+    n.generators["p_nom_extendable"] = False
+    n.generators.loc["pv", ["p_nom", "overnight_cost", "p_nom_extendable"]] = [
+        5.0,
+        PRICE,
+        True,
+    ]
+
+    def listed(owner="site", asset="pv", **com):
+        owners = [{"asset_id": asset, "owner": owner}]
+        return [
+            r["asset"]
+            for r in start_sizes(n, {"value_flows": {"asset_owners": owners}, **com})
+        ]
+
+    assert listed() == listed("DevCo", site_party="DevCo") == ["pv"]
+    assert listed("DevCo") == []  # its case has no compared site
+    assert listed(asset="bess") == []
+    n.investment_periods = [2030, 2035]
+    n.generators.loc["pv", "build_year"] = 2030
+    assert listed() == ["pv"]
+    n.generators.loc["pv", "build_year"] = 2035  # today's site has none of it
+    assert listed() == []
+    assert "start_size" not in network_rules(n)
+
+
+@pytest.mark.live_solve
+def test_the_report_and_the_finance_inputs_carry_the_start_sizes(reset_backend):
+    from routers import simulation
+    from services.finance.report import assemble_finance_sections
+    from services.pypsa_service import PyPSAService
+
+    n, cfg = _pv(5.0, 9.0)
+    case, _base = _baseline_case(n, cfg)
+    report = assemble_finance_sections(run_case(case), case)
+    rows = report.sections["project"].payload["counterfactual"]["start_sizes"]
+    assert [(r["asset"], r["answer"]) for r in rows] == [("pv", None)]
+    PyPSAService.set_network(n)
+    simulation._state["solver_config"] = cfg
+    assert simulation.get_finance()["start_sizes"] == [{"asset": "pv", "size": "5 MW"}]
 
 
 def test_the_note_names_the_size_and_how_to_buy_it():
@@ -181,7 +343,9 @@ def test_the_case_key_changes_only_for_a_priced_start_size(
         extendable,
     ]
     assert (network_rules(n).get("start_size") == 1) is touched
-    commercial = {"value_flows": {"asset_owners": [{"asset_id": "pv"}]}}
+    commercial = {
+        "value_flows": {"asset_owners": [{"asset_id": "pv", "owner": "site"}]}
+    }
     listed = [{"asset": "pv", "size": "5 MW"}] if touched else []
     assert start_sizes(n, commercial, 0.07) == listed
     assert start_sizes(n, None) == []

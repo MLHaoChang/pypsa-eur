@@ -402,6 +402,8 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                     lcoe_r = num / de_r
                 else:
                     flags_m.append("lcoe_real_not_established:no_discounted_generation")
+        elif any(a.added_share == 0.0 for a in case.assets):
+            flags_m.append("lcoe_not_established:nothing_added")
         if case.counterfactual:
             flags_m.append("lcoe_on_incremental_value")
     m["lcoe_nominal_per_mwh"], m["lcoe_real_per_mwh"] = lcoe, lcoe_r

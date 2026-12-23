@@ -1949,6 +1949,7 @@ def _assets(n, owned_list, *, discount_rate: float | None = None,
             raise FinanceRefused("owner_asset_missing", f"{comp} {name!r} is not in the network")
         cap = _capacity(df, name, _CAPACITY_COLS[comp])
         there = kept.get((comp, name), 0.0)
+        added = 1.0
         if cap is not None and there > _EPS_MW:
             start = [p.overnight_cost for p in _parts(n, comp, name, df, there, discount_rate=discount_rate)[0]]
             worth = sum(start) if start and None not in start else 0.0
@@ -1956,6 +1957,7 @@ def _assets(n, owned_list, *, discount_rate: float | None = None,
             cap = max(cap - there, 0.0)
             if worth > 0.0 and (stated or {}).get(name) == "there":
                 flags.append(f"start_size_not_charged:{name}:{size}")
+                added = cap / (cap + there)
             elif worth > 0.0:
                 cap = None                          # its cost is unknown until the user says
                 flags.append(f"start_size_unanswered:{name}:{size}:{_num(worth)}")
@@ -1969,7 +1971,7 @@ def _assets(n, owned_list, *, discount_rate: float | None = None,
             flags += run_flags
         carrier = str(df.at[name, "carrier"]) if "carrier" in df.columns else None
         assets.append(AssetFinance(name=name, component=comp, overnight_cost=overnight,
-                                   lifetime_years=life, carrier=carrier or None, parts=parts))
+                                   lifetime_years=life, carrier=carrier or None, parts=parts, added_share=added))
         rates[name] = _fin(df.at[name, "discount_rate"]) if "discount_rate" in df.columns \
             else None
     return tuple(assets), rates, flags
@@ -2361,7 +2363,7 @@ def network_rules(n) -> dict[str, int]:
     from services.solver.process_uc import counts_starts
 
     rules = {"running_costs": lambda: counts_starts(n) or running_costs(n),
-             "start_size": lambda: _priced_start_sizes(n)}
+             "start_size": lambda: any(True for _ in _growing_starts(n))}
     out = {}
     for rule, touches in rules.items():
         try:
@@ -2373,28 +2375,24 @@ def network_rules(n) -> dict[str, int]:
 
 
 def _growing_starts(n):
-    """(component, frame, size column, name) of every asset that may grow from a size above 0."""
-    from services.results.baseline import _FRAMES
+    """(component, frame, size column, name) of every asset that may grow from a priced size above 0 that is
+    there in the first period."""
+    from services.results.baseline import _FRAMES, built_later, priced
 
     for comp, (frame, col) in _FRAMES.items():
         df = getattr(n, frame)
         if not df.empty:
             for name in df.index[df[f"{col}_extendable"].astype(bool) & (df[col] > _EPS_MW)]:
-                yield comp, frame, col, name
-
-
-def _priced_start_sizes(n) -> list[str]:
-    """The assets that may grow from a size above 0 and are not typed as free (E1-14)."""
-    return [name for comp, frame, _col, name in _growing_starts(n)
-            if has_parts(comp, getattr(n, frame).loc[name])
-            or _fin(getattr(n, frame).loc[name].get("overnight_cost")) != 0.0]
+                if priced(comp, df.loc[name]) and not built_later(n, df.loc[name]):
+                    yield comp, frame, col, name
 
 
 def start_sizes(n, commercial, discount_rate: float | None = None) -> list[dict]:
-    """`[{asset, size}]`: the owners' assets that may grow from a priced start size above 0,
-    for the finance inputs' block (E1-14). Empty when it cannot be read."""
+    """`[{asset, size}]`: the site party's assets that may grow from a priced start size above 0, for the finance
+    inputs' block (E1-14). Another owner's case has no comparison site. Empty when it cannot be read."""
     try:
-        owned = {o["asset_id"] for o in commercial["value_flows"]["asset_owners"]}
+        site = commercial.get("site_party", "site")
+        owned = {o["asset_id"] for o in commercial["value_flows"]["asset_owners"] if same_party(o["owner"], site)}
         out = []
         for comp, frame, col, name in _growing_starts(n):
             df = getattr(n, frame)
@@ -2870,7 +2868,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     kept = {(c, a): size for c, a, size in baseline.plan.fixed} if cf_lines and baseline is not None else {}
     assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate, kept=kept,
                                          stated=fin.start_size_by_asset)
-    if cf_lines and baseline is not None:            # the answer is stated beside the figures (E1-14)
+    if cf_lines:                                     # the answer is stated beside the figures (E1-14)
         mine = {name for _comp, name in invest_list}
         flags += [f"start_size_bought:{s['asset']}:{s['size']}" for s in start_sizes(n, cfg.commercial, lp_rate)
                   if s["asset"] in mine and fin.start_size_by_asset.get(s["asset"]) == "bought"]
@@ -2982,6 +2980,9 @@ def _canon(o):
         # Walk 03 case B: an asset without a terminal-only life keeps its hash.
         if isinstance(o, AssetFinance) and o.terminal_lifetime_years is None:
             del out["terminal_lifetime_years"]
+        # An asset the project adds whole (E1-14) keeps its hash.
+        if isinstance(o, AssetFinance) and o.added_share == 1.0:
+            del out["added_share"]
         # A line that is not a difference line (IPP ticket 01) keeps its hash.
         if isinstance(o, TemplateLine) and o.price_qty_mwh is None:
             del out["price_qty_mwh"]

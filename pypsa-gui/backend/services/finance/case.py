@@ -200,6 +200,9 @@ class AssetFinance:
     #: life, while `lifetime_years` stays infinite so only its refresh years replace it.
     #: None = the parts' own lifetimes. One effective part only (refused otherwise).
     terminal_lifetime_years: float | None = None
+    #: The share of the asset's final size that the project adds (E1-14); the rest is already on
+    #: the site, so its energy and throughput are not the investment's (LCOE, LCOS, a credit per MWh).
+    added_share: float = 1.0
 
     def __post_init__(self):
         if self.terminal_lifetime_years is not None:

@@ -253,6 +253,11 @@ export const HEADLINES: HeadlineSpec[] = [
     asks: 'Break-even for the PPA alone: the PPA’s price that reaches the target equity IRR, with the market sales and other revenue kept as they are.' },
 ]
 
+function lcoeReason(report: InvestmentCaseReportPayload): string | null {
+  const flag = reportFlags(report, 'project').find(f => f.startsWith('lcoe_not_established:'))
+  return flag ? LCOE_REASON_WORDS[flag.slice(flag.indexOf(':') + 1)] ?? UNDESCRIBED_REASON : null
+}
+
 export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   const top = report as Obj
   const out: Headline[] = []
@@ -272,6 +277,7 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
       const sec = h.section ? sectionOf(report, h.section) : null
       note = (isObj(raw) && typeof raw.reason === 'string' ? raw.reason : null)
         ?? (h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' ? solvePpaStatusWords(payload.solve_ppa_status) : null)
+        ?? (h.id.startsWith('lcoe') ? lcoeReason(report) : null)
         ?? (h.storage ? lcosReason(payload, h.id === 'lcos_real', lcosReasonWords) : null)
         ?? (sec && sec.status !== 'ok' ? sec.note ?? `the ${h.section} section is ${sec.status.replace(/_/g, ' ')}` : null)
     }
@@ -343,6 +349,7 @@ const LCOS_REASON_WORDS: Record<string, (tail: string) => string> = {
     return `the lifetime of ${assetLabel(v.slice(0, split))}, ${v.slice(split + 1).replace(/_/g, ' ')}, is not known`
   },
   terminal_needs_lp_rate: () => "the value at the end of the case needs the optimisation's discount rate",
+  nothing_added: v => `the project adds nothing to ${assetLabel(v)}, which is already on the site`,
   no_discharge: v => `${assetLabel(v)} does not discharge in the solved dispatch`,
   real_not_established: v => v === 'inflation_missing' ? 'the real figure needs an inflation rate' : UNDESCRIBED_REASON,
 }
@@ -355,6 +362,11 @@ function lcosReasonWords(reason: string): string {
   const colon = reason.indexOf(':')
   const words = LCOS_REASON_WORDS[colon < 0 ? reason : reason.slice(0, colon)]
   return words ? words(colon < 0 ? '' : reason.slice(colon + 1)) : UNDESCRIBED_REASON
+}
+
+/** Why the engine gives no LCOE (`lcoe_not_established:<reason>`). */
+const LCOE_REASON_WORDS: Record<string, string> = {
+  nothing_added: 'the project adds no generation to what is already on the site',
 }
 
 const PPA_NOT_ASKED = 'no PPA price was asked for. Ask for one under Solve for a PPA price in the finance inputs.'
@@ -985,6 +997,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   solve_ppa_irr_multiple_sign_changes: () => 'The cash flow behind the solved PPA price changes sign more than once, '
     + 'so the price that reaches the target IRR is not unique.',
   lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
+  lcoe_not_established: v => `The LCOE is not established: ${LCOE_REASON_WORDS[v] ?? UNDESCRIBED_REASON}.`,
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
   remaining_basis_written_off: v => `${taxLayerLabel(v)}: the tax value not yet depreciated is deducted in the last year of the case.`,
