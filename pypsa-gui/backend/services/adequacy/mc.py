@@ -2013,9 +2013,9 @@ def run_up_plan(inputs: MCInputs, *, from_level=None, storage_enabled: bool = Tr
     from services.adequacy.run_up import kept, make_plan
 
     def run(x, _areas, start, end, sizes, draws):
-        _run_blocks(x, draws=draws, seed=0, start=start, end=end, sizes=sizes,
-                    storage_enabled=storage_enabled, exclude_storage=exclude_storage,
-                    **kw)
+        return _run_blocks(x, draws=draws, seed=0, start=start, end=end, sizes=sizes,
+                           storage_enabled=storage_enabled,
+                           exclude_storage=exclude_storage, **kw)
 
     if not _active_storage(inputs, storage_enabled, exclude_storage):
         return None
@@ -2299,7 +2299,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``stop_event`` is read after each batch and in every step of one. A batch
     stopped on the way is dropped; ``BatchStopped`` if it was the first.
     """
-    from services.adequacy.run_up import disclosure
+    from services.adequacy.run_up import disclosure, raised
 
     simulate_blocks = _simulate_blocks if blocks_fn is None else blocks_fn
     seq = seed if isinstance(seed, np.random.SeedSequence) \
@@ -2406,7 +2406,10 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     w_pos = inputs.weights[inputs.weights > 0]
     floor = (float(w_pos.min()) / n_total) if (w_pos.size and n_total) else None
 
-    return {
+    # A ``blocks_fn`` has a run-up of its own (``mc_zonal``).
+    plan = (run_up_plan(inputs, **_storage_kw(sim_kwargs)) if blocks_fn is None
+            else None)
+    res = {
         "lole_hours": lole_mean,
         "lole_ci": lole_ci,
         "eue_mwh": eue_mean,
@@ -2432,9 +2435,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **({"pocket_states_drawn": _states_drawn(drawn)}
            if any(isinstance(k, tuple) for k in drawn or ()) else {}),
         # E4-03: the steps' length, only when a reader needs it.
-        **(disclosure(run_up_plan(inputs, **_storage_kw(sim_kwargs)),
-                      clock_field(inputs)) if blocks_fn is None else clock_field(inputs)),
+        **disclosure(plan, clock_field(inputs)),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
         **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
     }
+    return raised(res, plan)

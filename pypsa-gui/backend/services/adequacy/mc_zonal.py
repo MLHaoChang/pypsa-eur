@@ -426,9 +426,10 @@ def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True
     from services.adequacy.run_up import kept, make_plan
 
     def run(hub, areas, start, end, sizes, draws):
-        _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=0, start=start,
-                   end=end, sizes=sizes, storage_enabled=storage_enabled,
-                   grid_storage_enabled=grid_storage_enabled)
+        return _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=0,
+                          start=start, end=end, sizes=sizes,
+                          storage_enabled=storage_enabled,
+                          grid_storage_enabled=grid_storage_enabled)
 
     if not (_active_storage(z.hub, storage_enabled, ()) or (
             grid_storage_enabled
@@ -592,7 +593,7 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
     ``mc.mc_adequacy`` on the two-area block function — the same
     batching, convergence rule, CI and payload keys as the single-area MC.
     """
-    from services.adequacy.run_up import disclosure
+    from services.adequacy.run_up import disclosure, raised
 
     kw = {} if max_draws is None else {"max_draws": max_draws}
 
@@ -610,10 +611,10 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
             *(a.grid.units if a.grid is not None else ()),
             *(SimpleNamespace(name=f"common-mode event of {cm.link}", q=cm.q,
                               mttr_hours=cm.mttr_hours) for cm in a.common_mode))])
-    res.update(disclosure(run_up_plan(z, **{
-        k: v for k, v in sim_kwargs.items()
-        if k in ("storage_enabled", "grid_storage_enabled")}), clock))
-    return res
+    plan = run_up_plan(z, **{k: v for k, v in sim_kwargs.items()
+                             if k in ("storage_enabled", "grid_storage_enabled")})
+    res.update(disclosure(plan, clock))
+    return raised(res, plan)
 
 
 # ── WP3: the grid surplus as the COPT screening sees it ──────────────────

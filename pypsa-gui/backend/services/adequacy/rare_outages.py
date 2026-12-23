@@ -72,6 +72,7 @@ class RareOutage:
     draws_needed: int
     place: tuple = ()
     counted: tuple = ()
+    chain: object = dataclasses.field(default=None, compare=False, repr=False)
 
 
 def touch_probability(q: float, mttr_hours: float, steps: int, step_h=None) -> float:
@@ -160,6 +161,27 @@ def _marked(chains, i: int) -> tuple:
     return tuple(with_certain_outage(c) if j == i else c for j, c in enumerate(chains))
 
 
+def _touched(inputs, chain, k: int, repeats: int) -> float:
+    """The chance that a draw holds an outage of ``chain`` in period ``k`` or in ``repeats`` repeats before it."""
+    _label, start, end = inputs.periods[k]
+    times = 1 + (repeats if repeated(inputs)[k] else 0)
+    step_h = None if inputs.step_h is None else np.tile(inputs.step_h[start:end], times)
+    return touch_probability(
+        chain.q, chain.mttr_hours, (end - start) * times, step_h
+    )
+
+
+def _in_run_up(line: RareOutage, inputs, plan) -> RareOutage:
+    """``line`` with the chances of a simulation whose run-up is ``plan``."""
+    if plan is None:
+        return dataclasses.replace(line, chance=line.counted)
+    chance = tuple(
+        _touched(inputs, line.chain, k, plan.repeats) if p > 0.0 else 0.0
+        for k, p in enumerate(line.counted)
+    )
+    return dataclasses.replace(line, chance=chance)
+
+
 def _draws(n: int, rare, inputs, plan) -> int:
     """Draws for a run with an outage of every one of ``rare`` in every draw. With a run-up only a part of them have it
     in the counted hours, so it takes more draws, until they are as many steps as ``n`` draws of a year have (E4-35)."""
@@ -197,6 +219,12 @@ def _with_certain(inputs, areas, place: tuple) -> tuple:
     return inputs, tuple(area if i == k else a for i, a in enumerate(areas))
 
 
+def _all_certain(inputs, areas, rare) -> tuple:
+    for line in rare:
+        inputs, areas = _with_certain(inputs, areas, line.place)
+    return inputs, areas
+
+
 def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
     """Everything ``n_samples`` draws hold too few outages of."""
     n = int(n_samples or 0)
@@ -205,53 +233,53 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
     weights = np.asarray(inputs.weights, dtype=float)
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
     store = bool(_stores(inputs, areas))
-    # E4-35: with stores an outage before the counted hours can cost some of
-    # them, so a line is weighed by the chance of one in the run-up or in them.
-    # Whether it is drawn often enough goes by the counted hours alone.
-    plan = plan_of(inputs, areas) if store else None
-    again = repeated(inputs)
     out = []
     for name, kind, chain, place, members in _chains(inputs, areas):
         q = float(chain.q)
         if q <= 0.0:
             continue
-        chance, hours, mwh, counted = [], [], [], []
-        for (_label, start, end), twice in zip(inputs.periods, again):
-            if members and not any(_serves(u, start, end) for u in members):
-                p = 0.0
-            else:
-                step_h = None if inputs.step_h is None else inputs.step_h[start:end]
-                p = touch_probability(q, chain.mttr_hours, end - start, step_h)
-            rare = 0.0 < n * p < MIN_DRAWN
-            counted.append(p if rare else 0.0)
-            if rare and plan is not None and twice:
-                times = plan.repeats + 1
-                p = touch_probability(
-                    q,
-                    chain.mttr_hours,
-                    (end - start) * times,
-                    None if step_h is None else np.tile(step_h, times),
-                )
-            per_hour = (p if store else q) if rare else 0.0
-            w = weights[start:end]
-            chance.append(p if rare else 0.0)
-            hours.append(per_hour * float(w.sum()))
-            mwh.append(per_hour * float((w * load[start:end]).sum()))
-        if any(chance):
+        counted = []
+        for k, (_label, start, end) in enumerate(inputs.periods):
+            serves = not members or any(_serves(u, start, end) for u in members)
+            p = _touched(inputs, chain, k, 0) if serves else 0.0
+            counted.append(p if 0.0 < n * p < MIN_DRAWN else 0.0)
+        if any(counted):
             needed = math.ceil(MIN_DRAWN / min(p for p in counted if p > 0.0))
             out.append(
                 RareOutage(
                     str(name),
                     kind,
-                    tuple(chance),
-                    tuple(hours),
-                    tuple(mwh),
+                    tuple(counted),
+                    (),
+                    (),
                     needed,
                     place,
                     tuple(counted),
+                    chain,
                 )
             )
-    return out
+    if out and store:
+        # E4-35: with stores an outage before the counted hours can cost some of
+        # them, so a line is weighed by the chance of one in the run-up or in
+        # them, whose length is that of a simulation that holds such outages.
+        # Whether it is drawn often enough goes by the counted hours alone.
+        plan = plan_of(*_all_certain(inputs, areas, out))
+        out = [_in_run_up(line, inputs, plan) for line in out]
+
+    def bound(line):
+        """At most every hour of a draw with an outage, without a store only the outage's own."""
+        q = float(line.chain.q)
+        per_hour = [p if store or p == 0.0 else q for p in line.chance]
+        spans = [slice(a, b) for _label, a, b in inputs.periods]
+        return dataclasses.replace(
+            line,
+            hours=tuple(p * float(weights[x].sum()) for p, x in zip(per_hour, spans)),
+            mwh=tuple(
+                p * float((weights[x] * load[x]).sum()) for p, x in zip(per_hour, spans)
+            ),
+        )
+
+    return [bound(line) for line in out]
 
 
 def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
@@ -349,26 +377,25 @@ def with_rare_outages(
             return True
         return passes is not None and passes(raise_upper_end(res, lines, inputs))
 
-    plan = plan_of(inputs, areas) if _stores(inputs, areas) else None
-
     def simulated(hub, sides, lines):
+        """The run and ``lines`` with its chances: its run-up is longer where such an outage settles slowly."""
+        plan = plan_of(hub, sides) if _stores(inputs, areas) else None
+        lines = [_in_run_up(line, inputs, plan) for line in lines]
         draws = _draws(n, lines, inputs, plan)
         try:
             again = run(hub, sides, draws)
         except BatchStopped:
             return None
-        return again if int(again["n_samples"]) >= draws else None
+        return (again, lines) if int(again["n_samples"]) >= draws else None
 
     runs_left = MAX_EXTRA_RUNS
     if len(rare) > 1 and _stores_alike(_stores(inputs, areas)) and not settled(rare):
-        hub, sides = inputs, areas
-        for line in rare:
-            hub, sides = _with_certain(hub, sides, line.place)
-        together = simulated(hub, sides, rare)
+        together = simulated(*_all_certain(inputs, areas, rare), rare)
         if together is None:
             return raise_upper_end(res, rare, inputs)
         runs_left -= 1
-        ends = _upper_ends(together, inputs)
+        run_of_all, rare = together
+        ends = _upper_ends(run_of_all, inputs)
         rare = [_at_most(line, ends) for line in rare]
     rare.sort(key=lambda line: -sum(line.hours))
     for i in range(min(len(rare), runs_left)):
@@ -377,8 +404,9 @@ def with_rare_outages(
         alone = simulated(*_with_certain(inputs, areas, rare[i].place), rare[i : i + 1])
         if alone is None:
             break
-        ends = _upper_ends(raise_upper_end(alone, rare[i + 1 :], inputs), inputs)
-        rare[i] = _at_most(rare[i], ends)
+        run_of_it, [line] = alone
+        ends = _upper_ends(raise_upper_end(run_of_it, rare[i + 1 :], inputs), inputs)
+        rare[i] = _at_most(line, ends)
     return raise_upper_end(res, rare, inputs)
 
 

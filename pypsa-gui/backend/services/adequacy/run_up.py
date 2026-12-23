@@ -21,6 +21,9 @@ before left them.
   equally full after as many repeats as ``_met`` finds: a store can drain
   slower than it refills. The run-up is twice as long, since the share of draws
   that take longer shrinks by the same factor again.
+* What the start can still change is measured, in hours short, and goes on the
+  upper end of the range (``Plan.left``, ``raised``).
+* Where a year does not settle it, the stores start empty and the result says so.
 * It is at least as many repeats as cover ``REPAIRS`` times the longest repair
   time and a refill from empty without outages: an outage too rare for the
   draws of ``_met`` has that long to show.
@@ -32,7 +35,7 @@ year or stand for themselves alone.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -52,7 +55,7 @@ TRIAL_TOL = 1e-3
 NOT_REFILLED = (
     "The level of the storage does not settle: whether it starts full or empty still "
     "makes a difference after a year of the modelled hours. The simulation starts it "
-    "at the level it reaches from full, a year before the hours it counts."
+    "empty, so there can be fewer hours without supply than it says."
 )
 
 
@@ -65,6 +68,8 @@ class Plan:
     start: dict
     refills: bool
     longest_repair_h: float
+    #: Per period label the hours and MWh short that start can still change.
+    left: dict = field(default_factory=dict)
 
 
 def _hours(inputs, start: int, end: int) -> float:
@@ -141,30 +146,41 @@ def copies(inputs, repeats: int) -> list:
     ]
 
 
-def _met(inputs, run, areas, full: dict, most: int) -> int | None:
-    """After how many repeats stores that start full and stores that start
-    empty are equally full, with the same outages: in all but ``TRIAL_SHARE``
-    of the draws, whichever copy of the hours comes last. None: not after
-    ``most``."""
+def _trial(inputs, run, areas, full: dict, repeats: int) -> tuple:
+    """Stores that start full against stores that start empty, ``repeats`` before
+    the counted hours, with the same outages: ``(share of the draws that end
+    them with stores not equally full, {period: (hours, MWh) more short from
+    empty})``, over every copy of the hours."""
     empty = {lab: [np.zeros_like(x) for x in v] for lab, v in full.items()}
     which = [p[0] for p, x in zip(inputs.periods, repeated(inputs)) if x]
+    there = tuple(extend_area(a, inputs, repeats) if repeats else a for a in areas)
+    apart, more = 0.0, {lab: np.zeros(2) for lab in which}
+    for share, x in copies(inputs, repeats):
+        ends: list[dict] = [{}, {}]
+        first, then = (
+            run(x, there, start, end, None, TRIAL_DRAWS)
+            for start, end in zip((full, empty), ends)
+        )
+        differs = np.zeros(TRIAL_DRAWS, dtype=bool)
+        for lab in which:
+            for a, b, size in zip(ends[0][lab], ends[1][lab], full[lab]):
+                differs |= np.any(
+                    np.abs(a - b) > TRIAL_TOL * size[:, None] + 1e-9, axis=0
+                )
+            more[lab] += [share * (b - a).mean() for a, b in zip(first[lab], then[lab])]
+        apart += abs(share) * differs.mean()
+    return apart, {lab: np.clip(x, 0.0, None) for lab, x in more.items()}
+
+
+def _met(inputs, run, areas, full: dict, most: int) -> tuple | None:
+    """``(repeats, *_trial)``: after how many repeats, the counted hours among
+    them, all but ``TRIAL_SHARE`` of the draws forget whether their stores
+    started full or empty. None: not after ``most``."""
     n = 1
     while True:
-        there = tuple(extend_area(a, inputs, n - 1) if n > 1 else a for a in areas)
-        apart = 0.0
-        for share, x in copies(inputs, n - 1):
-            ends: list[dict] = [{}, {}]
-            for start, end in zip((full, empty), ends):
-                run(x, there, start, end, None, TRIAL_DRAWS)
-            differs = np.zeros(TRIAL_DRAWS, dtype=bool)
-            for lab in which:
-                for a, b, size in zip(ends[0][lab], ends[1][lab], full[lab]):
-                    differs |= np.any(
-                        np.abs(a - b) > TRIAL_TOL * size[:, None] + 1e-9, axis=0
-                    )
-            apart += abs(share) * differs.mean()
+        apart, more = _trial(inputs, run, areas, full, n - 1)
         if apart <= TRIAL_SHARE:
-            return n
+            return n, apart, more
         if n >= most:
             return None
         n = min(max(n + 1, n * 3 // 2), most)
@@ -216,15 +232,25 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     refills = met is not None
     repair = _longest_repair(inputs, areas)
     repeats = max(math.ceil(REPAIRS * repair / shortest), 1) + (refill or most)
-    repeats = max(repeats, min(2 * met, most) if refills else most)
+    repeats = max(repeats, min(2 * met[0], most) if refills else most)
     if from_level is not None:
         level = {lab: [x * float(from_level) for x in v] for lab, v in full.items()}
     else:
+        left = {}
+        if refills:
+            # Measured, and not below what one draw in many leaves: as many
+            # repeats again keep at most the same share of the difference.
+            _, now = _trial(inputs, run, areas, full, repeats)
+            left = {
+                lab: tuple(float(x) for x in np.maximum(now[lab], met[1] * met[2][lab]))
+                for lab in now
+            }
         # A period that stands for itself starts full, as it always did.
         level = {
-            lab: (level if x else full)[lab]
+            lab: (full if not x else level if refills else nothing)[lab]
             for (lab, _, _), x in zip(inputs.periods, which)
         }
+        return Plan(repeats, level, refills, repair, left)
     return Plan(repeats, level, refills, repair)
 
 
@@ -374,6 +400,24 @@ def histories(planned_states, planned_year, repeats: int) -> list:
     return out
 
 
+def raised(res: dict, plan: Plan | None) -> dict:
+    """``res`` (an MC result) with what the start of its stores can still change
+    on the upper ends of ``lole_ci`` and ``eue_ci``, per period and in total."""
+    left = {} if plan is None else {k: v for k, v in plan.left.items() if any(v)}
+    if not left:
+        return res
+    out = {**res, "by_period": dict(res.get("by_period") or {})}
+    for k, ci in enumerate(("lole_ci", "eue_ci")):
+        for lab, more in left.items():
+            row = out["by_period"].get(lab)
+            if row and row.get(ci):
+                row = {**row, ci: [row[ci][0], row[ci][1] + more[k]]}
+                out["by_period"][lab] = row
+        if res.get(ci):
+            out[ci] = [res[ci][0], res[ci][1] + sum(x[k] for x in left.values())]
+    return out
+
+
 def disclosure(plan: Plan | None, fields: dict) -> dict:
     """``fields`` (``mc.clock_field``) with the run-up of the result, and where
     the storage does not refill a line in the notes on its clock, which every
@@ -388,6 +432,8 @@ def disclosure(plan: Plan | None, fields: dict) -> dict:
             "refills": plan.refills,
         },
     }
+    if hours := sum(h for h, _ in plan.left.values()):
+        out["run_up"]["start_can_add_h"] = hours
     if not plan.refills:
         clock = fields.get("clock") or {}
         out["clock"] = {**clock, "notes": [*clock.get("notes", ()), NOT_REFILLED]}
