@@ -195,6 +195,7 @@ def test_prices_a_solve_may_have_written_are_no_series_of_the_user(
     from services.profile_gen.current import describe_current
 
     ctx = session_ctx(client)
+    _forget_the_store(ctx)  # the test network's own p_max_pu is in it
     ctx.network.generators_t.marginal_cost["g_a"] = 7.0
     out = describe_current(ctx, "generators", "marginal_cost", "g_a")
     assert out == {"exists": False}
