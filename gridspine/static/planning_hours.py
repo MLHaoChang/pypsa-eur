@@ -48,15 +48,21 @@ WORST_COLUMNS = (
 )
 
 
+#: How many ranges an hour list names before it only counts the rest.
+MAX_RANGES = 20
+
+
 def hour_ranges(hours) -> str:
-    """``[1, 5, 6, 7]`` as ``"1, 5-7"``."""
+    """``[1, 5, 6, 7]`` as ``"1, 5-7"``; past ``MAX_RANGES`` ranges, how many more hours there are."""
     out = []
     for h in sorted(set(map(int, hours))):
         if out and h == out[-1][1] + 1:
             out[-1][1] = h
         else:
             out.append([h, h])
-    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
+    text = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in out[:MAX_RANGES])
+    more = sum(b - a + 1 for a, b in out[MAX_RANGES:])
+    return f"{text} and {more} more hour{'' if more == 1 else 's'}" if more else text
 
 
 def period_hours(period, hours) -> str:

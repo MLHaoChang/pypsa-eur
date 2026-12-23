@@ -440,7 +440,9 @@ def test_an_existing_adequate_transformer_is_kept_at_zero_and_compensation_is_bo
     # every case is solved with that dispatch in place: the flow's PCC Q is the dispatch's
     pcc = out["pcc"].set_index(["period", "case"])
     assert pcc.at[(2040, "intact"), "q_mvar"] == pytest.approx(comp_.at["pcc_reactive", "value_with_measures"], abs=1e-6)
-    assert pcc.at[(2040, "N-1:TR1"), "q_mvar"] < 15.0 + 1.0                    # the bank stays in under N-1
+    # the bank stays in under N-1: 18.9 Mvar without it. The outage is outside the band, which is judged with
+    # everything in service (CAP-RESERVE-1; the 3 Mvar bank of the earlier margin left 15.6)
+    assert 15.0 < pcc.at[(2040, "N-1:TR1"), "q_mvar"] < 16.5
 
 
 def test_a_campus_without_needs_beyond_its_transformers_reports_reactive_as_not_needed(tmp_path):

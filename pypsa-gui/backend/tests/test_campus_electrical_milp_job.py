@@ -183,7 +183,8 @@ def test_a_second_job_is_refused_for_this_project_and_any_other_while_one_runs(h
     for project in (hub, other_hub):
         with pytest.raises(HTTPException) as exc:
             ce.start_milp_job(project, SETTINGS)
-        assert exc.value.status_code == 409 and "already running" in exc.value.detail
+        assert (exc.value.status_code, exc.value.detail) == (
+            409, "A joint optimisation is already running. Try again when it has finished.")
     assert ce._milp_key(other_hub) not in ce._MILP_JOBS
     finish(hub, engine)
     engine2 = FakeEngine(iterations=1)

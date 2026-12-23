@@ -39,6 +39,14 @@ def test_hours_are_named_as_ranges(hours, text):
     assert hour_ranges(hours) == text
 
 
+def test_a_long_list_of_hours_names_the_first_and_counts_the_rest():
+    """Every second hour of a year: 20 named, 4,360 counted."""
+    text = hour_ranges(range(0, 8760, 2))
+    assert text.startswith("0, 2, 4, ") and text.endswith(", 38 and 4360 more hours")
+    assert hour_ranges(range(0, 40, 2)).endswith(", 36, 38")
+    assert hour_ranges(range(0, 42, 2)).endswith(", 38 and 1 more hour")
+
+
 def _case(hour, loading=50.0, period=2030, **kw):
     row = dict(
         period=period,

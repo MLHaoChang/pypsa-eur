@@ -3358,9 +3358,8 @@ def start_milp_job(project, settings: dict) -> dict:
               "message": "the least-cost run first", "thread": None, "stop_event": threading.Event()}
     with _MILP_LOCK:
         if _record_running(_MILP_SLOT["active"]):
-            other = _MILP_SLOT["active"]["project"]
-            raise HTTPException(status_code=409, detail=f"a joint optimisation (MILP) is already running for project "
-                                                        f"'{other}'; wait for it to finish or cancel it")
+            raise HTTPException(status_code=409, detail="A joint optimisation is already running. "
+                                                        "Try again when it has finished.")
         previous = _MILP_JOBS.get(key)
         _MILP_JOBS[key] = record
         _MILP_SLOT["active"] = record
