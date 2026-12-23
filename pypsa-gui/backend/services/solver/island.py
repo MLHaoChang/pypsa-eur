@@ -1753,7 +1753,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
 
     if reserve_s is not None and reserve_s > FULL_RATING_S and len(gfm) == 1:
         _event_reserve_rows(n, m, sns, sns_p, coord, tag, gfm[0], p_store, reserve_s, steps)
-    elif reserve_s is not None:
+    elif reserve_s is not None and gfm:
         _battery_reserve_rows(n, m, sns, sns_p, coord, tag, gfm, reserve_s)
 
     # (c) GFM MVA at 0⁺: the GFM storage and the gensets online.
