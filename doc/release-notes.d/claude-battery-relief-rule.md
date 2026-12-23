@@ -2,4 +2,4 @@
 
 * Feat(pypsa-gui): A battery takes five new optional fields for that control: whether it has one, the connections it watches, how fast it starts, how often it fails to start, and the source. The API, the bulk edit, the workbook and the assistant take them; the form follows. Until then, the report and the assistant say how each battery counts; the result pages do not.
 
-* Fix(pypsa-gui): Import links that are entered as one physical connection now fail together in the reliability simulation, so one cable or transformer drawn as two links gives the result of one. Before, each link failed on its own.
+* Fix(pypsa-gui): Import links that are entered as one physical connection now fail together in the reliability simulation, so one cable or transformer drawn as two links gives the result of one. Before, each link failed on its own. Links without such an entry still count as separate connections, and a result with batteries says so.

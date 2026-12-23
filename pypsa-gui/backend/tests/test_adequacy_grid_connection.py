@@ -221,6 +221,25 @@ def test_a_connection_text_on_one_link_moves_nothing():
     assert _mc(_fleet(n)) == before
 
 
+def test_the_result_says_which_links_count_as_separate_connections():
+    """Without the text that joins two Links, the user has to see that each one counts by itself."""
+    note = (
+        "The study counts “a” and “b” as separate connections, so one can fail while the other still works. If they "
+        "are one cable or transformer, the supply is less reliable than this result says."
+    )
+    n = _site()
+    assert _words(_fleet(n)).count(note) == 1
+    n.links["physical_connection"] = "cable 1"
+    assert not any("separate connections" in x for x in _words(_fleet(n)))
+    # Nothing to tell apart: one connection, or none of them ever fails.
+    n = _site(links=(("a", 60.0),))
+    assert not any("separate connections" in x for x in _words(_fleet(n)))
+    n = _site()
+    n.links[["outage_rate_value", "mttr_hours"]] = np.nan
+    n.links["outage_rate_basis"] = ""
+    assert not any("separate connections" in x for x in _words(_fleet(n)))
+
+
 # ── the stated control ─────────────────────────────────────────────────────
 
 

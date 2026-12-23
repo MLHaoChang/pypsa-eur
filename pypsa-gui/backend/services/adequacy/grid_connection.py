@@ -475,6 +475,28 @@ GRID_AREA_NOTE = (
 )
 
 
+def _separate_note(inputs, uses) -> list[str]:
+    """Said where several known connections count one by one and one of them can fail: the user may have drawn one
+    cable or transformer as two links."""
+    from services.adequacy.mc import connection_names
+
+    names = connection_names(inputs)
+    if (
+        len(names) < 2
+        or not inputs.import_idx
+        or inputs.connection_unknown
+        or all(u.use == NOT_COUNTED for u in uses)
+    ):
+        return []
+    first = "one can fail while the other still works. If they are"
+    if len(names) > 2:
+        first = "one can fail while the others still work. If some of them are"
+    return [
+        f"The study counts {_quoted(names)} as separate connections, so {first} one cable or transformer, the supply "
+        "is less reliable than this result says."
+    ]
+
+
 def battery_field(inputs) -> dict:
     """``{"batteries": ...}``, how a run on ``inputs`` treats the batteries, or ``{}`` without one."""
     uses = tuple(getattr(inputs, "battery_uses", ()) or ())
@@ -488,7 +510,7 @@ def battery_field(inputs) -> dict:
                 {"cause": c, "names": list(names), "beside": b or None}
                 for c, names, b in causes
             ],
-            "notes": _notes(uses, causes),
+            "notes": _notes(uses, causes) + _separate_note(inputs, uses),
         }
     }
 
