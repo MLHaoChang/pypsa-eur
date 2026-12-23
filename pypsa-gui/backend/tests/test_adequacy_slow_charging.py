@@ -130,6 +130,31 @@ def test_two_parts_with_a_link_between_them_are_not_both_simulated():
     assert _unchecked(n)["not_checked"]
 
 
+def test_links_that_can_fail_together_are_not_simulated_one_by_one():
+    n = _shop()
+    _second(n, "other", bus0="island", bus1="side", p_nom=1.0, rate=1e-9)
+    n.links["common_mode_mttr_hours"] = 8.0
+    n.links["common_mode_rate"] = [
+        1e-9 if x in ("side_link", "other") else 0.0 for x in n.links.index
+    ]
+    _unchecked(n)
+    # One Link with such a rate has nothing to fail with.
+    n.links.at["other", "common_mode_rate"] = 0.0
+    _, payload, _ = _held(n)
+    [row] = payload["critical_parts"]["simulated"]
+    assert row["links"] == ["other", "side_link"]
+
+
+def test_a_link_without_outage_data_carries_nothing_to_a_part():
+    n = _shop()
+    _second(n, "other", bus0="island", bus1="side", p_nom=1.0, rate=1e-9)
+    n.links.at["other", "outage_rate_value"] = np.nan
+    _, payload, _ = _held(n)
+    [row] = payload["critical_parts"]["simulated"]
+    assert row["links"] == ["side_link"]
+    assert payload["eue_mwh"] >= 64.0 * 365 * (1 - 1e-4)
+
+
 # ── a part that supplies the hub ────────────────────────────────────────────
 
 
@@ -280,6 +305,45 @@ def test_a_feeder_beside_one_as_large_counts_only_with_it(into, back, kw, names)
     inputs = _two_links(into, back, **kw)
     lines = rare_outages._chains(inputs, ())
     assert [line[0] for line in lines] == names
+
+
+@pytest.mark.parametrize("eff, names", [(1.0, ["f", "g"]), (0.5, ["f and g"])])
+def test_a_store_sends_no_more_than_it_holds_after_its_losses(eff, names):
+    # 5 MW and 6 MWh: 5 MW without losses, 3 MW at half.
+    inputs = _two_links((20.0, 20.0), (3.5, 3.5))
+    store = replace(_bat("b", 5.0, 6.0), eff_dispatch=eff)
+    lines = rare_outages._chains(replace(inputs, storage=(store,)), ())
+    assert [line[0] for line in lines] == names
+
+
+def test_sizes_over_time_and_equal_losses_leave_the_feeders_alike():
+    half = np.where(np.arange(H) < H // 2, 0.0, 5.0)
+    same = (np.full(H, 0.9), np.full(H, 0.9))
+    inputs = _two_links((10.0, 10.0), (0.0, 0.0), back_eff=same, in_eff=same)
+    # The store is there in the second half only, and needs 10 MW then.
+    store = replace(_bat("b"), capacity_series=half)
+    inputs = replace(inputs, storage=(store,))
+    assert [x[0] for x in rare_outages._chains(inputs, ())] == ["f and g"]
+    [pocket] = inputs.pockets
+    small = replace(pocket, feeder_mw=(np.full(H, 9.0),) * 2)
+    cuts = rare_outages._feeder_cuts(small, inputs)
+    assert [some for some, _ in cuts] == [(0,), (1,), (0, 1)]
+    assert np.array_equal(cuts[0][1], np.where(half > 0, 1.0, 0.0))
+    # Where one of them costs something, both together are not listed again.
+    assert np.array_equal(cuts[2][1], np.where(half > 0, 0.0, 5.0))
+
+
+@pytest.mark.parametrize("n, listed", [(10, 1), (11, 11)])
+def test_many_feeders_are_listed_one_by_one(n, listed):
+    inputs = _two_links((10.0, 10.0), (0.0, 0.0))
+    [pocket] = inputs.pockets
+    pocket = replace(
+        pocket,
+        feeders=(*((f"f{i}", 1e-3, 48.0) for i in range(n)), ("sure", 0.0, 1.0)),
+        feeder_mw=(*(np.full(H, 10.0),) * n, np.zeros(H)),
+        back_mw=(np.zeros(H),) * (n + 1),
+    )
+    assert len(rare_outages._feeder_cuts(pocket, inputs)) == listed
 
 
 @pytest.mark.parametrize("step, names", [(1.0, ["f and g"]), (0.25, ["f", "g"])])
