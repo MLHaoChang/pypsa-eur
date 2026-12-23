@@ -33,6 +33,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import threading
 
 import yaml
@@ -162,6 +163,27 @@ def _no_strength(project, run) -> str:
     return "open_connection" if verdict == ce.STRENGTH_NOT_EVALUATED else "no_results"
 
 
+#: A name or carrier that says grid; a site's own ("microgrid", "off-grid", "grid-forming") does not.
+_GRID_WORD = re.compile(
+    r"(?<!micro)(?<!micro[ _-])(?<!off)(?<!off[ _-])grid(?![ _-]?form)", re.I
+)
+
+
+def _points_to_a_grid(n) -> bool:
+    """Whether anything in the network says it is a grid: a role, or a bus, generator or link by its name
+    or carrier (``commercial.binding._grid_like`` reads buses so, for a hint about direction)."""
+    tables = (n.buses, n.generators, n.links)
+    return any(
+        _GRID_WORD.search(str(word))
+        for t in tables
+        for word in (*t.index, *t["carrier"])
+    ) or any(
+        t["eh_role"].isin(["grid_supply", "grid_import"]).any()
+        for t in tables
+        if "eh_role" in t
+    )
+
+
 def _without_grid(project) -> str | None:
     """Why no campus run can give a grid strength, before one ran: ``no_connection`` (nothing in
     the network points to a grid), ``unmarked_connection`` (a grid, but no bus marked as the connection point) or
@@ -175,9 +197,7 @@ def _without_grid(project) -> str | None:
         marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
         poc = [b for b, v in zip(n.buses.index, marked) if campus_draft._marked(v)]
         if not poc:
-            named = select_import_links(n, ImportOverlaySpec(import_carriers=[]))
-            carriers = [*n.links["carrier"], *n.generators["carrier"]]
-            if named or any("grid" in str(c).casefold() for c in carriers):
+            if _points_to_a_grid(n):
                 return "unmarked_connection"
             # A plain AC or DC link may be an import too: the run then names what is missing.
             plain = select_import_links(n, ImportOverlaySpec())

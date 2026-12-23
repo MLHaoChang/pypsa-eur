@@ -108,6 +108,7 @@ describe('placement around the bus', () => {
     expect(zoneOf(byName('PV'))).toBe('north')
     expect(zoneOf(byName('Gas'))).toBe('north')
     expect(zoneOf(byName('DataHall'))).toBe('south')
+    expect(zoneOf({ typeId: 'dataHall', cls: 'Link' })).toBe('south')
     expect(zoneOf(byName('BESS'))).toBe('east')
     expect(zoneOf(byName('H2 tank'))).toBe('east')
     expect(zoneOf(byName('Electrolyser'))).toBe('west')

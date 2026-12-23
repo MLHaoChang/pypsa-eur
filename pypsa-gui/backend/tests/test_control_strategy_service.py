@@ -153,12 +153,15 @@ def test_no_strength_table_is_not_run(hub):
     assert cst.proposal(hub)["state"] == "not_run"
 
 
-def _take_the_grid_out(n):
-    """No mark, no import link and no grid plant: what an off-grid site has."""
-    n.buses["eh_poc"] = False
-    n.remove("Link", "grid_import")
-    grid = [g for g in n.generators.index if "grid" in n.generators.at[g, "carrier"]]
-    n.remove("Generator", grid)
+def _off_grid():
+    """An off-grid site: its own words say grid, but nothing in it is one."""
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "Microgrid bus", carrier="AC")
+    n.add("Generator", "genset", bus="Microgrid bus", carrier="microgrid diesel")
+    n.add("StorageUnit", "grid-forming BESS", bus="Microgrid bus", carrier="battery")
+    return n
 
 
 @pytest.mark.parametrize(
@@ -174,7 +177,7 @@ def test_a_project_without_the_grid_is_not_asked_for_a_run(hub, cause):
     if cause != "open_connection":
         n.buses["eh_poc"] = False
         if cause == "no_connection":
-            _take_the_grid_out(n)
+            n = _off_grid()
     else:
         n.links.loc["grid_import", ["p_min_pu", "p_max_pu"]] = 0.0
     n.export_to_netcdf(str(path))
@@ -183,31 +186,43 @@ def test_a_project_without_the_grid_is_not_asked_for_a_run(hub, cause):
     assert prop["reason"] == cst.NO_STRENGTH[cause]
 
 
+def _heat_demo():
+    from services.process_heat import build_two_level_heat_demo
+
+    return build_two_level_heat_demo()
+
+
+def _with(component, name, **attrs):
+    def build():
+        n = _off_grid()
+        n.add("Bus", "far", carrier="AC")
+        ends = {"bus": "far"} if component == "Generator" else {}
+        if component == "Link":
+            ends = {"bus0": "far", "bus1": "Microgrid bus"}
+        n.add(component, name, **ends, **attrs)
+        return n
+
+    return build
+
+
 @pytest.mark.parametrize(
-    ("what", "cause"),
+    ("build", "cause"),
     [
-        ("plant", "unmarked_connection"),
-        ("link", "unmarked_connection"),
-        ("ac_link", None),
+        (_heat_demo, "unmarked_connection"),
+        (_with("Bus", "Utility grid", carrier="AC"), "unmarked_connection"),
+        (_with("Generator", "Grid supply", carrier="AC"), "unmarked_connection"),
+        (_with("Generator", "utility", carrier="grid"), "unmarked_connection"),
+        (_with("Link", "tie", carrier="grid_import"), "unmarked_connection"),
+        (_with("Link", "tie", carrier="AC"), None),
     ],
 )
 def test_a_site_whose_connection_is_not_marked_is_never_called_off_grid(
-    hub, what, cause
+    hub, build, cause
 ):
-    """Only the mark is missing: a grid plant or a link with a grid carrier says so. A plain AC link may be
-    an import or an inner tie, so the run is asked for, whose refusal names what is missing."""
-    import pypsa
-
+    """Only the mark is missing: a name or a carrier says grid. A plain AC link may be an import or an
+    inner tie, so the run is asked for, whose refusal names what is missing."""
     path = project_registry.project_dir(hub) / "network.nc"
-    n = pypsa.Network(str(path))
-    _take_the_grid_out(n)
-    b0, b1 = n.buses.index[:2]
-    if what == "plant":
-        n.add("Generator", "utility", bus=b0, carrier="grid", p_nom=10.0)
-    else:
-        carrier = "grid_import" if what == "link" else "AC"
-        n.add("Link", "tie", bus0=b0, bus1=b1, carrier=carrier, p_nom=10.0)
-    n.export_to_netcdf(str(path))
+    build().export_to_netcdf(str(path))
     prop = cst.proposal(hub)
     assert (prop["state"], prop["cause"]) == ("not_run", cause)
 
