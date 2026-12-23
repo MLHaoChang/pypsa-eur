@@ -518,7 +518,7 @@ def test_rows_21_34_build_finance_case_refusals_then_flags():
     assert any(r.startswith("escalation_missing:") for r in res4.op.reasons["operating"])
 
     # 5. Rows 21–34 supplied.
-    fin = _rows_21_34(names, p_mw=_p_battery(n))
+    fin = _rows_21_34(names, p_mw=_p_battery(n), inflation=0.0)
     case = _case(n, cfg, fin)
     res = run_case(case)
     print("rows 21-34 supplied: sections", res.sections, "\n reasons", res.reasons,
@@ -530,9 +530,15 @@ def test_rows_21_34_build_finance_case_refusals_then_flags():
     # are skipped by D11).
     assert res.op.reasons["capex"] == []
     assert res.reasons.get("tax") and "tax_pack_missing" in res.reasons["tax"]
-    # C4 gate: consistent; inflation leg n/a (auto_discount_periods off).
+    # C4 gate: consistent, both sides at 0 inflation.
     assert res.gate["wacc_vs_discount_rate_consistent"] is True
-    assert res.gate["legs"] == {"discount_rate": "ok", "asset_rates": "ok", "inflation": "n/a"}
+    assert res.gate["legs"] == {"discount_rate": "ok", "asset_rates": "ok", "inflation": "ok",
+                                "annuity_basis": "ok"}
+    # A nominal case that states no inflation: unknown, not consistent (REAL-RATE-1).
+    unstated = run_case(_case(n, cfg, _rows_21_34(names, p_mw=_p_battery(n))))
+    assert unstated.gate["legs"]["inflation"] is None
+    assert unstated.gate["wacc_vs_discount_rate_consistent"] is None
+    assert unstated.metrics == res.metrics
     # D11 discloses the skipped meter Links on the case, never as lifetime flags.
     # DC chain 45: under the `fixed` replacement rule the battery's cycling life
     # is reported, not scheduled (the stated entries govern).

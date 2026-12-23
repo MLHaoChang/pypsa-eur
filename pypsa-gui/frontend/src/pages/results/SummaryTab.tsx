@@ -6,6 +6,8 @@
 // that was not set is not shown as met.
 import ResultsOutOfDate, { OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
+import { SETTINGS_NOT_KEPT_TEXT, useSettingsNotKept } from '../../hooks/useSettingsNotKept'
+import ResultState from '../../components/ResultState'
 import { showGridReadiness } from '../../layout/flowNavigation'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -177,6 +179,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // A figure the headline strip shows is not repeated as a card headline below
   // (one figure, one place). A card narrowed to one period keeps its own.
   const { data: headline } = useHeadlineKpis()
+  // The strip's unserved-energy card says it already: a view states it once.
+  const notKeptInStrip = selectedPeriod == null
+    && !!headline?.cards.some(k => k.id === 'unserved_energy' && k.reason === SETTINGS_NOT_KEPT_TEXT)
   const inStrip = (id: string) => selectedPeriod == null && !!headline?.cards.some(k => k.id === id && k.value != null)
   // The same holds for a figure the strip already says could not be computed
   // (ui-modern 06): the card would only repeat the strip's reason. A card
@@ -237,6 +242,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const resultsOutOfDate = useResultsOutOfDate()
   const caps = capacityRows(stats as Record<string, unknown>[] | null | undefined, selectedPeriod)
   const ll = (lostLoad ?? null) as LostLoadPayload | null
+  const settingsNotKept = useSettingsNotKept()
   const rm = reserveMarginVerdict(margin as ReserveMarginSummary | null | undefined)
   const target = (adequacy ?? null) as AdequacyReportPayload | null
   // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
@@ -427,6 +433,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
             </>
           ) : unreadable('lost_load') ? (
             <Absent>{unreadableText('The unserved energy')}</Absent>
+          ) : settingsNotKept ? (
+            !notKeptInStrip && <ResultState state="unavailable" reason={SETTINGS_NOT_KEPT_TEXT} />
           ) : lostLoadRead ? (
             <Absent>Unserved energy not modelled: no value of lost load was set, so the solve could not shed load.</Absent>
           ) : null}
