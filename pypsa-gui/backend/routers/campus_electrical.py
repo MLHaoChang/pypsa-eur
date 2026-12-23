@@ -450,7 +450,7 @@ def save_dc_load(
     changed unit's generators, ledger rows and finance settings together, in
     one undo step. 422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
-    ``dc_range_shortened`` (the stored load reaches past the snapshots) /
+    ``dc_range_shortened`` (the snapshots leave out steps of the stored load) /
     ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
     from services import dirty_state, project_registry
     from services.dc_candidates import KEYS as CANDIDATE_KEYS

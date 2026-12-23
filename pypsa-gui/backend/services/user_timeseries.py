@@ -760,9 +760,10 @@ def _on_the_axis(index, snapshots):
 
 
 def stored_beyond_the_snapshots(n, names) -> pd.Index | None:
-    """The index of a stored series of one of ``names`` that reaches past the
-    active network's snapshots, or None. Writing the shorter series over it
-    would leave the hours outside empty once the range is set back. A series
+    """The index of a stored series of one of ``names`` with steps that the
+    active network's snapshots leave out (a shorter range, a coarser step,
+    sampled weeks), or None. Writing the shorter series over it would leave
+    those steps empty once the time steps are set back. A series
     with no hour in common is another year's, which a save leaves alone."""
     if n is None or n is not PyPSAService.get_network():
         return None

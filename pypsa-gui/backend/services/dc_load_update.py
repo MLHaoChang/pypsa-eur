@@ -123,8 +123,9 @@ def update_dc_load(
     which refuses a PUE or critical-share change). A series that no longer
     matches what the stored spec produces was edited by the user: it is
     refused (``dc_series_edited``) unless ``overwrite_series``. While the
-    stored series reaches past the network's snapshots, the change is refused
-    (``dc_range_shortened``): the hours outside would have no load.
+    network's snapshots leave out steps of the stored series (a shorter range,
+    a coarser step, sampled weeks), the change is refused
+    (``dc_range_shortened``): the steps left out would have no load.
 
     ``solver_state`` is the live session's solver state (``solver_config``
     in it), which a candidate change edits under the solver-state lock."""
@@ -239,12 +240,14 @@ def update_dc_load(
             )
         beyond = stored_beyond_the_snapshots(network, dc_cooling_plant.SERIES_NAMES)
         if beyond is not None:
-            steps = beyond.get_level_values(-1)
+            steps = beyond.get_level_values(-1).unique().sort_values()
+            step_h = steps.to_series().diff().min().total_seconds() / 3600
             raise DcLoadUpdateError(
-                "dc_load: the time range is shorter than the stored load "
-                f"({steps.min():%Y-%m-%d %H:%M} to {steps.max():%Y-%m-%d %H:%M}), so this "
-                "change would leave hours without a load. Set the full range and "
-                "periods, make the change, then shorten the range again",
+                "dc_load: the project's time steps leave out part of the stored load "
+                f"({steps[0]:%Y-%m-%d %H:%M} to {steps[-1]:%Y-%m-%d %H:%M}, one value "
+                f"every {step_h:g} h), so this change would leave that part without a "
+                "load. Set the full time range with all its periods, that time step and "
+                "no sampled weeks, make the change, then set the time steps back",
                 None,
                 "dc_range_shortened",
             )

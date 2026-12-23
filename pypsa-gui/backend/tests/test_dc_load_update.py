@@ -1138,6 +1138,27 @@ def test_an_edit_on_a_shortened_range_is_refused_and_leaves_no_gap(
     assert _same_series(_inputs(session_ctx(client).network), edited)
 
 
+def test_a_coarser_step_refuses_the_edit_and_names_the_stored_step(
+    client, tmp_path, monkeypatch, tmp_projects_dir
+):
+    """The range is the full one already, so the advice names the step too."""
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_coarse")
+    _save(client, name, "true")
+    body = {"start": "2030-07-01T00:00:00", "end": "2030-07-07T23:00:00"}
+    url = f"/api/campus-electrical/{name}/dc-load"
+    snapshots = "/api/network/snapshots"
+    assert client.post(snapshots, json={**body, "freq": "3h"}).status_code == 200
+    r = client.put(url, json={"pue_at_design": 1.6})
+    detail = r.json()["detail"]
+    assert r.status_code == 409 and detail["error_kind"] == "dc_range_shortened"
+    assert "shorter" not in detail["message"]
+    assert "one value every 1 h" in detail["message"]
+    assert "no sampled weeks" in detail["message"]
+    # What it advises brings the edit through.
+    assert client.post(snapshots, json={**body, "freq": "h"}).status_code == 200
+    assert client.put(url, json={"pue_at_design": 1.6}).status_code == 200
+
+
 def test_a_confirmed_site_on_a_shortened_range_says_why_the_ambient_stays(
     client, tmp_path, monkeypatch, tmp_projects_dir
 ):
@@ -1155,7 +1176,7 @@ def test_a_confirmed_site_on_a_shortened_range_says_why_the_ambient_stays(
     _shorten(client, [], 48)
     outcome = _confirm(client, name, lat=5.0).json()["site_location"]
     assert outcome["ambient"] == "skipped"
-    assert "shorter than the stored load" in str(outcome)
+    assert "time steps leave out part of the stored load" in str(outcome)
 
 
 def test_another_years_range_keeps_the_stored_year_and_takes_the_edit(
