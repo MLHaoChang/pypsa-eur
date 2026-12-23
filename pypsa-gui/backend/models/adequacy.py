@@ -188,6 +188,7 @@ class NextHour(BaseModel):
     firm_mw: float
     shut: list[str] = Field(default_factory=list)
     at_limit: list[str] = Field(default_factory=list)
+    split_by: list[str] = Field(default_factory=list)
 
 
 class DecidingHour(BaseModel):
@@ -207,6 +208,10 @@ class DecidingHour(BaseModel):
     # Connections on the way to them that are shut in that hour, or carry all they can.
     shut: list[str] = Field(default_factory=list)
     at_limit: list[str] = Field(default_factory=list)
+    # Those at their limit that hold back their ring, because power splits by impedance there.
+    split_by: list[str] = Field(default_factory=list)
+    # Lines of rings that were built at another size, where the margin is missed: the solve split power by the old one.
+    resized: list[str] = Field(default_factory=list)
     # What feeds them but isn't counted by the margin.
     uncounted: list[str] = Field(default_factory=list)
     next: NextHour | None = None
@@ -285,7 +290,7 @@ class ReserveMarginBlock(BaseModel):
     imports_without_data: list[str] = Field(default_factory=list)
     # Judged by an older rule: the average over the peak hours, not the lowest one.
     judged_by_average: bool = False
-    # What the figure can't show and must not be passed on without: a ring of lines.
+    # Where the dispatch can differ from the figure, in a ring of lines. Must not be passed on without it.
     warning: str | None = None
 
 

@@ -55,6 +55,7 @@ class Way:
     eff: np.ndarray
     extendable: bool
     availability: float = 1.0
+    forward: bool = True  # from the branch's bus0 to its bus1, or a link
 
 
 def ordinary_ways(n, imports) -> list[Way]:
@@ -66,11 +67,87 @@ def ordinary_ways(n, imports) -> list[Way]:
             if comp == "links" and str(name) in imports:
                 continue
             extendable, ways = branch_ways(n, comp, name)
+            bus0 = str(getattr(n, comp).at[name, "bus0"])
             out += [
-                Way((comp, str(name)), a, b, mw, eff, extendable)
+                Way((comp, str(name)), a, b, mw, eff, extendable, forward=comp == "links" or a == bus0)
                 for (a, b), (mw, eff) in ways.items()
             ]
     return out
+
+
+@dataclass(frozen=True)
+class Line:
+    """A line or transformer in a ring. ``x``: the impedance PyPSA's solve takes for it, that of today's size, or
+    None where it has none. ``x_per``: the impedance it has at a size of ``per`` MW, for the size it gets."""
+
+    bus0: str
+    bus1: str
+    x: float | None
+    x_per: float
+    per: float
+
+
+def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
+    """Every line and transformer that lies in a ring. Empty for most networks, at the cost of one look."""
+    import pypsa
+
+    ringed = ring_branches(ways, None, np.inf)
+    if not ringed:
+        return {}
+    # Working them out writes to the network, and ``n`` is only read here.
+    now, sized = pypsa.Network(), pypsa.Network()
+    for net in (now, sized):
+        for comp in ("buses", "line_types", "transformer_types", "lines", "transformers"):
+            getattr(net.c, comp).static = getattr(n, comp).copy()
+    # Without a size there is no impedance to scale from: then that of 1 MVA, or of one line of its type.
+    per = {comp: getattr(n, comp).s_nom.astype(float).copy() for comp in ("lines", "transformers")}
+    none = {comp: mw <= 0 for comp, mw in per.items()}
+    typed = none["lines"] & n.lines.type.isin(n.line_types.index)
+    sized.lines.loc[typed, "num_parallel"] = 1.0
+    kv = n.lines.bus0.map(n.buses.v_nom)
+    per["lines"][typed] = (np.sqrt(3) * n.lines.type.map(n.line_types.i_nom) * kv)[typed]
+    per["transformers"][none["transformers"]] = sized.transformers.loc[none["transformers"], "s_nom"] = 1.0
+    for net in (now, sized):
+        try:
+            net.calculate_dependent_values()
+        except ValueError:  # a type that isn't there: the solve refuses it too
+            for comp in ("lines", "transformers"):
+                getattr(net, comp)[["x_pu_eff", "r_pu_eff"]] = np.nan
+    ac = n.buses.carrier == "AC"
+
+    def of(net, comp: str, name: str, bus0: str) -> float:
+        return float(getattr(net, comp).at[name, "x_pu_eff" if ac[bus0] else "r_pu_eff"])
+
+    out = {}
+    for comp, name in ringed:
+        row = getattr(n, comp).loc[name]
+        x, x_per = (of(net, comp, name, row.bus0) for net in (now, sized))
+        out[comp, name] = Line(
+            str(row.bus0), str(row.bus1), x if np.isfinite(x) else None, x_per, float(per[comp][name]))
+    return out
+
+
+def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
+    """The lines and transformers of rings that can carry nothing in one of ``hours``, though they are there: shut,
+    or without a size. For the margin that is an open switch. PyPSA's solve keeps such a line in its ring, and then
+    less power goes around it (E1-41)."""
+    from services.adequacy.supply_reach import _per_hour
+    from services.solver.adequacy import active_mask
+
+    every, dead = [], set()
+    for comp in ("lines", "transformers"):
+        df = getattr(n, comp)
+        there = active_mask(n, comp, period)
+        for name in df.index[there.reindex(df.index, fill_value=False).to_numpy(dtype=bool)]:
+            r = df.loc[name]
+            if r.s_nom <= 0 and (r.s_nom_extendable or comp == "transformers"):
+                continue
+            mw = _per_hour(n, comp, name, "s_max_pu", 1.0) * (1.0 if r.s_nom_extendable else r.s_nom)
+            if (mw[hours] <= 0).any():
+                dead.add((comp, str(name)))
+            one = np.ones(len(mw))
+            every.append(Way((comp, str(name)), str(r.bus0), str(r.bus1), one, one, False))
+    return sorted(name for _c, name in dead & set(ring_branches(every, hours, np.inf))) if dead else []
 
 
 def import_ways(n, caps: dict[str, tuple[float, float, float]]) -> list[Way]:
@@ -138,6 +215,7 @@ class PeriodFlow:
     load_buses: dict[str, tuple[str, ...]] = field(
         default_factory=dict
     )  # by the place they are joined in
+    lines: dict[tuple[str, str], Line] = field(default_factory=dict)  # ``impedances``
 
     @property
     def open(self) -> bool:
@@ -145,6 +223,29 @@ class PeriodFlow:
         return any(s.mw is None for g in self.groups for s in g.supplies) or any(
             mw is None for g in self.groups for mw in g.sizes.values()
         )
+
+    def resized(self, sizes: dict) -> list[str]:
+        """The lines and transformers of rings whose size changed, and so their impedance."""
+        return sorted({
+            b[1] for g in self.groups for b, _b0, _b1, x in g.ringed
+            if g.sizes.get(b, 1.0) is None and (mw := sizes.get(b) or 0.0) > 0
+            and (x is None or abs(mw - self.lines[b].per) > 1e-3)})
+
+    def built(self, sizes: dict) -> PeriodFlow:
+        """With the impedances that lines and transformers of these sizes have. The solve keeps today's."""
+        def scaled(g: Group) -> Group:
+            lines = []
+            for b, b0, b1, x in g.ringed:
+                if b in g.sizes and g.sizes[b] is None:
+                    mw, line = sizes.get(b) or 0.0, self.lines[b]
+                    if mw <= 0:
+                        continue
+                    x = line.x_per * line.per / mw if line.per > 0 else line.x_per
+                    x = x if np.isfinite(x) else None
+                lines.append((b, b0, b1, x))
+            return replace(g, ringed=tuple(lines))
+
+        return replace(self, groups=tuple(map(scaled, self.groups)))
 
     def firm(self, sizes: dict, until: float | None = None) -> dict:
         """``firm_mw`` and ``by_supply`` of the hour that decides (``at``, its group) and every group's own result,
@@ -163,7 +264,8 @@ class PeriodFlow:
 def deciding_hour(flow: PeriodFlow, got: dict, factor: float) -> dict:
     """The hour that decides ``got`` (``PeriodFlow.firm``): the loads that hold it down (none named when they are
     all the loads there are), what reaches them and what they need with the margin (``factor`` times the load), the
-    branches that are shut or at their limit on the way to them, and in how many peak hours the loads fall short.
+    branches that are shut or at their limit on the way to them, those at their limit that hold back their ring
+    (``split_by``), and in how many peak hours the loads fall short.
     ``next``: the lowest hour with another cause."""
     each = got["groups"]
 
@@ -188,6 +290,10 @@ def deciding_hour(flow: PeriodFlow, got: dict, factor: float) -> dict:
     def firm(g: int) -> float:
         return each[g]["factor"] * flow.peak
 
+    def splits(g: int, full: list) -> list[str]:
+        ringed = {b[1] for b, *_r in flow.groups[g].ringed} if each[g]["split"] else set()
+        return sorted(ringed & set(full))
+
     at = got["at"]
     group, one = flow.groups[at], each[at]
     held = one["dark"] or one["limiting"]
@@ -208,6 +314,7 @@ def deciding_hour(flow: PeriodFlow, got: dict, factor: float) -> dict:
         ),
         "shut": shut,
         "at_limit": sorted(set(full)),
+        "split_by": splits(at, full),
         "uncounted": [],
         "next": None,
     }
@@ -218,6 +325,7 @@ def deciding_hour(flow: PeriodFlow, got: dict, factor: float) -> dict:
                 "firm_mw": firm(g),
                 "shut": why[0],
                 "at_limit": sorted(set(why[1])),
+                "split_by": splits(g, why[1]),
             }
             break
     return out
@@ -243,13 +351,17 @@ def period_flow(
     load_mw: dict[str, np.ndarray],
     peak: float,
     most: float,
+    lines: dict[tuple[str, str], Line] | None = None,
 ):
-    """``groups``: ``[(hours, [(key, bus, MW or None, availability)])]``, hours in which every load keeps its part.
+    """``lines``: ``impedances``. ``groups``: ``[(hours, [(key, bus, MW or None, availability)])]``, hours in which every load keeps its part.
     ``load_mw``: MW per bus and hour. ``most``: the most all supplies together can ever have, so that a branch
     which passes it never binds. Of hours that are alike, the one with the largest load stands for all."""
     together = sum(load_mw.values()) if load_mw else np.zeros(1)
     out: dict[tuple, tuple] = {}
     whole = simple = True
+    lines = lines or {}
+    passive = [w for w in ways if w.branch in lines]
+    rings_at: dict[tuple, tuple] = {}
     load_buses: dict[str, set[str]] = {}
     for hours, members in groups:
         if not load_mw or not together[hours].any():
@@ -258,15 +370,21 @@ def period_flow(
         k = hours[0]
         arcs, sizes, joined, shut = [], {}, _Joined(), []
         both: dict[tuple, set] = {}
+        state = tuple((bool(w.mw[k] > 0), bool(w.mw[k] >= most)) for w in passive)
+        if state not in rings_at:
+            rings_at[state] = tuple(
+                (b, lines[b].bus0, lines[b].bus1, lines[b].x) for b in ring_branches(passive, hours[:1], most))
+        ringed = rings_at[state]
+        held = {b for b, *_r in ringed}
         for w in ways:
             mw, eff = float(w.mw[k]), float(w.eff[k])
             if mw <= 0 or eff <= 0:
                 if (w.mw > 0).any():
                     shut.append((w.branch, w.a, w.b))
                 continue
-            arcs.append(Arc(w.branch, w.a, w.b, mw, eff, w.availability))
+            arcs.append(Arc(w.branch, w.a, w.b, mw, eff, w.availability, w.forward))
             sizes[w.branch] = None if w.extendable else 1.0
-            if not w.extendable and mw >= most and eff == 1.0 and w.availability == 1.0:
+            if not w.extendable and mw >= most and eff == 1.0 and w.availability == 1.0 and w.branch not in held:
                 both.setdefault(w.branch, set()).add((w.a, w.b))
         for pairs in both.values():
             for a, b in pairs:
@@ -281,25 +399,27 @@ def period_flow(
             Supply(key, joined.of(bus), mw, weight) for key, bus, mw, weight in members
         ]
         arcs = [replace(a, a=joined.of(a.a), b=joined.of(a.b)) for a in arcs]
-        arcs = [a for a in arcs if a.a != a.b]
+        arcs = [a for a in arcs if a.a != a.b or a.branch in held]
         group = Group(
             tuple(supplies),
             tuple(arcs),
             loads,
             {b: mw for b, mw in sizes.items() if any(a.branch == b for a in arcs)},
+            ringed,
         )
         total = sum(loads.values())
         alike = (
             group.supplies,
             group.arcs,
+            group.ringed,
             tuple(sorted((b, round(mw / total, 9)) for b, mw in loads.items())),
         )
         closed = tuple((b, joined.of(x), joined.of(y)) for b, x, y in shut)
         if alike in out:
-            _g, held, _c = out[alike]
-            hours = np.concatenate([held, hours])
+            _g, before, _c = out[alike]
+            hours = np.concatenate([before, hours])
             hours = hours[np.argsort(-together[hours], kind="stable")]
-            if hours[0] == held[0]:
+            if hours[0] == before[0]:
                 group, closed = _g, _c
         out[alike] = (group, hours, closed)
         place = set(loads)
@@ -320,6 +440,7 @@ def period_flow(
         tuple(together[h] for _g, h, _c in found),
         tuple(c for _g, _h, c in found),
         {at: tuple(sorted(b)) for at, b in load_buses.items()},
+        lines,
     )
 
 
@@ -329,10 +450,12 @@ def seen(
     """What tells one peak hour from another (``states``): the branches' limits, up to the most that all supplies
     can have, and each load's part. Buses between which nothing can bind in any of these hours count as one."""
     joined, both = _Joined(), {}
+    held = set(ring_branches(ways, hours, most))
     for w in ways:
         if (
             not w.extendable
             and w.availability == 1.0
+            and w.branch not in held
             and (w.mw[hours] >= most).all()
             and (w.eff[hours] == 1.0).all()
         ):
@@ -344,7 +467,7 @@ def seen(
     rows = [
         x
         for w in ways
-        if joined.of(w.a) != joined.of(w.b)
+        if joined.of(w.a) != joined.of(w.b) or w.branch in held
         for x in (w.mw if w.extendable else np.minimum(w.mw, most), w.eff)
     ]
     loads: dict[str, np.ndarray] = {}
@@ -359,23 +482,25 @@ def seen(
     return rows
 
 
-def ring_branches(ways: list[Way], hours: np.ndarray, most: float) -> list[str]:
-    """The Lines and Transformers in a ring in which the figure can be too high: one of the ring can reach its
-    limit (it carries less than ``most``, what all supplies have, in one of ``hours``, or its size is open).
-    Read from the network as it is, before any buses are taken as one."""
+def ring_branches(ways: list[Way], hours: np.ndarray | None, most: float) -> list[tuple[str, str]]:
+    """The Lines and Transformers in every connected part of rings that can hold power back: one of the whole part
+    can reach its limit (it carries less than ``most``, what all supplies have, in one of ``hours``, or its size is
+    open). ``hours`` None: all. Read from the network as it is, before any buses are taken as one."""
     import networkx as nx
 
     g, weak = nx.MultiGraph(), set()
     for w in ways:
-        (comp, name), mw = w.branch, w.mw[hours]
-        if comp == "links" or not (mw > 0).any():
+        if w.branch[0] not in ("lines", "transformers"):
             continue
-        g.add_edge(w.a, w.b, key=name)
-        if w.extendable or (mw < most).any():
-            weak.add(name)
-    out: set[str] = set()
+        mw = w.mw if hours is None else w.mw[hours]
+        if not (mw > 0).any():
+            continue
+        g.add_edge(w.a, w.b, key=w.branch)
+        if w.extendable or (mw < most).any() or most == np.inf:
+            weak.add(w.branch)
+    out: set[tuple[str, str]] = set()
     for nodes in nx.biconnected_components(nx.Graph(g)):
-        ring = {name for *_ends, name in g.subgraph(nodes).edges(keys=True)}
+        ring = {branch for *_ends, branch in g.subgraph(nodes).edges(keys=True)}
         if len(ring) > 1 and ring & weak:
             out |= ring
     return sorted(out)
@@ -395,15 +520,24 @@ def in_the_hours(some: int, of: int) -> str:
     return f"{some} of the {of} peak hours"
 
 
-def ring_text(names: list[str]) -> str | None:
-    """The warning that goes wherever the figure goes."""
-    if not names:
-        return None
-    return (
-        f"The margin can be too high, because power in a ring can't choose its way: {quoted(names)}. The margin counts "
-        "every connection up to its own limit. In the network, power splits by impedance, so a weak connection "
-        "can hold back the strong ones beside it. So take the margin as the most that is possible."
-    )
+def ring_text(dead: list[str], loose: list[str]) -> str | None:
+    """Where the margin and the solve's dispatch differ in a ring, wherever the figure goes. ``dead``:
+    ``dead_in_a_ring``. ``loose``: the lines and transformers that have no impedance before they have a size."""
+    out = []
+    if dead:
+        out.append(
+            f"{quoted(dead)} can carry nothing in at least one peak hour. The margin takes "
+            f"{'it' if len(dead) == 1 else 'them'} as an open switch then, but the dispatch doesn't yet: it still "
+            "holds back the other connections of that ring. So in such an hour the margin can be higher than what "
+            "the dispatch delivers.")
+    if loose:
+        one = len(loose) == 1
+        out.append(
+            f"{quoted(loose)} {'has' if one else 'have'} no size today, and so no impedance. The solve lets power "
+            f"choose its way there, though in a ring it splits by impedance. So it can build "
+            f"{'a size' if one else 'sizes'} with which less arrives. The results count the margin again with the "
+            "impedance of the size that is built. With a size to start from, the solve counts the split too.")
+    return " ".join(out) or None
 
 
 class _Joined:
@@ -441,10 +575,11 @@ def only_imports_bind(
         rest = [a for a in g.arcs if a not in cap and {a.a, a.b} <= electrical]
         kept = [replace(a, share=a.share * a.eff, eff=1.0) for a in cap]
         arcs = [*kept, *(replace(a, share=np.inf, eff=1.0) for a in rest)]
+        arcs = [a for a in arcs if a.a != a.b]
         to_load = [Arc(("load", b), b, SITE, np.inf) for b in g.loads]
         sizes = {**g.sizes, **{a.branch: 1.0 for a in to_load}}
         return replace(
-            g, arcs=(*arcs, *to_load), loads={SITE: sum(g.loads.values())}, sizes=sizes
+            g, arcs=(*arcs, *to_load), loads={SITE: sum(g.loads.values())}, sizes=sizes, ringed=()
         )
 
     before = replace(flow, groups=tuple(free(g) for g in flow.groups))
@@ -517,6 +652,7 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
         "limits",
         [size.get(key) for _t, key, _mw in p.limits],
     )
-    add(p.loads, ">=", np.zeros(len(p.loads)), "loads")
+    add(p.loads, "=", np.zeros(len(p.loads)), "loads")
+    add(p.rings, "=", np.zeros(len(p.rings)), "rings")
     add([{p.factor: 1.0}], ">=", [factor], "margin")
     return len(p.columns)

@@ -35,9 +35,17 @@ def _margin_branch_limits(n, cfg) -> bool:
     return branch_limits_change_the_margin(n, cfg)
 
 
+def _margin_rings(n, cfg) -> bool:
+    """Issue 09: the reserve margin let power choose its way in a ring of lines."""
+    from services.solver.adequacy import ring_changes_the_margin
+
+    return ring_changes_the_margin(n, cfg)
+
+
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
+    "margin_rings": (1, _margin_rings),
 }
 
 

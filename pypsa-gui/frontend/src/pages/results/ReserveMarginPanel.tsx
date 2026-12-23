@@ -160,10 +160,15 @@ function quoted(names: string[]): string {
   return [shown.slice(0, -1).join(', '), shown[shown.length - 1]].filter(Boolean).join(' and ')
 }
 
-function causeText(c: { shut: string[]; at_limit: string[] }): string {
+function causeText(c: { shut: string[]; at_limit: string[]; split_by?: string[] }): string {
   const is = (names: string[], one: string, many: string) =>
     names.length === 0 ? [] : [`${quoted(names)} ${names.length === 1 ? one : many}`]
+  const by = c.split_by ?? []
+  const it = by.length < c.at_limit.length ? quoted(by) : by.length === 1 ? 'it' : 'they'
+  const split = by.length === 0 ? '' : `, where ${it} ${by.length === 1 ? 'holds' : 'hold'} back the connections `
+    + `beside ${by.length === 1 ? 'it' : 'them'}. In a ring, power splits by impedance and can't choose its way`
   return [...is(c.shut, 'is shut', 'are shut'), ...is(c.at_limit, 'is at its limit', 'are at their limits')].join(' and ')
+    + split
 }
 
 const hourText = (hour: string) => hour.replace(/(\d\d:\d\d):00$/, '$1')
@@ -193,6 +198,13 @@ export function decidingHourText(
     const hours = d.hours_short < n ? `${d.hours_short} of the ${n} peak hours`
       : n === 1 ? 'the peak hour' : `all ${n} peak hours`
     out.push(`There is too little in ${hours}.`)
+  }
+  const resized = d.resized ?? []
+  if (resized.length > 0) {
+    const one = resized.length === 1
+    out.push(`${quoted(resized)} ${one ? 'was' : 'were'} built at another size than ${one ? 'it has' : 'they have'} `
+      + 'today. That changes how power splits, and the solve did not count this. '
+      + 'A higher margin or more supply near the load closes the gap.')
   }
   // Where the load of that hour is the peak, what arrives is the firm capacity already.
   if (d.arrives_mw != null && row.peak_mw != null && d.load_mw > 0 && Math.abs(d.load_mw - row.peak_mw) > 0.05) {

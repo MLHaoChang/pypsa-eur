@@ -11,19 +11,22 @@ weight, and a grid import turns weight ``w`` into ``w`` times its availability. 
 
 * at each bus and weight, what goes out is what comes in,
 * the ways of one branch share its size,
-* what arrives at a load is at least the factor times that load.
+* what arrives at a load is the factor times that load,
+* around every ring of lines and transformers, the net flows times their impedances add up to 0 (the voltage law,
+  issue 09), as in PyPSA's own solve.
 
 With the sizes known, every hour stands alone. The equations are linear in the sizes too, so the solve uses the
 same ones for all hours at once, with the sizes as variables and one factor for them all (``program``).
 
-**What it leaves out.** Reactive power and the voltage law: in a ring the flow may split as it likes. The outage
-rates of ordinary branches. The power that hydrogen or heat demand takes from the plants on the way.
+**What it leaves out.** Reactive power. The angle of a phase-shifting transformer, which PyPSA's solve ignores too.
+The outage rates of ordinary branches. The power that hydrogen or heat demand takes from the plants on the way.
 """
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 
 import numpy as np
 
@@ -49,6 +52,7 @@ class Arc:
     share: float
     eff: float = 1.0
     availability: float = 1.0  # below 1 only for a grid import
+    forward: bool = True  # from the branch's bus0 to its bus1, or a link
 
 
 @dataclass(frozen=True)
@@ -59,12 +63,15 @@ class Group:
     arcs: tuple[Arc, ...]
     loads: dict[str, float]  # MW per bus
     sizes: dict[str, float | None]  # MW per branch; None: the solve chooses
+    # The lines and transformers in rings: (branch, bus0, bus1, impedance, or None where it has none and the
+    # voltage law leaves it out). Where two buses of ``arcs`` count as one, these still name the network's own.
+    ringed: tuple[tuple[str, str, str, float | None], ...] = ()
 
 
 @dataclass
 class Program:
-    """The equations by column number: ``balance`` rows are 0, a ``limits`` row is at most its MW or its size,
-    a ``loads`` row (what arrives, less the factor times the load) is 0 or more. ``factor`` is the column of the
+    """The equations by column number: ``balance`` and ``rings`` rows are 0, a ``limits`` row is at most its MW or its size,
+    and so is a ``loads`` row (what arrives, less the factor times the load). ``factor`` is the column of the
     factor, one for all hours. ``limited``: per ``limits`` row, the branch or supply it belongs to."""
 
     columns: list[tuple] = field(default_factory=list)
@@ -74,6 +81,7 @@ class Program:
         default_factory=list
     )  # (terms, whose size bounds them or None, MW)
     loads: list[dict[int, float]] = field(default_factory=list)
+    rings: list[dict[int, float]] = field(default_factory=list)
     limited: list = field(default_factory=list)
     factor: int = 0
 
@@ -104,6 +112,47 @@ def _left(until: float | None) -> float | None:
     return left
 
 
+@lru_cache(maxsize=512)
+def rings(lines: tuple[tuple[str, str, str, float | None], ...]) -> tuple[dict[str, float], ...]:
+    """The independent rings of ``lines`` (``Group.ringed``): per ring, each branch's impedance, negative where the
+    ring runs from its bus1 to its bus0."""
+    lines = [one for one in lines if one[3] is not None]
+    at: dict[str, list] = {}
+    for branch, a, b, x in lines:
+        at.setdefault(a, []).append((branch, b, x))
+        at.setdefault(b, []).append((branch, a, -x))
+    # One tree over the buses; every line outside it closes one ring.
+    up: dict[str, tuple] = {}
+    depth: dict[str, int] = {}
+    tree: set[str] = set()
+    for root in at:
+        if root in depth:
+            continue
+        depth[root], todo = 0, [root]
+        for bus in todo:
+            for branch, there, x in at[bus]:
+                if there not in depth:
+                    depth[there], up[there] = depth[bus] + 1, (branch, bus, x)
+                    tree.add(branch)
+                    todo.append(there)
+    out = []
+    for branch, a, b, x in lines:
+        if branch in tree:
+            continue
+        ring = {branch: x}  # a → b over the line, then back b → a over the tree
+        while a != b:
+            if depth[b] >= depth[a]:
+                one, b, z = up[b]
+                ring[one] = -z
+            else:
+                one, a, z = up[a]
+                ring[one] = z
+        most = max(map(abs, ring.values()))
+        if most > 0:
+            out.append({k: z / most for k, z in ring.items() if z})
+    return tuple(out)
+
+
 def _add_group(out: Program, g: int, group: Group) -> None:
     def column(key: tuple, upper: float = np.inf) -> int:
         out.columns.append((g, *key))
@@ -132,6 +181,7 @@ def _add_group(out: Program, g: int, group: Group) -> None:
                 out.limited.append(s.name)
     used: dict[str, dict[int, float]] = {}
     arrive: dict[str, dict[int, float]] = {}
+    net: dict[str, dict[int, float]] = {}
     while todo:
         bus, w = todo.pop()
         if group.loads.get(bus, 0.0) > 0:
@@ -149,6 +199,7 @@ def _add_group(out: Program, g: int, group: Group) -> None:
             there = node(arc.b, then)
             there[c] = there.get(c, 0.0) - arc.eff
             used.setdefault(arc.branch, {})[c] = 1.0 / arc.share
+            net.setdefault(arc.branch, {})[c] = 1.0 if arc.forward else -1.0
     out.balance.extend(balance.values())
     for branch, terms in used.items():
         size = group.sizes[branch]
@@ -164,6 +215,10 @@ def _add_group(out: Program, g: int, group: Group) -> None:
         for bus, mw in group.loads.items()
         if mw > 0
     )
+    for ring in rings(group.ringed):
+        row = {c: z * sign for branch, z in ring.items() for c, sign in net.get(branch, {}).items()}
+        if row:
+            out.rings.append(row)
 
 
 def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, float]]:
@@ -196,7 +251,8 @@ def firm_capacity(groups: list[Group], until: float | None = None) -> tuple[list
     """Every hour with its sizes known, and how many flows the solve would need for all of them. Per hour:
     ``factor``, ``by_supply`` (what arrives of each supply, together the factor times the loads), ``limiting`` (the
     loads that hold it down), ``dark`` (the loads that nothing reaches), ``at_limit`` (the branches that do) and
-    ``carries`` (the branches that power takes; None when nothing limits the figure)."""
+    ``carries`` (the branches that power takes; None when nothing limits the figure) and ``split`` (whether the
+    figure is lower because power splits by impedance)."""
     each = [_of_one_group(group, until) for group in groups]
     return each, sum(one.pop("flows") for one in each)
 
@@ -217,6 +273,7 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
         "dark": [],
         "at_limit": [],
         "carries": set(),
+        "split": False,
         "flows": len(p.columns),
     }
     out["dark"] = sorted(b for b, row in zip(buses, p.loads) if len(row) == 1)
@@ -237,8 +294,8 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
     rows = {
         "A_ub": matrix([terms for terms, _s, _mw in p.limits]),
         "b_ub": [mw for _t, _s, mw in p.limits],
-        "A_eq": matrix(p.loads + p.balance),
-        "b_eq": np.zeros(len(p.loads) + len(p.balance)),
+        "A_eq": matrix(p.loads + p.balance + p.rings),
+        "b_eq": np.zeros(len(p.loads) + len(p.balance) + len(p.rings)),
         "method": "highs-ipm" if len(cost) > _LARGE else "highs-ds",
     }
     bounds = [(0, u) for u in p.upper]
@@ -263,7 +320,9 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
     if res.status != 0:
         raise RuntimeError(f"the firm capacity could not be worked out: {res.message}")
     factor = float(res.x[f])
-    price = np.abs(res.eqlin.marginals[: len(buses)])
+    # What one MW more at a load costs. In a ring it can be negative: a load that draws power another way helps.
+    price = res.eqlin.marginals[: len(buses)]
+    around = res.eqlin.marginals[len(p.loads) + len(p.balance) :]
     x = res.x
     if len(group.supplies) > 1 and factor > 0 and len(cost) <= _LARGE:
         # Several splits between the supplies can give this figure. The one that takes them in their order
@@ -281,6 +340,7 @@ def _of_one_group(whole: Group, until: float | None) -> dict:
         "factor": factor,
         "by_supply": _shared_out([whole], _by_supply([group], p, x)),
         "limiting": [b for b, y in zip(buses, price) if y > 1e-3],
+        "split": bool((np.abs(around) > 1e-3).any()),
         "carries": {
             col[2]
             for c, col in enumerate(p.columns)
@@ -347,6 +407,8 @@ def _by_supply(
             value[i] = value.get(i, 0.0) + mw * col[3]
         else:
             _g, _k, branch, a, b, w = col
+            if a == b:  # a line of a ring between buses that count as one
+                continue
             arc = arcs[g][branch, a, b]
             i = nodes.setdefault((g, a, w), len(nodes))
             j = nodes.setdefault((g, b, _weight(w * arc.availability)), len(nodes))

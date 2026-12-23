@@ -264,13 +264,15 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
             df = getattr(n, comp)
             for name, mw in df.get(f"{nom}_opt", df[nom]).items():
                 sizes[comp, str(name)] = _fin(mw, 0.0)
-        built = flow.firm(sizes)
+        built = flow.built(sizes).firm(sizes)
         delivered[str(P)] = built["firm_mw"]
         for row, _cap in rows_by_period.get(str(P), []):
             row["credit_mw"] = built["by_supply"].get(f'{row["kind"]}:{row["name"]}', 0.0)
         if not peak:
             continue
         found = deciding_hour(flow, built, per["required_mw"] / peak)
+        # The solve splits power by the impedances of the old sizes, so a margin it met can be missed as built.
+        found["resized"] = flow.resized(sizes) if built["firm_mw"] < per["required_mw"] - 1e-3 else []
         found["uncounted"] = (per.get("deciding") or {}).get("uncounted") or []
         for one in filter(None, (found, found["next"])):
             one["hour"] = snapshot_label(n.snapshots[one.pop("at")])
