@@ -142,7 +142,12 @@ export function reachText(
   return `reaches the site in ${reached} of the ${peakHours} peak hours`
 }
 
-/** The loads that the connections and supplies cover least, with what reaches them and what they need. */
+/** Whether connections hold back or lose part of what several supplies could give. */
+export function supplyIsShared(assets: Pick<ReserveMarginAsset, 'capacity_mw' | 'derate' | 'firm_mw'>[]): boolean {
+  return assets.length > 1 && assets.some(a => a.capacity_mw * a.derate - a.firm_mw > 1e-3)
+}
+
+/** What holds the period's firm capacity down, in the peak hours in which it is lowest. */
 export function limitingLoadsText(row: Pick<ReserveMarginPeriod, 'limiting_loads' | 'n_peak_hours'>): string | null {
   const l = row.limiting_loads
   if (!l || l.buses.length === 0) return null
@@ -534,6 +539,12 @@ export function ReserveMarginPanel() {
                 assets={payload.assets}
                 peakHours={Object.fromEntries(payload.by_period.map(r => [r.period, r.n_peak_hours]))}
               />
+              {supplyIsShared(payload.assets) && (
+                <span className="text-[10px] text-muted" data-testid="rm-split-note">
+                  Connections limit or lose part of this supply. How a shared limit is split between supplies
+                  follows their order in the project, so only their total describes the site.
+                </span>
+              )}
             </div>
 
             <div className="flex flex-col gap-1">

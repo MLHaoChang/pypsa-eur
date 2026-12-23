@@ -75,7 +75,7 @@ Four have an ordinary branch between their supply and a critical bus. None of th
 
 ## Done for the reserve margin
 
-The firm capacity is the peak times the largest factor by which all loads can grow together, each branch at its limit (`services/solver/deliverable.py`, `margin_flow.py`). The check, the solve and the results use the same equations; a branch to be sized is a variable in the solve.
+Each peak hour has its own firm capacity: the peak times the largest factor by which that hour's loads, scaled to the peak, can grow together, each branch at its limit. The figure is the average over the peak hours, so a surplus at one load in one hour doesn't serve another load in another hour (`services/solver/deliverable.py`, `margin_flow.py`). The check, the solve and the results use the same equations; a branch to be sized is a variable in the solve.
 
 | Template | Fixed fleet before → after (MW) | Highest reachable before → after (MW) |
 |---|---|---|

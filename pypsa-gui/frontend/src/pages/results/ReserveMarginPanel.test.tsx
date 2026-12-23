@@ -22,7 +22,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi, simulationApi } from '../../api/simulation'
 import type { ReserveMarginPayload } from '../../api/simulation'
-import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, reachText, scopeSentence } from './ReserveMarginPanel'
+import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, reachText, supplyIsShared, scopeSentence } from './ReserveMarginPanel'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -308,6 +308,17 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(text('rm-limiting-2040')).toBe('nothing feeds the load at far in 2 of the 24 peak hours')
     expect(text('rm-limiting-2045')).toBe("the load at far is fed only by supply the margin doesn't count in 2 of the 24 peak hours: tank")
     expect(text('rm-imports-without-data')).toBe('Counted as always available, because no outage data was entered: poc.')
+  })
+
+  it('says that the split of a shared limit follows the order, only where a connection holds supply back', async () => {
+    const [first, ...rest] = PAYLOAD.assets
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
+      ...PAYLOAD, assets: [{ ...first, capacity_mw: 100, derate: 0.9, firm_mw: 40 }, ...rest],
+    })
+    renderPanel()
+    await screen.findByTestId('rm-split-note')
+    expect(text('rm-split-note')).toContain('only their total describes the site')
+    expect(supplyIsShared([{ capacity_mw: 100, derate: 0.9, firm_mw: 90 }, { capacity_mw: 0, derate: 1, firm_mw: 0 }])).toBe(false)
   })
 
   it('flags the energy-limited row (a reservoir takes full POWER credit while '
