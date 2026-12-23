@@ -231,6 +231,7 @@ def test_the_hold_reads_the_maintenance_note_and_no_digest_of_it(project):
             "project_dir",
             "sidecar_digests",
             "freshness_basis",
+            "stage_sizes_rule",
             "maintenance_note",
         }
     live.solver_state.pop("mw_probe", None)
