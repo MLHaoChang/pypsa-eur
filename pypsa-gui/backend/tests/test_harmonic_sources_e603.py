@@ -214,3 +214,80 @@ def test_storage_and_generation_carry_the_same_source_columns():
     want = {"harmonic_source", "harmonic_spectrum", "rated_mva"}
     for component in ("StorageUnit", "Generator"):
         assert want <= set(eh_columns_for(component)), component
+
+
+def test_the_go_to_names_the_field_that_is_missing(tmp_path):
+    for it, field in (
+        ({"harmonic_source": "6-pulse"}, "rated_mva"),
+        ({"rated_mva": 40.0}, "harmonic_source"),
+    ):
+        for row in _two(tmp_path, _site(**it)):
+            assert row["target"]["field"] == field
+
+
+def test_a_known_part_below_the_limit_is_a_floor_and_no_figure(tmp_path):
+    n = _site(rated_mva=1.0, harmonic_source="6-pulse")
+    known, _ = _two(tmp_path, n)
+    assert known["verdict"] == "pass" and known["project_value"] > 0
+    assert "at least" not in known["note"] and "THD" in known["note"]
+    n.add("StorageUnit", "ups", bus="mv", carrier="battery", p_nom=5.0)
+    thd, tdd = _two(tmp_path, n)
+    for row in (thd, tdd):
+        assert row["verdict"] == "unknown" and row["project_value"] is None
+        assert "t least" in row["note"]
+    # nothing known at all: no "at least 0 %"; everything declared linear: a stated 0 %
+    nothing, _ = _two(tmp_path, _site())
+    assert "at least" not in nothing["note"] and "THD" not in nothing["note"]
+    linear, _ = _two(tmp_path, _site(harmonic_source="linear"))
+    assert "THD 0 %" in linear["note"] and "at least" not in linear["note"]
+
+
+def test_one_store_has_and_two_have_no_inputs(tmp_path):
+    n = _site(harmonic_source="linear")
+    n.add("Store", "s1", bus="mv", e_nom=5.0)
+    for row in _two(tmp_path, n):
+        assert (row["target"]["component"], row["target"]["field"]) == ("Store", "bus")
+        assert "Store s1 has no harmonic inputs" in row["note"]
+    n.add("Store", "s2", bus="mv", e_nom=5.0)
+    for row in _two(tmp_path, n):
+        assert "Store s1, Store s2 have no harmonic inputs" in row["note"]
+
+
+def test_only_a_unit_marked_ups_is_a_ups():
+    units = {"a": {"kind": "ups"}, "b": {"kind": "bess"}, "c": "ups", "d": {}}
+    assert G._ups_names({"units": units}) == {"a"}
+    assert G._ups_names({"units": ["a"]}) == G._ups_names(None) == set()
+
+
+def test_the_strict_reading_is_blamed_only_when_it_alone_fails(tmp_path):
+    from gridspine.static import current_tdd as td
+
+    def noted(**it):
+        n = _site(**it)
+        n.add("Generator", "pv", bus="mv", carrier="solar", p_nom=5.0)
+        n.generators["harmonic_source"] = ["", "linear"]
+        return _two(tmp_path, n)[1]
+
+    both = noted(rated_mva=40.0, harmonic_source="6-pulse")
+    assert both["verdict"] == "warn" and "the site fails." in both["note"]
+    assert f"It fails {td.READING_ONLY}." not in both["note"]
+    neither = noted(harmonic_source="linear")
+    assert neither["verdict"] == "pass" and td.READING_ONLY not in neither["note"]
+
+
+def test_a_load_behind_a_converter_is_named_as_counted_twice(tmp_path):
+    n = _site(harmonic_source="linear")
+    for row in _two(tmp_path, n):
+        assert "counted beside" not in row["note"]
+    n.add("Bus", "dc", carrier="DC", v_nom=1.0)
+    n.add("Link", "rectifier", bus0="mv", bus1="dc", p_nom=5.0)
+    n.add("Load", "servers", bus="dc", p_set=1.0)
+    n.links["eh_process"] = n.links["eh_process"].fillna(False).astype(bool)
+    for table, name in ((n.links, "rectifier"), (n.loads, "servers")):
+        table.loc[name, ["rated_mva", "harmonic_source", "harmonic_spectrum"]] = [
+            1.0,
+            "6-pulse",
+            "",
+        ]
+    for row in _two(tmp_path, n):
+        assert "Load servers: counted beside the converter" in row["note"]
