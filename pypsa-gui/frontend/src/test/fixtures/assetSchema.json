@@ -1372,6 +1372,10 @@
        "fuel_cell",
        "battery",
        "ammonia_synthesis",
+       "electrolyser",
+       "hydrogen_store",
+       "wind_farm",
+       "solar_park",
        "own"
       ],
       "required": false,
@@ -3205,6 +3209,10 @@
        "fuel_cell",
        "battery",
        "ammonia_synthesis",
+       "electrolyser",
+       "hydrogen_store",
+       "wind_farm",
+       "solar_park",
        "own"
       ],
       "required": false,
@@ -4167,6 +4175,10 @@
        "fuel_cell",
        "battery",
        "ammonia_synthesis",
+       "electrolyser",
+       "hydrogen_store",
+       "wind_farm",
+       "solar_park",
        "own"
       ],
       "required": false,
@@ -4720,6 +4732,10 @@
        "fuel_cell",
        "battery",
        "ammonia_synthesis",
+       "electrolyser",
+       "hydrogen_store",
+       "wind_farm",
+       "solar_park",
        "own"
       ],
       "required": false,

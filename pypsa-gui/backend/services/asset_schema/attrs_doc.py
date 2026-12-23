@@ -24,9 +24,8 @@ from services.asset_schema.fields import FieldSpec, fields_for, known_components
 from services.asset_schema.schema import composite_parts
 
 _RULES = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
-    "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
-    "required. Price assets by overnight cost and lifetime (or parts); omit derived columns."
+    "Attributes by class (other PyPSA attributes and classes work too). Units: money per MW, MWh or MVA "
+    "(not kW); shares and efficiencies as fractions (0.4, not 40). * = required. Price assets by overnight cost and lifetime (or parts); omit derived columns."
 )
 
 
@@ -107,9 +106,9 @@ def _write() -> None:
 
 # BEGIN GENERATED (python -m services.asset_schema.attrs_doc --write)
 ATTRS_DOC = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
-    "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
-    "required. Price assets by overnight cost and lifetime (or parts); omit derived columns.\n"
+    "Attributes by class (other PyPSA attributes and classes work too). Units: money per MW, MWh or MVA "
+    "(not kW); shares and efficiencies as fractions (0.4, not 40). * = required. Price assets by "
+    "overnight cost and lifetime (or parts); omit derived columns.\n"
     "Bus: carrier,control=PQ|PV|Slack,country,unit,mwh_per_t (MWh/t),product_value,lost_production_value "
     "(EUR/unit),temperature_c (°C),pressure_bar (barg),sub_network,x (°E),y (°N),v_nom (kV),v_mag_pu_set "
     "(per unit),v_mag_pu_min (per unit),v_mag_pu_max (per unit).\n"
@@ -168,7 +167,7 @@ ATTRS_DOC = (
     "(EUR/MVA/yr),v_nom_0 (kV),v_nom_1 (kV),r (pu),x (pu),tap_ratio,phase_shift (°),b (per unit),g (per "
     "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost.\n"
     "Generator, Link, StorageUnit, Store also: "
-    "outage_range=primary_crusher|grinding_mill|flotation_line|stockpile_with_feeders_and_belts|fuel_cell|battery|ammonia_synthesis|own,failures_per_year_good"
+    "outage_range=primary_crusher|grinding_mill|flotation_line|stockpile_with_feeders_and_belts|fuel_cell|battery|ammonia_synthesis|electrolyser|hydrogen_store|wind_farm|solar_park|own,failures_per_year_good"
     " (per year),repair_hours_good (h),failures_per_year_bad (per year),repair_hours_bad (h)."
 )
 # END GENERATED

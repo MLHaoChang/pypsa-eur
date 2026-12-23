@@ -188,5 +188,27 @@ def test_each_case_of_a_study_keeps_the_park():
     assert swapped.capacity_mw == pytest.approx(typed.capacity_mw)
 
 
-def test_the_reserve_margin_takes_the_bad_case_off_once():
-    from services.adequacy.margin import reserve_margin_payload  # noqa: F401
+def test_the_reserve_margin_and_the_capacity_table_take_the_bad_case_off_once():
+    from services.adequacy.copt import build_copt
+    from services.solver.adequacy import firm_walk
+
+    out = R.CLASSES["wind_farm"].range.bad.out
+    for mw in (20.8, 52.0):
+        n = _net(mw)
+        row = next(m for m in firm_walk(n, {"b"}) if m["name"] == "park")
+        assert (row["p_nom"], row["rate"]) == (mw, out)
+        assert build_copt([_park(n)]).mean() == pytest.approx(mw * (1 - out))
+
+
+def test_the_check_before_a_run_says_what_an_assumed_range_does_to_an_output_over_time():
+    from services.validation_service import _check_profiled_occurrence_units
+
+    n = _net(52.0)
+    n.generators_t.p_max_pu["park"] = np.linspace(0.1, 0.9, H)
+    (said,) = [
+        i.message
+        for i in _check_profiled_occurrence_units(n)
+        if i.code == "profile_and_outage_modelled"
+    ]
+    assert "entered or assumed: park" in said
+    assert "average share out of service taken off in every hour" in said

@@ -257,7 +257,7 @@ def test_an_import_link_without_data_is_not_said_to_never_fail():
 # ── the certificate from figures given by hand ────────────────────────────
 
 
-def _by_hand(n, figures, *, storage=()):
+def _by_hand(n, figures, *, storage=(), areas=None):
     """``certify`` with ``figures(rates, repairs)`` in the place of the simulation; the study's state and every case."""
     from services.adequacy.copt import CoptUnit
 
@@ -265,7 +265,10 @@ def _by_hand(n, figures, *, storage=()):
     units = tuple(CoptUnit(g, 100.0, 0.0) for g in ("local0", "local1"))
     side = SimpleNamespace(units=units, storage=tuple(storage))
     frozen = SimpleNamespace(
-        mc_inputs=side, zonal_inputs=None, mc_pockets=(), critical_pockets=()
+        mc_inputs=side,
+        zonal_inputs=areas and SimpleNamespace(hub=side, areas=areas),
+        mc_pockets=(),
+        critical_pockets=(),
     )
     st = SimpleNamespace(
         network=n,
@@ -302,6 +305,19 @@ def _by_hand(n, figures, *, storage=()):
 
     R.certify(st, once, lambda _st: (None, frozen))
     return st, cases
+
+
+def test_a_grid_that_is_not_simulated_stops_no_certificate():
+    """Of two grids behind the plan one can have no simulated unit; its area then has no fleet."""
+    grid = SimpleNamespace(units=(), storage=())
+    areas = (SimpleNamespace(grid=grid), SimpleNamespace(grid=None))
+    st, cases = _by_hand(
+        _hub(local0="wide"),
+        lambda q, h, _c: {"lole": 1.0, "verdict": "pass"},
+        areas=areas,
+    )
+    assert len(cases) == 2
+    assert st.sections["certification"][1]["verdict"] == "pass"
 
 
 def test_every_case_gets_the_repair_time_of_its_end():
@@ -427,7 +443,9 @@ def test_the_check_turns_every_unit_alone_with_unlike_batteries(mwh, runs):
     units = {("generators", x): (A.CLASSES["wide"].range, "wide") for x in "ab"}
     metrics = {"lole_hours": 1.0, "lole_ci": [1.0, 1.0], "eue_ci": [0.0, 0.0]}
     calls = []
-    inputs = SimpleNamespace(storage=_batteries(*mwh), nyears=1.0, common_cause=())
+    inputs = SimpleNamespace(
+        units=(), storage=_batteries(*mwh), nyears=1.0, common_cause=()
+    )
     R.check(
         dict(metrics),
         lambda ends: calls.append(ends) or dict(metrics),
@@ -452,7 +470,7 @@ def test_a_miss_shows_the_goal_block_of_the_good_case():
         units,
         alike={u: u for u in units},
         goal_of=lambda m: {"verdict": "miss", "of": m["lole_hours"]},
-        inputs=SimpleNamespace(storage=(), nyears=1.0, common_cause=()),
+        inputs=SimpleNamespace(units=(), storage=(), nyears=1.0, common_cause=()),
         stop_event=threading.Event(),
     )
     assert goal == {"verdict": "miss", "of": 40.0}

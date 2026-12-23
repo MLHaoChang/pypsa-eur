@@ -2579,7 +2579,8 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         from services.adequacy.copt import (
             _membership_walk, occurrence_units, series_is_informative)
         from services.adequacy.metrics import electrical_columns
-        from services.adequacy.occurrence import FLAG_COL, flag_is_set
+        from services.adequacy.occurrence import (
+            FLAG_COL, RANGE_SOURCE, flag_is_set)
         rows = occurrence_units(n)
     except Exception:                                         # noqa: BLE001
         return []
@@ -2608,6 +2609,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         return sv if math.isfinite(sv) else 1.0
 
     modelled: list[str] = []
+    parks = False
     may_include: list[str] = []
     folded: list[str] = []
     ignored: list[str] = []
@@ -2636,8 +2638,10 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         # A typed q of 0 has no outages to sample; the series is honoured
         # exactly as a must-take unit's would be, and a sentence about
         # sampled outages would be false (shipped-code review, finding 4).
-        if has_series and str(row["source"]) == "asset" and q > 0.0:
+        if has_series and str(row["source"]) in ("asset", RANGE_SOURCE) \
+                and q > 0.0:
             modelled.append(name)
+            parks = parks or row["machine_mw"] > 0.0
         # The fold's own population: a static below 1 with NO column. A
         # static beside ANY column is inert everywhere — PyPSA reads the
         # column, so does the margin, and so does the fold (shipped-code
@@ -2688,14 +2692,18 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         issues.append(_warn(
             "profile_and_outage_modelled", "Generator", "",
             f"{len(modelled)} generator(s) carry BOTH an availability profile "
-            f"and outage data you entered: {names}{more}. The adequacy "
+            f"and outage data you entered or assumed: {names}{more}. The adequacy "
             "engines model both: outages are sampled on the availability "
             "series (available at the series' value when up, zero when "
             "down) and the COPT mixes the unit exactly per hour over its "
             "outage states. The reserve margin credits the same unit at "
             "(1 - q) x the profile's mean over its peak window, the same "
             "expectation (on a NaN hour the engines count 0 availability "
-            "while the margin's mean skips it). If the profile is a "
+            "while the margin's mean skips it). "
+            + ("A wind farm or solar park of ten machines or more has its "
+               "average share out of service taken off in every hour instead. "
+               if parks else "")
+            + "If the profile is a "
             "historical capacity factor that already accounts for outages, "
             "set p_max_pu_includes_outages on the asset so the rate is not "
             "applied on top of it.",

@@ -192,12 +192,12 @@ CLASSES: dict[str, MachineClass] = {
         "One pilot electrolyser in Australia, four months out in its first year, two of them for one part (Jemena, PDF pp. 4, "
         "16 and 18)",
     ),
-    "hydrogen_store_with_compressor": MachineClass(
-        "Hydrogen store with compressor",
+    "hydrogen_store": MachineClass(
+        "Hydrogen store",
         Range(End(7.4, 14.0), End(1.7, 1008.0)),
-        "Hours lost to compressor and store at 26 filling stations (H2ME D5.38, slides 10 and 12), divided over the failures "
+        "Store with its compressor: hours lost at 26 filling stations (H2ME D5.38, slides 10 and 12), divided over the failures "
         "of one test compressor (NREL tv019, slide 7)",
-        "One filling station out for 20 % of a year, planned stops included (SunLine, PDF p. 25), with six weeks of waiting "
+        "Store with its compressor: one filling station out for 20 % of a year, planned stops included (SunLine, PDF p. 25), with six weeks of waiting "
         "for parts per stop (NREL tv019, slide 10)",
     ),
     "wind_farm": MachineClass(
@@ -217,7 +217,6 @@ CLASSES: dict[str, MachineClass] = {
         "pp. 9 and 10)",
         "Per inverter: 5.4 % of the sunny hours out, the worst in ten of 182 US solar projects, every cause included (VDE "
         "Americas 2025); failures a year from an older survey (Lubin 2012, PDF p. 9)",
-        published=True,
         # A string inverter; ten of them make a park of 1 MW.
         machine_mw=0.1,
     ),

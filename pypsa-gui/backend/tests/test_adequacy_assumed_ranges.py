@@ -304,13 +304,19 @@ HOURS_OUT = {
     "fuel_cell": (8760 * 67 / 2763, 8760 * 1687 / 3104),
     "battery": (10.0, 1008.0),
     "ammonia_synthesis": (43.04, 143.915),
+    "electrolyser": (350.4, 2920.0),
+    "hydrogen_store": (103.6, 1713.6),
+    "wind_farm": (26.6, 237.0),
+    "solar_park": (2.97, 473.36),
 }
 
 
 def test_every_class_has_both_ends_and_says_what_they_rest_on():
     assert set(A.CLASSES) == set(HOURS_OUT)
     for key, c in A.CLASSES.items():
-        assert c.label and c.good_source and c.bad_source and not c.published, key
+        assert c.label and c.good_source and c.bad_source, key
+    # Two surveys of this very machine; the others lean on a comparable machine, one site or numbers worked out.
+    assert [k for k, c in A.CLASSES.items() if c.published] == ["wind_farm"]
 
 
 @pytest.mark.parametrize("key", HOURS_OUT)
