@@ -5,7 +5,8 @@ The unfavourable end of a delivered share, with the losses that no draw has show
 
 Every draw may be free of losses, or hold only the small ones, while two machines out together would cost weeks. The
 spread of the draws says nothing about such a loss. What it can cost has a limit, though: **from any hour on, a year
-misses no more on average than a year that begins in the worst state**, with every machine out and every store empty.
+misses no more on average than a year that begins in the worst state**, with every machine out, every store empty and a
+make-up period of every contract still open.
 So with W the share missed in a year from the worst state, whatever a year has missed when it passes W:
 
     expected missed share <= E[min(year's miss, W)] + P(year misses more than W) x W
@@ -17,12 +18,13 @@ So with W the share missed in a year from the worst state, whatever a year has m
 * **Repairs have no memory** (``mc.py``'s chains): a machine found out has the same time to go as one that has just
   failed, so "out" is one state. The app has no other repair times. With any other, the worst state would need the
   repair just begun, and ``worst_end`` more runs.
-* **Lost for good** (with make-up) shows at a deadline. The worst state then also owes a make-up period of contract,
-  and loses all of it: what later production brings of it, it takes from newer amounts at most one for one.
+* **What is still open** takes spare production, its own product's and that of the others. So the worst state begins
+  with all that a make-up period can leave open, for every product. **Lost for good** (with make-up) counts the most
+  that can be open as lost and does not credit what comes in of it.
 * **An outage too rare to be drawn** (``rare_outages.MIN_DRAWN``) is not in W. It has a line of its own: the chance
   that it happens at all x the share missed in a year that begins with it and everything else out.
 * **A machine whose failure helps** a product (it takes something the product needs, for another load) is running in
-  the worst state. One that does both is tried both ways.
+  the worst state. One that does both is tried both ways, and so is a common cause that stops both kinds.
 """
 
 from __future__ import annotations
@@ -188,6 +190,8 @@ def share_range(
     them stops the drawing (GK A2). ``worst`` and ``rare``: from ``product_lines`` with the same ``looks``."""
     from scipy.stats import norm
 
+    if missed.size < 2:
+        raise ValueError("a range needs two years or more")
     side = ERROR / 2.0 / looks
     mean = float(np.mean(missed))
     usual = float(norm.ppf(1.0 - side) * np.std(missed, ddof=1)) / math.sqrt(
@@ -196,7 +200,7 @@ def share_range(
     capped, above = (e / looks for e in ERRORS[:2])
     low = min(mean - usual, favourable_end(missed, worst, side))
     high = max(mean + usual, unfavourable_end(missed, worst, capped, above))
-    return max(0.0, low), high + rare
+    return max(0.0, low), min(1.0, high + rare)
 
 
 # ── the worst state ───────────────────────────────────────────────────────
@@ -236,17 +240,32 @@ def effects(system: ProductSystem, bus: int) -> dict:
     return out
 
 
-def _states(system: ProductSystem, bus: int) -> list[frozenset] | None:
-    """The machines that run at the start, for every version of the worst state; None when there are too many."""
+def _states(
+    system: ProductSystem, bus: int, chains: Sequence[Chain]
+) -> list[frozenset] | None:
+    """What is not out at the start, for every version of the worst state: machines, and ``(kind, name)`` of common
+    causes. None when there are too many versions. Only what ``chains`` can stop counts."""
     acts = effects(system, bus)
-    helping = {m for m, (hurts, helps) in acts.items() if helps and not hurts}
-    both = sorted(m for m, (hurts, helps) in acts.items() if hurts and helps)
-    if len(both) > MAX_BOTH_WAYS:
+    fail = {m for c in chains for m in c.machines}
+    helping = {m for m, (hurts, helps) in acts.items() if helps and not hurts} & fail
+    both = {m for m, (hurts, helps) in acts.items() if hurts and helps} & fail
+    always, either = set(helping), sorted((m,) for m in both)
+    for c in chains:
+        members = set(c.machines)
+        if c.kind != "event" or not members & (helping | both):
+            continue
+        if members <= helping:
+            always.add((c.kind, c.chain.name))
+        else:
+            either.append((c.kind, c.chain.name))
+    if len(either) > MAX_BOTH_WAYS:
         return None
+    # A machine of its own is a tuple of one, so that it sorts with nothing else.
+    names = [x[0] if len(x) == 1 else x for x in either]
     return [
-        frozenset(helping | set(running))
-        for k in range(len(both) + 1)
-        for running in itertools.combinations(both, k)
+        frozenset(always | set(running))
+        for k in range(len(names) + 1)
+        for running in itertools.combinations(names, k)
     ]
 
 
@@ -270,7 +289,8 @@ def here(dispatch: Dispatch) -> Callable[[Callable, Sequence], list]:
 
 
 def _worst_year(chains, seed, late: int, dispatch: Dispatch, task: tuple) -> dict:
-    """``{product: (missed, made up)}`` of a year from hour ``begin`` with only ``running`` in service at first."""
+    """``{product: (missed, made up)}`` of a year from hour ``begin``, with only ``running`` in service at first and
+    a make-up period of every contract open."""
     begin, run, running = task
     system = dispatch.system
     size = system.year.size
@@ -282,11 +302,16 @@ def _worst_year(chains, seed, late: int, dispatch: Dispatch, task: tuple) -> dic
         stream = np.random.default_rng(
             np.random.SeedSequence(seed.entropy, spawn_key=spawn_key)
         )
-        # A common cause that also stops a machine meant to run stays off at first.
-        path = _path(stream, c.chain, hours.size, not running & set(c.machines))
+        first = c.machines[0] if c.kind == "machine" else (c.kind, c.chain.name)
+        path = _path(stream, c.chain, hours.size, first not in running)
         for m in c.machines:
             down[m] = down[m] | path if m in down else path
-    account = dispatch.run(down, hours, full=0.0)
+    owed = {
+        p: np.resize(np.roll(system.demand[bus][system.year], -begin)[::-1], n)[::-1]
+        for p, (bus, terms) in system.products.items()
+        if (n := int(terms.make_up_hours))
+    }
+    account = dispatch.run(down, hours, full=0.0, owed=owed)
     return {
         p: (
             float(account.short[p][:size].sum()),
@@ -312,7 +337,9 @@ def worst_years(
     year = system.year
     late = max((t.make_up_hours for _b, t in system.products.values()), default=0)
     begins = [round(k * year.size / starts) for k in range(starts)]
-    versions_of = {p: _states(system, bus) for p, (bus, _t) in system.products.items()}
+    versions_of = {
+        p: _states(system, bus, chains) for p, (bus, _t) in system.products.items()
+    }
     every = dict.fromkeys(state for x in versions_of.values() for state in x or ())
     tasks = [(b, r, state) for state in every for b in begins for r in range(runs)]
     done = dict(zip(tasks, spread(partial(_worst_year, chains, seed, late), tasks)))

@@ -317,7 +317,7 @@ def test_a_machine_that_works_both_ways_is_tried_both_ways():
     assert np.all(_worst(n)["h2"]["in_time"][0] == 1.0)
 
 
-def _random_system(rng):
+def _random_system(rng, make_up=0):
     """Power, one or two electrolysers, and by chance a second product, one made of the first, a fuel cell, stores."""
     n = _network(48)
     n.add("Bus", ["hub", "h2"], carrier=["AC", "H2"])
@@ -346,35 +346,56 @@ def _random_system(rng):
         n.add("Store", "tank", bus="h2", e_nom=rng.uniform(20, 800))
     loads = list(n.loads.bus)
     rng.shuffle(loads)
-    return read_system(n, priority=loads if rng.random() < 0.5 else ())
+    order = loads if rng.random() < 0.5 else ()
+    products = [b for b in loads if b != "hub"] if make_up else ()
+    terms = [ProductTerms(p, make_up_hours=make_up) for p in products]
+    return read_system(n, priority=order, terms=terms)
 
 
 @pytest.mark.parametrize("seed", range(4))
 def test_no_state_misses_more_than_the_worst_one(seed):
-    """GK A2's condition 4: 50 random states each, with the same outages afterwards."""
-    rng, hours = np.random.default_rng(seed), 216
-    for _site in range(10):
-        system = _random_system(rng)
+    """GK A2's condition 4: 50 random states each, with the same outages afterwards: machines, stores, and what is
+    still open of every contract. Neither the share in time nor what is lost for good is larger."""
+    rng, hours, wait = np.random.default_rng(seed), 216, 48
+    for _system in range(10):
+        system = _random_system(rng, wait)
         dispatch, names = P.Dispatch(system), [m.name for m in system.machines]
-        h = np.resize(np.roll(system.year, -int(rng.integers(48))), hours)
+        h = np.resize(np.roll(system.year, -int(rng.integers(48))), hours + wait)
         chain = SimpleNamespace(q=0.08, mttr_hours=20.0, name="any")
-        later = {m: G._path(rng, chain, hours, False) for m in names}
-        first = {m: np.arange(hours) < rng.geometric(1 / 20) for m in names}
+        later = {m: G._path(rng, chain, h.size, False) for m in names}
+        first = {m: np.arange(h.size) < rng.geometric(1 / 20) for m in names}
+        most = {
+            p: np.full(wait, system.demand[b][0])
+            for p, (b, _t) in system.products.items()
+        }
 
-        def missed(running, full):
+        def missed(running, full, owed):
+            """Per product: short, lost for good, and what of the amounts open before never came in."""
             down = {m: later[m] | (first[m] & (m not in running)) for m in names}
-            short = dispatch.run(down, h, full=full).short
-            return {p: short[p].sum() for p in system.products}
+            x = dispatch.run(down, h, full=full, owed=owed)
+            return {
+                p: (
+                    x.short[p][:hours].sum(),
+                    (x.short[p] - x.made_up[p])[:hours].sum(),
+                    owed[p].sum() - (x.late[p] - x.made_up[p]).sum(),
+                )
+                for p in system.products
+            }
 
-        states = {
-            p: [missed(s, 0.0)[p] for s in G._states(system, bus)]
+        chains = [G.Chain("machine", SimpleNamespace(name=m), (m,)) for m in names]
+        worst = {
+            p: [missed(s, 0.0, most)[p] for s in G._states(system, bus, chains)]
             for p, (bus, _t) in system.products.items()
         }
         for _state in range(5):
             running = {m for m in names if rng.random() < 0.5}
-            found = missed(running, float(rng.random()))
-            for p, x in found.items():
-                assert x <= max(states[p]) + 1e-2
+            owed = {p: x * (rng.random(wait) < rng.random()) for p, x in most.items()}
+            found = missed(running, float(rng.random()), owed)
+            for p, (short, lost, never) in found.items():
+                assert short <= max(x[0] for x in worst[p]) + 1e-2
+                assert (
+                    lost + never <= most[p].sum() + max(x[1] for x in worst[p]) + 1e-2
+                )
 
 
 def test_the_range_covers_the_one_state_that_lost_more_for_good():
@@ -414,7 +435,8 @@ def test_the_range_covers_the_one_state_that_lost_more_for_good():
         account = P.Dispatch(system).run(down, np.resize(system.year, hours), full=full)
         return float((account.short["h2"] - account.made_up["h2"]).sum())
 
-    (state,) = G._states(system, system.products["h2"][0])
+    chains = [G.Chain("machine", SimpleNamespace(name=m), (m,)) for m in repairs]
+    (state,) = G._states(system, system.products["h2"][0], chains)
     worst, found = lost(state, 0.0), lost({"link:e0", "link:e1"}, 0.53)
     assert worst < found < 1.05 * worst
     assert found < worst + 720 * 21.9
@@ -507,20 +529,81 @@ def test_a_common_cause_is_one_chain_that_takes_out_all_its_members():
     assert all(0.0 < c.chain.q < 0.02 for c in own)
 
 
-def test_the_worst_state_begins_with_the_common_cause_too():
-    """Only the shared outage exists: it alone has to stop both, and a machine meant to run keeps it off."""
-    system = read_system(_pair())
+def test_a_common_cause_is_on_or_off_at_first_as_the_state_says():
+    system = read_system(_pair(), terms=[ProductTerms("h2", make_up_hours=0)])
     event = chains_of(system.machines, [_room()])[-1]
-    seed, dispatch = np.random.SeedSequence(1), P.Dispatch(system)
-    missed, _made_up = G._worst_year([event], seed, 0, dispatch, (0, 0, frozenset()))[
-        "h2"
-    ]
-    kept, _made_up = G._worst_year(
-        [event], seed, 0, dispatch, (0, 0, frozenset({"link:second"}))
-    )["h2"]
-    assert missed > kept
-    # What both miss is a multiple of the full contract: neither machine runs while the cause lasts.
-    assert missed / CONTRACT == pytest.approx(round(missed / CONTRACT), abs=1e-6)
+    dispatch = P.Dispatch(system)
+
+    def missed(*running):
+        task, seed = (0, 0, frozenset(running)), np.random.SeedSequence(1)
+        return G._worst_year([event], seed, 0, dispatch, task)["h2"][0] / CONTRACT
+
+    on, off = missed(), missed(("event", "room"))
+    # Both machines are out in every hour of the cause, so what is missed is whole hours of the contract.
+    assert on == pytest.approx(round(on), abs=1e-6)
+    assert on != off
+
+
+def _with_synthesis(q: float = 0.02):
+    """Hydrogen, and ammonia made of it: a failure of the synthesis leaves more hydrogen for its own contract."""
+    n = _failing(q=q, mttr=10.0)
+    n.add("Bus", "nh3", carrier="NH3")
+    data = {"outage_rate_value": q, "outage_rate_basis": "FOR", "mttr_hours": 500.0}
+    n.add("Link", "syn", bus0="h2", bus1="nh3", p_nom=5.0, efficiency=0.8, **data)
+    n.add("Load", "nh3", bus="nh3", p_set=2.0)
+    return read_system(n)
+
+
+def test_a_common_cause_of_a_helping_and_a_hurting_machine_is_tried_both_ways():
+    from services.adequacy.common_cause import CommonCauseGroup
+
+    system = _with_synthesis()
+    bus = system.products["h2"][0]
+    group = CommonCauseGroup(
+        "room", "shared_switchgear", ("link:electrolyser", "link:syn"), 0.3
+    )
+    alone, both = chains_of(system.machines), chains_of(system.machines, [group])
+    assert G._states(system, bus, alone) == [frozenset({"link:syn"})]
+    assert set(G._states(system, bus, both)) == {
+        frozenset({"link:syn"}),
+        frozenset({"link:syn", ("event", "room")}),
+    }
+    only = [G.Chain("event", SimpleNamespace(name="room"), ("link:syn",))]
+    assert G._states(system, bus, only) == [frozenset({"link:syn", ("event", "room")})]
+
+
+def test_a_machine_without_an_outage_is_not_tried_both_ways():
+    system = _with_synthesis()
+    assert G._states(system, system.products["h2"][0], []) == [frozenset()]
+
+
+def test_the_worst_state_owes_every_contract_in_the_order_it_was_missed(monkeypatch):
+    """The last hours before the start, the latest one last, for each product as long as its make-up period."""
+    n = _failing()
+    n.loads_t.p_set["offtake"] = pd.Series(np.arange(24.0) + 1, n.snapshots)
+    system = read_system(n, terms=[ProductTerms("h2", make_up_hours=50)])
+    dispatch, seen = P.Dispatch(system), []
+
+    def run(down, hours, *, full, owed):
+        seen.append((hours, full, owed))
+        zero = {"h2": np.zeros(hours.size)}
+        return P.Account(zero, zero, zero, np.zeros(0))
+
+    monkeypatch.setattr(dispatch, "run", run)
+    G._worst_year([], np.random.SeedSequence(1), 50, dispatch, (5, 0, frozenset()))
+    ((hours, full, owed),) = seen
+    assert full == 0.0 and hours.size == YEAR + 50
+    round_the_year = system.demand[system.products["h2"][0]][system.year]
+    expected = round_the_year[np.arange(5 - 50, 5) % YEAR]
+    np.testing.assert_array_equal(owed["h2"], expected)
+    np.testing.assert_array_equal(hours[:3], system.year[5:8])
+
+
+def test_a_range_ends_at_nothing_and_everything_and_needs_two_years():
+    assert G.share_range(np.ones(20), 1.0, 0.1)[1] == 1.0
+    assert G.share_range(np.zeros(20), 0.02, 0.0)[0] == 0.0
+    with pytest.raises(ValueError, match="two years"):
+        G.share_range(np.zeros(1), 0.02, 0.0)
 
 
 def test_an_outage_is_too_rare_when_the_runs_hold_too_few_of_it():
