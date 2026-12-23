@@ -316,7 +316,7 @@ export const projectsApi = {
       if (r.data.grid_study_warning) toast(r.data.grid_study_warning, { icon: '⚠️', duration: 12_000 })
       return r.data
     }),
-  load: (name: string) => client.get<ImportSummary & AccessFields>(`/projects/${encodeURIComponent(name)}`).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
+  load: (name: string, opts?: { skipErrorToast?: boolean }) => client.get<ImportSummary & AccessFields>(`/projects/${encodeURIComponent(name)}`, opts).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
   // B8 instant in-memory switch: make `name` the active backend context. No
   // destructive round-trip when the project is already resident (pure pointer
   // swap server-side); a cold project is built + hydrated + registered. 409 if

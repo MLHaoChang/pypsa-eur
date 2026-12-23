@@ -23,6 +23,7 @@ import ShareButton from './ShareButton'
 import { UI_MODE_TITLES, uiModeToast } from '../utils/uiMode'
 import { formatApiDetail } from '../api/client'
 import { mismatchSentence } from '../utils/projectMismatch'
+import { replacedSentence } from '../utils/projectReplaced'
 import { evaluateMutation, readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../utils/mutationGuard'
 import { useAuthMode } from '../auth/AuthModeProvider'
 import UserMenu from './UserMenu'
@@ -572,6 +573,11 @@ export default function AppHeader() {
     const mismatch = useUIStore.getState().projectMismatch
     if (mismatch) {
       toast.error(mismatchSentence(mismatch))
+      return
+    }
+    const replaced = useUIStore.getState().projectReplaced
+    if (replaced && replaced === currentProject) {
+      toast.error(replacedSentence(replaced))
       return
     }
     // Read-only guard — the keyboard shortcut (Ctrl+S) bypasses the disabled

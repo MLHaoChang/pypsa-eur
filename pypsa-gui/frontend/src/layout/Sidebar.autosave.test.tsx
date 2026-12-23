@@ -75,12 +75,29 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
-  useUIStore.setState({ projectMismatch: null, autosaveEnabled: false })
+  useUIStore.setState({ projectMismatch: null, projectReplaced: null, autosaveEnabled: false })
 })
 
 async function tickAutosave() {
   await act(async () => { await vi.advanceTimersByTimeAsync(FIVE_MIN + 10) })
 }
+
+describe('autosave after the project was replaced', () => {
+  it('waits while the replaced project is the open one, and saves again after the reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderSidebar()
+    await waitFor(() => expect(networkApi.getMeta).toHaveBeenCalled())
+    act(() => { useUIStore.getState().setProjectReplaced('demo') })
+    await tickAutosave()
+    await tickAutosave()
+    expect(projectsApi.save).not.toHaveBeenCalled()
+    expect(logLines().filter(l => /Autosave skipped — “demo” was replaced/.test(l))).toHaveLength(2)
+    expect(toast.error).not.toHaveBeenCalled()
+    act(() => { useUIStore.getState().setProjectReplaced(null) })
+    await tickAutosave()
+    await waitFor(() => expect(projectsApi.save).toHaveBeenCalledTimes(1))
+  })
+})
 
 describe('autosave while the tab and the backend disagree', () => {
   it('posts nothing and logs one WARN per tick', async () => {

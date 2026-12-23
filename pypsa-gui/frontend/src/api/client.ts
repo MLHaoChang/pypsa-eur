@@ -8,6 +8,7 @@ import { CSRF_HEADER, needsCsrfHeader, readCsrfToken } from './csrf'
 import { lockRefusalCode } from '../utils/lockState'
 import { useUIStore } from '../store/uiStore'
 import { PROJECT_MISMATCH, mismatchAllows, mismatchSentence } from '../utils/projectMismatch'
+import { PROJECT_REPLACED } from '../utils/projectReplaced'
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -98,9 +99,11 @@ const QUIET_MUTATION_URLS = ['/simulation/preflight']
 // when no AC power flow is on record. A missing precondition, not a failed
 // read: the tab shows it as "not run yet" with the switch to the LP dispatch,
 // and retrying never helps, so a toast would only mislead.
+//
+// `project_context_replaced` — ProjectReplacedBanner says it once, with Reload.
 const QUIET_TOAST_CODES = new Set([
   'solver_in_flight', 'project_locked', 'study_in_flight', PROJECT_MISMATCH,
-  'cost_basis_mismatch', 'source_not_available',
+  'cost_basis_mismatch', 'source_not_available', PROJECT_REPLACED,
 ])
 
 // `project_lookup_unavailable`: the server refused a request because it could
@@ -210,6 +213,10 @@ client.interceptors.response.use(
         : typeof data?.detail?.error_kind === 'string'
           ? (data.detail.error_kind as string)
           : undefined
+    if (code === PROJECT_REPLACED) {
+      const ui = useUIStore.getState()
+      ui.setProjectReplaced(ui.currentProject)
+    }
     const msg = formatApiDetail(data?.detail ?? err.message)
     const method = (err.config?.method ?? '').toUpperCase()
     const url = err.config?.url ?? ''

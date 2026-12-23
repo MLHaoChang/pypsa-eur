@@ -58,7 +58,9 @@ export default function StatusBar() {
   // a failed poll to depth 0 renders "Project is up-to-date" — a claim that
   // the user's work is safe, made from an answer we never received. The
   // unknown state is its own state, and it is the one worth being loud about.
-  const dirtyUnknown = undoErrored
+  // A project that was replaced on the server has no known save state either.
+  const replaced = useUIStore(s => s.projectReplaced !== null && s.projectReplaced === s.currentProject)
+  const dirtyUnknown = undoErrored || replaced
   // `unsaved` covers solver results too; `depth` stays the count below, which
   // is a question about EDITS and still correctly reads 0 after a solve.
   const dirty = !dirtyUnknown && !!undoInfo?.unsaved
@@ -160,7 +162,7 @@ export default function StatusBar() {
   const savedLine = dirty
     ? (dirtyCount === 0 ? 'Unsaved changes'
       : dirtyCount === 1 ? '1 unsaved change' : `${dirtyCount} unsaved changes`)
-    : relative ? `Saved ${relative}`
+    : relative && !replaced ? `Saved ${relative}`
     : null
 
   return (
@@ -191,8 +193,8 @@ export default function StatusBar() {
           aria-hidden
           className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
           style={{ background: dirtyUnknown ? 'var(--color-muted)' : dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
-          title={dirtyUnknown
-            ? 'Unknown save state — could not reach the backend to check for unsaved edits'
+          title={replaced ? 'Unknown save state — the project was replaced; reload it'
+            : dirtyUnknown ? 'Unknown save state — could not reach the backend to check for unsaved edits'
             : dirty ? (dirtyCount === 0 ? UNSAVED_UNCOUNTED
               : `${dirtyCount} unsaved edit${dirtyCount === 1 ? '' : 's'}`) : 'Project is up-to-date'}
         />

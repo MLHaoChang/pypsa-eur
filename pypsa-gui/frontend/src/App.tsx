@@ -60,6 +60,7 @@ import LockBanner from './components/LockBanner'
 import RunStrip from './components/runStatus/RunStrip'
 import RunNotices from './components/runStatus/RunNotices'
 import ProjectMismatchBanner from './components/ProjectMismatchBanner'
+import ProjectReplacedBanner from './components/ProjectReplacedBanner'
 import { ProjectMismatchWatcher } from './hooks/useProjectMismatchDetection'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import AssistantDock from './components/AssistantDock'
@@ -696,6 +697,7 @@ export default function App() {
         {/* Renders only while this tab's project and the backend's binding
             disagree; the tab's writes are paused until Reload or Switch. */}
         <ProjectMismatchBanner />
+        <ProjectReplacedBanner />
 
         {/* ── Project opening progress ───────────────────────────────── */}
         <ProjectOpeningBanner />

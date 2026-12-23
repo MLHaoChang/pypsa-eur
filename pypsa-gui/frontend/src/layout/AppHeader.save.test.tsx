@@ -48,7 +48,7 @@ const reject409 = (detail: unknown) => Object.assign(new Error('Request failed w
 
 beforeEach(() => {
   vi.clearAllMocks()
-  useUIStore.setState({ currentProject: 'demo', projectName: 'demo', uiMode: 'expert', projectMismatch: null })
+  useUIStore.setState({ currentProject: 'demo', projectName: 'demo', uiMode: 'expert', projectMismatch: null, projectReplaced: null })
   useUIStore.getState().setLockState(WRITABLE)
   useSimulationStore.setState({ status: 'idle', logLines: [] })
 })
@@ -60,6 +60,14 @@ describe('header Save refusals', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
     expect(projectsApi.save).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith(SENTENCE)
+  })
+
+  it('after the open project was replaced: says why and posts nothing', async () => {
+    useUIStore.setState({ projectReplaced: 'demo' })
+    renderHeader()
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
+    expect(projectsApi.save).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('“demo” was replaced'))
   })
 
   it('a study_in_flight 409 shows the backend sentence, not "[object Object]"', async () => {

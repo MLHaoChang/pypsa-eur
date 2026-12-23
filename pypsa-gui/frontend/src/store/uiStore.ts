@@ -546,6 +546,9 @@ interface UIStore {
   // is suspended, chat Send is gated and ProjectMismatchBanner offers Reload
   // or Switch. In-memory only; cleared by an agreeing sample or a switch.
   projectMismatch: ProjectMismatch | null
+  /** The project that was replaced on the server while it was open here; ProjectReplacedBanner
+   *  shows, and autosave waits, while it is the open one. */
+  projectReplaced: string | null
   // Docked comparison rail (lives inside the Results view). Independent of
   // activeSlidePanel so the A-vs-B CompareView can coexist with the live
   // Results tabs and persist across result-tab switches until explicitly
@@ -802,6 +805,7 @@ interface UIStore {
   readStoredDockOpen: () => boolean
   setProjectSwitchInProgress: (v: boolean) => void
   setProjectMismatch: (v: ProjectMismatch | null) => void
+  setProjectReplaced: (v: string | null) => void
   setCompareRailOpen: (v: boolean) => void
   toggleCompareRail: () => void
   setCompareRailWidth: (px: number) => void
@@ -916,6 +920,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   projectSwitchInProgress: false,
   projectSwitchDepth: 0,
   projectMismatch: null,
+  projectReplaced: null,
   compareRailOpen: storedCompareRailOpen(),
   compareRailWidth: storedCompareRailWidth(),
   bottomTabRequest: null,
@@ -1187,6 +1192,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
     return { projectSwitchDepth: depth, projectSwitchInProgress: depth > 0 }
   }),
   setProjectMismatch: (v) => set({ projectMismatch: v }),
+  setProjectReplaced: (v) => set({ projectReplaced: v }),
   setCompareRailOpen: (v) => {
     try { localStorage.setItem(COMPARE_RAIL_KEY, v ? 'true' : 'false') } catch { /* noop */ }
     set({ compareRailOpen: v })

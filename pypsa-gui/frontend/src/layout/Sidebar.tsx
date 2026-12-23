@@ -34,6 +34,7 @@ import NewProjectWizard from './NewProjectWizard'
 import ProjectPicker from '../components/ProjectPicker'
 import { evaluateMutation } from '../utils/mutationGuard'
 import { mismatchSentence } from '../utils/projectMismatch'
+import { replacedSentence } from '../utils/projectReplaced'
 import { flushPendingEdgeDeletes } from '../utils/pendingEdgeDeletes'
 import { flushPendingSitesToServer } from '../site3d/sitesStore'
 import { SItem, SectionHdr, SubHdr } from './sidebar/SidebarRows'
@@ -469,6 +470,12 @@ function ProjectSectionContent({
     if (mismatch) {
       if (opts?.silent) appLog('WARN', `Autosave skipped — ${mismatchSentence(mismatch)}`)
       else toast.error(mismatchSentence(mismatch))
+      return false
+    }
+    const ui = useUIStore.getState()
+    if (ui.projectReplaced && ui.projectReplaced === ui.currentProject) {
+      if (opts?.silent) appLog('WARN', `Autosave skipped — ${replacedSentence(ui.projectReplaced)}`)
+      else toast.error(replacedSentence(ui.projectReplaced))
       return false
     }
     const verdict = evaluateMutation(readOnly, readOnlyReason)

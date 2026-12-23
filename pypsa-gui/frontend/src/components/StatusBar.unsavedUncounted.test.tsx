@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import StatusBar, { UNSAVED_UNCOUNTED } from './StatusBar'
@@ -49,5 +49,16 @@ describe('StatusBar unsaved state without undoable edits', () => {
     renderBar()
     await waitFor(() => expect(screen.getByTitle('Project is up-to-date')).toBeTruthy())
     expect(screen.queryByText('Unsaved changes')).toBeNull()
+  })
+
+  it('a replaced project: neither "Saved" nor up to date until it is reloaded', async () => {
+    vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 0, unsaved: false } as never)
+    useUIStore.setState({ projectReplaced: 'Alpha', lastSavedByProject: { Alpha: new Date().toISOString() } })
+    renderBar()
+    await waitFor(() => expect(screen.getByTitle(/the project was replaced; reload it/)).toBeTruthy())
+    expect(screen.queryByText(/^Saved/)).toBeNull()
+    act(() => { useUIStore.setState({ projectReplaced: null }) })
+    await waitFor(() => expect(screen.getByTitle('Project is up-to-date')).toBeTruthy())
+    expect(screen.getByText(/^Saved/)).toBeTruthy()
   })
 })
