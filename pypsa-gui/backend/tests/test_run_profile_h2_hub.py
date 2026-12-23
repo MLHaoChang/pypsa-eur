@@ -347,7 +347,8 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     the store-fed fuel cell is not credited (GK A (20) AL-1). The loop runs to
     a verdict and the LOLE rule evaluates it (GK A (21) AL-8):
     - eh_h2_hub meets the goal of 2 h/yr on the first solve, the rule passes and
-      the run completes: 0.68 h/yr (0.17 to 1.18) in 2,000 draws;
+      the run completes: 0.68 h/yr in 2,000 draws, a low sample (256,000 give
+      1.62 to 1.72);
     - eh_h2_hub_staged misses on the import's outages alone and no lever moves
       them, so the rule reads fail and the run stops at the result gate: 38.7 h
       (37.0 to 40.3) in 128,000 draws against a goal of 36 over the horizon. 500

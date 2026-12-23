@@ -122,10 +122,11 @@ def test_the_limit_ends_undecided_and_says_what_it_would_take(monkeypatch):
     assert "after 2,000 draws" in text and f"{goal['settle_draws']:,} draws" in text
 
 
-def test_the_looks_need_not_be_whole_batches():
-    """The first look at 600 draws, although draws come in batches of 250."""
-    far = _draw(_plan(), 0.2 * EXACT, first=600)
-    assert far["n_samples"] == 600
+def test_a_batch_ends_at_the_next_look():
+    """Batches of 400, the first look at 600: 400 draws, then 200."""
+    plan = E.PlanDraws(_plan(), 0.2 * EXACT, first=600)
+    res = mc.mc_adequacy(_plan(), draws=400, max_draws=plan.limit, seed=E.loop_seed(0), until=plan)  # fmt: skip
+    assert (plan.verdict, res["n_samples"]) == ("miss", 600)
 
 
 @pytest.mark.parametrize(
@@ -304,6 +305,10 @@ def test_feeders_too_rare_to_draw_bring_their_energy_too():
     feeders = (("a", 1e-4, 24.0), ("b", 1e-4, 24.0))
     (line,) = E.PlanDraws(_plan(feeders=feeders), 1.0).rare_pockets
     assert sum(line.mwh) == pytest.approx(1e-8 * 168 * 5.0)
+    plan = _plan(feeders=feeders)
+    twice = dataclasses.replace(plan, weights=2.0 * plan.weights)
+    (line,) = E.PlanDraws(twice, 1.0).rare_pockets
+    assert sum(line.mwh) == pytest.approx(2 * 1e-8 * 168 * 5.0)
 
 
 def test_a_stop_during_the_extra_runs_ends_the_plan():
