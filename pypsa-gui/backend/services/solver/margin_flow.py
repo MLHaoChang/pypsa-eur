@@ -380,15 +380,28 @@ def ring_branches(ways: list[Way], hours: np.ndarray, most: float) -> list[str]:
     return sorted(out)
 
 
+def quoted(names: list[str], most: int = 5) -> str:
+    """The names in a text: “a”, “b” and “c”, and from the sixth on only how many more."""
+    shown = [f"“{name}”" for name in names[:most]]
+    if len(names) > most:
+        return f"{', '.join(shown)} and {len(names) - most} more"
+    return " and ".join(filter(None, [", ".join(shown[:-1]), *shown[-1:]]))
+
+
+def in_the_hours(some: int, of: int) -> str:
+    if some == of:
+        return "the peak hour" if of == 1 else f"all {of} peak hours"
+    return f"{some} of the {of} peak hours"
+
+
 def ring_text(names: list[str]) -> str | None:
     """The warning that goes wherever the figure goes."""
     if not names:
         return None
-    first = ", ".join(f"“{b}”" for b in names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
     return (
-        f"The margin can be too high, because power in a ring can't choose its way: {first}. The margin counts "
+        f"The margin can be too high, because power in a ring can't choose its way: {quoted(names)}. The margin counts "
         "every connection up to its own limit. In the network, power splits by impedance, so a weak connection "
-        "can hold back the strong ones beside it."
+        "can hold back the strong ones beside it. So take the margin as the most that is possible."
     )
 
 

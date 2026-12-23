@@ -142,62 +142,80 @@ export function reachText(
   return `reaches the site in ${reached} of the ${peakHours} peak hours`
 }
 
-/** Whether connections hold back or lose part of what several supplies could give. */
-export function supplyIsShared(assets: Pick<ReserveMarginAsset, 'capacity_mw' | 'derate' | 'firm_mw'>[]): boolean {
-  return assets.length > 1 && assets.some(a => (a.capacity_mw ?? 0) * a.derate - a.firm_mw > 1e-3)
+/** What connections hold back or lose of a supply. */
+export function heldBackText(a: Pick<ReserveMarginAsset, 'capacity_mw' | 'derate' | 'firm_mw'>): string | null {
+  if (!((a.capacity_mw ?? 0) * a.derate - a.firm_mw > 1e-3)) return null
+  return a.firm_mw > 1e-3 ? 'only part arrives' : 'nothing arrives'
 }
 
-const some = (names: string[]) =>
-  names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '')
+/** Whether connections hold back or lose part of what several supplies could give. */
+export function supplyIsShared(assets: Pick<ReserveMarginAsset, 'capacity_mw' | 'derate' | 'firm_mw'>[]): boolean {
+  return assets.length > 1 && assets.some(a => heldBackText(a) !== null)
+}
+
+/** “a”, “b” and “c”; from the sixth on only how many more, as in the check. */
+function quoted(names: string[]): string {
+  const shown = names.slice(0, 5).map(name => `“${name}”`)
+  if (names.length > 5) return `${shown.join(', ')} and ${names.length - 5} more`
+  return [shown.slice(0, -1).join(', '), shown[shown.length - 1]].filter(Boolean).join(' and ')
+}
 
 function causeText(c: { shut: string[]; at_limit: string[] }): string {
   const is = (names: string[], one: string, many: string) =>
-    names.length === 0 ? [] : [`${some(names)} ${names.length === 1 ? one : many}`]
+    names.length === 0 ? [] : [`${quoted(names)} ${names.length === 1 ? one : many}`]
   return [...is(c.shut, 'is shut', 'are shut'), ...is(c.at_limit, 'is at its limit', 'are at their limits')].join(' and ')
 }
 
+const hourText = (hour: string) => hour.replace(/(\d\d:\d\d):00$/, '$1')
+
 /** The hour that decides the period's firm capacity, why, and the lowest hour with another cause. */
-export function decidingHourText(row: Pick<ReserveMarginPeriod, 'deciding' | 'n_peak_hours'>): string | null {
+export function decidingHourText(
+  row: Pick<ReserveMarginPeriod, 'deciding' | 'n_peak_hours' | 'peak_mw' | 'firm_mw'>,
+): string | null {
   const d = row.deciding
   if (!d) return null
-  const load = d.buses.length === 0 ? 'the load' : `the load at ${some(d.buses)}`
+  const load = d.buses.length === 0 ? 'the load' : `the load${d.buses.length === 1 ? '' : 's'} at ${quoted(d.buses)}`
   const cause = causeText(d)
-  const out = [`The hour ${d.hour} decides: of the ${row.n_peak_hours} peak hours, it is covered least.`]
+  const n = row.n_peak_hours
+  const out = [n === 1
+    ? `The peak hour ${hourText(d.hour)} decides.`
+    : `The hour ${hourText(d.hour)} decides: of the ${n} peak hours, it is covered least.`]
   if (d.uncounted.length > 0) {
-    out.push(`Only supply that the margin doesn't count feeds ${load} then: ${some(d.uncounted)}.`)
+    out.push(`Only supply that the margin doesn't count feeds ${load} then: ${quoted(d.uncounted)}.`)
   } else if (d.reaches_mw === 0) {
     out.push(`Nothing feeds ${load} then.`)
   } else {
     out.push(`${d.reaches_mw == null ? 'Any amount' : mw(d.reaches_mw)} can reach ${load} then, `
-      + `and with the margin it needs ${mw(d.needs_mw)}.`)
+      + `and with the margin ${d.buses.length > 1 ? 'they need' : 'it needs'} ${mw(d.needs_mw)}.`)
   }
   if (cause) out.push(`On the way, ${cause}.`)
-  if (d.hours_short > 0) out.push(`There is too little in ${d.hours_short} of the ${row.n_peak_hours} peak hours.`)
+  if (d.hours_short > 0) {
+    const hours = d.hours_short < n ? `${d.hours_short} of the ${n} peak hours`
+      : n === 1 ? 'the peak hour' : `all ${n} peak hours`
+    out.push(`There is too little in ${hours}.`)
+  }
+  // Where the load of that hour is the peak, what arrives is the firm capacity already.
+  if (d.arrives_mw != null && row.peak_mw != null && d.load_mw > 0 && Math.abs(d.load_mw - row.peak_mw) > 0.05) {
+    out.push(`In that hour ${mw(d.arrives_mw)} can arrive, for a load of ${mw(d.load_mw)}: `
+      + `${(d.arrives_mw / d.load_mw).toFixed(3)} times the load. `
+      + `Times the peak of ${mw(row.peak_mw)}, that is the firm capacity of ${mw(row.firm_mw)}.`)
+  }
   if (d.next) {
     const why = causeText(d.next)
-    out.push(`The lowest hour with another cause is ${d.next.hour}, with a firm capacity of ${mw(d.next.firm_mw)}`
-      + `${why ? `: ${why}` : ', where no connection holds it down'}.`)
+    out.push(`The lowest hour with another cause is ${hourText(d.next.hour)}, with a firm capacity of `
+      + `${mw(d.next.firm_mw)}${why ? `: ${why}` : ', where no connection holds it down'}.`)
   }
   return out.join(' ')
 }
 
-/** How the firm capacity follows from the hour that decides. The rows of the assets are that hour's. */
-export function firmCapacityText(
-  row: Pick<ReserveMarginPeriod, 'deciding' | 'peak_mw' | 'firm_mw'>,
-): string | null {
-  const d = row.deciding
-  if (!d || d.arrives_mw == null || row.peak_mw == null || !(d.load_mw > 0)) return null
-  return `In that hour ${mw(d.arrives_mw)} can arrive, for a load of ${mw(d.load_mw)}: `
-    + `${(d.arrives_mw / d.load_mw).toFixed(3)} times the load. `
-    + `Times the peak of ${mw(row.peak_mw)}, that is the firm capacity of ${mw(row.firm_mw)}.`
-}
-
-export function marginPriceText(row: Pick<ReserveMarginPeriod, 'price_eur_per_mw'>): string | null {
+export function marginPriceText(row: Pick<ReserveMarginPeriod, 'price_eur_per_mw' | 'price_covers'>): string | null {
   const price = row.price_eur_per_mw
   if (price == null || !Number.isFinite(price)) return null
+  if (price < 0.5) return 'The margin adds no cost: the plan has this capacity anyway.'
   const eur = price.toLocaleString('en-US', { maximumFractionDigits: 0 })
-  return `The last MW of this margin costs EUR ${eur} in the plan. That is the price of one MW more or less, `
-    + 'not the total cost of the margin.'
+  return `The last MW of this margin costs EUR ${eur} `
+    + `${row.price_covers === 'horizon' ? 'over all periods of the plan' : 'a year'}. `
+    + 'That is the price of one MW more or less, not the total cost of the margin.'
 }
 
 /** Phase 12b — the derate the row WOULD have had on the net-load window.
@@ -406,7 +424,7 @@ function DeratingTable({ assets, peakHours }: {
         <tbody>
           {assets.map(a => {
             const id = `${a.name}-${a.period}`
-            const reach = reachText(a, peakHours[a.period])
+            const reach = reachText(a, peakHours[a.period]) ?? heldBackText(a)
             return (
               <tr
                 key={id}
@@ -541,28 +559,33 @@ export function ReserveMarginPanel() {
 
             <PeriodTable rows={payload.by_period} />
 
-            {payload.by_period.map(r => ([
-              ['rm-deciding', decidingHourText(r)], ['rm-firm-from-hour', firmCapacityText(r)], ['rm-price', marginPriceText(r)],
-            ] as const).map(([id, line]) => line && (
-              <p key={`${r.period}-${id}`} className="text-[10px] text-muted" data-testid={`${id}-${r.period}`}>
-                {payload.by_period.length > 1 && <strong>{r.period}: </strong>}{line}
-              </p>
-            )))}
+            {payload.by_period.map(r => {
+              const text = [decidingHourText(r), marginPriceText(r)].filter(Boolean).join(' ')
+              return text && (
+                <p key={r.period} className="text-[10px] text-muted" data-testid={`rm-deciding-${r.period}`}>
+                  {payload.by_period.length > 1 && <strong>{r.period}: </strong>}{text}
+                </p>
+              )
+            })}
 
             {payload.assets.some(a => a.profile_kind === 'varying') && (
-              <p className="text-[10px] text-muted" data-testid="rm-weather-note">
-                Assumption: a supply that depends on the weather counts with its average over all peak hours, also in
-                the hour that decides. In that hour its full size has to fit through the connections, which is on the
-                safe side. The number of peak hours (<code>prm_peak_hours</code>) changes this average. You can ask the
-                assistant to set it. The margin doesn't prove that there is supply in a calm, dark hour. The
-                reliability run judges that.
-              </p>
+              <div className="text-[10px] text-muted" data-testid="rm-weather-note">
+                <p>
+                  Weather-dependent supply counts with its average over the peak hours, so the margin doesn't prove
+                  supply in a calm, dark hour. The reliability run judges that.
+                </p>
+                <details>
+                  <summary className="cursor-pointer">How this is counted</summary>
+                  This average is an assumption, and it also holds in the hour that decides. In that hour the full
+                  size of the supply has to fit through the connections, which is on the safe side. The number of
+                  peak hours changes this average. You can ask the assistant to set it.
+                </details>
+              </div>
             )}
 
             {payload.imports_without_data && payload.imports_without_data.length > 0 && (
               <p className="text-[10px] text-muted" data-testid="rm-imports-without-data">
-                Counted as always available, because no outage data was entered:{' '}
-                {payload.imports_without_data.join(', ')}.
+                Counted as always available, because no outage data was entered: {quoted(payload.imports_without_data)}.
               </p>
             )}
 

@@ -132,8 +132,8 @@ def test_the_check_and_the_results_name_the_load_that_limits():
         if i.code == "reserve_margin_unreachable"
     ]
     assert (
-        "The peak hour 2030-01-01 00:00:00 decides, the one that is covered least. 49.5 MW can reach the load "
-        "at bus “site” then, and with the margin it needs 66.0 MW. In 24 of the 24 peak hours there is too little."
+        "The peak hour 2030-01-01 00:00 decides: 49.5 MW can reach the load at “site”, and with the margin it "
+        "needs 66.0 MW. There is too little in all 24 peak hours. Allow more supply, or lower the margin."
         in issue.message
     )
     (row,) = reserve_margin_payload(n, f["stash"])["by_period"]
@@ -163,8 +163,17 @@ def test_what_can_still_be_built_at_the_load_counts_in_what_reaches_it():
     per = _per(reserve_margin_facts(n, _cfg()))
     assert per["max_achievable_mw"] == pytest.approx(64.4)
     assert per["deciding"]["reaches_mw"] == pytest.approx(64.4)
+    n.snapshot_weightings.loc[:] = 365.0  # a full year, as the costs of a MW are
     n.generators.at["new", "p_nom_max"] = np.inf  # and the price where nothing but the load side is sized
     cfg = _cfg()
+    n.optimize(
+        extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
+    )
+    (row,) = reserve_margin_payload(n, n._reserve_margin_targets)["by_period"]
+    assert row["price_eur_per_mw"] == pytest.approx(1e5, rel=0.02)
+    assert row["price_covers"] == "year"
+    n.snapshot_weightings.loc[:] = 73.0  # a fifth of it: the solve counts a fifth of the yearly costs
+    n.generators.at["new", "capital_cost"] = 2e4
     n.optimize(
         extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
     )
@@ -232,6 +241,17 @@ def test_the_rows_add_up_to_what_arrives_in_a_deciding_hour_below_the_peak():
     assert row["firm_mw"] == pytest.approx(0.9 * 60)
 
 
+def test_names_and_hours_in_the_texts():
+    from services.solver.margin_flow import in_the_hours, quoted
+
+    assert quoted(["a"]) == "“a”" and quoted(["a", "b"]) == "“a” and “b”"
+    assert quoted(list("abc")) == "“a”, “b” and “c”"
+    assert quoted(list("abcdefg")) == "“a”, “b”, “c”, “d”, “e” and 2 more"
+    assert in_the_hours(1, 1) == "the peak hour"
+    assert in_the_hours(4, 4) == "all 4 peak hours"
+    assert in_the_hours(1, 4) == "1 of the 4 peak hours"
+
+
 def test_an_older_result_says_that_it_was_judged_by_the_average():
     n = _site()
     payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
@@ -288,15 +308,16 @@ def test_a_load_nothing_feeds_is_told_from_one_the_margin_cannot_judge(site_load
         return text, row["deciding"]["uncounted"]
 
     text, uncounted = said()
-    assert "Nothing feeds the load at bus “alone”." in text
+    assert "decides: nothing feeds the load at “alone”. There" in text
+    assert text.endswith("Connect supply that the margin counts to it.")
     assert uncounted == []
     # A fuel cell on stored hydrogen feeds it, which the margin doesn't count.
     n.add("Bus", "h2", carrier="H2")
     n.add("Store", "tank", bus="h2", e_nom=100.0)
     n.add("Link", "fuel_cell", bus0="h2", bus1="alone", p_nom=10.0, eh_role="")
     text, uncounted = said()
-    assert "feeds the load at bus “alone”: “tank”." in text and "supplied" in text
-    assert "Nothing feeds" not in text and uncounted == ["tank"]
+    assert "doesn't count feeds the load at “alone”, “tank”." in text and "supplied" in text
+    assert "nothing feeds" not in text and uncounted == ["tank"]
 
 
 def test_a_load_that_is_0_in_all_peak_hours_limits_nothing():
@@ -364,6 +385,7 @@ def test_a_surplus_in_one_hour_does_not_serve_another_load_in_another_hour():
 
 def test_the_solve_covers_the_loads_hour_by_hour():
     n = _taking_turns()
+    n.snapshot_weightings.loc[:] = 365.0
     n.generators["marginal_cost"] = 1.0
     n.links["p_nom_extendable"] = True
     n.links["capital_cost"] = 1e3
@@ -418,7 +440,10 @@ def test_a_bigger_cable_to_one_load_does_not_make_up_for_another():
             for i in _check_reserve_margin(n, _cfg())
             if i.code == "reserve_margin_unreachable"
         ]
-        assert "“to_a” is at its limit" in issue.message
+        assert "because “to_a” is at its limit." in issue.message
+        assert issue.message.endswith(
+            "Allow a larger connection or more supply, or lower the margin."
+        )
 
 
 def test_a_load_that_is_dark_in_one_of_several_hours_decides():
@@ -438,7 +463,8 @@ def test_a_load_that_is_dark_in_one_of_several_hours_decides():
         for i in _check_reserve_margin(n, _cfg())
         if i.code == "reserve_margin_unreachable"
     ]
-    assert "Nothing feeds the load at bus “a”. “to_a” is shut then." in issue.message
+    assert "nothing feeds the load at “a”, because “to_a” is shut. There is too little in 3 of the 24 peak hours." in issue.message
+    assert issue.message.endswith("Open “to_a” in that hour, or connect supply that the margin counts to it.")
 
 
 def test_a_solve_with_too_many_flows_is_refused_by_name(monkeypatch):
@@ -502,13 +528,13 @@ def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():
     n.add("Line", "ac", bus0="far", bus1="grid", x=0.1, s_nom=100.0)
     n.add("Line", "cb", bus0="grid", bus1="site", x=0.1, s_nom=100.0)
     (text,) = said(n)
-    assert "“ab”, “ac”, “cb”" in text and "can't choose its way" in text
+    assert "“ab”, “ac” and “cb”" in text and "can't choose its way" in text
     payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
     assert payload["warning"] == text
     n.lines.at["ac", "active"] = False
     assert said(n) == []
     n.add("Line", "beside", bus0="far", bus1="site", x=0.2, s_nom=10.0)
-    assert "“ab”, “beside”" in said(n)[0]
+    assert "“ab” and “beside”" in said(n)[0]
     n.lines["s_nom"] = 1e4  # no line in the ring can reach its limit
     assert said(n) == []
 

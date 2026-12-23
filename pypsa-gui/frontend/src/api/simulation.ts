@@ -1471,6 +1471,8 @@ export interface ReserveMarginPeriod {
   deciding?: DecidingHour | null
   /** What the last MW of the margin costs in the plan; null when the solve chose no size under it. */
   price_eur_per_mw?: number | null
+  /** What the euros cover: a year, or all investment periods together. */
+  price_covers?: 'year' | 'horizon'
 }
 
 export interface ReserveMarginPayload {

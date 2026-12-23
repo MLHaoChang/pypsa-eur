@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import time
 
 import numpy as np
@@ -1042,38 +1043,51 @@ def _uncounted_feeding(n, buses: list[str], paths: dict, hours: np.ndarray, coun
     return sorted(out)
 
 
-def deciding_hour_text(n, deciding: dict | None, peak_hours: int) -> str:
-    """The peak hour that decides an unreachable margin, for the check: the load, what reaches it and why no more."""
-    if not deciding:
-        return ""
+def unreachable_text(n, margin: float, where: str, per: dict) -> str:
+    """The check's text for a margin that no plan can reach: what is missing, the peak hour that decides and why, and
+    what helps. ``per``: the period's entry in the stash."""
+    from services.solver.margin_flow import in_the_hours, quoted
 
-    def names(items: list[str]) -> str:
-        return ", ".join(f"“{b}”" for b in items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
-
-    when = _snapshot_label(n.snapshots[deciding["at"]])
-    one = len(deciding["buses"]) == 1
-    if deciding["buses"]:
-        load = f"the load{'' if one else 's'} at bus{'' if one else 'es'} {names(deciding['buses'])}"
-    else:
-        load, one = "the load", True
-    lead = f" The peak hour {when} decides, the one that is covered least."
-    shut, full = deciding["shut"], deciding["at_limit"]
-    if deciding["reaches_mw"] <= 0:
-        why = f" {names(shut)} {'is' if len(shut) == 1 else 'are'} shut then." if shut else ""
-        if not deciding["uncounted"]:
-            return f"{lead} Nothing feeds {load}.{why}"
-        return (
-            f"{lead} Only supply that the margin doesn't count feeds {load}: {names(deciding['uncounted'])}.{why} "
-            "The margin counts generators and storage units at electrical buses, with outage data or a profile, "
-            f"and no stores. So it can't be shown for {'this load' if one else 'these loads'}, though "
-            f"{'it is' if one else 'they are'} supplied.")
-    causes = [f"{names(shut)} {'is' if len(shut) == 1 else 'are'} shut"] if shut else []
-    causes += [f"{names(full)} {'is at its limit' if len(full) == 1 else 'are at their limits'}"] if full else []
-    return (
-        f"{lead} {deciding['reaches_mw']:,.1f} MW can reach {load} then, and with the margin "
-        f"{'it needs' if one else 'they need'} {deciding['needs_mw']:,.1f} MW"
-        f"{': ' + ' and '.join(causes) if causes else ''}. In {deciding['hours_short']} of the {peak_hours} peak "
-        "hours there is too little.")
+    deciding = per.get("deciding") or {}
+    shut, full = deciding.get("shut") or [], deciding.get("at_limit") or []
+    out = [
+        f"The {margin:.1%} reserve margin{where} can't be reached: it needs {per['required_mw']:,.1f} MW of firm "
+        f"capacity for a peak of {per['peak_mw']:,.1f} MW, and with everything at its largest size there are "
+        f"{per['max_achievable_mw']:,.1f} MW."]
+    dark = False
+    if deciding:
+        buses = deciding["buses"]
+        one = len(buses) < 2
+        load = f"the load{'' if one else 's'}" + (f" at {quoted(buses)}" if buses else "")
+        when = re.sub(r"(\d\d:\d\d):00$", r"\1", _snapshot_label(n.snapshots[deciding["at"]]))
+        causes = [f"{quoted(shut)} {'is' if len(shut) == 1 else 'are'} shut"] if shut else []
+        dark = deciding["reaches_mw"] <= 0
+        if dark and deciding["uncounted"]:
+            out.append(
+                f"The peak hour {when} decides: only supply that the margin doesn't count feeds {load}, "
+                f"{quoted(deciding['uncounted'])}{', because ' + causes[0] if causes else ''}. The margin counts "
+                "generators and storage units at electrical buses, with outage data or a profile, and no stores. So "
+                f"it can't be shown for {'this load' if one else 'these loads'}, though "
+                f"{'it is' if one else 'they are'} supplied.")
+        elif dark:
+            out.append(f"The peak hour {when} decides: nothing feeds {load}"
+                       f"{', because ' + causes[0] if causes else ''}.")
+        else:
+            if full:
+                causes.append(f"{quoted(full)} {'is at its limit' if len(full) == 1 else 'are at their limits'}")
+            out.append(
+                f"The peak hour {when} decides: {deciding['reaches_mw']:,.1f} MW can reach {load}, and with the "
+                f"margin {'it needs' if one else 'they need'} {deciding['needs_mw']:,.1f} MW"
+                f"{', because ' + ' and '.join(causes) if causes else ''}.")
+        out.append(f"There is too little in {in_the_hours(deciding['hours_short'], per['n_peak_hours'])}.")
+    first = f"open {quoted(shut)} in that hour, " if shut else ""
+    supply = "allow a larger connection or more supply" if full and not dark else (
+        "connect supply that the margin counts" if dark else "allow more supply")
+    helps = f"{first}{supply}{' to it' if dark else ''}{'' if dark else ', or lower the margin'}."
+    if dark:
+        helps = helps.replace("hour, connect", "hour, or connect")
+    out.append(helps[0].upper() + helps[1:])
+    return " ".join(out)
 
 
 def left_out_messages(facts: dict) -> list[str]:

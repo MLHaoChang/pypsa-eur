@@ -2504,7 +2504,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "availability profile, or unset the margin.",
         ))
 
-    from services.solver.adequacy import left_out_messages, deciding_hour_text
+    from services.solver.adequacy import left_out_messages, unreachable_text
     issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
                   for text in left_out_messages(facts))
 
@@ -2525,11 +2525,12 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
 
     no_rate = list(facts.get("imports_without_data") or [])
     if no_rate:
-        names = ", ".join(f"“{lk}”" for lk in no_rate[:20])
+        from services.solver.margin_flow import quoted
+
         issues.append(_warn(
             "reserve_margin_import_without_outage_data", "", "",
             f"The reserve margin takes these grid imports as always available, because they have no "
-            f"outage data: {names}{' …' if len(no_rate) > 20 else ''}. Enter an outage rate if they "
+            f"outage data: {quoted(no_rate)}. Enter an outage rate if they "
             "can fail.",
         ))
 
@@ -2563,17 +2564,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                f"No plan built from your candidate set can reach the "
-                f"{margin:.1%} reserve margin{where}: it requires "
-                f"{required:,.1f} MW of derated firm capacity against a "
-                f"{float(per.get('peak_mw', 0.0)):,.1f} MW peak, and the "
-                f"whole fleet — every extendable at its p_nom_max, derated — "
-                f"tops out at {reachable:,.1f} MW, counting what the connections "
-                f"let through to every load.{deciding_hour_text(n, per.get('deciding'), per['n_peak_hours'])} "
-                "Raise a p_nom_max, add candidate capacity or a larger "
-                "connection, or lower the margin. (This is a "
-                "preflight error rather than an infeasible LP because every "
-                "term of it is a constant before the solve.)",
+                unreachable_text(n, margin, where, per),
             ))
 
     defaults = list(facts.get("carrier_default") or [])

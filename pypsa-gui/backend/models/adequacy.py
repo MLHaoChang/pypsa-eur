@@ -252,6 +252,7 @@ class ReserveMarginPeriod(BaseModel):
     deciding: DecidingHour | None = None
     # What the last MW of the margin costs in the plan; None when the solve chose no size under it.
     price_eur_per_mw: float | None = None
+    price_covers: str = "year"  # or "horizon": all investment periods, as the objective weighs them
 
 
 class ReserveMarginBlock(BaseModel):

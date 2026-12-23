@@ -120,8 +120,11 @@ def _peak_decides(per: dict, firm: float) -> dict | None:
 
 
 def _margin_price(n, P: str, peak: float) -> float | None:
-    """What the last MW of the margin costs in the plan (the shadow price in EUR per MW). None when the solve
-    chose no size under it, or gave no prices (whole units)."""
+    """What the last MW of the margin costs in the plan (the shadow price in EUR per MW): a year, or with investment
+    periods the whole horizon as the objective weighs it. None when the solve chose no size under it, or gave no
+    prices (whole units)."""
+    from services.solver.periodized_costs import fom_horizon_factor
+
     constraints = getattr(getattr(n, "model", None), "constraints", None)
     if constraints is None or not peak > 0:
         return None
@@ -131,6 +134,7 @@ def _margin_price(n, P: str, peak: float) -> float | None:
             price = abs(float(np.asarray(constraints[name].dual).sum())) / mw
         except Exception:  # noqa: BLE001  (no such constraint, or a solve without prices)
             continue
+        price /= fom_horizon_factor(n)  # the solve's costs are those of the modelled hours
         return price if math.isfinite(price) else None
     return None
 
@@ -452,6 +456,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
             "net_window": net_by_period.get(str(P)),
             "deciding": deciding.get(str(P)) or _peak_decides(per, firm),
             "price_eur_per_mw": _margin_price(n, str(P), peak),
+            "price_covers": "horizon" if len(n.investment_periods) else "year",
         })
 
     return {
