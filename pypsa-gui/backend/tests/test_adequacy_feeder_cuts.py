@@ -204,3 +204,28 @@ def test_a_store_drained_behind_its_feeder_is_missing_in_the_hub_later():
     truth = chance * mc.simulate(marked, draws=1000, seed=6)[0].mean()
     assert truth > 0.03  # the feeder itself is out 0.012 h
     assert truth < res["lole_ci"][1] < 1.4 * truth
+
+
+def test_three_hour_steps_charge_a_battery_with_what_the_feeder_has_left():
+    """6 MW for a load of 10, 4 and 10 MW, 3 h each. The battery gives its 12 MWh,
+    gets back 2 MW for 3 h, and is 6 MWh short of the last 12: 1.5 h without 4 MW."""
+    load = np.array([10.0, 4.0, 10.0])
+    inputs = MCInputs(
+        units=(CoptUnit("gen", 50.0, 0.0, 8.0),),
+        residual=np.zeros(3),
+        weights=np.full(3, 3.0),
+        periods=(("ALL", 0, 3),),
+        storage=(_bat("bat", 10.0, 12.0),),
+        step_h=np.full(3, 3.0),
+        pockets=(
+            PocketSpec(
+                name="crit",
+                feeders=(("f", 0.0, 8.0),),
+                load=load,
+                stores=("bat",),
+                feeder_mw=(np.full(3, 6.0),),
+            ),
+        ),
+    )
+    lole, eue = mc.simulate(inputs, draws=2, seed=0)
+    assert lole == pytest.approx([1.5, 1.5]) and eue == pytest.approx([6.0, 6.0])
