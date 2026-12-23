@@ -176,6 +176,8 @@ def _build(campus, rows, online, settings, island=True):
 
 
 def _p_range(r):
+    if r["p_limit"] is not None:
+        return r["p_limit"]
     if r["kind"] == "bess":
         return -r["p_n"], r["p_n"]
     return 0.0, r["p_n"]
@@ -213,7 +215,7 @@ def _fw_delta(values, df):
     return max(-lim, min(lim, raw))
 
 
-def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandFlow:
+def island_flow(campus, rows, online=None, settings=IslandSettings(), p_limits=None) -> IslandFlow:
     """The island the units form at this hour (see the module docstring).
     ``online`` is the set of unit ids in the island; None means every unit.
 
@@ -225,11 +227,14 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
     limit it does not reach, or fixed the P and Q it holds there too soon.
     When the second pass does not settle, nothing confirms a limit the first
     took too early, so neither "holds" nor a refusal that rests on it stands;
-    a first answer without one keeps its reason."""
-    first, settled, early = _solve(campus, rows, online, settings, damped=False)
+    a first answer without one keeps its reason.
+
+    ``p_limits`` is ``{unit: (lowest, highest MW)}`` of the batteries that
+    are empty or full at the hour (E3-02); the others have their rating."""
+    first, settled, early = _solve(campus, rows, online, settings, damped=False, p_limits=p_limits)
     if settled and not early:
         return first
-    second, confirmed, _ = _solve(campus, rows, online, settings, damped=True)
+    second, confirmed, _ = _solve(campus, rows, online, settings, damped=True, p_limits=p_limits)
     return second if confirmed or early else first
 
 
@@ -242,12 +247,13 @@ def _q_share(w, last, now):
     return min(1.0, 2.0 * w, w * last / (last - now)) if last * now < 0 or abs(now) < abs(last) else w
 
 
-def _solve(campus, rows, online, settings, damped):
+def _solve(campus, rows, online, settings, damped, p_limits=None):
     """One pass of the outer loops, with its own ``max_iter`` rounds:
     ``(result, settled, early)``. ``settled``: the loops came to an end, on an
     operating point or with every source at its limit. ``early``: a limit was
     taken while a law still moved."""
     net, plan, (sgen_idx, load_idx) = _build(campus, rows, online, settings)
+    plan["p_limit"] = pd.Series({u: (p_limits or {}).get(u) for u in plan.index}, dtype=object)
     f0 = float(net.f_hz)
     gen_idx = dict(zip(net.gen["name"], net.gen.index))
     refs = plan[plan["role"] == "reference"]
@@ -305,6 +311,8 @@ def _solve(campus, rows, online, settings, damped):
             p = r["p0_mw"]
             if r["block"]["control"] == "gfl_fw":
                 p = r["p0_mw"] + _fw_delta(values, df)
+                if r["p_limit"] is not None:
+                    p = min(max(p, r["p_limit"][0]), r["p_limit"][1])
             vt = float(net.res_bus.at[int(net.sgen.at[i, "bus"]), "vm_pu"])
             q = _q_law(r, p, vt)
             if abs(p - net.sgen.at[i, "p_mw"]) > settings.tol_mw or abs(q - net.sgen.at[i, "q_mvar"]) > settings.tol_mw:

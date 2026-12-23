@@ -36,7 +36,7 @@ from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_es
 #: gridspine's frozen contract (``frequency.CUT_COLUMNS``,
 #: ``campus_study.FREQ_CUTS_CSV``).
 CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "current", "delta", "unit",
-               "binding", "derivation", "heuristic", "feasible", "note")
+               "binding", "derivation", "heuristic", "feasible", "note", "outcome")
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
 MAX_TRIALS = 3
 LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "

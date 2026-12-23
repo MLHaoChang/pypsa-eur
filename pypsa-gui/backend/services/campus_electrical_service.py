@@ -124,7 +124,7 @@ try:
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
     from gridspine.static.every_hour import HOURS_RULE, judged_every_hour
-    from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
     from gridspine.static.frequency import out_of_date as frequency_out_of_date
     from gridspine.static.parallel import Stopped
 
@@ -134,7 +134,8 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = HOURS_RULE = frequency_out_of_date = judged_every_hour = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    RUNNING_RULE = EVENT_RULE = HOURS_RULE = frequency_out_of_date = judged_every_hour = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1475,11 +1476,12 @@ def _stale(project, d: Path) -> bool:
 
 def _island_rule_pins(run: Path) -> list[Pin]:
     """The rules the island checks were made under, against those applied now:
-    which gensets count, and for the frequency check that every hour is judged.
-    A pin for each summary the run wrote, stale when it was made under another
-    rule, or names none, or cannot be read."""
+    which gensets count, and for the frequency check how an event is judged
+    and that every hour is. A pin for each summary the run wrote, stale when
+    it was made under another rule, or names none, or cannot be read."""
     pins = []
-    for name, rules in ((cs.FREQ_SUMMARY_JSON, {"running_rule": RUNNING_RULE, "hours_rule": HOURS_RULE}),
+    for name, rules in ((cs.FREQ_SUMMARY_JSON,
+                         {"running_rule": RUNNING_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}),
                         (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE})):
         if (run / name).is_file():
             try:

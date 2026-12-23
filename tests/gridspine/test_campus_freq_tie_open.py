@@ -28,10 +28,10 @@ NA = "not applicable: tie open"
 
 
 def empty_battery_run(
-    path, tie_open, scenarios=("seamless",), spec=None, genset_online=0.0
+    path, tie_open, scenarios=("seamless",), spec=None, genset_online=0.0, soc=0.0
 ):
     """
-    Hours 0 and 1 are island hours; BESS1 holds nothing at either, the
+    Hours 0 and 1 are island hours; BESS1 holds ``soc`` MWh (nothing) at either, the
     genset is cold (unless ``genset_online``). ``tie_open`` is the pcc file's column (None: no column).
     """
     run = write_run(
@@ -45,13 +45,14 @@ def empty_battery_run(
         pcc["tie_open"] = list(tie_open)
     pcc.to_csv(run / "campus_pcc.csv", index=False)
     unit = pd.read_csv(run / ISLAND_UNIT_HOURLY_CSV)
+    unit = unit[unit["unit_id"] != "BESS1"]
     bess = pd.DataFrame(
         [
             {
                 "period": 2030,
                 "hour": h,
                 "unit_id": "BESS1",
-                "soc_start_mwh": 0.0,
+                "soc_start_mwh": soc,
                 "online": 1.0,
                 "headroom_up_mw": 10.0,
                 "headroom_down_mw": 10.0,
@@ -210,7 +211,8 @@ def test_the_cuts_skip_a_row_not_judged_in_memory_and_from_the_file(tmp_path):
 
 
 def test_the_gfm_settings_take_no_case_from_an_e1_not_run(tmp_path):
-    run = empty_battery_run(tmp_path / "run", tie_open=[True, True, True])
+    # with nothing in the battery no hour has an island, so no case to tune on
+    run = empty_battery_run(tmp_path / "run", tie_open=[True, True, True], soc=10.0)
     D.island_frequency_campus(run)
     out = D.gfm_settings_campus(run, max_sims=40)
     assert out["cases"] and not [

@@ -318,7 +318,7 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_rule", "hours_total",
                      "hours_judged", "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
-                     "tie_open_hours", "e1_bridge_note", "running_rule",
+                     "tie_open_hours", "e1_bridge_note", "running_rule", "event_rule", "energy_assumed",
                      "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
@@ -643,6 +643,9 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
         "running_rule": F.RUNNING_RULE,
+        "event_rule": F.EVENT_RULE,
+        # batteries whose efficiency and floor the solve did not record
+        "energy_assumed": F.energy_assumed(campus, unit),
         # open-tie hours whose running units cannot form the island: failing, with the reason
         "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
             study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
@@ -737,8 +740,9 @@ def _settings_hold(c, item):
     units, run, (_, t_end) = built_
     if chosen is not None:
         units = T.apply(units, chosen["d"], chosen["h"], c["bounds"], chosen["i_max_pu"])
-    v = F.judge(F.metrics(run(units, t_end), c["window"]), c["limits"], c["f0"], c["eq"])
-    return v.ok, v.worst
+    trace = run(units, t_end)
+    ok, _, worst = F._judged(trace, F.metrics(trace, c["window"]), c["limits"], c["f0"], c["eq"])
+    return ok is True, worst                    # an event not judged to its end holds with no setting
 
 
 #: How many events the settings' check on every hour may run in all, apart

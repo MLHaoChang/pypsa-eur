@@ -208,8 +208,11 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
             raise _Budget()
         sims[0] += 1
         dt, t_end = horizon
-        m = F.metrics(case.run(units, dt, t_end), window_ms)
-        return m, F.judge(m, lim, f0, equipment_)
+        trace = case.run(units, dt, t_end)
+        m = F.metrics(trace, window_ms)
+        # a UPS that fails, or an event that was not judged to its end, passes no setting
+        ok, binding, _ = F._judged(trace, m, lim, f0, equipment_)
+        return m, dataclasses.replace(F.judge(m, lim, f0, equipment_), ok=ok is True, binding=binding)
 
     def judged(case, units, horizon, lim):
         return measured(case, units, horizon, lim)[1]

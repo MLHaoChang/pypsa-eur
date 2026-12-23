@@ -211,6 +211,15 @@ def _hours_rule_text(rule) -> str:
     return OLD_RULE_TEXT if rule != HOURS_RULE else "The check goes through every hour of the plan."
 
 
+def _event_rule_text(rule) -> str:
+    from services.campus_electrical_service import EVENT_RULE
+
+    return ("The rate of change is the steepest one over the window anywhere in the event. Each event runs until it has "
+            "settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
+            "takes only what it has stored at the start or the end of the hour, whichever is less." if rule == EVENT_RULE else
+            "This run used an earlier rule for how an event is judged. Run the campus study again.")
+
+
 def _static_rule_text(rule) -> str:
     return OLD_RULE_TEXT if _old_rule(rule) else (
         "The moment the grid opens counts only the genset units that run in that hour. The steady state counts every built "
@@ -281,7 +290,7 @@ KEEP_NOTE = "Only this check was run again with these units."
 
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
-    "frequency": {"running_rule": _rule_text, "hours_rule": _hours_rule_text,
+    "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "hours_rule": _hours_rule_text,
                   "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
     "static": {"running_rule": _static_rule_text},
 }
@@ -294,7 +303,8 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models", "hours_note") or key not in summary and key not in ("running_rule", "hours_rule"):
+        if key in ("label", "ledger", "models", "hours_note") or (
+                key not in summary and key not in ("running_rule", "event_rule", "hours_rule")):
             continue
         value = summary.get(key)
         try:
@@ -320,6 +330,10 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 _LATER_COLUMNS = {
     "trip_s": "trip times",
     "trips": "how much of a genset the unit trip takes out",
+    "note": "what the simulated time does not show",
+    "rating_mw": "the ratings of the UPSs",
+    "it_mw": "the loads of the UPSs",
+    "lasts_min": "how long the batteries last",
     "pickup_complete": "whether the start from a dead bus settled after its last block",
 }
 

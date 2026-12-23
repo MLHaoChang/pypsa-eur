@@ -48,6 +48,17 @@ def test_shrunk_tightens_each_limit_by_the_margin():
     assert s["steady_island"]["qss_band_hz"] == pytest.approx(0.9)
 
 
+@pytest.mark.parametrize("rating, achievable", [(4.0, True), (2.0, False)])
+def test_no_setting_passes_a_ups_that_is_too_small_for_its_load(rating, achievable):
+    """The UPS fails its 3 MW whatever the converter does (E3-03), so no setting is recommended for the event."""
+    units = [*island(), F.Unit("U", "ups", 0.0, rating, rating, ups={
+        "it_mw": 3.0, "walk_in_s": 1.0, "f_window_hz": 5.0, "transfers": True, "e_mwh": 10.0})]
+    c = T.Case("E1", units, lambda us, dt, t_end: F.settled_run(
+        us, lambda t, h: F.e1_islanding(us, 1.0, t_end=t, dt=h), t_end, dt))
+    r = T.recommend_gfm_settings([c], lim())
+    assert r.achievable is achievable
+
+
 def test_a_passing_island_is_left_alone_and_the_count_is_exact():
     c = case(island(), 2.0)
     r = T.recommend_gfm_settings([c], lim())

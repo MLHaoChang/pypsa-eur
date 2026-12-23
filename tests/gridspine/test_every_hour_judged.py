@@ -83,6 +83,7 @@ def closed_run(path, hours):
     pcc = pd.read_csv(run / D.PCC_CSV).assign(tie_open=False)
     pcc.to_csv(run / D.PCC_CSV, index=False)
     units = pd.read_csv(run / ISLAND_UNIT_HOURLY_CSV)
+    units = units[units["unit_id"] != "BESS1"]
     # the battery's energy is known, so the opening's is judged
     stored = pd.DataFrame(
         {
