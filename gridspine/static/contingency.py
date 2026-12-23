@@ -481,9 +481,8 @@ class _LimitedModel:
                 self.gm.reactivate_sgen(pq)
                 self.gm.change_q_sgen(pq, float((self.hi if side[g] == "max" else self.lo).at[g]))
         net = copy.copy(self.net)
-        net.gen, net.sgen = net.gen.copy(), net.sgen.copy()
+        net.gen = net.gen.copy()               # a unit outage reads here which machines hold a voltage
         net.gen.loc[self.gens, "in_service"] = [side[g] is None for g in self.gens]
-        net.sgen.loc[net.sgen.index[self.first:], "in_service"] = [side[g] is not None for g in self.gens]
         return net, self.gm
 
 
@@ -623,7 +622,7 @@ def unsolved_rows(net, contingencies, hour) -> pd.DataFrame:
             if etype != "series_cap":                 # its outage is a bypass
                 work[etype] = work[etype].copy()
                 work[etype].at[eidx, "in_service"] = False
-        cut = r.kind != "unit" and bool(unsupplied_buses(work) - base)
+        cut = bool(unsupplied_buses(work) - base)
         rows.append(_row(r.contingency_id, int(hour), converged=False, islanded=cut))
     return validate_contingency_results(pd.DataFrame(rows))
 

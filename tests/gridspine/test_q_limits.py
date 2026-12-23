@@ -381,15 +381,37 @@ def test_every_pair_of_outages_is_the_pair_solved_alone():
 
 
 def test_losing_a_static_generator_beside_a_machine_counts_its_reactive_power():
-    net = _grid("case14")
-    bus = int(net.gen.at[2, "bus"])
-    pp.create_sgen(net, bus, p_mw=5, q_mvar=float(net.gen.at[2, "max_q_mvar"]), name="S1")
+    net = _grid("case14", 1.1)
+    pp.create_sgen(net, 1, p_mw=5, q_mvar=20.0, name="S1")
     rows = _set(net).iloc[[-1]].assign(contingency_id="S1", element_ids=[["S1"]])
-    got = CON.limited_outcomes(net, QL.solve(net), rows)["S1"]
+    solved = QL.solve(net)
     alone = copy.deepcopy(net)
     alone.sgen["in_service"] = False
-    assert QL.solve(alone) is not None
+    assert solved.fixed == {} and QL.solve(alone).fixed == {1: "max"}      # it now needs all it has
+    got = CON.limited_outcomes(net, solved, rows)["S1"]
     assert got[3] == pytest.approx(alone.res_bus["vm_pu"].to_numpy(), abs=2e-6)
+
+
+def test_a_grid_with_a_bus_out_of_service_is_screened_one_outage_at_a_time():
+    net = _grid("case14", 1.15)
+    pp.create_bus(net, float(net.bus.at[0, "vn_kv"]), name="DEAD", in_service=False)
+    solved = QL.solve(net)
+    assert not QL.OutageCheck(solved).plain
+    rows = branch_contingencies(net)
+    got = CON.limited_outcomes(net, solved, rows)
+    same = CON.limited_outcomes(*(lambda n: (n, QL.solve(n)))(_grid("case14", 1.15)), rows)
+    assert set(got) == set(same)
+    for cid, (converged, islanded, _ld, vm) in got.items():
+        assert (converged, islanded) == same[cid][:2], cid
+        if converged:
+            assert vm[:-1] == pytest.approx(same[cid][3], abs=2e-6), cid
+
+
+def test_a_unit_the_grid_does_not_have_is_refused_by_name():
+    net = _grid("case14")
+    rows = _set(net).iloc[[-1]].assign(contingency_id="X", element_ids=[["GHOST"]])
+    with pytest.raises(ContractError, match="X names a unit not on the net: GHOST"):
+        CON.limited_outcomes(net, QL.solve(net), rows)
 
 
 def test_losing_a_static_generator_does_not_excuse_the_machine_with_the_same_index():
