@@ -13,7 +13,7 @@ import {
 const NOT_ESTABLISHED: Partial<Record<RunState, string>> = {
   empty: 'the integrated design has not run for this project', no_goal: 'the project has no reliability goal', running: 'the integrated design is still running',
   running_old: 'a new run of the integrated design is under way', stopped: 'the last run was cancelled', failed: 'the last run failed',
-  stale: 'the project changed after the last run', quick: 'only a quick estimate exists; it is never a result for a report',
+  stale: 'the project changed after the last run', quick: 'so far there is only a quick estimate, which is not a result',
 }
 
 let table = 0
@@ -65,19 +65,19 @@ function Chapter({ run, goal }: { run: Run; goal: Goal }) {
       head={['Goal', ...(staged ? ['Period'] : []), 'Limit', 'As first dimensioned', after, 'Range', 'Result']}
       rows={site.targets.flatMap(t => years.map(({ i, year }) => [t.counted.label, ...(staged ? [year] : []), `${limitWord(t.counted)} ${plain(limits[t.id])} ${t.counted.unit}`, figText(t.counted, base.figs[t.id][i]), figText(t.counted, shown.figs[t.id][i]), rangeText(t.counted, shown.figs[t.id][i]), OUTCOME[run.outcomeOf(shown, t, i)]]))} />
 
+    <H>{a.missed ? 'The closest design adds' : 'The proposed design adds'}</H>
+    {rows.length ? <Table right={[staged ? 3 : 2, staged ? 4 : 3]} strong={[rows.length]} head={['Unit', ...(staged ? ['Buy for'] : []), 'Size', 'Investment', 'With one fewer']}
+      rows={[...rows.map(r => [capital(unitCount(r)), ...(staged ? [String(site.periods[r.stage].year)] : []), r.unit.size, r.cost === null ? 'no price yet' : eur(r.cost), r.without ? `${figText(c, r.without.figs[run.target.id][run.period])} ${c.unit}` : 'not simulated']),
+        ['Together', ...(staged ? [''] : []), '', eur(shown.capex), `now ${figText(c, shown.figs[run.target.id][run.period])} ${c.unit}`]]}
+      caption={`Units added, and ${c.noun}${staged ? ` in ${site.periods[run.period].year}` : ''} with one unit fewer.`} /> : <P>Nothing: this is the site as first dimensioned.</P>}
+    <Picture run={run} />
+
     <H>What the answer rests on</H>
     {a.validated ? <P><b>{MARK.yes}. </b>{ALL_RAN}</P> : <><P bold>Missing for “{MARK.word}”</P><List rows={a.missing.map(told)} /></>}
     <P bold>{NOT_COVERED_TITLE}</P><List rows={a.notCovered} />
     {added.parts.map(p => <Table key={p.id} head={['Effect', p.title.startsWith('Added') ? 'Upper end' : 'Lower end']} right={[1]} rows={[...p.first, ...p.rows, ...p.last]} strong={p.last.map((_, i) => p.first.length + p.rows.length + i)} caption={`${p.title}.`} />)}
     {added.hoursOnly && <P>{added.hoursOnly}</P>}
     <Table head={['Assumed input', 'Value', 'Source']} rows={assumedRows(site, goal)} caption="Every assumed input. A value the project states is not in this list." />
-
-    <H>{a.missed ? 'The closest design adds' : 'What to add'}</H>
-    {rows.length ? <Table right={[staged ? 3 : 2, staged ? 4 : 3]} strong={[rows.length]} head={['Unit', ...(staged ? ['Buy for'] : []), 'Size', 'Investment', 'With one fewer']}
-      rows={[...rows.map(r => [capital(unitCount(r)), ...(staged ? [String(site.periods[r.stage].year)] : []), r.unit.size, r.cost === null ? 'no price yet' : eur(r.cost), r.without ? `${figText(c, r.without.figs[run.target.id][run.period])} ${c.unit}` : 'not simulated']),
-        ['Together', ...(staged ? [''] : []), '', eur(shown.capex), `now ${figText(c, shown.figs[run.target.id][run.period])} ${c.unit}`]]}
-      caption={`Units added, and ${c.noun}${staged ? ` in ${site.periods[run.period].year}` : ''} with one unit fewer.`} /> : <P>Nothing: this is the site as first dimensioned.</P>}
-    <Picture run={run} />
 
     {causes && <><H>{site.causesTitle}{staged ? ` · ${site.periods[run.period].year}` : ''}</H>
       <Table head={['Outage', ...(causes.same ? ['No upgrade'] : ['Before', 'After'])]} right={[1, 2]} strong={[causes.rows.length]} rows={[...causes.rows, causes.sum]} caption={`In ${causes.unit}. Each hour counts once, under the outages present when the shortfall began.`} /></>}

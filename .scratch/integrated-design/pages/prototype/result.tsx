@@ -204,7 +204,7 @@ export function answerOf(run: Run) {
       ...shown.unpriced.map(u => ({ text: `The ${u.one} has ${NO_PRICE}, so it is not shown that this design is the cheapest.` })),
     ]
   const marks = [quick ? 'Quick estimate' : `Reliability goal ${OUTCOME[result]}`, ...(fails ? ['1 grid check fails'] : []), validated ? MARK.yes : run.judged ? MARK.no : `${MARK.no}: no load flow of the outage states`]
-  const switchgear = gear && !missed ? `Of the ${tell(now.hi, limit, c.digits)} ${c.unit} at the upper end, ${gearHours.toFixed(1)} are assumed switchgear faults, with repair around the clock.${decides ? ' They decide the answer: more units do not lower them, a switchboard in two sections would.' : ''}` : ''
+  const switchgear = gear && !missed ? `Of the ${tell(now.hi, limit, c.digits)} ${c.unit} at the upper end, ${gearHours.toFixed(1)} come from switchgear faults. Their failure rate is assumed, with repair around the clock.${decides ? ' They alone decide the answer: more units do not reduce them, a switchboard in two sections would.' : ''}` : ''
   const notCovered = notModelled({ cause: site.causes.some(x => x.common && (run.judged || x.fixed)), mustStay: site.mustStay, season: run.judged && !!site.maintenance && !!site.time.gap })
   const noPrice = shown.unpriced.map(u => `The ${u.one} has ${NO_PRICE}, so ${eur(shown.capex)} is not the whole sum.`)
   const firstCost = dim.capex > 0 ? `First dimensioning costs ${eur(dim.capex)} on top: it is needed even when nothing fails. Together ${eur(dim.capex + shown.capex)}.` : ''
@@ -452,7 +452,7 @@ function Upgrades({ run, mode, view, picked, say }: { run: Run; mode: Mode; view
   const [open, setOpen] = useState(false)
   const when = staged ? ` in ${site.periods[period].year}, the period furthest from the goal` : ''
   return (
-    <Block id="upgrades" title={picked ? 'The design you picked adds' : run.name === 'closest' ? 'The closest design adds' : 'What to add'} source={mode === 'expert' ? `cost optimisation (cost) · ${simSource(run).split(' · ')[0]} (effect)` : 'cost optimisation (cost) and outage simulation (effect)'}
+    <Block id="upgrades" title={picked ? 'The design you picked adds' : run.name === 'closest' ? 'The closest design adds' : 'The proposed design adds'} source={mode === 'expert' ? `cost optimisation (cost) · ${simSource(run).split(' · ')[0]} (effect)` : 'cost optimisation (cost) and outage simulation (effect)'}
       note={rows.length ? `The effect is what happens to ${c.noun}${when} when that unit is left out.` : undefined}>
       {rows.length === 0 ? <p className="text-[12px] text-text">{run.result === 'reached' ? 'Nothing: the site as first dimensioned reaches the goal.' : 'Nothing: this is the site as first dimensioned.'}</p> : (
         <ul className="flex flex-col">

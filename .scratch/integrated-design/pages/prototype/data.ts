@@ -19,7 +19,7 @@ export const notModelled = (o: { cause: boolean; mustStay?: boolean; season: boo
   'Events that the failure data do not include, such as a flood or a storm',
   o.cause ? 'Common causes other than the ones counted in this run' : 'One cause that takes out several units at the same time: units are taken to fail independently',
   // Only where the study has such a bus, or maintenance windows on hours that stand for the whole year.
-  ...(o.mustStay ? ['What a must-stay-on bus sends back to the hub is not limited by the size of its feeders', 'In the simulation of such a bus, power can flow both ways through a feeder that runs one way only'] : []),
+  ...(o.mustStay ? ['What a must-stay-on bus sends back to the hub is not limited by the size of its feeders', 'In the simulation, power can flow both ways through a feeder of a must-stay-on bus, even if the feeder runs one way only'] : []),
   ...(o.season ? ['The modelled hours have no season, so a maintenance window has none either'] : []),
 ]
 export const STATES: { id: RunState; label: string; only?: Version; rule?: boolean; example?: boolean; complete?: boolean }[] = [

@@ -24,7 +24,7 @@ async function walk() {
   await button('Show as table'); await button(/^Show 1 generator \+ second transformer/); await has(/You are looking at 1 generator \+ second transformer for € 7\.6 m/)
   assert.match(await p.locator('[data-block=verdict] h2').innerText(), /^The simulation cannot decide yet whether € 25\.0 m/, 'the headline stays on the proposed design'); await button('Back to the proposed design')
   // The Summary line, and the links between the screens.
-  await p.getByRole('tab', { name: 'Summary' }).click(); await button(/Integrated design: reliability goal not decided, not validated/); await has('What to add')
+  await p.getByRole('tab', { name: 'Summary' }).click(); await button(/Integrated design: reliability goal not decided, not validated/); await has('The proposed design adds')
   await button('Look at them ›'); await has('Values the calculation still needs'); assert.equal(await p.getByRole('button', { name: 'Save goal' }).isDisabled(), true); await has(/Nothing new to save/)
   await button('Confirm all proposed values'); await has(/No proposed value is left to confirm\. 1 has no value yet/); await has(/Saving makes the last result out of date/)
   assert.equal(await p.getByRole('button', { name: 'Save goal' }).isEnabled(), true, 'a value still missing never blocks')
@@ -67,12 +67,12 @@ async function word() {
   // While a unit has no failure data, no set “would reach” the goal, a cheaper one that breaks a rule neither.
   await view(p, 'screen=result'); assert.match(await text('[data-rule]'), /a cheaper set has its whole range within the goal: € 19\.2 m, 3 generators/); await view(p, 'screen=result&version=full')
   // The switchgear line stands in hours, says when it decides, and is not there for a delivery goal or a quick estimate.
-  assert.match(await text('[data-switchgear]'), /^Of the 3\.9 h\/yr at the upper end, 2\.7 are assumed switchgear faults, with repair around the clock\. They decide the answer/)
-  await view(p, 'screen=result&version=full&site=microgrid'); assert.match(await text('[data-switchgear]'), /^Of the 2\.8 h\/yr at the upper end, 2\.1 are assumed switchgear faults, with repair around the clock\.$/)
+  assert.match(await text('[data-switchgear]'), /^Of the 3\.9 h\/yr at the upper end, 2\.7 come from switchgear faults\. Their failure rate is assumed, with repair around the clock\. They alone decide the answer/)
+  await view(p, 'screen=result&version=full&site=microgrid'); assert.match(await text('[data-switchgear]'), /^Of the 2\.8 h\/yr at the upper end, 2\.1 come from switchgear faults\. Their failure rate is assumed, with repair around the clock\.$/)
   for (const q of ['site=hydrogen', 'state=quick', 'state=not_reached']) { await view(p, `screen=result&version=full&${q}`); assert.equal(await p.locator('[data-switchgear]').count(), 0, q) }
   await view(p, 'screen=result&version=full&state=goal_reached'); assert.match(await text('[data-example]'), /^Example\. .*As shipped, no template reads “reached”/)
   // What only some studies have: a bus that must stay on, and maintenance windows on hours that stand for the whole year.
-  for (const [q, bus, season] of [['site=dc', 1, 1], ['site=dc&state=validated', 1, 0], ['site=microgrid', 0, 0]]) { await view(p, `screen=result&version=full&${q}`); for (const [t, n] of [['must-stay-on bus', bus], ['have no season', season]]) assert.equal(await p.locator('[data-not-covered] li', { hasText: t }).count(), n, `${q}: ${t}`) }
+  for (const [q, bus, season] of [['site=dc', 1, 1], ['site=dc&state=validated', 1, 0], ['site=microgrid', 0, 0]]) { await view(p, `screen=result&version=full&${q}`); for (const [t, n] of [['must-stay-on bus', 2 * bus], ['have no season', season]]) assert.equal(await p.locator('[data-not-covered] li', { hasText: t }).count(), n, `${q}: ${t}`) }
   await view(p, 'screen=result&version=full&site=concentrator'); assert.match(await text('[data-added]'), /Added to the upper end of the range/)
   await view(p, 'screen=result&site=microgrid'); assert.match(await text('[data-not-covered]'), /other than the ones counted/)
   // As printed: the end of the simulation and every row add up to the end shown, for each goal.
@@ -118,7 +118,7 @@ async function report(sites) {
     const cells = (await p.locator('[data-report] tr').evaluateAll(r => r.map(x => [...x.cells].map(c => c.textContent)))).map(r => r.join('|')); for (const [a, b] of page.added.filter(x => x[0] !== x[1])) assert.ok(cells.includes(`${a}|${b}`), `${at}: ${a}`)
     assert.equal(await p.locator('[data-report] button').count(), 0, at)
   }
-  for (const [state, why] of [['stale', 'the project changed'], ['empty', 'has not run'], ['no_goal', 'no reliability goal'], ['running_old', 'under way'], ['failed', 'the last run failed'], ['quick', 'only a quick estimate']]) {
+  for (const [state, why] of [['stale', 'the project changed'], ['empty', 'has not run'], ['no_goal', 'no reliability goal'], ['running_old', 'under way'], ['failed', 'the last run failed'], ['quick', 'only a quick estimate, which is not a result']]) {
     await view(p, `screen=report&version=full&state=${state}`); const t = await p.locator('[data-report]').innerText(); assert.match(t, new RegExp(`Not established: .*${why}`), state); assert.doesNotMatch(t, /[0-9]/, `${state}: no figure`)
   }
   await p.close()

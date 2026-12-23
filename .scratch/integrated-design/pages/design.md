@@ -27,7 +27,7 @@ One goal is stored. Both modes edit it, and one sentence states it in the same w
 2. **Answer** (RESULT-PAGE-1): two marks, then what it costs and what it brings, with the cost of first dimensioning. Several goals: a row each, judged on its own figure; all must be reached. Below a line: what stands under the second mark (next section).
 3. **Period by period,** staged projects only: bought when, before, after, grid checks. One choice of period drives 4, 7, 8 and 9, and their titles name the year. It opens on the period furthest from the goal. No average.
 4. **Before and after,** with the goal per row and a choice of baseline. The choice changes this table only, and the page says so.
-5. **What to add:** units, year, cost, and what happens when that unit is left out. The effects do not add up, so they are never shown as shares.
+5. **The proposed design adds:** units, year, cost, and what happens when that unit is left out. The effects do not add up, so they are never shown as shares.
 6. **Cost against reliability:** goal line, proposed point, 95 % range. Any point can be looked at; the page then says that it is not the proposed design. Staged: each set stands at its own worst period.
 7. **Which outages cause it** (P2). Each hour counts once. Lines add up to the total.
 8. **The campus in an outage** (P4, P3b): the shared diagram.
@@ -52,7 +52,7 @@ The word needs all of: goal reached, load flow of the outages done, grid checks 
 
 - **Goal reached** only when the whole range is within the goal. **Not reached** when the whole range is outside. Otherwise **not decided**. 
 - **A unit without failure data** (planning lead, 23 December, as P0's records have it): the goal is never "reached". It is "not decided", or "not reached" where that is certain, and the units are named. An exception may come later. All nine templates have such units today.
-- **Switchgear faults** stand on the upper end only, never on the mean, with repair around the clock: every connection of a board 0.103 h/yr, every breaker that alone feeds a load 0.30 h/yr. The amount depends on the set (data centre 2.5 h/yr with two generators, microgrid 2.0 to 2.1 with a second cable). A line beside the answer says how much of the upper end they are. When they alone decide the answer, it adds that more units do not lower them and a switchboard in two sections would.
+- **Switchgear faults** stand on the upper end only, never on the mean, with repair around the clock: every connection of a board 0.103 h/yr, every breaker that alone feeds a load 0.30 h/yr. The amount depends on the set (data centre 2.5 h/yr with two generators, microgrid 2.0 to 2.1 with a second cable). A line beside the answer says how much of the upper end they are. When they alone decide the answer, it adds that more units do not reduce them and a switchboard in two sections would.
 - **Defaults:** 3 h/yr; 99 % of a contract; 97 % for the hybrid plant, of what the plant as first dimensioned would deliver without failures. All can be changed. A missed delivery counts when it is made up within 30 days.
 - **A goal for a part of the site** with the same or a looser limit says that it asks for nothing more.
 - **Baseline (BASELINE-1):** "As first dimensioned" by default. One without a figure says why.
@@ -97,7 +97,7 @@ One set of components. `data.ts`, `goal.tsx`, `result.tsx` and `oneline.tsx` nam
 One chapter, "Integrated design", in what the app's report writer can do today: headings, paragraphs, bullets, plain tables with a caption, one picture on white. It goes into Word and PDF unchanged.
 
 - **Same sentences as the page.** Both print what `answerOf` and `addedOf` return and write none of their own. In the app that has to be the backend, since the report is written there: the reader of the stored result returns the sentences, and page, report and assistant show them.
-- **Order:** the marks as words, the answer, what it rests on (missing for "validated", not covered, added effects, every assumed input with value and source), what to add, cost against reliability, causes, grid checks, source and time of the run.
+- **Order:** the marks as words, the answer with the goal table, what the design adds, cost against reliability, what the answer rests on (missing for "validated", not covered, added effects, every assumed input with value and source), causes, grid checks, source and time of the run.
 - **What differs from the page:** a link becomes the name of the place in brackets. Every assumed input is listed, with no "and N more". Every period has its row in the goal table. A grid check that says the same in several periods is one row. The diagram of an outage stays out.
 - **No figure without a current result.** Not run, running, cancelled, failed, out of date, only a quick estimate: one sentence, "Not established: …", as in the report's other chapters.
 - Nothing is told by colour alone: the proposed set is black and labelled, a broken rule is a triangle.
@@ -129,7 +129,6 @@ The PRs and the fields by name are in `build-plan.md`.
 
 ## Open
 
-- The final words of the two switchgear sentences: with UX (68).
 - With all added rows (protection 0.1, cooling 0.2, breaker 0.015, not judged or checked 0.3 h/yr) the data centre with 2 generators and a second transformer ends above 3 h/yr. The planning lead's 2.8 holds only the switchgear faults.
 - The fixed list may change with P0's constant ("a flood on the site"). The app takes the constant, never a copy of the words.
 - The dashed "Example" box is for the prototype only.
