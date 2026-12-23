@@ -254,6 +254,28 @@ def limits(
     return ramp, start
 
 
+def unit_limits(n, c, names) -> tuple[DataArray, ...]:
+    """The ramp up and down by hour, the start and the stop limit in p.u. of a module, NaN where unset, and which
+    units have them from a stated ramp per minute (`limits`)."""
+    g = c.static.loc[names]
+    at = {"name": names}
+    up, down, start, shut = (
+        c.da[key].sel(**at).copy()
+        for key in (*_UP_LIMITS[:1], *_DOWN_LIMITS[:1], _UP_LIMITS[1], _DOWN_LIMITS[1])
+    )
+    stated = DataArray(np.zeros(len(names), dtype=bool), coords=[names])
+    if RATE in g.columns and START_H in g.columns:
+        hours = snapshot_hours(n)
+        for u in names[g[[RATE, START_H]].notna().all(axis=1).to_numpy()]:
+            ru, rsu = limits(
+                *g.loc[u, [RATE, START_H, "p_min_pu"]].astype(float), hours
+            )
+            up.loc[{"name": u}] = down.loc[{"name": u}] = ru
+            start.loc[{"name": u}] = rsu
+            stated.loc[{"name": u}] = True
+    return up, down, start, shut, stated
+
+
 def _check_rows(m, names: pd.Index, c) -> None:
     """G1 (GK A on DC 42): PyPSA's rows exist for every covered unit in every direction it limits."""
     up, down = rows(c.name)
@@ -306,27 +328,13 @@ def _component_rows(n, sns, comp: str) -> int:
 
     g = c.static.loc[names]
     sel = {"name": names}
-    up = c.da.ramp_limit_up.sel(snapshot=sns, **sel)
-    down = c.da.ramp_limit_down.sel(snapshot=sns, **sel)
-    start = c.da.ramp_limit_start_up.sel(**sel)
-    shut = c.da.ramp_limit_shut_down.sel(**sel)
+    up, down, start, shut, stated = unit_limits(n, c, names)
+    up, down = up.sel(snapshot=sns), down.sel(snapshot=sns)
     active = c.da.active.sel(snapshot=sns, **sel)
-    no_up, no_down = up.isnull() & start.isnull(), down.isnull() & shut.isnull()
+    no_up = up.isnull() & start.isnull() & ~stated
+    no_down = down.isnull() & shut.isnull() & ~stated
     up, down, start, shut = (x.fillna(1.0) for x in (up, down, start, shut))
     in_relaxed = DataArray(names.isin(relaxed), coords=[names])
-    if RATE in g.columns and START_H in g.columns:
-        hours = snapshot_hours(n)
-        for u in names:
-            rate, t0 = g.at[u, RATE], g.at[u, START_H]
-            if pd.notna(rate) and pd.notna(t0):
-                ru, rsu = limits(
-                    float(rate), float(t0), float(g.at[u, "p_min_pu"]), hours
-                )
-                up.loc[{"name": u}] = ru
-                down.loc[{"name": u}] = ru
-                start.loc[{"name": u}] = rsu
-                no_up.loc[{"name": u}] = False
-                no_down.loc[{"name": u}] = False
 
     module = _modules(g)
     size = DataArray(

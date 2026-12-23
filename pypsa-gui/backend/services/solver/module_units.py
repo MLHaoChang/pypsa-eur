@@ -22,6 +22,8 @@ import numpy as np
 import pandas as pd
 from xarray import DataArray
 
+#: The solve rule (`solve_rules`) that makes a plan from before E1-33 and E1-40 read out of date.
+RULE, VERSION = "module_units", 1
 #: The most modules planned one by one: each adds a variable for on or off in every hour.
 MOST = 12
 
@@ -49,6 +51,30 @@ def several(g: pd.DataFrame) -> pd.Index:
     module = pd.to_numeric(g["p_nom_mod"], errors="coerce").fillna(0.0)
     on_off = g["committable"].fillna(False).astype(bool) & (module > 0)
     return g.index[on_off & (counts(g, module.where(module > 0)) > 1)]
+
+
+def touches(n, cfg=None) -> bool:
+    """Whether a stored plan can hold what E1-33 or E1-40 corrected: a plant of several modules with a fixed size
+    and a minimum load, with a minimum down time, held on by its minimum up time, or with a limit that is `slow`."""
+    from services.solver.committable_ramp import COMPONENTS, unit_limits
+
+    for comp in COMPONENTS:
+        c = n.c[comp]
+        g = c.static
+        names = several(g)
+        if names.empty:
+            continue
+        g = g.loc[names]
+        least, most = (c.da[k].sel(name=names) for k in ("p_min_pu", "p_max_pu"))
+        fixed = ~g["p_nom_extendable"].fillna(False).astype(bool)
+        loaded = (least.max("snapshot") > 0).values
+        stays = (g["min_up_time"] > 1) & (g["up_time_before"] > 0)
+        if ((fixed & loaded) | (g["min_down_time"] > 0) | stays).any():
+            return True
+        limits = (x.fillna(1.0) for x in unit_limits(n, c, names)[:4])
+        if slow(least, most, *limits).any():
+            return True
+    return False
 
 
 def correct_plant_rows(n, comp: str) -> None:
@@ -153,6 +179,7 @@ def add(
     rows("start-is-on", begun - on <= 0)
     rows("start-was-off", begun + was_on <= 1)
     rows("stop", ended >= 0)
+    rows("stops", ended.sum("module") - m[f"{comp}-shut_down"].sel(**at) <= 0, None)
     ramp = out - was_out
     rows(
         "ramp-up",
