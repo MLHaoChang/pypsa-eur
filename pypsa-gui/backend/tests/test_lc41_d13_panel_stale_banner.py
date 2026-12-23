@@ -2,7 +2,8 @@
 
 The behaviour is a component test per panel (vitest, run by the GUI frontend CI job). This
 guard keeps the manifest row honest from the backend side: each panel reads the route's
-`edited_since_study` and `out_of_date_note` through the shared banner, and its vitest file asserts the banner.
+`edited_since_study` and `out_of_date_note` through the shared banner, and its vitest file
+asserts the banner.
 """
 from pathlib import Path
 
