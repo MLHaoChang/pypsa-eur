@@ -70,7 +70,7 @@ Upper end, read from the network:
 | 5 % typed, 48 h | normal shares | 3.2 | 2.1 |
 | 5 % typed, 48 h | joint running failures at the bad end | 5.3 | 4.2 |
 | 5 % typed, 48 h | failed starts at the bad end too | 6.4 | 5.3 |
-| **12.31 %, 478 h: the bad end, decides** | failed starts already inside, not added | 13 to 20 for the two designs | (issue 38: 16.8 here, 19.9 GK A2) |
+| **12.31 %, 478 h: the bad end, decides** | failed starts already inside, not added | not calculated, higher | 19.9 (13.0 at normal shares); planning lead 16.8 (11.5), issue 38 |
 
 - **No row at a bad end reaches 3 h/yr.** The 5 % rows only show what the typed value would give; it has no source. Ways out: the site's own engine records, or a second kind of engine (issue 38).
 - One board: 5.93 before joint running failures were counted; not recalculated.
