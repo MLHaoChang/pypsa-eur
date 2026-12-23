@@ -28,15 +28,17 @@ What it builds:
   `template_not_annual:<hours>`; `fin.annualise` scales every template line
   (actual and counterfactual) and the energy by 8,760 / hours, flagged
   `template_annualised:<factor>` — except a monthly-billed item (a demand
-  charge, a ratchet: billed once per month present), scaled by 12 / the
-  months present (`template_annualised_monthly:<item>:<factor>`), or None
+  charge, a ratchet: billed once per month present), whose modelled months
+  share twelve by how much of each is covered, as in the solve (`_month_shares`;
+  `template_annualised_monthly:<item>:<factor, or month=factor,...>`), or None
   when its periods are restricted to some months
   (`annualise_monthly_item_not_established:<item>`). A template that
   represents a year (factor 1: a week weighted to 8,760 h) but bills fewer
   than 12 months makes every monthly item's line None on both sides
   (`monthly_item_months_missing:<item>:<months present>`; the operating cash
-  is then not established), or with `annualise` scales it by 12 / the months
-  present as above (U1 follow-up g, owner rule). A leap weight-majority
+  is then not established), or with `annualise` shares twelve months as above
+  (U1 follow-up g, owner rule). A year that holds every month and touches a
+  thirteenth on the tariff's clock always pays twelve. A leap weight-majority
   year's 8,784-h template repeats every operating year (+0.27 % in common
   years; stated).
 * **The templates (C3, P3 WP3.1 mapping)** — one per period (`first_year` =
@@ -1188,13 +1190,48 @@ def _monthly_items(tariff) -> dict[str, bool]:
             if it.kind == "demand" or (it.measured_on == "peak_import" and it.kind != "capacity")}
 
 
-def _months_present(n, parsed, mask) -> int:
-    """Distinct billing months of the period's snapshots on the tariff clock
-    (as `bill_site` / `rate` see them)."""
-    ts = _times(n, mask)
-    idx = ts.tz_localize("UTC") if parsed.timezone and ts.tz is None else ts
-    local = idx.tz_convert(parsed.timezone) if (idx.tz is not None and parsed.timezone) else idx
-    return len(set(local.strftime("%Y-%m")))
+def _month_shares(n, parsed, fin) -> dict:
+    """{period: {billing month: months it stands for}} by which the case counts
+    a monthly-billed item: the solve's own rule (`lp_bindings.month_shares`).
+    A period that leaves out calendar months is in it only with `annualise`;
+    one that holds them all and touches a thirteenth month (a year read on
+    another clock) always: a year has twelve demand charges."""
+    months = _lp.local_months(n, parsed)
+    w = n.snapshot_weightings.objective.to_numpy(dtype=float)
+    out = {}
+    for p in _periods(n):
+        m = _mask(n, p)
+        shares = _lp.month_shares(months[m], w[m])
+        if shares and (fin.annualise or _lp.all_months(shares)):
+            out[p] = shares
+    return out
+
+
+def demand_months_shared(n, commercial, finance) -> bool:
+    """Whether the case's demand charge differs from what it was before it
+    shared the twelve months as the solve does (12 / the modelled months each,
+    and thirteen for a year that touches a thirteenth): for its staleness key."""
+    from models.finance import FinanceInputs
+
+    try:
+        parsed = _lp._parse(commercial)
+        monthly = _monthly_items(parsed.import_tariff)
+        shares = _month_shares(n, parsed, FinanceInputs.model_validate(finance)) if monthly else {}
+    except Exception:  # noqa: BLE001 - an unreadable config builds no case
+        return False
+    for by_month in shares.values():
+        full = _lp.all_months(by_month)
+        before = 1.0 if full else 12.0 / len(by_month)
+        if (full or not all(monthly.values())) and any(
+                abs(f - before) > 1e-9 for f in by_month.values()):
+            return True
+    return False
+
+
+def _shares_text(shares: dict[str, float]) -> str:
+    """The factors for a flag: one number when every month counts alike."""
+    alike = {_num(f) for f in shares.values()} or {"1"}
+    return alike.pop() if len(alike) == 1 else ",".join(f"{m}={_num(f)}" for m, f in shares.items())
 
 
 def _c5_pair(g: str, s: float | None, share: float | None, k: str, base_year: int,
@@ -1524,7 +1561,9 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     s_items = _s_items(parsed.import_tariff)
     bill = None
     if parsed.import_tariff is not None:
-        bill = _billing.rate_meter(n, parsed, served, np.zeros(len(n.snapshots)))
+        bill = _billing.count_months(
+            _billing.rate_meter(n, parsed, served, np.zeros(len(n.snapshots))),
+            _month_shares(n, parsed, fin), _monthly_items(parsed.import_tariff))
         flags += [f"counterfactual_bill:{f}" for f in bill.flags]
 
     # The commodity on the meter basis, cross-checked against the ledger.
@@ -2269,8 +2308,8 @@ def _asset_cods(n, fin, owned_list) -> tuple[dict[str, date], list[str]]:
 def _scale(lines, f: float, monthly: dict[str, float | None] | None = None
            ) -> tuple[TemplateLine, ...]:
     """Annualise (C3): every line × f, except a monthly-billed item's lines
-    (`monthly`: item → 12 / the months present, or None when that cannot be
-    stated) — review B5. Also on a template that represents a year (f == 1)
+    (`monthly`: item → 1, because its bill counts the months already, or None
+    when that cannot be stated) — review B5. Also on a template that represents a year (f == 1)
     with fewer than 12 billing months (U1 follow-up g)."""
     if f == 1.0 and not monthly:
         return tuple(lines)
@@ -2846,7 +2885,10 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     from services.results.value_flows import value_flow_ledger
 
     try:
-        got = value_flow_ledger(n, cfg, result_df=result_df, lost_load=lost_load)
+        got = value_flow_ledger(
+            n, cfg, result_df=result_df, lost_load=lost_load,
+            month_shares=lambda parsed: (_month_shares(n, parsed, fin),
+                                         _monthly_items(parsed.import_tariff)))
     except P.ValueFlowsInvalid as exc:
         raise FinanceRefused("value_flows_invalid", str(exc)[:300]) from exc
     if got is None:
@@ -2978,6 +3020,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # "the blocking ones make every period None"; review B3).
     blocking = P._blocking(inputs.input_flags)
     monthly_items = _monthly_items(parsed.import_tariff)
+    month_shares = _month_shares(n, parsed, fin)
 
     # C5: degradation's first-order bill effect, per owner generator.
     templates, counterfactual = [], []
@@ -3010,8 +3053,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                 flags += ["degradation_bill_first_order", "degradation_bill_volume_items_only"]
         f = factors[k]
         monthly: dict[str, float | None] = {}
-        months = _months_present(n, parsed, _mask(n, p)) if monthly_items else 12
-        if monthly_items and (f != 1.0 or months < 12):
+        labels = set(_lp.local_months(n, parsed)[_mask(n, p)])
+        if monthly_items and (f != 1.0 or not _lp.all_months(labels)):
             # A monthly item is billed for the months present only. A template
             # that represents a year (f == 1, a week weighted to 8,760 h) with
             # fewer than 12 billing months would book that month's charge as
@@ -3019,13 +3062,14 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             for item, restricted in monthly_items.items():
                 if f == 1.0 and not fin.annualise and not restricted:
                     monthly[item] = None
-                    flags.append(f"monthly_item_months_missing:{item}:{months}")
-                elif restricted or months <= 0:
+                    flags.append(f"monthly_item_months_missing:{item}:{len(labels)}")
+                elif restricted or not labels:
                     monthly[item] = None
                     flags.append(f"annualise_monthly_item_not_established:{item}")
                 else:
-                    monthly[item] = 12.0 / months
-                    flags.append(f"template_annualised_monthly:{item}:{_num(12.0 / months)}")
+                    monthly[item] = 1.0  # its bill counts the months already (`_month_shares`)
+                    flags.append(f"template_annualised_monthly:{item}:"
+                                 f"{_shares_text(month_shares.get(p, {}))}")
         # G-6: the extra assets' fixed O&M, after `_scale` (never annualised).
         templates.append(Template(first_year=year,
                                   lines=_scale(lines, f, monthly) + _extra_fom_lines(

@@ -1133,31 +1133,44 @@ def _whole_year(weights: np.ndarray) -> bool:
     return bool(abs(weights.sum() - 8760.0) <= 0.01 * 8760.0)
 
 
+def month_shares(months: np.ndarray, weights: np.ndarray) -> dict[str, float]:
+    """{local billing month: months it stands for} of one period: twelve,
+    shared by how much of each month is covered (its weights / its hours), so
+    one hour of a second month takes 0.08 of them, not half. {} where the
+    labels are the twelve calendar months: each has its own peak and counts
+    once. The one rule of the solve (E1-07) and the investment case."""
+    labels = sorted(set(months))
+    if len(labels) == 12 and all_months(labels):
+        return {}
+    covered = {m: weights[months == m].sum() / (pd.Period(m, freq="M").days_in_month * 24.0)
+               for m in labels}
+    total = sum(covered.values())
+    return {m: float(12.0 * (c / total)) for m, c in covered.items()}
+
+
+def local_months(n, cfg: CommercialConfig) -> np.ndarray:
+    """Each snapshot's billing month ("YYYY-MM") on the tariff's clock."""
+    return np.asarray(_local_clock(n.snapshots, cfg.timezone).strftime("%Y-%m"))
+
+
 def demand_month_factors(n, cfg: CommercialConfig) -> dict:
-    """{investment period or None: {local billing month: months it stands for}}
-    for the periods weighted to a full year (E1-07): one sampled week counts
-    energy for the year, so its peak is charged for the year too, as if the
-    months not modelled peaked alike. The twelve months are shared by how much
-    of each month is covered (its weights / its hours): one hour of a second
-    month takes 0.08 of them, not half. A period that is not a year, or whose
-    labels are the twelve calendar months, is not in it (factor 1)."""
-    months = np.asarray(_local_clock(n.snapshots, cfg.timezone).strftime("%Y-%m"))
+    """{investment period or None: `month_shares`} for the periods weighted to
+    a full year (E1-07): one sampled week counts energy for the year, so its
+    peak is charged for the year too, as if the months not modelled peaked
+    alike. A period that is not a year, or models the twelve calendar months,
+    is not in it (factor 1)."""
+    months = local_months(n, cfg)
     inv = _period_labels(n)
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)
     out = {}
     for p in pd.unique(inv):
         sel = _of_label(inv, p)
-        labels = sorted(set(months[sel]))
-        if not _whole_year(w[sel]) or (len(labels) == 12 and _all_months(labels)):
-            continue
-        covered = {m: w[sel & (months == m)].sum() / (pd.Period(m, freq="M").days_in_month * 24.0)
-                   for m in labels}
-        total = sum(covered.values())
-        out[None if p is None else int(p)] = {m: float(12.0 * (c / total)) for m, c in covered.items()}
+        if _whole_year(w[sel]) and (shares := month_shares(months[sel], w[sel])):
+            out[None if p is None else int(p)] = shares
     return out
 
 
-def _all_months(labels) -> bool:
+def all_months(labels) -> bool:
     """Whether the billing months hold each calendar month (a year read on
     another clock also touches a thirteenth)."""
     return len({m[5:] for m in labels}) == 12
@@ -1165,7 +1178,7 @@ def _all_months(labels) -> bool:
 
 def _year_estimated(factors: dict) -> bool:
     """Whether a period of `demand_month_factors` leaves out some months."""
-    return not all(_all_months(by_month) for by_month in factors.values())
+    return not all(all_months(by_month) for by_month in factors.values())
 
 
 def _period_labels(n) -> np.ndarray:
@@ -1496,7 +1509,7 @@ def _in_words(info: dict | None, estimated: str, touched: str) -> str | None:
         return None
     out = []
     for p, by_month in sorted((info.get("month_factors") or {}).items()):
-        if _all_months(by_month):
+        if all_months(by_month):
             said = touched.format(count=len(by_month))
         else:
             parts = [f"{pd.Period(m, freq='M').strftime('%B')} counts {_times(f)} times"

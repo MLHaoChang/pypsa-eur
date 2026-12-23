@@ -43,7 +43,7 @@ Pure service: imports neither routers nor `solver_service`.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -63,6 +63,33 @@ class SiteBill:
     per_period: dict                       # {period | None: RatingResult}
     flags: list[str] = field(default_factory=list)
     provenance: dict = field(default_factory=dict)
+
+
+def count_months(bill: SiteBill, shares: dict, items) -> SiteBill:
+    """`bill` with each month of the monthly-billed `items` counted as often as
+    `shares` ({period: {month: factor}}, `lp_bindings.month_shares`) say, in what
+    the value-flow ledger reads: the sampled sums and the demand lines. The
+    totals and `per_item` stay as billed."""
+    out = {}
+    for p, res in bill.per_period.items():
+        by_month = shares.get(p)
+        if res is not None and by_month:
+            sums = {i: None if res.per_item_sampled.get(i) is None else months_sum(res, i, by_month)
+                    for i in items if i in res.per_item_sampled}
+            lines = res.demand_lines.copy()
+            mine = lines["tariff_item"].isin(list(items))
+            lines["amount"] = lines["amount"].where(
+                ~mine, lines["amount"] * lines["month"].astype(str).map(by_month))
+            res = replace(res, per_item_sampled={**res.per_item_sampled, **sums},
+                          demand_lines=lines)
+        out[p] = res
+    return replace(bill, per_period=out)
+
+
+def months_sum(res, item: str, by_month: dict[str, float]) -> float:
+    """One item's billed months, each times its factor. A month without a row
+    of the item (NaN in the join) billed nothing."""
+    return float(sum(v * by_month.get(m, 1.0) for m, v in res.monthly[item].dropna().items()))
 
 
 def _step_hours(ts: pd.DatetimeIndex) -> float | np.ndarray:

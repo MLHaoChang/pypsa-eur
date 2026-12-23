@@ -62,6 +62,7 @@ import numpy as np
 import pandas as pd
 
 from services.commercial import lp_bindings as _lp
+from services.commercial.billing import months_sum
 from services.commercial.preflight import demand_resolution_warnings
 from services.commercial.tariff_engine import _is_demand, _rates, is_windowed_tiered
 
@@ -518,9 +519,7 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
                 b = billed_of(item.id)
                 reason = _lp._lp_reason(item)
                 if b is not None and reason is None and factors and item.id not in seasonal:
-                    # A month without a row of the item (NaN in the join) billed nothing.
-                    b = float(sum(v * factors.get(m, 1.0)
-                                  for m, v in res.monthly[item.id].dropna().items()))
+                    b = months_sum(res, item.id, factors)
                 lp_i = 0.0 if reason is not None or demand is None and not wanted_demand else (
                     None if demand is None else (demand.get(item.id) or {}).get(period, 0.0))
                 rows[item.id] = {"lp": lp_i, "billed": b}

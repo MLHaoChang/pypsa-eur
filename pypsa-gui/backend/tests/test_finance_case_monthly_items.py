@@ -10,8 +10,8 @@ touches: the ledger's `per_item_sampled` is that month's charge. The rule:
    is None, flagged `monthly_item_months_missing:<item>:<months present>`, on
    the actual and the counterfactual side; the operating cash is then not
    established (plan C12).
-2. With `FinanceInputs.annualise` the lines are scaled by 12 / months instead,
-   flagged `template_annualised_monthly:<item>:<factor>` (the unweighted-week
+2. With `FinanceInputs.annualise` the modelled months share twelve by how much of
+   each is covered, as in the solve (E1-07), flagged `template_annualised_monthly:<item>:<factor>` (the unweighted-week
    path's flag); an item restricted to some months stays None.
 3. Twelve weeks, one per month, weighted to their months: no change, no flag.
 
@@ -35,7 +35,6 @@ from tests.fixtures.investment_case import edge_hourly_year as EY
 from tests.test_finance_case_adapter import OWNED, _case, _fin
 from tests.test_value_flow_reconciliation import DEMAND, FIXED, REF, TOU, _solve
 
-WEEK = 8760.0 / 168
 CF_YEAR = 45_000.0 * 9.0 * 12                  # 4,860,000
 ACT_YEAR = 35_500.0 * 9.0 * 12                 # 3,834,000
 
@@ -53,13 +52,14 @@ def _build(start: str):
     import pypsa
 
     n = pypsa.Network()
-    if start == "M12":
+    if isinstance(start, str) and start == "M12":
         idx = _m12_index()
         weight = np.array([pd.Period(f"2030-{m:02d}", freq="M").days_in_month * 24.0 / 168
                            for m in idx.month])
     else:
-        idx = pd.date_range(start, periods=168, freq="h")
-        weight = WEEK
+        idx = start if isinstance(start, pd.DatetimeIndex) else \
+            pd.date_range(start, periods=168, freq="h")
+        weight = 8760.0 / len(idx)
     n.set_snapshots(idx)
     n.snapshot_weightings.loc[:, "objective"] = weight
     n.snapshot_weightings.loc[:, "generators"] = weight
@@ -138,14 +138,14 @@ def test_the_same_week_with_annualise_scales_by_twelve(reset_backend):
 
 
 @pytest.mark.live_solve
-def test_a_week_straddling_two_months_with_annualise_scales_by_six(reset_backend):
+def test_a_week_straddling_two_months_with_annualise_shares_twelve(reset_backend):
     n, cfg = _solved("2030-01-28 00:00")
     case = _case(n, cfg, _fin(annualise=True))
     (t,), (cf,) = case.templates, case.counterfactual
-    # Two months billed at 405,000 each, × 6.
+    # Two months billed at 405,000 each: four days of 31 and three of 28 share twelve.
     assert _lines(cf)["bill:demand"].amount == pytest.approx(-CF_YEAR, abs=0.01)
     assert _lines(t)["bill:demand"].amount == pytest.approx(-ACT_YEAR, abs=0.01)
-    assert "template_annualised_monthly:demand:6" in case.flags
+    assert "template_annualised_monthly:demand:2030-01=6.56,2030-02=5.44" in case.flags
     no_ann = _case(n, cfg)
     assert _lines(no_ann.templates[0])["bill:demand"].amount is None
     assert "monthly_item_months_missing:demand:2" in no_ann.flags
@@ -177,3 +177,101 @@ def test_twelve_weighted_weeks_one_per_month_change_nothing(reset_backend):
         assert _lines(t)["bill:demand"].amount is not None
         assert not any(f.startswith(("monthly_item_months_missing", "template_annualised"))
                        for f in case.flags)
+
+
+def _flat_site(idx, load, tz):
+    """The site with a PV unit and a battery that do nothing: both sides of
+    the case bill the same load, at 12 €/kW."""
+    n = _build(idx)
+    n.storage_units.loc["bess", ["p_min_pu", "p_max_pu"]] = 0.0
+    n.generators_t.p_max_pu["pv"] = 0.0
+    n.loads_t.p_set["site_load"] = load
+    demand = {**DEMAND, "periods": [{"name": "all", "rate": 12.0}]}
+    return _solve(n, {**_commercial((TOU, demand, FIXED)), "timezone": tz})
+
+
+def _charges(n, cfg, **fin):
+    """(the solve's demand charge, the case's flags); both sides of the case bill the first."""
+    from services.commercial.cost_rows import commercial_cost_terms
+
+    case = _case(n, cfg, _fin(**fin))
+    (t,), (cf,) = case.templates, case.counterfactual
+    solve = commercial_cost_terms(n, cfg.commercial)["block"]["demand_charge"]
+    assert -_lines(t)["bill:demand"].amount == pytest.approx(solve)
+    assert -_lines(cf)["bill:demand"].amount == pytest.approx(solve)
+    return solve, case.flags
+
+
+def _marked(n, cfg, **fin) -> bool:
+    from services.results.finance_case import demand_months_shared
+
+    return demand_months_shared(n, cfg.commercial, _fin(**fin).model_dump(mode="json"))
+
+
+@pytest.mark.live_solve
+def test_a_week_with_one_hour_in_a_second_month_costs_what_the_solve_says(reset_backend):
+    """10 MW in January, 2 MW in the one hour that Berlin reads as February.
+    Shared equally the case said 6 × (120,000 + 24,000) = 864,000."""
+    idx = pd.date_range("2030-01-25", periods=168, freq="h")
+    n, cfg = _flat_site(idx, np.array([10.0] * 167 + [2.0]), "Europe/Berlin")
+    solve, flags = _charges(n, cfg, annualise=True)
+    assert solve == pytest.approx(1_432_400, abs=100)
+    assert any(f.startswith("template_annualised_monthly:demand:2030-01=11.92") for f in flags)
+    assert _marked(n, cfg, annualise=True) and not _marked(n, cfg)
+    plain = _case(n, cfg)
+    assert _lines(plain.templates[0])["bill:demand"].amount is None
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("tz, moved", [("Europe/Berlin", True), ("UTC", False)])
+def test_a_full_year_pays_twelve_demand_charges_on_any_clock(reset_backend, tz, moved):
+    """Berlin reads the last hour of the year as a thirteenth month."""
+    idx = pd.date_range("2030-01-01", periods=8760, freq="h")
+    n, cfg = _flat_site(idx, np.full(8760, 10.0), tz)
+    for annualise in (False, True):
+        solve, flags = _charges(n, cfg, annualise=annualise)
+        assert solve == pytest.approx(12 * 120_000.0)
+        assert not any("template_annualised" in f or "months_missing" in f for f in flags)
+        assert _marked(n, cfg, annualise=annualise) is moved
+
+
+@pytest.mark.live_solve
+def test_only_a_case_whose_charge_changes_reads_out_of_date(reset_backend):
+    n, cfg = _solved("2030-01-07 00:00")
+    assert not _marked(n, cfg, annualise=True)  # one month: twelve, as before
+    n, cfg = _solved("2030-01-28 00:00")
+    assert _marked(n, cfg, annualise=True) and not _marked(n, cfg)
+    n, cfg = _solved("2030-01-28 00:00", items=(TOU, FIXED))
+    assert not _marked(n, cfg, annualise=True)
+    winter = {**DEMAND, "periods": [{"name": "w", "rate": 9.0, "months": [1, 2]}]}
+    n, cfg = _solved("2030-01-28 00:00", items=(TOU, winter, FIXED))
+    assert not _marked(n, cfg, annualise=True)  # no figure before, none now
+    n, cfg = _solved("M12")
+    assert not _marked(n, cfg, annualise=True)
+
+
+def test_the_key_names_the_rule_only_for_such_a_case():
+    from services.finance.investment_case_runner import case_rules
+
+    assert "demand_months" not in case_rules({"poc_link": "x"})
+    assert case_rules({"poc_link": "x"}, demand_months=True)["demand_months"] == 1
+
+
+def test_a_bill_counts_its_months_and_only_those_of_the_named_items():
+    from services.commercial.billing import SiteBill, count_months
+    from services.commercial.tariff_engine import RatingResult
+
+    monthly = pd.DataFrame({"demand": [100.0, 10.0], "late": [np.nan, 10.0],
+                            "energy": [5.0, 5.0]}, index=["2030-01", "2030-02"])
+    lines = pd.DataFrame({"month": ["2030-01", "2030-02", "2030-02"],
+                          "tariff_item": ["demand", "demand", "other"], "amount": [100.0, 10.0, 7.0]})
+    res = RatingResult(lines=None, fixed_lines=None, monthly=monthly, annual=None, per_item={},
+                       total=1.0, total_supported=1.0, demand_lines=lines,
+                       per_item_sampled={"demand": 110.0, "late": 10.0, "energy": 10.0, "none": None})
+    bill = SiteBill({None: res, 2040: None, 2050: res})
+    got = count_months(bill, {None: {"2030-01": 11.0, "2030-02": 1.0}}, ["demand", "late", "none"])
+    assert got.per_period[None].per_item_sampled == {"demand": 1110.0, "late": 10.0,
+                                                     "energy": 10.0, "none": None}
+    assert list(got.per_period[None].demand_lines["amount"]) == [1100.0, 10.0, 7.0]
+    assert got.per_period[2040] is None and got.per_period[2050] is res
+    assert list(res.demand_lines["amount"]) == [100.0, 10.0, 7.0]  # the bill itself is untouched

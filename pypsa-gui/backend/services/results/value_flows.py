@@ -448,9 +448,12 @@ def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
     return out
 
 
-def ledger_inputs(n, cfg, *, result_df, lost_load=None) -> P.LedgerInputs | None:
+def ledger_inputs(n, cfg, *, result_df, lost_load=None,
+                  month_shares: Callable | None = None) -> P.LedgerInputs | None:
     """Everything the ledger reads, from the solved network (None without a
-    commercial config or before a solve)."""
+    commercial config or before a solve). `month_shares` (the investment case):
+    the parsed config → ({period: {month: factor}}, monthly-billed items) its
+    bill counts the months by; None reads the modelled months as billed."""
     from services.commercial import billing as _billing
     from services.results.billing import _retail, _solved, reserve_lines, settlement_lines
     from services.results.physical_quantities import physical_quantities
@@ -463,6 +466,8 @@ def ledger_inputs(n, cfg, *, result_df, lost_load=None) -> P.LedgerInputs | None
     periods = [_key(p) for p in _periods(n)]
 
     bill = _billing.bill_site(n, commercial) if parsed.import_tariff is not None else None
+    if bill is not None and month_shares is not None:
+        bill = _billing.count_months(bill, *month_shares(parsed))
     items = {it.id: P.BillItem(it.id, it.kind, it.measured_on, it.direction)
              for it in (parsed.import_tariff.items if parsed.import_tariff else [])}
     input_flags: list[str] = list(bill.flags) if bill is not None else []
@@ -541,18 +546,20 @@ def ledger_inputs(n, cfg, *, result_df, lost_load=None) -> P.LedgerInputs | None
         external_ppa_assets=external_ppa, hub=_hub_inputs(n, parsed, vf, bill), reserve=reserve)
 
 
-def value_flow_ledger(n, cfg, *, result_df, lost_load=None):
+def value_flow_ledger(n, cfg, *, result_df, lost_load=None, month_shares=None):
     """(inputs, value-flow config, ledger, conservation), or None when there is
     nothing to build: no commercial config, no solve, or no `value_flows`.
     Raises `participants.ValueFlowsInvalid` for a stored value that does not
-    validate (the payload layer answers `value_flows_invalid`)."""
+    validate (the payload layer answers `value_flows_invalid`). `month_shares`:
+    see `ledger_inputs`."""
     commercial = getattr(cfg, "commercial", None)
     if not commercial:
         return None
     vf = P.parse_value_flows(_lp._parse(commercial).value_flows)
     if vf is None:
         return None
-    inputs = ledger_inputs(n, cfg, result_df=result_df, lost_load=lost_load)
+    inputs = ledger_inputs(n, cfg, result_df=result_df, lost_load=lost_load,
+                           month_shares=month_shares)
     if inputs is None:
         return None
     ledger = P.build_ledger(inputs, vf)

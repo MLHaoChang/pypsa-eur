@@ -534,6 +534,13 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
 })
 
 describe('a code with no words stays out of the text, in the title (UX rule c, GK G2)', () => {
+  it('says how often each modelled month counts in a full year (E1-07)', () => {
+    expect(projectFlagLines(['template_annualised_monthly:peak:a:2030-01=11.92,2030-02=0.08,2030-03=0']).map(l => l.text)).toEqual([
+      'Monthly item peak:a is estimated for a full year from the months covered: January counts 11.92 times, February counts 0.08 times, March counts less than 0.01 times.'])
+    expect(projectFlagLines(['template_annualised_monthly:peak:12']).map(l => l.text)).toEqual([
+      'Monthly item peak is scaled to a full year by a factor of 12.'])
+  })
+
   it('keeps an undescribed flag as a line whose title carries its code', () => {
     expect(projectFlagLines(['new_flag:keep:this', 'template_annualised:52', 'lcos_not_established:brand_new:bess'])).toEqual([
       { text: UNDESCRIBED_FLAG, code: 'new_flag:keep:this' },
