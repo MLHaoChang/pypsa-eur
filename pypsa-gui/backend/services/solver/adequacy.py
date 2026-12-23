@@ -173,7 +173,7 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
             max_achievable = per["max_achievable_mw"]
 
             flow = per["flow"]
-            if flow is not None and not flow.simple:
+            if flow is not None and not flow.simple and required > 0:
                 from services.solver.margin_flow import add_to_model
                 added = add_to_model(n, flow, 1.0 + margin, f"reserve_margin_{P}",
                                      {f'{m["kind"]}:{m["name"]}': m for m, _d in facts["terms"].get(P, ())})
@@ -727,7 +727,7 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], open_ways,
             nxt[s] = ("SITE", tuple(sorted(tg["SITE"]["links"])), True)
         else:
             nxt[s] = (None, (), True)
-    return {"stage_of": {b: scc[b] for b in rest if scc[b] in behind},
+    return {"site": site, "stage_of": {b: scc[b] for b in rest if scc[b] in behind},
             "next": nxt}
 
 
@@ -1788,7 +1788,11 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             if not mem["extendable"]:
                 fixed_rows[f'{mem["kind"]}:{mem["name"]}'] = asset_row
         flow, limiting_p = None, []
-        if peak > 0:
+        # Without a load the figure is what can arrive at the site, over its
+        # imports; without an import, the plain sum.
+        site = set() if peak > 0 else {
+            b for grp in groups_p if grp["topo"] for b in grp["topo"]["site"]}
+        if peak > 0 or site:
             caps = {}
             if imports is not None:
                 caps = _import_link_caps(
@@ -1801,7 +1805,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                     largest[comp, str(name)] = _finite(most, math.inf)
             flow = margin_flow.period_flow(
                 [(grp["hours"], feed) for grp, feed in zip(groups_p, feeds)],
-                [*ways, *margin_flow.import_ways(n, caps)], load_mw, peak,
+                [*ways, *margin_flow.import_ways(n, caps), *margin_flow.site_ways(site, len(n.snapshots))],
+                {margin_flow.SITE: np.ones(len(n.snapshots))} if site else load_mw,
+                1.0 if site else peak,
                 sum(largest[key] for key in {k for feed in feeds for k, *_r in feed}))
             if flow.whole:
                 flow = None

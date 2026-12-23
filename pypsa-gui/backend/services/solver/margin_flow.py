@@ -62,6 +62,14 @@ def import_ways(n, caps: dict[str, tuple[float, float]]) -> list[Way]:
     ]
 
 
+SITE = "the site"  # stands for all its buses where there is no load to measure at
+
+
+def site_ways(site: set[str], hours: int) -> list[Way]:
+    one = np.ones(hours)
+    return [Way(("site", b), b, SITE, one * np.inf, one, False) for b in sorted(site)]
+
+
 def states(rows, hours: np.ndarray) -> list[np.ndarray]:
     """``hours`` split into groups in which every row keeps its value, in order of first appearance."""
     varying = [
