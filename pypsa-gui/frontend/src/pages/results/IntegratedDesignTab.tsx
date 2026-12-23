@@ -14,6 +14,7 @@ import { PageBody } from '../../components/PageKit'
 import ResultState, { StatePill, failedReadState } from '../../components/ResultState'
 import { openReliabilityGoalFrom, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
+import { IntegratedDesignTables } from './IntegratedDesignTables'
 import { runWhen } from './runWhen'
 
 export const INTEGRATED_DESIGN_TITLE = 'Integrated design'
@@ -268,6 +269,7 @@ export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
       </p>
       {state !== 'current' && <Changed of={design} />}
       <Answer answer={answer} current={state === 'current'} />
+      <IntegratedDesignTables tables={answer.tables} current={state === 'current'} />
       {when && <p className="text-[11px] text-muted">Run of {when}</p>}
     </>
   )

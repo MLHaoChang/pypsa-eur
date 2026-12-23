@@ -86,13 +86,14 @@ def _figures(t: W._Told) -> list[dict]:
                 continue
             i = now or was
             state = C.target_state(g.target, now) if now and key in goals else None
-            of = i.reference
+            if of := i.reference:
+                share = f"of {W._value(of.value, of.unit)}, what the site delivers without failures"
+            else:
+                share = g.long.removeprefix("% ") if i.share_of is not None else ""
             out.append(
                 {
                     "name": g.name,
-                    "of": f"of {W._value(of.value, of.unit)}, what the site delivers without failures"
-                    if of
-                    else "",
+                    "of": share,
                     "period": W._clean(p.name) if t.staged else None,
                     "unit": g.unit,
                     "before": _cell(g, was),
@@ -283,7 +284,7 @@ def _fewer(t: W._Told, unit: str, n: int) -> list[str]:
 def _checks(t: W._Told) -> dict:
     c = t.r.compliance
     made: dict[tuple, dict] = {}
-    skipped: dict[str, list[str]] = {}
+    skipped: dict[str, dict[str, None]] = {}
     order = list(CHECK_WORDS)
     for x in sorted(
         (x for x in c.checks if x.status in order), key=lambda x: order.index(x.status)
@@ -294,9 +295,8 @@ def _checks(t: W._Told) -> dict:
         same["in"].append(W._clean(x.period))
     for x in c.checks:
         if x.status == C.DOES_NOT_APPLY:
-            names = skipped.setdefault(W._clean(x.detail, 200), [])
-            if (name := W._clean(x.label)) not in names:
-                names.append(name)
+            # A dict keeps the order and each name once.
+            skipped.setdefault(W._clean(x.detail, 200), {})[W._clean(x.label)] = None
     rows = [
         {**{k: v for k, v in x.items() if k != "in"}, "period": W._and(x["in"])}
         if t.staged

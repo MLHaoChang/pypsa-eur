@@ -221,6 +221,97 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 10",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Gas engine",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 10",
+       "without": [
+        "Without it: 9.0 h/yr instead of 1.0."
+       ]
+      }
+     ],
+     "more": 0,
+     "total": "€ 10",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -404,6 +495,97 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 10",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Gas engine",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 10",
+       "without": [
+        "Without it: 9.0 h/yr instead of 1.0."
+       ]
+      }
+     ],
+     "more": 0,
+     "total": "€ 10",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -604,6 +786,87 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "Without upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "not_reached",
+       "word": "not reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "none",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [],
+     "more": 0,
+     "total": "",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -804,6 +1067,478 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 10",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Gas engine",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 10",
+       "without": [
+        "Without it: 9.0 h/yr instead of 1.0."
+       ]
+      }
+     ],
+     "more": 0,
+     "total": "€ 10",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "fail",
+       "word": "Fail",
+       "name": "Fault level",
+       "value": "",
+       "limit": "",
+       "detail": "Above the rating.",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 fail",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
+   }
+  }
+ },
+ "grid_checks": {
+  "state": "current",
+  "text": "",
+  "stored_at": "2026-12-23T00:00:00+00:00",
+  "because": [],
+  "changed": {
+   "rows": [],
+   "more": 0
+  },
+  "answer": {
+   "marks": [
+    {
+     "id": "reached",
+     "text": "Reliability goal reached"
+    },
+    {
+     "id": "check_fails",
+     "text": "1 grid check fails"
+    },
+    {
+     "id": "not_validated",
+     "text": "Not validated: no load flow of the outages"
+    }
+   ],
+   "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+   "headline": "€ 10 of upgrades reach the goal, but one grid check fails",
+   "upgrades": "Upgrades: Gas engine.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "why": {
+    "rows": [],
+    "more": 0
+   },
+   "switchgear": {
+    "rows": [],
+    "more": 0
+   },
+   "beside": {
+    "rows": [
+     {
+      "text": "This result rests on assumed failure data for “Gas engine”.",
+      "places": [
+       {
+        "id": "assets",
+        "name": "Assets & sizing"
+       }
+      ]
+     }
+    ],
+    "more": 0
+   },
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall of the critical load",
+      "period": null,
+      "limit": "at most 3 h a year",
+      "before": "9.0",
+      "after": "1.0",
+      "range": "0.5 to 2.0",
+      "state": "reached",
+      "word": "reached",
+      "note": ""
+     }
+    ],
+    "more": 0
+   },
+   "validated": "",
+   "missing": {
+    "rows": [
+     {
+      "text": "A grid check fails: Fault level at the main switchboard.",
+      "places": []
+     },
+     {
+      "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+      "places": []
+     },
+     {
+      "text": "A grid check is not decided: voltage after a generator trip. No controller data.",
+      "places": []
+     },
+     {
+      "text": "A grid check was not made: harmonic voltage. No harmonic model.",
+      "places": []
+     },
+     {
+      "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+      "places": []
+     }
+    ],
+    "more": 0
+   },
+   "not_covered": {
+    "rows": [
+     "Voltage dips during a fault in the grid or on the site",
+     "Wrong protection settings that cut off more than the faulty part",
+     "Operating errors",
+     "Events that the failure data do not include, such as a flood or a storm",
+     "One cause that takes out several units at the same time: units are taken to fail independently"
+    ],
+    "more": 0
+   },
+   "added": {
+    "rows": [],
+    "more": 0
+   },
+   "assumed": {
+    "kinds": [
+     {
+      "kind": "failures",
+      "title": "Failure rates and repair times",
+      "count": 4
+     },
+     {
+      "kind": "prices",
+      "title": "Prices",
+      "count": 4
+     },
+     {
+      "kind": "goal",
+      "title": "Goal",
+      "count": 1
+     },
+     {
+      "kind": "others",
+      "title": "Other inputs",
+      "count": 3
+     }
+    ],
+    "rows": [
+     {
+      "kind": "failures",
+      "name": "Gas engine: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Gas engine: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: share of the year out of service",
+      "value": "3 %",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "failures",
+      "name": "Diesel generator: repair time",
+      "value": "24 h",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Gas engine: price",
+      "value": "€ 10",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Gas engine: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: price",
+      "value": "€ 4",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "prices",
+      "name": "Diesel generator: yearly cost",
+      "value": "€ 1",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "goal",
+      "name": "Expected shortfall of the critical load",
+      "value": "at most 3 h/yr",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Gas engine: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "Diesel generator: size",
+      "value": "10 MW",
+      "source": "Assumed, template value"
+     },
+     {
+      "kind": "others",
+      "name": "IT load",
+      "value": "55 MW",
+      "source": "Assumed, template value"
+     }
+    ],
+    "more": 0,
+    "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 10",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Gas engine",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 10",
+       "without": [
+        "Without it: 9.0 h/yr instead of 1.0."
+       ]
+      }
+     ],
+     "more": 0,
+     "total": "€ 10",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "fail",
+       "word": "Fail, on 1 assumed value",
+       "name": "Fault level at the main switchboard",
+       "value": "26.4 kA",
+       "limit": "at most 25 kA",
+       "detail": "Above the rating of the switchgear.",
+       "remedy": "Switchgear of 31.5 kA.",
+       "assumed": {
+        "rows": [
+         "grid fault level"
+        ],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      },
+      {
+       "status": "unknown",
+       "word": "Not decided",
+       "name": "Voltage after a generator trip",
+       "value": "",
+       "limit": "",
+       "detail": "No controller data.",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      },
+      {
+       "status": "not_run",
+       "word": "Not made",
+       "name": "Harmonic voltage",
+       "value": "",
+       "limit": "",
+       "detail": "No harmonic model.",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      },
+      {
+       "status": "pass",
+       "word": "Pass, on 2 assumed values",
+       "name": "Voltage in normal operation",
+       "value": "0.950004 pu",
+       "limit": "0.95 pu to 1.05 pu",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [
+         "cable length",
+         "transformer impedance"
+        ],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      },
+      {
+       "status": "pass",
+       "word": "Pass, assumed values not known",
+       "name": "Reactive power at the grid connection",
+       "value": "0.97",
+       "limit": "at least 0.95",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      },
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Loading of the cables",
+       "value": "81 %",
+       "limit": "at most 100 %",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 fail, 1 on assumed values · 1 not decided · 1 not made · 3 passes, 1 on assumed values, 1 with assumed values not known",
+     "reason": "",
+     "skipped": {
+      "rows": [
+       "Does not apply: Frequency on export and Export limit. The site does not export."
+      ],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -872,7 +1607,7 @@
       "places": []
      },
      {
-      "text": "A grid check was not made: voltage. Why.",
+      "text": "A grid check is not decided: voltage. Why.",
       "places": []
      },
      {
@@ -965,6 +1700,87 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "Without upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "none",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [],
+     "more": 0,
+     "total": "",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "unknown",
+       "word": "Not decided",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "Why.",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 not decided",
+     "reason": "Not checked yet.",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -1047,7 +1863,7 @@
       "places": []
      },
      {
-      "text": "A grid check was not made: voltage. Why.",
+      "text": "A grid check is not decided: voltage. Why.",
       "places": []
      },
      {
@@ -1149,6 +1965,87 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "Without upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "none",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [],
+     "more": 0,
+     "total": "",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "unknown",
+       "word": "Not decided",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "Why.",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 not decided",
+     "reason": "Not checked yet.",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -1286,7 +2183,7 @@
       "places": []
      },
      {
-      "text": "A grid check was not made in 2027: voltage. Why.",
+      "text": "A grid check is not decided in 2027: voltage. Why.",
       "places": []
      },
      {
@@ -1466,6 +2363,197 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "Without upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": "2027",
+       "unit": "h/yr",
+       "before": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      },
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": "2030",
+       "unit": "h/yr",
+       "before": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      },
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": "2035",
+       "unit": "h/yr",
+       "before": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "2.1",
+        "range": "1.5 to 3.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      },
+      {
+       "name": "Concentrate delivered",
+       "of": "of the contract",
+       "period": "2027",
+       "unit": "%",
+       "before": {
+        "value": "99.5",
+        "range": "99.0 to 100.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "99.5",
+        "range": "99.0 to 100.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at least 99",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      },
+      {
+       "name": "Concentrate delivered",
+       "of": "of the contract",
+       "period": "2030",
+       "unit": "%",
+       "before": {
+        "value": "99.5",
+        "range": "99.0 to 100.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "99.5",
+        "range": "99.0 to 100.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at least 99",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      },
+      {
+       "name": "Concentrate delivered",
+       "of": "of the contract",
+       "period": "2035",
+       "unit": "%",
+       "before": {
+        "value": "99.5",
+        "range": "99.0 to 100.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "99.5",
+        "range": "99.0 to 100.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at least 99",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "none",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [],
+     "more": 0,
+     "total": "",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "unknown",
+       "word": "Not decided",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "Why.",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": "2027"
+      }
+     ],
+     "more": 0,
+     "summary": "1 not decided",
+     "reason": "Not checked yet.",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -1548,7 +2636,7 @@
       "places": []
      },
      {
-      "text": "A grid check was not made: voltage. Why.",
+      "text": "A grid check is not decided: voltage. Why.",
       "places": []
      },
      {
@@ -1650,6 +2738,87 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "Without upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Export delivered",
+       "of": "of 180,000 MWh, what the site delivers without failures",
+       "period": null,
+       "unit": "%",
+       "before": {
+        "value": "97.5",
+        "range": "97.0 to 100.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "97.5",
+        "range": "97.0 to 100.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at least 97",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "none",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [],
+     "more": 0,
+     "total": "",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "unknown",
+       "word": "Not decided",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "Why.",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 not decided",
+     "reason": "Not checked yet.",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -1881,6 +3050,97 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "36.6",
+        "range": "34.0 to 40.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "< 0.1",
+        "range": "up to 3.1",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 4",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Diesel generator",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 4",
+       "without": [
+        "Without it: 36.6 h/yr instead of < 0.1."
+       ]
+      }
+     ],
+     "more": 0,
+     "total": "€ 4",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -2127,6 +3387,109 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "Without upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      },
+      {
+       "name": "Low-carbon product for the long-term customers at the northern terminal, delivered by pipeline and… delivered",
+       "of": "of the contract",
+       "period": null,
+       "unit": "%",
+       "before": {
+        "value": "99.5",
+        "range": "98.2 to 99.9",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "99.5",
+        "range": "98.2 to 99.9",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at least 99",
+       "state": "not_decided",
+       "word": "not decided",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "none",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [],
+     "more": 0,
+     "total": "",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -2547,6 +3910,97 @@
     ],
     "more": 21,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 10",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Gas engine",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 10",
+       "without": [
+        "Without it: 9.0 h/yr instead of 1.0."
+       ]
+      }
+     ],
+     "more": 0,
+     "total": "€ 10",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -2745,6 +4199,97 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 10",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Gas engine",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 10",
+       "without": [
+        "Without it: 9.0 h/yr instead of 1.0."
+       ]
+      }
+     ],
+     "more": 0,
+     "total": "€ 10",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -2939,6 +4484,97 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 10",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Gas engine",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 10",
+       "without": [
+        "Without it: 9.0 h/yr instead of 1.0."
+       ]
+      }
+     ],
+     "more": 0,
+     "total": "€ 10",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -3131,6 +4767,97 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "With upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "1.0",
+        "range": "0.5 to 2.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": "at most 3",
+       "state": "reached",
+       "word": "reached",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "€ 10",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [
+      {
+       "name": "Gas engine",
+       "size": "10 MW",
+       "stage": null,
+       "cost": "€ 10",
+       "without": [
+        "Without it: 9.0 h/yr instead of 1.0."
+       ]
+      }
+     ],
+     "more": 0,
+     "total": "€ 10",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  },
@@ -3299,6 +5026,87 @@
     ],
     "more": 0,
     "note": ""
+   },
+   "tables": {
+    "before": "As first dimensioned",
+    "after": "Without upgrades",
+    "baseline": "Its assets.",
+    "figures": {
+     "rows": [
+      {
+       "name": "Expected shortfall of the critical load",
+       "of": "",
+       "period": null,
+       "unit": "h/yr",
+       "before": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "after": {
+        "value": "9.0",
+        "range": "8.0 to 10.0",
+        "note": "",
+        "beside": []
+       },
+       "goal": null,
+       "state": null,
+       "word": "",
+       "source": "outage simulation"
+      }
+     ],
+     "more": 0
+    },
+    "costs": [
+     {
+      "name": "Investment in upgrades",
+      "before": "none",
+      "after": "none",
+      "note": ""
+     },
+     {
+      "name": "Yearly cost of the site",
+      "before": "€ 0",
+      "after": "€ 0",
+      "note": ""
+     }
+    ],
+    "adds": {
+     "rows": [],
+     "more": 0,
+     "total": "",
+     "note": ""
+    },
+    "checks": {
+     "rows": [
+      {
+       "status": "pass",
+       "word": "Pass",
+       "name": "Voltage",
+       "value": "",
+       "limit": "",
+       "detail": "",
+       "remedy": "",
+       "assumed": {
+        "rows": [],
+        "more": 0
+       },
+       "engine": "campus study",
+       "period": null
+      }
+     ],
+     "more": 0,
+     "summary": "1 pass",
+     "reason": "",
+     "skipped": {
+      "rows": [],
+      "more": 0
+     },
+     "grid_code": "a grid code",
+     "strategy": "follows the grid",
+     "note": "Screening only: confirm it in a detailed grid study."
+    }
    }
   }
  }

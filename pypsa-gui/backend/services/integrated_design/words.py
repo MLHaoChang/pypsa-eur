@@ -229,7 +229,7 @@ def _money(amount: float, currency: str) -> str:
 
 
 class _Of:
-    """How the figures of one target or of an index without a goal, are named and printed."""
+    """How the figures of a target, or of an index without a goal, are named and printed."""
 
     def __init__(self, t: C.Target | C.Index, r: C.Result):
         self.target = t
@@ -892,9 +892,10 @@ def _missing(t: _Told) -> list[dict]:
         why = _clean(r.compliance.reason, 200)
         out.append(_line(f"The grid checks are not decided: {why}"))
     for x, when in open_:
+        what = "was not made" if x.status == C.NOT_RUN else "is not decided"
         out.append(
             _line(
-                f"A grid check was not made{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 150))}"
+                f"A grid check {what}{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 150))}"
             )
         )
     if r.time.scaled_to_year and not r.time.same_all_year:

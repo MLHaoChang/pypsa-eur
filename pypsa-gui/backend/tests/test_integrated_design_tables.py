@@ -109,6 +109,20 @@ def test_a_share_of_what_the_site_delivers_names_that_amount(monkeypatch):
     )
 
 
+def test_a_share_of_a_contract_says_so(monkeypatch):
+    rows = tables(X.example("eh_concentrator_staged", monkeypatch))["figures"]["rows"]
+    assert {(x["unit"], x["of"]) for x in rows} == {("h/yr", ""), ("%", "of the contract")}  # fmt: skip
+
+
+def test_the_answer_and_the_table_use_the_same_word_for_a_check():
+    found = (check("a", C.OPEN), check("b", C.NOT_RUN))
+    where = M.compliance(M.design(M.G), C.OPEN, checks=found)
+    a = X.answer(M.result(compliance=where))
+    said = " ".join(x["text"] for x in a["missing"]["rows"])
+    for x in a["tables"]["checks"]["rows"]:
+        assert f"{x['word'].lower()}: {x['name'].lower()}" in said
+
+
 # ── cost ─────────────────────────────────────────────────────────────────────
 
 

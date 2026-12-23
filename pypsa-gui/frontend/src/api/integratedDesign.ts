@@ -33,6 +33,45 @@ export interface AssumedInputs extends Rows<{ kind: string; name: string; value:
   kinds: { kind: string; title: string; count: number }[]
   note: string
 }
+/** One figure: its value, or in `note` why there is none (or why an exact one has no range). */
+export interface FigureCell { value: string | null; range: string | null; note: string; beside: string[] }
+export interface FigureRow {
+  name: string
+  of: string
+  period: string | null
+  unit: string
+  before: FigureCell
+  after: FigureCell
+  /** Null for a figure without a goal. */
+  goal: string | null
+  state: GoalState | null
+  word: string
+  source: string
+}
+export type CheckStatus = 'pass' | 'fail' | 'unknown' | 'not_run'
+export interface CheckRow {
+  status: CheckStatus
+  word: string
+  name: string
+  value: string
+  limit: string
+  detail: string
+  remedy: string
+  assumed: Rows<string>
+  engine: string
+  period: string | null
+}
+export interface DesignTables {
+  before: string
+  after: string
+  baseline: string
+  figures: Rows<FigureRow>
+  costs: { name: string; before: string; after: string; note: string }[]
+  adds: Rows<{ name: string; size: string; stage: string | null; cost: string; without: string[] }> & { total: string; note: string }
+  checks: Rows<CheckRow> & {
+    summary: string; reason: string; skipped: Rows<string>; grid_code: string; strategy: string; note: string
+  }
+}
 export interface DesignAnswer {
   marks: { id: MarkId; text: string }[]
   goal: string
@@ -49,6 +88,7 @@ export interface DesignAnswer {
   not_covered: Rows<string>
   added: Rows<AddedColumn>
   assumed: AssumedInputs
+  tables: DesignTables
 }
 export interface IntegratedDesign {
   state: DesignState

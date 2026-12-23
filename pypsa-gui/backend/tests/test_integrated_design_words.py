@@ -362,7 +362,7 @@ def test_everything_that_refuses_the_word_is_listed():
     )
     assert texts(a["missing"]) == [
         W.LOAD_FLOW.format(worse="the real shortfall can be higher"),
-        "A grid check was not made: voltage unbalance. The load has no figure.",
+        "A grid check is not decided: voltage unbalance. The load has no figure.",
         "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and "
         "sun, so the real figures can be better or worse.",
         "These inputs repeat a shorter run over the year: “wind”.",

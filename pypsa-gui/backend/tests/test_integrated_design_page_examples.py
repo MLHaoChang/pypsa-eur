@@ -45,6 +45,27 @@ def _many_inputs() -> C.Result:
     return M.result(inputs=inputs)
 
 
+def _grid_checks() -> C.Result:
+    """Every kind of row: a failure with its remedy, not decided, not made, passes on what they rest, no meaning."""
+    volt = dict(unit="pu", low_limit=0.95, high_limit=1.05)
+    found = (
+        ("Fault level at the main switchboard", C.FAIL, "above the rating of the switchgear",
+         dict(value=26.4, high_limit=25.0, unit="kA", remedy="switchgear of 31.5 kA", assumed=("grid fault level",))),
+        ("Voltage after a generator trip", C.OPEN, "no controller data", dict(assumed=None)),
+        ("Harmonic voltage", C.NOT_RUN, "no harmonic model", {}),
+        ("Voltage in normal operation", C.PASS, "", dict(value=0.950004, assumed=("cable length", "transformer impedance"), **volt)),
+        ("Reactive power at the grid connection", C.PASS, "", dict(value=0.97, low_limit=0.95, assumed=None)),
+        ("Loading of the cables", C.PASS, "", dict(value=81.0, high_limit=100.0, unit="%", assumed=())),
+        ("Frequency on export", C.DOES_NOT_APPLY, "the site does not export", {}),
+        ("Export limit", C.DOES_NOT_APPLY, "the site does not export", {}),
+    )  # fmt: skip
+    checks = tuple(
+        C.Check(f"c{i}", label, status, why, "campus study", M.CALC, **{"assumed": (), **kw})
+        for i, (label, status, why, kw) in enumerate(found)
+    )  # fmt: skip
+    return M.result(compliance=M.compliance(M.design(M.G), C.FAIL, checks=checks))
+
+
 def _told(r: C.Result, *args, **kw) -> dict:
     """In words, with a name of its own for each unit on offer."""
     names = {"g": "Gas engine", "b": "Diesel generator"}
@@ -83,6 +104,7 @@ def examples(monkeypatch) -> dict:
         "validated": _told(M.valid()),
         "not_reached": _told(missed),
         "check_fails": _told(M.result(compliance=failed)),
+        "grid_checks": _told(_grid_checks()),
         "no_upgrade": _told(template("eh_datacenter")),
         "no_failure_data": _told(X.held_back(template("eh_datacenter"))),
         "two_goals_staged": _told(X.held_back(template("eh_concentrator_staged"))),

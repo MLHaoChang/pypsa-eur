@@ -22,6 +22,7 @@ import IntegratedDesignTab, { DESIGN_READ_FAILED, IntegratedDesignLine, Integrat
 
 const all = examples as unknown as Record<string, IntegratedDesign>
 const show = (name: string) => render(<IntegratedDesignView design={all[name]} />)
+const answerHeading = () => within(screen.getByTestId('design-answer')).getByRole('heading', { level: 2 })
 const withClient = (ui: ReactElement) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>)
 
@@ -32,7 +33,7 @@ describe('IntegratedDesignView', () => {
   it.each(Object.keys(all).filter(k => all[k].answer))('prints what the backend says and nothing twice: %s', name => {
     const { container } = show(name)
     const a = all[name].answer!
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(a.headline)
+    expect(answerHeading().textContent).toBe(a.headline)
     expect(screen.getByTestId('design-goal').textContent).toContain(a.goal)
     expect([...container.querySelectorAll('[data-mark]')].map(x => x.textContent)).toEqual(a.marks.map(m => m.text))
     const page = container.textContent ?? ''
@@ -59,7 +60,7 @@ describe('IntegratedDesignView', () => {
     expect(note.textContent).toContain('IT load: 55 MW, now 60 MW')
     expect(note.compareDocumentPosition(screen.getByTestId('design-answer')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     for (const m of container.querySelectorAll('[data-mark]')) expect(m.className).toContain(markTone('no_goal', true))
-    expect(screen.getByRole('heading', { level: 2 }).className).toContain('text-muted')
+    expect(answerHeading().className).toContain('text-muted')
     cleanup()
     show('app_updated')
     expect(screen.getByTestId('design-changed').textContent).toContain(`Changed: ${all.app_updated.because[0]}`)
