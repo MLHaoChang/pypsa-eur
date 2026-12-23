@@ -10,7 +10,9 @@ import pytest
 from services.adequacy.connected import (
     SeparatedLoads,
     connected,
+    critical_reach,
     larger_notes,
+    spare_supply,
     supply_notes,
 )
 
@@ -84,23 +86,29 @@ def test_no_demand_at_all_says_nothing():
     assert connected(n) is None
 
 
+def _apart(n):
+    """The parts the joint optimisation refuses (``critical_reach``)."""
+    return critical_reach(n, list(n.loads.index), ())[1]
+
+
 def test_loads_that_no_open_branch_joins_are_named_by_part():
     n = hand_case()
     n.add("Load", "camp", bus="windfarm", p_set=1.0)
     seen = connected(n)
-    assert seen.separated.hours.all() and seen.separated.parts == (("camp",), ("load",))
+    apart = _apart(n)
+    assert apart.hours.all() and apart.parts == (("camp",), ("load",))
     assert seen.at("windfarm") is None  # it does reach a load: its own
     share = np.zeros(HOURS)
     share[:10] = 1.0
     n = hand_case(share)
     n.add("Load", "camp", bus="windfarm", p_set=1.0)
-    assert _hours(connected(n).separated.hours) == list(range(10, 24))
+    assert _hours(_apart(n).hours) == list(range(10, 24))
 
 
 def test_one_way_branches_still_join_the_loads():
     n = hand_case(1.0)
     n.add("Load", "camp", bus="windfarm", p_set=1.0)
-    assert connected(n).separated is None
+    assert _apart(n) is None
 
 
 @pytest.mark.parametrize(
@@ -173,14 +181,18 @@ def test_a_port_stands_in_for_the_loads_of_the_area_it_feeds():
     n = hand_case(1.0)
     n.add("Bus", "far", carrier="AC")
     n.add("Load", "town", bus="far", p_set=5.0)
-    seen = connected(n, ports={"import": "grid"})
+    full = np.full(HOURS, 40.0)
+    seen = connected(n, ports={"import": ("grid", full)})
     assert seen.joined["grid"].all() and not seen.joined["far"].any()
-    two = connected(n, ports={"import": "grid", "second": "far"})
-    assert two.separated.parts == (("import",), ("second",))
+    two = connected(n, ports={"import": ("grid", full), "second": ("far", full)})
+    # 170 MW of wind, more than the hub's Link and the load beside it take, don't
+    # reach the second Link.
+    hidden, _charged = spare_supply(n, two, (), {"wind": np.full(HOURS, 170.0)})
+    assert hidden.phrase == "joins “import” and “load” with “second” and “town”"
     assert (
         seen.at("windfarm") is None
         and not seen.at("far").any()
-        and seen.separated is None
+        and spare_supply(n, seen, (), {"wind": np.full(HOURS, 70.0)})[0] is None
     )
 
 
@@ -199,9 +211,6 @@ def test_the_parts_read_as_separate_names():
     when = np.arange(24) < 6
     two = SeparatedLoads(when, (("camp",), ("hall", "offices")))
     assert two.name == "“camp” with “hall” and “offices”"
-    assert two.note.startswith(
-        "No open connection joins “camp” with “hall” and “offices” in 6 of 24 time steps. "
-    )
     three = SeparatedLoads(when, (("camp",), ("hall", "offices"), ("pump",)))
     assert three.name == "these parts: “camp”; “hall” and “offices”; “pump”"
     many = SeparatedLoads(when, tuple((f"l{k}",) for k in range(7)))

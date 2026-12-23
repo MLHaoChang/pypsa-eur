@@ -10,7 +10,8 @@ the branches (``supply_reach``) for one study's electrical loads:
 * loads in **separated parts**, with no open branch between them, are added up
   all the same, so one part's surplus covers another's shortfall. The shortage
   is then at least the one computed: above a goal it is a miss, below it nothing
-  is decided (GK A2 (14)). ``rare_outages`` puts the hours on the upper end.
+  is decided. ``surplus`` finds the hours, also behind a branch that is open one
+  way only, and ``rare_outages`` puts them on the upper end.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from services.adequacy.supply_reach import (
     reach_through,
     way_mw,
 )
+from services.adequacy.surplus import Hidden, Supply, charge_hours, hidden_hours
 
 __all__ = [
     "Connected",
@@ -38,7 +40,9 @@ __all__ = [
     "larger_notes",
     "reach_lines",
     "reach_of",
+    "spare_supply",
     "supply_notes",
+    "time_steps",
 ]
 
 
@@ -65,15 +69,8 @@ class SeparatedLoads:
         more = [f"{len(said) - 5} more"] if len(said) > 5 else []
         return "these parts: " + "; ".join(said[:5] + more)
 
-    @property
-    def note(self) -> str:
-        return (
-            f"No open connection joins {self.name} in {_time_steps(self.hours)}. All supply is added up as if they "
-            "were joined, so the real shortfall can be higher than the one shown. Join them, or study each one on its own."
-        )
 
-
-def _time_steps(when) -> str:
+def time_steps(when) -> str:
     """The time steps of ``when``, for a sentence that says "not"."""
     some, total = int(np.sum(when)), len(when)
     return "any time step" if some == total else f"{some} of {total} time steps"
@@ -82,10 +79,9 @@ def _time_steps(when) -> str:
 @dataclasses.dataclass(frozen=True, eq=False)
 class Connected:
     reached: dict[str, np.ndarray]
-    separated: SeparatedLoads | None
+    wants: tuple[tuple[str, str, np.ndarray], ...]  # (load, bus, MW per hour)
     ways: tuple[tuple[str, dict], ...]  # (branch name, its MW per hour and way)
     served: frozenset[str]
-    demand: np.ndarray | None  # MW per hour of all loads; None with ``ports``
     joined: dict[str, np.ndarray] | None = (
         None  # with ``ports``: the hours a bus is in one part with one
     )
@@ -128,20 +124,22 @@ def connected(
 ) -> Connected | None:
     """``Connected`` for the loads of ``n``; None where no load has demand,
     since nothing then says what a supply should reach. ``ports``: ``{name:
-    bus}`` through which a neighbouring area is fed, in place of the loads (a
-    grid behind its import Links)."""
+    (bus, MW per hour)}`` through which a neighbouring area is fed, in place of
+    the loads (a grid behind its import Links)."""
     everywhere = np.ones(len(n.snapshots), dtype=bool)
-    if ports:
-        wants = [(str(name), str(bus), everywhere) for name, bus in ports.items()]
-    else:
-        demand = electrical_demand(
+    needs = [
+        (load, str(n.loads.at[load, "bus"]), mw)
+        for load, mw in electrical_demand(
             n, cfg, demand_scaled_in_place=demand_scaled_in_place
         )
+        if (mw > 0).any()
+    ]
+    if ports:
         wants = [
-            (load, str(n.loads.at[load, "bus"]), mw > 0)
-            for load, mw in demand
-            if (mw > 0).any()
+            (str(name), str(bus), everywhere) for name, (bus, _mw) in ports.items()
         ]
+    else:
+        wants = [(load, bus, mw > 0) for load, bus, mw in needs]
     if not wants:
         return None
     ways = tuple(
@@ -158,12 +156,16 @@ def connected(
             [*opened, *({(b, a): w for (a, b), w in o.items()} for o in opened)],
             targets,
         )
+        # What the area gives, and the loads of its own that count.
+        needs = [
+            *((str(name), str(bus), mw) for name, (bus, mw) in ports.items()),
+            *((load, bus, mw * joined[bus]) for load, bus, mw in needs),
+        ]
     return Connected(
         reach_through(n, opened, targets),
-        _separated(n, wants, opened),
+        tuple(needs),
         ways,
         frozenset(targets),
-        None if ports else sum(mw for _load, mw in demand),
         joined,
     )
 
@@ -303,7 +305,7 @@ def supply_notes(n, seen: Connected | None, supplies) -> list[str]:
             continue
         if bus not in found:
             found[bus] = (
-                _time_steps(~when),
+                time_steps(~when),
                 tuple(_shut_on_the_way(n, seen, bus, ~when)),
             )
         causes.setdefault(found[bus], []).append(str(name))
@@ -364,11 +366,67 @@ def larger_notes(n, seen: Connected | None, supplies) -> list[str]:
     return out
 
 
+def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=()):
+    """``(surplus.Hidden or None, {store: hours it can be charged in})`` of a
+    study's fleet: its ``units``, the MW per hour of its must-take generators,
+    its ``(StorageSpec, bus)`` and the supplies ``(name, bus, MW)`` that come in
+    ``beside`` the network. Stores that can always be charged are left out.
+
+    A supply on a must-stay-on bus hides nothing: the simulation itself limits
+    what it sends back (E4-28)."""
+    from services.adequacy.archetypes import _truthy
+
+    if seen is None:
+        return None, {}
+    gens, buses = n.generators, n.buses
+    flat = [
+        *((u.name, gens.at[u.name, "bus"], _full_mw(u), False) for u in units),
+        *((g, gens.at[g, "bus"], mw, False) for g, mw in netted_mw.items()),
+        *((s.name, bus, _full_mw(s), True) for s, bus in stores),
+        *((name, bus, mw, False) for name, bus, mw in beside),
+    ]
+    H = len(n.snapshots)  # noqa: N806
+    supplies = [
+        Supply(str(name), str(bus), np.broadcast_to(np.asarray(mw, dtype=float), H), st)
+        for name, bus, mw, st in flat
+    ]
+    ways = [_open(w) for _name, w in seen.ways]
+    charged = charge_hours(n, ways, supplies)
+    critical = (
+        {str(b) for b in buses.index if _truthy(buses.at[b, "eh_critical"])}
+        if "eh_critical" in buses.columns
+        else set()
+    )
+    hidden = hidden_hours(
+        n,
+        ways,
+        seen.wants,
+        [
+            dataclasses.replace(
+                s, mw=s.mw if seen.at(s.bus) is None else s.mw * seen.at(s.bus)
+            )
+            for s in supplies
+            if s.bus not in critical
+        ],
+        charged,
+    )
+    return hidden, {name: when for name, when in charged.items() if not when.all()}
+
+
+def _full_mw(asset):
+    """A unit's or store's MW per hour while it is up."""
+    series = getattr(asset, "capacity_series", None)
+    full = series if series is not None else getattr(asset, "capacity_mw", None)
+    full = asset.p_nom_mw if full is None else full
+    profile = getattr(asset, "profile", None)
+    return full if profile is None else np.asarray(full) * profile
+
+
 def reach_lines(
-    n, seen: Connected | None, units, storage=(), store_buses=()
+    n, seen: Connected | None, units, hidden: Hidden | None, stores=()
 ) -> list[tuple[str, str]]:
-    """``(kind, sentence)`` of a study's whole fleet: ``left_out`` and
-    ``larger`` supplies, and ``apart`` for loads in separated parts."""
+    """``(kind, sentence)`` for a study's whole fleet: ``left_out`` and
+    ``larger`` supplies, and ``apart`` for ``hidden``."""
     from services.adequacy.copt import must_take_generators, solved_capacity
 
     if seen is None:
@@ -380,7 +438,7 @@ def reach_lines(
             (g, gens.at[g, "bus"], solved_capacity(gens.loc[g]))
             for g in must_take_generators(n)
         ),
-        *((s.name, bus, s.p_nom_mw) for s, bus in zip(storage, store_buses)),
+        *((s.name, bus, s.p_nom_mw) for s, bus in stores),
     ]
     out = []
     for kind, notes in (
@@ -394,8 +452,8 @@ def reach_lines(
                 f"The same holds for more supplies: {rest} further notes are left out.",
             ]
         out += [(kind, note) for note in notes]
-    if seen.separated is not None:
-        out.append(("apart", seen.separated.note))
+    if hidden is not None:
+        out.append(("apart", hidden.note))
     return out
 
 

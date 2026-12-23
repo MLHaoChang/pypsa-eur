@@ -144,14 +144,14 @@ def reach_matters(n) -> bool:
     supplies |= {str(e.bus) for e in list_storages(n)} & buses
     firm = firm_backup_units(n)[2]
     supplies |= {str(n.links.at[x, "bus1"]) for x in firm if x in n.links.index}
-    sides = [([w for w in loads if w[1] not in away], supplies - away)]
+    always = np.ones(len(n.snapshots), dtype=bool)
+    loads_here = [w for w in loads if w[1] not in away]
+    sides = [(loads_here, supplies - away)]
     areas: dict = {}
     for m in scope.link_models:
         info = scope.link_grid.get(m.name)
         if split and info is not None and m.model not in ("islanded", "excluded"):
-            areas.setdefault(info["comp"], []).append(
-                (m.name, info["bus"], np.ones(len(n.snapshots), dtype=bool))
-            )
+            areas.setdefault(info["comp"], []).append((m.name, info["bus"], always))
     sides += [
         (ports, supplies & set(map(str, scope.grid_components[c])))
         for c, ports in areas.items()
@@ -159,9 +159,26 @@ def reach_matters(n) -> bool:
     for wants, here in sides:
         if not wants:
             continue
-        reached, separated = reach_of(n, wants, without)
-        if separated is not None or not all(
-            b in reached and reached[b].all() for b in here
+        reached = reach_of(n, wants, without)[0]
+        if not all(b in reached and reached[b].all() for b in here):
+            return True
+        stores = {str(e.bus) for e in list_storages(n)} & here
+        places = [w[1] for w in wants] + sorted(stores)
+        if all(
+            reach_of(n, [("", b, always)], without)[0][x].all()
+            for b in places
+            for x in here
+        ):
+            continue  # every supply reaches every load and store
+        if wants is not loads_here:
+            return True
+        # Some do not: whether that hides anything, only the sizes say.
+        try:
+            inputs = assemble_fleet(n, scope)
+        except ValueError:
+            return True  # the study refuses these inputs by itself
+        if inputs.hidden is not None or any(
+            s.chargeable is not None for s in inputs.storage
         ):
             return True
     return False
@@ -278,17 +295,17 @@ def assemble_fleet(
         # AL-6: a trusted Link that does not separate the sides is a
         # branch inside the copper plate, not supply.
         notes.append(scope.note)
+    seen = connected(side, cfg, demand_scaled_in_place=demand_scaled_in_place)
+    firm_units, firm_notes, firm_cands = firm_backup_units(
+        side, keep_zero_capacity=keep_zero_capacity, seen=seen
+    )
     inputs = snapshot_inputs(
         side,
         vre_assets=vre_assets,
         keep_zero_capacity=keep_zero_capacity,
         cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place,
-    )
-    firm_units, firm_notes, firm_cands = firm_backup_units(
-        side,
-        keep_zero_capacity=keep_zero_capacity,
-        seen=connected(side, cfg, demand_scaled_in_place=demand_scaled_in_place),
+        beside=_beside(n, scope, side, firm_units),
     )
     if firm is None and not candidates and not firm_cands and not notes:
         return inputs  # AL-5: byte-equal
@@ -300,9 +317,33 @@ def assemble_fleet(
         units=tuple(inputs.units) + tuple(import_units) + tuple(firm_units),
         residual=residual,
         fleet_notes=tuple(notes + firm_notes) + tuple(inputs.fleet_notes),
-        reach=tuple(("left_out", x) for x in imports_out) + tuple(inputs.reach),
+        reach=tuple(
+            ("left_out", x)
+            for x in [
+                *imports_out,
+                *(x for x in firm_notes if x.startswith("Supply “")),
+            ]
+        )
+        + tuple(inputs.reach),
         supply_links=tuple(candidates + firm_cands),
     )
+
+
+def _beside(n, scope, side, firm_units) -> list[tuple]:
+    """``(name, bus, MW)`` of what ``snapshot_inputs`` doesn't see on ``side``:
+    the imports at the bus where they land, and the firm Links."""
+    out = []
+    if scope.mode == "hub_side":
+        for lk, info in scope.link_grid.items():
+            ends = [str(n.links.at[lk, c]) for c in ("bus0", "bus1")]
+            out.append(
+                (lk, next(b for b in ends if b != info["bus"]), info["delivered"])
+            )
+    for u in firm_units:
+        name = u.name.removeprefix("link:")
+        mw = u.capacity_mw if u.capacity_series is None else u.capacity_series
+        out.append((name, side.links.at[name, "bus1"], mw))
+    return out
 
 
 def _gen_series(n, name: str, attr: str, default: float) -> np.ndarray:

@@ -70,33 +70,32 @@ def charge_hours(n, ways, supplies: Iterable[Supply]) -> dict[str, np.ndarray]:
     that can be charged is itself a supply to the next one."""
     supplies = list(supplies)
     stores = [s for s in supplies if s.store]
-    paths = {
-        bus: reach_through(n, ways, [bus]) for bus in {s.bus for s in stores}
-    }
-    gives = [(s.bus, s.mw > 0) for s in supplies if not s.store]
+    paths = {bus: reach_through(n, ways, [bus]) for bus in {s.bus for s in stores}}
+    gives = [s.bus for s in supplies if not s.store and (s.mw > 0).any()]
     out = {s.name: np.zeros(len(n.snapshots), dtype=bool) for s in stores}
     changed = True
     while changed:
         changed = False
-        more = [(s.bus, np.full(len(s.mw), out[s.name].any())) for s in stores]
         for s in stores:
-            mine = [x for x, t in zip(more, stores) if t is not s]
-            when = out[s.name].copy()
-            for bus, on in [*gives, *mine]:
-                when |= on & paths[s.bus][bus]
+            full = [t.bus for t in stores if t is not s and out[t.name].any()]
+            when = np.logical_or.reduce(
+                [out[s.name], *(paths[s.bus][bus] for bus in [*gives, *full])]
+            )
             if (when != out[s.name]).any():
                 out[s.name], changed = when, True
     return out
 
 
-def hidden_hours(n, ways, wants, supplies: Iterable[Supply]) -> Hidden | None:
+def hidden_hours(
+    n, ways, wants, supplies: Iterable[Supply], charged: dict[str, np.ndarray]
+) -> Hidden | None:
     """``wants``: ``(load, bus, MW per hour)``. ``supplies``: those the study
-    counts, 0 MW in the hours in which they reach no load."""
+    counts, 0 MW in the hours in which they reach no load. ``charged``: from
+    ``charge_hours``."""
     supplies = [s for s in supplies if (s.mw > 0).any()]
     wants = [w for w in wants if (w[2] > 0).any()]
     if not supplies or not wants:
         return None
-    charged = charge_hours(n, ways, supplies)
     sinks = [
         *((name, bus, mw, mw > 0) for name, bus, mw in wants),
         *(
@@ -109,7 +108,9 @@ def hidden_hours(n, ways, wants, supplies: Iterable[Supply]) -> Hidden | None:
     hours = np.zeros(len(n.snapshots), dtype=bool)
     most = np.zeros(len(n.snapshots))
     found: dict[str, int] = {}
-    rows = np.array([*edges.values()]) if edges else np.zeros((1, len(hours)), dtype=bool)
+    rows = (
+        np.array([*edges.values()]) if edges else np.zeros((1, len(hours)), dtype=bool)
+    )
     patterns, of_hour = np.unique(rows, axis=1, return_inverse=True)
     of_hour = np.asarray(of_hour).ravel()
     for k in range(patterns.shape[1]):
@@ -127,6 +128,8 @@ def hidden_hours(n, ways, wants, supplies: Iterable[Supply]) -> Hidden | None:
 def _state(opened, sinks, supplies, at):
     """``(hours, MW beyond, phrase)`` per set of loads that hides something
     while the connections ``opened`` are open, over the hours ``at``."""
+    if _one_piece(opened, {s.bus for s in supplies} | {x[1] for x in sinks}):
+        return
     reaches = _reaches(opened, {s.bus for s in supplies}, {x[1] for x in sinks})
     whole = 0
     bits: dict[str, int] = {}
@@ -159,6 +162,22 @@ def _state(opened, sinks, supplies, at):
             yield hidden, rest, _phrase(opened, sinks, supplies, only, inside, on)
 
 
+def _one_piece(opened, buses) -> bool:
+    """Whether each of ``buses`` reaches every other one."""
+    from scipy.sparse import coo_array
+    from scipy.sparse.csgraph import connected_components
+
+    at: dict[str, int] = {}
+    for b in (*buses, *(b for way in opened for b in way)):
+        at.setdefault(b, len(at))
+    ends = np.array([(at[a], at[b]) for a, b in opened], dtype=int).reshape(-1, 2)
+    graph = coo_array(
+        (np.ones(len(ends)), (ends[:, 0], ends[:, 1])), shape=(len(at),) * 2
+    )
+    _n, of = connected_components(graph.tocsr(), directed=True, connection="strong")
+    return len({of[at[b]] for b in buses}) == 1
+
+
 def _phrase(opened, sinks, supplies, only, inside, on) -> str:
     from services.adequacy.rare_outages import quoted
 
@@ -173,7 +192,9 @@ def _phrase(opened, sinks, supplies, only, inside, on) -> str:
     near = names(inside, True)
     either = [*opened, *((b, a) for a, b in opened)]
     start = {x[1] for x, here in zip(sinks, inside) if here}
-    joined = _reaches(either, start, {x[1] for x, here in zip(sinks, inside) if not here})
+    joined = _reaches(
+        either, start, {x[1] for x, here in zip(sinks, inside) if not here}
+    )
     if near and not any(joined.values()):
         return f"joins {quoted(near)} with {quoted(away)}"
     return f"leads from {quoted(s.name for s, x in zip(supplies, only) if x)} to {quoted(away)}"

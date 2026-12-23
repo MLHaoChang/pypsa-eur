@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -133,6 +133,11 @@ class StorageSpec:
     # gives nor takes, and its energy stays.
     connected: np.ndarray | None = field(default=None, compare=False,
                                          hash=False, repr=False)
+    # E4-38: ``(H,)`` bool, the hours in which some supply has an open path to
+    # the store; None when that is every hour. In the others it gives, but
+    # nothing can charge it.
+    chargeable: np.ndarray | None = field(default=None, compare=False,
+                                          hash=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -179,10 +184,10 @@ class MCInputs:
     # ``step_clock``'s disclosure, for ``mc_adequacy``'s ``clock``; None when
     # the steps are one hour and the ``stores`` weights say so too.
     clock: dict | None = field(default=None, compare=False)
-    # E4-38: the hours in which loads lie in parts that no open branch joins
-    # (``connected.SeparatedLoads``), which the copper plate adds up all the
-    # same; None when there are none.
-    separated: object | None = field(default=None, compare=False)
+    # E4-38: the hours in which adding up supply and demand may hide a
+    # shortfall (``surplus.Hidden``), since some supply reaches only some
+    # loads; None when there are none.
+    hidden: object | None = field(default=None, compare=False)
     # E4-38: MW per hour of all loads, before wind and PV are netted off. A
     # part without them can be short of all of it.
     demand: np.ndarray | None = field(default=None, compare=False)
@@ -509,7 +514,7 @@ def _hours_text(values) -> str:
 
 def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                     demand_scaled_in_place: bool = False,
-                    ports=None) -> MCInputs:
+                    ports=None, beside=()) -> MCInputs:
     """
     Freeze a network into MCInputs. Call this ONCE under the PyPSAService lock;
     everything downstream is lock-free (spec §1).
@@ -540,13 +545,16 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
 
     # Phase 12c-0: the LP's demand basis, threaded to the one place demand
     # is built (the fifteenth finding).
-    # E4-38: which supply reaches a load, and when. ``ports`` is ``connected``'s.
-    from services.adequacy.connected import connected, reach_lines
+    # E4-38: which supply reaches a load, and when. ``ports`` is ``connected``'s;
+    # ``beside`` names the supplies the caller adds, ``(name, bus, MW)``.
+    from services.adequacy.connected import connected, reach_lines, spare_supply
 
     seen = connected(n, cfg, demand_scaled_in_place=demand_scaled_in_place, ports=ports)
+    netted_mw: dict = {}
     units, residual, weights = fleet_and_residual(
         n, keep_zero_capacity=keep_zero_capacity, cfg=cfg,
-        demand_scaled_in_place=demand_scaled_in_place, seen=seen)
+        demand_scaled_in_place=demand_scaled_in_place, seen=seen,
+        netted_mw=netted_mw)
     snapshots = n.snapshots
 
     # np.ascontiguousarray on .to_numpy(copy=True): no view onto a pandas block
@@ -729,7 +737,11 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     stores_w = n.snapshot_weightings["stores"].reindex(snapshots).to_numpy(
         dtype=np.float64)
     step_h, clock = step_clock(snapshots, stores_w, blocks)
-    reach = tuple(reach_lines(n, seen, units, storage, store_buses))
+    hidden, charged = spare_supply(
+        n, seen, units, netted_mw, zip(storage, store_buses), beside)
+    storage = [s if charged.get(s.name) is None
+               else replace(s, chargeable=charged[s.name]) for s in storage]
+    reach = tuple(reach_lines(n, seen, units, hidden, zip(storage, store_buses)))
     return MCInputs(
         step_h=step_h,
         clock=clock,
@@ -743,8 +755,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         storage_notes=tuple(notes),
         fleet_notes=tuple(text for _kind, text in reach),
         reach=reach,
-        separated=None if seen is None else seen.separated,
-        demand=None if seen is None else seen.demand,
+        hidden=hidden,
+        demand=None if seen is None or ports else sum(mw for _l, _b, mw in seen.wants),
     )
 
 
@@ -1529,6 +1541,7 @@ class _PocketRun:
         self.cuts = cuts
         self.own_def: list = []
         self.in_pocket = None
+        self.gate = None  # ``charge_gate`` of the block
 
     @classmethod
     def sample(cls, pockets, units, H, draws, seed, *,  # noqa: N803
@@ -1555,6 +1568,7 @@ class _PocketRun:
         self.in_pocket = np.array(
             [[nm in p.stores for nm in names] for p in self.pockets],
             dtype=bool).reshape(len(self.pockets), len(names))
+        self.gate = charge_gate(stores, start, end, any_series=any_series)
 
     def split(self, h: int, deficit):
         self.own_def = []
@@ -1575,12 +1589,14 @@ class _PocketRun:
         mine = self._mine(h)
         held = np.logical_or.reduce(mine) if mine else np.zeros_like(soc,
                                                                      dtype=bool)
-        deficit = _dispatch(deficit, soc, np.where(held, 0.0, p_nom[:, None]),
+        deficit = _dispatch(deficit, soc,
+                            self.gate(h, np.where(held, 0.0, p_nom[:, None]), deficit),
                             e_nom, eff_s, eff_d, order)
         for k, m in enumerate(mine):
-            self.own_def[k] = _dispatch(self.own_def[k], soc,
-                                        np.where(m, p_nom[:, None], 0.0),
-                                        e_nom, eff_s, eff_d, order)
+            self.own_def[k] = _dispatch(
+                self.own_def[k], soc,
+                self.gate(h, np.where(m, p_nom[:, None], 0.0), self.own_def[k]),
+                e_nom, eff_s, eff_d, order)
         return deficit
 
     def flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
@@ -1590,13 +1606,15 @@ class _PocketRun:
         the pockets' own unserved MW and whether one of them is short."""
         mine = self._mine(h)
         rest, slope = _fullest_first(
-            deficit, soc, np.where(np.logical_or.reduce(mine), 0.0,
-                                   p_nom[:, None]), e_nom, eff_s, eff_d, busy)
+            deficit, soc,
+            self.gate(h, np.where(np.logical_or.reduce(mine), 0.0, p_nom[:, None]), deficit),
+            e_nom, eff_s, eff_d, busy)
         unserved = np.zeros(deficit.shape)
         short = np.zeros(deficit.shape, dtype=bool)
         for own, m in zip(self.own_def, mine):
-            own, used = _fullest_first(own, soc, np.where(m, p_nom[:, None], 0.0),
-                                       e_nom, eff_s, eff_d, busy)
+            own, used = _fullest_first(
+                own, soc, self.gate(h, np.where(m, p_nom[:, None], 0.0), own),
+                e_nom, eff_s, eff_d, busy)
             slope = slope + used
             unserved += np.maximum(own, 0.0)
             short |= own > SHORTFALL_TOL
@@ -1626,12 +1644,38 @@ class _PocketRun:
 def store_power(stores, p_nom, start: int, end: int, *, any_series: bool):
     """``power(h)``: ``p_nom`` of ``block_store_arrays`` in step ``h``, 0 for a
     store that no open path joins to a load then (E4-38)."""
-    if all(getattr(s, "connected", None) is None for s in stores):
-        return lambda h: p_nom
+    on = _store_hours(stores, "connected", start, end, any_series=any_series)
+    return (lambda h: p_nom) if on is None else (lambda h: p_nom * on[:, h - start])
+
+
+def charge_gate(stores, start: int, end: int, *, any_series: bool):
+    """``gate(h, power, need)``: ``power`` (``(S,)`` or ``(S, draws)``), and 0
+    in the draws with a surplus (``need`` below 0) for a store that no supply
+    has an open path to in step ``h`` (E4-38). ``power`` itself when every
+    store can be charged in every step."""
+    on = _store_hours(stores, "chargeable", start, end, any_series=any_series)
+    if on is None:
+        return lambda h, power, need: power
+    may = on > 0.0
+
+    def gate(h, power, need):
+        now = may[:, h - start]
+        if now.all():
+            return power
+        power = power if np.ndim(power) == 2 else power[:, None]
+        return np.where(now[:, None] | (need > 0.0), power, 0.0)
+
+    return gate
+
+
+def _store_hours(stores, name: str, start: int, end: int, *, any_series: bool):
+    """``(S, steps)`` of the stores' ``connected`` or ``chargeable``, as 0 and
+    1; None when no store has any."""
+    if all(getattr(s, name, None) is None for s in stores):
+        return None
     kept = _block_stores(stores, start, end, any_series=any_series)
-    on = np.array([np.ones(end - start) if s.connected is None else s.connected[start:end]
-                   for s in kept], dtype=np.float64).reshape(len(kept), end - start)
-    return lambda h: p_nom * on[:, h - start]
+    return np.array([np.ones(end - start) if getattr(s, name) is None else getattr(s, name)[start:end]
+                     for s in kept], dtype=np.float64).reshape(len(kept), end - start)
 
 
 def _block_store_names(stores, start: int, end: int, *, any_series: bool) -> list:
@@ -1718,6 +1762,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     for label, start, end in inputs.periods:
         n_store, p_full, e_nom, eff_s, eff_d = _store_arrays(start, end)
         power = store_power(all_stores, p_full, start, end, any_series=any_series)
+        gate = charge_gate(all_stores, start, end, any_series=any_series)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         # float64 accumulators: EUE sums 8760 terms of very different
         # magnitudes and float32 would lose the small ones (global constraint).
@@ -1744,7 +1789,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                 def flows(busy):
                     if run is None:
                         rest, slope = _fullest_first(
-                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
+                            deficit, soc, gate(h, p_nom[:, None], deficit),
+                            e_nom, eff_s, eff_d, busy)
                         return (np.maximum(rest, 0.0), rest > SHORTFALL_TOL,
                                 (slope,))
                     rest, slope, own, short = run.flow(
@@ -1765,8 +1811,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                     # backwards. Stable so ties resolve by fleet order.
                     order = np.argsort(soc, axis=0, kind="stable")
                 if run is None:
-                    deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s,
-                                        eff_d, order)
+                    deficit = _dispatch(deficit, soc, gate(h, p_nom, deficit),
+                                        e_nom, eff_s, eff_d, order)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
                                            eff_s, eff_d, order)

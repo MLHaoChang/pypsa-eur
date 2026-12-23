@@ -51,7 +51,7 @@ def build_copt_payload(
     """
     from services.adequacy.activity import activity_summary as _activity_summary
     from services.adequacy.activity import period_blocks as _period_blocks
-    from services.adequacy.connected import connected, reach_lines
+    from services.adequacy.connected import connected, reach_lines, spare_supply
     from services.adequacy.copt import (
         K_EXACT,
         fleet_and_residual,
@@ -70,8 +70,9 @@ def build_copt_payload(
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
         seen = connected(n, cfg)
-        units, residual, w = fleet_and_residual(n, cfg=cfg, seen=seen)
-        reach = reach_lines(n, seen, units)
+        netted: dict = {}
+        units, residual, w = fleet_and_residual(n, cfg=cfg, seen=seen, netted_mw=netted)
+        reach = reach_lines(n, seen, units, spare_supply(n, seen, units, netted)[0])
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
         n_must_take = len(must_take_generators(n))

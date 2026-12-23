@@ -18,6 +18,10 @@ from services.adequacy.mc import mc_adequacy, sample_capacity
 from tests.test_supply_connected import HOURS, hand_case
 
 
+def _hours(mask):
+    return np.flatnonzero(mask).tolist()
+
+
 def _lole(n, draws=400):
     return mc_adequacy(sampled_fleet(n), draws=draws, max_draws=draws, seed=1)[
         "lole_hours"
@@ -81,7 +85,7 @@ def test_with_every_branch_open_nothing_changes(monkeypatch):
     monkeypatch.setattr(C, "connected", lambda *a, **kw: None)
     before = sampled_fleet(hand_case(1.0))
     assert now.units == before.units and all(u.profile is None for u in now.units)
-    assert np.array_equal(now.residual, before.residual) and now.separated is None
+    assert np.array_equal(now.residual, before.residual) and now.hidden is None
     assert np.array_equal(
         sample_capacity(now.units, HOURS, 200, 3),
         sample_capacity(before.units, HOURS, 200, 3),
@@ -297,7 +301,7 @@ def test_a_cable_open_in_every_hour_keeps_the_loads_together():
     from services.adequacy import rare_outages as ro
 
     fleet = sampled_fleet(_two_islands(()))
-    assert fleet.separated is None and not ro.rare_outages(fleet, 50)
+    assert fleet.hidden is None and not ro.rare_outages(fleet, 50)
 
 
 def _brute(n, up):
@@ -409,7 +413,7 @@ def test_a_grid_area_offers_only_what_reaches_its_import_link():
     from services.adequacy.mc import snapshot_inputs
 
     n = _hub()
-    ports = {"import": "grid"}
+    ports = {"import": ("grid", np.full(HOURS, 40.0))}
     seen = connected(n, ports=ports)
     assert not seen.joined["far"].any() and seen.joined["windfarm"].all()
     got = snapshot_inputs(n, ports=ports)
@@ -587,8 +591,243 @@ def test_the_energy_range_of_loads_apart_reaches_all_their_demand():
     res = {"lole_ci": [0.0, 0.0], "eue_ci": [0.0, 0.0], "n_samples": 50}
     raised = ro.raise_upper_end(res, ro.rare_outages(fleet, 50), fleet)
     assert raised["lole_ci"] == [0.0, 48.0]
-    # Which part has the wind is not known here, so the whole demand is the end.
-    assert raised["eue_ci"] == [0.0, 960.0]
+    assert raised["eue_ci"] == [0.0, 480.0]
+
+
+def _two_loads(pv=20.0, back=False):
+    """Load a and load b, 10 MW each, PV at b, and a Link from a to b that is open one way unless ``back``."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=48, freq="h"))
+    for b in "ab":
+        n.add("Bus", b, carrier="AC")
+        n.add("Load", f"load {b}", bus=b, p_set=10.0)
+    n.add("Generator", "pv", bus="b", p_nom=pv, carrier="solar")
+    n.add("Link", "feeder", bus0="a", bus1="b", p_nom=50.0, p_min_pu=-1.0 * back)
+    return n
+
+
+def test_what_a_one_way_feeder_keeps_from_a_load_is_named_and_not_a_pass():
+    """b's 10 MW to spare can't get back to a, which is short in all 48 h; added up, nothing is."""
+    from services.adequacy import rare_outages as ro
+    from services.adequacy.link_supply import reach_matters
+
+    n = _two_loads()
+    fleet = sampled_fleet(n)
+    assert np.all(fleet.residual == 0.0)
+    assert fleet.hidden.hours.all() and np.all(fleet.hidden.mw == 10.0)
+    assert fleet.fleet_notes == (
+        "No open connection leads from “pv” to “load a” in any time step. All supply is added up as if there were one, "
+        "so the real shortfall can be higher than the one shown. Join the parts, or study each one on its own.",
+    )
+    (line,) = ro.rare_outages(fleet, 50)
+    assert (line.kind, line.hours, line.mwh) == (ro.APART, (48.0,), (480.0,))
+    assert reach_matters(n)
+
+
+def test_a_one_way_feeder_with_nothing_to_spare_behind_it_says_nothing():
+    from services.adequacy.link_supply import reach_matters
+
+    n = _two_loads(pv=10.0)
+    fleet = sampled_fleet(n)
+    assert fleet.hidden is None and np.all(
+        fleet.residual == 10.0
+    )  # 48 h by the sum itself
+    assert not reach_matters(n)
+    assert sampled_fleet(_two_loads(back=True)).hidden is None
+
+
+@pytest.mark.parametrize("must_stay_on", [False, True])
+def test_the_backup_of_a_data_hall_behind_a_one_way_transformer(must_stay_on):
+    """40 MW of UPS for a hall of 35 MW: 5 MW look free for the chillers, but can't get back to them. On a must-stay-on
+    bus the simulation limits what the UPS sends back itself."""
+    n = _two_loads(pv=1.0)
+    n.loads.loc["load b", "p_set"] = 35.0
+    n.add(
+        "StorageUnit",
+        "ups",
+        bus="b",
+        p_nom=40.0,
+        max_hours=0.5,
+        carrier="battery",
+        outage_rate_value=0.0,
+        outage_rate_basis="FOR",
+        mttr_hours=24.0,
+    )
+    n.add(
+        "Generator",
+        "grid",
+        bus="a",
+        p_nom=60.0,
+        carrier="gas",
+        outage_rate_value=0.01,
+        outage_rate_basis="FOR",
+        mttr_hours=24.0,
+    )
+    n.buses["eh_critical"] = [False, must_stay_on]
+    hidden = sampled_fleet(n).hidden
+    if must_stay_on:
+        assert hidden is None
+    else:
+        assert hidden.phrase == "leads from “pv” and “ups” to “load a”"
+
+
+def test_with_a_store_the_whole_period_is_open():
+    """What b has to spare in one hour would charge a battery it can't reach, and be missing in another."""
+    from services.adequacy import rare_outages as ro
+
+    n = _two_loads(back=True)
+    n.generators_t.p_max_pu["pv"] = np.where(np.arange(48) == 5, 1.0, 0.0)
+    n.links_t.p_min_pu["feeder"] = np.where(np.arange(48) == 5, 0.0, -1.0)
+    assert ro.rare_outages(sampled_fleet(n), 50)[0].hours == (1.0,)
+    n.add("StorageUnit", "battery", bus="a", p_nom=5.0, max_hours=2.0, carrier="battery", outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=24.0)  # fmt: skip
+    n.add("Generator", "small", bus="a", p_nom=1.0, carrier="solar")
+    assert ro.rare_outages(sampled_fleet(n), 50)[0].hours == (48.0,)
+
+
+def test_power_that_only_a_battery_out_of_reach_could_take_is_open_too():
+    """Nobody at a needs power while b has too much, but its battery would seem to charge."""
+    n = _two_loads()
+    n.loads_t.p_set["load a"] = np.where(np.arange(48) < 24, 0.0, 10.0)
+    n.generators_t.p_max_pu["pv"] = np.where(np.arange(48) < 24, 1.0, 0.0)
+    assert sampled_fleet(n).hidden is None
+    n.add("StorageUnit", "battery", bus="a", p_nom=5.0, max_hours=2.0, carrier="battery", outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=24.0)  # fmt: skip
+    n.add("Generator", "small", bus="a", p_nom=1.0, carrier="solar")
+    hidden = sampled_fleet(n).hidden
+    assert _hours(hidden.hours) == list(range(24))
+    assert hidden.phrase == "leads from “pv” to “load a”"
+
+
+@pytest.mark.parametrize("step", [None, "mixed"])
+@pytest.mark.parametrize("where", ["one area", "hub", "grid"])
+def test_a_battery_that_no_supply_reaches_gives_once_and_never_charges(where, step):
+    """2 h of 60 MW in a battery whose only branch leads away from it, demand in the last two hours of each half."""
+    from services.adequacy.copt import CoptUnit
+    from services.adequacy.mc import MCInputs, StorageSpec, _simulate_blocks
+    from services.adequacy.mc_zonal import GridArea, ZonalInputs, simulate_zonal_blocks
+
+    need = np.tile([0.0] * 10 + [60.0] * 2, 2)
+    unit = CoptUnit(name="plant", capacity_mw=30.0, q=0.0, basis="FOR", mttr_hours=24.0)
+    # Open when the hub needs it: what the import could take is never stored.
+    line = dataclasses.replace(
+        unit,
+        name="link:import",
+        capacity_mw=60.0,
+        capacity_series=need if where == "grid" else None,
+    )
+    steps = None if step is None else np.where(np.arange(24) == 3, 0.5, 1.0)
+
+    def side(units, load, storage=()):
+        return MCInputs(units=units, residual=load, weights=np.ones(24), periods=(("all", 0, 24),), storage=storage,
+                        step_h=steps)  # fmt: skip
+
+    def short(chargeable):
+        battery = StorageSpec(name="battery", p_nom_mw=30.0, e_nom_mwh=60.0, eff_store=1.0, eff_dispatch=1.0,
+                              chargeable=chargeable)  # fmt: skip
+        if where == "one area":
+            got = _simulate_blocks(side((unit,), need, (battery,)), draws=2, seed=1)
+        else:
+            hub, grid = ((), (battery,)) if where == "grid" else ((battery,), ())
+            area = GridArea(grid=side((unit,), np.zeros(24), grid), import_idx=(0,), firm_import_mw=np.zeros(24),
+                            delivery_ratio=np.ones(24))  # fmt: skip
+            z = ZonalInputs(hub=side((line,), need, hub), areas=(area,))
+            got = simulate_zonal_blocks(z, draws=2, seed=1)
+        return got["all"][0].tolist()
+
+    assert short(None) == [0.0, 0.0]
+    assert short(np.zeros(24, dtype=bool)) == [2.0, 2.0]
+    assert short(np.arange(24) >= 12) == [0.0, 0.0]
+
+
+def test_a_battery_with_no_way_in_is_found_and_part_of_the_keys():
+    from services.adequacy.coupling import snapshot_hash
+    from services.adequacy.elcc import baseline_key
+
+    n = _with_battery((), where="site")
+    assert sampled_fleet(n).storage[0].chargeable is None
+    n.add("Bus", "shed", carrier="AC")
+    n.add("Link", "out", bus0="shed", bus1="site", p_nom=60.0)
+    n.storage_units["bus"] = "shed"
+    inputs = sampled_fleet(n)
+    assert not inputs.storage[0].chargeable.any()
+    other = dataclasses.replace(
+        inputs, storage=(dataclasses.replace(inputs.storage[0], chargeable=None),)
+    )
+    kw = dict(draws=10, seed=1, cov_target=0.05, max_draws=10, batch=10)
+    assert baseline_key(inputs, **kw) != baseline_key(other, **kw)
+    assert snapshot_hash(inputs) != snapshot_hash(other)
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_no_shortfall_a_flow_calculation_finds_goes_unsaid(seed):
+    """Up to five buses, loads at some, branches open one way or both and shut in a quarter of the hours, any supply
+    out: where the study names nothing, the sum is exact."""
+    rng = np.random.default_rng(seed)
+    k = int(rng.integers(2, 6))
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=12, freq="h"))
+    for b in range(k):
+        n.add("Bus", f"b{b}", carrier="AC")
+        n.add("Generator", f"g{b}", bus=f"b{b}", p_nom=float(rng.integers(0, 40)), carrier="gas",
+              outage_rate_value=0.2, outage_rate_basis="FOR", mttr_hours=3.0)  # fmt: skip
+        if b < 2 or rng.random() < 0.5:
+            n.add("Load", f"d{b}", bus=f"b{b}", p_set=0.0)
+            n.loads_t.p_set[f"d{b}"] = rng.integers(0, 30, 12).astype(float)
+    for e in range(int(rng.integers(k - 1, 2 * k))):
+        a, b = rng.choice(k, 2, replace=False)
+        n.add("Link", f"l{e}", bus0=f"b{a}", bus1=f"b{b}", p_nom=1000.0, carrier="DC",
+              p_min_pu=-1.0 if rng.random() < 0.3 else 0.0)  # fmt: skip
+        n.links_t.p_max_pu[f"l{e}"] = (rng.random(12) < 0.75).astype(float)
+    fleet = sampled_fleet(n)
+    hidden = np.zeros(12, dtype=bool) if fleet.hidden is None else fleet.hidden.hours
+    for up_share in (1.0, 0.7):
+        up = {u.name: (rng.random(12) < up_share).astype(float) for u in fleet.units}
+        counted = sum(
+            u.capacity_mw * up[u.name] * (1.0 if u.profile is None else u.profile)
+            for u in fleet.units
+        )
+        added_up = np.maximum(fleet.residual - counted, 0.0)
+        truth = _unserved(n, up)
+        assert np.all(truth >= added_up - 1e-6)
+        assert np.all(hidden | (np.abs(truth - added_up) < 1e-6))
+
+
+def _unserved(n, up) -> np.ndarray:
+    """MW no flow over the open branches can serve, per hour."""
+    from scipy.optimize import linprog
+
+    at = {b: i for i, b in enumerate(n.buses.index)}
+    out = []
+    for h in range(len(n.snapshots)):
+        cols, bounds, cost = [], [], []
+
+        def var(ends, most, price, cols=cols, bounds=bounds, cost=cost):
+            col = np.zeros(len(at))
+            for bus, sign in ends:
+                col[at[bus]] += sign
+            cols.append(col)
+            bounds.append((0.0, most))
+            cost.append(price)
+
+        for g in n.generators.index:
+            var(
+                [(n.generators.at[g, "bus"], 1)],
+                n.generators.at[g, "p_nom"] * up.get(g, np.ones(12))[h],
+                0.0,
+            )
+        for x in n.links.index:
+            a, b = n.links.at[x, "bus0"], n.links.at[x, "bus1"]
+            var([(a, -1), (b, 1)], 1000.0 * n.links_t.p_max_pu[x].iloc[h], 0.0)
+            var([(a, 1), (b, -1)], -1000.0 * n.links.at[x, "p_min_pu"], 0.0)
+        need = np.zeros(len(at))
+        for d in n.loads.index:
+            need[at[n.loads.at[d, "bus"]]] += n.loads_t.p_set[d].iloc[h]
+        for b in at:
+            var([(b, 1)], None, 1.0)  # unserved
+            var([(b, -1)], None, 0.0)  # spilled
+        out.append(linprog(cost, A_eq=np.array(cols).T, b_eq=need, bounds=bounds).fun)
+    return np.array(out)
 
 
 @pytest.mark.parametrize("carrier, bus", [("ammonia", "nh3"), ("ore", "mine")])

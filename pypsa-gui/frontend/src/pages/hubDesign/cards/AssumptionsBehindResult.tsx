@@ -39,6 +39,8 @@ interface Row {
   key: string, label: string, shown: string, source: string | null, note: string | null
   /** "Edit ›" for a study-run row that names its field; ledger rows have no field to open. */
   edit: { label: string, run: () => void } | null
+  /** Read from the network, not a default: no "Assumed" chip. */
+  derived?: boolean
 }
 
 /** Ledger rows marked assumed first (as the report orders them), then what the study run assumed. */
@@ -55,9 +57,10 @@ export function assumptionRows(
   for (const r of run ?? []) {
     // Same unit rule as "Why this number": a single named entity is the unit whose field opens.
     const edit = editFor(r, r.entity && !r.entity.includes(', ') ? r.entity : null)
-    out.push({ key: `run/${r.key}`, label: r.label, shown: r.shown, source: r.reason, note: null, edit })
+    out.push({ key: `run/${r.key}`, label: r.label, shown: r.shown, source: r.reason, note: null, edit, derived: r.source === 'derived' })
   }
-  return out
+  // What the figures leave out comes before the defaults, so the fold never hides it.
+  return [...out.filter(r => r.derived), ...out.filter(r => !r.derived)]
 }
 
 /** True while the data stands on a synthetic load shape: the library's `LoadProfileInfo.synthetic` for the
@@ -99,7 +102,7 @@ export function AssumptionsBehindResult({ testId = 'results-assumptions' }: { te
           {(open ? rows : rows.slice(0, FOLDED_AT)).map(r => (
             <li key={r.key} data-testid={`${testId}-row`} className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-text">{r.label}: {r.shown}</span>
-              <AssumedChip source={r.source} note={r.note} testId={`${testId}-chip`} />
+              {!r.derived && <AssumedChip source={r.source} note={r.note} testId={`${testId}-chip`} />}
               {r.edit && (
                 <button type="button" data-testid={`${testId}-edit`} onClick={r.edit.run}
                   className="whitespace-nowrap text-[11px] text-link underline underline-offset-2">{r.edit.label}</button>
