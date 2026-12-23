@@ -256,6 +256,27 @@ def test_an_outage_too_rare_to_draw_counts_on_the_upper_end():
     assert _draw(rare, 2 * lole)["goal"]["verdict"] == "pass"
 
 
+def test_an_outage_drawn_too_seldom_to_wait_for_still_counts():
+    """Between 10 and 30 outages in 256,000 draws: not waited for, so on the upper end."""
+    q = 1e-5
+    assert 10 < E.MAX_LOOP_DRAWS * ro.touch_probability(q, 24.0, 168) < 30
+    units = ((10.0, q), (10.0, 0.05))
+    hub = _plan(units=units, load=15.0, feeders=())
+    plan = E.PlanDraws(hub, 100.0)
+    assert [r.name for r in plan.rare] == ["u0"]
+    assert plan.line_h == pytest.approx(q * 168)
+
+
+def test_a_rare_outage_of_the_grids_own_units_counts_too():
+    from services.adequacy import mc_zonal
+
+    grid = _plan(units=((50.0, 1e-7),), feeders=())
+    area = mc_zonal.GridArea(grid=grid, import_idx=(), firm_import_mw=np.zeros(168), delivery_ratio=np.ones(168))  # fmt: skip
+    hub = _plan(feeders=())
+    assert E.PlanDraws(hub, 1.0).line_h == 0.0
+    assert E.PlanDraws(hub, 1.0, areas=(area,)).line_h > 0.0
+
+
 def test_feeders_too_rare_to_draw_count_on_the_upper_end():
     feeders = (("a", 1e-4, 24.0), ("b", 1e-4, 24.0))
     plan = E.PlanDraws(_plan(feeders=feeders), 1.0)
