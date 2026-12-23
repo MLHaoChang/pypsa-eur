@@ -78,10 +78,16 @@ NAMES_SHOWN = 5
 NAME_CHARS = 60
 
 
+def shorten(text) -> str:
+    """``text``, cut at ``NAME_CHARS`` characters."""
+    text = str(text)
+    return text if len(text) <= NAME_CHARS else f"{text[:NAME_CHARS]}…"
+
+
 def name_list(names) -> str:
     """The first ``NAMES_SHOWN`` names, a long one cut, then how many more there are."""
     names = [str(n) for n in names]
-    shown = [n if len(n) <= NAME_CHARS else f"{n[:NAME_CHARS]}…" for n in names[:NAMES_SHOWN]]
+    shown = [shorten(n) for n in names[:NAMES_SHOWN]]
     return ", ".join(shown) + (f" and {len(names) - NAMES_SHOWN} more" if len(names) > NAMES_SHOWN else "")
 
 
@@ -161,7 +167,7 @@ def parse_spectrum(text) -> dict:
         items = []
         for part in str(text).split(","):
             if ":" not in part:
-                raise ContractError(f"Harmonic spectrum: expected order:% pairs such as 5:20, got “{part.strip()}”.")
+                raise ContractError(f"Harmonic spectrum: expected order:% pairs such as 5:20, got “{shorten(part.strip())}”.")
             k, v = part.split(":", 1)
             items.append((k.strip(), v.strip()))
     out = {}
@@ -169,11 +175,11 @@ def parse_spectrum(text) -> dict:
         try:
             h = int(k)
         except ValueError:
-            raise ContractError(f"Harmonic spectrum: order “{k}” is not a whole number.") from None
+            raise ContractError(f"Harmonic spectrum: order “{shorten(k)}” is not a whole number.") from None
         if h < H_MIN:
-            raise ContractError(f"Harmonic spectrum: order {h} is below {H_MIN}.")
+            raise ContractError(f"Harmonic spectrum: order {shorten(h)} is below {H_MIN}.")
         if h > H_MAX:
-            raise ContractError(f"Harmonic spectrum: order {h} is above {H_MAX}.")
+            raise ContractError(f"Harmonic spectrum: order {shorten(h)} is above {H_MAX}.")
         if h in out:
             raise ContractError(f"Harmonic spectrum: order {h} appears twice.")
         try:
@@ -181,7 +187,7 @@ def parse_spectrum(text) -> dict:
         except ValueError:
             pct = math.nan
         if not math.isfinite(pct) or pct < 0:
-            raise ContractError(f"Harmonic spectrum: order {h} needs a percentage of 0 or more, got {v!r}.")
+            raise ContractError(f"Harmonic spectrum: order {h} needs a percentage of 0 or more, got {shorten(v)!r}.")
         if pct > SPECTRUM_PCT_MAX:
             raise ContractError(f"Harmonic spectrum: order {h} is above {SPECTRUM_PCT_MAX:,.0f} %.")
         out[h] = pct
@@ -196,7 +202,7 @@ def unit_spectrum(topology, vendor) -> tuple[dict | None, str]:
     topology = "" if topology is None or (isinstance(topology, float) and math.isnan(topology)) \
         else str(topology).strip()
     if topology and topology not in TOPOLOGIES:
-        raise ContractError(f"Harmonic source: {topology!r} is not one of {', '.join(TOPOLOGIES)}.")
+        raise ContractError(f"Harmonic source: {shorten(topology)!r} is not one of {', '.join(TOPOLOGIES)}.")
     if spectrum:
         return spectrum, "vendor"
     if topology == "linear":
