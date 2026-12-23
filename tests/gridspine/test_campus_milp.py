@@ -264,6 +264,58 @@ def test_a_need_without_a_library_candidate_is_held_and_the_rest_is_optimised(tm
     assert out["compliance"].set_index("check").at["cable_loading", "status_with_measures"] == "fail"
 
 
+def test_a_choice_that_loads_an_open_need_more_does_not_beat_the_least_cost_one(tmp_path, monkeypatch):
+    """The case above: the cheaper choice loads the cable to 180 %, the least-cost one to 185 %. Here it is 190 %."""
+    from gridspine.static import campus_milp
+    own = campus_milp.open_misses
+
+    def more(*a):
+        misses = own(*a)
+        assert list(misses) == [("cable CB1", "cable_loading")]
+        return {k: v + 0.1 for k, v in misses.items()}
+
+    monkeypatch.setattr(campus_milp, "open_misses", more)
+    out, chosen = _held_joint(tmp_path, lambda spec, _lib: spec["campus"]["cables"]["CB1"]["max_i_ka"].update(value=0.5))
+    assert chosen == ["1 x T_A", "1 x CAP4"] and "comes closer to what cable CB1 needs" in out["fallback"]
+
+
+def test_an_open_need_is_worse_when_its_own_check_is_missed_by_more():
+    import pandas as pd
+    from types import SimpleNamespace
+
+    from gridspine.static.campus_invest import _misses, left_worse
+    cable, band = ("cable C", "cable_loading"), ("reactive", "pcc_reactive")
+    pick = {cable: 1.8, band: 3.0}
+    assert left_worse({cable: 1.8005, band: 2.0}, pick) is None
+    assert left_worse({cable: 1.81}, pick) == "cable C"
+    assert left_worse({cable: 1.1}, {band: 3.0}) == "cable C"           # met by the least-cost choice
+    study = SimpleNamespace(converged=True, campus={}, sizing=pd.DataFrame({"group": []}), short_circuit=pd.DataFrame(
+        {"bus": ["B", "B", "X"], "ikss_max_ka": [25.0, 30.0, 90.0], "rated_ka": [20.0, 20.0, 20.0]}))
+    import gridspine.static.campus_invest as ci
+    groups, ci._group_buses = ci._group_buses, lambda campus: {}
+    try:
+        fails = [("switchgear B", "switchgear", "", 2030)]
+        assert _misses(study, None, fails, [], None, {}) == {("switchgear B", "switchgear"): 1.5}
+    finally:
+        ci._group_buses = groups
+
+
+def test_a_grid_voltage_outside_its_band_beside_an_open_reactive_need_does_not_hold(tmp_path):
+    """No bank in the library, so the PCC band stays open; the grid's 1.15 pu is no part of that need."""
+    from gridspine.static.campus_invest import select_assets
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    lib["capacitor_banks"] = []
+    holds = {}
+    for vm in (1.0, 1.15):
+        spec["campus"]["pcc"]["vm_pu"] = {"value": vm, "source": "assumed"}
+        out = select_assets(spec, table, sel, lib, ReactiveRequirement(1.0, "test band", "code"), PROFILE)
+        checks = out["compliance"].set_index("check")["status_with_measures"]
+        assert "reactive" in out["state"].unmet and checks["pcc_reactive"] == "fail"
+        assert (checks["pcc_voltage"], checks["campus_voltage"]) == ("pass" if vm == 1.0 else "fail", "pass")
+        holds[vm] = out["state"].holds
+    assert holds == {1.0: True, 1.15: False}
+
+
 def test_a_need_that_nothing_in_the_library_cures_is_held_after_a_search_without_a_result(tmp_path):
     """The library has switchgear, all of it too weak."""
     def weak(_spec, lib):

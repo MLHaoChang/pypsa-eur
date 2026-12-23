@@ -216,7 +216,7 @@ from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
     Candidate, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _no_candidate,
-    _pcc_table, now_met, open_candidates, own_unmet, ranked_annual,
+    _pcc_table, left_worse, now_met, open_candidates, open_misses, own_unmet, ranked_annual,
     select_assets, study_from, taps_dispatch, with_measures,
 )
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
@@ -563,6 +563,11 @@ class _Problem:
         """The needs at ``ev``, without the held ones that its purchases cured (``now_met``)."""
         needs, _, _ = self.realise(ev.point)
         return now_met(needs, _failures(ev.study, ev.compliance, needs, self.req, self.criteria), ev.study)
+
+    def open_misses(self, ev):
+        """How far ``ev`` misses the open needs' own checks (``campus_invest.open_misses``)."""
+        needs, fails = self.settled(ev), _failures(ev.study, ev.compliance, self.realise(ev.point)[0], self.req, self.criteria)
+        return open_misses(ev.study, ev.compliance, fails, needs, self.req, self.lib_by_id)
 
     def setpoints(self, point, spec, added):
         comp = {str(x["name"]): x for x in spec["campus"].get("compensation") or []}
@@ -1328,8 +1333,10 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
                                   period_years, held=prob.held | more)
     # a cost is compared only between choices that leave the same needs open
     alike = best is not None and state.holds and state.unmet == {n.key for n in prob.settled(best) if n.unresolved}
-    if best is None or (alike and best.cost >= c8_cost - COST_TOL):
+    worse = left_worse(prob.open_misses(best), state.misses) if alike else None
+    if best is None or worse or (alike and best.cost >= c8_cost - COST_TOL):
         why = ("no AC-feasible point was found" if best is None else
+               f"the least-cost choice comes closer to what {worse} needs, which nothing in the library meets" if worse else
                f"no AC-feasible point is cheaper than the least-cost choice ({best.cost:,.0f} against "
                f"{c8_cost:,.0f} EUR per year)")
         if stop == "cancelled":
