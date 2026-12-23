@@ -55,6 +55,25 @@ def test_the_shipped_hub_keeps_its_fuel_cell_cost():
     assert list(shown) == pytest.approx([1_046_036] * 3, abs=1)
 
 
+def _hub_until(last):
+    """The staged hub from 2026 with `last` as its last period."""
+    return _hub(T.planning_spec("eh_h2_hub_staged", {"start_year": 2026, "end_year": 2050, "dates": [2029, last]}))
+
+
+def test_entered_and_shipped_years_give_the_same_fuel_cell_cost_a_year():
+    long, _ = _fuel_cell_in_every_view(_hub_until(2040))
+    shipped, _ = _fuel_cell_in_every_view(_hub())
+    assert long["fixed_cost"] == pytest.approx(shipped["fixed_cost"]) == pytest.approx(141_338, abs=1)
+
+
+@pytest.mark.parametrize("last, bought_again", [(2035, False), (2036, True)])
+def test_a_last_period_ten_years_after_the_first_needs_the_second_fuel_cell(last, bought_again):
+    """The first fuel cell serves 2026 to 2035: a period that starts in 2036 has none without a new purchase."""
+    n = _hub_until(last)
+    assert ("investment_lifetime" in n.links) is bought_again
+    assert n.components["Link"].get_active_assets(last)["fuel_cell"]
+
+
 def _plant(periods=(2030, 2045), hours=8760.0, **gen):
     """One plant of 1,000 EUR/MW serves 1 MW in every period."""
     n = pypsa.Network()
