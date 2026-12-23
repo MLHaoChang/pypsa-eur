@@ -34,7 +34,7 @@ from the product's code; the product is only the thing under test.
   H. F6 by hand: the counterfactual on the toy site (1 MW load, 2 MW PV, TOU +
      demand charge, supply at 50 $/MWh) through the config routes and the
      adapter: bill, demand and commodity on both sides, the incremental cash
-     557,700 $/yr, the C5 energy term S = 503,700, year 2, the LCOE 176.18
+     557,700 $/yr, the C5 energy term S = 503,700, year 2, the LCOE 174.12
      $/MWh (WP4.6a review B1), and two review variants: + a per-kWh levy (S
      547,500 — B7) and + a non-owner heat pump (incremental 725,600, its draw
      disclosed — B2).
@@ -44,7 +44,7 @@ from the product's code; the product is only the thing under test.
      POST `/results/investment_case` → poll → `/report` and `detail=full` →
      `export.xlsx` read back with openpyxl (every number equal, every None
      `not_established`). The equity IRR is finite and equals the adapter
-     test's pin 0.36208 (the runner's test-only `layers` hook carries the same
+     test's pin 0.36893 (the runner's test-only `layers` hook carries the same
      25 % SL-10 layer); each year's Σ cashflow lines = `cash.equity_post_tax`;
      year 1's template = the ledger's owner net; the year-1 incremental EBITDA
      identity with the bill rated by hand; the counterfactual block in the
@@ -131,7 +131,7 @@ STUDY_URL = "/api/results/investment_case"
 REPORT_URL = "/api/results/investment_case/report"
 XLSX_URL = "/api/results/investment_case/export.xlsx"
 NE = "not_established"
-PIN_EQUITY_IRR = 0.36207517            # tests/test_finance_case_adapter.py (HiGHS, 1e-5)
+PIN_EQUITY_IRR = 0.36893450            # tests/test_finance_case_adapter.py (HiGHS, 1e-5)
 
 
 def _step(label: str, ok: bool, msg: str = "") -> None:
@@ -613,8 +613,8 @@ def scenario_f() -> None:
           "tariff at 3 %; export at 1 % degrading 1 %/yr — every year", not bad, f"{bad[:2]}")
     _step("F4: the tenor end is disclosed (contract_ends:p1:2040)",
           "contract_ends:p1:2040" in op.flags, f"{op.flags}")
-    _step("F4: capex 1 M × 1.1 contingency, 60/40",
-          _cent(float(op.capex[0]), 660_000.0) and _cent(float(op.capex[1]), 440_000.0))
+    _step("F4: capex 1 M × 1.1 contingency, 60/40, the second year's share at capex 2 % (E5-24)",
+          _cent(float(op.capex[0]), 660_000.0) and _cent(float(op.capex[1]), 440_000.0 * 1.02))
 
 
 def scenario_g() -> None:
@@ -789,8 +789,9 @@ def scenario_n() -> None:
 
     r = run_case(case())
     tl = r.tl
-    _step("N: capex = (1 MEUR battery + 1.8 MEUR transformer + 90 k bank) × 1.1 contingency",
-          r.op.capex is not None and _cent(float(r.op.capex.sum()), 2_890_000.0 * 1.1),
+    _step("N: capex = (1 MEUR battery + 1.8 MEUR transformer + 90 k bank) × 1.1 contingency, "
+          "paid in 2029 at capex 2 % (E5-24)",
+          r.op.capex is not None and _cent(float(r.op.capex.sum()), 2_890_000.0 * 1.1 / 1.02),
           f"{None if r.op.capex is None else float(r.op.capex.sum())}")
     _step("N: the transformer's FOM = 0.015 × 1.8 M a year, escalated by opex 2 % from 2030",
           all(_cent(float(r.op.lines["extra_asset_fom:trf"][tl.index(y)]),
@@ -809,7 +810,7 @@ def scenario_n() -> None:
     _step("N: a grant on every asset excludes the extras (disclosed); its basis is the battery's",
           r.incentives.established() and "incentive_excludes_extra_asset:trf" in r.flags
           and r.incentives.lines[0].assets == ("bess",)
-          and _cent(float(r.incentives.grant.sum()), 0.3 * 1_000_000.0 * 1.1),
+          and _cent(float(r.incentives.grant.sum()), 0.3 * 1_000_000.0 * 1.1 / 1.02),
           f"{float(r.incentives.grant.sum())}")
     plain = dataclasses.replace(case(), assets=(bess,), extra_assets=())
     _step("N: the case hash covers the extras and omits an empty extra_assets (pre-G2 hash shape)",
@@ -1047,10 +1048,11 @@ def scenario_h() -> None:
     y2 = h["incremental"] * 1.02 - h["S"] * 0.005 * 1.02
     _step("H: year 2 = 557,700 × 1.02 − S × 0.5 % × 1.02 (only S degrades)",
           net is not None and _cent(float(net[2]), y2), f"{None if net is None else float(net[2]):,.4f} vs {y2:,.4f}")
-    want = _f6_lcoe(h, fin.model_dump(mode="json"), 2_000_000.0)
+    # Paid in 2029, a year before the case's year: 2 M / 1.02 (E5-24).
+    want = _f6_lcoe(h, fin.model_dump(mode="json"), 2_000_000.0 / 1.02)
     got = r.metrics["lcoe_nominal_per_mwh"]
-    _step("H: LCOE = 176.18 $/MWh by hand [WP4.6a review B1]",
-          got is not None and abs(got - want) <= 1e-6 * want and abs(want - 176.18) < 0.005,
+    _step("H: LCOE = 174.12 $/MWh by hand [WP4.6a review B1]",
+          got is not None and abs(got - want) <= 1e-6 * want and abs(want - 174.116) < 0.005,
           f"engine {got} vs hand {want:.4f}")
 
     # B7: a per-kWh levy on import is an energy-volume saving too.
@@ -1235,7 +1237,7 @@ def scenario_i() -> None:
     STASH["full"], STASH["fin"] = full, fin
     p = full["sections"]["project"]["payload"]
     irr = p.get("equity_post_tax_irr")
-    _step("I: the post-tax equity IRR is finite and = the pin 0.36208 (≤ 1e-5)",
+    _step("I: the post-tax equity IRR is finite and = the pin 0.36893 (≤ 1e-5)",
           irr is not None and math.isfinite(irr) and abs(irr - PIN_EQUITY_IRR) <= 1e-5,
           f"{irr}")
     _step("I: the export view carries the same headlines as the payload",
@@ -1306,7 +1308,7 @@ def scenario_i() -> None:
         de += (gen * 0.995 ** (k - 1) if k >= 1 else 0.0) / d
     want = num / de
     got = p.get("lcoe_nominal_per_mwh")
-    _step("I: LCOE = (PV(incremental + own costs) − PV(equity)) / PV(energy) ≈ 143.23 "
+    _step("I: LCOE = (PV(incremental + own costs) − PV(equity)) / PV(energy) ≈ 141.87 "
           "[WP4.6a review B1]",
           got is not None and abs(got - want) <= 1e-6 * abs(want), f"report {got} vs {want:.4f}")
 
