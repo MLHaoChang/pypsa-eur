@@ -204,6 +204,9 @@ export interface PsseBundle {
   /** PSS/E cases only: false when the case was written before load kinds, so every load in it has data-centre
    *  load parameters; null when it has no load to say it of. */
   load_kinds_known?: boolean | null
+  /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
+   *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
+  shunts?: 'written' | 'left_out' | 'none' | 'unknown'
 }
 
 /** `GET /psse`: the latest campus run's PSS/E bundles. `skipped` and `error` say why a run wrote none. */
@@ -249,6 +252,8 @@ export interface EmtJudgmentCase {
   kind: string
   status: string
   detail?: string | null
+  /** One row per check; empty when no check could be read, for instance without a result file. */
+  rows?: { status: string }[]
 }
 
 /** `GET /judgment` and the answer of an EMT results upload: the latest run's stored pack judgment. */
@@ -782,6 +787,18 @@ export interface CampusMilp {
   stale: boolean
 }
 
+/** What the campus file holds differently from the island settings, or why an edit did not reach it. */
+export interface IslandNote {
+  /** The unit's name, or "requirements". */
+  unit: string | null
+  /** The setting; null for a unit's whole control block. */
+  field?: string | null
+  settings?: number | string | boolean | (number | string)[] | null
+  campus?: number | string | boolean | (number | string)[] | null
+  /** Instead of a setting: why nothing was carried over. */
+  reason?: string
+}
+
 export interface CampusState {
   campus_yaml: string | null
   /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
@@ -789,6 +806,9 @@ export interface CampusState {
   /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
   site_load_demands?: Record<string, SiteLoadDemand>
   skipped: string[]
+  island_notes?: IslandNote[]
+  /** Why the run does not describe the island settings of now; null when it does. */
+  island_out_of_date?: string | null
   profiles: Record<string, string>
   settings: CampusSettings | null
   results: CampusResults | null
@@ -1009,6 +1029,8 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
+  /** A sentence on how to read the table, shown above it (below a summary). */
+  note?: string
 }
 
 export interface IslandReport { caveat: string; tables: IslandTable[]; missing: string[] }
@@ -1071,6 +1093,8 @@ export interface CutTrial {
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
+  /** What the verdict was read from; absent on an older trial, whose stored "pass" only meant that no cut was proposed. */
+  judged?: { passes?: boolean; results: number; not_judged: string[] }
 }
 
 /** One GFM converter's settings (gridspine `gfm_tuning._settings_of`). */

@@ -792,7 +792,7 @@ def test_a_campus_with_an_unknown_load_kind_is_refused_by_name(kind, tagged):
     with pytest.raises(ContractError) as e:
         build_campus(s)
     assert str(e.value) == (
-        f"units.DC_LOAD.load_kind: unknown load kind {'a list' if kind == ['it'] else repr(kind)}; "
+        f"units.DC_LOAD.load_kind: unknown load kind {kind!r}; "
         f"allowed {[*LOAD_KINDS, 'not_stated']}"
     )
 
@@ -800,16 +800,16 @@ def test_a_campus_with_an_unknown_load_kind_is_refused_by_name(kind, tagged):
 @pytest.mark.parametrize(
     "stated, words",
     [
-        ("x" * 61, "unknown load kind a text of 61 characters; "),
+        ("x" * 501, "unknown load kind 'xxxxx"),
         ("x" * 60, f"unknown load kind '{'x' * 60}'; "),
-        (2**64, "unknown load kind a very large whole number; "),
-        (2**64 - 1, f"unknown load kind {2**64 - 1}; "),
-        ({"value": {"a": "x" * 9999}, "source": "user"}, "unknown load kind a mapping; "),
-        ({"value": "it", "source": "x" * 9999}, "unknown source a text of 9999 characters; "),
-        ({"value": "it", "source": [["user"] * 9999]}, "unknown source a list; "),
-        ({"value": (1,), "source": "user"}, "unknown load kind a value of another type; "),
+        (10**400, "unknown load kind a whole number of about 401 digits; "),
+        (2**64, f"unknown load kind {2**64}; "),
+        ({"value": {"a": "x" * 9999}, "source": "user"}, "unknown load kind {'a': 'xxxxx"),
+        ({"value": "it", "source": "x" * 9999}, "unknown source 'xxxxx"),
+        ({"value": "it", "source": [["user"] * 9999]}, "unknown source [['user', 'user', "),
+        ({"value": (1,), "source": "user"}, "unknown load kind (1,); "),
         ({}, "nothing else, got neither"),
-        ({"value": "it", "x" * 9999: 1}, "nothing else, got 'value', a text of 9999 characters"),
+        ({"value": "it", "x" * 9999: 1}, "nothing else, got 'value', 'xxxxx"),
         ({c: 1 for c in "abcd"}, "nothing else, got 'a', 'b', 'c', 'd'"),
         ({i: 1 for i in range(9999)}, "nothing else, got 0, 1, 2, 3, 9995 more"),
     ],
@@ -861,9 +861,9 @@ def test_the_bundle_checks_the_dc_load_set(tmp_path, monkeypatch):
 
 #: master 3cb8c91b, the reference campus without its load (recorded before DC 48 PR2).
 NO_LOAD_MASTER_SHA256 = {
-    "README.md": "31778c5ddbe57f2765eac92f8f2b019fc76802859ac51dcdc0b8b49ec512ba25",
-    "manifest.json": "4e1afcb0c2175d3b65832f761aba0a0437a8aed2d7937e20b73b2e146c6e5fd4",  # DC 50 PR-1: the EMT data_hash (network files; commits 8a25f1f2, 5b04f9a6, be364467, eb8a03b4)
-    "model_assignment.csv": "779d62a8f50647b6d23a9e2412cd92cd2f8a41587af66a1900018c984bf01d32",
+    "README.md": "0d3fb451088f3a430117ba6420c736a2877f2a4257ddbb3ac36ee69726056e92",
+    "manifest.json": "145d89d31365de40de570f93ff5e21e10e49e881c32c3e1864de2f91c05e99b4",  # DC 50 PR-1: the EMT data_hash (network files; commits 8a25f1f2, 5b04f9a6, be364467, eb8a03b4)
+    "model_assignment.csv": "d240d99a4e0b213056beedfa76a2a5c65b9cc320777a37d63d9bf5efcc34c052",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
 }
 
@@ -1105,7 +1105,7 @@ def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
     for table, present in ((b.assignment, True), (no_load, False)):
         out = tmp_path / f"README_{present}.md"
         CB._readme(
-            out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table
+            out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table, {}
         )
         assert (line in out.read_text()) is present
 
@@ -1191,12 +1191,10 @@ def test_a_combined_cycle_steam_turbine_follows_its_gas_turbine_through_a_lag(tm
     ]
     g, t = _record(b, "GGOV1"), _record(b, "TGOV1")
     assert g["trate"] == pytest.approx(10.0 * 2 / 3, abs=5e-6)
-    # No free droop: the ST's R is its GT's, its limits the GT's valve limits.
-    assert (
-        (t["r"], t["vmax"], t["vmin"])
-        == (g["r"], g["vmax"], g["vmin"])
-        == (0.04, 1.0, 0.15)
-    )
+    # No free droop: the ST's R is its GT's, its limits the GT's valve limits,
+    # converted from its P_n to its MBASE (10 MW of 12.5 MVA).
+    assert (g["r"], g["vmax"], g["vmin"]) == (0.04, 1.0, 0.15)
+    assert (t["r"], t["vmax"], t["vmin"]) == (0.05, 0.8, 0.12)
     assert (t["t1"], t["t2"], t["t3"], t["dt"]) == (30.0, 1.0, 1.0, 0.0)
     d = b.drafted[b.drafted["unit"] == "GEN1_ST"]
     src = d[d["record"] == "TGOV1"].set_index("param")["source"]
@@ -1524,6 +1522,6 @@ def test_the_ledger_derives_the_split_and_states_the_st_limits_basis(tmp_path):
     text = read(b, "README.md")
     assert CB.LEDGER_CC_LIMITS in text
     assert "per unit of the gas turbine's Trate" in CB.LEDGER_CC_LIMITS
-    assert CB.LEDGER_CC_LIMITS.endswith("(assumed)")
+    assert "(assumed) and converted to its MBASE" in CB.LEDGER_CC_LIMITS
     _, g = _gas(tmp_path / "gt", prime_mover="gas_turbine")
     assert CB.LEDGER_CC_LIMITS not in read(g, "README.md")

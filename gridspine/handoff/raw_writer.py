@@ -52,6 +52,8 @@ sgen (RES / IBR machine) decisions:
   re-derive Q limits from WPF, fighting the explicit fields. Tech
   classification (wind/solar) travels in the unit registry, not the RAW.
 
+Fixed shunts: each ``net.shunt`` row is a FIXED SHUNT record (:func:`raw_shunts`), on or off, in every version.
+
 RAW v35 / v36 (``version=35`` or ``36``; v33 stays the default and its output
 is unchanged). The layouts follow files PSS/E 35.3, 35.6, 36.0 and 36.1 wrote
 themselves, whose ``@!`` header lines carry the manual's field names (the
@@ -181,6 +183,69 @@ class _IdCounter:
         n = self._seen.get(key, 0) + 1
         self._seen[key] = n
         return str(n)
+
+
+class RawShunt(NamedTuple):
+    """A shunt of the network as its FIXED SHUNT record: GL (MW) and BL (Mvar, positive for a capacitor)
+    at 1.0 pu of the bus's nominal voltage, of the steps switched in. One with no step in is written off
+    (``on`` False), with all its steps."""
+
+    name: str
+    bus: str
+    id: str
+    on: bool
+    steps: int
+    max_steps: int
+    gl_mw: float
+    bl_mvar: float
+
+    @property
+    def comment(self) -> str:
+        """The name, on the record's one line."""
+        return " ".join("".join(c if c.isprintable() else " " for c in self.name).split())
+
+
+def raw_shunts(net) -> list[RawShunt]:
+    """The network's own shunts (capacitor banks, reactors) as ``write_raw`` writes them. pandapower holds
+    P and Q per step, in the load convention, at the shunt's own ``vn_kv``. The IDs are
+    numbers; a harmonic filter's starts with F."""
+    ids, out = _IdCounter(), []
+    for i, sh in net.shunt.iterrows():
+        bus, kv = net.bus.at[sh["bus"], "name"], float(net.bus.at[sh["bus"], "vn_kv"])
+        steps, most = int(sh["step"]), int(sh["max_step"])
+        on = bool(sh["in_service"]) and steps > 0
+        k = (steps if on else most) * (kv / float(sh["vn_kv"])) ** 2
+        name = sh["name"]
+        out.append(RawShunt(f"shunt_{i}" if name is None or name != name else str(name), bus, ids.next(bus), on,
+                            steps, most, float(sh["p_mw"]) * k, -float(sh["q_mvar"]) * k))
+    return out
+
+
+#: What the manifest and the README say of the network's own shunts.
+SHUNTS_BASIS = ("one FIXED SHUNT record each, with GL (MW) and BL (Mvar, positive for a capacitor) at 1.0 pu voltage, "
+                "for the steps that are in at this hour; one with no step in has status 0 and holds all its steps")
+SHUNTS_DISPATCH = ("the .raw is the hour before any reactive correction: the steps are those of the campus's own load "
+                   "flow of the hour, and the converters give 0 Mvar")
+SHUNTS_DGS = "PowerFactory: the .dgs file does not hold the active power of a capacitor bank or reactor"
+
+
+def shunts_manifest(net) -> dict:
+    """The manifest's ``shunts``, or nothing for a network without one."""
+    shunts = [s._asdict() for s in raw_shunts(net)]
+    return {"shunts": {"records": shunts, "basis": SHUNTS_BASIS, "dispatch": SHUNTS_DISPATCH, "dgs": SHUNTS_DGS}
+            } if shunts else {}
+
+
+def shunts_readme(manifest) -> list[str]:
+    """The README's section on them: every shunt by name."""
+    if "shunts" not in manifest:
+        return []
+    m = manifest["shunts"]
+    return ["## Capacitor banks and reactors", "",
+            *(f"- {s['name']}: bus {s['bus']}, ID '{s['id']}', {'on' if s['on'] else 'off (status 0)'}, "
+              f"{s['steps']} of {s['max_steps']} steps in, GL {s['gl_mw']:g} MW, BL {s['bl_mvar']:g} Mvar"
+              for s in m["records"]), "",
+            *(f"{m[k][0].upper()}{m[k][1:]}." for k in ("basis", "dispatch", "dgs")), ""]
 
 
 def trafo_impedance(net, tr):
@@ -510,9 +575,9 @@ def _rates(rate):
 
 def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_shunts=()):
     """``fixed_shunts``: ``(bus name, ID, STATUS, GL MW, BL Mvar, comment)`` records written to FIXED SHUNT
-    (``handoff.harmonic_filter_export.raw_fixed_shunts`` gives the field basis); the network's own shunts
-    are not written. A bus not in ``net``, a value that is not finite or an ID that is not one or two
-    characters is refused."""
+    (``handoff.harmonic_filter_export.raw_fixed_shunts`` gives the field basis), after the network's own
+    shunts (:func:`raw_shunts`). A bus not in ``net``, a value that is not finite or an ID that is not one
+    or two characters is refused."""
     if version not in VERSIONS:
         raise ContractError(f"RAW version {version!r} not in {VERSIONS}")
     nums = _bus_numbers(net)
@@ -567,7 +632,9 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
         )
     begin("FIXED SHUNT")
 
-    for bus, sid, status, gl, bl, comment in fixed_shunts:
+    own = raw_shunts(net)
+    for bus, sid, status, gl, bl, comment in [
+        *((s.bus, s.id, s.on, s.gl_mw, s.bl_mvar, s.comment) for s in own), *fixed_shunts]:
         if bus not in nums:
             raise ContractError(f"RAW: fixed shunt {sid!r} at bus {bus!r}, which the network does not have")
         if not (math.isfinite(gl) and math.isfinite(bl)):
