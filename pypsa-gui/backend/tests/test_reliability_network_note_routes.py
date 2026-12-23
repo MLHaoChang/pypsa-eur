@@ -150,4 +150,4 @@ def test_the_chat_reads_it(opened, bound_ctx):
         study = chat_tools.get_adequacy_results("eh_study")
         lines = chat_tools.build_study_report()["required_disclosures"]
     assert CERTIFICATE in json.dumps(study)
-    assert f"copt: {SCREENING}" in lines
+    assert f"COPT screening: {SCREENING}" in lines
