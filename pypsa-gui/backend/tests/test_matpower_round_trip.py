@@ -463,9 +463,9 @@ def test_the_answer_says_that_a_solve_may_choose_other_sizes(cls, size):
     n.static(cls).loc[n.static(cls).index[0], f"{size}_extendable"] = True
     at, hour = io_router._matpower_hour(n)
     assert hour["extendable"]
-    assert "%% Sizes are the ones entered in the network" in io_router._matpower_text(
-        n, at
-    )
+    text = io_router._matpower_text(n, at)
+    assert "%% Sizes are the ones entered in the network" in text
+    assert "without the capacitor banks and corrections of a campus grid study" in text
 
 
 def test_a_network_without_load_gives_its_first_snapshot():
