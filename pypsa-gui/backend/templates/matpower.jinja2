@@ -5,6 +5,7 @@ function mpc = network
 {% endif %}%% Snapshot: {{ hour }}. Demand, fixed generation and Pmax (what a generator can deliver) are of this snapshot.
 %% Pg is the fixed output of a generator that has one, else half of Pmax. It is not a result.
 %% Sizes are the ones entered in the network, not the ones a solve chose.
+%% It is the project's network, without the capacitor banks and corrections of a campus grid study.
 
 mpc.version = '2';
 mpc.baseMVA = {{ baseMVA }};
