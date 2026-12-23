@@ -287,6 +287,11 @@ def _per_unit(n):
     resolved, a transformer's own base and T model converted. The live network stays as it is."""
     import pypsa
 
+    for table in (n.lines, n.transformers):
+        for end in ("bus0", "bus1"):
+            if len(lost := table.index[~table[end].isin(n.buses.index)]):
+                raise HTTPException(422, f"The bus of “{_one_line(lost[0], 40)}” is not in the network: "
+                                         f"“{_one_line(table.at[lost[0], end], 40)}”. Choose another bus for it.")
     m = pypsa.Network()
     m.add("Bus", n.buses.index, v_nom=n.buses["v_nom"])
     for cls in ("LineType", "TransformerType", "Line", "Transformer", "ShuntImpedance"):

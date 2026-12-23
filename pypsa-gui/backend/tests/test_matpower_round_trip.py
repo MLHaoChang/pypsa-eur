@@ -831,3 +831,18 @@ def test_a_page_on_another_address_can_read_the_exports_headers():
     assert {io_router.SNAPSHOT_HEADER, io_router.NOT_CARRIED_HEADER} <= set(
         cors.kwargs["expose_headers"]
     )
+
+
+@pytest.mark.parametrize("end", ["bus0", "bus1"])
+@pytest.mark.parametrize("table", ["lines", "transformers"])
+def test_a_branch_whose_bus_is_not_in_the_network_is_named(table, end):
+    n = _voltages()
+    static = getattr(n, table)
+    name = static.index[0]
+    static.loc[name, end] = "gone"
+    with pytest.raises(HTTPException) as refused:
+        io_router._matpower_text(n)
+    assert (refused.value.status_code, refused.value.detail) == (
+        422,
+        f"The bus of “{name}” is not in the network: “gone”. Choose another bus for it.",
+    )
