@@ -1929,7 +1929,7 @@ def _read_file(fmt: str, data: bytes, *, filename=None, export: bool = False):
     return n
 
 
-# MATPOWER (row AA04-P5) carries buses, their summed static loads and shunts,
+# MATPOWER (row AA04-P5) carries one snapshot: buses, their summed loads and shunts,
 # generators, lines and transformers, sizes and powers rounded to 4 decimals;
 # nothing else. `_matpower_holds` compares
 # those fields of the parsed file with the live network, by position (the
@@ -2021,10 +2021,34 @@ def _branch_circuits(n):
     return circuits, earth
 
 
-def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
-    """The live network's MATPOWER fields against the parsed file.
+def _matpower_snapshot(live, text: str):
+    """The live snapshot that the file names in its header, on one line of at most 100 characters. None: it names
+    none, or one that several snapshots read as."""
+    import re
 
-    Not compared: Pg (the exporter's dispatch guess, not network data), and the
+    def shown(at) -> str:
+        words = " ".join(str(x) for x in (at if isinstance(at, tuple) else (at,)))
+        plain = "".join(c if c.isprintable() else " " for c in words)
+        return " ".join(plain.split())[:100]
+
+    named = re.search(r"^%% Snapshot: (.*?)\. Demand", text, re.MULTILINE)
+    found = [at for at in live.snapshots if named and named[1] == shown(at)]
+    return found[0] if len(found) == 1 else None
+
+
+def _in_service(live, at):
+    """``live`` with only the rows that exist and are on in the snapshot ``at`` left on."""
+    copy = live.copy(snapshots=live.snapshots[:0])
+    for cls in MATPOWER_CLASSES - {"Bus"}:
+        mask = live.c[cls].get_activity_mask().loc[at]
+        copy.static(cls)["active"] = mask.reindex(copy.static(cls).index).astype(bool)
+    return copy
+
+
+def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
+    """The live network's MATPOWER fields against the parsed file, at the snapshot the file names.
+
+    Not compared: Pg (a generator's fixed output, else a guess), and the
     fields of carried classes that MATPOWER has no column for (carrier,
     coordinates, line length...)."""
     import math
@@ -2036,6 +2060,14 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         return abs(float(file_value) - float(live_value)) <= MATPOWER_ABS
 
     try:
+        at = _matpower_snapshot(live, text)
+        if at is None:
+            return False
+
+        def value(cls, attr):
+            return live.get_switchable_as_dense(cls, attr).loc[at]
+
+        now = _in_service(live, at)
         buses = list(live.buses.index)
         name = {bus: f"bus_{i + 1}" for i, bus in enumerate(buses)}
         if list(parsed.buses.index) != [name[b] for b in buses]:
@@ -2045,14 +2077,17 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
                 parsed.buses.at[name[bus], "v_nom"], live.buses.at[bus, "v_nom"]
             ) or not same(
                 parsed.buses.at[name[bus], "v_mag_pu_set"],
-                live.buses.at[bus, "v_mag_pu_set"],
+                value("Bus", "v_mag_pu_set")[bus],
             ):
                 return False
-        # Demand sits on the bus: one load per bus with any, its static sums.
+        # Demand sits on the bus: one load per bus with any, the sums of those on.
         want = {}
         for i, bus in enumerate(buses):
-            rows = live.loads[(live.loads.bus == bus) & live.loads.active]
-            pd_, qd = float(rows.p_set.sum()), float(rows.q_set.sum())
+            rows = now.loads.index[(now.loads.bus == bus) & now.loads.active]
+            pd_, qd = (
+                -float((value("Load", attr)[rows] * live.loads.sign[rows]).sum())
+                for attr in ("p_set", "q_set")
+            )
             if round(pd_, 4) or round(qd, 4):
                 want[f"load_{i + 1}"] = (name[bus], pd_, qd)
         got = {
@@ -2069,13 +2104,14 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         gens = list(live.generators.index)
         if list(parsed.generators.index) != [f"gen_{i + 1}" for i in range(len(gens))]:
             return False
+        most, least = value("Generator", "p_max_pu"), value("Generator", "p_min_pu")
         for i, gen in enumerate(gens):
             a, b = live.generators.loc[gen], parsed.generators.loc[f"gen_{i + 1}"]
             if (
                 b.bus != name.get(a.bus)
-                or bool(b.active) != bool(a.active)
-                or not rounded(b.p_nom, a.p_nom)
-                or not rounded(b.p_min_pu * b.p_nom, float(a.p_min_pu) * float(a.p_nom))
+                or bool(b.active) != bool(now.generators.at[gen, "active"])
+                or not rounded(b.p_nom, float(most[gen]) * float(a.p_nom))
+                or (b.p_nom and not rounded(b.p_min_pu * b.p_nom, least[gen] * a.p_nom))
                 or not rounded(b.marginal_cost, a.marginal_cost)
             ):
                 return False
@@ -2088,7 +2124,7 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
             ):
                 return False
         # The live network as it is: PyPSA's calculation works on copies.
-        ours, theirs = (n.copy(snapshots=n.snapshots[:0]) for n in (live, parsed))
+        ours, theirs = now, parsed.copy(snapshots=parsed.snapshots[:0])
         ours.remove(
             "Transformer", live.transformers.index[_transformer_without_size(live)]
         )
@@ -2096,7 +2132,7 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
             _branch_circuits(ours),
             _branch_circuits(theirs),
         )
-        types = _want_bus_types(live.generators[live.generators.active], want_c, buses)
+        types = _want_bus_types(now.generators[now.generators.active], want_c, buses)
         if _matpower_bus_types(text) != types:
             return False
         # The controls that the parsed network has at each bus say the same.
@@ -2138,8 +2174,6 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
 def _matpower_not_carried(live) -> dict[str, int]:
     """{class: rows} MATPOWER cannot carry, and "series": the non-empty time series."""
     unsized = int(_transformer_without_size(live).sum())
-    # The file has a load's fixed value, which its series replaces.
-    hourly = len({*live.loads_t.p_set, *live.loads_t.q_set})
     out = {
         cls: len(live.static(cls))
         for cls in (
@@ -2155,7 +2189,8 @@ def _matpower_not_carried(live) -> dict[str, int]:
         for cls in live.all_components
         for frame in live.dynamic(cls).values()
     )
-    out |= {k: v for k, v in (("Load", hourly), ("Transformer", unsized)) if v}
+    if unsized:
+        out["Transformer"] = unsized
     return dict(sorted(out.items())) | ({"series": series} if series else {})
 
 
