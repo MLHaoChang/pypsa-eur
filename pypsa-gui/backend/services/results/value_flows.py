@@ -142,7 +142,7 @@ def _asset_costs(n, cfg, parsed, sides, shortfall_costs=()) -> list[P.AssetCost]
         built = view.meta[STAGE_ROWS]
         capex = _per_asset(view.statistics.capex(groupby=False, round=0), periods, built)
         fom = _per_asset(view.statistics.fom(groupby=False, round=0), periods, built)
-        opex = _per_asset(view.statistics.opex(groupby=False, round=0), periods)
+        opex = _per_asset(view.statistics.opex(groupby=False, round=0), periods, built)
     roles = product_roles(n)
     shortfall = {a.name for a in shortfall_costs}
     out = list(shortfall_costs)

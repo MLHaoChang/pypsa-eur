@@ -1,0 +1,1 @@
+* PyPSA GUI: with size limits per period, the capital cost of each stage now counts from the year it is built until it retires. The cost breakdown, the Compare tabs, the statistics table, the asset economics and the value flows charged every stage from the first period on.

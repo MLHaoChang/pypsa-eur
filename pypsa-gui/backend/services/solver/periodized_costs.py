@@ -449,8 +449,8 @@ def _unfold_stages(view) -> None:
     The solve sizes such an asset as one row per build year and folds them into the parent
     afterwards (`vintage_service`), so PyPSA would charge every stage from the parent's build
     year on. Here the parent keeps the rest of its size, which the solve did not choose, and
-    each stage its own build year and lifetime: the rows the solve paid for (E1-26). The time
-    series stay on the parent."""
+    each stage its own build year and lifetime: the rows the solve paid for (E1-26). The
+    results per hour stay on the parent."""
     rows = view.meta.setdefault(STAGE_ROWS, {})
     if not isinstance(view.snapshots, pd.MultiIndex):
         return
@@ -477,6 +477,14 @@ def _unfold_stages(view) -> None:
             stage_rows = pd.DataFrame(added).astype(static.dtypes)
             stage_rows.index.name = static.index.name
             view.c[cls].static = pd.concat([static, stage_rows])
+            # A stage is available when its asset is. New frames: `n` shares the old ones.
+            for limit in (f"{field[0]}_max_pu", f"{field[0]}_min_pu"):
+                hourly = view.c[cls].dynamic[limit]
+                extra = {s: hourly[a] for s, a in rows[cls].items() if a in hourly.columns}
+                if extra:
+                    view.c[cls].dynamic[limit] = pd.concat([hourly, pd.DataFrame(extra)], axis=1)
+    # The rows say it now: a reader that also applied the stages would count them twice.
+    view.meta.pop("vintage_results", None)
 
 
 @contextmanager

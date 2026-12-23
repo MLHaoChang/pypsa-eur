@@ -171,20 +171,6 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
     # period's total commitment (annual_cost × years_in_period).
     ipw_years: dict = period_utils.period_years_map(n)
 
-    # Same vintage_results dict that the capacity summary consumes — gives
-    # us per-period p_nom_opt attribution that the collapsed dataframe row
-    # loses after the solver restores vintages to their parent. Without
-    # this, CAPEX bookkeeping would lump every asset's annual cost under
-    # the parent's (often pre-horizon) build_year — making per-period
-    # CAPEX columns zero and per-period LCOE degenerate to marginal_cost.
-    vintage_root = (n.meta or {}).get("vintage_results", {})
-    if not isinstance(vintage_root, dict):
-        vintage_root = {}
-
-    def _vintage_handled(cls_name: str, parent_name: str) -> bool:
-        block = vintage_root.get(cls_name)
-        return isinstance(block, dict) and parent_name in block
-
     by_carrier: dict[str, dict] = {}
 
     # AS-11: a split storage (tagged Store + charger/discharger Links) is booked as the equal StorageUnit, in its
@@ -226,37 +212,25 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             bucket["by_period"][p] = bucket["by_period"].get(p, 0.0) + v
 
     def _capex_commitment(cc_per_mw_yr: float, p_nom: float,
-                          build_year, lifetime, active: dict | None = None,
+                          active: dict | None = None,
                           ) -> tuple[float, dict[str, float]]:
         """
-        Annuitised CAPEX commitment across the horizon — FULL-HORIZON basis.
+        Annuitised CAPEX commitment across the horizon.
 
         Returns ``(total_horizon_eur, by_period_eur)`` where:
 
-          * ``total``       = annual_cost × Σ ipw.years over ALL horizon periods
-          * ``by_period[P]`` = annual_cost × ipw.years[P]  (every period)
+          * ``by_period[P]`` = annual_cost × ipw.years[P]  (× the share active)
+          * ``total``       = their sum
 
-        This matches PyPSA's ``n.statistics()`` / ``/results/cost_breakdown``,
-        the per-asset ``/results/asset_economics`` tab, and the Compare
-        Capacity tab (``_compute_total_annuitised_capex``) — so the Economics
-        comparison reconciles with all of them.
+        This matches ``/results/cost_breakdown``, the per-asset
+        ``/results/asset_economics`` tab, and the Compare Capacity tab
+        (``_compute_total_annuitised_capex``) — so the Economics comparison
+        reconciles with all of them.
 
-        Previously this gated each period on build-year "active" years
-        (``build_year ≤ P < build_year + lifetime``), which UNDER-counted capex
-        for capacity built in later vintages: a battery whose 477 MW is mostly
-        built in 2027-28 accrued only ~1.2 years of annuity (€49.5 M) instead
-        of the authoritative full-horizon €122.9 M reported everywhere else.
-        ``build_year`` / ``lifetime`` are kept as parameters (the vintage walk
-        passes them) but no longer reduce the commitment.
-
-        What DOES reduce it now is ``active``: the asset ROW's own activity
-        per period (`period_utils.active_period_years` — PyPSA's
-        `get_active_assets` on the static row, the rule `cost_breakdown`'s
-        statistics and the LP apply). For a vintage parent that is the
-        parent's activity, not each vintage's build year, so the battery case
-        above still reads its full-horizon figure; what changes is that an
-        asset whose own lifetime ends inside the horizon stops being charged
-        for the periods after it retires.
+        ``active`` is the years the asset is charged for per period
+        (`period_utils.active_period_years`, the rule the LP applies): none
+        before its build year or after it retires, and for an asset built in
+        stages by limits per period the share of its size in service.
 
         Flat (single-period) networks short-circuit to one annual cost on
         the total bucket; ``by_period`` is empty (matches every other
@@ -288,49 +262,9 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             return None
         return _active_of(row, _CLS_TO_ATTR[cls_name])
 
-    def _walk_capex_vintage(cls_name: str, df) -> None:
+    def _walk_capex(cls_name: str, df, nom: str) -> None:
         """
-        Per-vintage CAPEX attribution. Pulls each vintage row's
-        ``p_nom_opt`` and ``build_year`` from ``n.meta["vintage_results"]``
-        — the only place the per-period breakdown survives the post-solve
-        collapse onto the parent.
-        """
-        block = vintage_root.get(cls_name)
-        if not isinstance(block, dict) or df is None or df.empty:
-            return
-        for parent_name, payload in block.items():
-            if parent_name not in df.index:
-                continue
-            row = df.loc[parent_name]
-            carrier = _split_carrier.get((cls_name, parent_name), str(row.get("carrier", "unknown") or "unknown").lower())
-            cc = _safe_capital_cost(row, pcc, _CLS_TO_ATTR[cls_name])
-            if cc <= 0:
-                continue
-            lt = row.get("lifetime") if "lifetime" in df.columns else None
-            # Pre-existing capacity that came pre-build — annuitise under
-            # the parent's build_year, treated as always-active when that
-            # year is outside the horizon.
-            try:
-                ini = float(payload.get("initial_capacity") or 0)
-            except (TypeError, ValueError):
-                ini = 0.0
-            if _math.isfinite(ini) and ini > 0:
-                total, pp = _capex_commitment(cc, ini, row.get("build_year"), lt, _row_active(row, cls_name))
-                _accum(_bucket(carrier)["capex_eur"], total, pp)
-            for entry in payload.get("periods") or []:
-                try:
-                    opt = float(entry.get("p_nom_opt") or 0)
-                except (TypeError, ValueError):
-                    continue
-                if not _math.isfinite(opt) or opt <= 1e-9:
-                    continue
-                total, pp = _capex_commitment(cc, opt, entry.get("build_year"), lt, _row_active(row, cls_name))
-                _accum(_bucket(carrier)["capex_eur"], total, pp)
-
-    def _walk_capex_plain(cls_name: str, df, nom: str) -> None:
-        """
-        Per-asset CAPEX for assets WITHOUT a vintage_results entry —
-        uses the dataframe row's full ``p_nom_opt`` (which equals
+        Per-asset CAPEX — uses the dataframe row's full ``p_nom_opt`` (which equals
         ``p_nom`` for non-extendable assets, so commitment = annual cost
         of the existing fleet).
         """
@@ -340,8 +274,6 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         if opt_col not in df.columns:
             return
         for asset_name in df.index:
-            if _vintage_handled(cls_name, asset_name):
-                continue
             row = df.loc[asset_name]
             carrier = _split_carrier.get((cls_name, asset_name), str(row.get("carrier", "unknown") or "unknown").lower())
             cc = _safe_capital_cost(row, pcc, _CLS_TO_ATTR[cls_name])
@@ -353,8 +285,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                 continue
             if not _math.isfinite(opt) or opt <= 1e-9:
                 continue
-            lt = row.get("lifetime") if "lifetime" in df.columns else None
-            total, pp = _capex_commitment(cc, opt, row.get("build_year"), lt, _row_active(row, cls_name))
+            total, pp = _capex_commitment(cc, opt, _row_active(row, cls_name))
             _accum(_bucket(carrier)["capex_eur"], total, pp)
 
     def _mc_series(component, name):
@@ -363,7 +294,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
     def _walk_dispatch_side(df, t_p_df, storage: bool = False, component: str | None = None) -> None:
         """
         Per-asset DISPATCH + OPEX + REVENUE. CAPEX is handled separately
-        above so the active-period attribution can be vintage-aware.
+        above so the active-period attribution knows stages.
         """
         if df is None or df.empty or t_p_df is None or t_p_df.empty:
             return
@@ -489,29 +420,20 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         lost_t = short.p.reindex(sns).fillna(0.0).clip(lower=0) * short.cost.reindex(sns) * weights
         _accum(bucket["lost_production_eur"], float(lost_t.sum()), _per_period_groupby(lost_t, sns, is_multi))
 
-    # CAPEX: vintage path first, then plain path for assets without vintages.
-    _walk_capex_vintage("Generator",   n.generators)
-    _walk_capex_vintage("StorageUnit", n.storage_units)
-    _walk_capex_vintage("Store",       n.stores)
-    _walk_capex_vintage("Link",        n.links)
     # Passive branches, per the 2026-08-13 ruling that a line's capital cost
-    # is part of what the system costs. These no-op unless a branch actually
-    # carries a `vintage_results` entry — passive branches are not normally
-    # vintage-expanded, since expansion exists for LP-sized assets — but the
-    # symmetry matters: an omission here is invisible, and this walk being one
-    # class short of `_compute_total_annuitised_capex` is exactly how Compare's
-    # own two tabs came to disagree by 7500 MEUR on the golden fixture.
-    _walk_capex_vintage("Line",        n.lines)
-    _walk_capex_vintage("Transformer", n.transformers)
-    _walk_capex_plain("Generator",   n.generators,    "p_nom")
-    _walk_capex_plain("StorageUnit", n.storage_units, "p_nom")
-    _walk_capex_plain("Store",       n.stores,        "e_nom")
-    _walk_capex_plain("Link",        n.links,         "p_nom")
+    # is part of what the system costs.
+    # An omission here is invisible, and this walk being one class short of
+    # `_compute_total_annuitised_capex` is exactly how Compare's own two tabs
+    # came to disagree by 7500 MEUR on the golden fixture.
+    _walk_capex("Generator",   n.generators,    "p_nom")
+    _walk_capex("StorageUnit", n.storage_units, "p_nom")
+    _walk_capex("Store",       n.stores,        "e_nom")
+    _walk_capex("Link",        n.links,         "p_nom")
     # Sized on `s_nom` (apparent power), not `p_nom` — a walk that reached for
     # the power field would silently contribute zero here, which is the same
     # trap `test_compare_store_capex_parity.py` was written to catch on Stores.
-    _walk_capex_plain("Line",        n.lines,         "s_nom")
-    _walk_capex_plain("Transformer", n.transformers,  "s_nom")
+    _walk_capex("Line",        n.lines,         "s_nom")
+    _walk_capex("Transformer", n.transformers,  "s_nom")
 
     # DISPATCH/OPEX/REVENUE: storage uses `_t.p` (signed, grid-side) so the
     # GWh match the dispatch summary + `/results/storage_dispatch`. Stores
@@ -857,37 +779,9 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     val_t = out_i * v_i * weights
                     _accum(value_eur, float(val_t.sum()), _per_period_groupby(val_t, sns, is_multi))
 
-                # CAPEX: prefer vintage breakdown when present, else plain.
                 cc = _safe_capital_cost(row, pcc, "links")
-                lt_val = row.get("lifetime") if "lifetime" in n.links.columns else None
-                capex_eur_total = 0.0
-                capex_eur_pp: dict[str, float] = {}
-                link_vintages = vintage_root.get("Link", {}).get(link_name) if isinstance(vintage_root.get("Link"), dict) else None
-                if link_vintages and cc > 0:
-                    try:
-                        ini = float(link_vintages.get("initial_capacity") or 0)
-                    except (TypeError, ValueError):
-                        ini = 0.0
-                    if _math.isfinite(ini) and ini > 0:
-                        t, pp = _capex_commitment(cc, ini, row.get("build_year"), lt_val, _row_active(row, "Link"))
-                        capex_eur_total += t
-                        for k, v in pp.items():
-                            capex_eur_pp[k] = capex_eur_pp.get(k, 0.0) + v
-                    for entry in link_vintages.get("periods") or []:
-                        try:
-                            opt = float(entry.get("p_nom_opt") or 0)
-                        except (TypeError, ValueError):
-                            continue
-                        if not _math.isfinite(opt) or opt <= 1e-9:
-                            continue
-                        t, pp = _capex_commitment(cc, opt, entry.get("build_year"), lt_val, _row_active(row, "Link"))
-                        capex_eur_total += t
-                        for k, v in pp.items():
-                            capex_eur_pp[k] = capex_eur_pp.get(k, 0.0) + v
-                elif cc > 0:
-                    t, pp = _capex_commitment(cc, p_nom_opt, row.get("build_year"), lt_val, _row_active(row, "Link"))
-                    capex_eur_total = t
-                    capex_eur_pp = pp
+                capex_eur_total, capex_eur_pp = _capex_commitment(
+                    cc, p_nom_opt, _row_active(row, "Link"))
 
                 # LCOH = (CAPEX + OPEX + input_cost) / output_MWh
                 total_cost_eur = capex_eur_total + opex_eur_total + input_eur_total
