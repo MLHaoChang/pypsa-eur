@@ -205,6 +205,8 @@ interface HeadlineSpec {
   /** Shown only when the report has storage (an LCOS block with assets). */
   storage?: boolean
   asks?: string
+  /** `asks` of a case with a comparison site. */
+  asksAdded?: string
 }
 
 /** The storage LCOS block of the project payload (owner decision 6), or null. */
@@ -241,7 +243,8 @@ export const HEADLINES: HeadlineSpec[] = [
   { id: 'lcoe', label: figureName('lcoe_nominal'), kind: 'price',
     top: 'lcoe_finance_consistent_eur_per_mwh', section: 'project', keys: ['lcoe_nominal_per_mwh'],
     // WALK-IMPROVE-1 (a): the two break-even prices answer different questions.
-    asks: 'Break-even for all output: one price for every MWh generated that repays every cost at the case’s finance terms, with no other revenue.' },
+    asks: 'Break-even for all output: one price for every MWh generated that repays every cost at the case’s finance terms, with no other revenue.',
+    asksAdded: 'Break-even for the added output: one price for every MWh the investment adds over the comparison site that repays the cost it adds, at the case’s finance terms.' },
   { id: 'lcoe_real', label: figureName('lcoe_real'), kind: 'price', section: 'project',
     keys: ['lcoe_real_per_mwh'], optional: true },
   { id: 'lcos', label: 'Storage LCOS (charging included, nominal)', kind: 'price', section: 'project',
@@ -252,6 +255,11 @@ export const HEADLINES: HeadlineSpec[] = [
     top: 'ppa_price_for_target_irr_eur_per_mwh', section: 'project', keys: ['solved_ppa_price'],
     asks: 'Break-even for the PPA alone: the PPA’s price that reaches the target equity IRR, with the market sales and other revenue kept as they are.' },
 ]
+
+/** The LCOE divides by the added electricity (E5-02): a report with the reason's key and a comparison site. */
+function dividesAdded(payload: Obj): boolean {
+  return 'lcoe_not_established' in payload && payload.has_counterfactual === true
+}
 
 export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   const top = report as Obj
@@ -272,6 +280,8 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
       const sec = h.section ? sectionOf(report, h.section) : null
       note = (isObj(raw) && typeof raw.reason === 'string' ? raw.reason : null)
         ?? (h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' ? solvePpaStatusWords(payload.solve_ppa_status) : null)
+        ?? (h.id.startsWith('lcoe') && typeof payload.lcoe_not_established === 'string'
+          ? h.id === 'lcoe_real' ? 'for the same reason as above' : payload.lcoe_not_established : null)
         ?? (h.storage ? lcosReason(payload, h.id === 'lcos_real', lcosReasonWords) : null)
         ?? (sec && sec.status !== 'ok' ? sec.note ?? `the ${h.section} section is ${sec.status.replace(/_/g, ' ')}` : null)
     }
@@ -282,7 +292,7 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
     // No PPA price was asked for (the engine solves one only when the finance inputs ask): nothing to establish.
     const noPpaSolve = value === null && h.id === 'ppa_price' && 'solve_ppa_status' in payload && payload.solve_ppa_status == null
     out.push({ id: h.id, label: h.label, kind: h.kind, value, note, ...(noteCode ? { noteCode } : {}),
-      ...(h.asks ? { asks: h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })
+      ...(h.asks ? { asks: h.asksAdded && dividesAdded(payload) ? h.asksAdded : h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })
   }
   // H2e: "of which avoided CO2 cost" beside the NPV, when the case prices CO2
   // (gatekeeper Q1: lenders ask). Undiscounted over the horizon; a priced but
@@ -1003,7 +1013,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   },
   solve_ppa_irr_multiple_sign_changes: () => 'The cash flow behind the solved PPA price changes sign more than once, '
     + 'so the price that reaches the target IRR is not unique.',
-  lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
+  lcoe_on_incremental_value: () => 'The LCOE divides the cost the investment adds by the electricity it adds over the comparison site.',
+  lcoe_not_established: () => 'The LCOE is not established.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
   degressive_afa_elected: v => decliningBalanceWords(v ? [v] : []),
@@ -1069,11 +1080,15 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
  *    sentence is that no-load one (`no_load_basis`);
  *  - `baseline_island_rows_relaxed`, when the counterfactual notes are served: report.py words
  *    every case flag through `baseline_text.flag_text` into them, and this one always has words
- *    (a backend contract test pins it). */
+ *    (a backend contract test pins it);
+ *  - `lcoe_not_established:*`, when its reason stands beside the LCOE. */
 export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<string> {
   const cf = counterfactualBasis(report)
-  const raw = payloadOf(report, 'project').counterfactual
+  const project = payloadOf(report, 'project')
+  const raw = project.counterfactual
+  const flags = Array.isArray(project.flags) ? project.flags as string[] : []
   return new Set([
+    ...(typeof project.lcoe_not_established === 'string' ? flags.filter(f => f.startsWith('lcoe_not_established:')) : []),
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
