@@ -39,7 +39,7 @@ from db.models import User
 from db.session import get_db
 from deps import current_session, optional_user, require_user
 from harness import loop as chat_service
-from harness import mcp_client
+from harness import mcp_client, run_model
 from harness.session import refuse_if_lost_on_restart
 from services import app_secrets, llm_config
 from services import shutdown as shutdown_service
@@ -1070,7 +1070,8 @@ def get_chat_profiles(
     on the profile a turn will actually run on — the user's pick, else the
     session's bound profile (`/history.bound_profile_id`), else the active
     one — rather than on the active profile alone. A boolean per profile;
-    `/health` itself stays byte-stable.
+    `/health` itself stays byte-stable. `run_ready`: a background run could
+    use it too, which also needs a price.
     """
     if user is None:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -1079,7 +1080,8 @@ def get_chat_profiles(
     return {
         "profiles": [
             {"id": p.id, "label": p.label, "wire": p.wire,
-             "chat_ready": _profile_chat_ready(p)}
+             "chat_ready": _profile_chat_ready(p),
+             "run_ready": _profile_chat_ready(p) and run_model.price_known(p)}
             for p in profiles
         ],
         "active_profile_id": active_id if problem is None else None,

@@ -84,6 +84,16 @@ def resolve(task: dict[str, Any]) -> Any:
         raise ModelUnusableError(UNUSABLE, f"{subject}: {why}") from None
 
 
+def price_known(profile: Any) -> bool:
+    from harness import runner
+
+    try:
+        runner._rate(profile.model)
+    except ValueError:
+        return False
+    return True
+
+
 def usable(
     task: dict[str, Any],
     provider_for: Callable[[Any], tuple[Any, str | None]] | None,
@@ -91,8 +101,6 @@ def usable(
     """The run's profile once a call can go to it: it resolves, its provider
     can be built (`provider_for`; None for a caller that brings its own) and
     the app has a price for it, which the run's cost limit needs."""
-    from harness import runner
-
     profile = resolve(task)
     if provider_for is not None:
         provider, error = provider_for(profile)
@@ -102,14 +110,12 @@ def usable(
                 f"“{_short(profile.label)}”: "
                 + _NOT_BUILT.get(error, "Its address or settings can't be used"),
             )
-    try:
-        runner._rate(profile.model)
-    except ValueError:
+    if not price_known(profile):
         raise ModelUnusableError(
             NO_PRICE,
             f"The app has no price for “{_short(profile.label)}”, "
             "so it can't keep the run's cost limit",
-        ) from None
+        )
     return profile
 
 
