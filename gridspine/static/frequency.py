@@ -56,6 +56,7 @@ import math
 
 import numpy as np
 
+from gridspine.schema.switches import refuse_built
 from gridspine.static import parallel
 
 #: Which gensets count in E2, E3 and E5 (owner, 2026-12-22: OFFGRID-DIESEL-1,
@@ -699,6 +700,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
     ``cold`` gensets join at ``start_s`` + ``sync_s`` from P = 0. A UPS
     carries the hour's draw of its ``it_load``; its stored energy is
     ``soc[uid]`` (e(t−1), I3a) when given, else the campus ``e_mwh``."""
+    refuse_built(campus)
     from gridspine.static.island_flow import IslandSettings, _build
 
     _, plan, _ = _build(campus, rows, online, IslandSettings())
@@ -1168,6 +1170,7 @@ def emt_inputs(campus, rows):
     weakest converter bus over the converter MVA). The online sources are
     those built in the hour's period (``status`` 1), running or not: a
     genset with island data starts on islanding."""
+    refuse_built(campus)
     from gridspine.schema.island import CONVERTER_KINDS, GFM_CONTROLS
     from gridspine.static.island_sc import island_fault_levels
 
@@ -1412,6 +1415,7 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     ``tie_open`` (``(period, hour)`` pairs whose solved tie is open) there
     is no islanding: each step is written ``TIE_OPEN_NA`` with ``ok`` None,
     not run. ``unclear``: the requirements with two values (``two_values``)."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
@@ -1848,6 +1852,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     that breaks no other limit then has ``ok`` None and says so in
     ``binding``; E2, E4 and the UPS bridge, whose steps such a requirement
     sets, are not judged at all."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_unit_hourly
@@ -2237,6 +2242,7 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     an event has no cut. The events run over ``workers`` processes and
     ``should_stop`` is asked between them, as in ``campus_frequency_study``,
     whose ``tie_open`` hours are given again here."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
