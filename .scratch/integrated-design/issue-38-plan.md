@@ -153,7 +153,7 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - **One engine of a second type and a second transformer, both in 2027, count by the rule, with 0.25 h/yr to spare and no feeder cable in it.** So the design on offer is 4 + 1 with those cables counted, or 4 + 2 (GK A2).
 - With one type: 6 engines, 2.71, just as little room, and it waits for the gas line's bad end; about EUR 6.3 million more than 4 + 1 (633 EUR/kW).
 - **2027 is the hard stage:** the grid alone never carries the site, so all engines out at once counts all year. From 2030 the grid connection decides, and the type of engine no longer matters.
-- Not in it: feeder cables, the gas line, the battery.
+- Not in it: feeder cables, the gas line, the battery, and 0.03 h/yr for one circuit down while the other's section is lost (issue 38).
 
 ## Open
 
