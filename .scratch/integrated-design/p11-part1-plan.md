@@ -217,3 +217,31 @@ With two unlike batteries the energy agrees with `mc.py`; the short hours are up
 | `product_reliability.py` | 29 | 23 | 0 | 6 |
 
 14 of the 55 were real gaps. They now have tests, and each of the 14 was run again and is killed. The other 41 and the 6 were judged by reading, not by a further run: they sit on a tolerance or a limit no input meets exactly, only cost time (kept plans, solves that find the same plan), or drop a check that another one repeats.
+
+**Builder, 23 December 2026: proposal for condition 1, losses not yet seen (PR 2). Not yet approved.** Scripts: `repro/unseen_losses.py`, `repro/unseen_losses_rule.py`.
+
+From its first loss on, a year cannot miss more, on average, than a year that begins with every machine out and every store empty. So:
+
+> expected missed share ≤ (chance that a year has a loss) × (missed share of a year begun in that worst state)
+
+The first factor is the Clopper-Pearson upper end of the years with a loss. The second is simulated, once per month of the year, with the upper end of the highest month. It covers any combination of machines, also those never drawn together, without naming them.
+
+Test case: two machines, a loss only while both are out, no store; the true value is known. "Covered" = the unfavourable end includes the true value (97.5 % intended).
+
+| Rate, repair time | Years drawn | Loss years, typical | Usual range alone | Larger of both, always | Larger of both, below 30 loss years |
+|---|---|---|---|---|---|
+| 0.01, 50 h | 100 | 3 | 77 % | 100 % | 100 % |
+| 0.01, 50 h | 400 | 14 | 89 % | 99 % | 99 % |
+| 0.01, 200 h | 400 | 3 | 77 % | 100 % | 100 % |
+| 0.01, 200 h | 1,000 | 9 | 88 % | 100 % | 100 % |
+| 0.03, 50 h | 400 | 106 | 95 % | 100 % | 95 % |
+
+So the usual range is too narrow not only at zero losses but up to about 30 loss years; `MIN_DRAWN` = 10 is too few here (92 % at 400 years in the first case).
+
+Missed in time, year begun in the worst state (36 and 24 runs, mean and highest month): hydrogen 1.5 and 2.5 %; hydrogen, staged, 2035 1.3 and 2.2 %. With 400 years and no loss seen, the bound is 0.92 % × 2.5 % = 0.02 % of the contract. The year count alone would give 0.92 %.
+
+Limits:
+
+- It needs "one more machine out, or less in store, never helps". A machine whose failure helps stays up in the worst state; one that does both needs both turns.
+- A machine too rare to be drawn is taken out of the worst state and gets its own line (condition 3). Otherwise its long repair makes the second factor large.
+- **With make-up**, "a missed amount that is never made up" is only known at its deadline. There the worst state also owes a full make-up period (720 h of contract), so the bound is wider: about 0.92 % × 10 % = 0.1 % at 400 years, 0.02 % at 2,000.
