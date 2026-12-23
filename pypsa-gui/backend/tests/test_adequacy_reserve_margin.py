@@ -599,7 +599,8 @@ def test_stash_shape():
     """
     n, _ = _apply(_network(), reserve_margin=MARGIN)
     st = _stash(n)
-    assert set(st) == {"margin", "horizon_wide", "periods", "assets"}
+    assert set(st) == {
+        "margin", "horizon_wide", "periods", "assets", "imports_without_data"}
     assert st["margin"] == pytest.approx(MARGIN)
     assert isinstance(st["horizon_wide"], bool)
     assert set(st["periods"]) == {"ALL"}
@@ -607,7 +608,9 @@ def test_stash_shape():
     assert set(per) == {
         "peak_mw", "peak_snapshots", "n_peak_hours", "required_mw",
         "firm_fixed_mw", "max_achievable_mw",
-        "demand_mw", "peak_hours_override"}
+        "demand_mw", "peak_hours_override",
+        # Issue 07: what the branches let through.
+        "flow", "largest", "limiting", "import_averaged", "too_slow"}
     assert isinstance(per["demand_mw"], pd.Series)
     assert list(per["demand_mw"].index) == list(n.snapshots)
     assert per["peak_mw"] == pytest.approx(LOAD_MW)
@@ -654,13 +657,12 @@ def test_stash_is_cleaned_up_after_a_failed_solve():
     stopped testing anything the moment §3 shipped: an unreachable fleet is
     now a PREFLIGHT ERROR, so that network never reaches the LP at all and the
     cleanup path under test is never entered — the test would have passed
-    while asserting nothing. `_transmission_limited_network` keeps the claim
-    real: the fleet CAN reach the margin (a system-wide power standard has no
-    network in it), so preflight passes and `reserve_margin_ALL` is a live
-    constraint, but the load sits behind a 10 MW line and the dispatch is
-    infeasible.
+    while asserting nothing. `_energy_limited_network` keeps the claim real:
+    the fleet CAN reach the margin (a power standard reads no energy limit),
+    so preflight passes and `reserve_margin_ALL` is a live constraint, but the
+    units may give no more than 1 MWh each and the dispatch is infeasible.
     """
-    n = _transmission_limited_network()
+    n = _energy_limited_network()
     _sink, status, condition = _solve(n, reserve_margin=MARGIN)
     assert status not in ("ok", "optimal"), (
         f"fixture is meant to be infeasible, got {status}/{condition}")
@@ -986,11 +988,11 @@ def test_diagnosis_names_the_margin_and_both_numbers():
         "the fallback fired even though the margin explained the infeasibility")
 
 
-def _transmission_limited_network() -> pypsa.Network:
+def _energy_limited_network() -> pypsa.Network:
     """
     Infeasible for a reason the PREFLIGHT cannot decide: the fleet can reach
-    the margin (a system-wide power standard has no network in it), but the
-    load sits behind a 10 MW line. So the margin constraint IS installed, the
+    the margin (a power standard reads no energy limit), but no unit may give
+    more than 1 MWh. So the margin constraint IS installed, the
     LP IS infeasible, and the diagnoser must still be able to read the stash —
     which it can only do if `run_simulation` captures it before the cleanup
     `delattr`.
@@ -1000,14 +1002,24 @@ def _transmission_limited_network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Bus", "b2", carrier="AC")
-    n.add("Line", "l1", bus0="b", bus1="b2", x=0.1, r=0.01, s_nom=10.0)
+    n.add("Line", "l1", bus0="b", bus1="b2", x=0.1, r=0.01, s_nom=5000.0)
     n.add("Load", "l", bus="b2", p_set=500.0)
     n.add("Generator", "base", bus="b", carrier="gas", p_nom=BASE_MW,
           marginal_cost=10.0)
     n.add("Generator", "peaker", bus="b", carrier="gas", p_nom=0.0,
           p_nom_extendable=True, p_nom_max=1000.0,
           capital_cost=5_000_000.0, marginal_cost=500.0)
+    n.generators["e_sum_max"] = 1.0
     return n
+
+
+def test_a_load_behind_a_small_line_is_refused_before_the_solve():
+    """Issue 07: a 10 MW line leads to a 500 MW load, and the check sees it."""
+    n = _energy_limited_network()
+    n.generators["e_sum_max"] = float("inf")
+    n.lines.at["l1", "s_nom"] = 10.0
+    _sink, _status, condition = _solve(n, reserve_margin=MARGIN)
+    assert condition == "validation_failed"
 
 
 def test_an_infeasible_solve_diagnoses_the_margin_end_to_end():
@@ -1017,7 +1029,7 @@ def test_an_infeasible_solve_diagnoses_the_margin_end_to_end():
     network there finds nothing, and the user gets the three-wrong-places
     fallback on a run whose margin is a live constraint.
     """
-    n = _transmission_limited_network()
+    n = _energy_limited_network()
     log_q: queue.SimpleQueue = queue.SimpleQueue()
     PyPSAService.set_network(n)
     status, condition = run_simulation(
@@ -1206,7 +1218,7 @@ def test_a_solve_emits_the_margin_result_into_solver_state():
 
 
 def test_a_failed_solve_emits_no_margin_result():
-    n = _transmission_limited_network()
+    n = _energy_limited_network()
     sink, status, _c = _solve(n, reserve_margin=MARGIN)
     assert status not in ("ok", "optimal")
     assert not sink.get("last_reserve_margin")
