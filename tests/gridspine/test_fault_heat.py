@@ -185,7 +185,7 @@ def test_the_phase_current_of_an_earth_fault_heats_the_cable():
 
 
 @pytest.mark.parametrize("kv, case, c", [(0.4, "min", 0.95), (1.0, "min", 0.95), (1.001, "min", 1.0), (20.0, "min", 1.0),
-                                         (0.4, "max", 1.1), (1.0, "max", 1.1), (20.0, "max", 1.1)])
+                                         (0.4, "max", 1.1), (1.0, "max", 1.1), (20.0, "max", 1.1), (None, "max", 1.1)])
 def test_the_factor(kv, case, c):
     assert VF.c_factor(kv, case) == c
 
