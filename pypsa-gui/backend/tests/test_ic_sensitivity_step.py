@@ -196,6 +196,17 @@ def test_every_guard_passing_gives_a_card(guards):
     assert ics.card(ARGS)["key"] == "capex:high"
 
 
+def test_the_base_keeps_the_note_of_its_irr_after_tax(guards):
+    assert "irr_note" not in guards.R._ics_base()[1]
+    payload = {"irr_notes": {"project_post_tax": "why", "project_pre_tax": "other"}}
+    stored = {
+        **guards.R._ics_stored_report(),
+        "sections": {"project": {"payload": payload}},
+    }
+    guards.mp.setattr(guards.R, "_ics_stored_report", lambda: stored)
+    assert guards.R._ics_base()[1]["irr_note"] == "why"
+
+
 def test_a_running_solve_refuses_as_busy(guards):
     guards.mp.setattr(guards.R, "_solver_in_flight", lambda: True)
     refused("ic_sensitivity_network_busy", ics.card, ARGS)

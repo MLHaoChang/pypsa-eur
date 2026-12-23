@@ -272,3 +272,55 @@ def test_a_stored_case_from_before_gets_the_note_when_it_is_read(monkeypatch):
     assert _unwrap_results_state({"investment_case_report": None}) == {
         "investment_case_report": None
     }
+
+
+def _stored(**payload):
+    """2 paid, 8 earned, 60 paid in year 4, of which a loan pays 1 and 10."""
+    cash, paid, own = _year_one({0: 2, 4: 60}, 8)
+    equity = cash.copy()
+    equity[0], equity[4] = -1, -50
+    lines = [(0, -2, "capex"), (4, -60, "stage_capex"), (9, -3, "replacement_capex")]
+    lines += [(0, 1, "debt_draws"), (4, 10, "debt_draws")]
+    return {
+        "sections": {
+            "project": {
+                "payload": {
+                    "years": list(range(20)),
+                    "cash": {
+                        "project_pre_tax": list(cash),
+                        "equity_pre_tax": list(equity),
+                    },
+                    "project_pre_tax_irr": own,
+                    "equity_pre_tax_irr": irr(equity)[0],
+                    "project_pre_tax_npv": 1.0,
+                    "equity_pre_tax_npv": None,
+                    **payload,
+                }
+            }
+        },
+        "cashflow_lines": [
+            {"year": y, "amount": a, "provenance": {"source": s}} for y, a, s in lines
+        ],
+    }
+
+
+def test_a_stored_case_takes_what_each_owner_pays():
+    from services.finance.report import add_irr_notes
+
+    def read(**payload):
+        stored = _stored(**payload)
+        add_irr_notes(stored)
+        return stored["sections"]["project"]["payload"].get("irr_notes")
+
+    said = read()
+    assert said["project_pre_tax"].startswith("The first payment is 3.2 % of all")
+    assert said["project_pre_tax"].endswith(" The net present value is the better guide.")
+    assert said["equity_pre_tax"].startswith("The first payment is 2.0 % of all")
+    assert not said["equity_pre_tax"].endswith("guide.")
+    # What the case itself said stays; a year without cash is no yearly cash.
+    assert read(irr_notes={"project_pre_tax": "its own"}) == {
+        "project_pre_tax": "its own"
+    }
+    cash = _stored()["sections"]["project"]["payload"]["cash"]
+    cash["project_pre_tax"][7] = None
+    assert set(read(cash=cash)) == {"equity_pre_tax"}

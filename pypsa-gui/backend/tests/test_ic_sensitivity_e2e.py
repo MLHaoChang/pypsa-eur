@@ -336,6 +336,7 @@ def test_an_unchanged_copy_re_solved_gives_the_reports_npv(ipp, monkeypatch):
     report the sensitivities start from."""
     import threading
 
+    from services.finance import irr_note
     from services.finance import sensitivity as S
     from services import ic_sensitivity as ics
 
@@ -347,12 +348,16 @@ def test_an_unchanged_copy_re_solved_gives_the_reports_npv(ipp, monkeypatch):
     r = client.post(SENS)
     assert r.status_code == 200, r.text
     monkeypatch.setattr(S, "signed_step", lambda key: 0.0)
+    # With no limits every IRR above 0 has its note (IRR-NOTE-1).
+    monkeypatch.setattr(irr_note, "FIRST_PAYMENT_SHARE", 9.0)
+    monkeypatch.setattr(irr_note, "IRR_FALL", -9.0)
     out = ics.evaluate(
         str(root), got["project_name"], got["base"], "capex:high", threading.Event()
     )
     assert out["assets"], out
     assert out["npv"] == pytest.approx(report["npv_at_wacc"], rel=1e-9)
     assert out["irr"] == pytest.approx(report["project_irr_post_tax"], rel=1e-9)
+    assert out["irr"] > 0 and out["irr_note"].startswith("The first payment is ")
 
 
 @pytest.mark.live_solve
