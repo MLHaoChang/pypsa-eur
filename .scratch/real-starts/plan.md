@@ -27,21 +27,47 @@ The issue and GK A's measurements are in `.scratch/engine-check-2026-12-22/issue
 2. **Prices from a second solve.** After the on/off solve, fix every on/off and whole-number variable at its value and solve the same model once more as an LP. Sizes stay free, so every row of the first solve (reserve, wear, CO2, commercial terms) still counts and the price recovers a new asset's cost as it does today.
    - Tried on a small case (`fixed_starts_prototype.py`, minimum load above demand): cost 4,140.83 in both solves, same sizes, 4,005.90 when relaxed. Prices 0 after the first solve, real after the second; the PV's income at those prices equals its capital cost (1,525.83).
    - The applied record gets `prices: fixed_starts`, and `mip_price_limit` lets those prices through. Without the second solve they stay withheld.
-   - Results say what such a price leaves out: the cost of starting a unit and of keeping it at minimum load.
+   - What it means, in the words of the results: "Price of one more MWh while the plants' on and off hours stay as planned. It leaves out the cost of starting a plant."
+   - Readers all ask one gate, `solve_validity` (`mip_price_limit`, `solved_price_limit`), so the change is made there. They are listed under "Who reads prices".
 3. **One place for both.** The two solves and the fallback are one function, called by `run_simulation` and the study's inner solve.
-4. **Precision** 0.1 %, and the reached gap is stored and shown with the cost.
-5. **Out of time.**
-   - The solver has a real plan, but not to 0.1 %: use it and state its gap.
-   - It has none: today's method. The relaxed cost is a lower limit; the same sizes with real starts give an upper limit. The difference is the measured gap.
-   - The comparison site then uses the same method as the plan. If either falls back, both do.
+4. **Precision** 0.1 % where process units exist, 1 % elsewhere as now. The reached gap is stored and shown with the cost.
+   - A value the user set stays. Today a project stores 1 % whether or not someone chose it. So the setting becomes "automatic" with a marker for a chosen value; a stored 1 % without the marker reads as automatic, any other stored value as chosen.
+5. **Fallback.** It applies when the time limit is reached, or the solver returns no plan with real starts.
+   - The solver has a real plan, but not to 0.1 %: use it and state its gap (question 1). This is still the same method.
+   - It has none: today's method. The relaxed cost is a lower limit; the same sizes with real starts give an upper limit. The difference is the measured gap. If even those can't be solved, the gap is "not known", never 0.
+   - The user reads: "This plan lets process units run below their minimum load, because no plan with real starts was found within 2 h. With real starts it costs 1.2 % more at the same sizes." (numbers from the run)
+   - Before the solve is refused as impossible: a site that has no solution with real starts but has one without gets the fallback too, and the text says that no plan with real starts exists. That can be true of a comparison site.
+
+   **What happens to the other solves:** a difference is only ever taken between two solves of one method.
+
+   | Falls back | Then |
+   |---|---|
+   | The study's main solve | every solve of that study uses today's method |
+   | A comparison solve or a sizing step of the study | the plan is solved once with today's method too, and that one difference uses the pair; its row says so |
+   | The plan or the comparison site of the investment case | the other one is solved with today's method for the case, and the case says so. The plan itself stays as it is |
+
+   The report line on the check moves into this PR (GK A's 7 conditions).
 6. **Old results** of projects with process units read as out of date (`solve_rules`, #3161), only those.
 7. **The start and stop check** has nothing left to check after a real-start plan. It stays for the fallback and for a full year.
+
+## Who reads prices
+
+- Through the gate already: price charts and digests, cost of hydrogen and of ammonia, asset economics, economics by carrier, carrier figures, headline figures, compare (prices and economics), the study's report, findings and explanations, the Excel sheets, checked chat answers.
+- Naming the price without the gate in the same file, to be read one by one before coding: `routers/projects.py`, `services/economics.py`, `services/checked_charts.py`, `services/dispatch_status.py`, `services/results/load_frames.py`, `services/ac_pf_service.py`, `services/not_kept.py`, `services/user_timeseries.py`. Most only store or clear the table. A test then lists the allowed readers, so a new one can't skip the gate.
+
+## Order and run time
+
+- After E1-32 (ramp rows). Without it the ammonia example's comparison site can never start its plant.
+- Run time is measured for the whole study on `eh_ammonia_staged` and `eh_concentrator_staged` at 0.1 %, with the second solve. Known so far, by GK A, for one plan: 2 to 2.5 minutes at 0.01 %, 7 minutes at 1 %. The time limit of one solve follows from that.
+- Reviews: GK A, second pass, UX, GK finance.
+- GK finance's answer on the IRR is needed before the merge.
 
 ## Tests, first
 
 - By hand: a unit whose minimum load is above demand; cost, on/off hours and prices worked out on paper.
 - Prices: the second solve's cost equals the first's within the gap; a new asset's income equals its cost.
-- The study, the user's solve and the comparison site give the same method in the record; a fallback in one changes both.
+- The study, the user's solve and the comparison site give the same method in the record; each row of the fallback table has its test.
+- A chosen precision stays; a stored 1 % without the marker becomes 0.1 % only with process units.
 - A time limit of almost 0 gives the fallback with its gap, never a failure or silence.
 - No process unit: nothing changes, to the last digit.
 - Nine examples before and after: plan cost, cost of ammonia, NPV, sizes, run time. Seven must not move.
@@ -56,7 +82,7 @@ The issue and GK A's measurements are in `.scratch/engine-check-2026-12-22/issue
 For GK A:
 1. Step 5, first case: use the solver's own best plan with its gap (recommended: it is a plan that can really be run), or always go back to today's method, as the issue's order reads?
 2. Should step 2 also serve plans that are already on/off today, such as those with gas turbines? Recommended: yes, their prices are withheld now. It changes more projects, so it can be a second PR.
-3. The time limit of one solve: I propose to measure the examples first and set it from that, inside the 24 h for the whole chain.
+3. Step 4: is reading a stored 1 % as "automatic" right? Someone who chose 1 % on purpose would get 0.1 % once, and can set it again.
 
 For GK finance:
 1. The NPV is a difference of two solves, each 0.1 % off at most. Is showing that possible error next to the NPV enough, or do you want a tighter gap for the investment case?
