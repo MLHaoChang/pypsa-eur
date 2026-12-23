@@ -113,10 +113,10 @@ def lole_verdict(
         return out
     rare_h = sum(float(r["upper_h"]) for r in rare_outages or ())
     # E4-39: nor is the figure below what is worked out for outages together.
-    least = max((float(r.get("at_least_h") or 0.0) for r in rare_outages or ()), default=0.0)
-    arm = (
-        math.inf if event_h is None else max(lole + float(event_h) + rare_h, least)
+    least = max(
+        (float(r.get("at_least_h") or 0.0) for r in rare_outages or ()), default=0.0
     )
+    arm = math.inf if event_h is None else max(lole + float(event_h) + rare_h, least)
     if confident or arm <= target:
         out["verdict"] = "pass"
         return out
