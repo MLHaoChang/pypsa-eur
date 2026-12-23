@@ -4,7 +4,7 @@
 # E2-24 A relay on a transformer has no side, and its verdict can be wrong both ways
 
 Status: ready-for-agent
-Rank: A (proposed)
+Rank: A
 Size: M
 
 **What.** A campus relay names a branch, a fault bus and a pickup. When the branch is a transformer, nothing says on which side the relay's current transformers sit. The engine picks a side without saying so, and not the same one for the two checks:

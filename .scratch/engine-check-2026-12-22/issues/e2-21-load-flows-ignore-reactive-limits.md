@@ -4,7 +4,7 @@
 # E2-21 Load flows hold a voltage that the machines cannot hold, and do not say so
 
 Status: needs-triage (rank asked of GK GridSpine)
-Rank: B, proposed
+Rank: A (a voltage limit reads as met that is not: 118-bus grid, 0.929 pu shown, 0.886 pu with the limits)
 Size: M
 
 **What.** A machine that controls its voltage gives whatever reactive power that takes, without a limit, in the project's AC power flow and in the outage screens. The voltage stability study of the same grid does apply the limits (`voltage_stability.py`, `enforce_q_lims=True`), so two studies of one grid can show different voltages.
