@@ -447,10 +447,10 @@ def test_a_draft_stands_when_the_metadata_cannot_be_parsed(hub, error, monkeypat
 @pytest.mark.parametrize(
     "kind, new, old",
     [
-        ("capacitor_bank", True, False),
-        ("shunt_reactor", True, False),
-        ("statcom", None, None),  # a converter: never left out
-        (None, None, None),
+        ("capacitor_bank", "written", "left_out"),
+        ("shunt_reactor", "written", "left_out"),
+        ("statcom", "none", "none"),  # a converter: never left out
+        (None, "none", "none"),
     ],
 )
 def test_a_case_says_whether_it_holds_the_campus_banks(island, kind, new, old):
@@ -470,7 +470,7 @@ def test_a_case_says_whether_it_holds_the_campus_banks(island, kind, new, old):
     run = _run(island)
 
     def written():
-        return {b["shunts_written"] for b in ce.psse_bundles(island)["bundles"]}
+        return {b["shunts"] for b in ce.psse_bundles(island)["bundles"]}
 
     assert written() == {new}
     for f in run.glob("psse/*/manifest.json"):
@@ -479,4 +479,14 @@ def test_a_case_says_whether_it_holds_the_campus_banks(island, kind, new, old):
         f.write_text(json.dumps(m))
     assert written() == {old}
     (run / ce.cs.CAMPUS_YAML).write_text("campus: [")
-    assert written() == {None}
+    assert written() == {"unknown"}
+
+
+def test_a_case_whose_manifest_cannot_be_read_does_not_say_that_it_holds_the_banks(
+    island,
+):
+    first, *rest = sorted(_run(island).glob("psse/*/manifest.json"))
+    first.write_text("{")
+    listed = {b["name"]: b["shunts"] for b in ce.psse_bundles(island)["bundles"]}
+    assert listed.pop(first.parent.name) == "unknown"
+    assert set(listed.values()) == ({"none"} if rest else set())

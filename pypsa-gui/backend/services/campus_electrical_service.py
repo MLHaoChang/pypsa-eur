@@ -3328,8 +3328,8 @@ def psse_bundles(project) -> dict:
     than the last edit, and ``skipped``/``error`` when the run wrote none;
     ``PSSE_CITATION_KEYS`` (GC-04e) say which plant the packs hold and which
     model set they cite, or why none (all None when the campus declares no plant); ``control_settings`` is
-    `control_settings_sheet`. Per case, ``shunts_written``: True when it holds the campus's capacitor banks and shunt
-    reactors, False when it was written before it could (E2-21), None when the campus has none."""
+    `control_settings_sheet`. Per case, ``shunts``: whether it holds the campus's capacitor banks and shunt reactors
+    (`_shunts_of`)."""
     listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS,
                        filter_missing=FILTER_NOT_IN_PSCAD)
     root = _psse_root(project)
@@ -3338,7 +3338,7 @@ def psse_bundles(project) -> dict:
         manifest = _bundle_manifest(root / b["name"], root)
         b["assignment"] = _with_load_kinds(_model_assignment(root / b["name"], root), manifest)
         b["load_kinds_known"] = _load_kinds_known(manifest)
-        b["shunts_written"] = None if manifest is None else True if "shunts" in manifest else False if banks else None
+        b["shunts"] = _shunts_of(manifest, banks)
     try:                                                            # the sheet beside the packs (DC 10a)
         listing["control_settings"] = control_settings_sheet(project)
     except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs
@@ -3360,14 +3360,25 @@ def _bundle_manifest(bundle: Path, root: Path) -> dict | None:
     return manifest if isinstance(manifest, dict) else None
 
 
-def _run_has_banks(run: Path) -> bool:
-    """Whether the run's campus has a capacitor bank or a shunt reactor; False when its file cannot be read."""
+def _shunts_of(manifest: dict | None, banks: bool | None) -> str:
+    """``written``: the case holds the campus's banks and reactors. ``left_out``: the campus has some, and the case was
+    written before it could hold them (E2-21). ``none``: the campus has none. ``unknown``: the case's manifest, or the
+    run's campus where the manifest does not name them, cannot be read. ``banks``: `_run_has_banks`."""
+    if manifest is None:
+        return "unknown"
+    if "shunts" in manifest:
+        return "written"
+    return {None: "unknown", True: "left_out", False: "none"}[banks]
+
+
+def _run_has_banks(run: Path) -> bool | None:
+    """Whether the run's campus has a capacitor bank or a shunt reactor; None when its file cannot be read."""
     try:
         entries = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"].get("compensation") or []
         return any(e["kind"] in ("capacitor_bank", "shunt_reactor") for e in entries)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
         logger.warning("campus of run %s unreadable", run, exc_info=True)
-        return False
+        return None
 
 
 def _load_kinds_known(manifest: dict | None) -> bool | None:
