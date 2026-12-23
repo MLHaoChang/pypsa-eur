@@ -1,0 +1,420 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The goal page of an integrated design: its rows, its sentence and the change it stores. The page of the frontend is
+tested on what this gives today (``frontend/src/pages/hubDesign/__fixtures__/integratedGoal.json``); to write it again:
+
+    python -m tests.test_integrated_design_goal_page
+"""
+
+import dataclasses
+import json
+import uuid
+from pathlib import Path
+
+import pytest
+
+import project_templates.eh_templates as T
+from services.integrated_design import contracts as C
+from services.integrated_design import goal as G
+from services.integrated_design import goal_page as P
+from services.integrated_design import words as W
+from tests import test_integrated_design_words as X
+from tests import test_viewer_role_gate as gate
+
+from tests.test_reliability_goal import CONFIG_URL, _put
+
+baseline, helpers_state = gate.baseline, gate.helpers_state
+world, as_user = gate.world, gate.as_user
+EXAMPLES = Path(__file__).resolve().parents[2] / "frontend/src/pages/hubDesign/__fixtures__/integratedGoal.json"  # fmt: skip
+
+ASSUMED = C.Source(C.ASSUMED, "template value")
+H2 = C.Product("h2", "Hydrogen", "t", 9000.0, "t/yr", True, ASSUMED)
+P99 = C.Target("share_delivered", C.PRODUCT, C.AT_LEAST, 0.99, "share", ASSUMED, product="h2", share_of="contract")  # fmt: skip
+P97 = C.Target("share_delivered", C.EXPORT, C.AT_LEAST, 0.97, "share", ASSUMED, share_of="no_failures")  # fmt: skip
+EVERY = G.Offer(frozenset(G.SUBJECTS), (H2,), (P99,))
+LOAD = G.Offer(frozenset({C.ALL_LOAD, C.WHOLE_SITE}))
+#: A site type with 3 h/yr of its own.
+WEAK = {"site_archetype": "weak_flexible"}
+HOURS, CRITICAL = "lole/all_load//any", "lole/critical_load//any"
+ENERGY, SHARE, CO2 = "eens/all_load//any", "share_delivered/product/h2/any", "co2/site//any"  # fmt: skip
+
+
+def page(config=None, offer=EVERY, periods=(), minimise=None, make_up=None, **rows):
+    """``rows`` by the names above in small letters, each a dict of ``RowEdit``."""
+    edits = {globals()[k.upper()]: P.RowEdit(**v) for k, v in rows.items()}
+    return P.view(config or {}, None, offer, periods, P.Edits(minimise, edits, make_up or {}))  # fmt: skip
+
+
+def row(v, id_):
+    return next(r for g in v["groups"] for r in g["rows"] if r["id"] == id_)
+
+
+def after(config, v):
+    """The settings once the page's change is stored."""
+    return {**config, **v["patch"]}
+
+
+# ── every site type ──────────────────────────────────────────────────────────
+
+
+def of_template(name, monkeypatch):
+    """The result of a shipped template's example, with the settings and the offer its goal comes from."""
+    r = X.example(name, monkeypatch)
+    hours = [t.limit for t in r.goal.targets if t.scope[:2] == ("lole", C.ALL_LOAD)]
+    loads = {t.subject for t in r.goal.targets} - {C.EXPORT}
+    subjects = {t.subject for t in r.goal.targets} | {C.WHOLE_SITE} | ({C.ALL_LOAD} if loads else set())  # fmt: skip
+    rest = tuple(t for t in r.goal.targets if t.scope[:2] != ("lole", C.ALL_LOAD))
+    offer = G.Offer(frozenset(subjects), r.goal.products, rest)
+    periods = tuple(p.name for p in r.site.periods)
+    return r, {"target_lole_h": hours[0]} if hours else {}, offer, periods
+
+
+@pytest.mark.parametrize("template", sorted(T.BUILDERS))
+def test_every_shipped_template_has_its_goal_proposed_in_the_words_of_the_result(
+    template, monkeypatch
+):
+    r, config, offer, periods = of_template(template, monkeypatch)
+    v = P.view(config, None, offer, periods)
+    assert v["sentence"] == W.goal_sentence(r)
+    assert (v["changed"], v["patch"], v["problem"], v["notes"]) == (False, None, None, [])  # fmt: skip
+    ticked = [x for g in v["groups"] for x in g["rows"] if x["on"]]
+    assert len(ticked) == len(r.goal.targets)
+    proposed = [x for x in ticked if not x["source"]["typed"]]
+    assert proposed and all(x["can_confirm"] for x in proposed)
+
+    # Kept as they are, the proposals are stored and read back as the same goal, still assumed.
+    kept = P.Edits(rows={x["id"]: P.RowEdit(confirmed=True) for x in proposed})
+    w = P.view(config, None, offer, periods, kept)
+    assert w["changed"] and w["sentence"] == v["sentence"]
+    read = G.read(after(config, w), None, offer).goal
+    assert {t.scope: t.limit for t in read.targets} == {t.scope: t.limit for t in r.goal.targets}  # fmt: skip
+    assert {t.source.kind for t in read.targets if t.scope[:2] != ("lole", C.ALL_LOAD)} == {C.ASSUMED}  # fmt: skip
+
+
+def test_a_site_is_asked_only_for_what_it_can_be_judged_on():
+    export = G.Offer(frozenset({C.EXPORT, C.WHOLE_SITE}), (), (P97,))
+    assert [g["title"] for g in page(offer=export)["groups"]] == ["Export to the grid", "Sustainability"]  # fmt: skip
+    assert [g["title"] for g in page(offer=LOAD)["groups"]] == ["All load", "Sustainability"]  # fmt: skip
+    v = page()
+    assert [g["title"] for g in v["groups"]] == [
+        "All load", "Critical load", "Heat load", "Hydrogen", "Export to the grid", "Sustainability",
+    ]  # fmt: skip
+    assert [g["part"] for g in v["groups"]] == ["reliability"] * 5 + ["sustainability"]
+    references = [g["reference"] for g in v["groups"]]
+    assert references[3] == "Contract: 9,000 t a year."
+    assert "first dimensioned" in references[4] and not any(references[:3])
+    assert [g["make_up"] is not None for g in v["groups"]] == [False] * 3 + [True] + [False] * 2  # fmt: skip
+    assert v["not_yet"] == [P.INTERRUPTIONS]
+    assert page(offer=G.Offer(frozenset({C.WHOLE_SITE})))["not_yet"] == []
+
+
+# ── what the user changes ────────────────────────────────────────────────────
+
+
+def test_an_assumed_value_is_edited_confirmed_or_left():
+    v = page(WEAK, LOAD)
+    r = row(v, HOURS)
+    assert (r["value"], r["unit"], r["word"], r["on"]) == ("3", "h a year", "at most", True)  # fmt: skip
+    assert r["source"] == {"text": "site type default", "typed": False, "confirmed": False}  # fmt: skip
+
+    typed = page(WEAK, LOAD, hours=dict(value="5"))
+    r = row(typed, HOURS)
+    assert (r["value"], r["source"]["typed"], r["can_confirm"]) == ("5", True, False)
+    assert typed["patch"]["target_lole_h"] == 5.0
+    assert "at most 5 h a year" in typed["sentence"]
+
+    kept = page(WEAK, LOAD, hours=dict(confirmed=True))
+    r = row(kept, HOURS)
+    assert (r["source"]["confirmed"], r["can_confirm"]) == (True, False)
+    assert "target_lole_h" not in kept["patch"]  # the value stays the site type's own
+    again = page(after(WEAK, kept), LOAD)
+    assert row(again, HOURS)["source"]["confirmed"] and not again["changed"]
+    back = page(after(WEAK, kept), LOAD, hours=dict(confirmed=False))
+    assert row(back, HOURS)["can_confirm"] and back["changed"]
+
+
+def test_the_same_value_typed_again_is_no_change():
+    for edit in (dict(value="3"), dict(value=" 3 "), dict(on=True), dict(confirmed=False)):  # fmt: skip
+        v = page(WEAK, LOAD, hours=edit)
+        assert (v["changed"], v["patch"]) == (False, None), edit
+    assert not page({"target_lole_h": 5.0}, LOAD, hours=dict(confirmed=True))["changed"]
+
+
+def test_a_share_is_typed_in_percent():
+    v = page(share=dict(value="98.6"))
+    (entry,) = v["patch"]["design_goal"]["targets"]
+    assert entry["limit"] == 0.986 and "source" not in entry
+    assert row(page(after({}, v)), SHARE)["value"] == "98.6"
+    assert "at least 98.6 % of the contract for “Hydrogen”" in v["sentence"]
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        ("", "has no value yet"),
+        ("  ", "has no value yet"),
+        ("-1", "needs a number of 0 or more"),
+        ("three", "needs a number of 0 or more"),
+        ("nan", "needs a number of 0 or more"),
+        ("inf", "needs a number of 0 or more"),
+        ("1e16", "is too large"),
+        ("100.1", "cannot be more than 100 %"),
+    ],
+)
+def test_a_wrong_value_is_named_and_nothing_can_be_stored(text, why):
+    v = page(WEAK, share=dict(value=text))
+    assert v["problem"] == {"id": SHARE, "text": f"“Hydrogen delivered” {why}."}
+    assert (row(v, SHARE)["problem"], row(v, SHARE)["value"]) == (why, text.strip())
+    assert v["changed"] and v["patch"] is None
+    # The sentence keeps the rest of the goal.
+    assert "at most 3 h a year" in v["sentence"]
+    assert v["sentence"].endswith("Not counted yet: “Hydrogen” delivered.")
+    # Unticked it is in nobody's way, and the wrong number is not kept.
+    off = page(WEAK, share=dict(value=text, on=False))
+    assert off["problem"] is None and [x["index"] for x in off["patch"]["design_goal"]["targets"]] == ["lole"]  # fmt: skip
+
+
+def test_a_share_of_failure_free_export_can_be_above_100_percent():
+    offer = G.Offer(frozenset({C.EXPORT}), (), (P97,))
+    id_ = "share_delivered/export//any"
+    v = P.view({}, None, offer, (), P.Edits(rows={id_: P.RowEdit(value="101")}))
+    assert v["problem"] is None and "101 %" in v["sentence"]
+
+
+def test_a_limit_with_a_setting_is_stored_there_and_cleared_there():
+    v = page({}, LOAD, co2=dict(on=True, value="4000"))
+    assert v["patch"] == {
+        "design_goal": {"minimise": "capex", "targets": [{"index": "co2", "subject": "site"}]},
+        "co2_limit_t_per_yr": 4000.0,
+    }  # fmt: skip
+    config = after({}, v)
+    assert row(page(config, LOAD), CO2)["on"]
+    gone = page(config, LOAD, co2=dict(on=False, value=""))
+    assert gone["patch"]["co2_limit_t_per_yr"] is None
+    assert gone["patch"]["design_goal"]["targets"] == []
+
+
+def test_a_limit_that_is_unticked_keeps_its_value_and_is_named():
+    config = {"co2_limit_t_per_yr": 4000.0}
+    v = page(config, LOAD, co2=dict(on=False))
+    assert row(v, CO2)["off_note"] == "Your value: 4,000 t a year."
+    assert "co2_limit_t_per_yr" not in v["patch"]
+    assert v["notes"] == [
+        "The CO₂ limit set in the project is not part of the goal: it is switched off in the goal."
+    ]
+    assert page(after(config, v), LOAD)["notes"] == v["notes"]
+
+
+def test_an_unticked_proposal_is_offered_again_and_an_own_value_is_kept():
+    v = page(share=dict(on=False))
+    assert v["patch"]["design_goal"]["targets"] == []
+    assert (
+        row(v, SHARE)["off_note"] == "Proposed: 99 % of the contract. Template value."
+    )
+    again = page(after({}, v))
+    assert (row(again, SHARE)["on"], row(again, SHARE)["value"]) == (False, "99")
+    own = page(energy=dict(on=False, value="12.5"))
+    (_, entry) = own["patch"]["design_goal"]["targets"][::-1]
+    assert (entry["limit"], entry["off"]) == (12.5, True)
+    assert row(page(after({}, own)), ENERGY)["off_note"] == "Your value: 12.5 MWh a year."  # fmt: skip
+    assert row(v, ENERGY)["off_note"] == P.NO_PROPOSAL
+
+
+def test_the_days_to_make_up_a_delivery():
+    v = page()
+    m = next(g["make_up"] for g in v["groups"] if g["make_up"])
+    assert (m["value"], m["source"]["typed"], m["problem"]) == ("30", False, "")
+    v = page(make_up={"h2": "7"})
+    (entry,) = v["patch"]["design_goal"]["targets"]
+    assert entry["make_up_days"] == 7.0 and "make_up_source" not in entry
+    assert "made up within 7 days" in v["sentence"]
+    m = next(g["make_up"] for g in page(after({}, v))["groups"] if g["make_up"])
+    assert (m["value"], m["source"]["typed"]) == ("7", True)
+    assert not page(make_up={"h2": "30"})["changed"]
+    bad = page(make_up={"h2": "soon"})
+    assert bad["problem"] == {"id": "h2", "text": f"“{P.MAKE_UP}” needs a number of 0 or more."}  # fmt: skip
+    assert bad["changed"] and bad["patch"] is None and "within 30 days" in bad["sentence"]  # fmt: skip
+
+
+def test_what_is_minimised_is_changed_and_what_no_run_can_is_said():
+    v = page(minimise=C.LIFETIME_COST)
+    assert v["sentence"].startswith("Lowest lifetime cost")
+    assert v["patch"]["design_goal"]["minimise"] == C.LIFETIME_COST
+    capex, lifetime = page()["minimise"]["options"]
+    assert (capex["not_yet"], lifetime["not_yet"][:17]) == ("", "Not available yet")
+    assert page()["minimise"]["value"] == C.CAPEX and not page(minimise=C.CAPEX)["changed"]  # fmt: skip
+
+
+# ── what stands beside the rows ──────────────────────────────────────────────
+
+
+def test_a_limit_on_the_critical_load_that_asks_for_nothing_more_says_so():
+    def said(whole, part, **kw):
+        v = page({"target_lole_h": whole}, critical=dict(on=True, value=part), **kw)
+        return row(v, CRITICAL)["within"]
+
+    assert said(3.0, "3") == said(3.0, "5") and "at most" not in said(3.0, "3")
+    assert "“Expected shortfall”, which already has to stay within 3 h a year" in said(3.0, "5")  # fmt: skip
+    assert said(3.0, "1") == ""
+    assert said(3.0, "5", hours=dict(on=False)) == ""
+    assert said(3.0, "wrong") == said(3.0, "5", hours=dict(value="wrong")) == ""
+
+
+def test_no_reliability_goal_is_said_and_a_co2_limit_is_none():
+    assert page()["no_reliability"] == ""
+    v = page(share=dict(on=False), co2=dict(on=True, value="4000"))
+    assert v["no_reliability"] == P.NO_RELIABILITY
+    assert (
+        page({}, LOAD)["sentence"] == "Lowest investment, without a reliability goal."
+    )
+
+
+def test_several_periods_are_named_and_one_is_not():
+    v = page(periods=("2030", "2035"))
+    assert v["every_period"] == "Each value has to hold in every period: 2030 and 2035. There is no average over the years."  # fmt: skip
+    assert v["sentence"].endswith("This holds in each of 2030 and 2035.")
+    assert page(periods=("all",))["every_period"] == page()["every_period"] == ""
+
+
+def test_limits_that_live_elsewhere_are_shown_with_their_place():
+    none = {x["name"]: x["value"] for x in page()["elsewhere"]}
+    assert none == {
+        "Carbon-free energy target": "not set", "Minimum renewable share": "not set", "CO₂ price": "not set",
+        "Budget": "not set", "Grid connection": "",
+    }  # fmt: skip
+    config = dict(min_cfe_share=0.9, min_renewable_fraction=0.5, co2_price=80.0, capex_budget_per_period={"2030": 5e6})  # fmt: skip
+    rows = page(config)["elsewhere"]
+    assert [x["value"] for x in rows] == ["at least 90 %", "at least 50 %", "€ 80 a tonne", "2030: € 5 m", ""]  # fmt: skip
+    assert [x["place"]["name"] for x in rows] == ["Solver settings"] * 4 + ["Connection & grid"]  # fmt: skip
+    staged = page({"co2_price": 80.0, "co2_price_per_period": {"2030": 90.0}})
+    assert staged["elsewhere"][2]["value"] == "set for each period"
+
+
+# ── a stored goal the page cannot show as it is ──────────────────────────────
+
+
+def test_a_target_whose_product_is_gone_can_be_unticked():
+    config = after({}, page(share=dict(confirmed=True)))
+    v = page(config, LOAD)
+    assert row(v, SHARE)["name"] == "h2 delivered"
+    assert v["problem"]["text"].startswith("“h2 delivered” cannot be in the goal: this site has no product")  # fmt: skip
+    assert v["patch"] is None
+    fixed = page(config, LOAD, share=dict(on=False))
+    assert fixed["problem"] is None
+    G.read(after(config, fixed), None, LOAD)
+
+
+def test_every_field_of_a_stored_target_survives_a_change_elsewhere():
+    kept = {"index": "outage_hours", "subject": "critical_load", "duration": "long", "limit": 2.0, "source": {"kind": "library", "text": "a contract"}}  # fmt: skip
+    share = {"index": "share_delivered", "subject": "product", "product": "h2", "share_of": "contract", "limit": 0.95,
+             "make_up_days": 7.0, "make_up_source": {"kind": "library", "text": "a contract"}, "confirmed": True}  # fmt: skip
+    config = {"design_goal": {"minimise": "capex", "targets": [share, kept]}}
+    v = page(config, minimise=C.LIFETIME_COST)
+    assert v["patch"]["design_goal"] == {"minimise": C.LIFETIME_COST, "targets": [share, kept]}  # fmt: skip
+    assert row(v, "outage_hours/critical_load//long")["name"].endswith("(long interruptions only)")  # fmt: skip
+
+
+def test_a_damaged_goal_is_said_and_saving_replaces_it():
+    v = page({**WEAK, "design_goal": {"x": 1}}, LOAD)
+    assert v["notes"] == [P.DAMAGED] and v["changed"]
+    assert [x["index"] for x in v["patch"]["design_goal"]["targets"]] == ["lole"]
+
+
+def test_a_name_from_the_project_is_cut_and_cleaned():
+    odd = dataclasses.replace(H2, label="H\ud800\x002 " + "x" * 300)
+    v = page(offer=dataclasses.replace(EVERY, products=(odd,)))
+    json.dumps(v, ensure_ascii=False).encode()
+    title = next(g["title"] for g in v["groups"] if g["id"] == "product/h2")
+    assert title.startswith("H2 xx") and len(title) <= W.MOST_NAME
+
+
+# ── the routes ───────────────────────────────────────────────────────────────
+
+
+def _url(name, *more):
+    return "/".join((f"/api/projects/{name}/integrated-design/goal", *more))
+
+
+def test_the_page_of_an_open_project_is_changed_stored_and_read_back(client, api_project):  # fmt: skip
+    name = api_project("goal")
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    _put(client, site_archetype="weak_flexible")
+    got = client.get(_url(name)).json()
+    assert (row(got, HOURS)["value"], got["changed"]) == ("3", False)
+    body = {"rows": {HOURS: {"value": "2"}, CO2: {"on": True, "value": "100"}}}
+    checked = client.post(_url(name, "check"), json=body)
+    assert checked.status_code == 200, checked.text
+    assert client.get(_url(name)).json() == got  # nothing is stored by asking
+    assert client.put(CONFIG_URL, json=checked.json()["patch"]).status_code == 200
+    now = client.get(_url(name)).json()
+    assert now["sentence"] == checked.json()["sentence"] != got["sentence"]
+    assert not now["changed"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"minimise": "co2"},
+        {"other": 1},
+        {"rows": {HOURS: {"limit": 1}}},
+        {"rows": {HOURS: {"value": "1" * 41}}},
+        {"rows": {str(k): {} for k in range(201)}},
+        {"make_up": {str(k): "1" for k in range(C.MAX_PRODUCTS + 1)}},
+    ],
+)
+def test_a_body_nobody_can_mean_is_refused(client, api_project, body):
+    assert client.post(_url(api_project("goal"), "check"), json=body).status_code == 422
+
+
+def test_a_viewer_reads_the_page_and_everyone_else_gets_the_plain_404(world, as_user, other_org_client):  # fmt: skip
+    before = gate._state(world)
+    viewer = as_user(world["viewer"])
+    assert viewer.get(_url(world["project"])).status_code == 200
+    # Who may not change the goal has nothing to check.
+    assert viewer.post(_url(world["project"], "check"), json={}).status_code == 403
+    editor = as_user(world["editor"])
+    assert editor.post(_url(world["project"], "check"), json={}).status_code == 200
+    assert gate._state(world) == before
+    member = as_user(gate._member(world["session_local"], gate._org_of(world)))
+    for who in (member, other_org_client):
+        for ask in (lambda n: who.get(_url(n)), lambda n: who.post(_url(n, "check"), json={})):  # fmt: skip
+            real, fake = ask(world["project"]), ask(uuid.uuid4())
+            assert (real.status_code, real.json()) == (fake.status_code, fake.json())
+            assert real.status_code == 404
+
+
+# ── the page of the frontend ─────────────────────────────────────────────────
+
+
+def examples(monkeypatch) -> dict:
+    def template(name):
+        with monkeypatch.context() as m:
+            _, config, offer, periods = of_template(name, m)
+        return P.view(config, None, offer, periods)
+
+    out = {name: template(name) for name in sorted(T.BUILDERS)}
+    kept = after({}, page(share=dict(confirmed=True)))
+    out |= {
+        "every_row": page(WEAK),
+        "typed": page(WEAK, hours=dict(value="5"), make_up={"h2": "7"}),
+        "confirmed": page(WEAK, LOAD, hours=dict(confirmed=True)),
+        "no_value": page(WEAK, energy=dict(on=True)),
+        "too_much": page(WEAK, share=dict(value="101")),
+        "nothing_ticked": page(WEAK, LOAD, hours=dict(on=False)),
+        "nothing_more": page(WEAK, critical=dict(on=True, value="5")),
+        "product_gone": page(kept, LOAD),
+        "left_out": page({**WEAK, "co2_limit_t_per_yr": 4000.0}, LOAD, co2=dict(on=False)),
+    }  # fmt: skip
+    return out
+
+
+def test_the_page_is_tested_on_what_the_backend_says(monkeypatch):
+    now = json.loads(json.dumps(examples(monkeypatch)))
+    kept = json.loads(EXAMPLES.read_text(encoding="utf-8"))
+    assert kept == now, "write the examples again (module docstring)"
+
+
+if __name__ == "__main__":
+    with pytest.MonkeyPatch.context() as m:
+        text = json.dumps(examples(m), indent=1, ensure_ascii=False)
+    EXAMPLES.write_text(text + "\n", encoding="utf-8")

@@ -1,0 +1,341 @@
+// The goal of an integrated design: one stored goal in five parts. Guided shows one part at a time, Expert all of them
+// on one screen. Every row, sentence and error comes from the backend (`goal_page.py`), also while the user types: this
+// page holds what was changed, asks for the page with it, and stores the change the backend names. It is not mounted
+// until a design can be run.
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  designGoalKey, integratedDesignApi,
+  type DesignGoalEdits, type GoalGroup, type GoalPage, type GoalPart, type GoalPlaceId, type GoalSource, type GoalTarget,
+} from '../../api/integratedDesign'
+import { simulationApi } from '../../api/simulation'
+import type { SolverConfig } from '../../api/types'
+import { AssumedChip, AssumedKey } from '../../components/AssumedChip'
+import { Btn } from '../../components/PageKit'
+import { useProjectFlow } from '../../hooks/useProjectFlow'
+import { invalidateReliabilityGoal } from '../../hooks/useReliabilityGoal'
+import { openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
+import { useUIStore } from '../../store/uiStore'
+import { openSection, useIntegratedDesign } from '../results/IntegratedDesignTab'
+import { AssumptionsCard, assumedItems } from './AssumptionsCard'
+
+export const GOAL_BACK = 'Goal'
+export const GOAL_READ_FAILED = 'The goal could not be read.'
+export const GOAL_CHECK_FAILED = 'The change could not be checked, so it cannot be saved yet.'
+export const GOAL_SAVE_FAILED = 'The goal was not saved. Try again.'
+/** How long the page waits after a key before it asks the backend. */
+export const CHECK_AFTER_MS = 250
+
+type Part = 'minimise' | GoalPart | 'missing'
+const PARTS: { id: Part; short: string; title: string; intro: string }[] = [
+  { id: 'minimise', short: 'Cost', title: 'What should be as low as possible?', intro: 'The design is the cheapest one that meets every goal you set next.' },
+  { id: 'reliability', short: 'Reliability', title: 'How reliable must the site be?', intro: 'Tick one or more. The design has to meet all of them.' },
+  { id: 'sustainability', short: 'Sustainability', title: 'Is there a sustainability goal?', intro: 'Leave it off if the site has none.' },
+  { id: 'limits', short: 'Limits', title: 'Are there other limits?', intro: 'The design stays within them, even if the reliability goal is then out of reach.' },
+  { id: 'missing', short: 'Assumed values', title: 'Which values are still assumed?', intro: 'Values your project does not state itself. Keep them or type your own. The result still names a kept value as assumed.' },
+]
+
+const link = 'text-[11px] text-link underline underline-offset-2'
+const note = 'text-[11.5px] leading-snug text-muted'
+
+/** Only the settings themselves have a CO₂ price or a budget, and those are in Expert. */
+const OPEN: Record<GoalPlaceId, () => void> = {
+  solver: () => withReturnFrom(() => openSectionInExpert('scenarios'), GOAL_BACK),
+  connection: () => openSection('connection', GOAL_BACK),
+}
+
+type Edit = (change: DesignGoalEdits) => void
+
+const none = (e: DesignGoalEdits) => !e.minimise && !Object.keys(e.rows ?? {}).length && !Object.keys(e.make_up ?? {}).length
+
+/** Nothing can be changed: a read-only project, or a save on its way. Links stay usable. */
+const Locked = createContext(false)
+
+export function IntegratedGoal() {
+  const project = useUIStore(s => s.currentProject)
+  // What was typed for one project is never shown or saved in another.
+  return project ? <GoalOf key={project} project={project} /> : null
+}
+
+function GoalOf({ project }: { project: string }) {
+  const mode = useUIStore(s => s.uiMode)
+  const readOnly = useUIStore(s => s.readOnly)
+  const qc = useQueryClient()
+  const [edits, setEdits] = useState<DesignGoalEdits>({})
+  const [asked, setAsked] = useState(edits)
+  useEffect(() => {
+    const t = setTimeout(() => setAsked(edits), none(edits) ? 0 : CHECK_AFTER_MS)
+    return () => clearTimeout(t)
+  }, [edits])
+  // Counts how often the changes were saved or undone: an answer about earlier ones is not shown for new ones.
+  const [round, setRound] = useState(0)
+  const clear = () => { setEdits({}); setRound(n => n + 1) }
+
+  const key = designGoalKey(project)
+  const stored = useQuery({ queryKey: key, queryFn: () => integratedDesignApi.goal(project), retry: false })
+  const clean = none(edits)
+  const checked = useQuery({
+    queryKey: [...key, 'check', asked, round], queryFn: () => integratedDesignApi.checkGoal(project, asked),
+    enabled: !none(asked), retry: false, gcTime: 0,
+    // While the next answer is on its way the last one stays, so that nothing jumps at each key.
+    placeholderData: (last, of) => (of?.queryKey.at(-1) === round ? last : undefined),
+  })
+  const page = clean ? stored.data : checked.data ?? stored.data
+  // The answer on screen is about exactly what is typed now.
+  const settled = clean || (asked === edits && checked.isSuccess && !checked.isPlaceholderData)
+  const hasResult = !!useIntegratedDesign().data?.answer
+
+  const save = useMutation({
+    mutationFn: (patch: Record<string, unknown>) => simulationApi.updateSolverConfig(patch as Partial<SolverConfig>),
+    onSuccess: () => {
+      // The page as it was saved, until it is read again.
+      qc.setQueryData(key, (old: GoalPage | undefined) => (page ? { ...page, changed: false, patch: null } : old))
+      clear()
+      invalidateReliabilityGoal(qc, project)
+    },
+  })
+  const edit: Edit = change => {
+    save.reset()
+    setEdits(old => ({
+      ...old, ...change,
+      rows: { ...old.rows, ...Object.fromEntries(Object.entries(change.rows ?? {}).map(([id, x]) => [id, { ...old.rows?.[id], ...x }])) },
+      make_up: { ...old.make_up, ...change.make_up },
+    }))
+  }
+
+  if (!page) {
+    if (!stored.isError) return <p role="status" className="text-[12px] text-muted">Reading the goal…</p>
+    return (
+      <p role="status" className="flex flex-wrap items-center gap-2 text-[12px] text-warn">
+        {GOAL_READ_FAILED} <Btn onClick={() => void stored.refetch()}>Read it again</Btn>
+      </p>
+    )
+  }
+  const failed = !clean && asked === edits && checked.isError
+  const why = readOnly ? 'This project is read-only.'
+    : save.isError ? GOAL_SAVE_FAILED
+      : failed ? GOAL_CHECK_FAILED
+        : page.problem ? `Cannot be saved: ${page.problem.text}`
+          : !page.changed ? (save.isSuccess ? 'Saved.' : 'Nothing new to save.')
+            : `Not saved yet.${hasResult ? ' Saving makes the last result out of date.' : ''}`
+  return (
+    <IntegratedGoalView page={page} mode={mode} edits={edits} edit={edit} disabled={readOnly || save.isPending}
+      foot={
+        <div className="flex flex-wrap items-center gap-3">
+          <Btn variant="primary" aria-describedby="integrated-goal-why"
+            disabled={readOnly || !settled || !page.patch || save.isPending} onClick={() => page.patch && save.mutate(page.patch)}>
+            {save.isPending ? 'Saving…' : 'Save goal'}
+          </Btn>
+          {!clean && !readOnly && <Btn disabled={save.isPending} onClick={() => { save.reset(); clear() }}>Undo changes</Btn>}
+          <span role="status" id="integrated-goal-why" className={`min-w-0 flex-1 text-[12px] ${page.problem || failed || save.isError ? 'text-warn' : 'text-muted'}`}>{why}</span>
+          {failed && <Btn onClick={() => void checked.refetch()}>Check again</Btn>}
+          <button type="button" className={link} onClick={() => openSection('readiness', GOAL_BACK)}>Go to Readiness and run ›</button>
+        </div>
+      } />
+  )
+}
+
+export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, disabled = false, foot }: {
+  page: GoalPage
+  mode: 'guided' | 'expert'
+  /** What was typed: an input shows it at once, the rest of the page follows the backend. */
+  edits?: DesignGoalEdits
+  edit?: Edit
+  disabled?: boolean
+  foot?: ReactNode
+}) {
+  const [at, setAt] = useState(0)
+  const body = (part: Part) => (part === 'minimise' ? <Minimise page={page} edits={edits} edit={edit} />
+    : part === 'missing' ? <Assumed /> : <Targets part={part} page={page} edits={edits} edit={edit} />)
+  const sentence = (
+    <div className="rounded-card border border-border-2 bg-panel px-4 py-3">
+      <p className="text-[11px] text-muted">Your goal in one sentence</p>
+      <p aria-live="polite" data-testid="integrated-goal-sentence" className="mt-0.5 text-[14px] font-semibold leading-snug text-text">{page.sentence}</p>
+      {page.notes.map(x => <p key={x} className={`mt-1 ${note}`}>{x}</p>)}
+    </div>
+  )
+  if (mode === 'expert') {
+    const [cost, reliability, sustainability, limits, missing] = PARTS.map(p => <Section key={p.id} part={p}>{body(p.id)}</Section>)
+    return (
+      <Locked.Provider value={disabled}><div className="flex min-w-0 flex-col gap-3" data-testid="integrated-goal">
+        {sentence}
+        <div className="grid items-start gap-3 lg:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-3">{cost}{reliability}</div>
+          <div className="flex min-w-0 flex-col gap-3">{sustainability}{limits}</div>
+        </div>
+        {missing}
+        {foot}
+      </div></Locked.Provider>
+    )
+  }
+  const part = PARTS[at]
+  const next = PARTS[at + 1]
+  return (
+    <Locked.Provider value={disabled}><div className="flex min-w-0 flex-col gap-3" data-testid="integrated-goal">
+      <ol className="flex flex-wrap gap-1.5" aria-label="Parts of the goal">
+        {PARTS.map((p, i) => (
+          <li key={p.id}>
+            <button type="button" aria-current={i === at ? 'step' : undefined} onClick={() => setAt(i)}
+              className={`rounded-control border px-2.5 py-1 text-[12px] ${i === at ? 'border-accent font-semibold text-text' : 'border-border text-muted hover:border-border-3'}`}>
+              <span className="mr-1.5 font-mono text-[11px]">{i + 1}</span>{p.short}
+            </button>
+          </li>
+        ))}
+      </ol>
+      <Section part={part}>
+        {body(part.id)}
+        <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-3">
+          <Btn disabled={at === 0} onClick={() => setAt(at - 1)}>Back</Btn>
+          {next && <Btn onClick={() => setAt(at + 1)}>Next: {next.short.toLowerCase()}</Btn>}
+        </div>
+      </Section>
+      {sentence}
+      {foot}
+    </div></Locked.Provider>
+  )
+}
+
+function Section({ part, children }: { part: typeof PARTS[number]; children: ReactNode }) {
+  const id = `integrated-goal-${part.id}`
+  return (
+    <section aria-labelledby={id} data-part={part.id} className="min-w-0 rounded-card border border-border bg-bg-2 px-4 py-3">
+      <h3 id={id} className="text-h3 font-semibold text-text">{part.title}</h3>
+      <p className={`mb-2 mt-0.5 ${note}`}>{part.intro}</p>
+      {children}
+    </section>
+  )
+}
+
+function Targets({ part, page, edits, edit }: { part: GoalPart; page: GoalPage; edits: DesignGoalEdits; edit: Edit }) {
+  const groups = page.groups.filter(g => g.part === part)
+  const locked = useContext(Locked)
+  const open = groups.flatMap(g => g.rows).filter(r => r.can_confirm)
+  return (
+    <div className="flex flex-col gap-3">
+      {part === 'reliability' && page.every_period && <p className="text-[12px] text-text">{page.every_period}</p>}
+      {groups.map(g => <Group key={g.id} group={g} titled={part === 'reliability' && groups.length > 1} edits={edits} edit={edit} />)}
+      {page.elsewhere.filter(x => x.part === part).length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {page.elsewhere.filter(x => x.part === part).map(x => (
+            <li key={x.name} className="rounded-control border border-border bg-bg px-3 py-2 text-[12px]">
+              <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="font-semibold text-text">{x.name}</span>
+                {x.value && <span className="text-muted">{x.value}</span>}
+                <button type="button" className={link} onClick={OPEN[x.place.id]}>Set in {x.place.name} ›</button>
+              </p>
+              <p className={`mt-0.5 ${note}`}>{x.hint}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {part === 'reliability' && page.not_yet.length > 0 && (
+        <div className="rounded-control border border-dashed border-border-2 px-3 py-2">
+          <p className="text-[12px] font-semibold text-text">Not yet available</p>
+          <ul className={`mt-1 ${note}`}>{page.not_yet.map(x => <li key={x.name}><span className="text-text">{x.name}.</span> {x.why}</li>)}</ul>
+        </div>
+      )}
+      {part === 'reliability' && page.no_reliability && <p role="status" className="text-[12px] text-warn">{page.no_reliability}</p>}
+      {open.length > 0 && (
+        <p className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${note}`}>
+          <Btn disabled={locked} onClick={() => edit({ rows: Object.fromEntries(open.map(r => [r.id, { confirmed: true }])) })}>Confirm all proposed values</Btn>
+          <span>The site type decides them. <button type="button" className={link} onClick={OPEN.connection}>Site type ›</button></span>
+        </p>
+      )}
+      {groups.some(g => g.make_up || g.rows.some(r => r.on && r.source)) && <div className="text-[10.5px]"><AssumedKey /></div>}
+    </div>
+  )
+}
+
+function Minimise({ page, edits, edit }: { page: GoalPage; edits: DesignGoalEdits; edit: Edit }) {
+  const locked = useContext(Locked)
+  const value = edits.minimise ?? page.minimise.value
+  return (
+    <div role="radiogroup" aria-label="What is minimised" className="flex flex-col gap-2">
+      {page.minimise.options.map(o => (
+        <label key={o.id} className={`flex gap-3 rounded-control border bg-bg px-3 py-2 text-[12px] ${value === o.id ? 'border-text' : 'border-border'}`}>
+          <input type="radio" name="integrated-goal-minimise" checked={value === o.id} disabled={locked || (!!o.not_yet && value !== o.id)}
+            onChange={() => edit({ minimise: o.id })} className="mt-0.5 accent-[var(--color-accent)]" />
+          <span><span className="font-semibold text-text">{o.name}</span>
+            <span className="block text-muted">{o.text}</span>
+            {o.not_yet && <span className="block text-muted">{o.not_yet}</span>}</span>
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function Group({ group: g, titled, edits, edit }: { group: GoalGroup; titled: boolean; edits: DesignGoalEdits; edit: Edit }) {
+  const m = g.make_up
+  return (
+    <div role="group" aria-label={g.title} className="flex flex-col gap-2">
+      {titled && <h4 className="text-[12px] font-semibold text-text">{g.title}</h4>}
+      {g.reference && <p className={note}>{g.reference}</p>}
+      <ul className="flex flex-col gap-2">
+        {g.rows.map(r => <Target key={r.id} row={r} edit={edit} typed={edits.rows?.[r.id]} />)}
+        {m && (
+          <li className="rounded-control border border-border bg-bg px-3 py-2 text-[12px]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="min-w-[10rem] flex-1 font-semibold text-text">{m.name}</span>
+              <Value name={m.name} unit={m.unit} value={edits.make_up?.[m.id] ?? m.value} bad={!!m.problem}
+                onChange={v => edit({ make_up: { [m.id]: v } })} />
+            </div>
+            <p className={`mt-0.5 ${note}`}>{m.hint}</p>
+            {m.problem && <Problem text={`This ${m.problem}.`} />}
+            <Source source={m.source} />
+          </li>
+        )}
+      </ul>
+    </div>
+  )
+}
+
+function Target({ row: r, typed, edit }: { row: GoalTarget; typed?: { on?: boolean; value?: string }; edit: Edit }) {
+  const locked = useContext(Locked)
+  const on = typed?.on ?? r.on
+  const set = (x: { on?: boolean; value?: string }) => edit({ rows: { [r.id]: x } })
+  return (
+    <li className={`rounded-control border bg-bg px-3 py-2 text-[12px] ${on ? 'border-text' : 'border-border'}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <label className="flex min-w-[10rem] flex-1 items-center gap-2.5 font-semibold text-text">
+          <input type="checkbox" checked={on} disabled={locked} onChange={e => set({ on: e.target.checked })} className="accent-[var(--color-accent)]" />{r.name}
+        </label>
+        {on && <Value name={r.name} word={r.word} unit={r.unit} value={typed?.value ?? r.value} bad={!!r.problem} onChange={value => set({ value })} />}
+      </div>
+      <div className="pl-[23px]">
+        {r.hint && <p className={`mt-0.5 ${note}`}>{r.hint}</p>}
+        {r.off_note && !on && <p className={`mt-0.5 ${note}`}>{r.off_note}</p>}
+        {r.within && <p className="mt-0.5 text-[11.5px] leading-snug text-text">{r.within}</p>}
+        {on && r.problem && <Problem text={`This ${r.problem}.`} />}
+        {on && r.source && <Source source={r.source} />}
+      </div>
+    </li>
+  )
+}
+
+function Value({ name, word, unit, value, bad, onChange }: {
+  name: string; word?: string; unit: string; value: string; bad: boolean; onChange: (v: string) => void
+}) {
+  const locked = useContext(Locked)
+  return (
+    <span className="flex items-center gap-1.5 text-[11px] text-muted">
+      <span className="whitespace-nowrap">{word}</span>
+      <input type="number" min={0} step="any" aria-label={`${name}, ${unit}`} aria-invalid={bad || undefined} value={value} disabled={locked}
+        onChange={e => onChange(e.target.value)}
+        className="w-24 rounded-control border border-border-2 bg-bg px-2 py-1 text-right font-mono text-[12px] text-text focus:border-accent" />
+      <span className="w-[116px]">{unit}</span>
+    </span>
+  )
+}
+
+const Problem = ({ text }: { text: string }) => <p className="mt-0.5 text-[11.5px] text-warn">{text}</p>
+const Source = ({ source: s }: { source: GoalSource }) => (
+  <p className="mt-1 text-[10.5px]"><AssumedChip source={s.text} typed={s.typed} confirmed={s.confirmed} /></p>
+)
+
+/** The defaults the project still assumes: the list and the "Keep" of the other sections, for all of them at once. */
+function Assumed() {
+  const { flow } = useProjectFlow()
+  const items = useMemo(() => assumedItems((flow?.sections ?? []).flatMap(s => s.items)), [flow])
+  if (!flow) return <p role="status" className={note}>Reading the project’s values…</p>
+  return items.length ? <AssumptionsCard items={items} /> : <p className="text-[12px] text-text">No assumed value is left to confirm.</p>
+}

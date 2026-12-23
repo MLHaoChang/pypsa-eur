@@ -1,0 +1,3845 @@
+{
+ "eh_ammonia_staged": {
+  "sentence": "Lowest investment with at least 99 % of the contract for “Ammonia”. A missed delivery still counts when it is made up within 30 days. This holds in each of 2027, 2030 and 2035.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/nh3",
+    "title": "Ammonia",
+    "part": "reliability",
+    "reference": "Contract: 50,000 t a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/nh3/any",
+      "name": "Ammonia delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "99",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/product/nh3/any",
+      "name": "Ammonia below its contract",
+      "hint": "Hours in which less is delivered than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": {
+     "id": "nh3",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "30",
+     "unit": "days",
+     "source": {
+      "text": "one month, the app's default",
+      "typed": false,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "eh_concentrator_staged": {
+  "sentence": "Lowest investment with expected shortfall of the critical load of at most 3 h a year and at least 99 % of the contract for “Concentrate”. A missed delivery still counts when it is made up within 30 days. This holds in each of 2027, 2030 and 2035.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/concentrate",
+    "title": "Concentrate",
+    "part": "reliability",
+    "reference": "Contract: 80,000 t a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/concentrate/any",
+      "name": "Concentrate delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "99",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/product/concentrate/any",
+      "name": "Concentrate below its contract",
+      "hint": "Hours in which less is delivered than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": {
+     "id": "concentrate",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "30",
+     "unit": "days",
+     "source": {
+      "text": "one month, the app's default",
+      "typed": false,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "eh_datacenter": {
+  "sentence": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "eh_datacenter_staged": {
+  "sentence": "Lowest investment with expected shortfall of the critical load of at most 3 h a year. This holds in each of 2027, 2030 and 2035.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "eh_h2_hub": {
+  "sentence": "Lowest investment with at least 99 % of the contract for “Hydrogen”. A missed delivery still counts when it is made up within 30 days.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2",
+    "title": "Hydrogen",
+    "part": "reliability",
+    "reference": "Contract: 9,000 t a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2/any",
+      "name": "Hydrogen delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "99",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/product/h2/any",
+      "name": "Hydrogen below its contract",
+      "hint": "Hours in which less is delivered than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": {
+     "id": "h2",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "30",
+     "unit": "days",
+     "source": {
+      "text": "one month, the app's default",
+      "typed": false,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "eh_h2_hub_staged": {
+  "sentence": "Lowest investment with at least 99 % of the contract for “Hydrogen”. A missed delivery still counts when it is made up within 30 days. This holds in each of 2027, 2030 and 2035.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2",
+    "title": "Hydrogen",
+    "part": "reliability",
+    "reference": "Contract: 9,000 t a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2/any",
+      "name": "Hydrogen delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "99",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/product/h2/any",
+      "name": "Hydrogen below its contract",
+      "hint": "Hours in which less is delivered than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": {
+     "id": "h2",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "30",
+     "unit": "days",
+     "source": {
+      "text": "one month, the app's default",
+      "typed": false,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "eh_ipp_hybrid": {
+  "sentence": "Lowest investment with at least 97 % of the failure-free export.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "export/",
+    "title": "Export to the grid",
+    "part": "reliability",
+    "reference": "A share is counted against what the plant as first dimensioned would export without failures, on the same weather.",
+    "rows": [
+     {
+      "id": "share_delivered/export//any",
+      "name": "Export delivered",
+      "hint": "Energy that reaches the grid, on average per year.",
+      "word": "at least",
+      "value": "97",
+      "unit": "% of the failure-free export",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/export//any",
+      "name": "Export below its contract",
+      "hint": "Hours in which less is exported than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "eh_microgrid": {
+  "sentence": "Lowest investment with expected shortfall of at most 20 h a year and expected shortfall of the critical load of at most 3 h a year.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "20",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "set in the project",
+       "typed": true,
+       "confirmed": false
+      },
+      "can_confirm": false,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "eh_microgrid_staged": {
+  "sentence": "Lowest investment with expected shortfall of at most 20 h a year and expected shortfall of the critical load of at most 3 h a year. This holds in each of 2027, 2030 and 2035.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "20",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "set in the project",
+       "typed": true,
+       "confirmed": false
+      },
+      "can_confirm": false,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "every_row": {
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year and at least 99 % of the contract for “Hydrogen”. A missed delivery still counts when it is made up within 30 days.",
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "heat/",
+    "title": "Heat load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/heat//any",
+      "name": "Expected shortfall of the heat load",
+      "hint": "Hours in which some of the heat is not served, on average per year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2",
+    "title": "Hydrogen",
+    "part": "reliability",
+    "reference": "Contract: 9,000 t a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2/any",
+      "name": "Hydrogen delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "99",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/product/h2/any",
+      "name": "Hydrogen below its contract",
+      "hint": "Hours in which less is delivered than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": {
+     "id": "h2",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "30",
+     "unit": "days",
+     "source": {
+      "text": "one month, the app's default",
+      "typed": false,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   },
+   {
+    "id": "export/",
+    "title": "Export to the grid",
+    "part": "reliability",
+    "reference": "A share is counted against what the plant as first dimensioned would export without failures, on the same weather.",
+    "rows": [
+     {
+      "id": "share_delivered/export//any",
+      "name": "Export delivered",
+      "hint": "Energy that reaches the grid, on average per year.",
+      "word": "at least",
+      "value": "",
+      "unit": "% of the failure-free export",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/export//any",
+      "name": "Export below its contract",
+      "hint": "Hours in which less is exported than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "typed": {
+  "sentence": "Lowest investment with expected shortfall of at most 5 h a year and at least 99 % of the contract for “Hydrogen”. A missed delivery still counts when it is made up within 7 days.",
+  "changed": true,
+  "problem": null,
+  "patch": {
+   "design_goal": {
+    "minimise": "capex",
+    "targets": [
+     {
+      "index": "lole",
+      "subject": "all_load"
+     },
+     {
+      "index": "share_delivered",
+      "subject": "product",
+      "product": "h2",
+      "share_of": "contract",
+      "limit": 0.99,
+      "source": {
+       "kind": "assumed",
+       "text": "template value"
+      },
+      "make_up_days": 7.0
+     }
+    ]
+   },
+   "target_lole_h": 5.0
+  },
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "5",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "set in the project",
+       "typed": true,
+       "confirmed": false
+      },
+      "can_confirm": false,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "heat/",
+    "title": "Heat load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/heat//any",
+      "name": "Expected shortfall of the heat load",
+      "hint": "Hours in which some of the heat is not served, on average per year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2",
+    "title": "Hydrogen",
+    "part": "reliability",
+    "reference": "Contract: 9,000 t a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2/any",
+      "name": "Hydrogen delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "99",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/product/h2/any",
+      "name": "Hydrogen below its contract",
+      "hint": "Hours in which less is delivered than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": {
+     "id": "h2",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "7",
+     "unit": "days",
+     "source": {
+      "text": "set in the project",
+      "typed": true,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   },
+   {
+    "id": "export/",
+    "title": "Export to the grid",
+    "part": "reliability",
+    "reference": "A share is counted against what the plant as first dimensioned would export without failures, on the same weather.",
+    "rows": [
+     {
+      "id": "share_delivered/export//any",
+      "name": "Export delivered",
+      "hint": "Energy that reaches the grid, on average per year.",
+      "word": "at least",
+      "value": "",
+      "unit": "% of the failure-free export",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/export//any",
+      "name": "Export below its contract",
+      "hint": "Hours in which less is exported than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "confirmed": {
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year.",
+  "changed": true,
+  "problem": null,
+  "patch": {
+   "design_goal": {
+    "minimise": "capex",
+    "targets": [
+     {
+      "index": "lole",
+      "subject": "all_load",
+      "confirmed": true
+     }
+    ]
+   }
+  },
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": true
+      },
+      "can_confirm": false,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "no_value": {
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year and at least 99 % of the contract for “Hydrogen”. A missed delivery still counts when it is made up within 30 days. Not counted yet: energy not supplied.",
+  "changed": true,
+  "problem": {
+   "id": "eens/all_load//any",
+   "text": "“Energy not supplied” has no value yet."
+  },
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": true,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "",
+      "within": "",
+      "problem": "has no value yet"
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "heat/",
+    "title": "Heat load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/heat//any",
+      "name": "Expected shortfall of the heat load",
+      "hint": "Hours in which some of the heat is not served, on average per year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2",
+    "title": "Hydrogen",
+    "part": "reliability",
+    "reference": "Contract: 9,000 t a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2/any",
+      "name": "Hydrogen delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "99",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/product/h2/any",
+      "name": "Hydrogen below its contract",
+      "hint": "Hours in which less is delivered than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": {
+     "id": "h2",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "30",
+     "unit": "days",
+     "source": {
+      "text": "one month, the app's default",
+      "typed": false,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   },
+   {
+    "id": "export/",
+    "title": "Export to the grid",
+    "part": "reliability",
+    "reference": "A share is counted against what the plant as first dimensioned would export without failures, on the same weather.",
+    "rows": [
+     {
+      "id": "share_delivered/export//any",
+      "name": "Export delivered",
+      "hint": "Energy that reaches the grid, on average per year.",
+      "word": "at least",
+      "value": "",
+      "unit": "% of the failure-free export",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/export//any",
+      "name": "Export below its contract",
+      "hint": "Hours in which less is exported than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "too_much": {
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year. Not counted yet: “Hydrogen” delivered.",
+  "changed": true,
+  "problem": {
+   "id": "share_delivered/product/h2/any",
+   "text": "“Hydrogen delivered” cannot be more than 100 %."
+  },
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "heat/",
+    "title": "Heat load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/heat//any",
+      "name": "Expected shortfall of the heat load",
+      "hint": "Hours in which some of the heat is not served, on average per year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2",
+    "title": "Hydrogen",
+    "part": "reliability",
+    "reference": "Contract: 9,000 t a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2/any",
+      "name": "Hydrogen delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "101",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "set in the project",
+       "typed": true,
+       "confirmed": false
+      },
+      "can_confirm": false,
+      "off_note": "",
+      "within": "",
+      "problem": "cannot be more than 100 %"
+     },
+     {
+      "id": "hours_below_contract/product/h2/any",
+      "name": "Hydrogen below its contract",
+      "hint": "Hours in which less is delivered than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": {
+     "id": "h2",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "30",
+     "unit": "days",
+     "source": {
+      "text": "one month, the app's default",
+      "typed": false,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   },
+   {
+    "id": "export/",
+    "title": "Export to the grid",
+    "part": "reliability",
+    "reference": "A share is counted against what the plant as first dimensioned would export without failures, on the same weather.",
+    "rows": [
+     {
+      "id": "share_delivered/export//any",
+      "name": "Export delivered",
+      "hint": "Energy that reaches the grid, on average per year.",
+      "word": "at least",
+      "value": "",
+      "unit": "% of the failure-free export",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/export//any",
+      "name": "Export below its contract",
+      "hint": "Hours in which less is exported than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "nothing_ticked": {
+  "sentence": "Lowest investment, without a reliability goal.",
+  "changed": true,
+  "problem": null,
+  "patch": {
+   "design_goal": {
+    "minimise": "capex",
+    "targets": [
+     {
+      "index": "lole",
+      "subject": "all_load",
+      "off": true
+     }
+    ]
+   }
+  },
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": false,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": false,
+      "off_note": "Proposed: 3 h a year. Site type default.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "No reliability goal is ticked, so the cheapest design adds nothing for outages.",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "nothing_more": {
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year, expected shortfall of the critical load of at most 5 h a year and at least 99 % of the contract for “Hydrogen”. A missed delivery still counts when it is made up within 30 days.",
+  "changed": true,
+  "problem": null,
+  "patch": {
+   "design_goal": {
+    "minimise": "capex",
+    "targets": [
+     {
+      "index": "lole",
+      "subject": "all_load"
+     },
+     {
+      "index": "lole",
+      "subject": "critical_load",
+      "limit": 5.0
+     },
+     {
+      "index": "share_delivered",
+      "subject": "product",
+      "product": "h2",
+      "share_of": "contract",
+      "limit": 0.99,
+      "source": {
+       "kind": "assumed",
+       "text": "template value"
+      }
+     }
+    ]
+   }
+  },
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "5",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "set in the project",
+       "typed": true,
+       "confirmed": false
+      },
+      "can_confirm": false,
+      "off_note": "",
+      "within": "Asks for nothing more: the critical load is part of “Expected shortfall”, which already has to stay within 3 h a year.",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "heat/",
+    "title": "Heat load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/heat//any",
+      "name": "Expected shortfall of the heat load",
+      "hint": "Hours in which some of the heat is not served, on average per year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2",
+    "title": "Hydrogen",
+    "part": "reliability",
+    "reference": "Contract: 9,000 t a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2/any",
+      "name": "Hydrogen delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "99",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/product/h2/any",
+      "name": "Hydrogen below its contract",
+      "hint": "Hours in which less is delivered than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": {
+     "id": "h2",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "30",
+     "unit": "days",
+     "source": {
+      "text": "one month, the app's default",
+      "typed": false,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   },
+   {
+    "id": "export/",
+    "title": "Export to the grid",
+    "part": "reliability",
+    "reference": "A share is counted against what the plant as first dimensioned would export without failures, on the same weather.",
+    "rows": [
+     {
+      "id": "share_delivered/export//any",
+      "name": "Export delivered",
+      "hint": "Energy that reaches the grid, on average per year.",
+      "word": "at least",
+      "value": "",
+      "unit": "% of the failure-free export",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "hours_below_contract/export//any",
+      "name": "Export below its contract",
+      "hint": "Hours in which less is exported than promised, however little is missing.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "product_gone": {
+  "sentence": "Lowest investment, without a reliability goal. Not counted yet: “h2” delivered.",
+  "changed": true,
+  "problem": {
+   "id": "share_delivered/product/h2/any",
+   "text": "“h2 delivered” cannot be in the goal: this site has no product, so it cannot have a target on it."
+  },
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2",
+    "title": "h2",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2/any",
+      "name": "h2 delivered",
+      "hint": "From the site’s own production, on average per year.",
+      "word": "at least",
+      "value": "99",
+      "unit": "% of the contract",
+      "on": true,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": true
+      },
+      "can_confirm": false,
+      "off_note": "",
+      "within": "",
+      "problem": "cannot be in the goal: this site has no product, so it cannot have a target on it"
+     }
+    ],
+    "make_up": {
+     "id": "h2",
+     "name": "A missed delivery still counts if it is made up within",
+     "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
+     "value": "30",
+     "unit": "days",
+     "source": {
+      "text": "one month, the app's default",
+      "typed": false,
+      "confirmed": false
+     },
+     "problem": ""
+    }
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "left_out": {
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year.",
+  "changed": true,
+  "problem": null,
+  "patch": {
+   "design_goal": {
+    "minimise": "capex",
+    "targets": [
+     {
+      "index": "lole",
+      "subject": "all_load"
+     },
+     {
+      "index": "co2",
+      "subject": "site",
+      "off": true
+     }
+    ]
+   }
+  },
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal: type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "4000",
+      "unit": "t a year",
+      "on": false,
+      "source": {
+       "text": "set in the project",
+       "typed": true,
+       "confirmed": false
+      },
+      "can_confirm": false,
+      "off_note": "Your value: 4,000 t a year.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single outages yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": [
+   "The CO₂ limit set in the project is not part of the goal: it is switched off in the goal."
+  ]
+ }
+}

@@ -26,7 +26,7 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from services.integrated_design import contracts as C
 from services.integrated_design import inputs as I
@@ -235,10 +235,18 @@ def same_side(value: float, shown: float, limit: float) -> bool:
     return (value > limit, value < limit) == (shown > limit, shown < limit)
 
 
+class Draft(NamedTuple):
+    """A goal before any run, with what its sentence needs of the site."""
+
+    goal: C.Goal
+    period_names: tuple[str, ...] = ()
+    short_interruption: C.Boundary | None = None
+
+
 class _Of:
     """How the figures of a target, or of an index without a goal, are named and printed."""
 
-    def __init__(self, t: C.Target | C.Index, r: C.Result):
+    def __init__(self, t: C.Target | C.Index, r: C.Result | Draft):
         self.target = t
         self.at_most = C.INDICES[t.index].rule == C.AT_MOST
         share = t.share_of is not None
@@ -868,7 +876,7 @@ def _goal_rows(t: _Told) -> dict:
     return _rows(rows)
 
 
-def goal_sentence(r: C.Result) -> str:
+def goal_sentence(r: C.Result | Draft) -> str:
     """The goal in one sentence, as the goal screen and the run say it."""
     least = (
         "Lowest investment" if r.goal.minimise == C.CAPEX else "Lowest lifetime cost"
@@ -882,8 +890,9 @@ def goal_sentence(r: C.Result) -> str:
         d = " or ".join(_plain(x) for x in days)
         word = "day" if days == [1] else "days"
         out += f" A missed delivery still counts when it is made up within {d} {word}."
-    if len(r.site.periods) > 1:
-        out += f" This holds in each of {_and(_clean(p.name) for p in r.site.periods)}."
+    names = r.period_names if isinstance(r, Draft) else [p.name for p in r.site.periods]
+    if len(names) > 1:
+        out += f" This holds in each of {_and(_clean(x) for x in names)}."
     return out
 
 
