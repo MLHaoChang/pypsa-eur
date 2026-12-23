@@ -569,7 +569,7 @@ def _capacitor_assumption(spec: dict, rows: list) -> list:
             "applies_to": "switchgear",
             "name": "capacitor_overcurrent",
             "value": campus_bays.CAPACITOR_OVERCURRENT,
-            "unit": "times its rated current",
+            "unit": "times its rated current (1.3 for overload, 1.1 for capacitance)",
             "source": "assumed",
         }
     ]

@@ -251,15 +251,15 @@ def _with_bank(kind, amps):
 @pytest.mark.parametrize(
     "kind, amps, bays",
     [
-        ("capacitor_bank", 961.0, 1),  # 1.3 x 961 A = 1249 A
-        ("capacitor_bank", 962.0, 2),  # 1.3 x 962 A = 1251 A
+        ("capacitor_bank", 874.0, 1),  # 1.43 x 874 A = 1249.8 A
+        ("capacitor_bank", 875.0, 2),  # 1.43 x 875 A = 1251.3 A
         ("statcom", 1250.0, 1),  # a converter limits its own current
         ("statcom", 1251.0, 2),
         ("shunt_reactor", 1250.0, 1),
     ],
 )
 def test_only_a_capacitor_bank_carries_more_than_its_rated_current(kind, amps, bays):
-    """GK ruling on E6-10, after the maximum permissible current of IEC 60871-1."""
+    """GK ruling on E6-10, 1.3 for the overload times 1.1 for the capacitance."""
     campus, rule = _with_bank(kind, amps), BayRule(UNITS, 0.2)
     solved = {("MV2", "CB1"): 0.1, ("MV2", "CAP"): amps / 1e3}
     assert rule.per_feeder(campus, "MV2", entry(1250.0), solved)["CAP"] == bays
@@ -276,9 +276,9 @@ def test_only_a_capacitor_bank_carries_more_than_its_rated_current(kind, amps, b
 
 def test_a_filters_calculated_current_counts_when_it_is_the_larger_one():
     q = 1.0 * math.sqrt(3) * 20.0  # 1000 A
-    assert bank_current(q, 20.0) == pytest.approx(1.3)
-    assert bank_current(q, 20.0, 1.2) == pytest.approx(1.3)
-    assert bank_current(q, 20.0, 1.35) == pytest.approx(1.35)
+    assert bank_current(q, 20.0) == pytest.approx(1.43)
+    assert bank_current(q, 20.0, 1.4) == pytest.approx(1.43)
+    assert bank_current(q, 20.0, 1.5) == pytest.approx(1.5)
 
 
 def low_ka(rule, campus):

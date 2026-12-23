@@ -46,9 +46,11 @@ from gridspine.templates.grid_codes import band_for
 
 #: The feeder of the grid operator's connection at the PCC.
 GRID_FEEDER = "grid connection"
-#: What a capacitor bank must carry for good, in rated currents. Assumed: from the maximum permissible current of
-#: IEC 60871-1 as GK GridSpine remembers it; the clause's text was not at hand.
-CAPACITOR_OVERCURRENT = 1.3
+#: The current of a capacitor bank at the breaker, in rated currents: 1.3 for the overload it may carry for good
+#: (voltage and harmonics) times 1.1 for a capacitance above its rating. Assumed (GK GridSpine): the text of
+#: IEC 60871-1 was not read. The 1.43 is in electrical-engineering-portal.com, "Special measures for switching MV
+#: capacitor banks and filter circuits".
+CAPACITOR_OVERCURRENT = 1.43
 FEEDER_COLUMNS = ["bus", "feeder", "i_ka"]
 NOT_CHECKED = "bay current not checked"
 _AT_BUS = ("sgen", "load", "shunt", "ext_grid")

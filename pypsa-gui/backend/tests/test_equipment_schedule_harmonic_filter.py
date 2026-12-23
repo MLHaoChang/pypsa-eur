@@ -241,12 +241,12 @@ def test_each_filter_branch_has_a_bay_at_its_bus(tmp_path):
 
 @pytest.mark.parametrize(
     "amps, total_ka, bays",
-    [(961.0, None, 1), (962.0, None, 2), (961.0, 1.251, 2)],
+    [(874.0, None, 1), (875.0, None, 2), (874.0, 1.251, 2)],
 )
 def test_a_filter_branch_has_bays_for_its_highest_continuous_current(
     tmp_path, amps, total_ka, bays
 ):
-    """1.3 times its rated current, or its calculated total current with the harmonics when that is higher."""
+    """1.43 times its rated current, or its calculated total current with the harmonics when that is higher."""
     run = _run(tmp_path)
     sg = pd.read_csv(run / ce.cs.SWITCHGEAR_RATING_CSV, dtype={"bus": str})
     kv = float(sg.loc[sg["bus"] == "MV1", "vn_kv"].iloc[0])
@@ -282,7 +282,7 @@ def test_the_capacitor_factor_is_listed_as_an_assumption_only_when_it_counts(tmp
             if a["name"] == "capacitor_overcurrent"
         ]
 
-    row = ("Highest continuous current of a capacitor bank or filter", 1.3, "assumed")
+    row = ("Highest continuous current of a capacitor bank or filter", 1.43, "assumed")
     assert listed() == [row]  # the run recommends compensation
     comp = pd.read_csv(run / ce.cs.SIZING_COMP_CSV)
     comp.assign(recommended_mvar=0.0).to_csv(run / ce.cs.SIZING_COMP_CSV, index=False)
