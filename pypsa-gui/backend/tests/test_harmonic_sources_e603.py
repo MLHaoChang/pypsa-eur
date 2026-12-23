@@ -3,6 +3,7 @@ battery that can emit harmonics is read, and one without its inputs never reads 
 
 import json
 import math
+import re
 
 import pytest
 from services import campus_electrical_service as ce
@@ -235,6 +236,7 @@ def test_a_known_part_below_the_limit_is_a_floor_and_no_figure(tmp_path):
     for row in (thd, tdd):
         assert row["verdict"] == "unknown" and row["project_value"] is None
         assert "t least" in row["note"]
+    assert re.search(r"THD 0\.\d+ %", thd["note"])  # the known part is said in words
     # nothing known at all: no "at least 0 %"; everything declared linear: a stated 0 %
     nothing, _ = _two(tmp_path, _site())
     assert "t least" not in nothing["note"] and "THD" not in nothing["note"]
@@ -291,3 +293,94 @@ def test_a_load_behind_a_converter_is_named_as_counted_twice(tmp_path):
         ]
     for row in _two(tmp_path, n):
         assert "Load servers: counted beside the converter" in row["note"]
+
+
+def _many(count, **it):
+    """A site with ``count`` more loads, each with a long name."""
+    n = _site(**it)
+    names = [f"load_{i:05d}_" + "x" * 200 for i in range(count)]
+    n.add("Load", names, bus="mv", p_set=1.0)
+    for col in ("rated_mva", "harmonic_source", "harmonic_spectrum"):
+        n.loads.loc[names, col] = n.loads.at["it_load", col]
+    return n
+
+
+@pytest.mark.parametrize(
+    "it",
+    [
+        {},
+        {"harmonic_source": "linear"},
+        {"rated_mva": 1.0, "harmonic_source": "6-pulse"},
+    ],
+    ids=["missing", "linear", "demo"],
+)
+def test_the_answer_does_not_grow_with_the_number_of_elements(tmp_path, it):
+    few, many = (
+        json.dumps(G.grid_readiness(tmp_path, _many(count, **it), PROFILE), default=str)
+        for count in (10, 300)
+    )
+    assert len(many) < len(few) + 500
+    for row in _two(tmp_path, _many(300, **it)):
+        assert (
+            re.search(r" and 29[67] more", row["note"]) and "x" * 100 not in row["note"]
+        )
+
+
+def test_the_sources_are_read_once_per_answer(tmp_path, monkeypatch):
+    from gridspine.ingest import harmonic_sources as hs
+
+    calls = []
+    real = hs.harmonic_units
+    monkeypatch.setattr(
+        hs, "harmonic_units", lambda *a, **kw: calls.append(1) or real(*a, **kw)
+    )
+    rows = _rows(G.grid_readiness(tmp_path, _site(), PROFILE))
+    assert {"harmonic_distortion", "current_distortion", "voltage_unbalance"} <= set(
+        rows
+    )
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("mva", [1000001.0, math.inf])
+def test_an_impossible_rating_from_an_import_counts_as_missing(tmp_path, mva):
+    for row in _two(tmp_path, _site(rated_mva=mva, harmonic_source="6-pulse")):
+        assert row["verdict"] == "unknown" and row["project_value"] is None
+        assert (
+            "Load it_load: the Rated apparent power is no number up to" in row["note"]
+        )
+        assert row["target"]["field"] == "rated_mva"
+    # in the load current it would make the distortion look small
+    n = _harmonic_site("6-pulse", rated=mva)
+    n.links["single_phase_share"] = [math.nan, 0.5]
+    n.links.at["grid_import", "p_nom"] = 0.0
+    rows = _rows(G.grid_readiness(tmp_path, n, PROFILE))
+    for rid in ("harmonic_distortion", "current_distortion", "voltage_unbalance"):
+        assert rows[rid]["verdict"] == "unknown", rid
+
+
+def test_an_impossible_spectrum_from_an_import_reads_unknown_with_its_field(tmp_path):
+    for row in _two(tmp_path, _site(rated_mva=1.0, harmonic_spectrum="5:1001")):
+        assert row["verdict"] == "unknown" and "above 1,000 %" in row["note"]
+        assert row["target"]["field"] == "harmonic_spectrum"
+
+
+def test_a_fault_level_that_makes_no_result_is_not_judged_and_no_error(tmp_path):
+    n = _site(rated_mva=1.0, harmonic_source="6-pulse")
+    n.buses.loc["grid", "eh_sk_mva"] = 1e-12
+    thd, _ = _two(tmp_path, n)
+    assert thd["verdict"] == "unknown" and thd["project_value"] is None
+    assert "outside the possible range" in thd["note"]
+
+
+@pytest.mark.parametrize("component", ["Link", "Load", "Generator", "StorageUnit"])
+def test_the_fields_refuse_values_far_outside_the_possible_range(component):
+    from gridspine.static import harmonics as hm
+    from services.adequacy import eh_columns as E
+
+    assert E.RATED_MVA_MAX == hm.RATED_MVA_MAX
+    assert E.coerce_eh_value(component, "rated_mva", 1e6) == 1e6
+    assert E.coerce_eh_value(component, "harmonic_spectrum", "5:1000") == "5:1000"
+    with pytest.raises(ValueError, match="above 1,000,000 MVA"):
+        E.coerce_eh_value(component, "rated_mva", 1000001)
+    with pytest.raises(ValueError, match="order 5 is above 1,000 %"):
+        E.coerce_eh_value(component, "harmonic_spectrum", "5:1001")

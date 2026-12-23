@@ -1219,8 +1219,11 @@ export interface GridReadinessHarmonics {
   worst_order: number | null
   worst_u_h_pct: number | null
   failing_orders: number[]
+  /** The first five names; the count is of all. */
   no_input_units: string[]
+  no_input_count?: number
   demo_spectrum_units: string[]
+  demo_spectrum_count?: number
 }
 
 export type GridLimitItem = 'connection_ramp' | 'oscillation' | 'fault_level'

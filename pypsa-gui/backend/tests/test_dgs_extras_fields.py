@@ -301,7 +301,7 @@ def test_x2_a_float_input_refuses_a_tick(client, install_network):
 def test_x3_the_new_inputs_make_no_process_unit():
     from services.solver.process_uc import process_mask
 
-    from gridspine.drivers.campus_study import harmonic_units
+    from gridspine.ingest.harmonic_sources import harmonic_units, process_units
 
     n = _plain_net()
     n.add("Bus", "b2", carrier="AC")
@@ -313,7 +313,7 @@ def test_x3_the_new_inputs_make_no_process_unit():
     mask = process_mask(n.links)
     assert list(mask.index) == ["k"] and not mask.any()
     # they are harmonic sources though (E6-03), and still no process unit
-    assert harmonic_units(n, "b", process_only=True).empty
+    assert process_units(n, harmonic_units(n, "b")).empty
     units = harmonic_units(n, "b")
     assert list(zip(units["component"], units["unit"])) == [
         ("Load", "l"),

@@ -5,7 +5,11 @@ import pandas as pd
 import pypsa
 import pytest
 
-from gridspine.ingest.harmonic_sources import harmonic_units, synchronous_generation
+from gridspine.ingest.harmonic_sources import (
+    harmonic_units,
+    process_units,
+    synchronous_generation,
+)
 from gridspine.schema.contracts import ContractError
 from gridspine.static import current_tdd as td
 from gridspine.static import harmonic_filter as hf
@@ -102,7 +106,7 @@ def test_loads_batteries_and_converters_without_inputs_are_listed_and_synchronou
     assert (
         poc["verdict"] == "unknown"
         and "Load offices" in poc["note"]
-        and "Storage ups" in poc["note"]
+        and {"Load offices", "Storage ups"} <= set(poc["no_input_units"])
     )
 
 
@@ -232,7 +236,7 @@ def test_process_only_keeps_the_links_of_the_screens_that_read_links():
     n.add("Link", "electrolyser", bus0="ac", bus1="h2", p_nom=5.0)
     n.add("Link", "mill", bus0="ac", bus1="mv", p_nom=5.0)
     _state(n, "links", "mill", eh_process=True)
-    assert list(harmonic_units(n, "P", process_only=True)["unit"]) == ["mill"]
+    assert list(process_units(n, harmonic_units(n, "P"))["unit"]) == ["mill"]
 
 
 @pytest.mark.parametrize("ups, limit", [((), 2.5), (("store",), 4.0)])
@@ -616,7 +620,7 @@ def test_the_process_list_takes_a_link_that_states_a_source():
     n.add("Link", "drive", bus0="ac", bus1="mv", p_nom=5.0)
     n.add("Load", "it", bus="ac", p_set=5.0)
     _state(n, "links", "drive", harmonic_source="6-pulse")
-    assert list(harmonic_units(n, "P", process_only=True)["unit"]) == ["drive"]
+    assert list(process_units(n, harmonic_units(n, "P"))["unit"]) == ["drive"]
 
 
 @pytest.mark.parametrize(

@@ -50,6 +50,10 @@ def _as_bool(value) -> bool:
     raise ValueError(f"expected true/false, got {value!r}")
 
 
+#: The largest rated apparent power that is stored (``gridspine.static.harmonics.RATED_MVA_MAX``).
+RATED_MVA_MAX = 1e6
+
+
 def coerce_eh_value(component_class: str, col: str, value):
     """The stored value for one API-written cell; ValueError names the rule.
 
@@ -74,6 +78,8 @@ def coerce_eh_value(component_class: str, col: str, value):
             raise ValueError(f"{col}: expected a number, got {value!r}") from None
         if not math.isfinite(v) or v < 0:
             raise ValueError(f"{col}: must be a finite number >= 0, got {v!r}")
+        if col == "rated_mva" and v > RATED_MVA_MAX:
+            raise ValueError(f"Rated apparent power: it is above {RATED_MVA_MAX:,.0f} MVA; check the unit.")
         return v
     if kind == "float_signed":
         if value is None or value == "":

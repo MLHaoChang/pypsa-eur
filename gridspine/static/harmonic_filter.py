@@ -646,6 +646,7 @@ def design(site: Site) -> Design:
 
     from gridspine.static import current_tdd as td
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static import harmonics as hm
 
     def tdd(transfer=None):
         table = td.tdd_table(
@@ -730,7 +731,7 @@ def design(site: Site) -> Design:
             else []
         )
         + (
-            [(KNOWN_ONLY if i_h else NONE_KNOWN) + ", ".join(map(str, partial))]
+            [(KNOWN_ONLY if i_h else NONE_KNOWN) + hm.name_list(partial)]
             if partial
             else []
         )
